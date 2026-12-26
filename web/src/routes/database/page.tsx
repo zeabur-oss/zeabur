@@ -16,33 +16,40 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
-import { DatabaseState, EngineVersion } from "@/components/databases"
-import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
+import { ActButton, allowed, type Act } from "@/components/act"
+import { EngineVersion } from "@/components/databases"
+import { useGate, type Gate } from "@/components/gate"
+import { needsAttention } from "@/model/service"
+import { MenuItem } from "@zeabur-oss/design-system/components/menu"
 import { useOpenTerminal } from "@/components/open-terminal"
 import { usePlanner } from "@/components/plan/planner"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { UnreadKinds } from "@/components/refused"
+import { refusedAmong, UnreadKinds } from "@/components/refused"
+import { useNameEdit, type NameEdit } from "@/components/rename"
+import { BarState } from "@/components/status"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import {
   backsUp,
+  backupsOn,
   databaseRef,
   deleteDatabase,
   databaseEventObjects,
+  dbWord,
   exportTool,
   exportUrl,
   restartDatabase,
   type Database,
 } from "@/model/databases"
-import type { Gate } from "@/components/gate"
 import { useEventsAbout } from "@/routes/project/data"
-import { DatabaseBackups } from "@/routes/database/backups"
+import { DatabaseBackups, useBackUpNow } from "@/routes/database/backups"
 import { DatabaseConnection } from "@/routes/database/connection"
 import { DatabaseFiles } from "@/routes/database/files"
 import { DatabaseOverview } from "@/routes/database/overview"
 import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
 import { databaseTabs, type DatabaseTab } from "@/routes/search"
+import { BarAddress, BarAside, BarButton, StoreSince } from "@/routes/store/bar"
 import {
   StoreMenu,
   StoreShell,
@@ -52,7 +59,6 @@ import {
   YamlItem,
 } from "@/routes/store/shell"
 import { MemberLogs } from "@/routes/service/views"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
@@ -134,19 +140,33 @@ function Body({
   const tabs = tabsOf(database)
   const page = useStorePage(project, search.tab, tabs)
   const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, logsOf } = page
+  const refusedPods = refusedAmong(unreadable, ["pods"])
   const about = databaseEventObjects(database)
   const events = useEventsAbout(project, about)
   const open = useOpenTerminal()
   const shell = (pod?: string) => open.database(project, database, pod)
   const restarter = usePlanner(project)
   const changeGate = gates("changeDatabases")
-  const renaming = databaseRenaming(database)
+  const edit = useNameEdit(project, databaseRenaming(database))
+  const { host, port } = database.connection
   const kind = useStoreKind(<EngineVersion database={database} />, database)
-  const restart = () =>
-    restarter.plan({
-      title: t("title.restart", database.name),
-      changes: restartDatabase(database),
-    })
+  const restart = allowed(
+    restartable
+      ? {
+          label: t("ops.restart"),
+          icon: ArrowClockwiseIcon,
+          gate: changeGate,
+          run: () =>
+            restarter.plan({
+              title: t("title.restart", database.name),
+              changes: restartDatabase(database),
+            }),
+        }
+      : undefined,
+  )
+  const backup = useBackUpNow(project, database)
+  // As on its Backups tab: only where backups are set up, and by an operator Zeabur can ask.
+  const backUp = allowed(backupsOn(database) && !database.unmanaged ? backup.act : undefined)
   const planDelete = () =>
     deleter.plan({
       title: t("title.delete", database.kind, database.name),
@@ -163,11 +183,17 @@ function Body({
   })
   return (
     <StoreShell
-      project={project}
       icon={<DatabaseIcon aria-hidden="true" className="size-5" />}
-      renaming={renaming}
-      state={<DatabaseState database={database} size="md" counts />}
-      kind={kind}
+      edit={edit}
+      state={<BarState health={database.status.health} word={t(dbWord(database.status))} />}
+      since={<StoreSince store={database} />}
+      failing={needsAttention(database.status)}
+      address={
+        <>
+          <BarAddress text={`${host}:${port}`} mono />
+          <BarAside>{kind}</BarAside>
+        </>
+      }
       tab={tab}
       tabs={[
         entry("overview", () => (
@@ -203,19 +229,23 @@ function Body({
         entry("backups", () => (
           <DatabaseBackups project={project} database={database} operator={operator} />
         )),
-        entry("files", () => (
-          <DatabaseFiles
-            project={project}
-            database={database}
-            at={{
-              pod: search.pod,
-              container: search.container,
-              path: search.path,
-              file: search.file,
-            }}
-            onGo={(place) => void go({ to: ".", search: { tab: "files", ...place } })}
-          />
-        )),
+        entry("files", () =>
+          !database.pods.length && refusedPods.length ? (
+            <UnreadKinds errors={refusedPods} />
+          ) : (
+            <DatabaseFiles
+              project={project}
+              database={database}
+              at={{
+                pod: search.pod,
+                container: search.container,
+                path: search.path,
+                file: search.file,
+              }}
+              onGo={(place) => void go({ to: ".", search: { tab: "files", ...place } })}
+            />
+          ),
+        ),
         entry("settings", () => (
           <DatabaseSettings project={project} database={database} onDelete={planDelete} />
         )),
@@ -224,40 +254,24 @@ function Body({
       onTab={setTab}
       actions={
         <>
-          {restartable ? (
-            <>
-              <GateTip gate={changeGate} className="max-sm:hidden">
-                <Button variant="outline" size="sm" className="max-sm:hidden" onClick={restart}>
-                  <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-                  {t("ops.restart")}
-                </Button>
-              </GateTip>
-              <GateTip gate={changeGate} className="sm:hidden">
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  className="sm:hidden"
-                  aria-label={t("ops.restart")}
-                  onClick={restart}
-                >
-                  <ArrowClockwiseIcon aria-hidden="true" />
-                </Button>
-              </GateTip>
-            </>
-          ) : null}
+          {restart ? <BarButton act={restart} /> : null}
           <DatabaseMenu
             project={project}
             database={database}
             updatedAt={updatedAt}
+            edit={edit}
+            acts={[backUp, restart]}
             deleteGate={changeGate}
             onShell={() => shell(search.pod)}
             onDelete={planDelete}
           />
+          {backUp ? <ActButton act={backUp} variant="secondary" className="max-sm:hidden" /> : null}
         </>
       }
     >
       {deleter.dialog}
       {restarter.dialog}
+      {backup.dialog}
     </StoreShell>
   )
 }
@@ -268,17 +282,17 @@ function ExportItem({ project, database }: { project: string; database: Database
   const terminalGate = useGate(project, "openTerminal")
   const secretsGate = useGate(project, "readSecrets")
   const tool = exportTool[database.engine]
-  if (!tool) return null
   // MOCO's dump reads moco-writable's password from its Secret.
-  const gate = terminalGate.open && database.engine === "mysql" ? secretsGate : terminalGate
+  const may = terminalGate.open && (database.engine !== "mysql" || secretsGate.open)
+  if (!tool || !may) return null
   return (
-    <GatedMenuItem gate={gate} render={<a href={exportUrl(project, database)} download />}>
+    <MenuItem render={<a href={exportUrl(project, database)} download />}>
       <DownloadSimpleIcon aria-hidden="true" />
       <span className="flex min-w-0 flex-col">
         {t("db.export")}
         <span className="type-meta text-muted-foreground">{t("db.exportHint", tool)}</span>
       </span>
-    </GatedMenuItem>
+    </MenuItem>
   )
 }
 
@@ -288,6 +302,8 @@ function DatabaseMenu({
   project,
   database,
   updatedAt,
+  edit,
+  acts,
   deleteGate,
   onShell,
   onDelete,
@@ -295,19 +311,21 @@ function DatabaseMenu({
   project: string
   database: Database
   updatedAt: number
+  edit: NameEdit
+  acts: (Act | undefined)[]
   deleteGate: Gate
   onShell: () => void
   onDelete: () => void
 }) {
   const t = useT()
   const terminalGate = useGate(project, "openTerminal")
-  const menu = { project, updatedAt, copy: `${database.resource}/${database.name}` }
-  const terminal = (
-    <GatedMenuItem gate={terminalGate} onClick={onShell}>
+  const menu = { project, updatedAt, edit, acts, copy: `${database.resource}/${database.name}` }
+  const terminal = terminalGate.open ? (
+    <MenuItem onClick={onShell}>
       <TerminalWindowIcon aria-hidden="true" />
       {t("tab.terminal")}
-    </GatedMenuItem>
-  )
+    </MenuItem>
+  ) : null
   const yaml = <YamlItem project={project} root={databaseRef(database)} />
   if (database.unmanaged)
     return (

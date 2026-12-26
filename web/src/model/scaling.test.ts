@@ -6,6 +6,7 @@ import {
   mostDuring,
   scalingChanges,
   scalingOf,
+  scalingRule,
   scalingValid,
   triggerOf,
   type Hours,
@@ -31,6 +32,7 @@ const rule = (more: Partial<Schemas.ScalingRule> = {}): Schemas.ScalingRule => (
   minimum: 1,
   maximum: 8,
   triggers: [triggerOf(nine), queue],
+  queue: true,
   state: "active",
   ...more,
 })
@@ -174,4 +176,21 @@ test("the most replicas cover what the hours ask for", () => {
   expect(scalingValid({ ...scaling, maximum: "3" })).toBe(false)
   expect(scalingValid({ ...scaling, hours: [{ ...nine, zone: "Mars/Base" }] })).toBe(false)
   expect(scalingValid({ ...scaling, hours: [{ ...nine, to: nine.from }] })).toBe(false)
+})
+
+test("manual replicas require a readable list unless KEDA is absent", () => {
+  const refused = { code: 403, reason: "Forbidden", message: "no list" }
+  const malformed = { code: 422, reason: "Invalid", message: "bad trigger" }
+  const read: Schemas.ProjectScaling = {
+    id: "shop",
+    items: [],
+    errors: [],
+    canCreate: { allowed: true },
+  }
+  expect(scalingRule({ ...read, error: refused }, workload).unread).toBe(true)
+  expect(scalingRule({ ...read, errors: [malformed] }, workload).unread).toBe(true)
+  expect(scalingRule({ ...read, error: { ...refused, code: 404 } }, workload).unread).toBe(false)
+  const known = scalingRule({ ...read, items: [rule()], errors: [malformed] }, workload)
+  expect(known.unread).toBe(false)
+  expect(known.rule).toEqual(rule())
 })

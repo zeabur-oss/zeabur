@@ -10,12 +10,13 @@ import {
   BuildWarning,
   Refused,
   refusedAmong,
+  resourceName,
   refusedElsewhere,
   RefusedKinds,
   missingRights,
   UnreadList,
 } from "@/components/refused"
-import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
+import { inServiceTabs, pauseKinds, refusedPlaces, restartKinds } from "@/routes/project/data"
 import { resourceOf } from "@/lib/status"
 
 const kubernetes = { code: 403, reason: "Forbidden", message: "nodes is forbidden" }
@@ -55,6 +56,12 @@ test("an incomplete build read warns even without a service or run", () => {
     )
   }
   expect(render(createElement(BuildWarning, { errors: [] }))).toBe("")
+})
+
+test("Pause needs schedules too, and neither bulk action needs pods or jobs", () => {
+  const errors = ["pods", "statefulsets.apps", "cronjobs.batch", "jobs.batch"].map(unreadable)
+  expect(refusedAmong(errors, restartKinds).map(resourceName)).toEqual(["StatefulSets"])
+  expect(refusedAmong(errors, pauseKinds).map(resourceName)).toEqual(["StatefulSets", "CronJobs"])
 })
 
 describe("A refusal", () => {

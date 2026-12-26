@@ -57,7 +57,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const { rule, loading, unread } = useScaling(project, service)
+  const { rule, loading, unread, manual } = useScaling(project, service)
   const maximum = useQuery(usageQuery(project)).data?.maxMemoryLimitBytes ?? undefined
   const now = computeOf(service)
   // Two edits, so that a change of an amount does not hold the number of replicas.
@@ -65,10 +65,11 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const containers = useEdit(now.containers)
   const before = { replicas: replicas.before, containers: containers.before }
   const values = { replicas: replicas.value, containers: containers.value }
-  // With hours, the number is part of the rule that keeps them.
-  const fixed = (compute: ComputeValues) => (rule ? { ...compute, replicas: undefined } : compute)
+  const fixed = (compute: ComputeValues) => (manual ? compute : { ...compute, replicas: undefined })
   const changes = readOnly ? [] : computeChanges(workload, fixed(before), fixed(values))
-  const blocked = computeValid(values, maximum, before) ? undefined : t("form.computeBlocked")
+  const blocked = computeValid(fixed(values), maximum, before)
+    ? undefined
+    : t("form.computeBlocked")
   useHold(
     "compute",
     changes.length > 0
@@ -78,7 +79,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           blocked,
           scope: { ops: ["scale", "resources"], workload },
           applied: () => {
-            replicas.applied()
+            if (manual) replicas.applied()
             containers.applied()
           },
         }
@@ -143,7 +144,7 @@ function ReplicasRow({
   onChange: (replicas: string) => void
 }) {
   const t = useT()
-  const problem = replicasProblem(replicas)
+  const problem = unread ? undefined : replicasProblem(replicas)
   return (
     <SettingRow
       label={t("form.replicas")}

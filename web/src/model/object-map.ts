@@ -1,6 +1,4 @@
-// The objects of a service, database or object store, as its map and its list show them: what each
-// is for, which row it stands in, and the lines between them. What belongs together and why comes
-// from the server's placement; nothing here relates two objects.
+// Placement decides what belongs to each service and how its objects are connected.
 import type { Schemas } from "@/api/client"
 import { objectKey, refId, sameRef, type Ref } from "@/lib/objects"
 
@@ -153,123 +151,120 @@ const needs: Partial<Record<Schemas.RelationKind, [secret: Purpose, other: Purpo
 const absentPurpose = (relation: Schemas.RelationKind, ref: Ref): Purpose =>
   known(ref) ?? needs[relation]?.[ref.kind === "Secret" ? 0 : 1] ?? "other"
 
-/** One box: an object, or five or more of one kind, or what the root runs. */
-export type Box = { id: string } & (
-  | { type: "object"; placed: Placed }
-  /** A relation names it, and it does not exist or was not read. */
-  | { type: "absent"; ref: Ref; purpose: Purpose; target: "missing" | "unknown" }
-  | { type: "group"; kind: string; members: Placed[] }
-  /** Its pods, or the runs of a CronJob. */
-  | { type: "generated"; kind: "Pod" | "Job"; count: number }
-)
-
-export interface ObjectMap {
-  /** What a request passes: domains, addresses, the root, its replicas. */
-  path: Box[][]
-  /** What the root reads and what acts on it. */
-  uses: Box[]
-  lines: { from: string; to: string }[]
-}
-
-const GROUP_FROM = 5
-export const GENERATED = "generated"
-
-/** The map of `root`. */
-export function mapOf(placement: Placement, root: Ref): ObjectMap {
-  const members = membersOf(placement, root)
-  const inside = new Set(members.map((m) => refId(m.object)))
-  const purpose = new Map(members.map((m) => [refId(m.object), purposeOf(placement, m)]))
-  const own = members.filter((m) => sameRef(m.object, root))
-  const others = members.filter((m) => !sameRef(m.object, root))
-  const are = (wanted: Purpose) => others.filter((m) => purpose.get(refId(m.object)) === wanted)
-  const rest = others.filter(
-    (m) => !["domain", "address"].includes(purpose.get(refId(m.object)) ?? ""),
-  )
-
-  const relations = placement.relations.filter(
-    (r) => inside.has(refId(r.from)) && (inside.has(refId(r.to)) || r.target !== "found"),
-  )
-  const absent = new Map<string, Box>()
-  for (const { to, target, kind } of relations) {
-    const id = refId(to)
-    if (target !== "found" && !inside.has(id) && !absent.has(id))
-      absent.set(id, { id, type: "absent", ref: to, purpose: absentPurpose(kind, to), target })
-  }
-
-  const path = [
-    grouped(are("domain")),
-    grouped(are("address")),
-    own.map((placed): Box => ({ id: refId(placed.object), type: "object", placed })),
-    generatedBox(members, root),
-  ].filter((column) => column.length > 0)
-  const used = [...grouped(rest), ...absent.values()]
-  const lines = linesOf([...path.flat(), ...used], relations, root)
-  // What a domain or an address uses stands first, under them.
-  const before = new Set(path.flat().map((box) => box.id))
-  before.delete(refId(root))
-  const isNear = ({ id }: Box) =>
-    lines.some(({ from, to }) => (from === id && before.has(to)) || (to === id && before.has(from)))
-  const uses = [...used.filter(isNear), ...used.filter((box) => !isNear(box))]
-  return { path, uses, lines }
+interface Generated {
+  kind: "Pod" | "Job"
+  count: number
 }
 
 /** What the root runs. A CronJob runs Jobs, and its Pods are theirs. The Jobs of another root, such
  * as the set-up of a database, stand only while it has no Pods. */
-function generatedBox(members: readonly Placed[], root: Ref): Box[] {
+export function generatedOf(members: readonly Placed[], root: Ref): Generated | undefined {
   const generated = members.flatMap((m) => m.generated ?? [])
   const count = (kind: string) =>
     generated.filter((g) => g.kind === kind).reduce((sum, g) => sum + g.count, 0)
   const kinds = root.kind === "CronJob" ? (["Job", "Pod"] as const) : (["Pod", "Job"] as const)
-  for (const kind of kinds)
-    if (count(kind) > 0) return [{ id: GENERATED, type: "generated", kind, count: count(kind) }]
-  return []
+  for (const kind of kinds) if (count(kind) > 0) return { kind, count: count(kind) }
 }
 
-function grouped(members: Placed[]): Box[] {
-  const kinds = new Map<string, Placed[]>()
+export interface ObjectRow {
+  ref: Ref
+  purpose: Purpose
+  placed?: Placed
+  absent?: "missing" | "unknown"
+  generated?: Generated
+  child?: boolean
+}
+
+const sections = ["traffic", "running", "variablesAndFiles", "data"] as const
+type Section = (typeof sections)[number]
+
+const sectionOf: Record<Purpose, Section> = {
+  domain: "traffic",
+  address: "traffic",
+  certificate: "traffic",
+  runs: "running",
+  database: "running",
+  storage: "running",
+  scaling: "running",
+  availability: "running",
+  other: "running",
+  disk: "data",
+  backup: "data",
+  backupSchedule: "data",
+  restore: "data",
+  variables: "variablesAndFiles",
+  sharedVariables: "variablesAndFiles",
+  secretVariables: "variablesAndFiles",
+  config: "variablesAndFiles",
+  files: "variablesAndFiles",
+  login: "variablesAndFiles",
+  registryLogin: "variablesAndFiles",
+  secretFiles: "variablesAndFiles",
+  secret: "variablesAndFiles",
+}
+
+function groupRows<K>(rows: Iterable<ObjectRow>, key: (row: ObjectRow) => K) {
+  const groups = new Map<K, ObjectRow[]>()
+  for (const row of rows) {
+    const id = key(row)
+    const group = groups.get(id)
+    if (group) group.push(row)
+    else groups.set(id, [row])
+  }
+  return groups
+}
+
+export function groupsOf(placement: Placement, root: Ref) {
+  const members = membersOf(placement, root)
+  const rows = new Map<string, ObjectRow>()
   for (const placed of members) {
-    const id = `${placed.object.group}/${placed.object.kind}`
-    kinds.set(id, [...(kinds.get(id) ?? []), placed])
+    const ref = placed.object
+    rows.set(refId(ref), { ref, placed, purpose: purposeOf(placement, placed) })
   }
-  return [...kinds].flatMap(([id, same]): Box[] =>
-    same.length >= GROUP_FROM
-      ? [{ id, type: "group", kind: same[0]?.object.kind ?? "", members: same }]
-      : same.map((placed) => ({ id: refId(placed.object), type: "object", placed })),
-  )
+  const parents = new Map<string, string>()
+  for (const { from, to, kind, target } of placement.relations) {
+    const source = refId(from)
+    const id = refId(to)
+    if (!rows.get(source)?.placed) continue
+    if (target !== "found" && !rows.has(id))
+      rows.set(id, { ref: to, purpose: absentPurpose(kind, to), absent: target })
+    if (kind === "owner" || kind === "throughOwner") parents.set(source, id)
+    if (kind === "route" && to.kind === "Secret" && !parents.has(id)) parents.set(id, source)
+  }
+  const generated = generatedOf(members, root)
+  if (generated) rows.set("generated", { ref: root, purpose: "runs", generated })
+  const groups = groupRows(rows.values(), (row) => sectionOf[row.purpose])
+  return sections.flatMap((section) => {
+    const items = groups.get(section)
+    return items ? [{ section, rows: underOwners(items, parents) }] : []
+  })
 }
 
-/** The relations that a line shows from the object they name to the one that names it: a part
- * hangs from its owner. */
-const fromOwner = new Set<Schemas.RelationKind>(["owner", "throughOwner"])
-
-function linesOf(boxes: Box[], relations: Schemas.ObjectRelation[], root: Ref) {
-  const boxOf = new Map(
-    boxes.flatMap((box) =>
-      box.type === "group"
-        ? box.members.map((m) => [refId(m.object), box.id] as const)
-        : [[box.id, box.id] as const],
-    ),
-  )
-  const lines = new Map<string, { from: string; to: string }>()
-  const add = (from: string | undefined, to: string | undefined) => {
-    // One line for two objects that name each other, in the direction found first.
-    if (from && to && from !== to && !lines.has(`${to} ${from}`))
-      lines.set(`${from} ${to}`, { from, to })
+function underOwners(items: ObjectRow[], parents: Map<string, string>) {
+  const ids = new Set(items.map((row) => refId(row.ref)))
+  const parentOf = (row: ObjectRow) => {
+    if (row.generated) return undefined
+    const parent = parents.get(refId(row.ref))
+    return parent && ids.has(parent) ? parent : undefined
   }
-  const isAddress = (ref: Ref) => ref.kind === "Service" && ref.group === ""
-  for (const relation of relations) {
-    const from = boxOf.get(refId(relation.from))
-    const to = boxOf.get(refId(relation.to))
-    // An address stands before what it leads to, also when that made it.
-    if (fromOwner.has(relation.kind) && !isAddress(relation.from)) add(to, from)
-    else add(from, to)
+  const children = groupRows(items, parentOf)
+  const ordered: ObjectRow[] = []
+  const seen = new Set<ObjectRow>()
+  const add = (row: ObjectRow, child = false) => {
+    if (seen.has(row)) return
+    seen.add(row)
+    ordered.push({ ...row, child })
+    if (!row.generated) for (const next of children.get(refId(row.ref)) ?? []) add(next, true)
   }
-  if (boxOf.has(GENERATED)) add(refId(root), GENERATED)
-  return [...lines.values()]
+  const top = children.get(undefined) ?? []
+  for (const row of top.toSorted(
+    (a, b) => Number(a.purpose === "address") - Number(b.purpose === "address"),
+  ))
+    add(row)
+  // Even a cycle of owner references must leave every object reachable.
+  for (const row of items) add(row)
+  return ordered
 }
-
-/** The objects of a map in the order it shows them, for the list beside the editor. */
-export const listedOf = ({ path, uses }: ObjectMap): Box[] => [...path.flat(), ...uses]
 
 /** One field that ties an object to another. */
 export interface Reason {
@@ -285,7 +280,10 @@ export interface Reason {
 /** The fields that tie `ref` to the other objects of `root`. */
 export function reasonsOf(placement: Placement, ref: Ref, root: Ref | undefined): Reason[] {
   const inside = root && new Set(membersOf(placement, root).map((m) => refId(m.object)))
-  return placement.relations.flatMap((r) => {
+  const isOwner = ({ kind }: Schemas.ObjectRelation) => kind === "owner" || kind === "throughOwner"
+  // What an object uses says more than what made it.
+  const relations = placement.relations.toSorted((a, b) => Number(isOwner(a)) - Number(isOwner(b)))
+  return relations.flatMap((r) => {
     const own = sameRef(r.from, ref)
     const other = own ? r.to : r.from
     if (!own && !sameRef(r.to, ref)) return []

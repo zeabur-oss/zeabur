@@ -169,6 +169,15 @@ impl TestApi {
         self
     }
 
+    /// Services' sites are asked with `sites`.
+    pub(crate) fn with_sites(
+        mut self,
+        sites: Arc<dyn zeabur_api::services::response::Sites>,
+    ) -> Self {
+        self.options.sites = Some(sites);
+        self
+    }
+
     pub(crate) const fn with_terminal_idle(mut self, idle: Duration) -> Self {
         self.options.terminal_idle = idle;
         self

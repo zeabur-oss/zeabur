@@ -16,6 +16,8 @@
 //! may not read Secrets, and the host, port, database and user are not secret. The Secret that
 //! holds the password is named, so the interface can reveal it as the person when asked.
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::api::batch::v1::{Job, JobCondition};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
@@ -33,7 +35,9 @@ use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
-use crate::backups::{Findings, Location, Outcome, Run, Schedule, Target, TargetKind, Unread};
+use crate::backups::{
+    Findings, Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, Unread,
+};
 use crate::database_standing::{Abilities, Standing};
 use crate::{Module, Read};
 
@@ -434,10 +438,9 @@ pub struct Backups {
     /// when no store could be read. Not sent: deleting a project reads it.
     #[serde(skip)]
     pub endpoints: Vec<Option<String>>,
-    /// The bucket as the `Backup` of a MariaDB has it, with its keys and its CA: a backup now and
-    /// a copy take it from here. Not sent.
+    /// MariaDB schedules by name, including paused ones a move can resume. Not sent.
     #[serde(skip)]
-    pub mariadb_s3: Option<crate::mariadb_operator::crd::S3>,
+    pub mariadb: BTreeMap<String, crate::mariadb_operator::crd::BackupSpec>,
     /// The schedules that back it up.
     pub schedules: Vec<Schedule>,
     /// Its backups, newest first.
@@ -938,6 +941,17 @@ pub(crate) fn display_name(metadata: &ObjectMeta) -> Option<String> {
     zeabur_model::display_name(metadata.annotations.as_ref(), &Conventions::ZEABUR)
 }
 
+/// The last managed write outside the operator's status updates.
+pub(crate) fn last_write(metadata: &ObjectMeta) -> Option<Timestamp> {
+    metadata
+        .managed_fields
+        .iter()
+        .flatten()
+        .filter(|entry| entry.subresource.is_none())
+        .filter_map(|entry| entry.time.as_ref().map(|t| t.0))
+        .max()
+}
+
 /// The backup an object in `state` was restored from, from Zeabur's annotations in its `metadata`.
 pub(crate) fn restored(metadata: &ObjectMeta, state: State) -> Option<Restored> {
     let annotations = metadata.annotations.as_ref()?;
@@ -962,7 +976,7 @@ pub(crate) fn job_runs(
     target: &Target,
     jobs: &[Job],
     owners: &[String],
-    place: impl Fn(&[&str]) -> Option<Location>,
+    place: impl Fn(&[&str]) -> Option<(Location, Option<Recorded>)>,
 ) -> Vec<Run> {
     jobs.iter()
         .filter(|job| {
@@ -979,6 +993,7 @@ pub(crate) fn job_runs(
             } else {
                 Outcome::Running
             };
+            let (location, recorded) = command_lines(job).find_map(|line| place(&line)).unzip();
             Run {
                 error: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
@@ -993,8 +1008,9 @@ pub(crate) fn job_runs(
                     .and_then(|c| c.message.clone())
                     .filter(|m| !m.is_empty()),
                 restore_from: finished.map(|t| t.to_string()),
-                location: command_lines(job).find_map(|line| place(&line)),
+                location,
                 location_unknown: false,
+                recorded: recorded.flatten(),
                 finished_at: finished,
                 object: None,
             }

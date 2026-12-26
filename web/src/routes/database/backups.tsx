@@ -7,6 +7,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
+import { ActButton, type Act } from "@/components/act"
 import { More } from "@/components/bits"
 import { EmptyLine, EmptyPage } from "@/components/empty-page"
 import { GateTip, useGate } from "@/components/gate"
@@ -32,13 +33,14 @@ import {
   type BackupTarget,
   type Database,
 } from "@/model/databases"
-import { restorePoints } from "@/model/database-restore"
+import { earlierPlace, restorePoints } from "@/model/database-restore"
 import {
   BackupSettings,
   useFirstTarget,
   useKeysFrom,
   useStartBackups,
 } from "@/routes/database/backup-settings"
+import { RestoreRows } from "@/components/restore-rows"
 import { DatabaseRestore, DatabaseRestores } from "@/routes/database/restore"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
@@ -85,7 +87,9 @@ export function DatabaseBackups({
   const props = { project, database, onOpen: setOpen }
   return (
     <div className="flex flex-col gap-5">
-      <DatabaseRestores project={project} database={database} />
+      <RestoreRows>
+        <DatabaseRestores project={project} database={database} />
+      </RestoreRows>
       {database.backups.standing.state === "notInstalled" && operator ? (
         <InstallAlert
           variant="warn"
@@ -247,6 +251,28 @@ function StartButtons({
   )
 }
 
+/** Taking a backup of a database now; nothing where that can't work. */
+export function useBackUpNow(project: string, database: Database) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const gate = useGate(project, "backUpDatabases")
+  // A base backup needs the log that is not archived, so it would fail too.
+  if (!database.backupAbilities?.onDemand || database.backups.archiveFailure)
+    return { act: undefined, dialog: null }
+  const act: Act = {
+    label: t("db.backup.now"),
+    itemIcon: ArchiveIcon,
+    gate,
+    blocked: database.backups.ready ? undefined : t("db.backup.starting"),
+    run: () =>
+      planner.ask(zeabur.planDatabaseBackupNow(project, database.engine, database.name), {
+        title: t("db.backup.planNow", database.name),
+        summary: backUpNowSummary(t, database),
+      }),
+  }
+  return { act, dialog: planner.dialog }
+}
+
 export function BackUpNow({
   project,
   database,
@@ -259,32 +285,12 @@ export function BackUpNow({
   /** The database, where the button is one of a list. */
   name?: string
 }) {
-  const t = useT()
-  const planner = useDraftPlanner(project)
-  const gate = useGate(project, "backUpDatabases")
-  // A base backup needs the log that is not archived, so it would fail too.
-  if (!database.backupAbilities?.onDemand || database.backups.archiveFailure) return null
-  const waits = database.backups.ready ? undefined : t("db.backup.starting")
-  const plan = () =>
-    planner.ask(zeabur.planDatabaseBackupNow(project, database.engine, database.name), {
-      title: t("db.backup.planNow", database.name),
-      summary: backUpNowSummary(t, database),
-    })
+  const { act, dialog } = useBackUpNow(project, database)
+  if (!act) return null
   return (
     <>
-      <GateTip gate={gate}>
-        <Button
-          variant="secondary"
-          size={size}
-          disabled={!!waits}
-          title={waits}
-          aria-label={name ? `${t("db.backup.now")} ${name}` : undefined}
-          onClick={plan}
-        >
-          {t("db.backup.now")}
-        </Button>
-      </GateTip>
-      {planner.dialog}
+      <ActButton act={act} variant="secondary" size={size} name={name} />
+      {dialog}
     </>
   )
 }
@@ -499,7 +505,7 @@ function RunRow({ project, database, onOpen, run }: TabProps & { run: Schemas.Ba
     <ListRow
       tone={stalled ? "warn" : TONE[run.outcome]}
       title={title}
-      sub={<RunNote run={run} engine={database.engine} stalled={stalled} />}
+      sub={<RunNote database={database} run={run} stalled={stalled} />}
     >
       {stalled ? <RemoveBackup project={project} database={database} run={run} /> : null}
       {restorable ? (
@@ -518,15 +524,13 @@ function RunRow({ project, database, onOpen, run }: TabProps & { run: Schemas.Ba
   )
 }
 
-function RunNote({
-  run,
-  engine,
-  stalled,
-}: {
+interface RunNoteProps {
+  database: Database
   run: Schemas.BackupRun
-  engine: Schemas.Database["engine"]
   stalled: boolean
-}) {
+}
+
+function RunNote({ database, run, stalled }: RunNoteProps) {
   const t = useT()
   if (run.error)
     return isRefused(run.error) ? (
@@ -539,16 +543,18 @@ function RunNote({
     )
   if (stalled) return t("db.backup.stalledNote")
   if (run.locationUnknown)
-    return t(engine === "postgresql" ? "dbBackups.placeUntilNext" : "dbBackups.placeUnknown")
-  if (run.outcome === "succeeded")
-    return run.location && !run.restoreFrom ? (
+    return t(
+      database.engine === "postgresql" ? "dbBackups.placeUntilNext" : "dbBackups.placeUnknown",
+    )
+  if (run.outcome === "succeeded") {
+    const place = earlierPlace(database, run)
+    return place ? (
       <>
-        {t("dbBackups.elsewhere")}
-        <Said
-          message={[run.location.destination, run.location.endpoint].filter(Boolean).join(" ")}
-        />
+        {t(run.restoreFrom ? "dbBackups.earlier" : "dbBackups.elsewhere")}
+        <Said message={place} />
       </>
     ) : null
+  }
   return (
     <>
       {t(`dbBackups.outcome.${run.outcome}`)}

@@ -130,17 +130,22 @@ impl Candidate {
     }
 }
 
-/// Whether the apply that `resume` is of wrote the index, which is now `held`.
-fn recorded(id: &Identity, held: Option<&DynamicObject>, resume: &[ResumedObject]) -> bool {
-    let Some(uid) = held.and_then(|h| h.metadata.uid.as_ref()) else {
+/// A confirmed revision Secret can identify the active record even if the index reply was lost.
+/// `already_recorded` checks its digest before resuming.
+fn recorded(id: &Identity, active: u32, uid: Option<&str>, resume: &[ResumedObject]) -> bool {
+    let Some(uid) = uid else {
         return false;
     };
-    let index = target(id, None);
+    let index = id.name();
+    let secret = id.secret(active);
     resume.iter().any(|o| {
         o.done
-            && o.target.kind == index.kind
-            && o.target.name == index.name
-            && o.uid.as_ref() == Some(uid)
+            && !o.deletes
+            && o.target.api_version == "v1"
+            && ((o.target.kind == "ConfigMap"
+                && o.target.name == index
+                && o.uid.as_deref() == Some(uid))
+                || (o.target.kind == "Secret" && o.target.name == secret))
     })
 }
 
@@ -199,6 +204,17 @@ async fn tried(
     let answer = match cluster.write(&request).await {
         Ok(written) => written.object.ok_or_else(invalid)?,
         Err(ClusterError::Status(status)) if status.reason == "AlreadyExists" => return Ok(None),
+        Err(e) if t.kind == "ConfigMap" => {
+            let problem = zeabur_apply::refusals::refused(
+                cluster,
+                "release index",
+                &request,
+                e,
+                &zeabur_apply::redact::SecretValues::default(),
+            )
+            .await;
+            return Err(ApiError::from(problem));
+        }
         Err(e) => {
             // Admission errors may quote the entire Secret. Preserve the error kind only.
             let problem = e.into_problem("release record");
@@ -363,21 +379,17 @@ pub(super) async fn prepare(
         .template(template)
         .map_err(|e| templates::problem(&e, 0, template))?;
     let (rendered, _) = templates::render(catalog, &offered, project, issuer, domain, inputs, 0)?;
+    let instance = rendered.labels.get(INSTANCE_LABEL).ok_or_else(invalid)?;
     let id = Identity {
         project: project.to_owned(),
         template: template.clone(),
-        instance: rendered
-            .labels
-            .get(INSTANCE_LABEL)
-            .ok_or_else(invalid)?
-            .clone(),
+        instance: instance.clone(),
     };
-    let held = current(cluster, &id).await?;
-    let (mut index, held) = held.map_or_else(
-        || (Index::default(), None),
-        |(index, object)| (index, Some(object)),
-    );
-    let recorded = recorded(&id, held.as_ref(), resume);
+    let (mut index, held) = current(cluster, &id)
+        .await?
+        .map_or_else(Default::default, |(index, object)| (index, Some(object)));
+    let uid = held.as_ref().and_then(|h| h.metadata.uid.as_deref());
+    let recorded = recorded(&id, index.active, uid, resume);
     let active = expected.unwrap_or(index.active);
     if index.active != active && !recorded {
         return Err(error(Error::Stale));
