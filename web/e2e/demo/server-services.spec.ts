@@ -268,9 +268,9 @@ test("a fresh review skips a service scaled to zero", async ({ page }) => {
   await conflict(page)
   await confirm.click()
   const dialog = page.getByRole("dialog")
-  await expect(dialog).toContainText("No services left to restart")
+  await expect(dialog).toContainText("No services to restart")
   await expect(dialog).toContainText("shop/api won't restart")
-  await expect(dialog).toContainText("No replicas")
+  await expect(dialog).toContainText("Set to 0 replicas.")
   await expect(dialog.getByRole("button")).toHaveAccessibleName("Close")
 })
 

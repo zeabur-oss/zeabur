@@ -30,7 +30,7 @@ test("Restart all services names what the server says may be down", async ({ pag
   await page.getByRole("menuitem", { name: "Restart all services" }).click()
   const dialog = page.getByRole("dialog", { name: "Restart all services" })
   await expect(dialog).toContainText(/redis.* may be down for a short time/)
-  await expect(dialog).toContainText(/web.*will replace its replicas step by step/)
+  await expect(dialog).toContainText(/web.*will replace replicas step by step/)
   await expect(dialog.getByRole("button", { name: "Restart" })).toBeEnabled()
 })
 

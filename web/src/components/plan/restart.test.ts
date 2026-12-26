@@ -52,12 +52,12 @@ test("the review leaves jobs and services without replicas out of the write", ()
     .map((r) => [r.title, "hint" in r ? r.hint : ""].join(" "))
     .join("\n")
   expect(text).toMatch(/^db may be down.*All replicas stop/)
-  expect(text).toContain("web will replace its replicas step by step")
+  expect(text).toContain("web will replace replicas step by step")
   expect(text).not.toContain("Connections keep working")
   expect(text).toMatch(/agent.*delet/i)
   expect(text).toContain("daily won't restart It still runs on schedule")
   expect(text).toContain("once won't restart Runs once")
-  expect(text).toContain("idle won't restart No replicas")
+  expect(text).toContain("idle won't restart Set to 0 replicas")
 })
 
 test("only an uninterrupted single restart can go ahead", () => {
@@ -88,6 +88,6 @@ test("services that stop for the same reason share a row, and scratch space has 
     { title: "a and b may be down for a short time" },
   ])
   expect(scratchRows(t, [loss("a"), loss("b")])).toEqual([
-    { title: "Temporary files of a and b are emptied", hint: "Files in /tmp aren't kept." },
+    { title: "Temporary files of a and b will be deleted", hint: "Files in /tmp aren't kept." },
   ])
 })
