@@ -1,3 +1,5 @@
+import type { Schemas } from "../../src/api/client"
+import { change } from "../api.ts"
 import { expect, test } from "../fixtures"
 import { changeMember } from "./change-member"
 
@@ -23,14 +25,16 @@ test("settings open the project's members, with its API tokens", async ({ page }
 })
 
 test("a refusal for API tokens leaves the project's members visible", async ({ page }) => {
-  await page.route("**/api/v1/members", async (route) => {
-    const response = await route.fetch()
-    const members = await response.json()
-    members.apiTokens = {
-      error: { code: 403, reason: "Forbidden", details: { kind: "serviceaccounts" } },
-    }
-    await route.fulfill({ response, json: members })
-  })
+  await change(page, "listMembers", [], (members) => ({
+    ...members,
+    apiTokens: {
+      error: {
+        code: 403,
+        reason: "Forbidden",
+        details: { kind: "serviceaccounts" },
+      } as Schemas.Status,
+    },
+  }))
   await page.goto(address)
   const tokens = page.getByRole("region", { name: "API tokens that can use this project" })
   await expect(tokens).toContainText("Viewing API tokens needs more permissions.")

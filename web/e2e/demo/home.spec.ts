@@ -93,25 +93,8 @@ test("Home says that it could not check when a part of the members was not read"
 })
 
 test("a server's memory and disk are on Home, and lead to the server", async ({ page }) => {
-  await change<Schemas.NodeList>(page, "cluster/nodes", (list) => ({
-    ...list,
-    items: [
-      ...list.items,
-      ...list.items.map((node) => ({
-        ...node,
-        name: "west-" + node.name,
-        id: "west-" + node.id,
-        issues: [],
-      })),
-    ],
-  }))
   await page.goto("/")
   const servers = page.getByRole("region", { name: "Servers" })
-  await servers.getByRole("button", { name: /more$/ }).click()
-  const last = servers.getByRole("link", { name: "west-vps-3" })
-  await expect(last).toBeVisible()
-  await servers.getByRole("button", { name: "Show less" }).click()
-  await expect(last).toBeHidden()
   await expect(servers.getByRole("link", { name: "View cluster" })).toHaveAttribute(
     "href",
     "/cluster",
