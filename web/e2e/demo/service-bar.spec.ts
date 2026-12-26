@@ -41,6 +41,8 @@ test("a website opens from the bar on every tab, and the other domains are one p
   // `www` only redirects, so it is not the one to open.
   await expect(open(page)).toHaveAttribute("href", "https://shop.example.com")
   await expect(open(page)).toHaveAttribute("target", "_blank")
+  // The button gets wider when the font arrives.
+  await page.evaluate(() => document.fonts.ready)
   const at = await button(page, "Restart").boundingBox()
   await page.getByRole("tab", { name: "Overview" }).click()
   await expect(page).not.toHaveURL(/tab=/)
