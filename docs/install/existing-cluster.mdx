@@ -117,7 +117,7 @@ Next, [invite members](../cluster/members.mdx) or [deploy your first service](..
 
 ## Give new services a public URL
 
-With an sslip.io domain, new services already get a public URL with HTTPS. When you deploy `web` in the `shop` project, the form suggests `web-shop.203.0.113.10.sslip.io`.
+With an sslip.io domain, new services already get a public URL with HTTPS. When you deploy `web` in the `shop` project, the form suggests `web-shop.203-0-113-10.sslip.io`.
 
 With your own domain, choose an application domain, such as `apps.example.com`, and point the DNS record for `*.apps.example.com` at the Ingress controller's address. Then update the same release:
 
@@ -215,7 +215,7 @@ Add `ca.crt` to the trusted certificates of your operating system or browser. Br
 </Step>
 </Steps>
 
-Then open the link that `helm install` printed and [create the admin account](#create-the-admin-account).
+Then open the link that `helm install` printed and [create the admin account](#create-the-admin-account). If your first sign-in is refused, wait half a minute and try again: kube-apiserver may still be connecting to Zeabur Identity.
 
 ## If something goes wrong
 
