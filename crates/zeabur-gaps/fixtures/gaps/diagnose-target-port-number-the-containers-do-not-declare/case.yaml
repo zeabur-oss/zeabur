@@ -1,0 +1,4 @@
+description: A Service that sends to a number the containers do not declare is not told, since a program can listen there.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

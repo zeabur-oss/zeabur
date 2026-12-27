@@ -17,10 +17,11 @@ check_doctor() {
   [[ $code -eq 0 || $code -eq 1 ]] || { echo "unexpected exit code $code"; return 1; }
   jq -e '
     def status(name): .checks[] | select(.name == name) | .status;
-    (.checks | map(.name)) == ["cluster-version", "components", "cluster-gaps",
+    (.checks | map(.name)) == ["cluster-version", "components", "cluster-gaps", "setup-rights",
       "zeabur-identity-installed", "zeabur-identity-client", "zeabur-identity-user", "zeabur-identity-issuer-trust"]
     and all(.checks[]; (.status | IN("ok", "warning", "critical", "skipped", "error"))
       and (.findings | type == "array") and (.fix == null or (.fix | type == "string")))
+    and status("setup-rights") == "ok"
     and (status("components") | IN("ok", "warning"))
     and status("zeabur-identity-installed") == "skipped"
     and status("zeabur-identity-client") == "skipped"

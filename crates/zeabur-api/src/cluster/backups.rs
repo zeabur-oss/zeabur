@@ -11,9 +11,10 @@
 //! | `GET /api/v1/cluster/backups/{backup}/projects` | the projects one backup can bring back (see [`super::backup_projects`]) |
 //! | `GET /api/v1/cluster/backups/deleted-projects` | the projects only the backups still hold (see [`super::backup_projects`]) |
 //!
-//! A project restore never brings back routes. The domains come back last: `attachDomains`
-//! restores only the routes from the backup, and refuses while another project serves one of
-//! their hostnames; `moveDomains` moves them from that project.
+//! A project restore never brings back routes. A copy of a project that still exists gets none, so
+//! it takes no hostname from it. A project that was gone gets its domains back last:
+//! `attachDomains` restores only the routes from the backup, and refuses while another project
+//! serves one of their hostnames.
 //!
 //! Everything is read and written as the person; RBAC on `velero.io` and on Secrets in Velero's
 //! namespace decides. Velero's API not being served is an answer (`not-installed`), not an error.
@@ -28,7 +29,6 @@ use std::collections::BTreeMap;
 use axum::extract::State;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use kube::api::TypeMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -73,7 +73,7 @@ const SHOWN: usize = 100;
 const HIDDEN: &str = "(hidden)";
 
 /// The cluster's backups as Velero keeps them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterBackups {
     /// Why Velero's objects could not be read: `404 NotFound` when Velero is not installed, the
@@ -361,10 +361,10 @@ pub enum BackupsPlanRequest {
         #[serde(default = "default_cron")]
         #[schema(default = "0 3 * * *")]
         cron: String,
-        /// How many days each backup is kept.
-        #[serde(rename = "keepDays", default = "default_keep_days")]
+        /// Days to keep backups. Omit to keep the current retention or start with a week.
+        #[serde(rename = "keepDays", skip_serializing_if = "Option::is_none")]
         #[schema(minimum = 1, maximum = 365, default = 7)]
-        keep_days: u32,
+        keep_days: Option<u32>,
         /// The namespaces to back up; empty for every namespace.
         #[serde(default)]
         namespaces: Vec<String>,
@@ -389,32 +389,18 @@ pub enum BackupsPlanRequest {
         #[schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")]
         into: Option<String>,
     },
-    /// Move every route of `from` to `to`: delete each from `from` and create it in `to`. A route
-    /// that Helm, Argo CD or Flux manages stays.
-    MoveDomains {
-        /// The project the routes leave.
-        from: String,
-        /// The project they move to.
-        to: String,
-    },
-    /// Restore only the routes of one namespace of a backup into the project `to`. Refused while
+    /// Restore only the routes of one namespace of a backup, under its own name. Refused while
     /// another project serves one of their hostnames.
     AttachDomains {
         /// The backup.
         backup: String,
-        /// The namespace in the backup.
+        /// The project, in the backup and in the cluster.
         namespace: String,
-        /// The project the routes go to.
-        to: String,
     },
 }
 
 fn default_cron() -> String {
     v::DEFAULT_CRON.to_owned()
-}
-
-const fn default_keep_days() -> u32 {
-    v::DEFAULT_KEEP_DAYS
 }
 
 impl std::fmt::Debug for BackupsPlanRequest {
@@ -461,20 +447,10 @@ impl std::fmt::Debug for BackupsPlanRequest {
                 .field("namespace", namespace)
                 .field("into", into)
                 .finish(),
-            Self::MoveDomains { from, to } => f
-                .debug_struct("MoveDomains")
-                .field("from", from)
-                .field("to", to)
-                .finish(),
-            Self::AttachDomains {
-                backup,
-                namespace,
-                to,
-            } => f
+            Self::AttachDomains { backup, namespace } => f
                 .debug_struct("AttachDomains")
                 .field("backup", backup)
                 .field("namespace", namespace)
-                .field("to", to)
                 .finish(),
         }
     }
@@ -510,16 +486,13 @@ pub struct BackupsPlan {
     /// What a `restore` plan copies, and what to check before it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<restore_copy::Copy>,
-    /// The hostnames a `moveDomains` or `attachDomains` plan moves or brings back.
+    /// The hostnames an `attachDomains` plan brings back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
     /// The hostnames of an `attachDomains` plan that another project serves. While there are
     /// any, the plan writes nothing and apply refuses it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<Held>,
-    /// The routes a `moveDomains` plan leaves, because a tool manages them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub managed: Vec<String>,
 }
 
 /// A plan to carry out.
@@ -585,14 +558,20 @@ where
         .transpose()
 }
 
+/// The locations in Velero's `namespace`; `None` when Velero is not installed.
+pub(crate) async fn locations(
+    cluster: &dyn Cluster,
+    namespace: &str,
+) -> Result<Option<Vec<BackupStorageLocation>>, ApiError> {
+    list(cluster, &v::LOCATIONS, Some(namespace)).await
+}
+
 /// The locations and schedules in Velero's `namespace`.
 pub(crate) async fn objects(cluster: &dyn Cluster, namespace: &str) -> Result<Found, ApiError> {
-    let within = Some(namespace);
-    let Some(locations) = list::<BackupStorageLocation>(cluster, &v::LOCATIONS, within).await?
-    else {
+    let Some(locations) = locations(cluster, namespace).await? else {
         return Ok(Found::NotInstalled);
     };
-    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, within)
+    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, Some(namespace))
         .await?
         .unwrap_or_default();
     Ok(Found::Read(Objects {
@@ -788,13 +767,20 @@ where
     K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
 {
     let resource = read.resource();
-    match crate::cluster::modules::read_in(cluster, read, namespace)
+    let result = crate::cluster::modules::read_in(cluster, read, namespace)
         .await
-        .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?
-    {
+        .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?;
+    Ok(parsed(&result))
+}
+
+fn parsed<K>(result: &Reading<Status>) -> Option<Parsed<K>>
+where
+    K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
+{
+    match result {
         Reading::Objects(objects) => {
             let mut parsed = Parsed::default();
-            for object in &objects {
+            for object in objects {
                 match zeabur_modules::try_parsed(object) {
                     Ok(object) => parsed.objects.push(object),
                     Err(error) => parsed.unparsed.push(Unparsed {
@@ -805,13 +791,13 @@ where
                     }),
                 }
             }
-            Ok(Some(parsed))
+            Some(parsed)
         }
-        Reading::NotInstalled(_) => Ok(None),
-        Reading::Refused(refusal) => Ok(Some(Parsed {
-            refusal: Some(refusal),
+        Reading::NotInstalled(_) => None,
+        Reading::Refused(refusal) => Some(Parsed {
+            refusal: Some(refusal.clone()),
             ..Parsed::default()
-        })),
+        }),
     }
 }
 
@@ -889,25 +875,40 @@ pub(super) struct VeleroBackups {
 
 /// The backups Velero keeps; none when it is not installed.
 pub(super) async fn velero_backups(cluster: &dyn Cluster) -> Result<VeleroBackups, ApiError> {
-    let failed = |error| VeleroBackups {
-        error: Some(error),
-        ..VeleroBackups::default()
-    };
-    let namespace = match velero_namespace(cluster).await? {
-        Velero::In(namespace) => namespace,
-        Velero::Several(namespaces) => {
-            return Ok(failed(several_veleros(&namespaces).0.to_status()));
-        }
-        Velero::NotInstalled(_) => return Ok(VeleroBackups::default()),
-        Velero::Refused(error) => return Ok(failed(error)),
-    };
-    let read = reading::<VeleroBackup>(cluster, &velero::BACKUPS, Some(&namespace))
+    Ok(backup_history(cluster, &velero_namespace(cluster).await?)
         .await?
-        .unwrap_or_default();
-    Ok(VeleroBackups {
+        .0)
+}
+
+pub(super) async fn backup_history(
+    cluster: &dyn Cluster,
+    at: &Velero,
+) -> Result<(VeleroBackups, Option<Reading<Status>>), ApiError> {
+    let error = match at {
+        Velero::In(namespace) => {
+            let runs = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, Some(namespace))
+                .await
+                .map_err(|e| ApiError::from(e.into_problem(&velero::BACKUPS.resource().key())))?;
+            return Ok((history(&parsed(&runs).unwrap_or_default()), Some(runs)));
+        }
+        Velero::Several(namespaces) => Some(several_veleros(namespaces).0.to_status()),
+        Velero::NotInstalled(_) => None,
+        Velero::Refused(error) => Some(error.clone()),
+    };
+    Ok((
+        VeleroBackups {
+            error,
+            ..VeleroBackups::default()
+        },
+        None,
+    ))
+}
+
+fn history(read: &Parsed<VeleroBackup>) -> VeleroBackups {
+    VeleroBackups {
         error: read.error().cloned(),
-        backups: newest_first(&read, &BTreeMap::new(), &[], &Parsed::default()),
-    })
+        backups: newest_first(read, &BTreeMap::new(), &[], &Parsed::default()),
+    }
 }
 
 /// The cluster's backups through Velero: its locations with whether Velero reaches them, its
@@ -1138,8 +1139,8 @@ struct Computed {
     writes: Vec<ClusterWrite>,
     /// What a restore copies, before the backup's list is read.
     copy: Option<restore_copy::Copy>,
-    /// The hostnames a move moves or an attach brings back, and the routes a move leaves.
-    moved: (Vec<String>, Vec<String>),
+    /// The hostnames an attach brings back.
+    hosts: Vec<String>,
     /// The hostnames of an attach that another project serves.
     held: Vec<Held>,
 }
@@ -1233,9 +1234,7 @@ where
 }
 
 /// The location Zeabur edits: the default one, else the one named `default`.
-pub(crate) fn chosen_location(
-    locations: &[BackupStorageLocation],
-) -> Option<&BackupStorageLocation> {
+fn chosen_location(locations: &[BackupStorageLocation]) -> Option<&BackupStorageLocation> {
     locations
         .iter()
         .find(|l| v::location(l).default)
@@ -1243,6 +1242,36 @@ pub(crate) fn chosen_location(
             locations
                 .iter()
                 .find(|l| l.metadata.name.as_deref() == Some(v::LOCATION))
+        })
+}
+
+/// The location that holds `backup`: the one it names, and no other when that one is gone. Velero
+/// writes the name into every backup it runs; without one it is the default location.
+pub(crate) fn location_of<'a>(
+    backup: &VeleroBackup,
+    locations: &'a [BackupStorageLocation],
+) -> Result<&'a BackupStorageLocation, ApiError> {
+    let named = backup.spec.storage_location.as_deref();
+    named
+        .filter(|name| !name.is_empty())
+        .map_or_else(
+            || chosen_location(locations),
+            |name| {
+                locations
+                    .iter()
+                    .find(|l| l.metadata.name.as_deref() == Some(name))
+            },
+        )
+        .ok_or_else(|| {
+            let backup = backup.metadata.name.as_deref().unwrap_or_default();
+            ApiError::from(Problem::new(
+                Kind::NotFound,
+                format!(
+                    "Backup {backup} is in the storage location {}, which Velero doesn't have. \
+                     Add the location again to use the backup.",
+                    named.unwrap_or(v::LOCATION)
+                ),
+            ))
         })
 }
 
@@ -1480,40 +1509,6 @@ async fn namespace_object(
         .transpose()
 }
 
-/// The routes of `namespace` with their `apiVersion` and `kind`, read as the person. This is an
-/// edge: a route is a `DynamicObject`, because a move copies its spec as read, with the fields
-/// Zeabur's types do not know.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a route is a `DynamicObject`, because a move copies its spec as read, with the fields Zeabur's types do not know"
-)]
-async fn routes_of(
-    cluster: &dyn Cluster,
-    namespace: &str,
-) -> Result<Vec<(ResourceRef, DynamicObject)>, ApiError> {
-    let mut out = Vec::new();
-    for resource in routes() {
-        let listed = cluster
-            .list_objects(&resource, Some(namespace))
-            .await
-            .map_err(|e| {
-                read_problem(
-                    e,
-                    &format!("{} in {namespace}", resource.resource),
-                    list_read(&resource.group, &resource.resource, Some(namespace)),
-                )
-            })?;
-        for mut route in listed.into_iter().flatten() {
-            route.types = Some(TypeMeta {
-                api_version: resource.api_version(),
-                kind: resource.kind.clone(),
-            });
-            out.push((resource.clone(), route));
-        }
-    }
-    Ok(out)
-}
-
 /// The namespace of a copy: a project like a new one, enforcing the Pod Security level of the
 /// original, so its pods run there as they ran in the original. It warns at `restricted`, as a new
 /// project does.
@@ -1555,11 +1550,17 @@ fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
 /// The backup `backup` in Velero's namespace `namespace`, once it has finished and holds
 /// `source`.
 async fn finished_backup(
+    state: &AppState,
     cluster: &dyn Cluster,
     namespace: &str,
     backup: &str,
     source: &str,
-) -> Result<(), ApiError> {
+    whole_project: bool,
+) -> Result<Option<v::Inventory>, ApiError> {
+    use velero::holds::Holds;
+    if source.is_empty() {
+        return Err(invalid("Choose the namespace to restore.".to_owned()));
+    }
     let found: VeleroBackup = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
         .await
@@ -1583,10 +1584,30 @@ async fn finished_backup(
             "Backup {backup} has not finished, so it cannot be restored."
         )));
     }
-    if let Some(problem) = v::restore_problem(&view.namespaces, source) {
-        return Err(invalid(problem));
+    let missing = || invalid(format!("The backup doesn't hold the namespace {source}."));
+    if whole_project && found.spec.holds_whole_projects() != Holds::Yes {
+        return Err(invalid(format!(
+            "Zeabur can't confirm that the backup covers the whole project {source}."
+        )));
     }
-    Ok(())
+    let inventory = match found.spec.takes_namespace(source) {
+        Holds::Yes => None,
+        Holds::No => return Err(missing()),
+        Holds::Unclear => {
+            let list = backup_download::resource_list(state, cluster, backup).await?;
+            if !list
+                .get("v1/Namespace")
+                .is_some_and(|names| names.iter().any(|name| name == source))
+            {
+                return Err(missing());
+            }
+            Some(v::inventory(&list, source))
+        }
+    };
+    let locations = locations(cluster, namespace)
+        .await?
+        .ok_or_else(not_installed)?;
+    location_of(&found, &locations).map(|_location| inventory)
 }
 
 /// The namespace `source` as it is in `backup`, with only the fields Velero brings back: its
@@ -1633,7 +1654,7 @@ async fn restore_writes(
     made: Option<&str>,
     computed: &mut Computed,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
-    finished_backup(cluster, namespace, backup, source).await?;
+    let inventory = finished_backup(state, cluster, namespace, backup, source, true).await?;
     let original = namespace_object(cluster, source).await?;
     let name = made.unwrap_or_default();
     let mut writes = Vec::new();
@@ -1694,7 +1715,7 @@ async fn restore_writes(
         source: source.to_owned(),
         into: into.unwrap_or(source).to_owned(),
         same_name: into.is_none(),
-        inventory: None,
+        inventory,
         error: None,
     });
     let object = value(&v::restore_object(namespace, name, backup, source, into))?;
@@ -1703,12 +1724,12 @@ async fn restore_writes(
     Ok(writes)
 }
 
-/// The hostnames among `hosts` that a route outside `to` serves, read as the person across the
+/// The hostnames among `hosts` that a route outside `source` serves, read as the person across the
 /// cluster.
 async fn held_elsewhere(
     cluster: &dyn Cluster,
     hosts: &[String],
-    to: &str,
+    source: &str,
 ) -> Result<Vec<Held>, ApiError> {
     let mut held = Vec::new();
     for resource in routes() {
@@ -1722,7 +1743,7 @@ async fn held_elsewhere(
         for route in listed.into_iter().flatten() {
             let route = v::Route::try_from(route).map_err(|e| unreadable(&e))?;
             let project = route.metadata().namespace.clone().unwrap_or_default();
-            if project == to {
+            if project == source {
                 continue;
             }
             held.extend(
@@ -1763,106 +1784,38 @@ async fn backup_hosts(
     Ok(hosts)
 }
 
-/// The restore of only the routes of `source` in `backup` into `to`, named `made`; nothing
-/// while another project serves one of their hostnames.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one per part of the request and of the plan"
-)]
+/// The restore of only the routes of `source` in `backup`, named `made`; nothing while
+/// another project serves one of their hostnames.
 async fn attach_writes(
     state: &AppState,
     cluster: &dyn Cluster,
     namespace: &str,
     backup: &str,
     source: &str,
-    to: &str,
     made: Option<&str>,
     computed: &mut Computed,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
-    finished_backup(cluster, namespace, backup, source).await?;
-    namespace_object(cluster, to).await?.ok_or_else(|| {
+    finished_backup(state, cluster, namespace, backup, source, false).await?;
+    namespace_object(cluster, source).await?.ok_or_else(|| {
         ApiError::from(Problem::new(
             Kind::NotFound,
-            format!("There is no namespace {to}."),
+            format!("There is no namespace {source}."),
         ))
     })?;
     let hosts = backup_hosts(state, cluster, backup, source).await?;
-    computed.held = held_elsewhere(cluster, &hosts, to).await?;
-    computed.moved.0 = hosts;
+    computed.held = held_elsewhere(cluster, &hosts, source).await?;
+    computed.hosts = hosts;
     if !computed.held.is_empty() {
         return Ok(Vec::new());
     }
     let name = made.unwrap_or_default();
-    let object = value(&v::domains_restore(namespace, name, backup, source, to))?;
+    let object = value(&v::domains_restore(namespace, name, backup, source))?;
     Ok(vec![create(
         &v::RESTORES.resource(),
         namespace,
         name,
         object,
     )])
-}
-
-/// The move of every route of `from` to `to`; each is deleted from `from`, then created in `to`.
-async fn move_writes(
-    cluster: &dyn Cluster,
-    from: &str,
-    to: &str,
-) -> Result<(Vec<ClusterWrite>, Vec<String>, Vec<String>), ApiError> {
-    if from == to {
-        return Err(invalid(
-            "Choose another project to move the domains to.".to_owned(),
-        ));
-    }
-    for name in [from, to] {
-        if namespace_object(cluster, name).await?.is_none() {
-            return Err(ApiError::from(Problem::new(
-                Kind::NotFound,
-                format!("There is no namespace {name}."),
-            )));
-        }
-    }
-    let mut writes = Vec::new();
-    let mut hosts = Vec::new();
-    let mut managed = Vec::new();
-    for (resource, before) in routes_of(cluster, from).await? {
-        let kind = &resource.kind;
-        let metadata = &before.metadata;
-        let name = metadata.name.clone().unwrap_or_default();
-        if zeabur_model::adapters::provenance::detect_tool(metadata).is_some() {
-            managed.push(format!("{kind}/{name}"));
-            continue;
-        }
-        let taken = cluster
-            .find_object(&resource, Some(to), &name)
-            .await
-            .map_err(|e| {
-                read_problem(
-                    e,
-                    &format!("{kind} {name} in {to}"),
-                    get_read(&resource.group, &resource.resource, Some(to), &name),
-                )
-            })?;
-        if taken.is_some() {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                format!("{to} already has a {kind} named {name}; delete or rename it first."),
-            )));
-        }
-        let route = v::Route::try_from(before.clone()).map_err(|e| unreadable(&e))?;
-        hosts.extend(route.hosts());
-        let mut delete = ClusterWrite::delete(
-            WriteTarget::of(&resource, from, &name),
-            metadata.uid.clone(),
-            metadata.resource_version.clone(),
-        );
-        delete.before_yaml = crate::writes::yaml(&value(&before)?);
-        writes.push(delete);
-        let moved = value(&v::moved_route(&route, to))?;
-        writes.push(create(&resource, to, &name, moved));
-    }
-    hosts.sort();
-    hosts.dedup();
-    Ok((writes, hosts, managed))
 }
 
 /// Whether Velero's node agent runs in `namespace`; `None` when the person may not list
@@ -1890,7 +1843,7 @@ async fn compute(
     let mut computed = Computed {
         writes: Vec::new(),
         copy: None,
-        moved: (Vec::new(), Vec::new()),
+        hosts: Vec::new(),
         held: Vec::new(),
     };
     let schedule = zeabur_schedule(&objects.schedules);
@@ -2021,15 +1974,9 @@ async fn compute(
             )
             .await?
         }
-        BackupsPlanRequest::MoveDomains { from, to } => {
-            let (writes, hosts, managed) = move_writes(cluster, from, to).await?;
-            computed.moved = (hosts, managed);
-            writes
-        }
         BackupsPlanRequest::AttachDomains {
             backup,
             namespace: source,
-            to,
         } => {
             attach_writes(
                 state,
@@ -2037,7 +1984,6 @@ async fn compute(
                 namespace,
                 backup,
                 source,
-                to,
                 made,
                 &mut computed,
             )
@@ -2129,6 +2075,11 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Json(request): Json<BackupsPlanRequest>,
 ) -> Result<Json<BackupsPlan>, ApiError> {
+    if let BackupsPlanRequest::Schedule { cron, .. } = &request
+        && !cron::numeric(cron)
+    {
+        return Err(invalid("Enter five cron fields, such as 0 3 * * *.".into()));
+    }
     let sealer = crate::writes::sealer(&state, cluster.as_ref()).await?;
     let namespace = installed_velero(cluster.as_ref()).await?;
     let Found::Read(objects) = objects(cluster.as_ref(), &namespace).await? else {
@@ -2142,8 +2093,7 @@ pub(crate) async fn plan(
         | BackupsPlanRequest::AttachDomains { backup, .. } => Some(v::backup_name(backup, &at)),
         BackupsPlanRequest::Location { .. }
         | BackupsPlanRequest::Schedule { .. }
-        | BackupsPlanRequest::Pause { .. }
-        | BackupsPlanRequest::MoveDomains { .. } => None,
+        | BackupsPlanRequest::Pause { .. } => None,
     };
     let mut computed = compute(
         &state,
@@ -2154,9 +2104,10 @@ pub(crate) async fn plan(
         &sealer,
     )
     .await?;
-    if let (Some(copy), BackupsPlanRequest::Restore { backup, .. }) =
-        (computed.copy.as_mut(), &request)
-    {
+    if let (Some(copy), BackupsPlanRequest::Restore { backup, .. }) = (
+        computed.copy.as_mut().filter(|c| c.inventory.is_none()),
+        &request,
+    ) {
         match backup_download::resource_list(&state, cluster.as_ref(), backup).await {
             Ok(list) => copy.inventory = Some(v::inventory(&list, &copy.source)),
             Err(e) => copy.error = Some(e.0.to_status()),
@@ -2181,9 +2132,8 @@ pub(crate) async fn plan(
         backup,
         restore,
         copy: computed.copy,
-        hosts: computed.moved.0,
+        hosts: computed.hosts,
         held: computed.held,
-        managed: computed.moved.1,
     }))
 }
 
@@ -2225,15 +2175,11 @@ fn out_of_scope(
                     write.write,
                     Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
                 ))
-    } else if target.is("", "namespaces") {
-        creates
+    } else {
+        target.is("", "namespaces")
+            && creates
             && matches!(request, BackupsPlanRequest::Restore { namespace: source, into, .. }
                 if target.name == *source || into.as_deref().map(str::trim) == Some(&target.name))
-    } else {
-        routes().iter().any(|r| target.is(&r.group, &r.resource))
-            && matches!(request, BackupsPlanRequest::MoveDomains { from, to }
-                if (target.namespace == *from && matches!(write.write, Write::Delete { .. }))
-                    || (target.namespace == *to && creates))
     };
     (!fits).then_some("a backups plan does not make that write")
 }
@@ -2320,14 +2266,14 @@ mod tests {
     }
 
     #[test]
-    fn a_schedule_left_out_is_daily_at_three_kept_a_week() {
+    fn a_schedule_left_out_is_daily_at_three_and_leaves_retention_alone() {
         let request: BackupsPlanRequest =
             serde_json::from_value(serde_json::json!({"op":"schedule"})).unwrap();
         assert_eq!(
             request,
             BackupsPlanRequest::Schedule {
                 cron: "0 3 * * *".to_owned(),
-                keep_days: 7,
+                keep_days: None,
                 namespaces: Vec::new(),
             }
         );

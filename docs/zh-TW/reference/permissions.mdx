@@ -3,7 +3,7 @@ title: 權限
 description: 對照成員角色、管理員帳號與 Kubernetes RBAC，確認每項操作的存取範圍和登入能維持多久。
 ---
 
-看得到專案卻讀不到日誌時，先確認自己在這個專案的角色：**檢視者**只能看狀態和事件，**開發者**才能讀日誌、讀 Secret 和部署。Zeabur 開源版用你自己的身分呼叫 kube-apiserver，能不能做由 Kubernetes RBAC 決定。
+看得到專案卻讀不到日誌時，先確認自己在這個專案的角色：**檢視者**可以看狀態、事件和設定，看不到日誌和 Secret，**開發者**才能讀日誌、讀 Secret 和部署。Zeabur 開源版用你自己的身分呼叫 kube-apiserver，能不能做由 Kubernetes RBAC 決定。
 
 設定成員角色的步驟見[成員](../cluster/members.mdx)。用本機 [`zeaburctl ui`](./zeaburctl.mdx) 時，權限就是 kubeconfig 的權限。下面的成員角色由 Helm chart 提供，管理員邀請成員時綁定。
 
@@ -98,7 +98,7 @@ zeabur.com/skipped-suggestions
 
 連得到 registry 的開發者，也能從 registry 的 `/v2/_catalog` 列出每個映像檔儲存庫的名稱，格式是 `<專案>/<服務>`。`zeaburctl up` 和網頁介面上傳的資料夾放在 `<專案>/<服務>/source`，讀不到也列不出來。registry 沒有能單獨關掉這份清單的設定。
 
-管理員儲存成員或 API 權杖的權限時，Zeabur 開源版才會建立 registry 的 binding，而且只在 registry 跑在叢集內時建立。之後才安裝 registry 的話，請重新儲存每位開發者的權限。開發者最後一個擔任開發者的專案被刪除後，這個 binding 會留到下次儲存他的權限為止。
+管理員儲存成員或 API 權杖的權限時，Zeabur 開源版才會建立 registry 的 binding，而且只在 registry 跑在叢集內時建立。如果之後才安裝 registry，下次修改權限時，只要成員或 API 權杖仍在至少一個專案擔任開發者，就會建立這個 binding。開發者最後一個擔任開發者的專案被刪除後，這個 binding 會留到下次儲存他的權限為止。
 
 ## API 權杖與 RBAC
 
@@ -121,13 +121,13 @@ Zeabur Identity 的帳號分成兩種。在**成員**把某人設為**管理員*
 | | 一般帳號 | 管理員帳號 |
 |---|---|---|
 | 登入方式 | Zeabur Identity 開放的每一種：通行密鑰，以及有設定的 GitHub、Google | 通行密鑰、密碼加上驗證器 App 的驗證碼，或[標記為一定會要求第二項驗證](https://oss.zeabur.com/zh-TW/docs/identity/users/upstream-sign-in#讓管理員透過提供者登入)的登入服務。可以在[登入設定](#登入設定)更改 |
-| 權限 | 成員頁給的專案角色，加上另外綁定的 RBAC 規則 | 整個叢集的完整權限：權杖帶 `admins` 群組，綁定 `cluster-admin` |
+| 權限 | 成員頁給的專案角色，加上另外綁定的 RBAC 規則 | 整個叢集的完整權限：權杖帶 `admins` 群組，在 Kubernetes 裡是 `zeabur:admins`，綁定 `cluster-admin` |
 
 管理員帳號登入後就能做任何事，中間沒有再確認的步驟。所以管理員最好另外有一個一般帳號處理日常工作，只有要改叢集、管理成員時才用管理員帳號登入。要更嚴格，可以開啟下方的 [AAL3](#只接受不會同步的通行密鑰aal3)。
 
 一般帳號權限不夠時，畫面會說需要更多權限，並列出缺少的規則。把這份清單交給管理員，請他調整你的角色或幫你處理。
 
-把成員設為**管理員**後，他就不能再只用密碼、GitHub 或 Google 登入，原本用 GitHub 或 Google 登入的工作階段會在下次換權杖時結束。
+預設情況下，把成員設為**管理員**後，他就不能再只用密碼登入。用 GitHub 或 Google 登入時，要先把那個登入方式標成一定會要求第二項驗證。原本用 GitHub 或 Google 登入的工作階段會在下次換權杖時結束。
 
 第一位管理員透過 Zeabur Identity 的設定連結註冊。在命令列也能邀請管理員，或改變既有帳號的類型：
 
@@ -180,12 +180,12 @@ Dashboard 和隨附的 Identity 共用 `global.session` 設定。若使用外部
 
 | 設定 | ConfigMap 的鍵和值 | 預設 | 作用 |
 |---|---|---|---|
-| 管理員閒置多久登出 | `teams`：`single`（1 小時）或 `multiple`（15 分鐘） | `single`，1 小時 | 選 15 分鐘時，管理員帳號閒置 15 分鐘就結束。 |
+| 多久沒有使用就登出 | `teams`：`single`（1 小時）或 `multiple`（15 分鐘） | `single`，1 小時 | 選 15 分鐘時，管理員帳號閒置 15 分鐘就結束。 |
 | 只能使用安全金鑰（AAL3） | `admin-sign-in`：`two-factor`（關閉）或 `device-bound-passkey`（開啟） | `two-factor`，關閉 | 開啟後，管理員帳號只接受不會同步的通行密鑰，閒置 15 分鐘就結束。 |
 
 安裝時不知道叢集是一個團隊在用還是多個團隊共用，所以一律從 1 小時開始。只有一個團隊的叢集，管理員通常就是唯一在用的人，閒置時間和一般帳號一樣。多個團隊共用叢集時，記得改成 15 分鐘。
 
-這兩項沒有 Helm value，因為 Zeabur Identity 不在 Zeabur 開源版的 chart 裡。在**叢集** → **設定**改，或用 kubectl 改同一個 ConfigMap：
+Zeabur 開源版的 chart 預設會安裝 Zeabur Identity。這兩項設定可以在**叢集** → **設定**修改，或用 kubectl 改同一個 ConfigMap：
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

@@ -7,6 +7,7 @@ import { docsUrl } from "@/lib/docs"
 const keys = [
   "about",
   "checkUpdates",
+  "settings",
   "services",
   "hide",
   "hideOthers",

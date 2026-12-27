@@ -16,9 +16,18 @@ async function postgres(page: Page, change: (db: Schemas.Database) => Schemas.Da
 }
 
 test("a project that does not exist says so and leads to the projects", async ({ page }) => {
+  await page.goto("/projects/shop")
+  const sidebar = page.getByRole("navigation", { name: "Project sections" })
+  const pages = sidebar.getByRole("link", {
+    name: /^(Create service|Settings|Overview|Data|Changes)$/,
+  })
+  await expect(sidebar.getByRole("link", { name: "Create service" })).toBeVisible()
   await page.goto("/projects/nowhere")
   const main = page.getByRole("main")
   await expect(main).toContainText("There's no project named nowhere")
+  await expect(sidebar.getByRole("link", { name: "Projects", exact: true })).toBeVisible()
+  await expect(sidebar.getByRole("button", { name: "Switch project" })).toBeVisible()
+  await expect(pages).toBeHidden()
   await main.getByRole("link", { name: "Back to projects" }).click()
   await expect(page).toHaveURL(/\/projects$/)
 })
@@ -50,7 +59,7 @@ test("Home reads the problems again when the person comes back to it, not on a t
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
-  await expect(state).not.toContainText("couldn't check everything")
+  await expect(state).not.toContainText("Couldn't check everything")
   const first = reads
   await page.clock.runFor("02:00")
   expect(reads).toBe(first)
@@ -60,7 +69,7 @@ test("Home reads the problems again when the person comes back to it, not on a t
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
-    await expect(state).toContainText("couldn't check everything", { timeout: 500 })
+    await expect(state).toContainText("Couldn't check everything", { timeout: 500 })
   }).toPass()
 })
 
@@ -265,7 +274,7 @@ test("a database that starts says so once", async ({ page }) => {
     status: { health: "progress", word: "rollingOut" },
   }))
   const main = page.getByRole("main")
-  await expect(main.getByText(/^Starting/)).toHaveCount(1)
+  await expect(main.getByText(/^Rolling out/)).toHaveCount(1)
 })
 
 test("a database whose backups have no storage does not deny the ones listed", async ({ page }) => {
@@ -298,6 +307,7 @@ test("a copy the browser refuses shows its text selected", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Copy name for kubectl" }).click()
   const field = page.getByRole("textbox", { name: "Text to copy" })
   await expect(field).toHaveValue("deployment/web")
+  await expect(page.getByRole("menu")).toHaveCount(0)
   await expect(field).toBeFocused()
   const selected = await field.evaluate((node: HTMLTextAreaElement) =>
     node.value.slice(node.selectionStart, node.selectionEnd),
@@ -309,7 +319,7 @@ test("an invitation whose copy the browser refuses is copied by hand", async ({ 
   await refuseCopies(page)
   await page.goto("/members")
   await page.getByRole("button", { name: "Invite member" }).click()
-  await page.getByRole("textbox", { name: "User name" }).fill("erin")
+  await page.getByRole("textbox", { name: "Username" }).fill("erin")
   await page.getByRole("button", { name: "Review changes" }).click()
   await page.getByRole("button", { name: "Invite erin" }).click()
   const invitation = page.getByRole("dialog", { name: "Link for erin" })

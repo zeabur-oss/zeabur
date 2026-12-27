@@ -1,0 +1,5 @@
+description: Deployment api runs no replica. Its Service's selector can name a label that only a running pod gets, so nothing is told.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: api

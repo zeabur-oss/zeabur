@@ -1,10 +1,11 @@
 // Who can use a server: every service, or only the ones ticked. The form is the drawer's first
-// step; the second says what the change does before anything is written.
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+// step; the second says what the change does before anything is written. Opening a server to every
+// service does not wait for the list of services.
+import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
+import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { nodesQuery, refresh } from "@/api/queries"
+import { refreshNodes } from "@/api/queries"
 import { applyReservation, reservationPlanQuery, reservationQuery } from "@/api/reservation"
 import { PlanDiffs } from "@/components/cluster-plan"
 import { LoadingRows } from "@/components/page"
@@ -16,80 +17,84 @@ import {
   isChanged,
   reservationForm,
   reservationRequest,
+  workloadKey,
   workloadName,
   type ReservationForm,
 } from "@/model/reservation"
-import { ReserveFields } from "@/routes/cluster/server-reserve-fields"
+import { Others, Services, WhoField, type Who } from "@/routes/cluster/server-reserve-fields"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
-export function ReserveDrawer({ node, onClose }: { node: string; onClose: () => void }) {
-  const t = useT()
-  const read = useQuery(reservationQuery(node))
-  if (read.data) return <Reserve node={node} data={read.data} onClose={onClose} />
-  return (
-    <FormDrawer
-      title={t("reserve.title", node)}
-      onClose={onClose}
-      footer={<ReviewFooter onCancel={onClose} onReview={() => undefined} disabled />}
-    >
-      {isUnread(read) ? (
-        <Problem error={read.error} />
-      ) : (
-        <LoadingRows label={t("common.loading")} rows={4} />
-      )}
-    </FormDrawer>
-  )
-}
-
-function Reserve({
-  node,
-  data,
+export function ReserveDrawer({
+  node: { name, reserved: now },
   onClose,
 }: {
-  node: string
-  data: Schemas.Reservation
+  node: Schemas.NodeView
   onClose: () => void
 }) {
   const t = useT()
-  // What the form was opened with: a read in the background must not change it under the person.
-  const [now] = useState(data)
-  const [form, setForm] = useState<ReservationForm>(() => reservationForm(now))
+  const [reserved] = useState(now)
+  const [who, setWho] = useState<Who>(reserved ? "chosen" : "all")
+  const [edited, setEdited] = useState<ReservationForm>()
   const [asked, setAsked] = useState<Schemas.ReservationRequest>()
-  const review = () => setAsked(reservationRequest(now.services, form))
+  // The list must not move under the person while the drawer is open.
+  const read = useQuery({ ...reservationQuery(name), refetchOnWindowFocus: false })
+  const services = read.data?.services
+  const form = edited ?? (services && reservationForm(reserved, services))
+  const next = (): Schemas.ReservationRequest | undefined => {
+    if (who === "all") return reserved ? { type: "all" } : undefined
+    if (!services || !form || (reserved && !isChanged(services, form))) return undefined
+    return reservationRequest(services, form)
+  }
   if (asked)
     return (
-      <Review
-        node={node}
-        limited={now.limited}
-        request={asked}
-        onBack={() => setAsked(undefined)}
-        onClose={onClose}
-      />
+      <Review node={name} request={asked} onBack={() => setAsked(undefined)} onClose={onClose} />
     )
+  const request = next()
+  const review = () => setAsked(request)
   return (
     <FormDrawer
-      title={t("reserve.title", node)}
+      title={t("reserve.title", name)}
       onClose={onClose}
-      footer={
-        <ReviewFooter onCancel={onClose} onReview={review} disabled={!isChanged(now, form)} />
-      }
+      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!request} />}
     >
       <ReviewForm onReview={review}>
-        <ReserveFields now={now} form={form} onChange={setForm} />
+        <WhoField who={who} onChange={setWho} />
+        {read.data ? <Others now={read.data} /> : null}
+        {who === "chosen" ? (
+          <>
+            {reserved ? null : <p className="text-pretty">{t("reserve.stays")}</p>}
+            <Chosen read={read} form={form} onChange={setEdited} />
+          </>
+        ) : null}
       </ReviewForm>
     </FormDrawer>
   )
 }
 
+/** The services that can start here from now on. */
+function Chosen({
+  read,
+  form,
+  onChange,
+}: {
+  read: UseQueryResult<Schemas.Reservation>
+  form: ReservationForm | undefined
+  onChange: (form: ReservationForm) => void
+}) {
+  const t = useT()
+  if (read.data && form)
+    return <Services services={read.data.services} form={form} onChange={onChange} />
+  if (isUnread(read)) return <Problem error={read.error} />
+  return <LoadingRows label={t("common.loading")} rows={4} />
+}
+
 function Review({
   node,
-  limited,
   request,
   onBack,
   onClose,
 }: {
   node: string
-  limited: boolean
   request: Schemas.ReservationRequest
   onBack: () => void
   onClose: () => void
@@ -99,9 +104,9 @@ function Review({
   const apply = useMutation({
     mutationFn: (planned: Schemas.ReservationPlan) => applyReservation(node, planned),
     onSuccess: onClose,
-    onSettled: () => void refresh(nodesQuery),
+    onSettled: () => void refreshNodes(),
   })
-  const ready = !plan.isFetching && (plan.data?.writes.length ?? 0) > 0
+  const ready = !plan.isFetching && plan.data !== undefined && plan.data.writes.length > 0
   return (
     <FormDrawer
       title={t("reserve.review", node)}
@@ -132,9 +137,7 @@ function Review({
         ) : (
           <PlanDiffs
             writes={plan.data.writes}
-            describe={
-              <Consequences node={node} limited={limited} request={request} plan={plan.data} />
-            }
+            describe={<Consequences node={node} request={request} plan={plan.data} />}
           />
         )}
         {apply.isError ? <Problem error={apply.error} /> : null}
@@ -143,76 +146,71 @@ function Review({
   )
 }
 
-/** Each service once: under a stop when it stops, else under what happens to its replicas. */
+/** What happens to the services, the worst first. One that can't start again has only that row. */
 function Consequences({
   node,
-  limited,
   request,
-  plan: { replaced, leaving, lost, stillAllowed, staying, system, zeabur },
+  plan: { replaced, stranded, stillAllowed, system },
 }: {
   node: string
-  limited: boolean
   request: Schemas.ReservationRequest
   plan: Schemas.ReservationPlan
 }) {
   const t = useT()
-  if (request.type === "all")
-    return (
-      <p className="text-pretty">{t(limited ? "reserve.open.limited" : "reserve.open", node)}</p>
-    )
-  const stops = [...replaced, ...leaving].filter((effect) => effect.stops)
-  const names = (effects: Schemas.ReservationEffect[]) => effects.map((e) => e.workload)
-  const steady = (effects: Schemas.ReservationEffect[]) => names(effects.filter((e) => !e.stops))
-  const affected = [replaced, leaving, lost, stillAllowed, staying, system]
-  if (affected.every((group) => group.length === 0))
+  if (request.type === "all") return <p className="text-pretty">{t("reserve.open", node)}</p>
+  if (stranded && [replaced, stranded, stillAllowed, system].every((group) => group.length === 0))
     return <p className="text-pretty">{t("reserve.quiet", node)}</p>
+  const chosen = new Set(request.services.map(workloadKey))
+  const lost = new Set(stranded?.map(workloadKey))
+  const back = replaced.filter((service) => !lost.has(workloadKey(service.workload)))
+  const stopping = new Set(replaced.map((service) => workloadKey(service.workload)))
+  const names = (services: Schemas.ReplacedService[]) => services.map((s) => s.workload)
   return (
     <Sheet>
       <Effect
         warn
-        every
-        services={lost}
-        title={(n) => t("reserve.lost", n)}
-        why={t("reserve.lost.why")}
+        services={stranded?.filter((service) => stopping.has(workloadKey(service))) ?? []}
+        title={(n) => t("reserve.stranded", n)}
+        why={t("reserve.stranded.why", node)}
+      />
+      <Effect
+        warn
+        services={stranded?.filter((service) => !stopping.has(workloadKey(service))) ?? []}
+        title={(n) => t("reserve.strandedLater", n)}
+        why={t("reserve.strandedLater.why", node)}
+      />
+      {stranded ? null : (
+        <Entry health="warn" title={t("reserve.disksUnread")}>
+          <p className="text-pretty text-secondary">{t("reserve.disksUnread.why", node)}</p>
+        </Entry>
+      )}
+      <Effect
+        warn
+        services={names(back.filter((service) => !chosen.has(workloadKey(service.workload))))}
+        title={(n) => t("reserve.leftOut", n)}
+        why={t("reserve.leftOut.why", node)}
       />
       <Effect
         warn
         services={system}
         title={() => t("reserve.system")}
-        why={
-          <>
-            {t(request.now ? "reserve.system.now" : "reserve.system.later", node)}
-            {zeabur
-              ? ` ${t(request.now ? "reserve.system.zeabur" : "reserve.system.zeaburLater")}`
-              : null}
-          </>
-        }
+        why={t("reserve.system.why", node)}
       />
       <Effect
         warn
-        services={names(stops)}
+        services={names(back.filter((service) => service.stops))}
         title={(n) => t("reserve.stops", n)}
         why={t("reserve.stops.why")}
       />
       <Effect
-        services={steady(replaced)}
+        services={names(back.filter((service) => !service.stops))}
         title={(n) => t("reserve.replaced", n)}
         why={t("reserve.replaced.why")}
-      />
-      <Effect
-        services={steady(leaving)}
-        title={(n) => t("reserve.leaving", n)}
-        why={t("reserve.leaving.why")}
       />
       <Effect
         services={stillAllowed}
         title={(n) => t("reserve.still", n)}
         why={t("reserve.still.why")}
-      />
-      <Effect
-        services={staying}
-        title={(n) => t("reserve.staying", n)}
-        why={t("reserve.staying.why")}
       />
     </Sheet>
   )
@@ -223,27 +221,17 @@ function Effect({
   title,
   why,
   warn = false,
-  every = false,
 }: {
   services: Schemas.NodeWorkload[]
   title: (n: number) => string
-  why: ReactNode
+  why: string
   warn?: boolean
-  /** Shows every name, for what is gone for good. */
-  every?: boolean
 }) {
-  const t = useT()
   if (services.length === 0) return null
   return (
     <Entry health={warn ? "warn" : "idle"} title={title(services.length)}>
       <p className="text-pretty text-secondary">{why}</p>
-      {every ? (
-        <p className="type-meta wrap-anywhere text-secondary" translate="no">
-          {t("common.list", services.map(workloadName))}
-        </p>
-      ) : (
-        <FoldedNames names={services.map(workloadName)} />
-      )}
+      <FoldedNames names={services.map(workloadName)} />
     </Entry>
   )
 }

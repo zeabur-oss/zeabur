@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 
 import {
+  POLL,
   changedRecently,
   databasesQuery,
   objectStorageQuery,
@@ -10,6 +11,7 @@ import {
   soon,
   starting,
 } from "@/api/queries"
+import { useProjectSummary } from "@/lib/project-name"
 import { usePageVisible } from "@/lib/page-visible"
 
 /**
@@ -18,25 +20,31 @@ import { usePageVisible } from "@/lib/page-visible"
  * when the person comes back to the tab.
  */
 export function ProjectUpdates({ project }: { project: string }) {
-  const recent = () => changedRecently(project)
+  return useProjectSummary(project)?.deleting ? null : <Updates project={project} />
+}
+
+function Updates({ project }: { project: string }) {
+  // What moves after a change counts from that change.
+  const pace: typeof soon = (query, moves, errors) =>
+    changedRecently(project) ? soon(query, false, errors) || POLL : soon(query, moves, errors)
   // Databases and object stores start before the project has a workload of theirs.
   const databases = useQuery({
     ...databasesQuery(project),
-    refetchInterval: ({ state }) =>
-      soon(state, recent() || starting(state.data?.items), state.data?.errors),
+    refetchInterval: (query) =>
+      pace(query, starting(query.state.data?.items), query.state.data?.errors),
   }).data
   const stores = useQuery({
     ...objectStorageQuery(project),
-    refetchInterval: ({ state }) =>
-      soon(state, recent() || starting(state.data?.items), state.data?.errors),
+    refetchInterval: (query) =>
+      pace(query, starting(query.state.data?.items), query.state.data?.errors),
   }).data
   const started = starting(databases?.items) || starting(stores?.items)
   const document = useQuery({
     ...projectQuery(project),
     select: undefined,
     refetchOnWindowFocus: "always",
-    refetchInterval: ({ state }) =>
-      soon(state, recent() || started || state.data?.inProgress, state.data?.errors),
+    refetchInterval: (query) =>
+      pace(query, started || query.state.data?.inProgress, query.state.data?.errors),
   }).data
   const visible = usePageVisible()
 

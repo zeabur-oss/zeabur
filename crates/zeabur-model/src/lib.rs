@@ -35,6 +35,7 @@ mod provenance;
 pub mod readiness;
 mod reload;
 mod source;
+mod start_command;
 pub mod starting;
 pub mod status;
 pub mod table;
@@ -63,16 +64,18 @@ pub use image_updates::{
 pub use kernel::quantity::ResourceList;
 pub use network::{
     Endpoint, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol, Route, RouteMiddleware,
-    RouteRule, RouteTls,
+    RouteRule, RouteTls, TransportProtocol,
 };
-pub use pod_security::{PodSecurityLevel, RunAs};
+pub use pod_security::{PodSecurityLevel, PodSecuritySetting, RunAs};
 pub use project::{
-    Connection, ConnectionEvidence, DataStore, Owner, PageServer, Project, Relation, RelationKind,
-    Resource, ResourceKind, Service, ServiceRole, WorkloadSelector,
+    BuildMatchReason, BuildSourceMatch, Connection, ConnectionEvidence, DataStore, Owner,
+    PageServer, Project, Relation, RelationKind, Resource, ResourceKind, Service, ServiceRole,
+    WorkloadSelector,
 };
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;
 pub use source::{Evidence, ObjectRef, ObjectReference, Source, SourceKind};
+pub use start_command::StartCommand;
 pub use status::{AccessReview, Listed, Loaded, Status, StatusCause, StatusDetails};
 pub use trace::{
     AddressKind, CertificateCheck, DnsRecord, DnsState, DomainCheck, DomainSetup, Hop, HopStatus,

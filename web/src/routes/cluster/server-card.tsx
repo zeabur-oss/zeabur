@@ -2,7 +2,6 @@ import { ServerState } from "@/components/server-state"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { NodeShellPods } from "@/components/node-shell"
 import { ColumnNames, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
@@ -75,9 +74,6 @@ function ServerCard({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew })
           </CardFact>
         </dl>
         <ServerMeters node={node} />
-        <div className="relative empty:hidden">
-          <NodeShellPods node={node.name} />
-        </div>
       </div>
       <div className="flex justify-between gap-3 border-t border-v2-border px-5 py-3 type-meta text-secondary">
         <Replicas node={node} />
@@ -126,7 +122,7 @@ function ServerNotes({
     <span className={className}>
       {notes.join(t("common.sep"))}
       {skew ? (
-        <span className={skew.unsupported ? "text-fail-strong" : "text-warn-strong"}>
+        <span className={skew.unsupported ? "text-fail-strong" : "text-secondary"}>
           {notes.length > 0 ? t("common.sep") : null}
           {t("node.kubernetes", node.kubeletVersion)}
         </span>
@@ -183,9 +179,6 @@ function ServerRow({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew }) 
           <ServerActions node={node} compact />
         </div>
       </div>
-      <div className="relative mt-2 empty:hidden">
-        <NodeShellPods node={node.name} />
-      </div>
     </li>
   )
 }
@@ -199,7 +192,9 @@ function Figure({ node, room }: { node: NodeView; room: (typeof ROOMS)[number] }
       <span className="text-secondary @3xl:sr-only">{t(`cluster.${room}`)}</span>
       {fill ? (
         <>
-          <span className={cn("text-sm", fullTone(fill) ?? "text-main")}>{text.share(fill)}</span>
+          <span className={cn("text-sm", fullTone(room, fill) ?? "text-main")}>
+            {text.share(fill)}
+          </span>
           <span className="text-secondary">{text.amounts(room, fill)}</span>
         </>
       ) : (

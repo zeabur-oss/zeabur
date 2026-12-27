@@ -1,0 +1,4 @@
+description: A TCP Service that names a port the container declares for UDP and for TCP reaches the TCP one.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

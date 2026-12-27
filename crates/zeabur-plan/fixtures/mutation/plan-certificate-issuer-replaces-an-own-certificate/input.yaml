@@ -57,3 +57,5 @@ metadata:
   namespace: demo
   resourceVersion: "14"
   uid: secret-uid
+  ownerReferences:
+    - {apiVersion: networking.k8s.io/v1, kind: Ingress, name: shop, uid: ingress-uid}

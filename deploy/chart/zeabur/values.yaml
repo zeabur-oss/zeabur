@@ -233,7 +233,8 @@ proxy:
   tls:
     existingSecret: ""
   # kube-apiserver's addresses for the proxy's egress (CIDRs). Empty: the endpoints of the
-  # Service default/kubernetes when installing, else TCP 443 and 6443 to anywhere.
+  # Service default/kubernetes when installing, else TCP 443 and 6443 to anywhere. Addresses set
+  # here are reached on 443, 6443 and the port of those endpoints.
   apiServer: []
   replicas: 1
   resources:

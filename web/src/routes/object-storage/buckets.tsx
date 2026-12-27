@@ -13,10 +13,18 @@ import { useDraftPlanner, usePlanStep } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
+import { unreadAsWhole } from "@/lib/status"
 import { useQuantityFormat } from "@/lib/quantity"
 import { bucketProblem, type Bucket, type ObjectStorage } from "@/model/object-storage"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
+
+export const bucketsUnread = (errors: ObjectStorage["errors"]) =>
+  errors?.some(
+    (error) =>
+      error.details?.kind === "Bucket" ||
+      (error.details?.kind === "Seaweed" && unreadAsWhole([error])),
+  )
 
 export function Buckets({
   project,
@@ -53,7 +61,9 @@ export function Buckets({
       }
     >
       {store.buckets.length === 0 ? (
-        <EmptyLine>{t("s3.noBuckets")}</EmptyLine>
+        <EmptyLine>
+          {t(bucketsUnread(store.errors) ? "s3.bucketsUnread" : "s3.noBuckets")}
+        </EmptyLine>
       ) : (
         <ul className="divide-y divide-main">
           {store.buckets.map((bucket) => (
@@ -87,15 +97,17 @@ function BucketRow({
 }) {
   const t = useT()
   const { memory } = useQuantityFormat()
-  const { s3Name: name } = bucket
+  const { s3Name: name, usedBytes, objects } = bucket
+  const usage = [
+    usedBytes == null ? undefined : memory(usedBytes),
+    objects == null ? undefined : t("s3.objects", objects),
+  ].filter(Boolean)
   return (
     <GroupRow
       title={<span translate="no">{name}</span>}
       sub={
         <>
-          {bucket.usedBytes != null
-            ? t("s3.usage", memory(bucket.usedBytes), bucket.objects ?? 0)
-            : t("s3.noUsage")}
+          {usage.join(t("common.sep")) || t("s3.noUsage")}
           {bucket.message ? <span className="block wrap-anywhere">{bucket.message}</span> : null}
         </>
       }

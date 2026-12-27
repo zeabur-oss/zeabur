@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { unreadWhy, isUnread, type Schemas, shownData } from "@/api/client"
-import { databasesQuery } from "@/api/queries"
+import { databasesQuery, projectVolumeRestoresQuery } from "@/api/queries"
 import { useBackups } from "@/components/backups"
-import { backupRows } from "@/model/project-backups"
+import { backupRows, mayHaveStored, withStored } from "@/model/project-backups"
 import type { Project } from "@/model/service"
 import { startable } from "@/routes/database/backups"
 import { useProjectDisks } from "@/routes/project/use-project-disks"
@@ -20,9 +20,16 @@ export function useBackupRows(project: string, data: Project, unreadable: Schema
     disks: disks.disks,
     startable,
   })
+  const claims = rows.flatMap((row) =>
+    row.kind === "disk" && (row.restorableTo || mayHaveStored(row)) ? [row.claim] : [],
+  )
+  const stored = useQuery(projectVolumeRestoresQuery(project, claims))
+  const storedOf = (claim: string) =>
+    stored.data?.get(claim) ?? (stored.isPending ? "reading" : "unread")
   const complete = disks.complete && !isUnread(backups) && (read?.errors.length ?? 0) === 0
   return {
-    rows,
+    restores: stored.data,
+    rows: rows.map((row) => (mayHaveStored(row) ? withStored(row, storedOf(row.claim)) : row)),
     data: read,
     pending: disks.pending || backups.isPending,
     complete,

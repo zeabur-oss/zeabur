@@ -12,6 +12,7 @@ use http_body_util::{BodyExt as _, Full};
 use hyper_util::server::graceful::GracefulShutdown;
 use k8s_openapi::jiff::Timestamp;
 use tokio::net::TcpListener;
+use tokio::time::Instant;
 use tokio_rustls::TlsAcceptor;
 
 use crate::access::{Reviewer, Token};
@@ -22,6 +23,10 @@ use crate::reject::Reject;
 use crate::requests::Requests;
 use crate::rules::{Authorized, Backend, Scoped as _};
 use crate::upstream::{self, Answer, Capped, Client};
+
+/// How long the proxy may take for one exchange. Its client waits longer, so the proxy's own answer
+/// arrives first.
+pub const EXCHANGE_TIME: Duration = Duration::from_secs(30);
 
 /// A client that connects and sends nothing would hold its socket until it leaves.
 const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
@@ -38,7 +43,7 @@ pub struct BackendConfig<L> {
     pub url: Uri,
     /// Its module's limits.
     pub limits: L,
-    /// How long it may take to start answering, and to finish.
+    /// How long a whole exchange may take, from the request's arrival to the answer's last byte.
     pub timeout: Duration,
     /// The most bytes an answer may have.
     pub max_bytes: u64,
@@ -59,16 +64,22 @@ pub struct Proxy<R> {
     reviewer: R,
     settings: Settings,
     client: Client,
+    always_there: &'static str,
 }
 
 impl<R: Reviewer> Proxy<R> {
     /// A proxy asking `reviewer`.
     #[must_use]
     pub fn new(reviewer: R, settings: Settings) -> Arc<Self> {
+        Self::with_dns_check(reviewer, settings, upstream::ALWAYS_THERE)
+    }
+
+    fn with_dns_check(reviewer: R, settings: Settings, always_there: &'static str) -> Arc<Self> {
         Arc::new(Self {
             reviewer,
             client: upstream::client(Duration::from_secs(5)),
             settings,
+            always_there,
         })
     }
 
@@ -121,9 +132,9 @@ impl<R: Reviewer> Proxy<R> {
                 content_type,
                 body,
                 max_bytes,
-                timeout,
+                deadline,
             }) => {
-                let body = Capped::new(body, max_bytes, timeout, audit).boxed();
+                let body = Capped::new(body, max_bytes, deadline, audit).boxed();
                 let mut response = Response::new(body);
                 if let Some(content_type) = content_type {
                     response
@@ -151,6 +162,7 @@ impl<R: Reviewer> Proxy<R> {
         token: &Token,
         audit: &mut Audit,
     ) -> Result<Served, Reject> {
+        let deadline = Instant::now() + config.timeout;
         let query = B::parse(method, uri.path(), uri.query())?;
         audit.namespace(query.namespace().as_str());
         let grant = self
@@ -160,12 +172,20 @@ impl<R: Reviewer> Proxy<R> {
         audit.user(grant.user());
         let authorized = Authorized::new::<B>(query, grant)?;
         let upstream = B::build(&authorized, &config.limits, Timestamp::now())?;
-        match upstream::send(&self.client, &config.url, &upstream, config.timeout).await? {
+        match upstream::send(
+            &self.client,
+            &config.url,
+            &upstream,
+            deadline,
+            self.always_there,
+        )
+        .await?
+        {
             Answer::Data { content_type, body } => Ok(Served::Data {
                 content_type,
                 body,
                 max_bytes: config.max_bytes,
-                timeout: config.timeout,
+                deadline,
             }),
             Answer::Refused(detail) => Ok(Served::Refused(detail)),
         }
@@ -177,7 +197,7 @@ enum Served {
         content_type: Option<HeaderValue>,
         body: hyper::body::Incoming,
         max_bytes: u64,
-        timeout: Duration,
+        deadline: Instant,
     },
     Refused(String),
 }
@@ -332,6 +352,8 @@ mod tests {
         allowed: Vec<&'static str>,
         asked: Mutex<Vec<String>>,
         down: bool,
+        /// How long kube-apiserver takes to answer.
+        delay: Duration,
     }
 
     impl Reviewer for Fake {
@@ -351,7 +373,11 @@ mod tests {
             } else {
                 Err(Reject::Forbidden)
             };
-            std::future::ready(answer)
+            let delay = self.delay;
+            async move {
+                tokio::time::sleep(delay).await;
+                answer
+            }
         }
     }
 
@@ -398,23 +424,28 @@ mod tests {
     }
 
     fn proxy(url: Uri, fake: Fake, max_bytes: u64) -> Arc<Proxy<Fake>> {
-        Proxy::new(
-            fake,
-            Settings {
-                logs: Some(BackendConfig {
-                    url: url.clone(),
-                    limits: LogsLimits::default(),
-                    timeout: Duration::from_secs(5),
-                    max_bytes,
-                }),
-                metrics: Some(BackendConfig {
-                    url,
-                    limits: MetricsLimits::default(),
-                    timeout: Duration::from_secs(5),
-                    max_bytes,
-                }),
-            },
-        )
+        proxy_within(Duration::from_secs(5), url, fake, max_bytes)
+    }
+
+    fn proxy_within(timeout: Duration, url: Uri, fake: Fake, max_bytes: u64) -> Arc<Proxy<Fake>> {
+        Proxy::new(fake, settings(timeout, url, max_bytes))
+    }
+
+    fn settings(timeout: Duration, url: Uri, max_bytes: u64) -> Settings {
+        Settings {
+            logs: Some(BackendConfig {
+                url: url.clone(),
+                limits: LogsLimits::default(),
+                timeout,
+                max_bytes,
+            }),
+            metrics: Some(BackendConfig {
+                url,
+                limits: MetricsLimits::default(),
+                timeout,
+                max_bytes,
+            }),
+        }
     }
 
     fn get(target: &str, token: Option<&str>) -> Request<Empty<Bytes>> {
@@ -637,6 +668,52 @@ mod tests {
             .unwrap();
     }
 
+    /// A backend that sends the head of its answer after `head` and the body after another `body`.
+    async fn slow_backend(head: Duration, body: Duration) -> Uri {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _read = stream.read(&mut [0; 4096]).await.unwrap();
+            tokio::time::sleep(head).await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n")
+                .await
+                .unwrap();
+            tokio::time::sleep(body).await;
+            // The proxy may have gone away.
+            stream.write_all(b"ok").await.unwrap_or(());
+        });
+        url.parse().unwrap()
+    }
+
+    /// Each step fits in the exchange's time, and two of them do not.
+    #[tokio::test]
+    async fn the_review_the_answer_and_its_body_share_one_deadline() {
+        let (time, step) = (Duration::from_secs(1), Duration::from_millis(700));
+        let late_answer = async {
+            let url = slow_backend(step, Duration::ZERO).await;
+            let fake = Fake {
+                delay: step,
+                ..allowing(&["a"])
+            };
+            let target = "/metrics/api/v1/query?namespace=a&query=up";
+            proxy_within(time, url, fake, 1 << 20)
+                .handle(get(target, Some("good")))
+                .await
+        };
+        let late_body = async {
+            let url = slow_backend(step, step).await;
+            let target = "/metrics/api/v1/query?namespace=a&query=up";
+            proxy_within(time, url, allowing(&["a"]), 1 << 20)
+                .handle(get(target, Some("good")))
+                .await
+        };
+        let (answer, cut) = tokio::join!(late_answer, async { body(late_body.await).await });
+        assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(cut.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    }
+
     #[tokio::test]
     async fn an_unfinished_tls_handshake_does_not_hold_up_stopping() {
         let config = rustls::ServerConfig::builder()
@@ -811,6 +888,30 @@ mod tests {
             .await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
         assert!(!body(response).await.unwrap().contains("boom"));
+    }
+
+    /// A reader without a store has to look elsewhere, and not wait for this one.
+    #[tokio::test]
+    async fn a_backend_that_is_not_installed_is_told_from_one_that_is_down() {
+        let missing = (StatusCode::NOT_FOUND, "no_backend");
+        let down = (StatusCode::BAD_GATEWAY, "backend");
+        // `.invalid` never resolves (RFC 6761), and nothing listens on the addresses. In the last
+        // case no name resolves, as when the cluster's DNS is down.
+        for (url, always_there, (status, code)) in [
+            ("http://store.invalid:8428", "localhost", missing),
+            ("http://127.0.0.1:1", "localhost", down),
+            ("http://[::1]:1", "localhost", down),
+            ("http://store.invalid:8428", "kubernetes.invalid", down),
+        ] {
+            let settings = settings(Duration::from_secs(5), url.parse().unwrap(), 1 << 20);
+            let response = Proxy::with_dns_check(allowing(&["a"]), settings, always_there)
+                .handle(get("/logs/select/logsql/query?namespace=a", Some("good")))
+                .await;
+            assert_eq!(response.status(), status, "{url}");
+            let problem: serde_json::Value =
+                serde_json::from_str(&body(response).await.unwrap()).unwrap();
+            assert_eq!(problem["code"], code, "{url}");
+        }
     }
 
     #[test]

@@ -13,9 +13,10 @@
 //!   policy, as a new service has. A service with one keeps it, and its source, method and paths
 //!   become the new ones: an uploaded folder becomes a repository, a repository another one or an
 //!   uploaded folder, and an uploaded folder is uploaded again.
-//! - [`crate::Change::RemoveBuild`] stops building a service: its `Build` goes, with the
-//!   credentials Secret only it reads, each container that runs what it built keeps the image it
-//!   runs, pinned to its digest, and Keel stops when no other `Build` makes the service's images.
+//! - [`crate::Change::RemoveBuild`] stops building a service: its `Build` goes, with the Secrets of
+//!   its credentials and variables that only it reads, each container that runs what it built keeps
+//!   the image it runs, pinned to its digest, and Keel stops when no other `Build` makes the
+//!   service's images.
 //!
 //! An uploaded folder's `Build` carries the annotation that asks Zeabur Builder for an upload
 //! token; the client uploads the folder after the plan.
@@ -37,8 +38,11 @@ use zeabur_builder_api::build::{
 use zeabur_builder_api::common::{SecretKeyRef, SecretRef};
 use zeabur_builder_api::{annotations, labels};
 use zeabur_graph::Workload;
+use zeabur_graph::builds::{CHOICES, PENDING_TAG, repository};
 use zeabur_model::adapters::{images, label};
-use zeabur_model::{ImageUpdates, PodSecurityLevel, UpdateSetting, WorkloadKind, WorkloadRef};
+use zeabur_model::{
+    ImageUpdates, PodSecurityLevel, StartCommand, UpdateSetting, WorkloadKind, WorkloadRef,
+};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds, check_upload_request};
 use crate::change::{BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update};
@@ -49,12 +53,10 @@ use crate::image_service::{
 };
 use crate::json::{add, pointer, replace, test};
 use crate::owned::Owned;
-use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
+use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
 use crate::project::set_key;
 use crate::rules::{EnvEdit, EnvValueFrom, LABEL_SERVICE};
 
-/// The tag the Deployment names until the first build.
-const PENDING_TAG: &str = "pending";
 /// The webhook Keel is told of a new image at.
 pub const KEEL_WEBHOOK: &str = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native";
 /// The ref Zeabur Builder takes for the repository's default branch.
@@ -156,6 +158,9 @@ pub struct BuiltServiceChange {
     /// agent, which builds the folder's own Dockerfile when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security: Option<PodSecurityLevel>,
+    /// What the container runs; absent for the image's own command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_command: Option<StartCommand>,
     /// Its `Build`.
     pub build: BuildInput,
 }
@@ -398,6 +403,16 @@ impl BuildRead {
             .map(|r| r.name.as_str())
     }
 
+    /// Whether it reads the Secret `name`, for its repository or its variables.
+    fn reads(&self, name: &str) -> bool {
+        self.credentials() == Some(name)
+            || self.0.spec.env.iter().any(|e| {
+                e.value_from
+                    .as_ref()
+                    .is_some_and(|from| from.secret_key_ref.name == name)
+            })
+    }
+
     /// Its uploaded folder, when it builds one.
     const fn archive(&self) -> Option<&ArchiveSource> {
         match &self.0.spec.source.kind {
@@ -416,27 +431,33 @@ impl BuildRead {
             .any(|c| c.image.as_deref().is_some_and(|i| runs_from(i, repository)))
     }
 
-    /// Whether a container of `spec`, init containers too, runs its newest image: the same
-    /// repository, and the same digest or tag.
-    fn newest_runs_in(&self, spec: Option<&k8s_openapi::api::core::v1::PodSpec>) -> bool {
-        let latest = self
-            .0
-            .status
-            .as_ref()
-            .and_then(|s| s.latest_image.as_deref());
-        let Some(latest) = latest else {
-            return false;
-        };
-        let digest = |image: &str| image.split_once('@').map(|(_, digest)| digest.to_owned());
-        spec.into_iter()
-            .flat_map(|s| s.init_containers.iter().flatten().chain(&s.containers))
-            .filter_map(|c| c.image.as_deref())
-            .filter(|image| runs_from(image, images::repository(latest)))
-            .any(|image| match (digest(image), digest(latest)) {
-                (Some(have), Some(newest)) => have == newest,
-                _ => images::tag(image).is_some() && images::tag(image) == images::tag(latest),
-            })
+    fn latest(&self) -> Option<&str> {
+        self.0.status.as_ref()?.latest_image.as_deref()
     }
+}
+
+/// Resolve from the same evidence as the service page.
+fn sources(
+    workload: Workload<'_>,
+    snapshot: &zeabur_graph::Snapshot,
+    builds: &[(String, BuildRead)],
+    runs: Option<&[zeabur_builder_api::build_run::BuildRun]>,
+) -> BTreeMap<String, zeabur_model::BuildSourceMatch> {
+    zeabur_graph::builds::Sources::new(
+        snapshot,
+        builds
+            .iter()
+            .filter_map(|(name, b)| Some((name.as_str(), b.repository()?, b.latest()))),
+        runs.map(|runs| {
+            runs.iter().filter_map(|r| {
+                Some((
+                    r.spec.build_ref.as_str(),
+                    r.status.as_ref()?.image_digest.as_deref()?,
+                ))
+            })
+        }),
+    )
+    .resolve(workload)
 }
 
 /// The Secret Zeabur makes for a `Build`'s repository credentials.
@@ -799,17 +820,66 @@ impl<'a> Planner<'a> {
                 // folder has none, as Zeabur Builder then checks that the image runs as non-root.
                 BuildMethod::Dockerfile | BuildMethod::Agent => PodSecurityLevel::Baseline,
             }),
-            command: Vec::new(),
-            args: Vec::new(),
+            start_command: change.start_command.clone(),
             wait_for: None,
         };
-        let keel = BTreeMap::from([(KEEL_POLICY.to_owned(), KEEL_FORCE.to_owned())]);
+        let mut keel = BTreeMap::from([(KEEL_POLICY.to_owned(), KEEL_FORCE.to_owned())]);
+        if self.builds_read()?.iter().any(|(other, b)| {
+            other != name && b.repository().is_some_and(|r| runs_from(&repository, r))
+        }) {
+            keel.insert(
+                CHOICES.to_owned(),
+                to_json(&BTreeMap::from([(name, name)]))?.to_string(),
+            );
+        }
         for object in image_objects(&service, self.input.settings.cluster_issuer, Some(keel))? {
             self.create_object(&object, index)?;
         }
         let details = self.deployments_tab(WorkloadKind::Deployment, name);
         let build = change.build.build(name, repository, source, details);
         self.create_object(&to_json(&build)?, index)
+    }
+
+    pub(crate) fn choose_build(
+        &mut self,
+        reference: &WorkloadRef,
+        container: &str,
+        build: &str,
+    ) -> Result<(), PlanError> {
+        let workload = self.editable_workload(reference)?;
+        let matches = sources(workload, self.input.snapshot, &self.builds_read()?, None);
+        if !matches
+            .get(container)
+            .is_some_and(|m| m.candidates.len() > 1 && m.candidates.iter().any(|b| b == build))
+        {
+            return Err(error(
+                ErrorKind::Invalid,
+                "invalid_build_choice",
+                "The available sources changed. Reload the service and choose again.",
+            ));
+        }
+        self.record_build(workload, container, build)
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "read the working object after earlier choices in this plan"
+    )]
+    fn record_build(
+        &mut self,
+        workload: Workload<'_>,
+        container: &str,
+        build: &str,
+    ) -> Result<(), PlanError> {
+        let index = self.working(workload_target(workload), workload_json(workload)?);
+        let value = self
+            .current(index)
+            .pointer(&pointer(&["metadata", "annotations", CHOICES]))
+            .and_then(Value::as_str);
+        let mut saved = zeabur_graph::builds::choices(value);
+        saved.insert(container.to_owned(), build.to_owned());
+        self.set_annotation(index, CHOICES, &to_json(&saved)?.to_string())
     }
 
     pub(crate) fn set_build(
@@ -821,7 +891,7 @@ impl<'a> Planner<'a> {
         let name = reference.name.as_str();
         change.build.check()?;
         let found = self.built_workload(reference)?;
-        let container = Self::container(found, reference, change.container.as_deref())?;
+        let container = self.container(found, reference, change.container.as_deref())?;
         // Keel takes new builds only with `force` alone: a same-tag policy or a poll schedule
         // would keep the pending tag.
         let keel =
@@ -829,13 +899,11 @@ impl<'a> Planner<'a> {
                 ImageUpdates::read(a, []).setting == Some(UpdateSetting::NewBuilds)
             });
         let (source, credentials) = change.build.source(name, self.input.reads.known_hosts)?;
-        let current = self
-            .builds_read()?
-            .into_iter()
-            .find_map(|(n, read)| (n == name).then_some(read));
+        let all = self.builds_read()?;
+        let current = all.iter().find_map(|(n, read)| (n == name).then_some(read));
         let existing = current.is_some();
         // The image it made last, which the container runs until the next build.
-        let latest = current.and_then(|read| read.0.status.and_then(|s| s.latest_image));
+        let latest = current.and_then(BuildRead::latest).map(str::to_owned);
         let details = self.deployments_tab(reference.kind, name);
         let (pushes_to, build_changed) = if existing {
             self.update_build(
@@ -866,6 +934,13 @@ impl<'a> Planner<'a> {
                 .filter(|i| runs_from(i, &pushes_to))
                 .unwrap_or_else(|| format!("{pushes_to}:{PENDING_TAG}"));
             self.image(reference, Some(&container.name), &image)?;
+        }
+        if (moves || !existing)
+            && all.iter().any(|(other, b)| {
+                other != name && b.repository().is_some_and(|r| runs_from(&pushes_to, r))
+            })
+        {
+            self.record_build(found, &container.name, name)?;
         }
         let new_builds = Update::NewBuilds {
             build: name.to_owned(),
@@ -910,7 +985,6 @@ impl<'a> Planner<'a> {
         let read: BuildRead = serde_json::from_value(before.clone())
             .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
         let reads = read.credentials() == Some(credentials_name(name).as_str());
-        let wrote_credentials = self.write_credentials(name, credentials, reads, index)?;
         let Some(pushes_to) = read.pushes_to().map(str::to_owned) else {
             return Err(error(
                 ErrorKind::Invalid,
@@ -948,12 +1022,7 @@ impl<'a> Planner<'a> {
         }
         if !build.build_variables.is_empty() {
             let secret = variables_name(name);
-            let reads = read.0.spec.env.iter().any(|e| {
-                e.value_from
-                    .as_ref()
-                    .is_some_and(|from| from.secret_key_ref.name == secret)
-            });
-            self.build_variables(name, &build.build_variables, reads, index)?;
+            self.build_variables(name, &build.build_variables, read.reads(&secret), index)?;
             for variable in &build.build_variables {
                 let edit = EnvEdit {
                     op: "set".to_owned(),
@@ -969,6 +1038,7 @@ impl<'a> Planner<'a> {
                 self.build_env(at, name, &edit)?;
             }
         }
+        let wrote_credentials = self.write_credentials(name, credentials, reads, index)?;
         let changed =
             wrote_credentials || !build.build_variables.is_empty() || *self.current(at) != before;
         Ok((pushes_to, changed))
@@ -1040,10 +1110,10 @@ impl<'a> Planner<'a> {
                 "build.source.access",
             )),
             (None, Some(_)) => {
-                let others = self.builds_read()?;
-                if others
+                if self
+                    .builds_read()?
                     .iter()
-                    .any(|(other, b)| other != name && b.credentials() == Some(&secret_name))
+                    .any(|(_, b)| b.reads(&secret_name))
                 {
                     return Ok(false);
                 }
@@ -1086,16 +1156,24 @@ impl<'a> Planner<'a> {
         self.create_object(&to_json(&object)?, index)
     }
 
-    /// The `Build`s the plan read, by name.
+    /// The `Build`s the plan read, with edits so far.
     fn builds_read(&self) -> Result<Vec<(String, BuildRead)>, PlanError> {
         let resource = builds();
+        let version = resource.api_version();
+        let edited: BTreeMap<_, _> = self
+            .objects
+            .iter()
+            .filter(|w| w.target.api_version == version && w.target.plural == resource.resource)
+            .map(|w| (&w.target.name, &w.current))
+            .collect();
         self.input
             .reads
             .objects
             .iter()
             .filter(|f| f.resource == resource)
             .map(|f| {
-                serde_json::from_value(f.object.clone())
+                let object = edited.get(&f.name).copied().unwrap_or(&f.object);
+                BuildRead::deserialize(object)
                     .map(|read| (f.name.clone(), read))
                     .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
             })
@@ -1120,36 +1198,51 @@ impl<'a> Planner<'a> {
         Ok(found)
     }
 
-    /// Deletes `Build` `name` and the Secret Zeabur made for its repository credentials, which
-    /// stays while another `Build` reads it.
+    /// Deletes `Build` `name` and the Secrets Zeabur made for its repository credentials and its
+    /// variables. Each stays while another `Build` reads it.
     pub(crate) fn delete_build(&mut self, name: &str) -> Result<(), PlanError> {
         self.delete(&builds(), name, None)?;
-        let secret = credentials_name(name);
         let read = self.builds_read()?;
-        let reads = |build: &BuildRead| build.credentials() == Some(secret.as_str());
-        let own = read.iter().any(|(n, build)| n == name && reads(build));
-        let shared = read.iter().any(|(n, build)| n != name && reads(build));
-        if own && !shared && self.input.snapshot.secret(&secret).is_some() {
-            self.delete(&secrets(), &secret, None)?;
+        for secret in [credentials_name(name), variables_name(name)] {
+            let own = read.iter().any(|(n, b)| n == name && b.reads(&secret));
+            let shared = read.iter().any(|(n, b)| n != name && b.reads(&secret));
+            if own && !shared && self.input.snapshot.secret(&secret).is_some() {
+                self.delete(&secrets(), &secret, None)?;
+            }
         }
         Ok(())
     }
 
-    /// Adds to `owned` each `Build` that is `workload`'s: the one Zeabur labelled for it, or one
-    /// whose newest image a container of it runs. One another workload runs stays.
+    /// Offer every matching Build. Only the service label grants ownership.
     pub(crate) fn offer_builds(
         &self,
         workload: &WorkloadRef,
         owned: &mut Owned,
     ) -> Result<(), PlanError> {
-        let all = zeabur_graph::workloads(self.input.snapshot);
+        let all = self.workloads();
         let is_this = |w: &Workload<'_>| w.kind() == workload.kind && w.name() == workload.name;
-        let this = all.iter().find(|w| is_this(w)).and_then(|w| w.pod_spec());
-        for (name, build) in self.builds_read()? {
+        let this = self.workload(workload)?;
+        let builds_read = self.builds_read()?;
+        let runs = self.input.reads.build_runs.and_then(|objects| {
+            objects
+                .iter()
+                .map(|f| serde_json::from_value(f.object.clone()).ok())
+                .collect::<Option<Vec<_>>>()
+        });
+        let matches = sources(this, self.input.snapshot, &builds_read, runs.as_deref());
+        for (name, build) in builds_read {
             let made_for = label(build.0.metadata.labels.as_ref(), LABEL_SERVICE);
             let made = made_for == Some(workload.name.as_str());
-            if !made && !build.newest_runs_in(this) {
-                continue;
+            if !made {
+                if !matches.values().any(|m| m.candidates.contains(&name)) {
+                    continue;
+                }
+                if !matches.values().any(|m| {
+                    m.build.as_ref() == Some(&name)
+                        && m.reason != Some(zeabur_model::BuildMatchReason::Repository)
+                }) {
+                    owned.repository_only.insert(name.clone());
+                }
             }
             let users: Vec<WorkloadRef> = all
                 .iter()
@@ -1184,14 +1277,20 @@ impl<'a> Planner<'a> {
                 format!("Build {name} names no image to push."),
             ));
         };
+        self.impact.extend(
+            zeabur_graph::workloads(self.input.snapshot)
+                .into_iter()
+                .filter(|w| w.reference() != *reference && build.feeds(w.pod_spec()))
+                .map(Workload::reference),
+        );
         self.delete_build(name)?;
-        let spec = found.pod_spec();
+        let spec = self.pod_spec(found)?;
         let latest = build
             .0
             .status
             .as_ref()
             .and_then(|s| s.latest_image.as_deref());
-        for container in spec.into_iter().flat_map(|s| &s.containers) {
+        for container in &spec.containers {
             let Some(image) = container.image.as_deref() else {
                 continue;
             };
@@ -1209,7 +1308,7 @@ impl<'a> Planner<'a> {
             .as_ref()
             .and_then(|a| a.get(KEEL_POLICY))
             .is_some_and(|p| p != KEEL_NEVER);
-        if keel && !others.iter().any(|(_, other)| other.feeds(spec)) {
+        if keel && !others.iter().any(|(_, other)| other.feeds(Some(&spec))) {
             self.auto_update(reference, &Update::Off)?;
         }
         Ok(())
@@ -1217,8 +1316,8 @@ impl<'a> Planner<'a> {
 }
 
 /// Whether `image` is in `repository`, whatever its tag or digest.
-fn runs_from(image: &str, repository: &str) -> bool {
-    images::repository(image).eq_ignore_ascii_case(repository)
+fn runs_from(image: &str, repo: &str) -> bool {
+    repository(image) == repository(repo)
 }
 
 /// The image a container keeps once nothing builds it: the `Build`'s newest, `latest`, with its

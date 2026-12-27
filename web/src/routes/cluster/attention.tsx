@@ -8,7 +8,7 @@ import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
-import { capabilitiesQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { capabilitiesQuery, clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ServersLink } from "@/components/cluster-problem"
 import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -37,9 +37,11 @@ export interface ClusterItem {
 }
 
 export interface Attention {
+  /** The cluster's own problems, those of no project. */
+  problems: Schemas.ListedProblem[]
   items: ClusterItem[]
   pending: boolean
-  /** Every read the list comes from answered (the components' refusal counts as an answer). */
+  /** The last read of every source worked. */
   checked: boolean
   /** No read got an answer because the cluster does not answer. */
   unreachable: boolean
@@ -50,10 +52,11 @@ export interface Attention {
 function nodeNotice(
   t: Translate,
   write: (sentence: Sentence) => string,
-  { kind, nodes, says }: Schemas.NodeIssueGroup,
+  { kind, nodes, problem, says }: Schemas.NodeIssueGroup,
 ) {
   const n = nodes.length
   const node = nodes[0]?.node ?? ""
+  if (problem) return [t("node.wrong", n, node), t("node.facts", says.map(write))] as const
   switch (kind) {
     case "cordoned":
     case "maintenance":
@@ -204,15 +207,17 @@ export function skewItem(
   }
 }
 
-/** The server's node issue groups that are no problem, one item each; a problem is in the
- * problem list. */
+/** The server's node issue groups, one item each, without the problems of the servers that
+ * `problems` names. The two lists are read at different times. */
 export function nodeItems(
   t: Translate,
   write: (sentence: Sentence) => string,
   nodes?: Pick<Schemas.NodeList, "attention">,
+  problems: readonly Pick<Schemas.ListedProblem, "nodes">[] = [],
 ): ClusterItem[] {
+  const listed = new Set(problems.flatMap((p) => p.nodes?.map((node) => node.name) ?? []))
   return (nodes?.attention ?? [])
-    .filter((group) => !group.problem)
+    .filter((group) => !group.problem || group.nodes.some((at) => !listed.has(at.node)))
     .map((group) => {
       const [text, detail] = nodeNotice(t, write, group)
       const names = group.nodes.map((at) => at.node)
@@ -259,6 +264,34 @@ function useReleaseAttention(): ClusterItem | undefined {
   return zeabur && newer ? updateItem(t, zeabur, newer) : undefined
 }
 
+interface Read<T> {
+  data: T | undefined
+  error: Error | null
+  isSuccess: boolean
+}
+
+/** Whether the last read of each source worked and read all of it. A metrics source that is not
+ * installed and components the person may not list have nothing to say. */
+export function allChecked({
+  problems,
+  upgrades,
+  nodes,
+  capabilities,
+}: {
+  problems: Read<Pick<Schemas.ProblemList, "errors">>
+  upgrades: Read<Pick<Schemas.Upgrades, "errors">>
+  nodes: Read<Pick<Schemas.NodeList, "errors" | "usageError" | "diskError">>
+  capabilities: Read<unknown>
+}): boolean {
+  const whole = [problems, upgrades, nodes].every(
+    (read) => read.isSuccess && read.data?.errors.length === 0,
+  )
+  const measured = [nodes.data?.usageError, nodes.data?.diskError].every(
+    (error) => !error || error.code === 404,
+  )
+  return whole && measured && (capabilities.isSuccess || isStatus(capabilities.error, 403))
+}
+
 function useClusterAttention(): Attention {
   const t = useT()
   const date = useDate()
@@ -266,21 +299,26 @@ function useClusterAttention(): Attention {
   const upgradesRead = useQuery(upgradesQuery)
   const nodesRead = useQuery(nodesQuery)
   const capabilitiesRead = useQuery(capabilitiesQuery)
+  const problemsRead = useQuery(clusterProblemsQuery)
   const upgrades = upgradesRead.data
+  const listed = problemsRead.data?.items ?? []
   const items = [
     eolItem(t, date, upgrades),
     skewItem(t, upgrades),
-    ...nodeItems(t, write, nodesRead.data),
+    ...nodeItems(t, write, nodesRead.data, listed),
     componentsBehind(capabilitiesRead.data, t),
   ]
-  const reads = [upgradesRead, nodesRead, capabilitiesRead]
+  const reads = [problemsRead, upgradesRead, nodesRead, capabilitiesRead]
   return {
+    problems: listed.filter((problem) => !problem.project),
     items: items.filter((i) => i !== undefined),
     pending: reads.some((r) => r.isPending),
-    checked:
-      upgradesRead.isSuccess &&
-      nodesRead.isSuccess &&
-      (capabilitiesRead.isSuccess || isStatus(capabilitiesRead.error, 403)),
+    checked: allChecked({
+      problems: problemsRead,
+      upgrades: upgradesRead,
+      nodes: nodesRead,
+      capabilities: capabilitiesRead,
+    }),
     unreachable: reads.every((r) => r.isError && isUnreachable(r.error)),
   }
 }

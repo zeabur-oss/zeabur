@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { ReleaseSettings } from "@/components/add/template-history"
 import { releaseChanges, restorePlan } from "./template-release"
 import type { Translate } from "@/i18n"
 const target = { template: "wordpress", revision: "r1" }
@@ -36,4 +39,24 @@ test("restore identifies the selected copy and pins the active revision", () => 
       restoreRevision: 1,
     },
   ])
+})
+
+test("an upgrade shows both versions only while they differ", () => {
+  const settings = (workloadRevision: number) =>
+    renderToStaticMarkup(
+      createElement(ReleaseSettings, {
+        installed: {
+          ...target,
+          instance: "blog",
+          inputs: {},
+          workloadRevision,
+          releaseRevision: 2,
+        },
+        restore: 0,
+        onRestore: () => {},
+      }),
+    )
+  expect(settings(1)).toContain("v1 is running, but the last recorded deployment is v2.")
+  expect(settings(2)).toContain("Current deployment: v2")
+  expect(settings(2)).not.toContain("last recorded deployment")
 })

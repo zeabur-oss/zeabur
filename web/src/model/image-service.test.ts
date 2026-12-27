@@ -11,7 +11,7 @@ import {
   imageProblem,
   nameFromImage,
   newImageService,
-  parseEnv,
+  envVariables,
   portProblem,
   servedPortProblem,
   rightsOf,
@@ -47,6 +47,10 @@ describe("names", () => {
   test("fields are checked", () => {
     expect(imageProblem(" ")).toBe("empty")
     expect(imageProblem("ghcr.io/acme/web:V1")).toBeUndefined()
+    expect(imageProblem("ghcr.io/acme/web-:1")).toBe("invalid")
+    expect(imageProblem("acme/web..api:1")).toBe("invalid")
+    expect(imageProblem("acme/web___api:1")).toBe("invalid")
+    expect(imageProblem("registry.test:5000/a__b---c.d_e:RC-1")).toBeUndefined()
     expect(imageProblem("web app")).toBe("invalid")
     expect(serviceNameProblem("web", ["web"])).toBe("taken")
     expect(serviceNameProblem("Web", [])).toBe("invalid")
@@ -79,13 +83,20 @@ describe("names", () => {
 
 describe("variables", () => {
   test("are read from .env lines, quotes and export dropped, the last one kept", () => {
-    expect(parseEnv('# c\nexport A=1\nB="two words"\nA=3\nnot a line\n1X=2')).toEqual({
+    expect(envVariables('# c\nexport A=1\nB="two words"\nA=3\nnot a line\n1X=2')).toEqual({
       variables: [
         { name: "B", value: "two words" },
         { name: "A", value: "3" },
       ],
       bad: [5, 6],
     })
+  })
+
+  test("a comment after a value is not part of it, and a quoted value may span lines", () => {
+    expect(envVariables('A=true # note\nKEY="one\ntwo"').variables).toEqual([
+      { name: "A", value: "true" },
+      { name: "KEY", value: "one\ntwo" },
+    ])
   })
 })
 
@@ -110,6 +121,12 @@ describe("the change", () => {
       { name: "DATABASE_URL", valueFrom: { secretName: "postgres-app", key: "uri" } },
     ]
     expect(imageChange(form({ variables })).variables).toEqual(variables)
+  })
+
+  test("a start command goes along when one is typed", () => {
+    expect(imageChange(form({}))).not.toHaveProperty("startCommand")
+    const start = { ...newImageService().start, line: 'echo "$(date)"\nexec npm start' }
+    expect(imageChange(form({ start })).startCommand).toEqual({ type: "shell", line: start.line })
   })
 
   test("the form is one createImageService change", () => {

@@ -1,0 +1,5 @@
+description: The governing Service of StatefulSet queue exists and does not select its pods, so the replicas have no DNS names for each other.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: queue

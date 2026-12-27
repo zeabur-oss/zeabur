@@ -252,16 +252,6 @@ export const backupSchedule = (
   ...over,
 })
 
-export const eventView = (over: Partial<Schemas.EventView> = {}): Schemas.EventView => ({
-  count: 1,
-  id: "event",
-  note: "",
-  origin: origin("Event", "event"),
-  reason: "Reason",
-  type: "Normal",
-  ...over,
-})
-
 export const objectSummary = (
   over: Partial<Schemas.ObjectSummary> = {},
 ): Schemas.ObjectSummary => ({
@@ -293,7 +283,9 @@ export const objectList = (over: Partial<Schemas.ObjectList> = {}): Schemas.Obje
 
 export const falcoAlert = (over: Partial<Schemas.FalcoAlert> = {}): Schemas.FalcoAlert => ({
   origin: origin("Pod", "web"),
+  count: 1,
   output: "alert",
+  recent: true,
   rule: "Terminal shell in container",
   severity: "high",
   source: "syscall",

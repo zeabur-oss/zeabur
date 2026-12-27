@@ -88,6 +88,7 @@ mod tests {
     fn the_mariadb_operator_kinds_are_in_its_crds() {
         aligned::<mariadb_operator::crd::MariaDB>("mariadb-operator");
         aligned::<mariadb_operator::crd::Backup>("mariadb-operator");
+        aligned::<mariadb_operator::crd::SqlJob>("mariadb-operator");
     }
 
     #[test]
@@ -188,11 +189,11 @@ mod tests {
         );
     }
 
-    /// `Gateway` is read through its spec.
     #[test]
     fn the_gateway_fields_are_in_its_crd() {
         let ours = json!({"type": "object", "properties": {
             "spec": schema_of::<zeabur_model::gateway::GatewaySpec>(),
+            "status": schema_of::<zeabur_model::gateway::GatewayStatus>(),
         }});
         aligned_to("traefik", "gateways.gateway.networking.k8s.io", "v1", &ours);
     }

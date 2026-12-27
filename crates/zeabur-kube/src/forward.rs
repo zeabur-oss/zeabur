@@ -10,7 +10,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_core::problem::Denied;
 
 use crate::objects::ResourceRef;
-use crate::port::{Cluster, ClusterError, ClusterExt as _};
+use crate::port::{Cluster, ClusterError};
 
 /// A port of a pod, which a port-forward connects to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +49,12 @@ pub enum NoPod {
     /// The Service has no such port.
     #[error("the Service has no port {0}")]
     NoPort(u16),
+    /// The Service has the port, but not for TCP, the one protocol a port-forward carries
+    /// [k8s-port-forward].
+    ///
+    /// [k8s-port-forward]: https://kubernetes.io/docs/tasks/access-application-cluster/port-forward-access-application-cluster/
+    #[error("port {0} of the Service is not TCP, and a port-forward carries only TCP")]
+    NotTcp(u16),
     /// No pod of the Service is ready.
     #[error("no pod of the Service is ready")]
     NotReady,
@@ -59,7 +65,7 @@ pub enum NoPod {
 ///
 /// # Errors
 ///
-/// When a read fails, the Service has no such port, or none of its pods is ready.
+/// When a read fails, the Service has no such TCP port, or none of its pods is ready.
 pub async fn ready_pod(
     cluster: &dyn Cluster,
     namespace: &str,
@@ -76,34 +82,48 @@ pub async fn ready_pod(
                 .map_err(|e| ClusterError::Decode(e.to_string()))
         })
         .map_err(NoPod::Service)?;
-    let entry = service
+    // DNS and HTTP/3 Services have one port number twice, for UDP and for TCP.
+    let (tcp, other): (Vec<_>, Vec<_>) = service
         .spec
         .and_then(|s| s.ports)
         .unwrap_or_default()
         .into_iter()
-        .find(|p| i32::from(port) == p.port)
-        .ok_or(NoPod::NoPort(port))?;
-    let slices: Vec<EndpointSlice> = cluster.list(Some(namespace)).await.map_err(NoPod::Slices)?;
+        .filter(|p| i32::from(port) == p.port)
+        .partition(|p| {
+            p.protocol
+                .as_deref()
+                .is_none_or(|protocol| protocol == "TCP")
+        });
+    let entry = tcp.into_iter().next().ok_or(if other.is_empty() {
+        NoPod::NoPort(port)
+    } else {
+        NoPod::NotTcp(port)
+    })?;
+    let slices = cluster
+        .list_raw_labelled(
+            &ResourceRef::of::<EndpointSlice>(),
+            Some(namespace),
+            "kubernetes.io/service-name",
+            name,
+        )
+        .await
+        .and_then(|list| list.typed::<EndpointSlice>())
+        .map_err(NoPod::Slices)?;
     slices
         .into_iter()
-        .filter(|slice| {
-            slice
-                .metadata
-                .labels
-                .as_ref()
-                .and_then(|l| l.get("kubernetes.io/service-name"))
-                .is_some_and(|n| n == name)
-        })
         .find_map(|slice| {
             let target = slice
                 .ports
                 .unwrap_or_default()
                 .into_iter()
-                .find(|p| p.name == entry.name)
+                .find(|p| {
+                    p.name.as_deref().unwrap_or_default()
+                        == entry.name.as_deref().unwrap_or_default()
+                })
                 .and_then(|p| p.port)
                 .or(match entry.target_port {
                     Some(IntOrString::Int(port)) => Some(port),
-                    _ => None,
+                    Some(IntOrString::String(_)) | None => None,
                 })
                 .and_then(|p| u16::try_from(p).ok())?;
             let pod = slice

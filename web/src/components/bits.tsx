@@ -10,7 +10,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useI18n, useT } from "@/i18n"
-import { capitalized, formatAgo, formatDayTime, formatTime } from "@/lib/format"
+import { formatAgo, formatTime } from "@/lib/format"
 import { useCopied } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 
@@ -56,16 +56,6 @@ export function Ago({ iso, className }: { iso?: string | null; className?: strin
       <time dateTime={iso} className={cn("whitespace-nowrap", className)}>
         {formatAgo(iso, locale)}
       </time>
-    </Tooltip>
-  )
-}
-
-/** A time by its day, with the date and time zone on hover. */
-export function DayTime({ iso }: { iso: string }) {
-  const { locale } = useI18n()
-  return (
-    <Tooltip content={formatTime(iso, locale)}>
-      <time dateTime={iso}>{capitalized(formatDayTime(iso, locale))}</time>
     </Tooltip>
   )
 }
@@ -238,13 +228,20 @@ export function Command({ text }: { text: string }) {
   return (
     <div className="relative min-w-0 rounded-lg border bg-muted/30">
       <CopyButton value={text} className="absolute top-2 right-2" />
-      <pre
-        className="py-3 pr-12 pl-3 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap"
-        translate="no"
-      >
-        {text}
-      </pre>
+      <CommandText text={text} className="pr-12" />
     </div>
+  )
+}
+
+/** A shell command in full, where another control copies it. */
+export function CommandText({ text, className }: { text: string; className?: string }) {
+  return (
+    <pre
+      className={cn("p-3 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap", className)}
+      translate="no"
+    >
+      {text}
+    </pre>
   )
 }
 

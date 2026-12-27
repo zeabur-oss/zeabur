@@ -13,14 +13,14 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
 use zeabur_model::adapters::{Conventions, error_pages, label, traefik};
 use zeabur_model::http_route::{
-    HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType,
+    HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType, maintenance_backend,
 };
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
     OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
     Provenance, Resource, ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls,
-    RunAs, Service, ServiceRole, WorkloadRef, WorkloadSelector,
+    RunAs, Service, ServiceRole, StartCommand, TransportProtocol, WorkloadRef, WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -28,6 +28,7 @@ use crate::connections::{connections, data_store};
 use crate::env::{env, env_from_in, key_count};
 use crate::mounts::mounts_in;
 use crate::network::{ports, route_rules};
+use crate::pod_security::{self, Violation};
 use crate::pods::{WorkloadPods, summaries};
 use crate::restart::Writes;
 use crate::snapshot::{ByName, Snapshot, name_of};
@@ -151,9 +152,29 @@ fn by_name<T>(items: impl Iterator<Item = T>, name: impl Fn(&T) -> &String) -> V
 /// Service selects every workload.
 struct Index<'a> {
     objects: ByName<'a>,
+    newest: BTreeMap<&'a str, Workload<'a>>,
     pods: WorkloadPods<'a>,
     endpoints: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
     routes: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
+}
+
+fn newest_runs(snapshot: &Snapshot) -> BTreeMap<&str, Workload<'_>> {
+    use crate::owners::{created, run_order};
+    let mut runs = BTreeMap::new();
+    for job in &snapshot.jobs {
+        let Some(owner) = crate::pods::controller(&job.metadata).filter(|o| o.kind == "CronJob")
+        else {
+            continue;
+        };
+        let run = Workload::Job(job);
+        let latest = runs.entry(owner.uid.as_str()).or_insert(run);
+        if run_order(created(run.meta()), run.name())
+            > run_order(created(latest.meta()), latest.name())
+        {
+            *latest = run;
+        }
+    }
+    runs
 }
 
 impl<'a> Index<'a> {
@@ -178,10 +199,42 @@ impl<'a> Index<'a> {
         }
         Self {
             objects: ByName::new(snapshot),
+            newest: newest_runs(snapshot),
             pods: WorkloadPods::new(snapshot),
             endpoints,
             routes,
         }
+    }
+
+    fn status(
+        &self,
+        snapshot: &Snapshot,
+        workload: Workload<'_>,
+        summary: &zeabur_model::WorkloadSummary,
+        pods: &[zeabur_model::PodSummary],
+    ) -> zeabur_model::ServiceStatus {
+        let stage = crate::workload::stage(snapshot, workload);
+        if let Workload::CronJob(cron) = workload
+            && let Some(job) = cron
+                .metadata
+                .uid
+                .as_deref()
+                .and_then(|uid| self.newest.get(uid))
+                .copied()
+        {
+            let run = crate::workload::stage(snapshot, job);
+            if run == crate::Stage::Completed {
+                return crate::health::status(summary, stage, &[], snapshot.now);
+            }
+            let current = summaries(snapshot, self.pods.of(job));
+            let stage = if run == crate::Stage::Failed {
+                run
+            } else {
+                stage
+            };
+            return crate::health::status(summary, stage, &current, snapshot.now);
+        }
+        crate::health::status(summary, stage, pods, snapshot.now)
     }
 
     /// The names of the Services or Ingresses in `by_owner` that `owner` is an owner of, sorted,
@@ -222,42 +275,56 @@ fn run_as(spec: &PodSpec) -> Option<RunAs> {
     (run_as != RunAs::default()).then_some(run_as)
 }
 
-/// The profile whose settings the pod and all its containers have, so that asking for it again
-/// would change nothing: `restricted`, `baseline`, or `None` for a mix of the two.
-fn security_profile(spec: &PodSpec) -> Option<PodSecurityLevel> {
-    let pod = spec.security_context.as_ref();
-    let non_root = pod.and_then(|c| c.run_as_non_root) == Some(true);
-    let confined = pod
-        .and_then(|c| c.seccomp_profile.as_ref())
-        .is_some_and(|p| matches!(p.type_.as_str(), "RuntimeDefault" | "Localhost"));
-    let contexts: Vec<_> = spec
-        .init_containers
-        .iter()
-        .flatten()
-        .chain(&spec.containers)
-        .map(|container| container.security_context.as_ref())
-        .collect();
-    let drops_all = |own: &SecurityContext| {
-        own.capabilities
-            .iter()
-            .flat_map(|c| c.drop.iter().flatten())
-            .any(|name| name == "ALL")
-    };
-    let strict = |own: &SecurityContext| {
-        own.allow_privilege_escalation == Some(false)
-            && own.run_as_non_root != Some(false)
-            && drops_all(own)
-            && own
-                .seccomp_profile
-                .as_ref()
-                .is_none_or(|p| p.type_ != "Unconfined")
-    };
-    if non_root && confined && contexts.iter().all(|own| own.is_some_and(strict)) {
-        return Some(PodSecurityLevel::Restricted);
+/// The profile of a pod whose `violations` are given: `restricted` when it meets that level,
+/// `baseline` when it meets that one and nothing in it stops an image that runs as root.
+fn security_profile(spec: &PodSpec, violations: &[Violation]) -> Option<PodSecurityLevel> {
+    match pod_security::level(violations) {
+        PodSecurityLevel::Restricted => Some(PodSecurityLevel::Restricted),
+        PodSecurityLevel::Baseline if lets_root_run(spec) => Some(PodSecurityLevel::Baseline),
+        PodSecurityLevel::Baseline | PodSecurityLevel::Privileged => None,
     }
-    let compatible = |own: &SecurityContext| own.run_as_non_root != Some(true) && !drops_all(own);
-    (!non_root && contexts.iter().all(|own| own.is_none_or(compatible)))
-        .then_some(PodSecurityLevel::Baseline)
+}
+
+/// Whether the pod and its containers have none of the settings of `restricted` that stop an
+/// image that runs as root: `runAsNonRoot: true` and the dropped `ALL`.
+fn lets_root_run(spec: &PodSpec) -> bool {
+    let non_root = spec
+        .security_context
+        .as_ref()
+        .and_then(|c| c.run_as_non_root);
+    let compatible = |own: &SecurityContext| {
+        own.run_as_non_root != Some(true)
+            && !own
+                .capabilities
+                .iter()
+                .flat_map(|c| c.drop.iter().flatten())
+                .any(|name| name == "ALL")
+    };
+    non_root != Some(true)
+        && spec
+            .init_containers
+            .iter()
+            .flatten()
+            .chain(&spec.containers)
+            .filter_map(|container| container.security_context.as_ref())
+            .all(compatible)
+}
+
+/// The Service port that `object` opens to the internet, when it is a public port.
+///
+/// A public port is a `LoadBalancer` Service with a [public name][public_port_of] and one port.
+#[must_use]
+pub fn opened_port(object: &KubeService) -> Option<OpenedPort> {
+    let (service, port) = public_port_of(name_of(&object.metadata))?;
+    let spec = object.spec.as_ref()?;
+    let [only] = spec.ports.as_deref()? else {
+        return None;
+    };
+    (spec.type_.as_deref() == Some("LoadBalancer")).then(|| OpenedPort {
+        service: service.to_owned(),
+        port,
+        protocol: TransportProtocol::of(only.protocol.as_deref()),
+    })
 }
 
 /// A Kubernetes Service as an endpoint, as [`project`] lists it. It reads the Service alone, so
@@ -265,22 +332,15 @@ fn security_profile(spec: &PodSpec) -> Option<PodSecurityLevel> {
 #[must_use]
 pub fn endpoint(object: &KubeService) -> Endpoint {
     let name = name_of(&object.metadata);
-    let type_ = object.spec.as_ref().and_then(|spec| spec.type_.clone());
-    let opens = public_port_of(name)
-        .filter(|_| type_.as_deref() == Some("LoadBalancer"))
-        .map(|(service, port)| OpenedPort {
-            service: service.to_owned(),
-            port,
-        });
     Endpoint {
         name: name.to_owned(),
-        type_,
+        type_: object.spec.as_ref().and_then(|spec| spec.type_.clone()),
         cluster_ip: object
             .spec
             .as_ref()
             .and_then(|spec| spec.cluster_ip.clone()),
         ports: ports(object),
-        opens,
+        opens: opened_port(object),
         provenance: provenance(&object.metadata),
         origin: ObjectReference::object("Service", name),
     }
@@ -332,13 +392,14 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         .collect();
     let mut redirects: Vec<RouteMiddleware> = hostnames
         .iter()
-        .map(|host| RouteMiddleware {
-            host: Some(host.clone()),
-            middleware: traefik::redirect_name(name, host),
-            to: None,
-            permanent: None,
+        .filter_map(|host| {
+            Some(RouteMiddleware {
+                host: Some(host.clone()),
+                middleware: traefik::listed_redirect(&middlewares, name, host)?,
+                to: None,
+                permanent: None,
+            })
         })
-        .filter(|r| middlewares.contains(&r.middleware))
         .collect();
     redirects.sort_by(|a, b| a.host.cmp(&b.host));
     redirects.dedup();
@@ -394,11 +455,20 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
 ///
 /// Each is named by the services whose Kubernetes Services it sends to. A route named as an Ingress
 /// is left out: the document names routes by name alone.
-pub fn with_http_routes(project: &mut Project, http_routes: &[HttpRoute]) {
-    let page = project.page_server.as_ref().map(|p| p.service.clone());
+pub fn with_http_routes(
+    project: &mut Project,
+    http_routes: &[HttpRoute],
+    services: &[KubeService],
+) {
+    let page = project.page_server.as_ref().and_then(|p| {
+        services
+            .iter()
+            .find(|s| name_of(&s.metadata) == p.service)
+            .and_then(error_pages::page_server)
+    });
     for route in http_routes
         .iter()
-        .filter_map(|r| http_route(r, page.as_deref()))
+        .filter_map(|r| http_route(r, page.as_ref()))
     {
         if project.route(&route.name).is_some() {
             continue;
@@ -422,26 +492,26 @@ pub fn with_http_routes(project: &mut Project, http_routes: &[HttpRoute]) {
 
 /// An `HTTPRoute` as a route. While it shows the maintenance page of page server `page`, its
 /// other `backendRefs` have weight 0 and still name the services it returns to.
-fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
+fn http_route(object: &HttpRoute, page: Option<&error_pages::PageServer>) -> Option<Route> {
     let meta = &object.metadata;
     let name = meta.name.clone()?;
     let hostnames = object.spec.hostnames.clone().unwrap_or_default();
     let rules = object.spec.rules.as_deref().unwrap_or_default();
-    let page_refs: Vec<&HttpRouteRulesBackendRefs> = rules
+    let maintenance =
+        |b: &HttpRouteRulesBackendRefs| maintenance_backend(b, meta.namespace.as_deref(), page);
+    let shown = rules
         .iter()
-        .flat_map(|rule| page_refs(rule.backend_refs.as_deref().unwrap_or_default(), page))
-        .collect();
-    let route_rules = http_route_rules(&name, &hostnames, rules, &|b| page_refs.contains(&b));
+        .flat_map(|rule| rule.backend_refs.iter().flatten())
+        .any(maintenance);
+    let route_rules = http_route_rules(&name, &hostnames, rules, &|b| {
+        maintenance(b) || !zeabur_model::http_route::is_local_service(b, meta.namespace.as_deref())
+    });
     let mut backends: Vec<String> = route_rules.iter().map(|r| r.service.clone()).collect();
     backends.sort();
     backends.dedup();
     let redirects = http_route_redirects(&name, &hostnames, rules);
     Some(Route {
-        maintenance: if page_refs.is_empty() {
-            Vec::new()
-        } else {
-            hostnames.clone()
-        },
+        maintenance: if shown { hostnames.clone() } else { Vec::new() },
         hostnames,
         backends,
         class: None,
@@ -458,30 +528,6 @@ fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
         origin: ObjectReference::object("HTTPRoute", &name),
         name,
     })
-}
-
-/// The `backendRefs` among `refs` that send to page server `page`. When the page server is not
-/// known, it is the one of weight 1 next to others of weight 0, as maintenance leaves them.
-fn page_refs<'v>(
-    refs: &'v [HttpRouteRulesBackendRefs],
-    page: Option<&str>,
-) -> Vec<&'v HttpRouteRulesBackendRefs> {
-    let weight = |b: &HttpRouteRulesBackendRefs| b.weight.unwrap_or(1);
-    page.map_or_else(
-        || {
-            let shown: Vec<&HttpRouteRulesBackendRefs> =
-                refs.iter().filter(|b| weight(b) != 0).collect();
-            match shown.as_slice() {
-                [one] if refs.len() > 1 && weight(one) == 1 => vec![*one],
-                _ => Vec::new(),
-            }
-        },
-        |page| {
-            refs.iter()
-                .filter(|b| b.name.as_deref() == Some(page))
-                .collect()
-        },
-    )
 }
 
 /// The rules of `HTTPRoute` `name` that send to a Service of its namespace, for each hostname and
@@ -518,11 +564,7 @@ fn http_route_rules(
             let Some(service) = backend.name.as_deref().filter(|n| !n.is_empty()) else {
                 continue;
             };
-            let local = !skipped(backend)
-                && backend.namespace.is_none()
-                && backend.group.as_deref().unwrap_or_default().is_empty()
-                && backend.kind.as_deref().unwrap_or("Service") == "Service";
-            if !local {
+            if skipped(backend) {
                 continue;
             }
             for host in &hosts {
@@ -599,6 +641,7 @@ fn service<'a>(
                 name: name.to_owned(),
                 image: view.image.map(str::to_owned),
                 init: view.is_init(),
+                start_command: StartCommand::of(view.command, view.args, view.env, view.env_from),
                 env: env(workload, name)?,
                 imported_env: env_from_in(
                     snapshot,
@@ -623,14 +666,13 @@ fn service<'a>(
     let me = workload.reference();
     let summary = summarise_with(snapshot, workload, conventions);
     let pods = summaries(snapshot, pods);
+    let violations = workload.pod_spec().map_or_default(pod_security::violations);
+    let pod_security = workload
+        .pod_spec()
+        .and_then(|spec| security_profile(spec, &violations));
     let mut service = Service {
         id: zeabur_model::id::service(&snapshot.namespace, me.kind, &me.name),
-        status: crate::health::status(
-            &summary,
-            crate::workload::stage(snapshot, workload),
-            &pods,
-            snapshot.now,
-        ),
+        status: index.status(snapshot, workload, &summary, &pods),
         display_name: zeabur_model::display_name(workload.meta().annotations.as_ref(), conventions),
         app_name: label(workload.meta().labels.as_ref(), "app.kubernetes.io/name")
             .filter(|name| *name != workload.name())
@@ -638,6 +680,7 @@ fn service<'a>(
         workload: summary,
         pods,
         containers: projected,
+        build_sources: BTreeMap::new(),
         endpoint_names: Index::names(&index.endpoints, &me),
         route_names: Index::names(&index.routes, &me),
         data_store: None,
@@ -648,7 +691,12 @@ fn service<'a>(
             .and_then(zeabur_model::ConfigReload::from_annotations),
         image_updates: None,
         run_as: workload.pod_spec().and_then(run_as),
-        pod_security: workload.pod_spec().and_then(security_profile),
+        reaches_host: violations.iter().any(Violation::reaches_host),
+        breaks_restricted: match pod_security {
+            Some(_) => Vec::new(),
+            None => violations.into_iter().map(|v| v.setting).collect(),
+        },
+        pod_security,
         selector: workload.selector().map(|selector| WorkloadSelector {
             match_labels: selector.match_labels.clone().unwrap_or_default(),
             expressions: selector
@@ -832,9 +880,41 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
 mod tests {
     use k8s_openapi::api::core::v1::PodSpec;
     use serde_json::json;
-    use zeabur_model::{PodSecurityLevel, RunAs};
+    use zeabur_model::{PodSecurityLevel, RunAs, TransportProtocol};
 
-    use super::{run_as, security_profile};
+    use super::{endpoint, run_as, security_profile};
+    use crate::pod_security::{Violation, violations};
+
+    #[test]
+    fn a_public_port_opens_one_protocol_of_its_number() {
+        let opens = |name: &str, ports: serde_json::Value| {
+            let service = serde_json::from_value(json!({
+                "metadata": {"name": name},
+                "spec": {"type": "LoadBalancer", "ports": ports},
+            }))
+            .unwrap();
+            endpoint(&service)
+                .opens
+                .map(|opened| (opened.service, opened.port, opened.protocol))
+        };
+        let tcp = json!({"name": "https", "port": 443});
+        let udp = json!({"name": "https", "port": 443, "protocol": "UDP"});
+        let web = |protocol| Some(("web".to_owned(), 443, protocol));
+        assert_eq!(
+            opens("web-public-443", json!([tcp])),
+            web(TransportProtocol::Tcp)
+        );
+        assert_eq!(
+            opens("web-public-443-udp", json!([udp])),
+            web(TransportProtocol::Udp)
+        );
+        assert_eq!(
+            opens("web-public-443", json!([udp])),
+            web(TransportProtocol::Udp),
+            "the Service says what is open, not its name"
+        );
+        assert_eq!(opens("web-public-443", json!([tcp, udp])), None);
+    }
 
     #[test]
     fn a_container_user_wins_over_the_pod_and_the_groups_come_along() {
@@ -871,7 +951,7 @@ mod tests {
             }))
             .unwrap();
             change(&mut spec);
-            security_profile(&spec)
+            security_profile(&spec, &violations(&spec))
         };
         assert_eq!(profile_with(|_| {}), Some(PodSecurityLevel::Restricted));
         // The init container alone still drops every capability.
@@ -891,5 +971,41 @@ mod tests {
             Some(PodSecurityLevel::Baseline)
         );
         assert_eq!(profile_with(|spec| spec.security_context = None), None);
+        assert_eq!(
+            profile_with(|spec| {
+                let own = spec.containers[0].security_context.as_mut().unwrap();
+                own.capabilities.as_mut().unwrap().add = Some(vec!["CHOWN".to_owned()]);
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn a_pod_that_can_reach_the_host_has_no_profile() {
+        let judged = |spec: serde_json::Value| {
+            let spec = serde_json::from_value::<PodSpec>(spec).unwrap();
+            let found = violations(&spec);
+            let reaches = found.iter().any(Violation::reaches_host);
+            (security_profile(&spec, &found), reaches)
+        };
+        let container = |context: serde_json::Value| json!([{"name": "app", "image": "app", "securityContext": context}]);
+        for reaches in [
+            json!({"containers": container(json!({"privileged": true}))}),
+            json!({"containers": container(json!({"capabilities": {"add": ["SYS_ADMIN"]}}))}),
+            json!({"containers": container(json!({})),
+                   "initContainers": container(json!({"privileged": true}))}),
+            json!({"containers": container(json!({})), "hostNetwork": true}),
+            json!({"containers": container(json!({})), "hostPID": true}),
+            json!({"containers": container(json!({})), "hostIPC": true}),
+            json!({"containers": container(json!({})),
+                   "volumes": [{"name": "logs", "hostPath": {"path": "/var/log"}}]}),
+        ] {
+            assert_eq!(judged(reaches.clone()), (None, true), "{reaches}");
+        }
+        assert_eq!(
+            judged(json!({"containers": container(json!({"privileged": false,
+                "capabilities": {"add": ["NET_BIND_SERVICE"]}})), "hostNetwork": false})),
+            (Some(PodSecurityLevel::Baseline), false)
+        );
     }
 }

@@ -1,14 +1,13 @@
 import { useSyncExternalStore } from "react"
 
-import { isDenial } from "@/api/client"
+import { reading } from "@/api/client"
 import { queryClient } from "@/api/queries"
 
 /** A query on the page that failed after it once worked, so its data is old. */
-const isStale = (query: ReturnType<typeof queries.getAll>[number]): boolean =>
-  query.isActive() &&
-  query.state.status === "error" &&
-  query.state.data !== undefined &&
-  !isDenial(query.state.error)
+const isStale = (query: ReturnType<typeof queries.getAll>[number]): boolean => {
+  const read = reading<unknown>(query.state)
+  return query.isActive() && read.state === "known" && read.stale
+}
 
 const queries = queryClient.getQueryCache()
 

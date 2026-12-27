@@ -7,7 +7,7 @@ Open **Cluster** → **Components** to see what each installed component does an
 
 ![The installed components and the ones that can be installed](../images/shots/cluster-components.avif)
 
-The memory figure is from Zeabur Catalog's measurement of its pods on a fresh cluster. For a component that does work, such as builds, the figure includes one unit of that work: Zeabur Builder's figure is for one build. Zeabur OSS doesn't check whether the cluster has that much free. Compare the figure with the free memory on **Cluster** → **Nodes**.
+The memory figure is from Zeabur Catalog's measurement of its pods on a fresh cluster. For a component that does work, such as builds, the figure includes one unit of that work: Zeabur Builder's figure is for one build. Zeabur OSS doesn't check whether the cluster has that much free. Compare the figure with the free memory on **Cluster** → **Servers**.
 
 ## Before you begin
 
@@ -26,7 +26,7 @@ To detect installed components, the components page needs permission to read CRD
 | **Running** | Its pods are ready. | None |
 | **Installed** | It's installed, but Zeabur OSS doesn't know whether its pods are ready. | None |
 
-Click a row for the version, installation source (K3s, HelmChart, or Helm), license and how the component was detected. An update to a new major version is marked **Major version**, and a version newer than Zeabur Catalog's is marked **Newer than tested**.
+Click a row for the version, installation source (K3s, HelmChart, or Helm), license and how the component was detected. An update to a new major version is marked **Major version update**, and a version newer than Zeabur Catalog's is marked **Newer than tested**.
 
 **Can be installed** lists the other components by name. Use the search field to find a component by its name or by what it's for.
 
@@ -45,7 +45,7 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 
 Click **Install** next to a component. Its panel shows what the component does and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
-**Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Required Secret values have their own fields in the panel, and the optional ones are here.
+**Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving. Required Secret values have their own fields in the panel, and the optional ones are here.
 
 The form's settings change the same values as the YAML field. A setting that few people change, such as `csi.attacherReplicaCount` of Longhorn, shows under **Other settings and YAML** by the name the chart gives it. A yes-or-no setting has a switch, a setting with fixed choices has a list, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
 
@@ -67,6 +67,8 @@ If the panel says the component wasn't installed by Zeabur OSS, Zeabur OSS leave
 
 ## Change a component's values
 
+When you add servers, **Cluster** → **Overview** → **Suggestions** can suggest more copies for new Longhorn volumes and a second Traefik replica, so that they keep working when one server is down. For Longhorn, it suggests 2 copies with two servers that can run it and 3 with three or more. For Traefik, it suggests 2 replicas. Cluster administrators can select **Review setting** to open the setting with the suggested value. Nothing changes until you save. Volumes you already have keep their number of copies. Once you set a value yourself, there are no more suggestions for it.
+
 To change the values of a component Zeabur OSS installed, click it, change them and click **Save changes**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
 
 ```sh
@@ -75,7 +77,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS keeps the `HelmChartConfig`: a value set there stays when Zeabur OSS installs or upgrades the component, and the form shows it.
 
-Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the panel lists each field with the tool that set it, its value now and the value after the change. Move a change you want to keep into the `HelmChartConfig` first. Then click **Use Zeabur's settings**. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
+Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the panel lists each field with the tool that set it, its value now and the value after the change. Move a change you want to keep into the `HelmChartConfig` first. Then click **Use Zeabur OSS settings**. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
 
 ## Install with zeaburctl
 
@@ -103,6 +105,10 @@ zeaburctl components export velero --format argocd
 To install several at once, list all their IDs, for example `zeaburctl components export zeabur-builder keel`. The output puts them one after another.
 
 By default, the command prints a K3s/RKE2 `HelmChart`, which the cluster's built-in helm-controller installs. For other clusters, use `--format` to choose `helm`, `flux`, or `argocd`. Required component values appear as `<name>` placeholders. Replace them with actual values, then apply the manifest with `kubectl apply --server-side --field-manager zeabur -f` or commit it to a GitOps repository. For command details, see [zeaburctl](../reference/zeaburctl.mdx#components-export).
+
+If a component needs passwords or keys, the file starts with the `kubectl create secret` commands that make them. Run those once, before you apply the file the first time. The file itself holds no such Secret, so applying it again keeps the keys you have.
+
+To update a component, export it again with the new `zeaburctl` and apply the new file, or commit it in place of the old one. Skip the commands at the top: `kubectl create` refuses a Secret that already exists. If Argo CD prunes and an older export with a Secret is in your repository, keep that Secret there with its real values, because Argo CD deletes what disappears from the repository.
 
 Keep the export's Namespace objects, and don't create a component's namespace yourself. Their `zeabur.com/platform: "true"` label lets the projects' network policies allow the component in, and their `pod-security.kubernetes.io/*` labels give it its Pod Security level. If the namespace exists, applying the export adds the labels.
 
@@ -177,17 +183,15 @@ spec:
 
 Replace `10.0.0.0/8` with your load balancer's addresses. On RKE2, set `metadata.name` to `rke2-traefik` and save the file as `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`. The chart's values are in its own documentation; RKE2's charts are in the [RKE2 charts repository](https://github.com/rancher/rke2-charts/tree/main/charts).
 
-To undo it, delete the file, then delete the object (`rke2-traefik` on RKE2). Deleting the file alone leaves the object in the cluster:
+To undo this setting, remove its lines from `valuesContent` in the file and save it. The cluster applies the file again, and helm-controller upgrades the chart without the setting. The other settings in the file stay.
 
-```sh
-kubectl delete helmchartconfig traefik -n kube-system
-```
+## See attacks on a service
 
-helm-controller then upgrades the chart again with the distribution's values.
+**Security** on a service's **Overview** says how many addresses CrowdSec caught attacking its domains in the last 7 days, and what the latest attack was. CrowdSec learns the domain from Traefik's access log, which must be in JSON. The Traefik that Zeabur OSS installs writes JSON. If you installed Traefik another way, set `format: json` for its access log. Without it, this line is missing; the blocked addresses are still on **Cluster** → **Security**.
 
 ## Unblock an address
 
-If a visitor can't open your site, CrowdSec may have blocked them. Click **CrowdSec** on the components page. The panel shows whether blocking works, and lists the blocked addresses with the reason and when each block ends.
+If a visitor can't open your site, CrowdSec may have blocked them. Open **Cluster** → **Security**. **Block attacks** lists the blocked addresses with the reason and when each block ends, and says so when blocking doesn't work.
 
 Click **Unblock** beside the address, and choose how long CrowdSec should leave it alone. The visitor gets through within a minute.
 
@@ -213,15 +217,15 @@ If Zeabur OSS can't download the catalog and has no saved copy, the page says wh
 
 For a cluster without internet access, serve a copy of the catalog over HTTPS:
 
-1. Download `api-v1.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v1` folder.
-2. Serve the folder that holds `v1` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
+1. Download `api-v3.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v3` folder.
+2. Serve the folder that holds `v3` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
 3. Point Zeabur OSS at it:
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <version> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v1/
+     --set catalog.url=https://catalog.example.internal/v3/
    ```
 
 The URL must start with `https://`. The catalog only says which charts and images to install; helm-controller and the nodes still pull those from their registries, so mirror them too.
@@ -231,6 +235,10 @@ The URL must start with `https://`. The catalog only says which charts and image
 ## Common failures
 
 - The components page reports insufficient permissions: Give the cluster administrator the list of missing permissions shown on the page.
+
+### Make the access log readable for CrowdSec
+
+CrowdSec finds attacks in Traefik's access log and can only read it as JSON. In the values of Traefik's chart, set `accessLog.format` to `json`. In chart versions before v41, the name is `logs.access.format`. If Zeabur OSS installed Traefik, follow [Change a component's values](#change-a-components-values). If K3s or RKE2 installed it, follow [Change settings of built-in components](#change-settings-of-built-in-components).
 
 ### Troubleshoot an installation
 

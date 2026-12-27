@@ -27,7 +27,7 @@ function Browser({ snap, query, setQuery, only: chosen, setOnly, addFiles }: Bro
   const visible = useMemo(() => visibleContexts(snap, query, only), [snap, query, only])
   const changes = useChanges()
   const rows: RowActions = {
-    open: (c: Context) => changes.open.mutate({ key: c.key, name: c.name, lang: locale }),
+    open: (c: Context) => changes.open.mutate({ context: c, lang: locale }),
   }
   return (
     <>

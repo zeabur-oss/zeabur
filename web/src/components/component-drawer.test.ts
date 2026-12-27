@@ -120,7 +120,7 @@ function failedInstall(deployedOutside: boolean) {
 describe("The drawer", () => {
   test("says why an install failed, what to check, and offers the log, another try and removal", () => {
     const markup = failedInstall(false)
-    expect(markup).toContain("The installer could not pull its image")
+    expect(markup).toContain("The installer couldn&#x27;t pull its image")
     expect(markup).toContain("can reach the image registry")
     expect(markup).toContain("View logs")
     expect(markup).toContain("Install again")

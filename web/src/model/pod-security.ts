@@ -1,6 +1,6 @@
 // A service's security profile, Strict or Compatible: the settings of the Pod Security Standards
-// level (`restricted`, `baseline`). The server writes them; Kubernetes says, in the plan's review,
-// what the result still breaks.
+// level (`restricted`, `baseline`). The server writes them, and refuses a level that the YAML
+// still breaks.
 import type { Schemas } from "@/api/client"
 
 type Change = Schemas.Change

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { PodSummary, Problem, ServiceStatus } from "../../src/api/zeabur.ts"
 import { answer, change, hold, refuse } from "../api.ts"
-import { expect, openReplicas, test } from "../fixtures.ts"
+import { expect, openReplicas, pageBar, test } from "../fixtures.ts"
 import crashing from "../server/crashing.json" with { type: "json" }
 
 // States the demo does not reach on its own, stubbed through ../api.ts.
@@ -114,7 +114,9 @@ test("a policy's refusal quotes the policy's own words and offers no apply", asy
 test("a pod that runs again after a recent crash keeps the service failing, in plain words", async ({
   page,
 }) => {
-  const finished = new Date(Date.now() - 4 * 60_000).toISOString()
+  const now = new Date("2026-10-26T09:00:00Z")
+  await page.clock.setFixedTime(now)
+  const finished = new Date(now.getTime() - 4 * 60_000).toISOString()
   // What the server sends for a Ready pod whose last run ended with an error, checked against
   // services.rs by its tests.
   const server = crashing as { status: ServiceStatus }
@@ -143,7 +145,7 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
     return body
   })
   await page.goto(servicePage)
-  await expect(page.getByRole("region", { name: "Status" })).toContainText("Keeps crashing")
+  await expect(pageBar(page).getByRole("status")).toHaveText("Keeps crashing")
   const replicas = await openReplicas(page)
   await expect(
     replicas.getByText("Restarted 5 times, last 4 minutes ago after exit code 1"),
@@ -175,6 +177,9 @@ test("each problem type has a page that explains its rule", async ({ page }) => 
   )
   await page.goto("/problems/no-such-kind")
   await expect(page.getByText("This page doesn't exist")).toBeVisible()
+  await expect(page).toHaveTitle("This page doesn't exist – Zeabur")
+  await page.goto("/no-such-page")
+  await expect(page).toHaveTitle("This page doesn't exist – Zeabur")
 })
 
 test("the project page shows its services while the suggestions are still being read", async ({
@@ -207,6 +212,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
     items: [
       {
         name: "files",
+        httpsOnly: false,
         provenance: {},
         buckets: [
           {
@@ -279,7 +285,5 @@ test("a store page names the list right it is missing", async ({ page }) => {
     errors: [refusal],
   })
   await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
-  await expect(
-    page.getByText("Seeing buckets.seaweed.seaweedfs.com needs more rights."),
-  ).toBeVisible()
+  await expect(page.getByText("Viewing buckets needs more permissions.")).toBeVisible()
 })

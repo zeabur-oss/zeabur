@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test"
 
-import { objectKey, objectPlace, parseObjectKey } from "@/lib/objects"
+import { deletionShown, objectKey, objectPlace, parseObjectKey } from "@/lib/objects"
 import { forAll } from "@/test/property"
 
 // `?object=` is a link anyone can share or bookmark: every address must come back from its key.
@@ -53,4 +53,10 @@ describe("objectPlace", () => {
     expect(objectPlace({ kind: "Backup", namespace: "shop", name: "run-1" })).toBeUndefined()
     expect(objectPlace({ apiVersion: "k8up.io/v1", kind: "Backup", name: "run-1" })).toBeUndefined()
   })
+})
+
+test("deleting an object from its page names the one on the screen", () => {
+  const address = { group: "apps", version: "v1", resource: "deployments", name: "web" }
+  const origin = { kind: "Deployment", name: "web", uid: "u-1" }
+  expect(deletionShown(address, { origin })).toMatchObject({ uid: "u-1" })
 })

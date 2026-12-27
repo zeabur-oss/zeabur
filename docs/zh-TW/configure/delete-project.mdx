@@ -5,7 +5,7 @@ description: 刪除專案的 Namespace 和裡面的所有東西，先看清楚�
 
 專案就是一個 Kubernetes Namespace。在專案**設定**最下面的**刪除專案**按**刪除**，Zeabur 開源版會刪掉這個 Namespace 和裡面的服務、資料庫、磁碟區、設定與機密，效果和 `kubectl delete namespace` 一樣。刪除後無法復原，只能從備份建立回來。
 
-只想讓 Namespace 不再出現在 Zeabur 開源版，改用同一處的**從 Zeabur 移除**：只拿掉專案標籤，什麼都不刪除。
+只想讓 Namespace 不再顯示為專案，改用同一處的**從 Zeabur 開源版移除**：只拿掉專案標籤，什麼都不刪除。
 
 ## 開始前
 
@@ -22,10 +22,10 @@ description: 刪除專案的 Namespace 和裡面的所有東西，先看清楚�
 檢查畫面會列出專案裡的所有內容。打開畫面之後才新增的，也會一起刪除。
 
 - 服務的名稱。
-- 磁碟，以及哪些磁碟的資料會留下。磁碟的 PersistentVolume 設定 `Retain` 時，資料會留在那個 PersistentVolume；設定 `Delete` 時，資料跟著刪除。讀不到 PersistentVolume 時，Zeabur 開源版會說無法確定。
+- 磁碟，以及哪些磁碟的資料會留下。磁碟的 PersistentVolume 設定 `Retain` 時，資料會留在那個 PersistentVolume；設定 `Delete` 時，資料跟著刪除。讀不到 PersistentVolume 時，畫面會註明，資料可能會一起刪除。
 - 網域、變數和機密變數。
 - 你在這個專案開啟的 kubectl 終端機。終端機的 Pod 在 `zeabur-terminals` 裡，Zeabur 開源版會在 Namespace 刪除後一併清掉。
-- 可以用來還原專案的叢集備份（如果有）。
+- 專案最近一次叢集備份的結束時間（如果有）。
 
 **最近一天沒有備份**會列出這段時間沒有成功備份的資料庫和磁碟。按旁邊的**先備份一次**，會改成檢查這次備份，套用後等備份完成，再回來刪除專案。這個按鈕用的是資料庫頁和磁碟區備份原本的**立即備份**，只有已經設定好備份的資料庫和磁碟區會出現。
 
@@ -73,7 +73,7 @@ Zeabur 開源版用你的身分刪除 Namespace，Kubernetes 接著刪掉裡面�
 
 Namespace 會等裡面每個物件的 finalizer 都移除才消失。每個 finalizer 由當初加上的控制器在清理完後移除。控制器沒在執行，物件就會一直留著。
 
-開始刪除五分鐘後，專案頁會列出還帶著 finalizer 的物件。想知道各物件在等什麼，可以檢視 Namespace 和物件。以專案 `shop` 為例：
+刪除在等 finalizer 時，專案頁會列出還帶著 finalizer 的物件。想知道各物件在等什麼，可以檢視 Namespace 和物件。以專案 `shop` 為例：
 
 ```sh
 kubectl get namespace shop -o yaml
@@ -120,7 +120,7 @@ Zeabur Builder 推送映像檔用的 registry 權杖，認的是儲存庫名稱�
 
 到**叢集** → **備份**，**專案**表會列出還有備份的已刪除專案，按那一列的**還原**，步驟見[備份叢集並從備份還原](../cluster/backups.mdx#從備份還原)。
 
-資料庫和磁碟區自己的 S3 備份也還在，可以在新專案裡[還原成新資料庫](../deploy/databases.mdx#還原成新資料庫並切換服務)或[從備份還原檔案](./volumes.mdx#從備份還原檔案)。
+資料庫和磁碟區自己的 S3 備份也還在。原本的資料庫或磁碟區還在專案裡時，可以[還原成新資料庫](../deploy/databases.mdx#還原成新資料庫並切換服務)或[從備份還原檔案](./volumes.mdx#從備份還原檔案)。
 
 ## 用 kubectl 做同樣的事
 

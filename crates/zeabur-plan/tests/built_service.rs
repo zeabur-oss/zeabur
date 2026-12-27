@@ -150,7 +150,7 @@ mod tests {
         let kinds = [kind("builder.zeabur.com", "Build", "builds")];
         let planned = plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     objects: &objects,
                     ..Reads::default()
                 },
@@ -301,6 +301,7 @@ mod tests {
             host: None,
             variables: Vec::new(),
             security: None,
+            start_command: None,
             build: upload("up-1"),
         }
     }
@@ -334,7 +335,7 @@ mod tests {
         let known_hosts = github_host_keys();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     known_hosts: &known_hosts,
                     ..Reads::default()
                 },
@@ -912,7 +913,7 @@ mod tests {
         let known_hosts = github_host_keys();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     objects: &objects,
                     known_hosts: &known_hosts,
                     ..Reads::default()
@@ -1125,6 +1126,39 @@ mod tests {
         )
         .unwrap();
         assert!(write(&plan, "Secret", "site-git").is_none());
+    }
+
+    #[test]
+    fn switching_to_upload_keeps_credentials_used_by_build_variables() {
+        for reader in ["site", "worker"] {
+            let mut site = served(
+                build_of(repository("https://github.com/acme/site", token("ghp_1"))),
+                "site",
+                Some(LATEST),
+            );
+            let mut worker = served(build_of(upload("up-1")), "worker", None);
+            let build = if reader == "site" {
+                &mut site
+            } else {
+                &mut worker
+            };
+            build["spec"]["env"] = json!([{
+                "name": "TOKEN",
+                "valueFrom": {"secretKeyRef": {"name": "site-git", "key": "password"}}
+            }]);
+            let plan = on_cluster(
+                set_build(upload("up-2")),
+                running(LATEST, true),
+                vec![site, worker],
+                &[secret("site-git", "kubernetes.io/basic-auth")],
+            )
+            .unwrap();
+            assert!(matches!(
+                write(&plan, "Build", "site"),
+                Some(Write::Patch { .. })
+            ));
+            assert!(write(&plan, "Secret", "site-git").is_none(), "{reader}");
+        }
     }
 
     /// Another repository or branch keeps the kind of credentials the Secret holds and sets the
@@ -1385,6 +1419,28 @@ mod tests {
             "zot:5000/shop/site:main-1"
         );
         assert!(deployment["metadata"]["annotations"]["keel.sh/policy"].is_null());
+    }
+
+    /// Given a `Build` with variables, when it stops, then their Secret goes too, so the service
+    /// can be built with variables again.
+    #[test]
+    fn stopping_a_build_deletes_the_variables_only_it_reads() {
+        let mut input = repository("https://github.com/acme/site", GitAccess::Public);
+        input.build_variables = vec![NameValue {
+            name: "NPM_TOKEN".to_owned(),
+            value: "npm_1".to_owned(),
+        }];
+        let site = served(build_of(input), "site", Some(LATEST));
+        let mut worker = served(site.clone(), "worker", None);
+        worker["spec"]["output"]["image"] = json!("zot:5000/shop/worker");
+        let variables = [secret("site-build-env", "Opaque")];
+        let stop =
+            |builds| on_cluster(remove_build(), running(LATEST, true), builds, &variables).unwrap();
+        assert!(matches!(
+            write(&stop(vec![site.clone()]), "Secret", "site-build-env"),
+            Some(Write::Delete { .. })
+        ));
+        assert!(write(&stop(vec![site, worker]), "Secret", "site-build-env").is_none());
     }
 
     /// A container on a digest keeps it, and Keel and the credentials stay while another

@@ -1,12 +1,9 @@
 import type { Page } from "@playwright/test"
 
-import type { ToolsStatus } from "../src/api/zeabur.ts"
 import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
-// The terminal dock under every page. Runs where ui.spec.ts runs, with its variables. The kubectl
-// terminal needs a server that offers one: Zeabur in a cluster, or the demo server with
-// ZEABUR_DEMO_TOOLS=1; elsewhere its test checks that none is offered.
+// The terminal dock under every page. Runs where ui.spec.ts runs, with its variables.
 const env = (name: string, fallback = "") => process.env[name] ?? fallback
 const namespace = env("ZEABUR_E2E_NAMESPACE")
 const healthy = env("ZEABUR_E2E_SERVICE", "talker")
@@ -36,11 +33,6 @@ async function openShell(page: Page, service = healthy) {
 async function search(page: Page, words: string) {
   await page.getByRole("button", { name: "Search" }).click()
   await page.getByRole("combobox", { name: /Jump to/ }).fill(words)
-}
-
-const toolsAvailable = async (page: Page) => {
-  const response = await page.request.get(`/api/v1/projects/${namespace}/tools`)
-  return response.ok() && ((await response.json()) as ToolsStatus).available
 }
 
 test("a service's terminal lives on while the person moves between services", async ({ page }) => {
@@ -96,13 +88,13 @@ test("the dock folds to a bar with Ctrl+`, keeps Escape for the shell, and resiz
   await page.keyboard.press("Control+Backquote")
   await expect(dock(page)).toBeVisible()
   await expect.poll(() => inTerminal(page)).toBe(true)
-  await page.keyboard.type("echo `printf zeabur-tick`\n")
-  await expect(screen(page)).toContainText("zeabur-tick")
-
-  // Still for the drag: the dock has risen all the way.
+  // The dock has risen all the way: each new height makes the shell draw its line again.
   await page.waitForFunction(
     () => document.querySelector('[data-slot="dock"]')?.getAnimations().length === 0,
   )
+  await page.keyboard.type("echo `printf zeabur-tick`\n")
+  await expect(screen(page)).toContainText("zeabur-tick")
+
   const edge = dock(page).getByRole("separator", { name: "Terminal height" })
   const before = Number(await edge.getAttribute("aria-valuenow"))
   const height = present(await dock(page).boundingBox()).height
@@ -128,63 +120,22 @@ test("the dock folds to a bar with Ctrl+`, keeps Escape for the shell, and resiz
   )
 })
 
-test("the kubectl terminal opens through a review the first time and reuses its pod after", async ({
-  page,
-}) => {
+// Zeabur on the person's computer holds no token to hand over. The demo's specs open the terminal
+// (demo/terminal-picker.spec.ts).
+test("no kubectl terminal is offered on the person's computer", async ({ page }) => {
   await page.goto(project)
-  if (!(await toolsAvailable(page))) {
-    // Zeabur on the person's computer holds no token to hand over: no kubectl terminal is offered.
-    await search(page, "kubectl")
-    await expect(page.getByRole("option", { name: "Open kubectl terminal" })).toHaveCount(0)
-    await page.keyboard.press("Escape")
-    await toggle(page).click()
-    const places = dock(page).getByRole("navigation", { name: "Where to open a terminal" })
-    await expect(places.getByRole("button", { name: healthy })).toBeVisible()
-    await expect(places.getByRole("button", { name: "kubectl", exact: true })).toHaveCount(0)
-    return
-  }
+  await toggle(page).click()
+  const places = dock(page).getByRole("navigation", { name: "Where to open a terminal" })
+  await expect(places.getByRole("button", { name: healthy })).toBeVisible()
+  // What is offered is known once the page's reads are over.
+  await page.waitForLoadState("networkidle")
+  await expect(places.getByRole("button", { name: "kubectl", exact: true })).toHaveCount(0)
 
-  await search(page, "kubectl")
-  await page.getByRole("option", { name: "Open kubectl terminal" }).click()
-  const tab = dock(page).getByRole("tab", { name: `kubectl ${namespace}` })
-  await expect(tab).toHaveAttribute("aria-selected", "true")
-  const dialog = page.getByRole("dialog", { name: "Open kubectl terminal" })
-  const reused = await dialog
-    .waitFor({ timeout: 5_000 })
-    .then(() => false)
-    .catch(() => true)
-  if (!reused) {
-    await expect(dialog).toContainText("kubectl and helm act as")
-    await dialog.getByRole("button", { name: "Open kubectl terminal" }).click()
-  }
-  await expect(connected(page)).toBeVisible({ timeout: 60_000 })
-  await expect.poll(() => inTerminal(page)).toBe(true)
-
-  // Closed and asked for again: the running pod is used, with no review.
-  await tab.press("Delete")
-  await expect(tab).toHaveCount(0)
-  await search(page, "kubectl")
-  await page.getByRole("option", { name: "Open kubectl terminal" }).click()
-  await expect(connected(page)).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole("dialog")).toHaveCount(0)
-})
-
-test("the cluster page opens the cluster's kubectl terminal", async ({ page }) => {
   await page.goto("/cluster")
-  const open = page.getByRole("button", { name: "Open kubectl terminal" })
-  const response = await page.request.get("/api/v1/cluster/tools")
-  const available =
-    response.status() === 403 ||
-    (response.ok() && ((await response.json()) as ToolsStatus).available)
-  if (!available) {
-    await expect(open).toHaveCount(0)
-    return
-  }
-  await open.click()
-  await expect(dock(page).getByRole("tab", { name: /^kubectl / })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  )
+  await page.waitForLoadState("networkidle")
+  await expect(page.getByRole("button", { name: "Open kubectl terminal" })).toHaveCount(0)
+  await search(page, "kubectl")
+  await expect(page.getByRole("option", { name: "Open kubectl terminal" })).toHaveCount(0)
 })
 
 test("on a phone the dock is a sheet over the whole screen", async ({ page }) => {

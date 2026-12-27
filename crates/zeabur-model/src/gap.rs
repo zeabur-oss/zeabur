@@ -31,6 +31,8 @@ pub enum GapGroup {
     Broken,
     /// Data can be lost.
     DataLoss,
+    /// A server outage can interrupt service.
+    Availability,
     /// More can reach or do something than it needs to.
     Security,
 }
@@ -70,12 +72,16 @@ pub enum GapRule {
     ProjectWithoutNetworkPolicy,
     /// An `IngressClass` of a retired controller.
     RetiredIngressController,
-    /// A Service that selects no pod.
+    /// A Service that selects no pod and belongs to no workload.
     ServiceSelector,
-    /// A `StatefulSet` whose governing Service does not exist.
-    StatefulService,
     /// A store from Zeabur Catalog that every pod can query.
     StoreOpen,
+    /// A store from Zeabur Catalog whose policy is not the one Zeabur writes.
+    StorePolicy,
+    /// New volumes could have more copies.
+    LonghornCopies,
+    /// Another replica could serve traffic.
+    TraefikReplicas,
     /// A claim that no backup schedule covers.
     VolumeWithoutBackup,
 }
@@ -101,8 +107,10 @@ impl GapRule {
             Self::ProjectWithoutNetworkPolicy => "project-without-network-policy",
             Self::RetiredIngressController => "retired-ingress-controller",
             Self::ServiceSelector => "service-selector",
-            Self::StatefulService => "stateful-service",
             Self::StoreOpen => "store-open",
+            Self::LonghornCopies => "longhorn-copies",
+            Self::TraefikReplicas => "traefik-replicas",
+            Self::StorePolicy => "store-policy",
             Self::VolumeWithoutBackup => "volume-without-backup",
         }
     }
@@ -114,15 +122,16 @@ impl GapRule {
             Self::EphemeralData | Self::DatabaseWithoutBackup | Self::VolumeWithoutBackup => {
                 GapGroup::DataLoss
             }
+            Self::LonghornCopies | Self::TraefikReplicas => GapGroup::Availability,
             Self::NoNetworkPolicy
             | Self::ProjectWithoutNetworkPolicy
             | Self::PodSecurityWarn
             | Self::NetworkPolicyNotEnforced
             | Self::StoreOpen
+            | Self::StorePolicy
             | Self::RetiredIngressController => GapGroup::Security,
             Self::DanglingRoute
             | Self::ServiceSelector
-            | Self::StatefulService
             | Self::HpaMetric
             | Self::ClaimLost
             | Self::DegradedVolume
@@ -197,6 +206,15 @@ pub enum Fix {
         /// The workload that mounts it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         workload: Option<WorkloadRef>,
+    },
+    /// Review a suggested value in the component's settings.
+    ReviewSetting {
+        /// The component's id.
+        component: String,
+        /// The input in the catalog.
+        input: String,
+        /// The proposed value.
+        value: i64,
     },
     /// Install a component from Zeabur Catalog.
     InstallComponent {
@@ -313,7 +331,6 @@ mod tests {
         let broken = [
             GapRule::DanglingRoute,
             GapRule::ServiceSelector,
-            GapRule::StatefulService,
             GapRule::HpaMetric,
             GapRule::ClaimLost,
             GapRule::DegradedVolume,

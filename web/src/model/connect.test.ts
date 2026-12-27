@@ -183,6 +183,15 @@ describe("connecting a database to a service", () => {
     expect(disconnection("MISSING", env, [postgres])).toBeUndefined()
   })
 
+  test("disconnecting keeps a variable that holds the name as text, `$$(NAME)`", () => {
+    const env = [
+      fromSecret("DATABASE_URL", "pg-main-app", "uri"),
+      literal("HINT", "set $$(DATABASE_URL) first"),
+      literal("COPY", "$$$(DATABASE_URL)"),
+    ]
+    expect(disconnection("DATABASE_URL", env, [postgres])?.names).toEqual(["DATABASE_URL", "COPY"])
+  })
+
   test("disconnecting MongoDB removes the URL and its password, from either row", () => {
     const env = [
       fromSecret("MONGOPASSWORD", "mongo-custom-user-secret", "app"),

@@ -12,25 +12,37 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isUnread } from "@/api/client"
 import { objectStorageQuery } from "@/api/queries"
-import { ObjectStorageState } from "@/components/object-storage"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
+import { useNameEdit } from "@/components/rename"
+import { BarState } from "@/components/status"
 import { useT } from "@/i18n"
+import { needsAttention } from "@/model/service"
 import type { Icon } from "@/lib/icon"
-import { deleteObjectStorage, storeEvents, type ObjectStorage } from "@/model/object-storage"
-import { useProjectEvents } from "@/routes/project/data"
+import { dbWord } from "@/model/databases"
+import {
+  connectable,
+  deleteObjectStorage,
+  endpointOf,
+  storeEventObjects,
+  storeRef,
+  type ObjectStorage,
+} from "@/model/object-storage"
+import { useEventsAbout } from "@/routes/project/data"
 import { StoreConnection } from "@/routes/object-storage/connection"
 import { BucketFilesTab, type BucketAt } from "@/routes/object-storage/files"
 import { StoreOverview } from "@/routes/object-storage/overview"
 import { ObjectStorageSettings, storeRenaming } from "@/routes/object-storage/settings"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
+import { BarAddress, BarAside, StoreSince } from "@/routes/store/bar"
 import {
   StoreMenu,
   StoreShell,
   useStoreKind,
   useStorePage,
   type ShellTab,
+  YamlItem,
 } from "@/routes/store/shell"
 import { MemberLogs } from "@/routes/service/views"
 
@@ -76,7 +88,7 @@ export function ObjectStoragePage() {
         )}
       </Column>
     )
-  return <Body project={project} store={store} updatedAt={query.dataUpdatedAt} />
+  return <Body key={store.name} project={project} store={store} updatedAt={query.dataUpdatedAt} />
 }
 
 function Body({
@@ -94,12 +106,15 @@ function Body({
   const openFiles = (at: BucketAt) => void navigate({ search: { tab: "files", ...at }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
   const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
+  const edit = useNameEdit(project, storeRenaming(store))
   const kind = useStoreKind(`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`, store)
-  const events = storeEvents(useProjectEvents(project), store)
+  const about = storeEventObjects(store)
+  const events = useEventsAbout(project, about)
   const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
     id,
     icon: tabIcons[id],
     label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
+    keepMounted: page.keepMounted(id),
     render,
   })
   const planDelete = () =>
@@ -109,11 +124,19 @@ function Body({
     })
   return (
     <StoreShell
-      project={project}
       icon={<HardDrivesIcon aria-hidden="true" className="size-5" />}
-      renaming={storeRenaming(store)}
-      state={<ObjectStorageState store={store} size="md" />}
-      kind={kind}
+      edit={edit}
+      state={<BarState health={store.status.health} word={t(dbWord(store.status))} />}
+      since={<StoreSince store={store} />}
+      failing={needsAttention(store.status)}
+      address={
+        <>
+          {store.httpsOnly ? null : (
+            <BarAddress text={endpointOf(connectable(store).connection)} mono />
+          )}
+          <BarAside>{kind}</BarAside>
+        </>
+      }
       tab={tab}
       tabs={[
         entry("overview", () => (
@@ -134,7 +157,7 @@ function Body({
             onPodChange={setPod}
             previous={search.previous}
             onPreviousChange={setPrevious}
-            events={events}
+            about={about}
             unreadable={unreadable}
             showsEvents={search.source === "events"}
             onSource={page.setSource}
@@ -153,13 +176,7 @@ function Body({
           />
         )),
         entry("settings", () => (
-          <ObjectStorageSettings
-            project={project}
-            store={store}
-            mode={search.mode}
-            onMode={page.setMode}
-            onDelete={planDelete}
-          />
+          <ObjectStorageSettings project={project} store={store} onDelete={planDelete} />
         )),
       ]}
       tabsLabel={t("s3.tabs")}
@@ -168,11 +185,14 @@ function Body({
         <StoreMenu
           project={project}
           updatedAt={updatedAt}
+          edit={edit}
           copy={`seaweeds/${store.name}`}
           deleteGate={gates("changeObjectStorage")}
           deleteLabel={t("s3.delete")}
           onDelete={planDelete}
-        />
+        >
+          <YamlItem project={project} root={storeRef(store)} />
+        </StoreMenu>
       }
     >
       {deleter.dialog}

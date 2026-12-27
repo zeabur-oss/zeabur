@@ -1,6 +1,7 @@
 [
   {
     "kind": "outOfMemory",
+    "severity": "warn",
     "remedy": "setMemory",
     "container": "worker",
     "pods": ["worker-1"],

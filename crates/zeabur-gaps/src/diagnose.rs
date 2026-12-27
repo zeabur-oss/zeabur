@@ -33,7 +33,8 @@
 //!   Secret or ConfigMap, or a key in one, is missing; it does not start until it exists. A volume
 //!   from a missing Secret or ConfigMap shows no such reason: the containers wait in
 //!   `ContainerCreating`, and the pod's `FailedMount` event names what is missing.
-//! - *Traffic* ([`traffic`]): something sends to it by name but no Service selects the pods, an
+//! - *Traffic* ([`traffic`]): something sends to it by name but no Service selects the pods, the
+//!   Service with its name selects no pod, its replicas have no names for each other, an
 //!   `HTTPRoute` to it is not accepted, or a Service's `targetPort` names no port of its
 //!   containers. None of these keeps a replica from being ready, so they come last.
 //!
@@ -203,6 +204,19 @@ impl<'a> Namespace<'a> {
         self
     }
 
+    /// Says whether every kind of workload and the pods could be listed; [`Namespace::new`]
+    /// assumes they could.
+    ///
+    /// With `false` no Service is diagnosed as one that selects no pod (`selectsNone`): it may
+    /// select one that was not read.
+    #[must_use]
+    pub const fn workloads_readable(mut self, readable: bool) -> Self {
+        if !readable {
+            self.traffic.workloads_unreadable();
+        }
+        self
+    }
+
     /// The diagnoses of `service`, a service of this namespace, as [`diagnose`] gives them.
     #[must_use]
     pub fn diagnose(&self, service: &Service) -> Vec<Diagnosis> {
@@ -260,7 +274,13 @@ impl<'a> Namespace<'a> {
             pod_security_refused(&mut found, workload, about);
         }
         let severity = DiagnosisSeverity::of(service.status.health);
-        let mut diagnoses = found.finish(runs, severity);
+        // What its pods hit before is over when the service is healthy. An address that leads
+        // nowhere is not.
+        let of_pods = match service.status.health {
+            Health::Ok | Health::Idle => DiagnosisSeverity::Warn,
+            Health::Fail | Health::Warn | Health::Progress => severity,
+        };
+        let mut diagnoses = found.finish(runs, of_pods);
         let refused = workload.and_then(replica_failure);
         let failing = matches!(service.status.health, Health::Fail | Health::Warn);
         if diagnoses.is_empty() && (failing || refused.is_some()) {
@@ -283,9 +303,16 @@ impl<'a> Namespace<'a> {
             ));
         }
         if let Some(workload) = workload {
+            let pods = self.pods_of(service);
             let mut found = Found::default();
-            traffic::unreachable(&mut found, service, &self.traffic, workload);
+            let told = traffic::unreachable(&mut found, service, &self.traffic, workload, &pods);
             diagnoses.extend(found.finish(runs, severity));
+            // One Service can give the workload and its replicas their addresses: it is told once.
+            if !told || traffic::governing(workload) != Some(workload.name()) {
+                let mut found = Found::default();
+                traffic::nameless(&mut found, &self.traffic, workload, &pods);
+                diagnoses.extend(found.finish(runs, of_pods));
+            }
         }
         diagnoses
     }

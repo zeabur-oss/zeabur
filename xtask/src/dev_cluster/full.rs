@@ -36,6 +36,8 @@ pub(crate) fn prepare(dev: &DevCluster, builder_src: Option<&Path>) -> Result<Pr
     let operators = [
         ("cloudnative-pg", "cnpg-system"),
         ("percona-mongodb", "psmdb-operator"),
+        ("moco", "moco-system"),
+        ("mariadb-operator", "mariadb-operator"),
         ("keel", "keel"),
     ]
     .into_iter()

@@ -12,13 +12,13 @@
 //! | `GET /cluster/zeabur` | Zeabur's Deployment | nothing; without them, how Zeabur was installed is not known |
 //! | `GET /cluster/zeabur/upgrade` | nothing in the cluster: GitHub's releases, at most once an hour (see [`upgrade`]) | nothing: every signed-in person |
 //! | `GET /cluster/upgrades` | `/version`; nodes and Plans when allowed | nothing; nodes and Plans add skew and progress |
-//! | `GET /cluster/nodes` | nodes; pods, node metrics and the metrics store when allowed | `list nodes`; `list pods` (all namespaces) for requests; `list nodes.metrics.k8s.io` for usage; `list pods.metrics.k8s.io` and `list namespaces` for the memory split; `get` on the metrics store's `services/proxy` for disks |
+//! | `GET /cluster/nodes` | nodes; pods, node metrics and the metrics store when allowed | `list nodes`; `list pods` (all namespaces) for requests; `list nodes.metrics.k8s.io` for usage; `get` on the metrics store's `services/proxy` for disks |
 //! | `GET /cluster/usage` | pods, all namespaces; pod metrics and namespaces when allowed | `list pods` (all namespaces); `list pods.metrics.k8s.io` for usage; `list namespaces` to tell projects apart (see [`usage`]) |
-//! | `GET /cluster/claims` | claims, all namespaces, else namespace by namespace | `list persistentvolumeclaims` (cluster-wide, or per namespace with `list namespaces`); see [`claims`] |
+//! | `GET /cluster/disks` | claims, then what uses them and where they are, all namespaces | `list persistentvolumeclaims` (all namespaces); without another list, its part is missing and named (see [`disk_list`]) |
 //! | `GET /cluster/health` | `/readyz?verbose`; the scheduler's and controller manager's leases when allowed | nothing: every signed-in person (`system:public-info-viewer`); `get leases.coordination.k8s.io` in `kube-system` adds the leases |
 //! | `GET /cluster/events` | `events.k8s.io` events, all namespaces; pods when allowed | `list events.events.k8s.io`; `list pods` (all namespaces) to name the service of a pod |
 //! | `GET /cluster/alerts` | Falco's `ClusterPolicyReport`s (`zeabur_modules::falco`) | `list clusterpolicyreports.wgpolicyk8s.io`; refused or not installed is a state, not an error |
-//! | `GET /cluster/vulnerabilities` | Trivy Operator's report counts, all namespaces (`zeabur_modules::trivy_operator`) | `list vulnerabilityreports.aquasecurity.github.io` (all namespaces), `list exposedsecretreports.aquasecurity.github.io` for secrets, `list replicasets` for Deployments; refused or not installed is a state, not an error |
+//! | `GET /cluster/security` | Trivy Operator's report counts and Falco's `PolicyReport`s, all namespaces (see [`crate::security`]) | `list vulnerabilityreports.aquasecurity.github.io` (all namespaces), `list exposedsecretreports.aquasecurity.github.io` for secrets, `list replicasets` for Deployments, `list policyreports.wgpolicyk8s.io` and the workloads for alerts; refused or not installed is a state, not an error |
 //! | `GET /cluster/config-reload` | Deployments' metadata, all namespaces; Reloader's Deployment | nothing: `unknown` when refused (see [`config_reload`]) |
 //! | `GET /cluster/capabilities` | CRDs, APIServices, classes, `HelmChart`s, Helm release Secrets' labels, workloads; by name, the `HelmChartConfig` CRD and objects of installed components | all of them: in practice a cluster administrator; [`admin_asks`] writes the role |
 //!
@@ -59,30 +59,29 @@ pub mod backup_projects;
 pub mod backups;
 pub mod capacity;
 pub mod catalog;
-pub mod claims;
 pub mod component_health;
 pub mod component_users;
 pub mod components;
 pub mod config_reload;
 pub mod crowdsec;
+pub mod disk_list;
 pub(crate) mod disks;
 pub mod github_app;
 pub(crate) mod health;
 pub mod issuers;
 pub mod maintenance;
-pub(crate) mod memory_split;
 pub mod modules;
 pub mod node_health;
 pub mod node_labels;
 pub mod node_manifest;
 pub mod node_services;
-pub mod node_shells;
 pub mod object_store;
 pub mod project_usage;
 pub mod reservation;
 pub mod restore_copy;
 pub mod s3;
 pub mod s3_destinations;
+pub(crate) mod server_terminal;
 mod store_disks;
 pub mod store_fences;
 pub mod templates;
@@ -106,6 +105,7 @@ use zeabur_kube::{ClusterError, ClusterExt as _, ClusterPod, DynamicObject, PodW
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{Health, ObjectReference, ResourceList};
 use zeabur_modules::Reading;
+use zeabur_plan::reservation::{own_taint, reserves};
 
 use crate::error::{ApiError, Problems, list_read, list_read_of_key};
 use crate::extract::Json;
@@ -117,6 +117,21 @@ use crate::views::{
     CapabilityList, Cluster, ClusterEventList, ClusterEventView, ClusterHealth, DiskUsage,
     NodeList, NodeTotals, NodeView, PodScan, Taint, Upgrades,
 };
+
+/// Refused unless kube-apiserver says the person may do everything everywhere; `why` ends the
+/// refusal's sentence.
+pub(crate) async fn require_admin(
+    cluster: &dyn zeabur_kube::Cluster,
+    what: &str,
+    why: &str,
+) -> Result<(), ApiError> {
+    if crate::account::cluster_admin(cluster).await {
+        return Ok(());
+    }
+    let mut refusal = crate::error::review_refusal(what, Denied::new("*", "*", "*", None, None));
+    format!("Only cluster administrators can use {what}: {why}").clone_into(&mut refusal.0.detail);
+    Err(refusal)
+}
 
 /// The most pods or events a cluster-wide read takes.
 pub(crate) const WIDE_LIMIT: usize = 5_000;
@@ -377,6 +392,10 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
     let capacity_map = status.and_then(|s| s.capacity.as_ref());
     let allocatable_map = status.and_then(|s| s.allocatable.as_ref()).or(capacity_map);
     let spec = node.spec.as_ref();
+    let own = own_taint(&name, node.metadata.uid.as_deref().unwrap_or_default());
+    let reserved = spec
+        .and_then(|s| s.taints.as_ref())
+        .is_some_and(|taints| taints.iter().any(|t| reserves(t, &own)));
     NodeView {
         id: format!("cluster/nodes/{name}"),
         origin: ObjectReference::complete("v1", "Node", None, &name),
@@ -395,6 +414,7 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
         restricted: spec
             .and_then(|s| s.taints.as_ref())
             .is_some_and(|taints| taints.iter().any(zeabur_model::tolerations::restricts)),
+        reserved,
         internal_ip: status
             .and_then(|s| s.addresses.as_ref())
             .and_then(|a| a.iter().find(|a| a.type_ == "InternalIP"))
@@ -410,9 +430,7 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
         limits: None,
         movable_pods: None,
         leaving_pods: None,
-        pinned_pods: None,
         usage: None,
-        memory: None,
         disk: None,
         created_at: node.metadata.creation_timestamp.as_ref().map(|t| t.0),
         issues: Vec::new(),
@@ -460,9 +478,9 @@ fn usage_by_node(usage: Vec<(String, String, String)>) -> BTreeMap<String, Resou
         .map(|(node, cpu, memory)| {
             (
                 node,
-                ResourceList::amounts(
-                    capacity::millicores(&cpu).unwrap_or(0),
-                    capacity::bytes(&memory).unwrap_or(0),
+                ResourceList::written(
+                    capacity::millicores(&cpu).map(zeabur_core::quantity::of_millicores),
+                    capacity::bytes(&memory).map(zeabur_core::quantity::of_bytes),
                 ),
             )
         })
@@ -488,42 +506,6 @@ fn node_usage(objects: &[DynamicObject]) -> Result<Vec<(String, String, String)>
     )
 }
 
-/// Each node's pod memory for the split, when pods, their metrics and the namespaces were all
-/// read. A refusal of the pods' metrics or of namespaces goes into `unreadable`.
-fn pod_memory(
-    pods: Option<&zeabur_kube::ClusterPods>,
-    metrics: Result<Reading<Status>, ClusterError>,
-    namespaces: Result<Vec<zeabur_kube::k8s_openapi::api::core::v1::Namespace>, ClusterError>,
-    unreadable: &mut Vec<Status>,
-) -> Result<Option<BTreeMap<String, memory_split::PodMemory>>, ApiError> {
-    let namespaces = optional(namespaces, list_read("", "namespaces", None), unreadable)
-        .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?;
-    let samples = match metrics {
-        Ok(Reading::Objects(objects)) => zeabur_modules::try_parsed_all(&objects)
-            .ok()
-            .map(|parsed| zeabur_modules::metrics_server::pod_usage(&parsed)),
-        Ok(Reading::Refused(refusal)) => {
-            unreadable.push(refusal);
-            None
-        }
-        Ok(Reading::NotInstalled(_)) | Err(_) => None,
-    };
-    let (Some(pods), Some(samples), Some(namespaces)) = (pods, samples, namespaces) else {
-        return Ok(None);
-    };
-    let projects: BTreeSet<String> = namespaces
-        .into_iter()
-        .filter(|n| {
-            n.metadata
-                .labels
-                .as_ref()
-                .is_some_and(|l| l.contains_key(zeabur_core::names::LABEL_PROJECT))
-        })
-        .filter_map(|n| n.metadata.name)
-        .collect();
-    Ok(Some(memory_split::by_node(&pods.pods, &samples, &projects)))
-}
-
 /// The read of `GET /cluster/nodes` that decides whether the Cluster overview opens.
 fn nodes_reads() -> Vec<Denied> {
     vec![list_read("", "nodes", None)]
@@ -541,8 +523,7 @@ pub(crate) async fn nodes_head(Person(cluster): Person) -> axum::http::StatusCod
 /// Requests and limits are summed per node from every unfinished pod, the way `kubectl describe
 /// node` sums them (see `capacity`); usage is added only when metrics-server is installed and
 /// readable, and is approximate ("meant only for autoscaling purposes"
-/// [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
-/// into the system, Zeabur's components, the services and what is free (see `memory_split`). Each
+/// [metrics-server]). Each
 /// node's disk comes from the metrics store (see `disks`), and `disk` says when it could not. `403`
 /// when nodes cannot be listed; a refusal of pods, metrics or the store leaves those parts out and
 /// says so.
@@ -562,12 +543,10 @@ pub(crate) async fn node_list(
     state: &AppState,
     cluster: &dyn zeabur_kube::Cluster,
 ) -> Result<NodeList, ApiError> {
-    let (nodes, pods, usage, pod_usage, namespaces, asked) = futures_util::join!(
+    let (nodes, pods, usage, asked) = futures_util::join!(
         cluster.list::<Node>(None),
         cluster.cluster_pods(WIDE_LIMIT),
         node_metrics(cluster),
-        modules::read_metrics(cluster, &zeabur_modules::metrics_server::POD_METRICS, None),
-        cluster.namespaces(),
         disks::ask(cluster, state, disks::NODE_FILESYSTEMS)
     );
     let nodes = nodes.map_err(|e| {
@@ -586,7 +565,11 @@ pub(crate) async fn node_list(
         Err(error) => (BTreeMap::new(), Some(error)),
     };
 
-    let movable = movable_pods(cluster, &nodes, pods.as_ref(), &mut unreadable).await?;
+    // Without every pod, a node with none left is not known to be empty.
+    let movable = pods
+        .as_ref()
+        .filter(|pods| !pods.truncated)
+        .map(|pods| maintenance::count_pods(&pods.pods));
     let mut sums: BTreeMap<String, (Amount, Amount, u64)> = BTreeMap::new();
     if let Some(pods) = &pods {
         for pod in &pods.pods {
@@ -600,7 +583,6 @@ pub(crate) async fn node_list(
             entry.2 += 1;
         }
     }
-    let pod_memory = pod_memory(pods.as_ref(), pod_usage, namespaces, &mut unreadable)?;
 
     let mut items: Vec<NodeView> = nodes.iter().map(node_view).collect();
     let (disks, disk_error) = match asked.samples {
@@ -621,11 +603,9 @@ pub(crate) async fn node_list(
                 let counts = movable.get(&item.name).copied().unwrap_or_default();
                 item.movable_pods = Some(counts.moving);
                 item.leaving_pods = Some(counts.leaving);
-                item.pinned_pods = Some(counts.pinned);
             }
         }
         item.usage = usage.get(&item.name).cloned();
-        item.memory = memory_split::of(item, pod_memory.as_ref());
         totals.allocatable =
             plus(Some(totals.allocatable), Some(item.allocatable.clone())).unwrap_or_default();
         totals.capacity =
@@ -651,25 +631,6 @@ pub(crate) async fn node_list(
         worst: judged.worst,
         items,
     })
-}
-
-/// Each node's pods as maintenance sees them, when the pods were listed; a refused
-/// PersistentVolume list goes into `unreadable`.
-async fn movable_pods(
-    cluster: &dyn zeabur_kube::Cluster,
-    nodes: &[Node],
-    pods: Option<&zeabur_kube::ClusterPods>,
-    unreadable: &mut Vec<Status>,
-) -> Result<Option<BTreeMap<String, maintenance::NodePods>>, ApiError> {
-    let Some(pods) = pods else {
-        return Ok(None);
-    };
-    optional(
-        maintenance::node_pods(cluster, nodes, &pods.pods).await,
-        list_read("", "persistentvolumes", None),
-        unreadable,
-    )
-    .map_err(|e| ApiError::from(e.into_problem("the cluster's PersistentVolumes")))
 }
 
 /// The cluster's version and what it calls for: end of life from the bundled table, version

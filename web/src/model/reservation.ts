@@ -8,24 +8,16 @@ export const workloadKey = ({ namespace, kind, name }: Workload) => `${namespace
 export const workloadName = ({ namespace, name }: Workload) => `${namespace}/${name}`
 
 export interface ReservationForm {
-  who: "all" | "chosen"
   /** The services ticked, by `workloadKey`. */
   ticked: ReadonlySet<string>
   /** Services listed because the person added them. */
   added: ReadonlySet<string>
-  /** The replicas of the others leave at once. */
-  now: boolean
 }
 
 /** The form as the server is now. One that is open starts with what runs on it ticked. */
-export function reservationForm({ reserved, now, services }: Schemas.Reservation): ReservationForm {
+export function reservationForm(reserved: boolean, services: Service[]): ReservationForm {
   const ticked = services.filter((s) => s.allowed || (!reserved && s.here && !s.fixed))
-  return {
-    who: reserved ? "chosen" : "all",
-    ticked: new Set(ticked.map((s) => workloadKey(s.workload))),
-    added: new Set(),
-    now,
-  }
+  return { ticked: new Set(ticked.map((s) => workloadKey(s.workload))), added: new Set() }
 }
 
 /** The tick of a service. One that is not chosen here shows what its own settings allow now. */
@@ -48,10 +40,6 @@ export const addable = (services: Service[], form: ReservationForm) =>
     (s) => !s.here && !s.allowed && !s.fixed && !form.added.has(workloadKey(s.workload)),
   )
 
-/** The services on the server that are not to stay. */
-export const unticked = (services: Service[], form: ReservationForm) =>
-  services.filter((s) => s.here && !isTicked(s, form))
-
 export function tick(form: ReservationForm, workload: Workload, on: boolean): ReservationForm {
   const ticked = new Set(form.ticked)
   if (on) ticked.add(workloadKey(workload))
@@ -72,22 +60,18 @@ export function add(form: ReservationForm, workload: Workload): ReservationForm 
 
 /** What the form asks for. The plan itself says which services that are not chosen here can still use
  * the server. */
-export function reservationRequest(
+export const reservationRequest = (
   services: Service[],
   form: ReservationForm,
-): Schemas.ReservationRequest {
-  if (form.who === "all") return { type: "all" }
-  return {
-    type: "chosen",
-    services: services.filter((s) => !s.fixed && isTicked(s, form)).map((s) => s.workload),
-    now: form.now,
-  }
-}
+): Schemas.ReservationRequest => ({
+  type: "chosen",
+  services: services.filter((s) => !s.fixed && isTicked(s, form)).map((s) => s.workload),
+})
 
-/** Whether the form asks for something else than what is there now. */
-export const isChanged = (now: Schemas.Reservation, form: ReservationForm) =>
-  JSON.stringify(reservationRequest(now.services, form)) !==
-  JSON.stringify(reservationRequest(now.services, reservationForm(now)))
+/** Whether the form asks a reserved server for other services than it has now. */
+export const isChanged = (services: Service[], form: ReservationForm) =>
+  JSON.stringify(reservationRequest(services, form)) !==
+  JSON.stringify(reservationRequest(services, reservationForm(true, services)))
 
 /** What a label may be called, and its value, as Kubernetes accepts them. */
 const WORD = /^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$/

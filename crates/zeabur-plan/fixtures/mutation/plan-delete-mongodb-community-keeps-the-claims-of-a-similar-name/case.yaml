@@ -1,0 +1,9 @@
+description: "A MongoDBCommunity does not offer the claims of a separate MongoDBCommunity whose name is the one its arbiters would have."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: mongodbcommunity.mongodb.com, version: v1, resource: mongodbcommunity}
+        name: mongo
+        owned: true

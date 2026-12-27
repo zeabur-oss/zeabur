@@ -25,13 +25,14 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::backups::{Coverage, CoverageState, Outcome, Target, TargetKind};
 use zeabur_modules::velero;
 use zeabur_modules::velero::cluster::BackupView;
+use zeabur_modules::velero::holds::Holds;
 
 use crate::cluster::backup_download;
-use crate::cluster::backups::{VeleroBackups, velero_backups};
+use crate::cluster::backups::{VeleroBackups, backup_history, velero_backups, velero_namespace};
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::backups::ProjectBackups;
+use crate::projects::backups::{ProjectBackups, read_velero, read_with_velero};
 
 /// How many projects are read at the same time.
 const CONCURRENCY: usize = 8;
@@ -47,6 +48,8 @@ const DOWNLOADS: usize = 3;
 pub struct ClusterBackupProjects {
     /// The projects, by name.
     pub items: Vec<BackupProject>,
+    /// A backup of one of the projects is running.
+    pub running: bool,
 }
 
 /// A time a project can be restored to.
@@ -60,7 +63,7 @@ pub struct RestorePoint {
     pub at: Timestamp,
     /// Some items failed, so it may not bring everything back.
     pub partial: bool,
-    /// It copied the files on every volume.
+    /// File-system backup was enabled for mounted volumes.
     pub fs_backup: bool,
 }
 
@@ -127,7 +130,7 @@ fn point(backup: &BackupView) -> Option<RestorePoint> {
 /// `backup` holds the project that was created at `created`. One that started before may hold
 /// another project of its name.
 fn holds(backup: &BackupView, project: &str, created: Option<Timestamp>) -> bool {
-    backup.covers(project)
+    backup.holds(project) == Holds::Yes
         && created.is_none_or(|created| backup.time().is_some_and(|started| started >= created))
 }
 
@@ -231,25 +234,40 @@ pub(crate) async fn get(
 ) -> Result<Json<ClusterBackupProjects>, ApiError> {
     let components = crate::cluster::catalog::current(&state).await.components;
     let projects = live_projects(namespaces(cluster.as_ref()).await?);
-    let velero = velero_backups(cluster.as_ref()).await?;
+    let at = velero_namespace(cluster.as_ref()).await?;
+    let (velero, history) = backup_history(cluster.as_ref(), &at).await?;
+    let lists = read_velero(cluster.as_ref(), at, history)
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("Velero schedules")));
     let read: Vec<_> = futures_util::stream::iter(projects)
         .map(|(name, created)| {
             let cluster = Arc::clone(&cluster);
             let components = Arc::clone(&components);
+            let lists = &lists;
             async move {
-                let read =
-                    crate::projects::backups::read(cluster.as_ref(), &components, &name).await;
+                let read = match lists {
+                    Ok(lists) => {
+                        read_with_velero(cluster.as_ref(), &components, &name, Some(lists)).await
+                    }
+                    Err(error) => Err(error.clone()),
+                };
                 (name, created, read)
             }
         })
         .buffered(CONCURRENCY)
         .collect()
         .await;
+    let running = read
+        .iter()
+        .filter_map(|(_, _, r)| r.as_ref().ok())
+        .flat_map(|p| &p.coverage)
+        .flat_map(|c| &c.points)
+        .any(|r| r.outcome == Outcome::Running);
     let items = read
         .into_iter()
         .map(|(name, created, read)| row(name, created, read, &velero))
         .collect();
-    Ok(Json(ClusterBackupProjects { items }))
+    Ok(Json(ClusterBackupProjects { items, running }))
 }
 
 /// The projects only the backups still hold.
@@ -274,15 +292,27 @@ pub struct DeletedProject {
     pub points: Vec<RestorePoint>,
 }
 
-/// The namespaces `backup` holds: those it names, or, when it covers every namespace, those in
-/// Velero's list of its objects.
+/// The namespaces whose project `backup` holds: those it names, or, when it covers every namespace
+/// or names them by a pattern, those in Velero's list of its objects.
 async fn held(
     state: AppState,
     cluster: Arc<dyn zeabur_kube::Cluster>,
     backup: BackupView,
 ) -> Result<Vec<String>, ApiError> {
-    if !backup.namespaces.is_empty() {
-        return Ok(backup.namespaces);
+    let spec = backup.spec.unwrap_or_default();
+    match spec.holds_whole_projects() {
+        Holds::Yes => {}
+        Holds::No => return Ok(Vec::new()),
+        Holds::Unclear => {
+            let error = velero::unclear(&velero::BACKUPS, &backup.name);
+            return Err(ApiError::from(Problem::new(
+                Kind::from_status(&error.reason, error.code),
+                error.message,
+            )));
+        }
+    }
+    if let Some(named) = spec.named_namespaces() {
+        return Ok(named);
     }
     let mut list = backup_download::resource_list(&state, cluster.as_ref(), &backup.name).await?;
     Ok(list.remove("v1/Namespace").unwrap_or_default())

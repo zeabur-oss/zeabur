@@ -7,7 +7,7 @@
 
 use axum::extract::RawQuery;
 use serde::Serialize;
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_plan::terminal::{self, ContainerState, DebugContainer};
 
@@ -16,18 +16,6 @@ use crate::extract::{Json, Path};
 use crate::handlers::Person;
 use crate::projects::writes::plan_problem;
 use crate::projects::writes::terminal::read_pod;
-
-/// The parameters of a debug container's status.
-#[expect(
-    dead_code,
-    reason = "describes the parameters in the OpenAPI document; parsed by hand"
-)]
-#[derive(Debug, Default, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct DebugParams {
-    /// The container it shares processes with; by default the pod's default container.
-    container: Option<String>,
-}
 
 /// The state of a debug container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -165,7 +153,8 @@ fn status(container: &DebugContainer) -> (DebugContainerStatus, Option<Box<Probl
 /// image cannot be pulled or it cannot start.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/debug", tag = "pods",
     operation_id = "getDebugContainer",
-    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), DebugParams),
+    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path),
+           ("container" = Option<String>, Query, description = "The container it shares processes with; by default the pod's default container.")),
     responses((status = 200, body = DebugStatus),
               Problems<403>,
               Problems<404>))]

@@ -15,6 +15,7 @@ import { podTemplatePath } from "@/model/pod-templates"
 import { probeDefaults, templateProbe } from "@/model/probe-edit"
 import { labelText } from "@/model/reservation"
 import { imageDifference } from "@/model/service"
+import { startForm } from "@/model/start-command"
 import { replicasBefore } from "@/model/undo"
 
 type WorkloadRef = Schemas.WorkloadRef
@@ -188,6 +189,7 @@ export const workloadOps: OpsOf<
   | "group"
   | "resources"
   | "probe"
+  | "startCommand"
   | "port"
   | "configReload"
   | "securityProfile"
@@ -275,6 +277,10 @@ export const workloadOps: OpsOf<
   probe: {
     sentence: (t, c, plan) => probeSentence(t, c, plan),
     action: (t) => t("action.saveHealthChecks"),
+  },
+  startCommand: {
+    sentence: (t, c) => t(`confirm.start.${startForm(c.set)}`, c.workload.name),
+    action: (t) => t("action.saveStartCommand"),
   },
   port: {
     sentence: (t, c) => t("confirm.port", c.workload.name, c.from, c.to),

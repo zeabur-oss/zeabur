@@ -843,7 +843,7 @@ mod tests {
         assert_eq!(
             body,
             json!({"notChecked": 0, "places": [
-                {"namespace": "shop", "more": ["readSecrets"], "missing": [], "outside": [
+                {"namespace": "shop", "more": ["readSecrets"], "missing": [], "groups": [], "outside": [
                     {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
                      "namespace": "shop", "name": "by-hand"}]},
             ]})
@@ -876,6 +876,7 @@ mod tests {
         assert_eq!(body["places"][0]["namespace"], "shop", "{body}");
         assert_eq!(body["places"][0]["more"], json!(["readSecrets"]));
         assert_eq!(body["places"][0]["outside"], json!([]));
+        assert_eq!(body["places"][0]["groups"][0]["name"], "everyone", "{body}");
     }
 
     /// The chart's `ClusterRole` for a project role, with the rules Kubernetes gathers for it.

@@ -837,7 +837,8 @@ struct HookAttributes<'a> {
 
 /// Starts GitHub's manifest flow: a `state` sealed for the person, valid for an hour, and the
 /// page that sends the manifest to GitHub. Writes nothing. A person who may not write Builder's
-/// Secret is refused here, before GitHub makes an App that Zeabur could not store.
+/// Secret, and a cluster without Zeabur Builder, are refused here, before GitHub makes an App
+/// that Zeabur could not store.
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/manifest", tag = "cluster",
     operation_id = "startGitHubAppManifest", request_body = GitHubManifestRequest,
     responses((status = 200, body = GitHubManifest),
@@ -863,6 +864,7 @@ pub(crate) async fn manifest(
             ),
         ));
     }
+    builder_installed(cluster.as_ref()).await?;
     let identity = cluster
         .whoami()
         .await
@@ -945,6 +947,8 @@ pub(crate) async fn conversion(
     {
         return Err(person_mismatch());
     }
+    // GitHub takes the code only once.
+    builder_installed(cluster.as_ref()).await?;
     let api = state.settings.github.api_url.clone();
     let app = GitHub {
         http: client(&state)?,
@@ -1049,7 +1053,7 @@ fn version(object: Option<&DynamicObject>) -> String {
 }
 
 /// The write that makes `after` exist at `target`: its creation, or a patch of `before` that
-/// replaces `/data` with `data` and then adds `extra`. `shown` is what the plan shows.
+/// replaces `/data` with `data`. `shown` is what the plan shows.
 #[expect(
     clippy::disallowed_types,
     reason = "the object as the cluster port answers it, for its `data` and version"
@@ -1060,16 +1064,14 @@ fn put(
     after: Value,
     data: &impl Serialize,
     shown: &Value,
-    extra: Vec<Value>,
 ) -> Result<ClusterWrite, ApiError> {
     Ok(match before {
         None => ClusterWrite::create(target, after, shown),
         Some(before) => {
-            let mut operations = vec![
+            let operations = vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
                 json!({"op": "add", "path": "/data", "value": to_json(data)?}),
             ];
-            operations.extend(extra);
             let write = Write::patch(before.metadata.uid.as_deref(), operations);
             let before = (target.kind != "Secret")
                 .then(|| to_json(before))
@@ -1079,12 +1081,8 @@ fn put(
     })
 }
 
-async fn save(
-    cluster: &dyn Cluster,
-    sealer: &Sealer,
-    app: &Conversion,
-    api_url: &str,
-) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
+/// Refuses a cluster without Zeabur Builder's namespace, where the App is kept.
+async fn builder_installed(cluster: &dyn Cluster) -> Result<(), ApiError> {
     let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
     if find(cluster, &namespace, "", NAMESPACE).await?.is_none() {
         return Err(problem(
@@ -1092,6 +1090,15 @@ async fn save(
             format!("Zeabur Builder is not installed: the cluster has no namespace {NAMESPACE}."),
         ));
     }
+    Ok(())
+}
+
+async fn save(
+    cluster: &dyn Cluster,
+    sealer: &Sealer,
+    app: &Conversion,
+    api_url: &str,
+) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
     let before = find(cluster, &secrets(), NAMESPACE, SECRET).await?;
     // The private key and the webhook secret were never shown, so they travel sealed.
     let mut unseen = BTreeMap::from([("private-key", app.pem.clone())]);
@@ -1216,7 +1223,6 @@ async fn grant(
             after.clone(),
             &data,
             &after,
-            Vec::new(),
         )?);
     }
     // Revoking a grant must still work after uninstall. Leave retained snapshots alone.
@@ -1248,7 +1254,6 @@ async fn grant(
             after.clone(),
             &data,
             &after,
-            Vec::new(),
         )?);
     }
     Ok((writes, warnings))

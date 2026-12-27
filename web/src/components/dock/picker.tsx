@@ -5,19 +5,21 @@ import HardDrivesIcon from "~icons/ph/hard-drives"
 import StackIcon from "~icons/ph/stack"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
-import { unreadWhy, isUnread } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas } from "@/api/client"
 import { databasesQuery, nodesQuery, projectQuery, toolsQuery } from "@/api/queries"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods } from "@/components/dock/tabs"
 import { EmptyPage } from "@/components/empty-page"
 import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
+import { useOpenTerminal } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { refusedAmong, UnreadKinds } from "@/components/refused"
 import { nodeReady, serverState } from "@/components/server-state"
 import { ServiceIcon } from "@/components/service-icon"
 import { plainReason, StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
-import { openDatabaseShell, openKubectl, openNodeShell, openShell } from "@/lib/dock"
+import { openDatabaseShell, openKubectl, openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { usePlace } from "@/lib/place"
 import { podRuns, shortPodName, type Pod } from "@/model/service"
@@ -136,7 +138,12 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
           .map(unreadWhy)
           .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
         {choice || view.data ? (
-          <Chosen project={project} choice={choice} tools={tools?.pods ?? []} />
+          <Chosen
+            project={project}
+            choice={choice}
+            tools={tools?.pods}
+            errors={view.data?.errors}
+          />
         ) : null}
       </PlacePanel>
     </>
@@ -148,16 +155,20 @@ type ToolsPod = { name: string; ready: boolean; stopsAt?: string | null }
 function Chosen({
   project,
   choice,
-  tools,
+  tools = [],
+  errors = [],
 }: {
   project: string
   choice: Choice
-  tools: ToolsPod[]
+  tools?: ToolsPod[]
+  errors?: Schemas.Status[]
 }) {
   const t = useT()
   if (!choice) return <EmptyPage icon={StackIcon} title={t("project.noServices")} framed />
   if (choice.kind === "servers") return <Servers />
   if (choice.kind === "kubectl") return <Kubectl project={project} pods={tools} />
+  const refused = refusedAmong(errors, ["pods"])
+  if (!choice.place.pods.length && refused.length) return <UnreadKinds errors={refused} />
   return <Replicas project={project} place={choice.place} />
 }
 
@@ -240,6 +251,7 @@ function ServersItem({ current, onChoose }: { current: boolean; onChoose?: () =>
 function Servers() {
   const t = useT()
   const nodes = useQuery(nodesQuery)
+  const open = useOpenTerminal()
   if (nodes.isPending) return <LoadingRows label={t("common.loading")} rows={3} />
   if (isUnread(nodes)) return <Problem error={nodes.error} />
   return (
@@ -248,7 +260,7 @@ function Servers() {
         const { health, words } = serverState(t, node)
         return (
           <li key={node.name}>
-            <ConnectRow onConnect={nodeReady(node) ? () => openNodeShell(node.name) : undefined}>
+            <ConnectRow onConnect={nodeReady(node) ? () => open.server(node.name) : undefined}>
               <StatusDot health={health} />
               <RowText name={<span translate="no">{node.name}</span>}>
                 <span className={health === "ok" ? "sr-only" : "text-main"}>{words}</span>

@@ -71,6 +71,9 @@ pub struct Gateway {
     /// The port it listens on; 8333 when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<i64>,
+    /// The gateway serves only HTTPS.
+    #[serde(rename = "httpsOnly", default, skip_serializing_if = "Option::is_none")]
+    pub https_only: Option<bool>,
 }
 
 /// A `Seaweed`'s status.

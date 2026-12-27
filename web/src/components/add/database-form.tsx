@@ -34,16 +34,18 @@ import {
 } from "@/model/databases"
 import { nameFromImage } from "@/model/image-service"
 import { databaseClass } from "@/model/disk"
-import { chosenClass } from "@/model/storage"
+import { chosenClass, lacksClass } from "@/model/storage"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 /** The engine that keeps its own copies, which only matters with more than one instance. */
 const replicatingEngine = (form: { members: number; engine: Engine }) =>
   form.members > 1 ? engineName(form.engine) : undefined
 
-function membersHint(form: NewDatabase, nodes: number, t: Translate): string | undefined {
-  if (form.engine === "mongodb" && nodes > 1 && form.members < 3) return t("db.replicaSetHint")
-  if (nodes <= 1 && form.members === 1) return t("db.onOneNode")
+/** `servers` is `undefined` until they are read. */
+function membersHint(form: NewDatabase, servers: number | undefined, t: Translate) {
+  if (form.engine === "mongodb" && (servers ?? 1) > 1 && form.members < 3)
+    return t("db.replicaSetHint")
+  if (servers === 1 && form.members === 1) return t("db.onOneNode")
   return undefined
 }
 
@@ -59,10 +61,9 @@ function notesOf({ engine, members }: NewDatabase, t: Translate): string[] {
 /** The form of a new database: what the person picked, over what suits the engine and the cluster. */
 function useNewDatabase(project: string, engine: Engine, taken: string[]) {
   const servers = useQuery(nodesQuery).data?.items.length
-  const nodes = servers || 1
   const templates = useQuery(templatesQuery).data?.items ?? []
   const storage = useStorage(project)
-  const offered = newDatabase(engine, nodes, templates)
+  const offered = newDatabase(engine, servers ?? 1, templates)
   const [typed, set] = useTyped<NewDatabase>({
     ...offered,
     name: nameFromImage(offered.name, taken),
@@ -74,7 +75,7 @@ function useNewDatabase(project: string, engine: Engine, taken: string[]) {
     set,
     /** `undefined` for the cluster's default. */
     pickClass: (name: string | undefined) => pickClass({ name, chosen: true }),
-    nodes,
+    servers,
     templates,
     storage,
   }
@@ -93,7 +94,8 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)
-  const check = useCheck(!!(nameIssue || storageIssue || connections.problem))
+  const noClass = lacksClass(database.storage, form.storageClass)
+  const check = useCheck(!!(nameIssue || storageIssue || connections.problem) || noClass)
   const deployment = useDeploy(project, () => void navigate(databaseLink(project, form)))
   const ask = () => ({
     title: t("db.planCreate", form.name),
@@ -144,8 +146,12 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
         onName={(name) => set({ name })}
         connections={connections}
         check={check}
+        settingsRefused={noClass}
       >
-        <MoreFields {...database} />
+        <MoreFields
+          {...database}
+          classErrors={check.shown(noClass, () => t("storage.problem.noClass"))}
+        />
       </StoreFields>
     </CreateForm>
   )
@@ -192,15 +198,16 @@ function MoreFields({
   form,
   set,
   pickClass,
-  nodes,
+  servers,
   templates,
   storage,
-}: ReturnType<typeof useNewDatabase>) {
+  classErrors,
+}: ReturnType<typeof useNewDatabase> & { classErrors: string[] }) {
   const t = useT()
   return (
     <>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <FormField label={t("db.field.members")} hint={membersHint(form, nodes, t)}>
+        <FormField label={t("db.field.members")} hint={membersHint(form, servers, t)}>
           <Select
             size="sm"
             className="w-full"
@@ -223,6 +230,7 @@ function MoreFields({
         value={form.storageClass}
         engine={replicatingEngine(form)}
         onChange={(name) => pickClass(chosenClass(storage, name))}
+        errors={classErrors}
       />
     </>
   )

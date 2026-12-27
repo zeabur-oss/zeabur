@@ -22,7 +22,7 @@ import { useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
 import { cn } from "@/lib/utils"
 import { compareProjects, otherNamespaces, projectTitle, readable } from "@/model/project"
-import { failedReads, homeRows, homeState, uncheckedNotes } from "@/model/home"
+import { failedReads, homeRows, homeState, uncheckedNotes, uncheckedProjects } from "@/model/home"
 import type { HomeFacts, HomeRow } from "@/model/home"
 import { ProjectCards, RECENT, useProjectsUsage } from "@/components/project-card"
 import { AttentionEntry, type ClusterItem } from "@/routes/cluster/attention"
@@ -79,7 +79,7 @@ function Answers() {
   const t = useT()
   const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: "always" })
   const adopted = projects.data ? adoptedIn(projects.data) : []
-  const problems = useProblems()
+  const problems = useProblems(adopted)
   const reading = useFirstRead(projects.isPending || problems.pending)
   return (
     <>
@@ -224,7 +224,7 @@ interface Problems extends HomeFacts {
   list: HomeRow<ClusterItem>[]
 }
 
-function useProblems(): Problems {
+function useProblems(adopted: ProjectItem[]): Problems {
   const notices = useNotices()
   const read = useServerProblems()
   const { list, stopping } = homeRows(read.items, notices.items)
@@ -233,7 +233,7 @@ function useProblems(): Problems {
     list,
     stopping,
     others: list.length - stopping,
-    unchecked: read.unchecked,
+    unchecked: uncheckedProjects(adopted, read.unchecked),
     partial: read.partial || notices.partial,
   }
 }
@@ -249,7 +249,7 @@ function useServerProblems() {
   return {
     items: found.filter((p) => verdict(p.diagnosis) === "problem"),
     pending: isPending || found.some((p) => verdict(p.diagnosis) === "checking"),
-    unchecked: data?.unchecked?.length ?? 0,
+    unchecked: data?.unchecked,
     partial: isError || failedReads(data?.errors),
   }
 }

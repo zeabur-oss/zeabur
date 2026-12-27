@@ -34,9 +34,11 @@ pub(crate) fn remedy(kind: DiagnosisKind, cause: &Message, fix: &Message) -> Rem
         }
         DiagnosisKind::OutOfMemory => Remedy::SetMemory,
         DiagnosisKind::ProbeFailure => Remedy::SetHealthChecks,
-        DiagnosisKind::Unreachable | DiagnosisKind::RouteNotAccepted | DiagnosisKind::Domain => {
-            Remedy::SetNetworking
-        }
+        DiagnosisKind::Unreachable => match variant(cause) {
+            "selectsNone" | "governingSelectsOther" => Remedy::EditObject,
+            _ => Remedy::SetNetworking,
+        },
+        DiagnosisKind::RouteNotAccepted | DiagnosisKind::Domain => Remedy::SetNetworking,
         DiagnosisKind::BuildFailed => Remedy::ReadBuild,
         DiagnosisKind::ComponentDown => Remedy::SeeComponents,
         DiagnosisKind::NodeNotReady

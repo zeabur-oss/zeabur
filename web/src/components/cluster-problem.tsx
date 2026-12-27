@@ -40,7 +40,7 @@ export function ClusterProblem({ problem, on }: { problem: ListedProblem; on: On
       health={diagnosis.severity}
       title={write(diagnosis.cause)}
       action={
-        <span className="flex items-center gap-3 type-meta text-secondary">
+        <span className="flex flex-wrap items-center gap-3 type-meta text-secondary">
           {since ? <Ago iso={since} /> : null}
           <Place problem={problem} on={on} />
         </span>
@@ -175,7 +175,7 @@ export function Reach({
       {t("common.colon")}
       {services.map((s, i) => (
         <span key={s.id}>
-          {i > 0 ? t("common.sep") : null}
+          {i > 0 ? t("common.dot") : null}
           {link(s)}
         </span>
       ))}

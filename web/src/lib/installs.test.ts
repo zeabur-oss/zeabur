@@ -78,6 +78,7 @@ describe("installs", () => {
     expect(applied).toEqual([
       {
         action: "install",
+        settingsVersions: {},
         catalogVersion: "v1",
         step: { id: "velero/velero", writes: [chart] },
         values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
@@ -85,6 +86,18 @@ describe("installs", () => {
       },
     ])
     expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
+  })
+
+  test("removal sends the uid from the review", async () => {
+    const removal = { ...chart, op: "delete" as const, uid: "original" }
+    const planToRemove = componentPlan({
+      ...reviewed,
+      steps: reviewed.steps.map((step) => ({ ...step, writes: [{ ...removal, takeOver: false }] })),
+    })
+    answer = () => Promise.resolve({ plan: plan(true) })
+    startInstall({ ...job, action: "remove" }, planToRemove)
+    await settled()
+    expect(applied[0]?.step.writes).toEqual([removal])
   })
 
   test("a finished install makes every query read again, so what needed the component clears", async () => {
@@ -123,7 +136,9 @@ describe("installs", () => {
     startInstall(job, plan(false, "waiting"))
     await settled()
     expect(applied).toEqual([])
-    expect(read).toEqual([{ action: "install", values: job.values, takeOver: job.takeOver }])
+    expect(read).toEqual([
+      { action: "install", values: job.values, takeOver: job.takeOver, settingsVersions: {} },
+    ])
     expect(installOf(installs.get(), "velero")?.plan?.done).toBe(true)
   })
 

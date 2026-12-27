@@ -52,9 +52,16 @@ function UserLink({ user: { namespace, kind, name, database } }: { user: User })
   }
 }
 
+function Unread() {
+  const t = useT()
+  return <p className="type-body text-secondary">{t("components.usersUnread")}</p>
+}
+
 export function ComponentUsers({ id }: { id: string }) {
   const t = useT()
-  const users = useQuery(componentUsersQuery(id)).data?.items ?? []
+  const read = useQuery(componentUsersQuery(id))
+  if (isUnread(read)) return <Unread />
+  const users = read.data?.items ?? []
   if (users.length === 0) return null
   return (
     <section aria-labelledby="component-users" className="flex flex-col gap-2">
@@ -101,8 +108,7 @@ export function UsedBy({ id }: { id: string }) {
   const t = useT()
   const users = useQuery(componentUsersQuery(id))
   const { data } = users
-  if (isUnread(users))
-    return <p className="type-body text-secondary">{t("components.usersUnread")}</p>
+  if (isUnread(users)) return <Unread />
   if (!data) return null
   if (!data.known) return <p className="type-body text-secondary">{t("components.usersUnknown")}</p>
   const [first] = data.items

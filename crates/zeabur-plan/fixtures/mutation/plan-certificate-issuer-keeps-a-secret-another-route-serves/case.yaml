@@ -1,0 +1,10 @@
+description: "An own certificate that another Ingress also lists stays when the first hostname moves to an issuer."
+operation: mutation.plan
+params:
+  issuers: {letsencrypt-dns: dns01}
+  request:
+    changes:
+      - op: certificate
+        route: {kind: Ingress, name: shop}
+        hostname: shop.example.test
+        certificate: {type: issuer, name: letsencrypt-dns}

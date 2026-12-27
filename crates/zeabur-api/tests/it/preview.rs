@@ -187,6 +187,54 @@ mod tests {
         assert_eq!(preview["removals"], json!([]));
     }
 
+    /// The dry run answers with the strategy, and the changed container's readiness probe holds the
+    /// old pod until the new command works.
+    #[tokio::test]
+    async fn a_start_command_warns_when_the_old_pods_do_not_wait_for_it() {
+        let checked = json!({"tcpSocket": {"port": 80}});
+        for (strategy, probe, replicas, warned) in [
+            ("RollingUpdate", json!(null), 1, Some("noReadinessProbe")),
+            ("RollingUpdate", checked.clone(), 1, None),
+            ("Recreate", checked, 1, Some("stopsFirst")),
+            ("Recreate", json!(null), 0, None),
+        ] {
+            let cluster = cluster("0");
+            cluster.update(|s| {
+                let spec = s.objects.get_mut("shop").unwrap().deployments[0]
+                    .spec
+                    .as_mut()
+                    .unwrap();
+                spec.replicas = Some(replicas);
+                if strategy == "Recreate" {
+                    spec.strategy = serde_json::from_value(json!({"type": strategy})).unwrap();
+                }
+                spec.template.spec.as_mut().unwrap().containers[0].readiness_probe =
+                    serde_json::from_value(probe.clone()).unwrap();
+            });
+            let (_, body) = send(
+                &app(&cluster),
+                "POST",
+                "/api/v1/projects/shop/plan",
+                Some(
+                    &json!({"changes": [{"op": "startCommand", "workload": workload(),
+                    "set": {"type": "shell", "line": "exec web"}}]}),
+                ),
+            )
+            .await;
+            let expected: Vec<Value> = warned
+                .iter()
+                .map(|reason| {
+                    json!({"type": "commandUnproven", "workload": workload(), "reason": reason})
+                })
+                .collect();
+            assert_eq!(
+                body["warnings"],
+                json!(expected),
+                "{strategy} {probe}: {body}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_field_left_out_of_an_edit_is_listed_as_removed() {
         let yaml = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: shop}\nspec:\n  replicas: 1\n  strategy: {type: Recreate}\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers:\n      - name: app\n        image: example/app:1\n        resources: {requests: {cpu: 200m, memory: 128Mi}}\n        volumeMounts: [{name: cache, mountPath: /cache}]\n      volumes: [{name: cache, emptyDir: {}}]\n";

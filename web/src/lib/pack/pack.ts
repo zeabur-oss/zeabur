@@ -1,9 +1,9 @@
 // Packs a folder as the gzip tar Zeabur Builder builds (docs/archive-source.md in its repository):
 // what `.gitignore` and `.dockerignore` leave in, without `.git`. A browser does not tell a file's
 // mode, so a file that starts with `#!` is made executable; a zip's own modes and links are kept.
-import { excluder, isIgnoreFile, type IgnoreFile } from "@/lib/pack/ignore"
+import { dirname, excluder, ignoreKindOf, type IgnoreFile } from "@/lib/pack/ignore"
 import { MAX_PACKED, MAX_UNPACKED } from "@/lib/pack/limits"
-import type { SourceFile } from "@/lib/pack/source"
+import { named, UnreadableError, type SourceFile } from "@/lib/pack/source"
 import { tarParts } from "@/lib/pack/tar"
 
 export interface Packed {
@@ -53,18 +53,35 @@ async function gzip(parts: BlobPart[]): Promise<Blob> {
   return new Response(stream).blob()
 }
 
-export async function pack(files: readonly SourceFile[]): Promise<Packed> {
-  const ignoreFiles: IgnoreFile[] = []
-  for (const file of files) {
-    const kind = isIgnoreFile(file.path)
-    if (kind)
-      ignoreFiles.push({
-        folder: file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "",
-        kind,
-        text: await file.data.text(),
-      })
+/** The text of an ignore file; `undefined` for a link, or when it can't be read as UTF-8. */
+async function ignoreText(file: SourceFile): Promise<string | undefined> {
+  if (file.link !== undefined) return undefined
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(await file.data.arrayBuffer())
+  } catch {
+    return undefined
   }
-  const leaves = excluder(ignoreFiles)
+}
+
+/** What the ignore files leave out. One that can't be read stops it, unless its folder is out. */
+async function readIgnoreFiles(files: readonly SourceFile[]) {
+  const read: IgnoreFile[] = []
+  const unread: string[] = []
+  for (const file of files) {
+    const kind = ignoreKindOf(file.path)
+    if (!kind) continue
+    const text = await ignoreText(file)
+    if (text === undefined) unread.push(file.path)
+    else read.push({ folder: dirname(file.path), kind, text })
+  }
+  const leaves = excluder(read)
+  const missing = unread.find((path) => !leaves.folder(dirname(path)))
+  if (missing !== undefined) throw new UnreadableError(missing, "ignoreFile")
+  return leaves
+}
+
+export async function pack(files: readonly SourceFile[]): Promise<Packed> {
+  const leaves = await readIgnoreFiles(files)
   const kept = files.filter((file) => !leaves.file(file.path))
   const bytes = kept.reduce((total, file) => total + file.data.size, 0)
   if (bytes > MAX_UNPACKED) throw new TooLarge("unpacked", largestEntries(kept))
@@ -73,7 +90,7 @@ export async function pack(files: readonly SourceFile[]): Promise<Packed> {
     tarFiles.push({
       path: file.path,
       data: file.data,
-      executable: file.executable ?? (await startsWithShebang(file.data)),
+      executable: file.executable ?? (await named(file.path, startsWithShebang(file.data))),
       link: file.link,
     })
   const blob = await gzip(tarParts(tarFiles))

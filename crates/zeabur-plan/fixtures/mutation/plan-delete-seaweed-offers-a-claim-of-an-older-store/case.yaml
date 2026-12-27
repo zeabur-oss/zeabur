@@ -1,0 +1,8 @@
+description: "A claim that only has the name of a store's claim, from an older store, stays and is offered."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: seaweed.seaweedfs.com, version: v1, resource: seaweeds}
+        name: files

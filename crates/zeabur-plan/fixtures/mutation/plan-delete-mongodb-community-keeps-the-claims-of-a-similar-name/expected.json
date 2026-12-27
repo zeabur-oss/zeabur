@@ -1,0 +1,43 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "MongoDBCommunity",
+        "name": "mongo"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "data-volume-mongo-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "4"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "MongoDBCommunity",
+        "name": "mongo"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "mongo"
+        }
+      ]
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "data-volume-mongo-0"
+    }
+  ]
+}

@@ -21,6 +21,7 @@ openapi = ["dep:utoipa"]
 base64.workspace = true
 zeabur-core.workspace = true
 zeabur-model.workspace = true
+form_urlencoded.workspace = true
 futures-util.workspace = true
 http.workspace = true
 http-body-util.workspace = true

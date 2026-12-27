@@ -30,4 +30,4 @@ utoipa.workspace = true
 
 [dev-dependencies]
 zeabur-kube = { workspace = true, features = ["memory"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

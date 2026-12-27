@@ -17,6 +17,8 @@ export interface Variables {
   secrets: SecretValues
   configMaps: ReadonlyMap<string, Record<string, string>>
   databases: Database[]
+  /** The databases could not be read, so whether one can be connected is not known. */
+  databasesUnread: boolean
   /** The value of a key, when known: a Secret's once it is shown. */
   valueOf: (ref: KeyRef) => string | undefined
   /** The list may be edited: no other tool manages the service. */

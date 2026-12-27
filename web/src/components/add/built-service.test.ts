@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { resolveBuilt, type Choices, type FoundFiles } from "@/components/add/built-service"
 import { newGitService, type GitService } from "@/model/git-service"
-import { parseEnv } from "@/model/image-service"
+import { envVariables } from "@/model/image-service"
 
 const untouched: Choices = {
   named: false,
@@ -35,8 +35,8 @@ const resolve = ({
       found,
       options,
       suffix,
-      env: parseEnv(""),
-      buildEnv: parseEnv(""),
+      env: envVariables(""),
+      buildEnv: envVariables(""),
     },
   )
 

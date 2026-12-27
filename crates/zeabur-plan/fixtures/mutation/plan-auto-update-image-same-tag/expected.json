@@ -104,7 +104,19 @@
             "value": 3
           },
           {
+            "op": "test",
+            "path": "/metadata/resourceVersion",
+            "value": "41"
+          },
+          {
             "op": "add",
+            "path": "/metadata/annotations",
+            "value": {
+              "keel.sh/policy": "force"
+            }
+          },
+          {
+            "op": "test",
             "path": "/metadata/annotations",
             "value": {
               "keel.sh/policy": "force"
@@ -116,9 +128,26 @@
             "value": "poll"
           },
           {
+            "op": "test",
+            "path": "/metadata/annotations",
+            "value": {
+              "keel.sh/policy": "force",
+              "keel.sh/trigger": "poll"
+            }
+          },
+          {
             "op": "add",
             "path": "/metadata/annotations/keel.sh~1pollSchedule",
             "value": "@hourly"
+          },
+          {
+            "op": "test",
+            "path": "/metadata/annotations",
+            "value": {
+              "keel.sh/policy": "force",
+              "keel.sh/pollSchedule": "@hourly",
+              "keel.sh/trigger": "poll"
+            }
           },
           {
             "op": "add",

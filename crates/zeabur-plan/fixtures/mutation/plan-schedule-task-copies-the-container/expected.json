@@ -19,7 +19,7 @@
             "successfulJobsHistoryLimit": 3,
             "failedJobsHistoryLimit": 1,
             "jobTemplate": {"spec": {"template": {
-              "metadata": {"labels": {"app.kubernetes.io/name": "web-cleanup"}},
+              "metadata": null,
               "spec": {
                 "restartPolicy": "Never",
                 "serviceAccountName": "web",

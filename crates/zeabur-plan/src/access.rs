@@ -29,14 +29,18 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference}
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use zeabur_model::Message;
 use zeabur_model::adapters::traefik::{self, MIDDLEWARES_ANNOTATION};
 use zeabur_model::http_route::{FilterType, HttpRoute};
 
-use crate::change::{BasicAuthUser, Change, ObjectName, RouteKind, RouteRef, Target, Warning};
+use crate::change::{
+    BasicAuthUser, Change, DataEdit, DataKind, ObjectName, RouteKind, RouteRef, Target, Warning,
+};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::json::{add, list_at, meta_of, pointer, read_at, remove, replace, test};
 use crate::objects::{Middleware, MiddlewareSpec};
+use crate::owned::made_for;
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, http_route_target, ingress_target, to_json,
 };
@@ -53,6 +57,16 @@ const BCRYPT_COST: u32 = 10;
 const RULES_MAX: usize = 16;
 const RULE_MATCHES_MAX: usize = 64;
 const MATCHES_MAX: usize = 128;
+
+/// The parts of a redirect's regex around its hostname.
+const REDIRECT_FROM: &str = "^https?://";
+const REDIRECT_PATH: &str = "(:[0-9]+)?/(.*)";
+
+/// What a redirect of `hostname` matches: every path of the hostname, on any port.
+fn redirect_regex(hostname: &str) -> String {
+    let host = hostname.replace('.', "\\.");
+    format!("{REDIRECT_FROM}{host}{REDIRECT_PATH}")
+}
 
 pub(crate) fn middleware_resource() -> ResourceRef {
     ResourceRef {
@@ -71,27 +85,28 @@ pub(crate) fn middleware_target(name: &str) -> Target {
     }
 }
 
-/// The Traefik `Middleware` a change reads first, if any: the plan updates or deletes it.
+/// The Traefik `Middleware`s a change reads first: the plan updates or deletes them.
 #[must_use]
-pub fn middleware_read(change: &Change) -> Option<(ResourceRef, String)> {
+pub fn middleware_reads(change: &Change) -> Vec<(ResourceRef, String)> {
     if let Change::Redirect(redirect) = change
         && redirect.route.kind == RouteKind::Ingress
     {
-        return Some((
-            middleware_resource(),
-            traefik::redirect_name(&redirect.route.name, &redirect.hostname),
-        ));
+        return traefik::redirect_names(&redirect.route.name, &redirect.hostname)
+            .map(|name| (middleware_resource(), name))
+            .into();
     }
     if let Change::BasicAuth(auth) = change
         && auth.route.kind == RouteKind::Ingress
     {
-        return Some((
+        return vec![(
             middleware_resource(),
             traefik::basic_auth_name(&auth.route.name),
-        ));
+        )];
     }
     crate::ip_limits::middleware_read(change)
         .or_else(|| crate::error_pages::middleware_read(change))
+        .into_iter()
+        .collect()
 }
 
 /// The `NetworkPolicy` a change reads first, if any: the plan updates or deletes it.
@@ -105,6 +120,38 @@ pub fn policy_read(change: &Change) -> Option<(ResourceRef, String)> {
     reason = "the planner's change kinds are split across modules by area"
 )]
 impl Planner<'_> {
+    fn auth_users(
+        &mut self,
+        name: &str,
+        owner: Option<&OwnerReference>,
+        exists: bool,
+        users: String,
+    ) -> Result<(), PlanError> {
+        if exists {
+            return self.data(
+                DataKind::Secret,
+                name,
+                &[DataEdit {
+                    op: "set".to_owned(),
+                    key: "users".to_owned(),
+                    value: Some(users),
+                }],
+            );
+        }
+        self.created(
+            Target::of::<Secret>(name),
+            &Secret {
+                metadata: self.owned_metadata(name, owner),
+                type_: Some("Opaque".to_owned()),
+                data: Some(BTreeMap::from([(
+                    "users".to_owned(),
+                    ByteString(users.into_bytes()),
+                )])),
+                ..Secret::default()
+            },
+        )
+    }
+
     pub(crate) fn redirect(
         &mut self,
         route: &RouteRef,
@@ -174,7 +221,10 @@ impl Planner<'_> {
         let name = traefik::basic_auth_name(ingress);
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
-        let secret = self.input.snapshot.secret(&name).map(to_json).transpose()?;
+        let secret = self.input.snapshot.secret(&name);
+        if let Some(object) = &middleware {
+            check_auth_owner(&meta_of(object)?, &meta, "Middleware", &name)?;
+        }
         let Some(user) = user else {
             if !listed && middleware.is_none() && secret.is_none() {
                 return Err(error(
@@ -197,31 +247,18 @@ impl Planner<'_> {
                     version: "v1".to_owned(),
                     resource: "secrets".to_owned(),
                 };
+                let target = self.deletable_object(&secrets, &name)?;
+                check_auth_owner(&meta_of(&target)?, &meta, "Secret", &name)?;
                 self.delete(&secrets, &name, None)?;
             }
             return Ok(());
         };
-        let line = htpasswd(user, &salt(self.input.now, ingress, &user.username))?;
-        let data = BTreeMap::from([(
-            "users".to_owned(),
-            ByteString(format!("{line}\n").into_bytes()),
-        )]);
-        let owner = owner_of(&meta);
         if let Some(secret) = secret {
-            let index = self.working(Target::of::<Secret>(&name), secret);
-            self.patch(index, vec![add("/data", to_json(&data)?)])?;
-        } else {
-            let metadata = self.owned_metadata(&name, owner.as_ref());
-            self.created(
-                Target::of::<Secret>(&name),
-                &Secret {
-                    metadata,
-                    type_: Some("Opaque".to_owned()),
-                    data: Some(data),
-                    ..Secret::default()
-                },
-            )?;
+            check_auth_owner(&secret.metadata, &meta, "Secret", &name)?;
         }
+        let owner = owner_of(&meta);
+        let line = htpasswd(user, &salt(self.input.now, ingress, &user.username))?;
+        self.auth_users(&name, owner.as_ref(), secret.is_some(), format!("{line}\n"))?;
         if middleware.is_none() {
             self.created_middleware(
                 &name,
@@ -316,6 +353,33 @@ impl Planner<'_> {
         ))
     }
 
+    /// The middleware that redirects `hostname` of the Ingress `ingress`, or the name of a new one:
+    /// one that Zeabur made for another hostname is not it.
+    fn redirect_middleware(
+        &self,
+        meta: &ObjectMeta,
+        ingress: &str,
+        hostname: &str,
+    ) -> Result<String, PlanError> {
+        let listed = traefik::middlewares(meta);
+        for name in traefik::redirect_names(ingress, hostname) {
+            let regex: Option<String> = self
+                .fetched_middleware(&name)
+                .map(|found| read_at(&found, "/spec/redirectRegex/regex"))
+                .transpose()?
+                .flatten();
+            let others = regex.as_ref().is_some_and(|regex| {
+                regex.starts_with(REDIRECT_FROM)
+                    && regex.ends_with(REDIRECT_PATH)
+                    && *regex != redirect_regex(hostname)
+            });
+            if !others && (regex.is_some() || listed.contains(&name)) {
+                return Ok(name);
+            }
+        }
+        Ok(traefik::redirect_name(ingress, hostname))
+    }
+
     #[expect(
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
@@ -331,7 +395,7 @@ impl Planner<'_> {
         }: &Redirect<'_>,
     ) -> Result<(), PlanError> {
         let meta = meta_of(object)?;
-        let name = traefik::redirect_name(ingress, hostname);
+        let name = self.redirect_middleware(&meta, ingress, hostname)?;
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
         let Some(to) = to else {
@@ -352,7 +416,7 @@ impl Planner<'_> {
             return Ok(());
         };
         let spec = MiddlewareSpec::RedirectRegex {
-            regex: format!("^https?://{}(:[0-9]+)?/(.*)", hostname.replace('.', "\\.")),
+            regex: redirect_regex(hostname),
             replacement: format!("https://{to}/${{2}}"),
             permanent,
         };
@@ -626,10 +690,23 @@ impl Planner<'_> {
         let operations = match before {
             Some(before) if after.is_empty() => vec![test(&path, json!(before)), remove(&path)],
             Some(before) => vec![test(&path, json!(before)), replace(&path, json!(after))],
-            None if current.pointer("/metadata/annotations").is_some() => {
-                vec![add(&path, json!(after))]
+            None => {
+                let mut ops = Vec::new();
+                let annotations = "/metadata/annotations";
+                if let Some(map) = current.pointer(annotations) {
+                    ops.push(test(annotations, map.clone()));
+                    ops.push(add(&path, json!(after)));
+                } else {
+                    // JSON Patch cannot test for an absent map.
+                    if current.pointer("/metadata/generation").is_some()
+                        && let Some(version) = current.pointer("/metadata/resourceVersion")
+                    {
+                        ops.push(test("/metadata/resourceVersion", version.clone()));
+                    }
+                    ops.push(add(annotations, json!({ key: after })));
+                }
+                ops
             }
-            None => vec![add("/metadata/annotations", json!({ key: after }))],
         };
         self.patch(index, operations)
     }
@@ -695,6 +772,26 @@ pub(crate) fn redirect_rule(route: &HttpRoute) -> Option<usize> {
                 .flatten()
                 .any(|f| f.r#type == FilterType::RequestRedirect)
     })
+}
+
+fn check_auth_owner(
+    object: &ObjectMeta,
+    ingress: &ObjectMeta,
+    kind: &str,
+    name: &str,
+) -> Result<(), PlanError> {
+    if made_for(object, ingress.uid.as_deref(), None) {
+        return Ok(());
+    }
+    Err(crate::plan::refusal(
+        ErrorKind::Conflict,
+        "auth_name_taken",
+        format!("{kind} {name} already exists and doesn't belong to this Ingress."),
+        Message::new("problem.summary.basicAuth.nameTaken")
+            .with("kind", kind)
+            .with("name", name),
+        Message::new("problem.basicAuth.fix.nameTaken"),
+    ))
 }
 
 /// An owner reference to the Ingress, so the garbage collector deletes what it owns with it.

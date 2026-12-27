@@ -103,40 +103,24 @@ impl HttpRoute {
         })
     }
 
-    /// A copy with `metadata` in place of its own and no status: the spec as listed, with the
-    /// fields Zeabur does not read.
-    ///
-    /// Edge: copies the listed `spec` of [`HttpRoute::raw`] unchanged.
-    #[must_use]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "copies the listed `spec` of `HttpRoute::raw` unchanged"
-    )]
-    pub fn with_metadata(&self, metadata: ObjectMeta) -> Self {
-        let raw = serde_json::json!({
-            "apiVersion": format!("{GATEWAY_GROUP}/v1"),
-            "kind": "HTTPRoute",
-            "metadata": serde_json::to_value(&metadata).unwrap_or_default(),
-            "spec": self.raw.get("spec").cloned().unwrap_or_default(),
-        });
-        Self {
-            metadata,
-            spec: self.spec.clone(),
-            status: None,
-            errors: self
-                .errors
-                .iter()
-                .filter(|e| e.causes().iter().all(|c| c.field.starts_with("spec")))
-                .cloned()
-                .collect(),
-            raw,
-        }
-    }
-
     /// Whether every field Zeabur reads of the route read.
     #[must_use]
     pub const fn reads(&self) -> bool {
         self.errors.is_empty()
+    }
+
+    /// Whether every forwarding backend is a local Service accepted by name.
+    pub fn routes_only_to(&self, mut accepts: impl FnMut(&str) -> bool) -> bool {
+        self.spec
+            .rules
+            .iter()
+            .flatten()
+            .flat_map(|rule| rule.backend_refs.iter().flatten())
+            .filter(|backend| forwards(backend))
+            .all(|backend| {
+                is_local_service(backend, self.metadata.namespace.as_deref())
+                    && backend.name.as_deref().is_some_and(&mut accepts)
+            })
     }
 
     /// Whether the spec read: where the route sends and which hostnames it answers to. A plan that
@@ -355,6 +339,48 @@ pub struct HttpRouteRulesMatches {
     /// `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<HttpRouteRulesMatchesPath>,
+    /// `headers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<Vec<HttpRouteRulesMatchesNamed>>,
+    /// `queryParams`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_params: Option<Vec<HttpRouteRulesMatchesNamed>>,
+    /// `method`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+}
+
+impl HttpRouteRulesMatches {
+    /// The path, `/` when the match names none; `None` when it is a pattern.
+    #[must_use]
+    pub fn path(&self) -> Option<&str> {
+        let Some(path) = &self.path else {
+            return Some("/");
+        };
+        match path.r#type {
+            None | Some(PathMatchType::Exact | PathMatchType::PathPrefix) => {
+                Some(path.value.as_deref().unwrap_or("/"))
+            }
+            Some(PathMatchType::RegularExpression | PathMatchType::Unknown) => None,
+        }
+    }
+
+    /// Whether each request for the path matches, whatever its method, headers and query.
+    #[must_use]
+    pub fn takes_every_request(&self) -> bool {
+        self.headers.iter().flatten().next().is_none()
+            && self.query_params.iter().flatten().next().is_none()
+            && self.method.is_none()
+    }
+}
+
+/// A header or a query parameter that a match asks for (`HTTPHeaderMatch`,
+/// `HTTPQueryParamMatch`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRouteRulesMatchesNamed {
+    /// `name`.
+    pub name: String,
 }
 
 /// `path` of a match (`HTTPPathMatch`).
@@ -441,6 +467,9 @@ pub struct HttpRouteCondition {
     /// `message`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// `observedGeneration`: the `metadata.generation` that the condition is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
     /// `lastTransitionTime`, as RFC 3339 text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_transition_time: Option<String>,
@@ -523,14 +552,50 @@ pub fn forwards(backend: &HttpRouteRulesBackendRefs) -> bool {
     backend.weight != Some(0)
 }
 
-/// The parent's `Accepted` condition, when its controller set one.
+/// Whether `backend` is a Service of `namespace`, the route's own.
 #[must_use]
-pub fn accepted(status: &HttpRouteStatusParents) -> Option<&HttpRouteCondition> {
-    status
-        .conditions
-        .iter()
-        .flatten()
-        .find(|c| c.r#type == "Accepted")
+pub fn is_local_service(backend: &HttpRouteRulesBackendRefs, namespace: Option<&str>) -> bool {
+    backend.kind.as_deref().is_none_or(|kind| kind == "Service")
+        && backend.group.as_deref().is_none_or(str::is_empty)
+        && backend
+            .namespace
+            .as_deref()
+            .is_none_or(|n| Some(n) == namespace)
+}
+
+/// The parent's conditions about the route as it is now.
+///
+/// A condition whose `observedGeneration` is not `metadata.generation` "is out of date with respect
+/// to the current state of the instance" [k8s-condition] and is left out. One without it is kept.
+///
+/// [k8s-condition]: https://github.com/kubernetes/apimachinery/blob/v0.34.0/pkg/apis/meta/v1/types.go
+fn current<'a>(
+    route: &HttpRoute,
+    status: &'a HttpRouteStatusParents,
+) -> impl Iterator<Item = &'a HttpRouteCondition> {
+    let generation = route.metadata.generation;
+    status.conditions.iter().flatten().filter(move |c| {
+        c.observed_generation.is_none()
+            || generation.is_none()
+            || c.observed_generation == generation
+    })
+}
+
+/// The parent's `Accepted` condition, when its controller set one for the route as it is now.
+#[must_use]
+pub fn accepted<'a>(
+    route: &HttpRoute,
+    status: &'a HttpRouteStatusParents,
+) -> Option<&'a HttpRouteCondition> {
+    current(route, status).find(|c| c.r#type == "Accepted")
+}
+
+/// The condition with which the parent refuses the route or one of its backends.
+fn refused_by<'a>(
+    route: &HttpRoute,
+    status: &'a HttpRouteStatusParents,
+) -> Option<&'a HttpRouteCondition> {
+    current(route, status).find(|c| c.refuses(&["Accepted", "ResolvedRefs"]))
 }
 
 /// What Zeabur asks of an `HTTPRoute`.
@@ -565,10 +630,32 @@ pub trait HttpRouteExt {
     /// (<https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#routeparentstatus>).
     fn gateway_parent_statuses(&self) -> impl Iterator<Item = &HttpRouteStatusParents>;
 
+    /// Whether a Gateway accepts the route as it is now, with all its backends.
+    fn is_served(&self) -> bool;
+
+    /// Why no Gateway serves the route: the first condition that refuses it. `None` when a Gateway
+    /// serves it or has not decided on the route as it is now.
+    fn refusal(&self) -> Option<&HttpRouteCondition>;
+
     /// Whether the route sends to a Service of its own namespace that `is_one` accepts by name.
     fn routes_to(&self, is_one: impl FnMut(&str) -> bool) -> bool {
         self.local_services().any(is_one)
     }
+}
+
+/// Whether this backend sends requests to the project's maintenance port.
+#[must_use]
+pub fn maintenance_backend(
+    backend: &HttpRouteRulesBackendRefs,
+    namespace: Option<&str>,
+    server: Option<&crate::adapters::error_pages::PageServer>,
+) -> bool {
+    server.is_some_and(|s| {
+        is_local_service(backend, namespace)
+            && forwards(backend)
+            && backend.name.as_deref() == Some(s.name.as_str())
+            && backend.port == Some(s.maintenance)
+    })
 }
 
 /// The backends that are Services of `namespace`, with their field paths.
@@ -588,14 +675,7 @@ fn local_backends(route: &HttpRoute) -> impl Iterator<Item = (String, &HttpRoute
                 .enumerate()
                 .map(move |(index, backend)| (rule, index, backend))
         })
-        .filter(move |(_, _, backend)| {
-            backend.kind.as_deref().is_none_or(|kind| kind == "Service")
-                && backend.group.as_deref().is_none_or(str::is_empty)
-                && backend
-                    .namespace
-                    .as_deref()
-                    .is_none_or(|n| Some(n) == namespace)
-        })
+        .filter(move |(_, _, backend)| is_local_service(backend, namespace))
         .map(|(rule, index, backend)| (format!("spec.rules[{rule}].backendRefs[{index}]"), backend))
 }
 
@@ -625,6 +705,21 @@ impl HttpRouteExt for HttpRoute {
             .iter()
             .flatten()
             .filter(move |parent| ParentKey::from(*parent).gateway(namespace).is_some())
+    }
+
+    fn is_served(&self) -> bool {
+        self.gateway_parent_statuses().any(|status| {
+            accepted(self, status).is_some_and(|c| c.status == ConditionStatus::True)
+                && refused_by(self, status).is_none()
+        })
+    }
+
+    fn refusal(&self) -> Option<&HttpRouteCondition> {
+        let refusals: Option<Vec<_>> = self
+            .gateway_parent_statuses()
+            .map(|status| refused_by(self, status))
+            .collect();
+        refusals?.first().copied()
     }
 
     fn gateway_parent_statuses(&self) -> impl Iterator<Item = &HttpRouteStatusParents> {
@@ -709,7 +804,7 @@ mod tests {
             Some(FilterType::RequestRedirect)
         );
         let status = route.gateway_parent_statuses().next().expect("a status");
-        assert!(accepted(status).is_some_and(|c| c.is("Accepted", ConditionStatus::True)));
+        assert!(accepted(&route, status).is_some_and(|c| c.is("Accepted", ConditionStatus::True)));
         assert!(route.reads());
         assert_eq!(route.raw, object);
     }
@@ -952,6 +1047,87 @@ mod tests {
     }
 
     #[test]
+    fn a_condition_about_an_earlier_generation_neither_serves_nor_refuses() {
+        let entry = |gateway: &str, accepted: (&str, Value), resolved: (&str, Value)| {
+            let condition = |kind: &str, (status, observed): (&str, Value)| json!({"type": kind, "status": status, "observedGeneration": observed});
+            json!({"parentRef": {"name": gateway}, "conditions": [
+                condition("Accepted", accepted), condition("ResolvedRefs", resolved)]})
+        };
+        let yes = |observed: Value| ("True", observed);
+        let no = |observed: Value| ("False", observed);
+        let (old, now) = (json!(1), json!(2));
+        for (case, parents, served, refused) in [
+            (
+                "accepted now",
+                vec![entry("a", yes(now.clone()), yes(now.clone()))],
+                true,
+                None,
+            ),
+            (
+                "accepted before",
+                vec![entry("a", yes(old.clone()), yes(old.clone()))],
+                false,
+                None,
+            ),
+            (
+                "refused now",
+                vec![entry("a", no(now.clone()), yes(now.clone()))],
+                false,
+                Some("Accepted"),
+            ),
+            (
+                "refused before",
+                vec![entry("a", no(old.clone()), no(old.clone()))],
+                false,
+                None,
+            ),
+            (
+                "no generation",
+                vec![entry("a", no(Value::Null), yes(Value::Null))],
+                false,
+                Some("Accepted"),
+            ),
+            (
+                "backend refused now",
+                vec![entry("a", yes(now.clone()), no(now.clone()))],
+                false,
+                Some("ResolvedRefs"),
+            ),
+            (
+                "one refuses, one has not decided",
+                vec![
+                    entry("a", no(now.clone()), yes(now.clone())),
+                    entry("b", yes(old.clone()), yes(old)),
+                ],
+                false,
+                None,
+            ),
+            (
+                "one refuses, one serves",
+                vec![
+                    entry("a", no(now.clone()), yes(now.clone())),
+                    entry("b", yes(now.clone()), yes(now)),
+                ],
+                true,
+                None,
+            ),
+        ] {
+            let route: HttpRoute = serde_json::from_value(json!({
+                "metadata": {"name": "web", "namespace": "shop", "generation": 2},
+                "spec": {"parentRefs": [{"name": "a"}, {"name": "b"}]},
+                "status": {"parents": parents},
+            }))
+            .expect("a route");
+            assert_eq!(route.is_served(), served, "{case}");
+            assert_eq!(
+                route.refusal().map(|c| c.r#type.as_str()),
+                refused,
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
     fn backends_carry_their_field_path() {
         let route: HttpRoute = serde_json::from_value(json!({
             "metadata": {"name": "web", "namespace": "shop"},
@@ -986,6 +1162,7 @@ mod tests {
             route.local_services().collect::<Vec<_>>(),
             ["plain", "same-namespace"]
         );
+        assert!(!route.routes_only_to(|_| true));
         assert!(route.routes_to(|name| name == "plain"));
         assert!(!route.routes_to(|name| name == "other-namespace"));
     }

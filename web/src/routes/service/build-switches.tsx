@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { capabilitiesQuery } from "@/api/queries"
-import { useHold } from "@/components/plan/draft"
+import { saidSwitch, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { ReadOnlySettings, SettingSwitch } from "@/components/setting-rows"
 import { KeelRow } from "@/routes/service/keel-row"
@@ -64,7 +64,7 @@ function AutoUpdate({
             { op: "autoUpdate", workload, update: newBuildsUpdate(build, on, keelWebhook) },
           ],
           part: "build",
-          said: [t(on ? "draft.turnOn" : "draft.turnOff", t("builds.autoUpdate"))],
+          said: [saidSwitch(t, t("builds.autoUpdate"), on)],
           scope: { ops: ["autoUpdate"], workload },
           applied,
         },
@@ -104,7 +104,7 @@ function FreshPlan({ service, build, name }: Props & { service: Service }) {
       : {
           changes: [{ op: "buildOptions", build: build.name, freshPlan: fresh }],
           part: "build",
-          said: [t(fresh ? "draft.turnOn" : "draft.turnOff", t("builds.agent.fresh"))],
+          said: [saidSwitch(t, t("builds.agent.fresh"), fresh)],
           scope: { ops: ["buildOptions"], workload: { kind: service.kind, name: service.name } },
           applied,
         },

@@ -1,9 +1,10 @@
-// Needs attention: the server's list of what is wrong, the failing backups, and the suggestions.
+// Needs attention: what services did, the server's list of what is wrong, the failing backups, and the
+// suggestions.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 
-import { isUnreachable, type Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { projectGapsQuery, projectProblemsQuery, projectQuery } from "@/api/queries"
 import { failingCoverage, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { useVerdicts } from "@/components/browser-check"
@@ -11,6 +12,7 @@ import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { useDatabases } from "@/components/databases"
 import { GapRow, useRowText } from "@/components/gaps"
 import { useGate } from "@/components/gate"
+import { UnreadKinds } from "@/components/refused"
 import { Section } from "@/components/section"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
@@ -22,6 +24,7 @@ import type { Project, Service } from "@/model/service"
 import { isBroken, open, rowsOf, suggestionsOf, type SuggestionRow } from "@/model/suggestions"
 import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
+import { SuspectRow, useSuspects } from "@/routes/project/suspects"
 import { useBackupRows } from "@/routes/project/use-backup-rows"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
@@ -36,6 +39,10 @@ interface BackupLine {
   detail: string
 }
 
+interface Backups {
+  backups: BackupLine[]
+}
+
 interface Props {
   project: string
   data: Project
@@ -45,16 +52,29 @@ interface Props {
 }
 
 export function NeedsAttention(props: Props) {
-  const coverage = useBackups(props.project).data?.coverage ?? []
-  const databases = useDatabases(props.project).data?.items ?? []
+  const backups = reading(useBackups(props.project))
+  const databases = reading(useDatabases(props.project))
   const failing =
-    failingCoverage(coverage).length > 0 ||
-    databases.some(({ backups: { standing } }) => ["failing", "stalled"].includes(standing.state))
+    (backups.state === "known" && failingCoverage(backups.data.coverage).length > 0) ||
+    (databases.state === "known" &&
+      databases.data.items.some(({ backups: { standing } }) =>
+        ["failing", "stalled"].includes(standing.state),
+      ))
+  const unread = backups.state === "failed" || databases.state === "failed"
   // The disks behind the backups are read only when a backup fails.
-  return failing ? <WithBackups {...props} /> : <Attention {...props} backups={[]} />
+  return failing ? (
+    <WithBackups {...props} unread={unread} />
+  ) : (
+    <Attention {...props} backups={[]} unread={unread} />
+  )
 }
 
-function WithBackups(props: Props) {
+/** Whether a read behind the list failed, so a problem may be missing. */
+interface Checked {
+  unread: boolean
+}
+
+function WithBackups(props: Props & Checked) {
   const read = useBackupRows(props.project, props.data, props.unreadable)
   const outside = useOutside(props.project)
   const lines = useBackupLines(read.rows, failingCoverage(read.data?.coverage ?? []), outside?.name)
@@ -125,47 +145,78 @@ function useBackupLines(
 }
 
 function useProblems(project: string) {
-  const { data, dataUpdatedAt, error } = useQuery(projectProblemsQuery(project))
+  const query = useQuery(projectProblemsQuery(project))
+  const read = reading(query)
   // With the databases' own workloads, which the server's list names too.
   const services = useQuery(projectQuery(project)).data?.services ?? []
-  // While an earlier answer shows, the page's banner says that the cluster does not answer.
-  const failed = error !== null && !(data && isUnreachable(error))
-  const found = data?.items ?? []
+  const found = read.state === "known" ? read.data.items : []
   const verdict = useVerdicts(
     found.map((p) => p.diagnosis),
-    dataUpdatedAt,
+    query.dataUpdatedAt,
   )
   return {
     problems: found.filter((p) => verdict(p.diagnosis) === "problem"),
     services,
-    unchecked: failed || partial(data),
+    unchecked: read.state === "failed" || (read.state === "known" && partial(read.data)),
   }
 }
 
 /** What the server's rules found, for what a person manages here. */
 function useGapRows(project: string, data: Project) {
   const outside = useOutside(project)
-  const gaps = open(useQuery(projectGapsQuery(project)).data?.items ?? [])
-  if (outside) return { broken: [], suggestions: [] }
-  return { broken: rowsOf(gaps.filter(isBroken), data), suggestions: suggestionsOf(gaps, data) }
+  const read = reading(useQuery(projectGapsQuery(project)))
+  if (outside || read.state !== "known")
+    return { broken: [], suggestions: [], unread: !outside && read.state === "failed" }
+  const gaps = open(read.data.items)
+  return {
+    broken: rowsOf(gaps.filter(isBroken), data),
+    suggestions: suggestionsOf(gaps, data),
+    unread: false,
+  }
 }
 
-function Attention({ project, data, className, backups }: Props & { backups: BackupLine[] }) {
-  const t = useT()
+/** Everything the list shows, and whether a read behind it failed. */
+function useFound({ project, data, backups, unread }: Props & Checked & Backups) {
   const { problems, services, unchecked } = useProblems(project)
-  const { broken, suggestions } = useGapRows(project, data)
+  const { suspects, missed, failed } = useSuspects(project)
+  const { broken, suggestions, unread: gapsUnread } = useGapRows(project, data)
+  return {
+    problems,
+    services,
+    suspects,
+    missed,
+    broken,
+    suggestions,
+    unchecked: unchecked || gapsUnread || unread || failed,
+    nothing: [suspects, problems, backups, broken, suggestions, missed].flat().length === 0,
+  }
+}
+
+function Attention({ className, ...props }: Props & Checked & Backups) {
+  const t = useT()
+  const { project, backups } = props
+  const { problems, services, suspects, missed, broken, suggestions, unchecked, nothing } =
+    useFound(props)
   const editable = useGate(project, "changeServices").open
-  const found = problems.length + backups.length + broken.length + suggestions.length
-  if (found === 0 && !unchecked) return null
+  if (nothing && !unchecked) return null
   const section = (
     <Section id="project-problems" title={t("attention.title")}>
-      <Rows project={project} problems={problems} services={services} backups={backups} />
+      <Rows project={project} problems={problems} services={services} backups={backups}>
+        {suspects.map((suspect) => (
+          <SuspectRow key={suspect.key} project={project} suspect={suspect} services={services} />
+        ))}
+      </Rows>
       <ul className="divide-y divide-v2-border empty:hidden">
         {broken.map((row) => (
           <GapRow key={row.rule} row={row} project={project} editable={editable} health="warn" />
         ))}
         {suggestions.length > 0 ? <Suggestions project={project} rows={suggestions} /> : null}
       </ul>
+      {missed.length > 0 ? (
+        <div className="px-4 py-3">
+          <UnreadKinds errors={missed} />
+        </div>
+      ) : null}
       {unchecked ? (
         <div className="px-4 py-3">
           <ProblemsUnchecked />
@@ -176,17 +227,20 @@ function Attention({ project, data, className, backups }: Props & { backups: Bac
   return className ? <PageColumn className={className}>{section}</PageColumn> : section
 }
 
-/** The problems, folded past the first few, then the failing backups. */
+/** What services did, the problems, folded past the first few, then the failing backups. */
 function Rows({
   project,
   problems,
   services,
   backups,
+  children,
 }: {
   project: string
   problems: Schemas.ListedProblem[]
   services: Service[]
   backups: BackupLine[]
+  /** More rows, before the problems. */
+  children: ReactNode
 }) {
   const t = useT()
   const phone = useMedia(PHONE)
@@ -196,6 +250,7 @@ function Rows({
   return (
     <>
       <ul className="divide-y divide-v2-border empty:hidden">
+        {children}
         {shown.map((problem) =>
           problem.project ? (
             <ProblemGroupRow

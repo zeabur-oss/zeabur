@@ -1,0 +1,44 @@
+[
+  {
+    "cause": {
+      "key": "diagnosis.unreachable.cause.selectsNone",
+      "params": {
+        "endpoint": "api",
+        "selector": "app=apii,tier=web",
+        "service": "api"
+      }
+    },
+    "evidence": [
+      {
+        "fieldPath": "spec.selector",
+        "kind": "Service",
+        "name": "api",
+        "value": "app=apii, tier=web"
+      }
+    ],
+    "fault": {
+      "fixer": "you",
+      "layer": "configuration"
+    },
+    "fix": {
+      "key": "diagnosis.unreachable.fix.selectsNone",
+      "params": {
+        "endpoint": "api",
+        "selector": "app=apii,tier=web",
+        "service": "api"
+      }
+    },
+    "kind": "unreachable",
+    "pods": [],
+    "remedy": "editObject",
+    "severity": "fail",
+    "why": {
+      "key": "diagnosis.unreachable.why.selectsNone",
+      "params": {
+        "endpoint": "api",
+        "selector": "app=apii,tier=web",
+        "service": "api"
+      }
+    }
+  }
+]

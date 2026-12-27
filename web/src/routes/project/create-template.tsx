@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { isUnread } from "@/api/client"
-import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
+import { reading, unreadWhy } from "@/api/client"
+import { clusterQuery, deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import type { DeployedTemplate } from "@/api/zeabur"
 import { CreateHead } from "@/components/add/create-form"
 import { useAddChoices } from "@/components/add/menu"
@@ -37,15 +37,19 @@ function Template() {
   const { project, template: id } = route.useParams()
   const t = useT()
   const templates = useQuery(templatesQuery)
+  // Its domains and certificate issuer decide what the form offers.
+  const cluster = useQuery(clusterQuery)
   const choices = useAddChoices(project)
-  if (isUnread(templates))
+  const unread = unreadWhy(templates) ?? unreadWhy(cluster)
+  if (unread)
     return (
       <>
         <CreateHead project={project} title={id} />
-        <Problem error={templates.error} />
+        <Problem error={unread} />
       </>
     )
-  if (templates.isPending || !choices) return <LoadingRows label={t("common.loading")} rows={4} />
+  if (!templates.data || !cluster.data || !choices)
+    return <LoadingRows label={t("common.loading")} rows={4} />
   const template = templates.data.items.find((item) => item.id === id)
   if (!template) return <CreateHead project={project} title={t("deploy.unknownTemplate", id)} />
   if (choices.image) return <Copies project={project} template={template} />
@@ -61,8 +65,17 @@ function Template() {
 function Copies({ project, template }: { project: string; template: AppTemplate }) {
   const t = useT()
   const installs = useQuery({ ...deployedTemplatesQuery(project), refetchOnMount: "always" })
-  if (!installs.isFetchedAfterMount) return <LoadingRows label={t("common.loading")} rows={4} />
-  const copies = (installs.data?.items ?? []).filter((d) => d.template === template.id)
+  const read = reading(installs)
+  if (!installs.isFetchedAfterMount || read.state === "loading")
+    return <LoadingRows label={t("common.loading")} rows={4} />
+  if (read.state === "failed")
+    return (
+      <>
+        <CreateHead project={project} title={template.name} />
+        <Problem error={read.error} />
+      </>
+    )
+  const copies = read.data.items.filter((d) => d.template === template.id)
   return <CopyForm project={project} template={template} found={copies} />
 }
 

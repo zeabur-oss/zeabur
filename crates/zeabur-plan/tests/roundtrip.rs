@@ -200,7 +200,7 @@ mod tests {
             .collect();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     secret_values: &secrets,
                     objects: &objects,
                     ..Reads::default()
@@ -439,7 +439,7 @@ mod tests {
             edited["spec"]["template"]["spec"]["containers"][0]["image"] = json!(format!("example/app:{tag}"));
             edited["metadata"]["labels"] = json!({"team": label});
             let yaml = serde_json::to_string(&edited).unwrap();
-            let plan = planned(&snapshot, vec![Change::Edit { resource: deployments(), name: "web".to_owned(), yaml, spec_only: false }]);
+            let plan = planned(&snapshot, vec![Change::Edit { resource: deployments(), name: "web".to_owned(), yaml, base: None, spec_only: false }]);
             // The YAML the plan dialog shows is the objects as planned.
             let want = format!("image: example/app:{tag}");
             let written = |yaml: &Option<String>| {
@@ -652,7 +652,7 @@ mod tests {
             let secrets = BTreeMap::new();
             let result = plan(
                 Input {
-                    reads: Reads { secret_values: &secrets, ..Reads::default() },
+                    reads: &Reads { secret_values: &secrets, ..Reads::default() },
                     ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
                 },
                 &request,

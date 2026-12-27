@@ -13,11 +13,12 @@ const BUTTONS = 4
 
 export function DiskFilters({
   servers,
-  unused,
+  withoutPod,
   search,
 }: {
   servers: string[]
-  unused: number
+  /** How many disks no Pod uses; absent when the Pods were not read. */
+  withoutPod?: number
   search: ClusterDisksSearch
 }) {
   const t = useT()
@@ -26,57 +27,58 @@ export function DiskFilters({
     void navigate({ search: (s) => ({ ...s, ...next }), replace: true })
   const several = servers.length > 1 ? servers : []
   const few = several.length <= BUTTONS
-  const value = search.unused ? "unused" : search.server ? `server:${search.server}` : "all"
+  const value = search.withoutPod ? "withoutPod" : search.server ? `server:${search.server}` : "all"
   const show = (next: string | undefined) =>
     set({
-      unused: next === "unused" ? "1" : undefined,
+      withoutPod: next === "withoutPod" ? "1" : undefined,
       server: next?.startsWith("server:") ? next.slice("server:".length) : undefined,
     })
   return (
-    <SectionHeader
-      id="disk-all"
-      title={t("disk.cluster.all")}
-      action={
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <FilterBox
-            value={search.q ?? ""}
-            onChange={(q) => set({ q: q || undefined })}
-            label={t("disk.cluster.search")}
-            slash
-            className="w-40"
-          />
-          <div className="max-w-full overflow-x-auto">
-            <ToggleGroup
-              variant="segmented"
-              aria-label={t("disk.cluster.filter")}
-              value={[value]}
-              onValueChange={([next]) => show(next)}
-            >
-              <ToggleGroupItem value="all">{t("common.all")}</ToggleGroupItem>
-              <ToggleGroupItem value="unused">{t("disk.cluster.unused", unused)}</ToggleGroupItem>
-              {few
-                ? several.map((server) => (
-                    <ToggleGroupItem key={server} value={`server:${server}`} translate="no">
-                      {server}
-                    </ToggleGroupItem>
-                  ))
-                : null}
-            </ToggleGroup>
-          </div>
-          {few ? null : (
-            <Select
-              value={search.server ?? ""}
-              translate="no"
-              aria-label={t("disk.cluster.server")}
-              onValueChange={(server) => show(server ? `server:${server}` : undefined)}
-              items={[
-                { value: "", label: t("disk.cluster.server") },
-                ...several.map((server) => ({ value: server, label: server })),
-              ]}
-            />
-          )}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <SectionHeader id="disk-all" title={t("disk.cluster.all")} />
+      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+        <FilterBox
+          value={search.q ?? ""}
+          onChange={(q) => set({ q: q || undefined })}
+          label={t("disk.cluster.search")}
+          slash
+          className="w-40"
+        />
+        <div className="max-w-full overflow-x-auto">
+          <ToggleGroup
+            variant="segmented"
+            aria-label={t("disk.cluster.filter")}
+            value={[value]}
+            onValueChange={([next]) => show(next)}
+          >
+            <ToggleGroupItem value="all">{t("common.all")}</ToggleGroupItem>
+            {withoutPod === undefined ? null : (
+              <ToggleGroupItem value="withoutPod">
+                {t("disk.cluster.withoutPod", withoutPod)}
+              </ToggleGroupItem>
+            )}
+            {few
+              ? several.map((server) => (
+                  <ToggleGroupItem key={server} value={`server:${server}`} translate="no">
+                    {server}
+                  </ToggleGroupItem>
+                ))
+              : null}
+          </ToggleGroup>
         </div>
-      }
-    />
+        {few ? null : (
+          <Select
+            value={search.server ?? ""}
+            translate="no"
+            aria-label={t("disk.cluster.server")}
+            onValueChange={(server) => show(server ? `server:${server}` : undefined)}
+            items={[
+              { value: "", label: t("disk.cluster.server") },
+              ...several.map((server) => ({ value: server, label: server })),
+            ]}
+          />
+        )}
+      </div>
+    </div>
   )
 }

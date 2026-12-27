@@ -7,30 +7,22 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { listItems } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
-import {
-  databaseFill,
-  missingReason,
-  volumeFill,
-  type MissingReason,
-  type VolumeFill,
-} from "@/model/volume-use"
+import { missingReason, volumeFill, type MissingReason, type VolumeFill } from "@/model/volume-use"
+import type { Schemas } from "@/api/client"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 
 const tone = { ok: "ok", warn: "warn", fail: "over", progress: "ok", idle: "muted" } as const
 
-/** The fill of each claim the service mounts, by claim, and why some have none once read. */
-export function useVolumeFills(project: string, service: Service, claims: readonly string[]) {
-  const volumes = useQuery({ ...volumesQuery(project), enabled: claims.length > 0 })
+/** The fill of each volume the service mounts, and why some have none once read. */
+export function useVolumeFills(
+  project: string,
+  service: Service,
+  mounts: readonly Schemas.Mount[],
+) {
+  const volumes = useQuery({ ...volumesQuery(project), enabled: mounts.length > 0 })
   const items = listItems(volumes.data?.volumes) ?? []
-  const fill = (claim: string) => volumeFill(items, claim, service.name)
-  return { fill, missing: volumes.data && missingReason(volumes.data.volumes, claims.map(fill)) }
-}
-
-/** The fill of a database's fullest claim, or why it has none once read. */
-export function useDatabaseFill(project: string, claims: readonly string[]) {
-  const volumes = useQuery({ ...volumesQuery(project), enabled: claims.length > 0 })
-  const fill = databaseFill(listItems(volumes.data?.volumes) ?? [], claims)
-  return { fill, missing: volumes.data && missingReason(volumes.data.volumes, [fill]) }
+  const fill = (mount: Schemas.Mount) => volumeFill(items, service, mount)
+  return { fill, missing: volumes.data && missingReason(volumes.data.volumes, mounts.map(fill)) }
 }
 
 /** Why a service's volume use is not shown, in one line under its volumes. */

@@ -7,7 +7,7 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { shownData, isStatus, type Schemas } from "@/api/client"
 import {
   applyNotifications,
   notificationsQuery,
@@ -17,6 +17,7 @@ import {
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
+import { Fact, Facts } from "@/components/section"
 import { FormField } from "@/components/form-field"
 import { GatedMenuItem, gateOf, GateTip, type Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
@@ -63,7 +64,7 @@ const GROUP = "operator.victoriametrics.com"
 export function Notifications({ project, title }: { project?: string; title?: string }) {
   const t = useT()
   const query = useQuery(notificationsQuery(project))
-  const data = query.data
+  const data = shownData(query)
   if (data && !isRefused(data.error) && !isNotInstalled(data.error))
     return <Channels data={data} project={project} title={title} />
   return (
@@ -279,7 +280,7 @@ function ChannelState({ channel, offered }: { channel: Channel; offered: Event[]
     return (
       <span className="wrap-anywhere">
         {t("notify.cannotSend", where)}
-        {t("common.sep")}
+        {t("common.colon")}
         {channel.fix ? (
           t(`notify.fix.${channel.fix}`)
         ) : (
@@ -459,17 +460,22 @@ function ChannelDrawer({
       }
     >
       <ReviewForm onReview={submit}>
-        <FormField label={t("notify.sendTo")}>
-          <Select
-            className="w-full"
-            disabled={editing}
-            value={form.kind}
-            onValueChange={(kind) =>
-              setForm((f) => ({ ...f, kind: kind as ChannelKind, values: {} }))
-            }
-            items={KINDS.map((kind) => ({ value: kind, label: t(`notify.kind.${kind}`) }))}
-          />
-        </FormField>
+        {editing ? (
+          <Facts>
+            <Fact label={t("notify.sendTo")}>{t(`notify.kind.${form.kind}`)}</Fact>
+          </Facts>
+        ) : (
+          <FormField label={t("notify.sendTo")}>
+            <Select
+              className="w-full"
+              value={form.kind}
+              onValueChange={(kind) =>
+                setForm((f) => ({ ...f, kind: kind as ChannelKind, values: {} }))
+              }
+              items={KINDS.map((kind) => ({ value: kind, label: t(`notify.kind.${kind}`) }))}
+            />
+          </FormField>
+        )}
         {FIELDS[form.kind].map(([field, optional]) => (
           <ChannelField
             key={`${form.kind}-${field}`}
@@ -556,7 +562,7 @@ function ChannelField({
   return (
     <FormField
       label={optional ? t("notify.optional", label) : label}
-      hint={kept ? t("notify.keptHint") : hintOf(kind, field, t)}
+      hint={kept ? keptHint(field, t) : hintOf(kind, field, t)}
       errors={problem ? [t(problem)] : []}
     >
       <Input
@@ -564,12 +570,23 @@ function ChannelField({
         inputMode={field === "chatId" ? "numeric" : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={kept ? t("notify.kept") : EXAMPLES[`${kind}.${field}`]}
+        placeholder={
+          kept && field !== "accessToken" && field !== "bearerToken"
+            ? t("notify.kept")
+            : EXAMPLES[`${kind}.${field}`]
+        }
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
     </FormField>
   )
+}
+
+function keptHint(field: Field, t: Translate) {
+  if (field === "accessToken" || field === "bearerToken") return t("notify.tokenForDestination")
+  if (field === "server") return undefined
+  if (field === "topic") return t("notify.topicWithServer")
+  return t("notify.keptHint")
 }
 
 function fieldType(field: Field) {
@@ -603,7 +620,7 @@ function hintOf(kind: ChannelKind, field: Field, t: Translate) {
 /** Why a value typed into a field the form still needs is wrong; an empty field is only missing. */
 function problemOf(form: ChannelForm, field: Field, editing: boolean) {
   if (field === "chatId" && form.values.chatId) return "notify.chatIdProblem"
-  return editing && field === "topic" && form.values.server ? "notify.topicWithServer" : undefined
+  return editing && (field === "topic" || field === "server") ? "notify.topicWithServer" : undefined
 }
 
 /** What a change writes, and applying it; planning writes nothing. */

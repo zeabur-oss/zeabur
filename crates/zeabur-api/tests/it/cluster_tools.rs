@@ -16,12 +16,12 @@ mod tests {
     use tokio_tungstenite::tungstenite::Message;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
     use zeabur_api::Settings;
-    use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
+    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, ServedResource};
+    use zeabur_kube::{Identity, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
-    use crate::support::TestApi;
+    use crate::support::{TestApi, node_events};
 
     const NAMESPACE: &str = "zeabur-terminals";
     const TOKEN: &str = "eyJhbGciOi.secret-token-of-alice.sig";
@@ -39,6 +39,10 @@ mod tests {
                 ..Identity::default()
             },
             namespaces: vec![namespace("shop")],
+            nodes: vec![
+                serde_json::from_value(json!({"metadata": {"name": "vps-2", "uid": "node-2"}}))
+                    .unwrap(),
+            ],
             ..State::default()
         })
     }
@@ -146,14 +150,10 @@ mod tests {
         assert_eq!(project["pods"], json!([]));
     }
 
-    #[tokio::test]
-    async fn the_terminal_starts_kubectl_in_the_default_namespace() {
-        let cluster = cluster();
-        let zeabur = zeabur();
-        let app = signed(&cluster, &zeabur);
-        let (status, applied) = apply(&app).await;
+    /// Starts the person's tools pod, which runs at once; its name.
+    async fn running(app: &Router, zeabur: &MemoryCluster) -> String {
+        let (status, applied) = apply(app).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        let name = applied["pod"].as_str().unwrap().to_owned();
         zeabur.update(|state| {
             let pod = &mut state.objects.get_mut(NAMESPACE).unwrap().pods[0];
             pod.status = Some(
@@ -163,6 +163,114 @@ mod tests {
                 .unwrap(),
             );
         });
+        applied["pod"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn with_a_server_the_terminal_is_that_servers_own_shell() {
+        let cluster = cluster();
+        let zeabur = zeabur();
+        let app = signed(&cluster, &zeabur);
+        let name = running(&app, &zeabur).await;
+        let address = serve(app).await;
+        let path = format!("/api/v1/cluster/tools/{name}/terminal?node=vps-2");
+        let mut socket = connect(address, &path).await;
+        assert_eq!(frame(&mut socket).await["type"], "ready");
+        let prompt = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("a prompt in time")
+            .unwrap()
+            .unwrap();
+        assert_eq!(prompt.into_data(), "root@vps-2:~# ");
+        let [event] = node_events(&cluster).try_into().unwrap();
+        assert_eq!(event["metadata"]["namespace"], "default");
+        assert_eq!(event["reason"], "NodeShellOpened");
+        assert_eq!(event["regarding"]["kind"], "Node");
+        assert_eq!(event["regarding"]["name"], "vps-2");
+        assert_eq!(event["regarding"]["uid"], "node-2");
+        assert_eq!(
+            event["note"],
+            format!(
+                "zeabur:alice@example.com opened a root shell on this node in pod \
+                 {NAMESPACE}/{name}."
+            )
+        );
+        assert_eq!(node_events(&zeabur), Vec::<Value>::new());
+    }
+
+    /// A page that closes does not end the shell on the server by itself.
+    #[tokio::test]
+    async fn the_pod_on_the_server_is_deleted_when_the_page_closes() {
+        let cluster = cluster();
+        let zeabur = zeabur();
+        let app = signed(&cluster, &zeabur);
+        let name = running(&app, &zeabur).await;
+        let address = serve(app).await;
+        let path = format!("/api/v1/cluster/tools/{name}/terminal?node=vps-2");
+        let mut socket = connect(address, &path).await;
+        assert_eq!(frame(&mut socket).await["type"], "ready");
+        let command = zeabur.inspect(|s| s.execs.clone()).unwrap().pop().unwrap();
+        let id = command.last().unwrap();
+        let debug = |name: &str, id: &str| -> Pod {
+            serde_json::from_value(
+                json!({"metadata": {"name": name, "namespace": "kube-system",
+                "uid": name, "labels": {"zeabur.com/server-terminal": id}}}),
+            )
+            .unwrap()
+        };
+        cluster.update(|s| {
+            s.namespaces.push(namespace("kube-system"));
+            s.objects.insert(
+                "kube-system".to_owned(),
+                NamespaceObjects {
+                    namespace: "kube-system".to_owned(),
+                    pods: vec![debug("ours", id), debug("another", "0011")],
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        drop(socket);
+        let left = || {
+            stored(&cluster, "kube-system")
+                .iter()
+                .map(|pod| pod["metadata"]["name"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while left().len() == 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the pod is deleted");
+        assert_eq!(left(), ["another"]);
+    }
+
+    #[tokio::test]
+    async fn without_the_event_about_the_server_no_shell_opens_on_it() {
+        let cluster = cluster();
+        let zeabur = zeabur();
+        let app = signed(&cluster, &zeabur);
+        let name = running(&app, &zeabur).await;
+        cluster.update(|s| {
+            s.forbidden_writes
+                .insert("Event/zeabur-node-shell-vps-2-".to_owned());
+        });
+        let address = serve(app).await;
+        let path = format!("/api/v1/cluster/tools/{name}/terminal?node=vps-2");
+        let mut socket = connect(address, &path).await;
+        let refused = frame(&mut socket).await;
+        assert_eq!(refused["type"], "error", "{refused}");
+        assert_eq!(refused["problem"]["status"], 403, "{refused}");
+        assert_eq!(node_events(&cluster), Vec::<Value>::new());
+    }
+
+    #[tokio::test]
+    async fn the_terminal_starts_kubectl_in_the_default_namespace() {
+        let cluster = cluster();
+        let zeabur = zeabur();
+        let app = signed(&cluster, &zeabur);
+        let name = running(&app, &zeabur).await;
 
         let address = serve(app).await;
         let mut socket = connect(address, &format!("/api/v1/cluster/tools/{name}/terminal")).await;

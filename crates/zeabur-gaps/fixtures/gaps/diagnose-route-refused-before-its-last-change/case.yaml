@@ -1,0 +1,4 @@
+description: A refusal with an older observedGeneration is about an earlier version of the HTTPRoute, so it is not told.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

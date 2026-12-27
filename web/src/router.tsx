@@ -17,6 +17,7 @@ import {
 import { route as cluster } from "@/routes/cluster/layout.route"
 import { route as clusterNotifications } from "@/routes/cluster/notifications.route"
 import { route as clusterOverview } from "@/routes/cluster/page.route"
+import { route as clusterSecurity } from "@/routes/cluster/security.route"
 import { route as clusterServer } from "@/routes/cluster/server.route"
 import { route as clusterSettings } from "@/routes/cluster/settings.route"
 import { route as database } from "@/routes/database/page.route"
@@ -51,6 +52,8 @@ import { route as settings } from "@/routes/settings.route"
 //   /cluster/events                            the cluster's Kubernetes events, filtered in the URL
 //   /cluster/backups                           Velero's backups: where they go, the schedule, each
 //                                              run
+//   /cluster/security                          the services with a finding, the attacks blocked,
+//                                              and what can be installed to check for them
 //   /cluster/components                        installed components and the catalogue
 //   /cluster/github-app                        where GitHub sends the browser back after making
 //                                              the App; opens Settings (?project=… offers the way
@@ -70,20 +73,20 @@ import { route as settings } from "@/routes/settings.route"
 //   /projects/$project/settings/members        who can use the project, and with which API tokens
 //   /projects/$project/changes                 who changed what, by day; ?service=Kind/name
 //   /projects/$project/suggestions             settings the services lack; ?service=Kind/name
-//   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
-//                                              its YAML
+//   /projects/$project/objects                 Kubernetes objects by service, ?of=group/Kind/name
+//                                              the map of one, ?object=… a YAML, ?view=kinds the
+//                                              list by kind
 //   /projects/$project/create                  every way to deploy a service, with one search
 //   /projects/$project/create/template/$template
 //                                              the form that deploys or upgrades a template
 //   /projects/$project/create/yaml             objects written as YAML, created through a plan
 //   /projects/$project/services/$kind/$name    one service: ?tab=logs|deployments|networking|
 //                                              variables|settings (Overview when absent), Logs
-//                                              with ?source=requests|events, and Settings' parts
-//                                              as #anchors
+//                                              with ?source=requests|events, the Security page
+//                                              (?mode=findings), and Settings' parts as #anchors
 //   /projects/$project/databases/$engine/$name one database an operator runs: ?tab=logs|
 //                                              connection|backups|files|settings (Overview when
-//                                              absent), its events (?tab=logs&source=events),
-//                                              and Settings' YAML view (?mode=yaml)
+//                                              absent), its events (?tab=logs&source=events)
 //   /projects/$project/object-storage/$name    one object store: ?tab=logs|connection|files|
 //                                              settings, Files with ?bucket= and ?prefix=
 //   /settings                                  personal preferences: language and theme
@@ -108,6 +111,7 @@ export const router = createRouter({
       clusterServer,
       clusterSettings,
       components,
+      clusterSecurity,
       gitHubApp,
       gitHubAppContinue,
     ]),

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
+import { useOwnTerminal } from "@/components/open-terminal"
 import { useT } from "@/i18n"
 import { dock, dockShortcut, isDockShortcut, toggleDock } from "@/lib/dock"
 import { mobileNav } from "@/lib/stores"
@@ -13,13 +14,16 @@ const TerminalDock = lazy(() => load().then((m) => ({ default: m.TerminalDock })
 
 const preloadDock = () => void load()
 
-/** The dock under the page, from the first time it opens; Ctrl+` from anywhere. */
+/** The dock under the page, from the first time it opens; Ctrl+` from anywhere. Zeabur Desktop has
+ * none: a terminal opens in the person's own app. */
 export function DockSlot() {
   const state = dock.useValue()
+  const outside = useOwnTerminal() === "app"
   const [wanted, setWanted] = useState(false)
   if (!wanted && (state.open || state.tabs.length > 0)) setWanted(true)
 
   useEffect(() => {
+    if (outside) return
     const onKey = (event: KeyboardEvent) => {
       if (!isDockShortcut(event)) return
       // Before xterm.js, which takes the keys typed into it.
@@ -29,7 +33,7 @@ export function DockSlot() {
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
-  }, [])
+  }, [outside])
 
   return wanted ? (
     <Suspense fallback={null}>
@@ -41,6 +45,7 @@ export function DockSlot() {
 export function DockToggle() {
   const t = useT()
   const { open, tabs } = dock.useValue()
+  if (useOwnTerminal() === "app") return null
   return (
     <SidebarItem
       icon={<TerminalWindowIcon aria-hidden="true" />}

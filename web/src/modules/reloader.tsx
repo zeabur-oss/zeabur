@@ -8,7 +8,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { configReloadQuery } from "@/api/queries"
-import { useHold } from "@/components/plan/draft"
+import { saidSwitch, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { SettingSwitch, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
@@ -37,7 +37,7 @@ function ConfigReloadSetting({ service }: ServiceSettingsProps) {
     !readOnly && on !== before
       ? {
           changes: [{ op: "configReload", workload, enabled: on }],
-          said: [t(on ? "draft.turnOn" : "draft.turnOff", t("reload.switch"))],
+          said: [saidSwitch(t, t("reload.switch"), on)],
           scope: { ops: ["configReload"], workload },
           applied,
         }

@@ -46,7 +46,6 @@ export function Session({
   debug = false,
   toolbar,
   noShell,
-  ended,
   grant = true,
   input,
   onTyped,
@@ -63,8 +62,6 @@ export function Session({
   debug?: boolean
   toolbar?: ReactNode
   noShell?: ReactNode
-  /** Shown once the shell has ended or closed, in place of reconnecting. */
-  ended?: ReactNode
   /** A refusal to exec offers a Role that grants it. */
   grant?: boolean
   /** Typed once when the shell is open, as if the person had typed it; then `onTyped` clears it. */
@@ -92,7 +89,7 @@ export function Session({
   useTyped(terminal, state.phase === "open", input, onTyped)
 
   const live = state.phase === "connecting" || state.phase === "open"
-  const { hidden, over } = screenShown(state, noShell !== undefined, ended !== undefined)
+  const hidden = isHidden(state, noShell !== undefined)
 
   const why = hidden ? whyHidden(state, t) : undefined
 
@@ -124,7 +121,7 @@ export function Session({
         aria-disabled={!live}
         className={cn("min-h-0 flex-1 px-4 py-3 font-mono outline-none", hidden && "hidden")}
       />
-      {over ? ended : <Over state={state} hidden={hidden} onReconnect={onReconnect} />}
+      <Over state={state} hidden={hidden} onReconnect={onReconnect} />
     </div>
   )
 }
@@ -206,14 +203,10 @@ function Reconnect({ state, onReconnect }: { state: TerminalState; onReconnect: 
   )
 }
 
-function screenShown(state: TerminalState, noShell: boolean, ended: boolean) {
-  const notFound = state.phase === "exited" && state.reason === "command-not-found"
-  return {
-    // Hidden, not unmounted: the screen lives in this element until the tab closes.
-    hidden: state.phase === "error" || (noShell && notFound),
-    over: ended && (state.phase === "closed" || (state.phase === "exited" && !notFound)),
-  }
-}
+/** Hidden, not unmounted: the screen lives in its element until the tab closes. */
+const isHidden = (state: TerminalState, noShell: boolean) =>
+  state.phase === "error" ||
+  (noShell && state.phase === "exited" && state.reason === "command-not-found")
 
 function useTyped(
   terminal: Terminal | undefined,
@@ -315,7 +308,7 @@ function Failed({
 }
 
 /** The line under a screen whose shell is over: why, and what to do. */
-export function EndedBar({ children, action }: { children: ReactNode; action?: ReactNode }) {
+function EndedBar({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex min-h-control-lg shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-main bg-muted px-4 py-1.5">
       <p className="min-w-0 flex-1 text-sm">{children}</p>

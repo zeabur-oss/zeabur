@@ -410,7 +410,7 @@ mod tests {
             );
         });
         let app = app(&cluster);
-        crate::common::planned_and_applied(
+        crate::support::planned_and_applied(
             &app,
             "shop",
             json!([{"op": "swapClaim", "workload": {"kind": "Deployment", "name": "web"},

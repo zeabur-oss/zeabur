@@ -35,10 +35,11 @@ impl ClusterAccess for Admin {
     }
 }
 
-/// A person whom a `ClusterRoleBinding` to `cluster-admin` makes a cluster administrator.
-async fn administrator() -> Sandbox {
+/// A person whom a `ClusterRoleBinding` to `cluster-admin` makes a cluster administrator. It takes
+/// a moment to take effect.
+pub(crate) async fn administrator(prefix: &str) -> Sandbox {
     let sandbox = Sandbox::new(
-        "zeabur-components",
+        prefix,
         json!([{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get"]}]),
     )
     .await;
@@ -65,21 +66,35 @@ async fn call(app: &Router, verb: &str, request: &Value) -> (StatusCode, Value) 
     .await
 }
 
+/// The version of each release's settings that the plan shows.
+fn settings_versions(plan: &Value) -> Value {
+    plan["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let component = r["component"].as_str().unwrap();
+            let release = r["release"].as_str().unwrap();
+            (
+                format!("{component}/{release}"),
+                r["settingsVersion"].clone(),
+            )
+        })
+        .collect()
+}
+
 /// Applies the plan until it is done; any failed step fails the test.
 async fn apply_all(app: &Router, action: &str) -> Value {
     let request = json!({"action": action});
-    let mut plan = until(
-        "the ClusterRoleBinding to count",
-        Duration::from_secs(30),
-        async || {
-            let (status, plan) = call(app, "plan", &request).await;
-            if status == StatusCode::FORBIDDEN {
-                return Err(plan);
-            }
-            assert_eq!(status, StatusCode::OK, "{plan}");
-            Ok(plan)
-        },
-    )
+    // The first plan downloads the Catalog, file by file, before it answers.
+    let mut plan = until("the first plan", WAIT, async || {
+        let (status, plan) = call(app, "plan", &request).await;
+        if status == StatusCode::FORBIDDEN {
+            return Err(plan);
+        }
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        Ok(plan)
+    })
     .await;
     until("the plan to be done", WAIT, async || {
         let steps = plan["steps"].as_array().unwrap();
@@ -88,6 +103,7 @@ async fn apply_all(app: &Router, action: &str) -> Value {
                 "action": action,
                 "catalogVersion": plan["catalogVersion"],
                 "step": {"id": next["id"], "writes": next["writes"]},
+                "settingsVersions": settings_versions(&plan),
             });
             let (status, applied) = call(app, "apply", &apply).await;
             assert_eq!(status, StatusCode::OK, "{applied}");
@@ -119,7 +135,7 @@ fn kind(group: &str, kind: &str, plural: &str) -> ApiResource {
 #[tokio::test]
 #[ignore = "needs a disposable K3s cluster with network"]
 async fn an_administrator_installs_cert_manager_and_removes_it() {
-    let sandbox = administrator().await;
+    let sandbox = administrator("zeabur-components").await;
     let app = zeabur_api::router_with(
         Arc::new(Admin(Arc::new(sandbox.user().clone()))),
         Options::default(),

@@ -8,25 +8,13 @@ import {
   EmptyTitle,
 } from "@zeabur-oss/design-system/components/empty"
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
-import { Select } from "@zeabur-oss/design-system/components/select"
 import FileIcon from "~icons/ph/file-text"
 
-import { localeNames, locales, useI18n } from "@/i18n"
+import { useI18n } from "@/i18n"
 
+import { LanguageSelect } from "./language"
+import { SettingsButton } from "./settings"
 import { AboutMenu, UpdateButton } from "./update"
-
-export function LanguageSelect() {
-  const { t, locale, setLocale } = useI18n()
-  return (
-    <Select
-      size="sm"
-      aria-label={t("desktop.language")}
-      items={locales.map((l) => ({ value: l, label: localeNames[l], lang: l }))}
-      value={locale}
-      onValueChange={setLocale}
-    />
-  )
-}
 
 export function FirstRun({ addFiles }: { addFiles: () => void }) {
   const { t } = useI18n()
@@ -40,7 +28,8 @@ export function FirstRun({ addFiles }: { addFiles: () => void }) {
           <UpdateButton />
         </div>
         <AboutMenu />
-        <LanguageSelect />
+        <SettingsButton />
+        <LanguageSelect size="sm" />
       </div>
       <Empty className="flex-1">
         <EmptyHeader>

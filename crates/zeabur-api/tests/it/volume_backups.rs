@@ -1,5 +1,5 @@
 //! Backing a volume up on a schedule: the draft plans as it is, and its `Schedule` backs up the
-//! labelled claim alone. Stopping deletes the schedule and its `PodConfig`; a backup now runs the
+//! labelled claim alone. Stopping deletes the schedule alone; a backup now runs the
 //! schedule once.
 
 #[cfg(test)]
@@ -11,7 +11,8 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource, WriteBody};
 
-    use crate::common::{app, planned_and_applied, send};
+    use crate::common::{app, send};
+    use crate::support::planned_and_applied;
 
     fn cluster() -> MemoryCluster {
         with(Vec::new(), false)
@@ -45,7 +46,8 @@ mod tests {
         if pod_config {
             objects.push(object(json!({
                 "apiVersion": "k8up.io/v1", "kind": "PodConfig",
-                "metadata": {"name": "data-backup", "namespace": "shop", "resourceVersion": "1"},
+                "metadata": {"name": "data-backup", "namespace": "shop", "resourceVersion": "1",
+                             "labels": {"zeabur.com/backup-volume": "data"}},
                 "spec": {"template": {"spec": {"containers": [{"name": "backup"}]}}}
             })));
         }
@@ -62,7 +64,8 @@ mod tests {
         let metadata = if labelled {
             json!({"name": "data", "namespace": "shop",
                    "labels": {"zeabur.com/backup-volume": "data"},
-                   "annotations": {"k8up.io/backup": "true"}})
+                   "annotations": {"k8up.io/backup": "true",
+                                   "zeabur.com/backup-repository": "s3:https://s3.test/backups/shop/data"}})
         } else {
             json!({"name": "data", "namespace": "shop"})
         };
@@ -132,6 +135,13 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        for kind in ["Schedule", "PodConfig"] {
+            assert_eq!(
+                created(&body, kind)["metadata"]["labels"],
+                json!({"zeabur.com/backup-volume": "data"}),
+                "{kind}"
+            );
+        }
         let schedule = created(&body, "Schedule");
         assert_eq!(schedule["metadata"]["name"], "data-backup");
         assert_eq!(
@@ -150,7 +160,8 @@ mod tests {
             body["changes"].as_array().unwrap().contains(&json!({
                 "op": "labelVolume", "claim": "data",
                 "labels": {"zeabur.com/backup-volume": "data"},
-                "annotations": {"k8up.io/backup": "true"}
+                "annotations": {"k8up.io/backup": "true",
+                                "zeabur.com/backup-repository": "s3:https://s3.test/backups/shop/data"}
             })),
             "{body}"
         );
@@ -249,18 +260,89 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stopping_deletes_the_schedule_and_its_pod_config_and_keeps_the_secret() {
-        let body = planned(&with(scheduled(true), true), "stop").await;
+    async fn stopping_deletes_the_schedule_alone_and_keeps_what_a_restore_needs() {
+        for pod_config in [true, false] {
+            let body = planned(&with(scheduled(pod_config), true), "stop").await;
+            assert_eq!(body["changes"], json!([delete("schedules")]));
+        }
+
+        // Nothing owns the Secret, so Kubernetes doesn't delete it with the Schedule.
+        let (status, made) = draft(&cluster(), &form(&json!({"type": "root"}))).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
         assert_eq!(
-            body["changes"],
-            json!([delete("schedules"), delete("podconfigs")])
+            created(&made, "Secret").get("metadata"),
+            Some(&json!({"name": "data-backup"}))
         );
     }
 
+    /// Stopping leaves the `PodConfig` and the claim's label.
     #[tokio::test]
-    async fn stopping_a_schedule_without_a_pod_config_deletes_the_schedule_alone() {
-        let body = planned(&with(scheduled(false), true), "stop").await;
-        assert_eq!(body["changes"], json!([delete("schedules")]));
+    async fn backups_can_be_set_up_again_over_what_stopping_the_last_ones_left() {
+        let as_user = |user: i64| json!({"type": "user", "user": user});
+        let (_, first) = draft(&cluster(), &form(&as_user(1000))).await;
+        let mut left = created(&first, "PodConfig").clone();
+        left["metadata"]["namespace"] = json!("shop");
+        left["metadata"]["resourceVersion"] = json!("1");
+        for (run_as, expected) in [
+            (as_user(1000), None),
+            (as_user(2000), Some(2000)),
+            (json!({"type": "root"}), Some(0)),
+        ] {
+            let cluster = with(vec![object(left.clone())], true);
+            let (status, body) = draft(&cluster, &form(&run_as)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let edited = body["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["op"] == "edit")
+                .map(|c| serde_json::from_str::<Value>(c["yaml"].as_str().unwrap()).unwrap());
+            let user = edited.map(|copy| {
+                copy["spec"]["template"]["spec"]["securityContext"]["runAsUser"]
+                    .as_i64()
+                    .unwrap()
+            });
+            assert_eq!(user, expected, "{run_as}: {body}");
+            let request = json!({"changes": body["changes"]});
+            let plan = "/api/v1/projects/shop/plan";
+            let (status, planned) = send(&app(&cluster), "POST", plan, Some(&request)).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+        }
+    }
+
+    /// The selector says what a schedule backs up; its name does not.
+    #[tokio::test]
+    async fn stopping_one_claim_keeps_a_schedule_of_its_name_that_backs_up_others() {
+        let own = scheduled(false).remove(0);
+        let selecting = |name: &str, selectors: Value| {
+            let mut value = serde_json::to_value(&own).unwrap();
+            value["metadata"]["name"] = json!(name);
+            value["spec"]["backup"]["labelSelectors"] = selectors;
+            object(value)
+        };
+        let data = json!({"matchLabels": {"zeabur.com/backup-volume": "data"}});
+        let every = json!([]);
+        let two = json!([data, {"matchLabels": {"zeabur.com/backup-volume": "uploads"}}]);
+        let expression = json!([{"matchExpressions": [
+            {"key": "zeabur.com/backup-volume", "operator": "Exists"}]}]);
+        for selectors in [every.clone(), two, expression] {
+            let cluster = with(vec![selecting("data-backup", selectors.clone())], true);
+            let (status, body) = send(
+                &app(&cluster),
+                "POST",
+                "/api/v1/projects/shop/volumes/data/backups/stop/plan",
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{selectors}: {body}");
+        }
+        let objects = vec![
+            selecting("data-backup", every),
+            selecting("nightly", json!([data])),
+        ];
+        let body = planned(&with(objects, true), "stop").await;
+        assert_eq!(body["changes"][0]["name"], "nightly", "{body}");
+        assert_eq!(body["changes"].as_array().unwrap().len(), 1, "{body}");
     }
 
     #[tokio::test]
@@ -289,6 +371,29 @@ mod tests {
             backup["spec"]["podConfigRef"],
             json!({"name": "data-backup"})
         );
+    }
+
+    /// Without the schedule that does not read, a backup would go to the storage of the other one.
+    #[tokio::test]
+    async fn a_schedule_that_does_not_read_is_named_and_not_left_out() {
+        let own = scheduled(false).remove(0);
+        let mut every = serde_json::to_value(&own).unwrap();
+        every["metadata"]["name"] = json!("every");
+        every["spec"]["backup"]["labelSelectors"] = json!([]);
+        let mut odd = own.clone();
+        odd.data["spec"]["podConfigRef"] = json!({"name": 7});
+        let app = app(&with(vec![object(every), odd], true));
+        for action in ["stop", "now"] {
+            let (status, body) = send(
+                &app,
+                "POST",
+                &format!("/api/v1/projects/shop/volumes/data/backups/{action}/plan"),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{action}: {body}");
+            assert!(body.to_string().contains("data-backup"), "{action}: {body}");
+        }
     }
 
     #[tokio::test]

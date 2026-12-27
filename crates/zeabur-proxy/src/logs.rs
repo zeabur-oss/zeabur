@@ -67,7 +67,7 @@ impl Scoped for LogsQuery {
 pub struct LogsLimits {
     /// Lines when the query names no limit.
     pub default_limit: u32,
-    /// The most lines a query gets; a larger limit is lowered to it.
+    /// The largest limit a caller can request.
     pub max_limit: u32,
     /// The range when the query names no start.
     pub default_span: SignedDuration,
@@ -104,9 +104,12 @@ impl LogsLimits {
         Ok((start, end))
     }
 
-    /// How many lines to read, the most allowed at most.
-    pub(crate) fn limit(&self, asked: Option<u32>) -> u32 {
-        asked.unwrap_or(self.default_limit).min(self.max_limit)
+    pub(crate) fn limit(&self, asked: Option<u32>) -> Result<u32, Reject> {
+        let limit = asked.unwrap_or_else(|| self.default_limit.min(self.max_limit));
+        if limit > self.max_limit {
+            return Err(Reject::LimitExceeded(self.max_limit));
+        }
+        Ok(limit)
     }
 }
 
@@ -173,7 +176,6 @@ impl Backend for Logs {
         })
     }
 
-    /// The limit is lowered to the most allowed.
     fn build(
         authorized: &Authorized<LogsQuery>,
         limits: &LogsLimits,
@@ -192,7 +194,7 @@ impl Backend for Logs {
         ];
         let path = match query.endpoint {
             Endpoint::Query => {
-                params.push(("limit", limits.limit(query.limit).to_string()));
+                params.push(("limit", limits.limit(query.limit)?.to_string()));
                 QUERY_PATH
             }
             Endpoint::Hits => {
@@ -380,9 +382,25 @@ mod tests {
     }
 
     #[test]
+    fn logs_require_a_limit_within_the_configured_maximum() {
+        let query = parse("namespace=shop&limit=100").unwrap();
+        let authorized = Authorized::new::<Logs>(query, grant("shop")).unwrap();
+        let limits = LogsLimits {
+            max_limit: 50,
+            ..LogsLimits::default()
+        };
+        assert_eq!(
+            Logs::build(&authorized, &limits, now())
+                .unwrap_err()
+                .status(),
+            http::StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[test]
     fn the_request_is_rebuilt_with_the_namespace_filter_and_the_bounds() {
         let query =
-            parse("namespace=shop&query=error+%7C+limit+5&limit=5000&start=2020-01-01T00:00:00Z")
+            parse("namespace=shop&query=error+%7C+limit+5&limit=1000&start=2020-01-01T00:00:00Z")
                 .unwrap();
         let upstream = build(query, "shop").unwrap();
         assert_eq!(upstream.path(), "/select/logsql/query");

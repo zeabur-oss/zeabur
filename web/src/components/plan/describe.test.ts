@@ -1,7 +1,8 @@
 import { describe as group, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { actionOf, claimDataSaid, describe, failureOf, replaced } from "@/components/plan/describe"
+import { actionOf, claimDataSaid, describe, replaced } from "@/components/plan/describe"
+import { failureOf } from "@/components/plan/failure"
 import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhTW } from "@/i18n/zh-TW"
@@ -287,6 +288,48 @@ group("describe", () => {
     expect(d.action).toBe("action.saveHealthChecks")
   })
 
+  test("a start command is said by its form, with the command before and after", () => {
+    const before: Schemas.StartCommand = { type: "shell", line: "npm start" }
+    const said = (set?: Schemas.StartCommand) => {
+      const changes = [{ op: "startCommand" as const, workload: api, set }]
+      return describe(t, { changes }, plan(), pods({}), undefined, () => before)
+    }
+    const script: Schemas.StartCommand = { type: "shell", line: "set -e\nnpm start" }
+    expect(said(script)).toMatchObject({
+      lines: ["confirm.start.shell(api)"],
+      commands: { "confirm.start.shell(api)": { before, after: script } },
+    })
+    expect(said({ type: "program", command: ["node"] }).lines).toEqual([
+      "confirm.start.program(api)",
+    ])
+    expect(said({ type: "program", args: ["--debug"] }).lines).toEqual(["confirm.start.args(api)"])
+    expect(said().commands).toEqual({ "confirm.start.own(api)": { before, after: undefined } })
+  })
+
+  test("a scheduled task's edit shows the command only when it changes", () => {
+    const task = { op: "editTask" as const, cronJob: "nightly" }
+    const said = (edit: Partial<Extract<Schemas.Change, { op: "editTask" }>>) =>
+      describe(t, { changes: [{ ...task, ...edit }] }, plan(), pods({})).commands
+    const command: Schemas.StartCommand = { type: "shell", line: "npm run cleanup" }
+    expect(said({ command })).toEqual({ "confirm.editTask(nightly)": { after: command } })
+    expect(said({ schedule: "0 3 * * *" })).toEqual({})
+  })
+
+  test("a warning that a command can leave the service down says what its rollout would", () => {
+    const changes: Schemas.Change[] = [{ op: "startCommand", workload: api }]
+    const rolls = plan({ objects: [templated("api")] })
+    expect(describe(t, { changes }, rolls, pods({})).lines).toEqual([
+      "confirm.start.own(api)",
+      "confirm.rolling(api)",
+    ])
+    const warnings: Schemas.PlanWarning[] = [
+      { type: "commandUnproven", workload: api, reason: "noReadinessProbe" },
+    ]
+    const warned = describe(t, { changes }, { ...rolls, warnings }, pods({}))
+    expect(warned.lines).toEqual(["confirm.start.own(api)"])
+    expect(warned.said).toContainEqual(api)
+  })
+
   test("resources name the values they set", () => {
     const d = describe(
       t,
@@ -325,6 +368,44 @@ group("describe", () => {
     )
     expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com, shop)"])
     expect(d.consequence).toBe(undefined)
+  })
+
+  test("pasted policies warn in the same place as other policies", () => {
+    const target = {
+      apiVersion: "networking.k8s.io/v1",
+      kind: "NetworkPolicy",
+      plural: "networkpolicies",
+      name: "web",
+    }
+    for (const blocks of [true, false]) {
+      const object = {
+        apiVersion: target.apiVersion,
+        kind: target.kind,
+        metadata: { name: target.name },
+        spec: { podSelector: {}, ingress: blocks ? [] : [{}] },
+      }
+      const other = { ...object, metadata: { name: "worker" } }
+      for (const policies of [[object], [object, other]]) {
+        const review = plan({
+          objects: policies.map((after) =>
+            plannedObject({ target: { ...target, name: after.metadata.name }, after }),
+          ),
+          risk: blocks
+            ? { level: "high", reasons: [{ reason: "isolates" }] }
+            : { level: "normal", reasons: [] },
+        })
+        const made: Schemas.Change[] = policies.map((policy) => ({ op: "create", object: policy }))
+        const pasted: Schemas.Change[] = policies.map((policy) => ({
+          op: "create",
+          yaml: JSON.stringify(policy),
+        }))
+        const expected = describe(t, { changes: made }, review, pods({}))
+        const actual = describe(t, { changes: pasted }, review, pods({}))
+        expect(actual.consequence).toBe(expected.consequence)
+        expect(actual.risk).toBe(expected.risk)
+        expect(actual.action).toBe(expected.action)
+      }
+    }
   })
 
   test("an isolating policy states its consequence first, for the service it was asked from", () => {
@@ -620,7 +701,7 @@ group("failureOf", () => {
         },
       }),
     )
-    expect(f.title).toBe("You can't change api.")
+    expect(f.title).toBe("You don't have permission to change api.")
     expect(f.description).toBe(
       "Send this to an admin. It grants only that permission, and only in this project.",
     )
@@ -660,7 +741,7 @@ group("failureOf", () => {
       "zh-TW",
       problem("changed", { detail: "Already written: x" }),
     )
-    expect(f.title).toBe("此物件在你檢查之後又有變更。")
+    expect(f.title).toBe("這個物件在你檢查之後又有變更。")
   })
 
   test("a refusal for a managing tool says where to change it, whatever the status and wording", () => {
@@ -856,4 +937,43 @@ group("a deleted claim's data", () => {
       "磁碟 web-data 裡的檔案會一起刪除。如果叢集設定為保留，管理員還能救回檔案。",
     )
   })
+})
+
+test("what several YAML edits put at risk is said once, above the lines", () => {
+  const edit = (name: string): Schemas.Change => ({
+    op: "edit",
+    resource: { group: "", version: "v1", resource: "configmaps" },
+    name,
+    yaml: "",
+  })
+  const { risk, lines } = describe(
+    t,
+    { changes: [edit("shop-config"), edit("web-config")] },
+    plan({ risk: { level: "high", reasons: [{ reason: "yamlEdit" }] } }),
+    pods({}),
+  )
+  expect(risk).toContain("confirm.yamlAsIs")
+  expect(lines).not.toContain("confirm.yamlAsIs")
+})
+
+test("a workload whose YAML is edited is not one that the plan also affects", () => {
+  const edited = plannedObject({
+    target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name: "api" },
+    changes: [{ path: "spec.replicas", before: "3", after: "2" }],
+    after: kubeObject({ metadata: { name: "api" } }),
+    write: { type: "patch", uid: "uid", operations: [] },
+    change: 0,
+  })
+  const changes: Schemas.Change[] = [
+    {
+      op: "edit",
+      resource: { group: "apps", version: "v1", resource: "deployments" },
+      name: "api",
+      yaml: "",
+    },
+  ]
+  const lines = (impact: Plan["impact"]) =>
+    describe(t, { changes }, plan({ objects: [edited], impact }), pods({})).lines
+  expect(lines([api])).toStrictEqual(lines([]))
+  expect(lines([api, web]).join()).toContain("confirm.alsoAffects")
 })

@@ -41,8 +41,7 @@ mod tests {
             registry: None,
             pull_secret: None,
             security: PodSecurityLevel::Baseline,
-            command: Vec::new(),
-            args: Vec::new(),
+            start_command: None,
             wait_for: None,
         }
     }

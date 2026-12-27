@@ -50,6 +50,9 @@ pub struct AppState {
     pub images: Arc<crate::images::Inspector>,
     /// The client of GitHub's API; `None` when TLS could not be set up.
     pub github: Option<zeabur_http::Https>,
+    /// Asks services' sites (see [`crate::services::response`]); `None` when TLS could not be set
+    /// up.
+    pub sites: Option<Arc<dyn crate::services::response::Sites>>,
     /// Zeabur's releases as GitHub listed them last (see [`crate::cluster::upgrade`]).
     pub releases: Arc<crate::cluster::upgrade::Releases>,
     /// Pushes uploaded folders to the registry (see [`crate::projects::source_upload`]).
@@ -65,6 +68,9 @@ pub struct AppState {
     pub used: Option<crate::used::Used>,
     /// Receives the answer to each save (see [`crate::measure`]).
     pub changes: Option<crate::measure::Changes>,
+    /// The person's own terminal, where Zeabur runs on their computer (see
+    /// [`crate::own_terminal`]).
+    pub own_terminal: Option<crate::own_terminal::OwnTerminal>,
 }
 
 impl std::fmt::Debug for AppState {

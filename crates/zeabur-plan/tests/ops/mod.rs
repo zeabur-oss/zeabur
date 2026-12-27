@@ -416,7 +416,10 @@ struct PlanParams {
 /// The resource (plural) of a kind, for the fixtures' objects.
 fn plural(kind: &str) -> String {
     let lower = kind.to_ascii_lowercase();
-    if lower.ends_with('y') {
+    // The plural of its definition is its singular.
+    if kind == "MongoDBCommunity" {
+        lower
+    } else if lower.ends_with('y') {
         format!("{}ies", lower.trim_end_matches('y'))
     } else if lower.ends_with('s') {
         format!("{lower}es")
@@ -544,7 +547,7 @@ impl FixtureOp for Plan {
                 snapshot: &snapshot,
                 http_routes: &routes,
                 now: &params.now,
-                reads: Reads {
+                reads: &Reads {
                     secret_values: &secret_values,
                     releases: &releases,
                     objects: &objects,
@@ -562,6 +565,7 @@ impl FixtureOp for Plan {
                     reloader: params.reloader,
                     kinds: &kinds,
                     platform_namespaces: Some(false),
+                    users_unread: false,
                     node_capacity: None,
                     servers: None,
                 },

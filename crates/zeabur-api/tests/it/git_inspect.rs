@@ -111,4 +111,16 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert_eq!(asked.load(Ordering::SeqCst), 0);
     }
+
+    #[tokio::test]
+    async fn the_address_of_a_repository_is_sent_in_the_body_of_the_request() {
+        let (app, _) = setup(&MemoryCluster::new(State::default())).await;
+        let path = "/api/v1/git/repository";
+        let body = json!({"url": "https://github.com/acme/site"});
+        let (status, answer) = send(&app, "POST", path, Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["path"], "acme/site");
+        let (status, _) = send(&app, "GET", &format!("{path}?url=x"), None).await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
 }

@@ -50,7 +50,7 @@ test("a search finds a component by its summary or its id, and its details open 
   await page.goto("/cluster/components")
   const search = page.getByRole("searchbox", { name: "Search components" })
   await search.fill("nothing like this")
-  await expect(page.getByText("No component matches")).toBeVisible()
+  await expect(page.getByText("No components match")).toBeVisible()
   await page.getByRole("button", { name: "Clear search" }).click()
 
   await search.fill("keda-http")
@@ -104,7 +104,7 @@ test("install starts at once with the chosen values and goes on when the drawer 
   const { drawer, applied } = await openLogs(page, (plan, request) =>
     request.url().endsWith("/apply") ? withLast(plan, { state: "waiting" }) : plan,
   )
-  await expect(drawer).toContainText("Needs more rights")
+  await expect(drawer).toContainText("Needs more permissions")
   await drawer.getByRole("combobox").click()
   await page.getByRole("option", { name: "30 days" }).click()
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
@@ -132,7 +132,7 @@ test("a failed install says why and what to check, and tries again from the same
       : plan,
   )
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
-  await expect(drawer).toContainText("The installer could not pull its image")
+  await expect(drawer).toContainText("The installer couldn't pull its image")
   await expect(drawer).toContainText("can reach the image registry")
   await expect(drawer.getByRole("link", { name: "View logs" })).toBeVisible()
   await drawer.getByRole("button", { name: "Install again" }).click()
@@ -170,7 +170,7 @@ test("another tool's values stay until the person chooses Zeabur's", async ({ pa
   await expect(drawer).toContainText("1 setting changed with another tool")
   await expect(drawer).toContainText("Changed by kubectl")
   expect(applied).toHaveLength(0)
-  await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await drawer.getByRole("button", { name: "Use Zeabur OSS settings" }).click()
   await expect(drawer.getByRole("status")).toContainText("You can close this")
   expect(JSON.stringify(applied[0]?.postDataJSON())).toContain(".spec.retentionPeriod")
 })
@@ -192,7 +192,7 @@ test("a setting taken over stays so when the next plan asks for something else",
     const restarts = { type: "restarts" as const, component: "cloudnative-pg", databases }
     return { ...next, warnings: [...next.warnings, restarts] }
   })
-  await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await drawer.getByRole("button", { name: "Use Zeabur OSS settings" }).click()
   await expect(drawer).toContainText("shop/orders")
   expect(applied).toHaveLength(0)
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
@@ -229,6 +229,18 @@ async function alreadyInstalled(page: Page, component: string, displayName: stri
     }),
   )
 }
+
+test("a component says that the services using it are unread", async ({ page }) => {
+  await alreadyInstalled(page, "cloudnative-pg", "CloudNativePG")
+  await page.route("**/api/v1/cluster/components/cloudnative-pg/users", (route) =>
+    route.fulfill({ status: 403, json: { title: "Forbidden", status: 403 } }),
+  )
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "CloudNativePG" }).click()
+  await expect(page.getByRole("dialog", { name: "CloudNativePG" })).toContainText(
+    "Couldn't read which services use it.",
+  )
+})
 
 test("a removal says what the component is for and which databases use the component", async ({
   page,
@@ -276,14 +288,12 @@ test("without the catalog, the page says what still works", async ({ page }) => 
   await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled()
 })
 
-test("the vulnerability scanner lists the services that need a newer image", async ({ page }) => {
-  await alreadyInstalled(page, "trivy-operator", "Trivy Operator")
+test("a security component leads to the page with what it found", async ({ page }) => {
   await page.goto("/cluster/components")
   await page.getByRole("button", { name: "Trivy Operator" }).click()
-  const services = page.getByRole("region", { name: "Services with known vulnerabilities" })
-  await expect(services.getByRole("listitem")).toHaveCount(1)
-  await services.getByRole("link", { name: /web.*1 critical/ }).click()
-  await expect(page).toHaveURL(/\/projects\/shop\/services\/Deployment\/web/)
+  await page.getByRole("dialog").getByRole("link", { name: "View" }).click()
+  await expect(page).toHaveURL(/\/cluster\/security$/)
+  await expect(page.getByRole("dialog")).toHaveCount(0)
 })
 
 test("a chart's own setting has a field, and the field and the YAML edit one value", async ({
@@ -311,4 +321,72 @@ test("a chart's own setting has a field, and the field and the YAML edit one val
   await attacher.fill("2")
   await drawer.getByRole("button", { name: "Apply", exact: true }).click()
   await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled()
+})
+
+test("a stale drawer shows both copy counts and keeps the typed one for review", async ({
+  page,
+}) => {
+  const path = "/api/v1/cluster/components/longhorn"
+  await page.goto("/cluster/components?component=longhorn")
+  const drawer = page.getByRole("dialog", { name: "Longhorn" })
+  const copies = drawer.getByRole("textbox", { name: "Copies of each volume" })
+  await expect(copies).toHaveValue("1")
+  await copies.fill("2")
+
+  const first = await installPlan(page, "longhorn")
+  const other = {
+    action: "install",
+    values: {
+      longhorn: {
+        releases: {
+          longhorn: {
+            defaultSettings: { defaultReplicaCount: 3 },
+            persistence: { defaultClass: true },
+          },
+        },
+      },
+    },
+    settingsVersions: Object.fromEntries(
+      first.releases.map((r) => [`${r.component}/${r.release}`, r.settingsVersion]),
+    ),
+  }
+  const reviewed = await page.request.post(`${path}/plan`, { data: other })
+  expect(reviewed.ok()).toBe(true)
+  const plan = (await reviewed.json()) as Plan
+  const saved = await page.request.post(`${path}/apply`, {
+    data: {
+      ...other,
+      catalogVersion: plan.catalogVersion,
+      step: plan.steps.find((s) => s.id === plan.next),
+    },
+  })
+  expect(saved.ok()).toBe(true)
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect(drawer).toContainText("The settings changed while you were editing.")
+  await expect(drawer).toContainText("Nothing was saved. Your changes are still here.")
+  await expect(copies).toHaveValue("2")
+  // The default class changed too, but not in this drawer.
+  await expect(drawer.getByRole("term").filter({ hasText: /^(Now|Your value)$/ })).toHaveText([
+    "Now",
+    "Your value",
+    "Now",
+  ])
+  for (const [i, value] of ["3", "2", "On"].entries())
+    await expect(drawer.getByRole("definition").nth(i)).toHaveText(value)
+  const review = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`${path}/plan`) && response.request().postDataJSON().values,
+  )
+  await drawer.getByRole("button", { name: "Review with my changes" }).click()
+  const checked = await review
+  expect(checked.ok()).toBe(true)
+  expect(checked.request().postDataJSON().values.longhorn.releases.longhorn).toEqual({
+    defaultSettings: { defaultReplicaCount: 2 },
+    persistence: { defaultClass: true },
+  })
+  await expect(copies).toHaveValue("2")
+  const latest = await installPlan(page, "longhorn")
+  expect(latest.releases.find((r) => r.release === "longhorn")?.layer).toMatchObject({
+    defaultSettings: { defaultReplicaCount: 3 },
+  })
 })

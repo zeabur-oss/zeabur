@@ -2,6 +2,6 @@
 default: minor
 ---
 
-# See the known vulnerabilities of a service's image
+# One Security page for each service, and one for the cluster
 
-With Trivy Operator installed, a service's **Overview** shows how many known vulnerabilities its image has. Click the counts to list each one with the version that fixes it, and the passwords and keys left in the image. **Cluster** → **Components** → **Trivy Operator** lists the services, the most serious first.
+A service's **Security** page puts what Falco and Trivy Operator found in one place: suspicious actions in plain words with the command, passwords and keys left in the image, and known vulnerabilities with the version that fixes each. It says what to do first. **Overview** and **Needs attention** lead there. **Cluster** → **Security** lists the services with findings, the most serious first, and offers the checks that aren't installed.

@@ -4,30 +4,37 @@ import { useEffect, useState } from "react"
 import type { Schemas } from "@/api/client"
 import { imageInspectionQuery } from "@/api/queries"
 import { useT } from "@/i18n"
+import { nextRowId } from "@/lib/row-id"
 import { imageProblem } from "@/model/image-service"
 import type { PortNote } from "@/model/image-ports"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 const SETTLE_MS = 600
 
-/** The key once it stops changing, so typing does not ask a registry at every key press. */
-export function useSettled(key: string): string {
-  const [settled, setSettled] = useState(key)
+/** The key once it stops changing, with a number of its own. */
+function useSettledTurn(key: string): { key: string; turn: number } {
+  const [settled, setSettled] = useState(() => ({ key, turn: nextRowId() }))
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(key), SETTLE_MS)
+    const timer = setTimeout(
+      () => setSettled((was) => (was.key === key ? was : { key, turn: nextRowId() })),
+      SETTLE_MS,
+    )
     return () => clearTimeout(timer)
   }, [key])
   return settled
 }
 
+/** The key once it stops changing, so typing does not ask a registry at every key press. */
+export const useSettled = (key: string): string => useSettledTurn(key).key
+
 /** The image's configuration, once the image (and its registry login) stops changing. */
 export function useImageInspection(project: string, request: Schemas.InspectRequest) {
   const key = JSON.stringify(request)
-  const settled = useSettled(key)
+  const { key: settled, turn } = useSettledTurn(key)
   const body = JSON.parse(settled) as Schemas.InspectRequest
   const askable = imageProblem(request.image) === undefined
   const query = useQuery({
-    ...imageInspectionQuery(project, body),
+    ...imageInspectionQuery(project, body, turn),
     enabled: askable && settled === key,
   })
   return {

@@ -24,7 +24,6 @@ const waitingOf = (service: Service, routes: Route[]) =>
     },
     undefined,
     routes,
-    [],
   ).waiting
 
 /** The domain whose DNS block is open: the one the person chose, else the first without a
@@ -40,7 +39,7 @@ function openOf(chosen: string | undefined, entries: DomainEntry[], routes: Rout
 const URLS_PER_REQUEST = 64
 
 /** What each domain's uptime check says; nothing for a domain without one. */
-function useUptime(project: string, entries: DomainEntry[]) {
+function useUptime(project: string, entries: DomainEntry[], on: boolean) {
   const checked = entries.flatMap(({ host, https }) =>
     host && !host.includes("*") ? [{ host, url: hostUrl({ host, https }) }] : [],
   )
@@ -50,6 +49,7 @@ function useUptime(project: string, entries: DomainEntry[]) {
       uptimeQuery(
         project,
         part.map(({ url }) => url),
+        on,
       ),
     ),
   })
@@ -65,7 +65,8 @@ function useUptime(project: string, entries: DomainEntry[]) {
   return (host: string) => states.get(host)
 }
 
-/** The domains' states, which one's DNS block is open, and checking one again. */
+/** The domains' states, which one's DNS block is open, and checking one again. Nothing is asked
+ * unless `on`. */
 export function useDomainStates(
   project: string,
   service: Service,
@@ -79,7 +80,7 @@ export function useDomainStates(
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
   const waiting = waitingOf(service, routes)
   const { ofDomains, unreached } = useDomainProblems(trace, waiting)
-  const uptimeOf = useUptime(project, entries)
+  const uptimeOf = useUptime(project, entries, on)
   const open = openOf(chosen, entries, routes)
   const check = async (host: string) => {
     const route = routes.find((r) => r.address === host)
@@ -102,6 +103,7 @@ export function useDomainStates(
         problem: route && ofDomains.get(route.address),
         unreached: route !== undefined && unreached.has(route.address),
         uptime: host === undefined ? undefined : uptimeOf(host),
+        ingressRecords: trace.data?.ingressRecords,
         loading: trace.isPending,
         checked: host !== undefined && checked === host,
         checking: host !== undefined && checking === host,

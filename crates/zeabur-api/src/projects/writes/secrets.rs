@@ -30,7 +30,8 @@ pub(super) async fn secret_values(
             Change::Data {
                 kind: DataKind::Secret,
                 ..
-            } | Change::CopyS3Keys(_)
+            } | Change::KeepFile { secret: true, .. }
+                | Change::CopyS3Keys(_)
         )
     });
     if changes_keys && let Some(refused) = unreadable.iter().find(|u| u.resource() == "secrets") {

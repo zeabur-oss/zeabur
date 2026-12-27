@@ -9,18 +9,16 @@ import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectProblemsQuery, queryClient } from "@/api/queries"
 import { CopyText } from "@/components/copy-text"
+import { useOpenTerminal } from "@/components/open-terminal"
 import { fixLead, originSentence } from "@/components/origin"
-import { LineButton } from "@/components/overview-card"
 import { usePlanner } from "@/components/plan/planner"
 import { Layers, Raw, type RawRow } from "@/components/problem"
 import { RouteChecks } from "@/components/route-trace"
-import { StatusDot } from "@/components/status"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
 import type { Copy } from "@/lib/copy"
-import { openShell } from "@/lib/dock"
-import { serviceLink } from "@/lib/place"
+import { serviceLink, yamlLink } from "@/lib/place"
 import { writeBundle } from "@/model/bundle"
 import { originOf } from "@/model/origin"
 import { isTask, type Service } from "@/model/service"
@@ -54,6 +52,7 @@ export interface DiagnosisAction {
     | "diagnosis.action.memory"
     | "diagnosis.action.healthChecks"
     | "diagnosis.action.networking"
+    | "diagnosis.action.networkingTab"
     | "diagnosis.action.events"
     | "diagnosis.action.replicas"
     | "diagnosis.action.reservation"
@@ -65,7 +64,16 @@ export interface DiagnosisAction {
   pod?: string
   /** The domain it is about, whose page opens. */
   domain?: string
+  /** The object to edit, when it is not the service's workload. */
+  object?: Schemas.ObjectReference
 }
+
+/** Where `action` on `service` is done. */
+export const actionLink = (
+  project: string,
+  service: { kind: string; name: string },
+  action: DiagnosisAction,
+) => (action.object && yamlLink(project, action.object)) ?? serviceLink(project, service, action)
 
 /** The step that fixes `d`; without `logs`, the events instead of the logs. */
 export function diagnosisAction(d: Diagnosis, logs = true): DiagnosisAction {
@@ -94,14 +102,28 @@ const remedyAction: Record<
   editObject: { tab: "yaml", label: "diagnosis.action.yaml" },
 }
 
+const firstPod = (d: Diagnosis) => ({ pod: d.pods[0] })
+
+/** What the action of `d` opens on its tab. */
+const opens: Partial<Record<DiagnosisAction["tab"], (d: Diagnosis) => Partial<DiagnosisAction>>> = {
+  logs: firstPod,
+  events: firstPod,
+  networking: ({ cause }) => {
+    // The Kubernetes Service to create has no domain and no YAML yet.
+    if (cause.key === "diagnosis.unreachable.cause.noGoverning")
+      return { label: "diagnosis.action.networkingTab" }
+    const address = cause.params?.address
+    return typeof address === "string" ? { domain: address } : {}
+  },
+  yaml: (d) =>
+    d.kind === "unreachable" ? { object: d.evidence.find((e) => e.kind === "Service") } : {},
+}
+
 function actionOf(d: Diagnosis): DiagnosisAction {
   // A service's own diagnosis is never done on the cluster's pages.
   const remedy = d.remedy === "seeComponents" || d.remedy === "seeNodes" ? "readEvents" : d.remedy
   const action = remedyAction[remedy]
-  const address = d.cause.params?.address
-  if (action.tab === "networking" && typeof address === "string")
-    return { ...action, domain: address }
-  return action.tab === "logs" || action.tab === "events" ? { ...action, pod: d.pods[0] } : action
+  return { ...action, ...opens[action.tab]?.(d) }
 }
 
 function rawRows(t: Translate, d: Diagnosis, service?: Service): RawRow[] {
@@ -281,7 +303,7 @@ function DiagnosisActions({
       {copyFirst ? copy : null}
       <PlannedFix d={d} project={project} service={service} route={route} />
       {action.tab === here ? null : (
-        <Link {...serviceLink(project, service, action)} className={buttonVariants(quiet)}>
+        <Link {...actionLink(project, service, action)} className={buttonVariants(quiet)}>
           {action.tab === "logs" ? (
             <FileTextIcon aria-hidden="true" data-icon="inline-start" />
           ) : null}
@@ -302,7 +324,8 @@ function DiagnosisActions({
 }
 
 /** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
-const aboutReplicas = (d: Diagnosis) => d.remedy !== "setNetworking" && d.remedy !== "readBuild"
+const aboutReplicas = (d: Diagnosis) =>
+  d.kind !== "unreachable" && d.remedy !== "setNetworking" && d.remedy !== "readBuild"
 
 function CopyDiagnosis({
   d,
@@ -331,18 +354,20 @@ function CopyDiagnosis({
 }
 
 /** The one step that removes `d`, as the page's main button: the change the server worked out, what
- * to hand to the person who must act, or the tab where it is done. Nothing when that tab is Logs,
- * which has a button of its own. */
+ * to hand to the person who must act, or the tab where it is done. */
 export function NextFix({
   d,
   project,
   service,
   route,
+  toLogs = null,
 }: {
   d: Diagnosis
   project: string
   service: Service
   route?: Schemas.RouteTraceView
+  /** The button that leads to the logs, for when they are where to go. */
+  toLogs?: ReactNode
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
@@ -351,9 +376,9 @@ export function NextFix({
   if (fixLead(t, originOf(d).fixer))
     return <CopyDiagnosis d={d} service={service} project={project} primary size="default" />
   const action = diagnosisAction(d, logs)
-  if (action.tab === "logs") return null
+  if (action.tab === "logs") return toLogs
   return (
-    <Link {...serviceLink(project, service, action)} className={buttonVariants(nextStep)}>
+    <Link {...actionLink(project, service, action)} className={buttonVariants(nextStep)}>
       {t(action.label)}
     </Link>
   )
@@ -427,6 +452,7 @@ function LogsAndTerminal({
   logs: boolean
 }) {
   const t = useT()
+  const open = useOpenTerminal()
   const runs = !isTask(service.kind) && service.pods.some((p) => p.ready)
   return (
     <>
@@ -440,28 +466,11 @@ function LogsAndTerminal({
         </Link>
       ) : null}
       {runs ? (
-        <Button variant="ghost" size="sm" onClick={() => openShell(project, service, pod)}>
+        <Button variant="ghost" size="sm" onClick={() => open.service(project, service, pod)}>
           <TerminalWindowIcon aria-hidden="true" data-icon="inline-start" />
           {t("tab.terminal")}
         </Button>
       ) : null}
     </>
-  )
-}
-
-/** One more thing that is wrong, below a card's main state; it opens what the server says. */
-export function DiagnosisLine({
-  diagnosis,
-  onOpen,
-}: {
-  diagnosis: Schemas.Diagnosis
-  onOpen: (d: Schemas.Diagnosis) => void
-}) {
-  const write = useSentence()
-  return (
-    <LineButton onClick={() => onOpen(diagnosis)}>
-      <StatusDot health={diagnosis.severity} />
-      <span className="min-w-0 font-medium break-words">{write(diagnosis.cause)}</span>
-    </LineButton>
   )
 }

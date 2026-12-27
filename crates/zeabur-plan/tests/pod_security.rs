@@ -1,6 +1,5 @@
 //! Pod Security: a service's profile writes or removes the restricted settings on its pod
-//! template. Whether the template then meets the level is kube-apiserver's answer to the dry run
-//! (`tests/kubernetes`), not checked here.
+//! template, and is refused when the template would still break the level.
 
 #![allow(
     clippy::disallowed_types,
@@ -103,18 +102,130 @@ mod tests {
         );
     }
 
+    fn strict_with(own: &Value, pod: &Value) -> Value {
+        let mut context =
+            json!({"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}});
+        context
+            .as_object_mut()
+            .unwrap()
+            .extend(own.as_object().unwrap().clone());
+        let mut spec = json!({
+            "securityContext": {"runAsNonRoot": true, "seccompProfile": {"type": "RuntimeDefault"}},
+            "containers": [{"name": "web", "image": "nginx", "securityContext": context}]
+        });
+        spec.as_object_mut()
+            .unwrap()
+            .extend(pod.as_object().unwrap().clone());
+        deployment("web", &spec)
+    }
+
     #[test]
-    fn restricted_keeps_what_only_an_edit_changes() {
-        let root = deployment(
+    fn restricted_removes_added_capabilities_from_every_container_and_says_so() {
+        let adds = |names: &[&str]| json!({"capabilities": {"add": names}});
+        let stored = deployment(
             "web",
-            &json!({"containers": [{"name": "web", "image": "nginx", "securityContext": {"runAsUser": 0}}]}),
+            &json!({
+                "initContainers": [{"name": "own-data", "image": "busybox",
+                                    "securityContext": adds(&["CHOWN", "FOWNER"])}],
+                "containers": [
+                    {"name": "web", "image": "nginx",
+                     "securityContext": adds(&["NET_BIND_SERVICE", "CHOWN"])},
+                    {"name": "log", "image": "busybox"}
+                ]
+            }),
         );
-        let plan = planned(std::slice::from_ref(&root), vec![profile(Restricted)]).unwrap();
-        let strict = written(&plan, &root, "Deployment");
+        let plan = planned(std::slice::from_ref(&stored), vec![profile(Restricted)]).unwrap();
+        let strict = written(&plan, &stored, "Deployment");
+        let pod = &strict["spec"]["template"]["spec"];
         assert_eq!(
-            strict["spec"]["template"]["spec"]["containers"][0]["securityContext"]["runAsUser"],
-            0
+            pod["initContainers"][0]["securityContext"]["capabilities"],
+            json!({"drop": ["ALL"]})
         );
+        assert_eq!(
+            pod["containers"][0]["securityContext"]["capabilities"],
+            json!({"add": ["NET_BIND_SERVICE"], "drop": ["ALL"]})
+        );
+        assert_eq!(
+            serde_json::to_value(&plan.warnings).unwrap(),
+            json!([{"type": "removesCapabilities",
+            "workload": {"kind": "Deployment", "name": "web"},
+            "containers": [
+                {"container": "own-data", "capabilities": ["CHOWN", "FOWNER"]},
+                {"container": "web", "capabilities": ["CHOWN"]}
+            ]}])
+        );
+
+        let plan = planned(std::slice::from_ref(&strict), vec![profile(Baseline)]).unwrap();
+        let compatible = written(&plan, &strict, "Deployment");
+        assert_eq!(
+            compatible["spec"]["template"]["spec"]["containers"][0]["securityContext"]["capabilities"],
+            json!({"add": ["NET_BIND_SERVICE"]})
+        );
+        assert_eq!(plan.warnings, vec![]);
+    }
+
+    #[test]
+    fn a_service_that_is_strict_but_for_a_capability_is_not_unchanged() {
+        let stored = strict_with(
+            &json!({"capabilities": {"add": ["CHOWN"], "drop": ["ALL"]}}),
+            &json!({}),
+        );
+        let plan = planned(std::slice::from_ref(&stored), vec![profile(Restricted)]).unwrap();
+        assert_eq!(plan.warnings.len(), 1, "{:?}", plan.warnings);
+    }
+
+    #[test]
+    fn a_level_that_the_yaml_still_breaks_is_refused_and_the_setting_named() {
+        let host_path = json!({"volumes": [{"name": "logs", "hostPath": {"path": "/var/log"}}]});
+        let cases = [
+            (
+                Restricted,
+                json!({"runAsUser": 0}),
+                json!({}),
+                " has runAsUser: 0 in ",
+            ),
+            (
+                Restricted,
+                json!({"procMount": "Unmasked"}),
+                json!({}),
+                " has procMount: Unmasked in ",
+            ),
+            (
+                Restricted,
+                json!({}),
+                json!({"hostNetwork": true}),
+                "hostNetwork: true",
+            ),
+            (Baseline, json!({}), host_path, "volumes.hostPath: logs"),
+            // With more than one container the refusal says which.
+            (
+                Restricted,
+                json!({"runAsUser": 0}),
+                json!({"initContainers": [{"name": "migrate", "image": "nginx"}]}),
+                " has runAsUser: 0 (web) in ",
+            ),
+            (
+                Baseline,
+                json!({"seccompProfile": {"type": "Unconfined"}}),
+                json!({}),
+                " has seccompProfile.type: Unconfined in ",
+            ),
+        ];
+        for (level, own, pod, named) in cases {
+            let refused = planned(&[strict_with(&own, &pod)], vec![profile(level)]).unwrap_err();
+            assert_eq!(refused.code, "breaks_level", "{refused:?}");
+            assert!(
+                refused.detail.contains(named),
+                "{named}: {}",
+                refused.detail
+            );
+        }
+        // The setting that Compatible allows does not stop it.
+        planned(
+            &[strict_with(&json!({"runAsUser": 0}), &json!({}))],
+            vec![profile(Baseline)],
+        )
+        .unwrap();
         let privileged = planned(&[nginx()], vec![profile(Privileged)]).unwrap_err();
         assert_eq!(privileged.code, "unknown_profile");
     }

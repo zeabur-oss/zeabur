@@ -53,7 +53,7 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
       await form.getByRole("button", { name: "More settings" }).click()
       await form.getByRole("textbox", { name: "Port" }).fill("80")
       await form.getByRole("textbox", { name: "Variables" }).fill("GREETING=hello")
-      await form.getByRole("switch", { name: "Volume" }).click()
+      await form.getByRole("switch", { name: "Disk" }).click()
       await openToInternet(form, `${name}.example.test`)
       await deployForm(developer)
       await expect(developer).toHaveURL(new RegExp(`/services/Deployment/${name}`), {

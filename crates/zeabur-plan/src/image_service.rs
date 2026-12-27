@@ -30,7 +30,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeabur_model::kernel::dns::{is_hostname, is_rfc1035_label};
-use zeabur_model::{PodSecurityLevel, starting};
+use zeabur_model::{PodSecurityLevel, StartCommand, starting};
 
 use crate::change::NameValue;
 use crate::checks::{VolumeRequest, validate_storage};
@@ -90,12 +90,9 @@ pub struct ImageServiceChange {
     pub pull_secret: Option<String>,
     /// `restricted`, or `baseline` for any other level.
     pub security: PodSecurityLevel,
-    /// The container's command, when not the image's.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub command: Vec<String>,
-    /// The container's arguments, when not the image's.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub args: Vec<String>,
+    /// What the container runs; absent for the image's own command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_command: Option<StartCommand>,
     /// Hosts and ports an init container waits for before the app starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_for: Option<WaitFor>,
@@ -482,11 +479,15 @@ fn container(
     security: SecurityContext,
 ) -> Container {
     let first = ports.first().copied();
+    let (command, args) = change
+        .start_command
+        .as_ref()
+        .map_or((None, None), StartCommand::fields);
     Container {
         name: change.name.clone(),
         image: Some(change.image.trim().to_owned()),
-        command: (!change.command.is_empty()).then(|| change.command.clone()),
-        args: (!change.args.is_empty()).then(|| change.args.clone()),
+        command,
+        args,
         ports: first.map(|_| {
             ports
                 .iter()

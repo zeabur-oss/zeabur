@@ -24,6 +24,12 @@
       "fix": null
     },
     {
+      "name": "setup-rights",
+      "status": "ok",
+      "findings": [],
+      "fix": null
+    },
+    {
       "name": "zeabur-identity-installed",
       "status": "ok",
       "findings": [

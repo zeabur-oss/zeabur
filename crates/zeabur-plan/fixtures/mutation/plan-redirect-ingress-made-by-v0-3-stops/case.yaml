@@ -1,0 +1,9 @@
+description: "A redirect whose middleware has a name without a hash, as Zeabur v0.3 made it, stops: it leaves the annotation, then it is deleted."
+operation: mutation.plan
+params:
+  kinds: [{group: traefik.io, kind: Middleware, plural: middlewares, namespaced: true}]
+  request:
+    changes:
+      - op: redirect
+        route: {kind: Ingress, name: shop}
+        hostname: a.b.example.test

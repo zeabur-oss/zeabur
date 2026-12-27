@@ -7,10 +7,17 @@
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
     use serde_json::{from_value, json};
-    use zeabur_graph::{OtherObject, Snapshot, evidence};
+    use zeabur_graph::placement::{Input, place};
+    use zeabur_graph::{OtherObject, Snapshot, evidence, workloads};
+    use zeabur_model::http_route::HttpRoute;
+    use zeabur_model::placement::RootKind;
     use zeabur_model::{WorkloadKind, WorkloadRef};
     use zeabur_plan::owned;
+    use zeabur_test_support::fixtures::load_from;
 
     fn deployment(name: &str) -> serde_json::Value {
         json!({
@@ -70,5 +77,61 @@ mod tests {
         let plan = owned(&snapshot, &evidence(&snapshot), &[], &web);
         let deleted: Vec<&str> = plan.offered.iter().map(|(_, name)| name.as_str()).collect();
         assert_eq!(deleted, ["web"]);
+    }
+
+    /// The delete review and the project's map read the same relations: what deleting a service
+    /// offers to delete is placed at that service.
+    #[test]
+    fn what_a_deleted_service_takes_belongs_to_it_on_the_map() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+        for case in load_from(&root, "mutation").unwrap() {
+            let mut snapshot = Snapshot::default();
+            let mut http_routes = Vec::new();
+            for object in &case.input {
+                if object["kind"] == "HTTPRoute" {
+                    http_routes.push(HttpRoute::from_value(object.clone()).unwrap());
+                } else {
+                    snapshot.insert(object.clone()).unwrap();
+                }
+            }
+            let placement = place(&Input {
+                snapshot: &snapshot,
+                http_routes: &http_routes,
+                declarations: &[],
+                read_kinds: &BTreeSet::new(),
+            });
+            let evidence = evidence(&snapshot);
+            for workload in workloads(&snapshot) {
+                let service = workload.reference();
+                let is_service = placement.objects.iter().any(|o| {
+                    o.object.kind == service.kind.as_str()
+                        && o.object.name == service.name
+                        && o.roots.iter().any(|r| r.kind == RootKind::Service)
+                });
+                if !is_service {
+                    continue;
+                }
+                for (resource, name) in owned(&snapshot, &evidence, &http_routes, &service).offered
+                {
+                    let object = placement
+                        .objects
+                        .iter()
+                        .find(|o| {
+                            o.resource.as_ref() == Some(&resource.resource) && o.object.name == name
+                        })
+                        .unwrap_or_else(|| panic!("{}: {name} is not on the map", case.name));
+                    assert!(
+                        object
+                            .roots
+                            .iter()
+                            .any(|r| r.kind == RootKind::Service && r.object.name == service.name),
+                        "{}: {} {name} does not belong to {}: {object:?}",
+                        case.name,
+                        resource.resource,
+                        service.name,
+                    );
+                }
+            }
+        }
     }
 }

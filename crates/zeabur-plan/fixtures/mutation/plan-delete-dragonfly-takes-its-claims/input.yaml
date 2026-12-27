@@ -1,0 +1,54 @@
+apiVersion: dragonflydb.io/v1alpha1
+kind: Dragonfly
+metadata:
+  name: cache
+  namespace: demo
+  uid: u-cache
+  resourceVersion: "2"
+spec:
+  replicas: 1
+  snapshot: {cron: "*/5 * * * *", persistentVolumeClaimSpec: {accessModes: [ReadWriteOnce]}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cache
+  namespace: demo
+  uid: u-set-cache
+  resourceVersion: "3"
+  ownerReferences:
+    - {apiVersion: dragonflydb.io/v1alpha1, kind: Dragonfly, name: cache, uid: u-cache, controller: true}
+spec:
+  replicas: 1
+  serviceName: cache
+  selector: {matchLabels: {app: cache}}
+  template:
+    metadata: {labels: {app: cache}}
+    spec:
+      containers: [{name: database, image: example/database:1}]
+  volumeClaimTemplates:
+    - metadata: {name: df}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: df-cache-0, namespace: demo, resourceVersion: "4"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: df-cache-1, namespace: demo, resourceVersion: "5"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-cache-0, namespace: demo, resourceVersion: "6"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}

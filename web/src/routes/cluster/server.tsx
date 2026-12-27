@@ -5,27 +5,18 @@ import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
-import { isUnread, type Schemas } from "@/api/client"
-import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
-import { ClusterProblem } from "@/components/cluster-problem"
-import { NodeShellPods } from "@/components/node-shell"
+import { isUnread, reading, type Schemas } from "@/api/client"
+import { serverProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { LoadingRows } from "@/components/page"
-import { Entry, Fact, Facts, Sheet } from "@/components/section"
+import { Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner } from "@/components/unreachable"
-import { useSentence, useT, type Translate } from "@/i18n"
+import { useSentence, useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import {
-  MEMORY_PARTS,
-  memoryParts,
-  memoryPressure,
-  memoryScale,
-  nodeFill,
-  nodeReserved,
-  systemName,
-} from "@/model/node-health"
+import { memoryPressure, nodeFill, nodeReserved, systemName } from "@/model/node-health"
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
@@ -40,10 +31,10 @@ import {
   useFillText,
 } from "@/routes/cluster/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
+import { isMaintenance, Maintenance, MaintenanceUnread } from "@/routes/cluster/server-leftovers"
 import { ServerSettings } from "@/routes/cluster/server-settings"
 import { Notes } from "@/routes/cluster/servers"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Stat, StatGroup } from "@zeabur-oss/design-system/components/stat"
@@ -94,18 +85,22 @@ function State({ node }: { node: NodeView }) {
 
 function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
+  const stopped = node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
   return (
     <>
       <Wrong node={node} data={data} />
+      {node.cordoned ? <MaintenanceUnread node={node.name} /> : null}
       <div className="flex flex-col gap-3">
+        {stopped && (node.usage || node.disk) ? (
+          <p className="type-meta text-secondary">{t("server.lastReported")}</p>
+        ) : null}
         <Room node={node} />
         {memoryPressure(node) ? (
           <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
         ) : null}
         <Notes data={data} />
-        <NodeShellPods node={node.name} />
       </div>
-      <RunningServices server={node.name} />
+      <RunningServices key={node.name} node={node} stopped={stopped} />
       <ServerSettings node={node} servers={data.items} />
       <Section id="server-system" title={t("node.system")}>
         <SystemFacts node={node} />
@@ -114,38 +109,33 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   )
 }
 
-const MAINTENANCE = new Set<Schemas.NodeIssueKind>(["cordoned", "draining", "maintenance"])
-
-/** Whether its replicas stay, are leaving or have left. */
-function maintenanceText(t: Translate, node: NodeView, kind: Schemas.NodeIssueKind): string {
-  const pinned = node.pinnedPods ?? 0
-  const stays = pinned > 0 ? t("node.pinnedLeft", pinned) : undefined
-  if (kind === "draining")
-    return t("common.sentences", [
-      t("server.leaving", node.movablePods ?? 0),
-      stays,
-      t("node.draining.fix"),
-    ])
-  if (kind === "maintenance")
-    return t("common.sentences", [t("node.maintenance.why"), stays ?? t("node.maintenance.off")])
-  return t("server.kept")
+/** The cluster's problems on this server, read only when it may have one. */
+function useServerProblems(node: NodeView, suspected: boolean) {
+  const query = serverProblemsQuery(node, suspected)
+  const read = reading(useQuery(query))
+  if (!query.enabled || read.state === "loading") return { problems: [], unchecked: false }
+  if (read.state === "failed") return { problems: [], unchecked: true }
+  return {
+    problems: read.data.items.filter((p) => p.nodes?.some((at) => at.name === node.name)),
+    unchecked: read.data.errors.length > 0,
+  }
 }
 
 /** The problems and the maintenance of this server, from the lists the cluster page shows. */
 function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
   const write = useSentence()
-  const here = (at: { name: string }) => at.name === node.name
-  const problems =
-    useQuery(clusterProblemsQuery).data?.items.filter((problem) => problem.nodes?.some(here)) ?? []
-  const items = nodeItems(t, write, {
-    attention: data.attention.flatMap((group) => {
-      const nodes = group.nodes.filter((at) => at.node === node.name)
-      return nodes.length > 0 && !MAINTENANCE.has(group.kind) ? [{ ...group, nodes }] : []
-    }),
+  const attention = data.attention.flatMap((group) => {
+    const nodes = group.nodes.filter((at) => at.node === node.name)
+    return nodes.length > 0 && !isMaintenance(group) ? [{ ...group, nodes }] : []
   })
-  const maintenance = node.issues.find((issue) => MAINTENANCE.has(issue.kind))
-  if (problems.length + items.length === 0 && !maintenance) return null
+  const { problems, unchecked } = useServerProblems(
+    node,
+    attention.some((group) => group.problem),
+  )
+  const items = nodeItems(t, write, { attention }, problems)
+  const maintenance = node.issues.find(isMaintenance)
+  if (problems.length + items.length === 0 && !maintenance && !unchecked) return null
   return (
     <Sheet>
       {problems.map((problem) => (
@@ -154,10 +144,11 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
       {items.map((item) => (
         <AttentionEntry key={item.key} item={{ ...item, link: <AddServer nodes={data.items} /> }} />
       ))}
-      {maintenance ? (
-        <Entry health={maintenance.health} title={t("server.noNew")}>
-          <p className="text-pretty text-secondary">{maintenanceText(t, node, maintenance.kind)}</p>
-        </Entry>
+      {maintenance ? <Maintenance node={node} issue={maintenance} /> : null}
+      {unchecked ? (
+        <div className="px-5 py-3">
+          <ProblemsUnchecked />
+        </div>
       ) : null}
     </Sheet>
   )
@@ -177,7 +168,11 @@ function Room({ node }: { node: NodeView }) {
             key={room}
             label={t(`cluster.${room}`)}
             value={
-              fill ? <span className={fullTone(fill)}>{text.share(fill)}</span> : <NotMeasured />
+              fill ? (
+                <span className={fullTone(room, fill)}>{text.share(fill)}</span>
+              ) : (
+                <NotMeasured />
+              )
             }
             hint={fill ? text.amounts(room, fill) : undefined}
           />
@@ -198,7 +193,6 @@ function SystemFacts({ node }: { node: NodeView }) {
   return (
     <Sheet>
       <Facts>
-        <MemoryFact node={node} />
         <ReservedFact node={node} />
         {managesCluster(node) ? (
           <Fact label={t("node.purpose")}>{t("node.managesCluster")}</Fact>
@@ -212,7 +206,7 @@ function SystemFacts({ node }: { node: NodeView }) {
               <span
                 className={cn(
                   "block type-meta",
-                  skew.unsupported ? "text-fail-strong" : "text-warn-strong",
+                  skew.unsupported ? "text-fail-strong" : "text-secondary",
                 )}
               >
                 {skew.unsupported ? t("cluster.skewUnsupported") : t("cluster.skewMixed")}
@@ -233,41 +227,6 @@ function SystemFacts({ node }: { node: NodeView }) {
         </Fact>
       </Facts>
     </Sheet>
-  )
-}
-
-/** The parts of the memory, which add up to the machine's. */
-function MemoryFact({ node }: { node: NodeView }) {
-  const t = useT()
-  const { memory } = useQuantityFormat()
-  const parts = memoryParts(node)
-  if (!parts) return null
-  const shown = MEMORY_PARTS.map((part, i) => ({
-    part,
-    text: t(`node.memory.${part}`, memory(parts[i] ?? 0)),
-  }))
-  const { reserve } = memoryScale(node)
-  return (
-    <Fact label={t("node.memory.parts")}>
-      <div className="flex min-w-0 flex-1 flex-col gap-2 py-1">
-        <MeterStack
-          size="sm"
-          parts={parts}
-          label={shown.map(({ text }) => text).join(t("common.sep"))}
-        />
-        <ul aria-hidden="true" className="flex flex-wrap gap-x-4 gap-y-0.5 type-meta">
-          {shown.map(({ part, text }, i) => (
-            <li key={part} className="flex items-center gap-1.5">
-              <span className={cn("size-2 shrink-0 rounded-full", meterPartTone(i))} />
-              {text}
-            </li>
-          ))}
-        </ul>
-        {reserve > 0 ? (
-          <p className="type-meta text-secondary">{t("node.memory.reserve", memory(reserve))}</p>
-        ) : null}
-      </div>
-    </Fact>
   )
 }
 

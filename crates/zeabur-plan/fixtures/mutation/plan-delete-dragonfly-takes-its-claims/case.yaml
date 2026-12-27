@@ -1,0 +1,9 @@
+description: "A Dragonfly takes the claims of its snapshots with it; a claim that no template of it would make stays."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: dragonflydb.io, version: v1alpha1, resource: dragonflies}
+        name: cache
+        owned: true

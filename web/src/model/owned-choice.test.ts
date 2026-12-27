@@ -33,6 +33,15 @@ const warnings: Schemas.PlanWarning[] = [
 ]
 
 describe("offeredOf", () => {
+  it("offers a repository match without choosing it", () => {
+    const object = { kind: "Build", name: "other" }
+    const offered = offeredOf([deletion], {
+      warnings: [{ type: "stays", reason: "repositoryOnly", object }],
+    })
+    expect(offered).toEqual([{ object, selected: false, repositoryOnly: true }])
+    expect(asChosen(offered, [object])).toEqual([{ object, selected: true, repositoryOnly: true }])
+  })
+
   it("lists what goes and what was not chosen, routes first and claims last", () => {
     expect(offeredOf([deletion], { warnings })).toEqual([
       { object: { kind: "Ingress", name: "web" }, selected: true },
@@ -50,19 +59,36 @@ describe("offeredOf", () => {
     }
     const offered = offeredOf([deletion], { warnings: [kept] })
     expect(asChosen(offered, [kept.object])).toEqual([{ object: kept.object, selected: true }])
-    expect(withoutOffered([kept])).toEqual([kept])
+    expect(withoutOffered([kept], offered ?? [])).toEqual([kept])
   })
 
   it("offers nothing for a deletion without owned", () => {
     expect(offeredOf([{ ...deletion, owned: false }], { warnings })).toBeUndefined()
   })
 
-  it("offers nothing for a database's deletion", () => {
-    const database: Schemas.Change = {
-      ...deletion,
-      resource: { group: "postgresql.cnpg.io", version: "v1", resource: "clusters" },
+  it("offers only the disks of a store, and still names what goes with it", () => {
+    const store: Schemas.Change = {
+      op: "delete",
+      resource: { group: "seaweed.seaweedfs.com", version: "v1", resource: "seaweeds" },
+      name: "files",
+      owned: true,
     }
-    expect(offeredOf([database], { warnings })).toBeUndefined()
+    const target = { kind: "Seaweed", name: "files" }
+    const disk = (name: string) => ({ kind: "PersistentVolumeClaim", name })
+    const secret = { kind: "Secret", name: "files-s3" }
+    const made: Schemas.PlanWarning = { type: "deletesOwned", target, objects: [secret] }
+    expect(offeredOf([store], { warnings: [made] })).toBeUndefined()
+    const said: Schemas.PlanWarning[] = [
+      made,
+      { type: "deletesOwned", target, objects: [disk("mount0-files-volume-2")] },
+      { type: "stays", object: disk("mount0-files-volume-1"), reason: "notSelected" },
+    ]
+    const offered = offeredOf([store], { warnings: said }) ?? []
+    expect(offered).toEqual([
+      { object: disk("mount0-files-volume-1"), selected: false },
+      { object: disk("mount0-files-volume-2"), selected: true },
+    ])
+    expect(withoutOffered(said, offered)).toEqual([made])
   })
 })
 
@@ -86,7 +112,8 @@ describe("the choice", () => {
 
 describe("withoutOffered", () => {
   it("keeps only what stays whatever is chosen", () => {
-    expect(withoutOffered(warnings)).toEqual([warnings[2]])
+    const offered = offeredOf([deletion], { warnings }) ?? []
+    expect(withoutOffered(warnings, offered)).toEqual([warnings[2]])
   })
 })
 

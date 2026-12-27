@@ -1,4 +1,4 @@
 let last = 0
 
-/** The React key of a row a person adds, whose name is still being typed. */
+/** A number no other row or request has, such as the React key of a row a person adds. */
 export const nextRowId = () => ++last

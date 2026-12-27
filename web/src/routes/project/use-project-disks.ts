@@ -5,26 +5,24 @@ import { databasesQuery, projectQuery, storageQuery, volumesQuery } from "@/api/
 import { refusedAmong } from "@/components/refused"
 import { listItems, unreadError } from "@/lib/status"
 import type { Project } from "@/model/service"
-import type { ProjectStorage } from "@/model/storage"
-import { projectDisks } from "@/model/project-disks"
+import { projectDisks, type ProjectDisk } from "@/model/project-disks"
 import { missingReason } from "@/model/volume-use"
 import { refusedPlaces } from "@/routes/project/data"
 
-type Read<T> = Pick<UseQueryResult<T>, "data" | "error" | "isLoadingError" | "isPending">
-
-export interface DiskReads {
-  /** Without the workloads of databases. */
-  data: Pick<Project, "services" | "resources">
-  /** The whole project; `data` while it is not read. */
-  whole: Pick<Project, "services" | "resources">
-  unreadable: readonly Schemas.Status[]
-  databases: Read<Schemas.ProjectDatabases>
-  storage: Read<ProjectStorage>
-  volumes: Read<Schemas.VolumeUsageList>
+/** Why the use of some disks is not known; nothing while it is still read. */
+function usageMissing(volumes: UseQueryResult<Schemas.VolumeUsageList>, disks: ProjectDisk[]) {
+  const measurable = disks.filter(({ disk }) => !disk.unlimited).map(({ disk }) => disk.fill)
+  if (isUnread(volumes)) return measurable.length > 0 ? "failed" : undefined
+  return volumes.data && missingReason(volumes.data.volumes, measurable)
 }
 
-/** The disks of one project or namespace from its reads, and what of them could not be read. */
-export function readDisks({ data, whole, unreadable, databases, storage, volumes }: DiskReads) {
+/** The project's disks, and what of them could not be read. `data` is without the workloads of
+ * databases. */
+export function useProjectDisks(project: string, data: Project, unreadable: Schemas.Status[]) {
+  const whole = useQuery(projectQuery(project)).data ?? data
+  const databases = useQuery(databasesQuery(project))
+  const storage = useQuery(storageQuery(project))
+  const volumes = useQuery(volumesQuery(project))
   const where = shownData(storage)
   const refused = refusedAmong(unreadable, [...refusedPlaces.services, ...refusedPlaces.claims])
   const unread = [
@@ -41,7 +39,6 @@ export function readDisks({ data, whole, unreadable, databases, storage, volumes
     usage: listItems(volumes.data?.volumes) ?? [],
     complete,
   })
-  const measurable = disks.filter(({ disk }) => !disk.unlimited).map(({ disk }) => disk.fill)
   return {
     disks,
     storage: where,
@@ -50,15 +47,6 @@ export function readDisks({ data, whole, unreadable, databases, storage, volumes
     /** Why the disks or where they are could not be read. */
     refusals: [...unread, ...(where?.errors ?? [])],
     error: unreadWhy(storage) ?? unreadWhy(databases),
-    missing: volumes.data && missingReason(volumes.data.volumes, measurable),
+    missing: usageMissing(volumes, disks),
   }
-}
-
-/** The project's disks. `data` is without the workloads of databases. */
-export function useProjectDisks(project: string, data: Project, unreadable: Schemas.Status[]) {
-  const whole = useQuery(projectQuery(project)).data
-  const databases = useQuery(databasesQuery(project))
-  const storage = useQuery(storageQuery(project))
-  const volumes = useQuery(volumesQuery(project))
-  return readDisks({ data, whole: whole ?? data, unreadable, databases, storage, volumes })
 }

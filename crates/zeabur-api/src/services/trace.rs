@@ -5,7 +5,7 @@
 //! cluster's ingress controllers, `IngressClasses` and the namespace's cert-manager `Certificates`,
 //! which a polled document should not pay for. The first hop that fails on each address becomes a
 //! diagnosis, with a plan where Zeabur can write the fix: a Service whose `targetPort` names no
-//! port of the containers, when the containers declare exactly one, is pointed at it.
+//! port of the containers, when they declare exactly one of its protocol, is pointed at it.
 
 use std::collections::BTreeMap;
 
@@ -14,7 +14,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
-    Certificate, Certificates, Challenge, Component, IngressClassFact, Resolved, TraceInput,
+    Certificate, Certificates, Challenge, Component, IngressClassFact, Resolved, TargetPort,
+    TraceInput, same_protocol, target_port,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_kube::{Cluster, ResourceRef};
@@ -271,8 +272,8 @@ pub(crate) async fn of_service(
     })
 }
 
-/// The plan that fixes the first failed hop of `trace`, where Zeabur can write one: a target port
-/// pointed at the one port the containers declare.
+/// The plan that fixes the first failed hop of `trace`, where Zeabur can write one: a named target
+/// port that no container has, pointed at the one port they declare for its protocol.
 fn fix(read: &ProjectRead, service: &Service, trace: &RouteTrace) -> Option<PlanRequest> {
     let hop = trace.first_failure()?;
     if hop.step != HopStep::TargetPort || hop.status != HopStatus::Failed {
@@ -283,15 +284,12 @@ fn fix(read: &ProjectRead, service: &Service, trace: &RouteTrace) -> Option<Plan
     let workload = zeabur_graph::workloads(&read.snapshot)
         .into_iter()
         .find(|w| w.kind() == service.workload.kind && w.name() == service.workload.name)?;
-    let ports: Vec<i32> = workload
+    let declared: Vec<_> = workload
         .pod_spec()?
         .containers
         .iter()
-        .flat_map(|c| c.ports.iter().flatten().map(|p| p.container_port))
+        .flat_map(|c| c.ports.iter().flatten())
         .collect();
-    let [port] = ports.as_slice() else {
-        return None;
-    };
     let mut object = read
         .snapshot
         .services
@@ -300,15 +298,17 @@ fn fix(read: &ProjectRead, service: &Service, trace: &RouteTrace) -> Option<Plan
         .clone();
     let mut changed = false;
     for entry in object.spec.as_mut()?.ports.iter_mut().flatten() {
-        let target = match &entry.target_port {
-            Some(IntOrString::Int(n)) => n.to_string(),
-            Some(IntOrString::String(name)) => name.clone(),
-            None => entry.port.to_string(),
-        };
-        if target == wrong {
-            entry.target_port = Some(IntOrString::Int(*port));
-            changed = true;
+        if entry.target_port != Some(IntOrString::String(wrong.to_owned()))
+            || target_port(workload, entry) != TargetPort::Missing
+        {
+            continue;
         }
+        let mut same = declared.iter().filter(|p| same_protocol(p, entry));
+        let (Some(only), None) = (same.next(), same.next()) else {
+            continue;
+        };
+        entry.target_port = Some(IntOrString::Int(only.container_port));
+        changed = true;
     }
     if !changed {
         return None;
@@ -324,6 +324,7 @@ fn fix(read: &ProjectRead, service: &Service, trace: &RouteTrace) -> Option<Plan
             },
             name: endpoint.clone(),
             yaml: serde_json::to_string_pretty(&object).ok()?,
+            base: None,
             spec_only: false,
         }],
     })

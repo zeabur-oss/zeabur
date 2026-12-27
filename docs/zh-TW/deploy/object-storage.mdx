@@ -23,10 +23,10 @@ description: 建立 SeaweedFS 物件儲存，讓應用程式透過 S3 連線上�
 
 | 欄位 | 填寫方式 |
 | --- | --- |
-| **名稱** | 例如 `files`。最多 30 個字元，以小寫字母開頭，使用小寫字母、數字與連字號。 |
-| **儲存空間** | 檔案資料的磁碟區大小，預設 `10Gi`。 |
-| **儲存貯體** | 例如 `uploads`。可留空，之後再新增。名稱使用 3 到 63 個小寫字母、數字或連字號，開頭與結尾須為字母或數字。 |
-| 儲存類別 | 選擇檔案要放置的儲存空間，容量能否擴充依儲存類別而定。 |
+| **名稱** | 例如 `files`。最多 30 個字元，以小寫字母開頭，使用小寫字母、數字與連字號，結尾須為字母或數字。 |
+| **磁碟容量** | 檔案資料的磁碟區大小，預設 `10Gi`。 |
+| **儲存貯體** | 例如 `uploads`。可留空，之後再新增。名稱使用 3 到 63 個小寫字母、數字、半形句點或連字號，開頭與結尾須為字母或數字。 |
+| **更多設定** → **儲存類別** | 選擇檔案要放置的儲存空間，容量能否擴充依儲存類別而定。 |
 
 容量欄位設定的是 volume server 的資料空間。master 與 filer 也各有 1 GiB 的持久儲存空間。
 
@@ -97,7 +97,7 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 
 不再需要時，打開該列的 **⋯** 選單，選**撤銷金鑰**再確認。撤銷後 S3 閘道會立刻拒絕這把金鑰，使用這把金鑰的應用程式會無法存取。撤銷後無法恢復，只能另建一把。
 
-不是在 Zeabur 開源版建立的金鑰也會列出來。S3Identity、S3Policy、S3PolicyBinding 和 S3Credentials 都同名（和 Zeabur 開源版建立的一樣）、政策剛好是**唯讀**或**讀寫**的動作，而且這個使用者沒有其他政策時，頁面會列出這把金鑰的權限。其他金鑰會顯示**權限在 Zeabur 以外設定**，並附上連結，可以檢視金鑰的 YAML。政策剛建立或剛改過，operator 還沒套用時，該列會顯示**權限還沒套用**。
+不是在 Zeabur 開源版建立的金鑰也會列出來。S3Identity、S3Policy、S3PolicyBinding 和 S3Credentials 都同名（和 Zeabur 開源版建立的一樣）、政策剛好是**唯讀**或**讀寫**的動作，而且這個使用者沒有其他政策時，頁面會列出這把金鑰的權限。其他金鑰會顯示**權限在 Zeabur 開源版以外設定**，並附上連結，可以檢視金鑰的 YAML。政策剛建立或剛改過，operator 還沒套用時，該列會顯示**權限還沒套用**。
 
 撤銷會刪除 S3Credentials，金鑰就失效了。S3PolicyBinding、S3Policy 和 S3Identity 如果跟金鑰同名，也沒有其他地方在用，會一起刪除，其他的會留著。沒有 **⋯** 選單的列，會說明為什麼不能在這裡撤銷：
 
@@ -109,7 +109,7 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 
 要新增儲存貯體，在**概覽**的**儲存貯體**按**新增儲存貯體**，填入名稱，**檢查變更**後套用。等新的那一列不再顯示狀態，再讓應用程式使用。
 
-貯體清單會列出容量與物件數，還沒有統計時顯示**還沒統計**。要查看和修改儲存貯體裡的檔案，請見[瀏覽與修改檔案](#瀏覽與修改檔案)。
+貯體清單會列出容量與物件數，還沒有統計時顯示**尚未統計**。要查看和修改儲存貯體裡的檔案，請見[瀏覽與修改檔案](#瀏覽與修改檔案)。
 
 刪除時，打開該列的 **⋯** 選單，選**刪除儲存貯體**，閱讀確認內容，再套用。Zeabur 開源版建立的貯體使用 `Delete` 回收政策，刪除時會連同檔案移除。既有貯體若使用保留政策，確認內容會說明檔案保留在儲存服務。
 
@@ -122,7 +122,7 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 開啟物件儲存的**檔案**分頁，或在**儲存貯體**清單按該列的**瀏覽檔案**。在側邊欄最上方可以換一個儲存貯體。Zeabur OSS 會用物件儲存的金鑰，透過 S3 閘道讀寫檔案，金鑰只留在伺服器。
 
 - 檔案的開啟、移動、複製和重新命名，和[服務的檔案分頁](../configure/logs-terminal.mdx#瀏覽檔案)一樣，選單和按鍵也相同。S3 本身沒有資料夾，所以資料夾可以新增和刪除，但不能重新命名、移動、複製或下載。
-- 1 MB 以內的文字可以查看和修改，PNG、JPEG、GIF、WebP 和 AVIF 圖片可以查看，其他檔案請下載。
+- 1 MB 以內的文字可以查看和修改，1 MB 以內的 PNG、JPEG、GIF、WebP 和 AVIF 圖片可以查看，其他檔案請下載。
 - 把檔案拖曳到清單上就會上傳，大於 16 MiB 的檔案會分段傳送。遇到同名的檔案時，可以選擇略過、保留兩者或取代。
 - 重新命名或移動檔案時，會先複製到新的位置，再刪除舊的。檔案很大時需要一些時間，頁面會顯示仍在進行，直到物件儲存回應為止。
 - 資料夾一次顯示 1,000 個檔案，按**載入更多**可以讀取其餘檔案。搜尋只會找已載入的檔案。
@@ -138,7 +138,7 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 
 Zeabur Catalog 有同一個主版本的 SeaweedFS 新版時，**設定**會出現**更新到**按鈕，後面接版本號。更新會重新啟動每個組成部分，期間應用程式無法存取檔案。新版可能改變檔案的儲存方式，之後舊版不一定讀得出來，更新前先把需要的儲存貯體複製到別處。
 
-其他 operator 設定，在**設定**的**進階**按**開啟 YAML** 修改，再檢查變更後套用。
+其他 operator 設定，在**設定**的**進階**按**開啟 YAML**，點開**物件儲存設定**修改，再檢查變更後套用。
 
 要把檔案留在另一個位置，從能連到私有端點的應用程式或 S3 用戶端，將貯體內容複製到另一個 S3 服務，並確認複本能讀取。檔案的複製排程與還原由該工具管理，這個頁面沒有資料庫那樣的**備份**分頁或還原按鈕。
 
@@ -348,7 +348,7 @@ spec:
 - S3Identity、S3Credentials、S3Policy、S3PolicyBinding 建立應用程式用的帳號 `files-app`，並允許這個帳號存取所有儲存貯體。
 - 每個儲存貯體是一個 Bucket，名稱是 `<物件儲存名稱>-<儲存貯體名稱>`，`spec.name` 才是 S3 看到的名稱。新增儲存貯體就是再建一個 Bucket。
 - 要指定儲存類別，在 `master.persistence`、`filer.persistence` 加 `storageClassName`，在 `volume` 加 `storageClassName`。
-- 擴充容量：改 `spec.volume.requests.storage`，例如 `kubectl -n shop patch seaweed files --type=merge -p '{"spec":{"volume":{"requests":{"storage":"20Gi"}}}}'`。
+- 擴充容量：要一起改儲存空間和 SeaweedFS 的磁碟區上限。例如擴充到 `20Gi`，執行 `kubectl -n shop patch seaweed files --type=merge -p '{"spec":{"master":{"volumeSizeLimitMB":204},"volume":{"maxVolumeCounts":100,"requests":{"storage":"20Gi"}}}}'`。
 
 只能用部分儲存貯體的金鑰是另外一組 S3Identity 和 S3Credentials，加上只列出這些儲存貯體的 S3Policy 和它的 S3PolicyBinding。下面是只能讀 `uploads` 的 `files-cdn`：
 
@@ -429,15 +429,26 @@ spec:
               value: uploads
 ```
 
-刪除儲存貯體或整個物件儲存，就是刪除這些物件：
+### 刪除一個儲存貯體
+
+回收政策是 `Delete` 時，儲存貯體裡的檔案會一起刪除，請先複製要保留的內容：
 
 ```sh
 kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
-kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
-kubectl -n shop delete seaweed files
 ```
 
-先刪儲存貯體，再刪帳號，最後刪 Seaweed，和介面的**刪除物件儲存**順序相同。`Delete` 回收政策的儲存貯體會連同檔案刪除。
+### 刪除整個物件儲存
+
+下面依序刪除儲存貯體、帳號和 Seaweed，和介面的**刪除物件儲存**順序相同。回收政策是 `Delete` 的儲存貯體，裡面的檔案也會一起刪除。還有其他儲存貯體時加進第一個指令，其他金鑰的物件加進第二個指令：
+
+```sh
+(
+  set -euo pipefail
+  kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
+  kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
+  kubectl -n shop delete seaweed files
+)
+```
 
 ## 無法連線或沒有金鑰時
 

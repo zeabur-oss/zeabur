@@ -22,6 +22,44 @@ mod tests {
     use crate::support::{TestApi, grant_offered_role, refused_requests};
     use crate::velero::run_velero;
 
+    #[tokio::test]
+    async fn coverage_reads_velero_once_for_all_projects() {
+        let cluster = velero(vec![
+            schedule(),
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": "now", "namespace": "velero"},
+                "spec": {"includedNamespaces": ["shop"]},
+                "status": {"phase": "InProgress"}
+            })),
+        ]);
+        cluster.update(|s| {
+            for name in ["blog", "shop"] {
+                s.namespaces.push(namespace(
+                    name,
+                    &json!({zeabur_core::names::LABEL_PROJECT: name}),
+                ));
+            }
+        });
+        let recorded = zeabur_kube::recording::Recording::new(cluster);
+        let (status, body) = send(
+            &TestApi::new(&recorded).router(),
+            "GET",
+            "/api/v1/cluster/backups/projects",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["running"], true, "{body}");
+        for call in [
+            "serves velero.io/v1",
+            "list_objects schedules.velero.io velero",
+            "list_objects backups.velero.io velero",
+        ] {
+            assert_eq!(recorded.tally().get(call), Some(&1), "{call}");
+        }
+    }
+
     const SECRET_KEY: &str = "very-secret-access-key";
 
     fn served() -> Vec<ServedResource> {
@@ -965,6 +1003,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn schedule_requires_five_valid_numeric_fields() {
+        let app = app(&with_shop());
+        for cron in ["99 3 * * *", "@daily", "0 */0 * * *", "0 3 * * 1,,2"] {
+            let (status, problem) = plan(&app, &json!({"op":"schedule","cron":cron})).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_checks_exclusions_and_resolves_patterns_from_inventory() {
+        let cluster = with_shop();
+        let _velero = backup_store(&cluster).await;
+        let request = json!({"op":"restore","backup":"zeabur-1","namespace":"shop","into":"copy"});
+        let filters = |spec| {
+            cluster.update(|s| {
+                s.dynamic
+                    .iter_mut()
+                    .find(|obj| obj.metadata.name.as_deref() == Some("zeabur-1"))
+                    .unwrap()
+                    .data["spec"] = spec;
+            });
+        };
+        filters(json!({"includedNamespaces":["*"],"excludedNamespaces":["shop"]}));
+        assert_eq!(
+            plan(&app(&cluster), &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        filters(json!({"includedResources":["configmaps"]}));
+        assert_eq!(
+            plan(&app(&cluster), &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        filters(json!({"includedNamespaces":["sh*"]}));
+        let (status, body) = plan(&app(&cluster), &request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["copy"]["inventory"].is_object());
+        for name in ["", "shop-absent"] {
+            let mut missing = request.clone();
+            missing["namespace"] = json!(name);
+            assert_eq!(
+                plan(&app(&cluster), &missing).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_backup_goes_into_a_new_project_while_the_original_runs() {
         let cluster = with_shop();
         let _velero = backup_store(&cluster).await;
@@ -977,8 +1062,7 @@ mod tests {
         // What the plan lists comes from the backup, not from the running project.
         assert_eq!(
             copy["inventory"],
-            json!({"services": ["api", "postgres"], "secrets": ["postgres-app"],
-                   "cronJobs": ["nightly"], "routes": ["Ingress/web"]})
+            json!({"cronJobs": ["nightly"], "routes": ["Ingress/web"]})
         );
 
         let name = done["restore"].as_str().unwrap();
@@ -988,8 +1072,15 @@ mod tests {
             json!({"shop": "shop-copy"})
         );
         assert_eq!(made["spec"]["includedNamespaces"], json!(["shop"]));
+        // The copy takes no hostname from the original, which still serves it.
         let held = strings(&made["spec"]["excludedResources"]);
-        assert!(held.contains(&"ingresses.networking.k8s.io"), "{held:?}");
+        for kind in [
+            "ingresses.networking.k8s.io",
+            "httproutes.gateway.networking.k8s.io",
+            "certificates.cert-manager.io",
+        ] {
+            assert!(held.contains(&kind), "{held:?}");
+        }
         assert_eq!(
             made["spec"]["resourceModifier"],
             json!({"kind": "ConfigMap", "name": name})
@@ -1191,29 +1282,12 @@ mod tests {
     async fn domains_come_back_from_the_backup_unless_another_project_serves_them() {
         let cluster = with_shop();
         cluster.update(|s| {
-            s.namespaces.push(namespace("shop-copy", &json!({})));
             s.namespaces.push(namespace("blog", &json!({})));
         });
         let _velero = backup_store(&cluster).await;
         let app = app(&cluster);
 
-        let into_copy = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "shop",
-                               "to": "shop-copy"});
-        let (status, planned) = plan(&app, &into_copy).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        assert_eq!(
-            planned["held"],
-            json!([{"host": "shop.example.com", "project": "shop"}])
-        );
-        assert_eq!(planned["writes"], json!([]));
-        assert_eq!(planned.get("restore"), None);
-        let (status, done) = apply(&app, &into_copy, &planned).await;
-        assert_eq!(status, StatusCode::OK, "{done}");
-        assert_eq!(done["written"], json!([]));
-        assert_eq!(done.get("restore"), None);
-
-        let home = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog",
-                          "to": "blog"});
+        let home = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog"});
         let (planned, done) = applied(&app, &home).await;
         assert_eq!(planned["hosts"], json!(["blog.example.com"]));
         assert_eq!(planned.get("held"), None);
@@ -1244,58 +1318,17 @@ mod tests {
             planned["held"],
             json!([{"host": "blog.example.com", "project": "shop"}])
         );
+        assert_eq!(planned["writes"], json!([]));
+        assert_eq!(planned.get("restore"), None);
+        let (status, done) = apply(&app, &home, &planned).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+        assert_eq!(done["written"], json!([]));
 
-        let (status, problem) = plan(
-            &app,
-            &json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog",
-                    "to": "missing"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
-    }
-
-    #[tokio::test]
-    async fn moving_domains_moves_each_route_and_leaves_one_a_tool_manages() {
-        let cluster = with_shop();
         cluster.update(|s| {
-            s.namespaces.push(namespace("shop-copy", &json!({})));
-            let shop = s.objects.get_mut("shop").unwrap();
-            shop.ingresses.push(ingress(
-                "chart",
-                "shop",
-                "chart.example.com",
-                &json!({"app.kubernetes.io/managed-by": "Helm"}),
-            ));
+            s.namespaces
+                .retain(|n| n.metadata.name.as_deref() != Some("blog"));
         });
-        let app = app(&cluster);
-        let (planned, _) = applied(
-            &app,
-            &json!({"op": "moveDomains", "from": "shop", "to": "shop-copy"}),
-        )
-        .await;
-        assert_eq!(planned["hosts"], json!(["shop.example.com"]));
-        assert_eq!(planned["managed"], json!(["Ingress/chart"]));
-        let routes = |namespace: &str| {
-            cluster
-                .inspect(|s| {
-                    s.objects.get(namespace).map(|o| {
-                        o.ingresses
-                            .iter()
-                            .filter_map(|i| i.metadata.name.clone())
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .flatten()
-                .unwrap_or_default()
-        };
-        assert_eq!(routes("shop"), ["chart"]);
-        assert_eq!(routes("shop-copy"), ["web"]);
-
-        let (status, problem) = plan(
-            &app,
-            &json!({"op": "moveDomains", "from": "shop", "to": "missing"}),
-        )
-        .await;
+        let (status, problem) = plan(&app, &home).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
     }
 
@@ -1409,7 +1442,13 @@ mod tests {
             .to_bytes();
         assert_eq!(&bytes[..], b"tarball");
 
-        // A second download in the same second makes its own request.
+        // A second download in the same second makes its own request. The person needs no right to
+        // the schedules.
+        cluster.update(|s| {
+            for refused in [&mut s.forbidden_resources, &mut s.forbidden_in_namespaces] {
+                refused.insert("schedules.velero.io".to_owned());
+            }
+        });
         let request = axum::http::Request::get("/api/v1/cluster/backups/zeabur-1/download")
             .body(axum::body::Body::empty())
             .unwrap();
@@ -1434,6 +1473,26 @@ mod tests {
             !problem.to_string().contains("X-Amz-Signature"),
             "{problem}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_backup_is_used_only_from_the_location_it_names() {
+        let mut gone = backup("zeabur-1", "Completed");
+        gone.data["spec"]["storageLocation"] = json!("earlier");
+        let location = store(KEY, Vec::new()).await;
+        let cluster = velero(vec![location, schedule(), gone]);
+        let app = app(&cluster);
+        let download = "/api/v1/cluster/backups/zeabur-1/download";
+        let restore = json!({"op": "restore", "backup": "zeabur-1", "namespace": "shop", "into": "shop-copy"});
+        for (method, url, body) in [
+            ("GET", download, None),
+            ("POST", "/api/v1/cluster/backups/plan", Some(&restore)),
+        ] {
+            let (status, problem) = send(&app, method, url, body).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{url}: {problem}");
+            let detail = problem["detail"].as_str().unwrap();
+            assert!(detail.contains("location earlier"), "{url}: {detail}");
+        }
     }
 
     /// A person who may create a `DownloadRequest` but not read it back is told the `list` they
@@ -1701,6 +1760,51 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_backup_of_some_objects_only_is_no_time_to_restore_a_project_to() {
+        let run = |name: &str, filters: Value, day: u8| {
+            let mut spec = filters;
+            spec["includedNamespaces"] = json!(["shop", "gone"]);
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
+                "spec": spec,
+                "status": {"phase": "Completed",
+                           "startTimestamp": format!("2026-12-{day:02}T03:00:00Z"),
+                           "completionTimestamp": format!("2026-12-{day:02}T03:05:00Z")}
+            }))
+        };
+        let cluster = velero(vec![
+            location(),
+            run("whole", json!({}), 3),
+            run("settings", json!({"includedResources": ["configmaps"]}), 4),
+            run(
+                "web",
+                json!({"labelSelector": {"matchLabels": {"app": "web"}}}),
+                5,
+            ),
+        ]);
+        cluster.update(|s| {
+            let project = namespace("shop", &json!({"zeabur.com/project": "true"}));
+            s.namespaces.push(project);
+        });
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let points = found["items"][0]["points"].as_array().unwrap();
+        assert_eq!(points.len(), 1, "{points:?}");
+        assert_eq!(points[0]["backup"], "whole");
+
+        for (backup, unsure) in [("settings", false), ("web", true)] {
+            let uri = format!("/api/v1/cluster/backups/{backup}/projects");
+            let (status, held) = send(&app, "GET", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{held}");
+            assert_eq!(held["live"], json!([]), "{held}");
+            assert_eq!(held["deleted"], json!([]), "{held}");
+            assert_eq!(held["errors"][0]["message"].is_string(), unsure, "{held}");
+        }
+    }
+
     /// The first line's facts: since when backups fail, when the next one runs, and whether a
     /// person hears of it.
     #[tokio::test]
@@ -1799,6 +1903,10 @@ mod tests {
         );
         let (status, gaps) = send(&app, "GET", "/api/v1/projects/shop/gaps", None).await;
         assert_eq!(status, StatusCode::OK, "{gaps}");
+        let (status, live) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{live}");
+        assert_eq!(live["items"][0]["scheduled"], true, "{live}");
+        assert_eq!(live["items"][0]["errors"][0]["code"], 409, "{live}");
     }
 
     /// Velero's resources without its server: Velero is not installed.

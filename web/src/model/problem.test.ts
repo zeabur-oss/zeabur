@@ -80,7 +80,7 @@ describe("problem text", () => {
 
   test("without a keyed fix, the kind's fix comes from the catalogue", () => {
     const text = problemText(translator(zhTW), "zh-TW", refused())
-    expect(text.headline).toBe("你不能列出 nodes。")
+    expect(text.headline).toBe("你沒有列出 nodes 的權限。")
     expect(text.fix).toBe(zhTW["problem.fix.forbidden"])
     // The refusal is said by the summary; the server's English sentence is folded away.
     expect(text.why).toBe(undefined)
@@ -115,6 +115,28 @@ describe("problem text", () => {
     // A refusal without `denied` has nothing else that says what was refused.
     const bare = problemText(translator(zhTW), "zh-TW", refused({ denied: undefined }))
     expect(bare.why).toBe("You do not have permission to read the cluster's nodes.")
+  })
+
+  test("a refusal with a headline and a fix of its own folds the detail that repeats them", () => {
+    const problem: Problem = {
+      ...refused({ denied: undefined }),
+      type: "/problems/bad-request",
+      kind: "bad-request",
+      status: 400,
+      detail: "Deployment web has runAsUser: 0 in its YAML, which Strict doesn't allow.",
+      summary: {
+        key: "problem.summary.podSecurity.breaksLevel",
+        params: { name: "web", profile: "restricted", settings: "runAsUser: 0" },
+      },
+      fixKey: { key: "problem.podSecurity.fix.editYaml" },
+    }
+    const text = problemText(translator(zhTW), "zh-TW", problem)
+    expect(text.headline).toContain("runAsUser: 0")
+    expect(text.why).toBeUndefined()
+    expect(text.folded).toContain(problem.detail)
+    // A server newer than this build sends a sentence that it can't write.
+    const newer = { ...problem, summary: { key: "problem.summary.podSecurity.new" } }
+    expect(problemText(translator(zhTW), "zh-TW", newer).why).toBe(problem.detail)
   })
 
   test("Zeabur's own refusal does not say the cluster refused it", () => {

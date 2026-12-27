@@ -122,28 +122,47 @@ export function isStatus(error: unknown, status: number): boolean {
   return error instanceof ApiError && error.status === status
 }
 
-/** Whether a read has nothing to show: it never worked, or the server says that the object is
- * gone or that the person may not see it. A read that fails later in another way keeps its data,
- * and `StaleNotice` says so for the whole page. */
-export const isUnread = <Q extends { isLoadingError: boolean; error: Error | null }>(
+/** What the page knows of a read. The data can only be taken from one that is `known`, so an
+ * unread list is never taken for an empty one. */
+export type Reading<T> =
+  | { state: "loading" }
+  | { state: "failed"; error: Error }
+  /** `stale` when a later read failed: `StaleNotice` says so for the whole page. */
+  | { state: "known"; data: T; stale: boolean }
+
+interface Read<T> {
+  data?: T
+  error: Error | null
+}
+
+/** A read has failed when it never worked, or when the server says that the object is gone or that
+ * the person may not see it. One that fails later in another way keeps its data. */
+export function reading<T>({ data, error }: Read<T>): Reading<T> {
+  if (error && (data === undefined || isDenial(error))) return { state: "failed", error }
+  if (data === undefined) return { state: "loading" }
+  return { state: "known", data, stale: error !== null }
+}
+
+/** Whether a read has nothing to show, for a page that has said so while it was loading. */
+export const isUnread = <Q extends Read<unknown> & { isLoadingError: boolean }>(
   query: Q,
-): query is Extract<Q, { isLoadingError: true }> => query.isLoadingError || isDenial(query.error)
+): query is Extract<Q, { isLoadingError: true }> => reading(query).state === "failed"
 
 /** The server's own 403 or 404: an answer, not a failed read. One without its problem comes from a
  * proxy while Zeabur restarts. */
-export const isDenial = (error: unknown): boolean =>
+const isDenial = (error: unknown): boolean =>
   error instanceof ApiError &&
   (error.status === 403 || error.status === 404) &&
   error.problem.type !== "about:blank"
 
-/** What a read has to show: also what it read before a later read failed, but nothing once the
- * server says that the object is gone or that the person may not see it. */
-export const shownData = <
-  Q extends { isLoadingError: boolean; error: Error | null; data?: unknown },
->(
-  query: Q,
-): Q["data"] | undefined => (isUnread(query) ? undefined : query.data)
+/** What a read has to show, for a part that says elsewhere why it is missing. */
+export const shownData = <T>(query: Read<T>): T | undefined => {
+  const read = reading(query)
+  return read.state === "known" ? read.data : undefined
+}
 
 /** Why a read has nothing to show; `null` once it has. */
-export const unreadWhy = <Q extends { isLoadingError: boolean; error: Error | null }>(query: Q) =>
-  isUnread(query) ? query.error : null
+export const unreadWhy = (query: Read<unknown>) => {
+  const read = reading(query)
+  return read.state === "failed" ? read.error : null
+}

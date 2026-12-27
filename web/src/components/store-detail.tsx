@@ -1,14 +1,8 @@
 // Parts of the pages of what an operator runs: databases and object storage.
-import { useQuery } from "@tanstack/react-query"
 import { type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isUnread } from "@/api/client"
-import { objectQuery, type ObjectAddress } from "@/api/queries"
 import { EventList } from "@/components/events"
-import { LoadingRows } from "@/components/page"
-import { Problem } from "@/components/problem"
-import { YamlView } from "@/components/yaml-view"
 import { useT } from "@/i18n"
 import { isWarning, type Event } from "@/model/service"
 import { Container } from "@zeabur-oss/design-system/components/container"
@@ -54,22 +48,5 @@ export function CardRow({ label, children }: { label: string; children: ReactNod
       <dt className="w-fact-label shrink-0 type-meta text-muted-foreground">{label}</dt>
       <dd className="flex min-h-8 min-w-0 flex-1 items-center gap-2">{children}</dd>
     </div>
-  )
-}
-
-/** The operator's object as YAML, editable through a plan. */
-export function ObjectYaml({ project, address }: { project: string; address: ObjectAddress }) {
-  const t = useT()
-  const object = useQuery(objectQuery(project, address))
-  if (object.isPending) return <LoadingRows label={t("common.loading")} rows={8} />
-  if (isUnread(object)) return <Problem error={object.error} />
-  return (
-    <YamlView
-      project={project}
-      address={address}
-      yaml={object.data.yaml}
-      managedBy={object.data.provenance.tool}
-      can={{ edit: object.data.canEdit, delete: object.data.canDelete }}
-    />
   )
 }

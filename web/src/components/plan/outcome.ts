@@ -12,7 +12,7 @@ import { applyPlan } from "@/model/apply"
 import { toProblem, type Problem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { projectChanged, refreshProjects } from "@/api/queries"
-import { failureOf } from "@/components/plan/describe"
+import { failureOf } from "@/components/plan/failure"
 import { markCreated } from "@/lib/created"
 import { fallback } from "@/components/plan/shell"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
@@ -53,7 +53,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
   const id = toast.loading(t("plan.applying"), { description: ask.title })
   const ending = await applyPlan(project, ask.changes, plan, ask)
   if (ending.end !== "done") {
-    confirmed.hooks?.onFailed?.()
+    confirmed.hooks?.onFailed?.(ending.problem)
     return sayUnfinished(id, ending, confirmed)
   }
   const undo = confirmed.undo?.(ending.applied)

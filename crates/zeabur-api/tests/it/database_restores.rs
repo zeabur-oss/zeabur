@@ -60,17 +60,18 @@ mod tests {
         ),
         ("batch", "v1", "jobs", "Job"),
     ];
-    const MARIA_KINDS: [(&str, &str, &str, &str); 3] = [
+    const MARIA_KINDS: [(&str, &str, &str, &str); 4] = [
         ("k8s.mariadb.com", "v1alpha1", "mariadbs", "MariaDB"),
         ("k8s.mariadb.com", "v1alpha1", "backups", "Backup"),
+        ("k8s.mariadb.com", "v1alpha1", "sqljobs", "SqlJob"),
         ("batch", "v1", "jobs", "Job"),
     ];
 
-    /// A cluster that serves `kinds` and holds `objects`, with the Secret `secret` of `values`.
+    /// A cluster that serves `kinds` and holds `objects`, with the values of the Secrets `secrets`.
     fn cluster(
         kinds: &[(&str, &str, &str, &str)],
         objects: Value,
-        (secret, values): (&str, &[(&str, &str)]),
+        secrets: &[(&str, &[(&str, &str)])],
     ) -> MemoryCluster {
         let dynamic: Vec<DynamicObject> = serde_json::from_value(objects).unwrap();
         let core = [
@@ -93,13 +94,16 @@ mod tests {
                     ..NamespaceObjects::default()
                 },
             )]),
-            secret_values: BTreeMap::from([(
-                format!("shop/{secret}"),
-                values
-                    .iter()
-                    .map(|(key, value)| ((*key).to_owned(), value.as_bytes().to_vec()))
-                    .collect(),
-            )]),
+            secret_values: secrets
+                .iter()
+                .map(|(secret, values)| {
+                    let values = values
+                        .iter()
+                        .map(|(key, value)| ((*key).to_owned(), value.as_bytes().to_vec()))
+                        .collect();
+                    (format!("shop/{secret}"), values)
+                })
+                .collect(),
             ..State::default()
         })
     }
@@ -174,6 +178,11 @@ mod tests {
 
     /// `pg` archives as `pg-2025`; `enabled` says whether its backups are on.
     fn postgresql(enabled: bool) -> MemoryCluster {
+        postgresql_promoted_at(enabled, "2026-10-18T23:00:00.000000Z")
+    }
+
+    /// [`postgresql`] whose primary became the primary at `promoted`.
+    fn postgresql_promoted_at(enabled: bool, promoted: &str) -> MemoryCluster {
         let plugin = "barman-cloud.cloudnative-pg.io";
         cluster(
             &PG_KINDS,
@@ -186,7 +195,8 @@ mod tests {
                                       {"name": plugin, "enabled": enabled, "isWALArchiver": true,
                                        "parameters": {"barmanObjectName": "pg-backups",
                                                       "serverName": "pg-2025"}}]},
-                 "status": {"conditions": [{"type": "ContinuousArchiving", "status": "True",
+                 "status": {"currentPrimaryTimestamp": promoted,
+                            "conditions": [{"type": "ContinuousArchiving", "status": "True",
                      "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-19T00:00:00Z"}]}},
                 {"apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
                  "metadata": {"name": "pg-backups", "namespace": "shop",
@@ -198,7 +208,8 @@ mod tests {
                 {"apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
                  "metadata": {"name": "pg-1", "namespace": "shop"},
                  "spec": {"cluster": {"name": "pg"}, "method": "plugin",
-                          "pluginConfiguration": {"name": plugin}},
+                          "pluginConfiguration": {"name": plugin,
+                              "parameters": {"destinationPath": "s3://backups/pg"}}},
                  "status": {"phase": "completed", "backupId": "20261020T030000",
                             "startedAt": "2026-10-20T03:00:00Z", "stoppedAt": "2026-10-20T03:05:00Z"}},
                 {"apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
@@ -207,7 +218,7 @@ mod tests {
                           "pluginConfiguration": {"name": plugin}},
                  "status": {"phase": "failed", "startedAt": "2026-10-21T03:00:00Z"}}
             ]),
-            ("none", &[]),
+            &[],
         )
     }
 
@@ -259,23 +270,47 @@ mod tests {
         }
     }
 
-    /// `postgresql`, whose backup `pg-1` records that it went to `destination`.
-    fn recorded(destination: &str) -> MemoryCluster {
+    /// The old primary may have lost what it had not archived, and nothing says whether it did: a
+    /// time from before the next backup can still be tried.
+    #[tokio::test]
+    async fn postgresql_can_be_restored_to_a_time_behind_a_possible_gap_in_the_log() {
+        let cluster = postgresql_promoted_at(true, "2026-10-21T10:00:00Z");
+        let from = json!({"type": "time", "at": "2026-10-21T10:30:00Z"});
+        created(&cluster, "postgresql/pg", from).await;
+    }
+
+    /// `postgresql`, whose backup `pg-1` records that it went to `destination`, or nothing.
+    fn recorded(destination: Option<&str>) -> MemoryCluster {
         let cluster = postgresql(true);
+        let parameters = destination.map_or_else(|| json!({}), |to| json!({"destinationPath": to}));
         cluster.update(|s| {
             for o in &mut s.dynamic {
                 if o.metadata.name.as_deref() == Some("pg-1") {
-                    o.data["spec"]["pluginConfiguration"]["parameters"] =
-                        json!({"destinationPath": destination});
+                    o.data["spec"]["pluginConfiguration"]["parameters"] = parameters.clone();
                 }
             }
         });
         cluster
     }
 
+    /// The first database of `cluster` and its backup `name`, as the list says them.
+    async fn listed(cluster: &MemoryCluster, name: &str) -> (Value, Value) {
+        let path = "/api/v1/projects/shop/databases";
+        let (_, list) = send(&app(cluster), "GET", path, None).await;
+        let database = list["items"][0].clone();
+        let run = database["backups"]["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|run| run["name"] == name)
+            .unwrap_or_else(|| panic!("no backup {name} in {database}"))
+            .clone();
+        (database, run)
+    }
+
     #[tokio::test]
     async fn a_postgresql_backup_in_another_place_is_not_restored() {
-        let cluster = recorded("s3://earlier/pg");
+        let cluster = recorded(Some("s3://earlier/pg"));
         let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert!(
@@ -288,39 +323,115 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     }
 
+    /// A write that changed only how long backups are kept looks like one that changed the place.
+    /// The next backup reports the oldest one in the place it went to.
     #[tokio::test]
-    async fn a_postgresql_backup_that_records_no_place_is_restored_and_says_so() {
-        for (cluster, unknown) in [
-            (postgresql(true), json!(true)),
-            (recorded("s3://backups/pg"), Value::Null),
+    async fn an_earlier_postgresql_backup_is_restored_once_the_next_one_shows_that_it_is_there() {
+        let (before, after) = ("2026-10-21T03:05:00Z", "2026-10-22T03:05:00Z");
+        for (next, oldest, newest, known) in [
+            ("failed", "2026-10-20T03:05:00Z", after, false),
+            ("completed", "2026-10-20T03:05:00Z", after, true),
+            ("completed", after, after, false),
+            // The plugin reported the backup but could not write what is in its store.
+            ("completed", "2026-10-20T03:05:00Z", before, false),
         ] {
-            let (_, list) = send(
-                &app(&cluster),
-                "GET",
-                "/api/v1/projects/shop/databases",
-                None,
-            )
-            .await;
-            let backups = &list["items"][0]["backups"];
-            let run = backups["runs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|run| run["name"] == "pg-1")
-                .unwrap();
-            assert_eq!(run["locationUnknown"], unknown, "{run}");
-            let standing = &backups["standing"];
-            assert_eq!(standing["anyTimeLocationUnknown"], unknown, "{standing}");
-            for from in [
+            let cluster = recorded(None);
+            cluster.update(|s| {
+                for o in &mut s.dynamic {
+                    match o.metadata.name.as_deref() {
+                        Some("pg-backups") => {
+                            o.metadata.managed_fields = serde_json::from_value(json!([
+                                {"manager": "zeabur", "operation": "Update",
+                                 "time": "2026-10-21T12:00:00Z"}
+                            ]))
+                            .unwrap();
+                            o.data["status"]["serverRecoveryWindow"]["pg-2025"] = json!({
+                                "firstRecoverabilityPoint": oldest,
+                                "lastSuccessfulBackupTime": newest
+                            });
+                        }
+                        Some("pg-2") => {
+                            o.data["status"] = json!({
+                                "phase": next, "backupId": "20261022T030000",
+                                "startedAt": "2026-10-22T03:00:00Z",
+                                "stoppedAt": "2026-10-22T03:05:00Z"
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            let (database, run) = listed(&cluster, "pg-1").await;
+            assert_eq!(
+                run["restoreFrom"].is_string(),
+                known,
+                "{next} {newest}: {run}"
+            );
+            if known {
+                // What was archived in another place meanwhile would be missing.
+                assert_eq!(
+                    database["backups"]["standing"]["archiveBreak"],
+                    json!({"reason": "scheduleChanged", "at": "2026-10-21T12:00:00Z",
+                           "completeFrom": "2026-10-22T03:05:00Z"}),
+                    "{database}"
+                );
+            }
+            let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
+            if known {
+                assert_eq!(status, StatusCode::OK, "{body}");
+            } else {
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+                let detail = body["detail"].as_str().unwrap();
+                assert!(detail.contains("next backup"), "{detail}");
+            }
+        }
+    }
+
+    /// The operator's object says nothing. Only a store that nobody has written since the backup
+    /// began shows that the backup is still where the store points.
+    #[tokio::test]
+    async fn a_postgresql_backup_that_records_no_place_is_restored_only_from_an_unchanged_store() {
+        let from = || {
+            [
                 backup("pg-1"),
                 json!({"type": "time", "at": "2026-10-21T07:30:05Z"}),
-            ] {
-                let (bodies, ..) = created(&cluster, "postgresql/pg", from).await;
-                assert_eq!(
-                    of_kind(&bodies, "Cluster")["spec"]["externalClusters"][0]["plugin"]["parameters"]
-                        ["barmanObjectName"],
-                    "pg-backups"
-                );
+            ]
+        };
+        for (store_written, known) in [
+            (None, false),
+            (Some("2026-10-20T12:00:00Z"), false),
+            (Some("2026-10-01T00:00:00Z"), true),
+        ] {
+            let cluster = recorded(None);
+            cluster.update(|s| {
+                for o in &mut s.dynamic {
+                    if o.metadata.name.as_deref() == Some("pg-backups") {
+                        o.metadata.managed_fields = serde_json::from_value(json!([
+                            {"manager": "zeabur", "operation": "Apply", "time": store_written},
+                            {"manager": "plugin", "operation": "Update", "subresource": "status",
+                             "time": "2026-10-22T03:05:00Z"}
+                        ]))
+                        .unwrap();
+                    }
+                }
+            });
+            let (database, run) = listed(&cluster, "pg-1").await;
+            let standing = &database["backups"]["standing"];
+            assert_eq!(
+                run["locationUnknown"],
+                if known { Value::Null } else { json!(true) },
+                "{store_written:?}: {run}"
+            );
+            assert_eq!(run["restoreFrom"].is_string(), known, "{run}");
+            assert_eq!(standing["anyTimeFrom"].is_string(), known, "{standing}");
+            for from in from() {
+                let (status, body) = draft(&cluster, "postgresql/pg", from, "copy").await;
+                let expected = if known {
+                    StatusCode::OK
+                } else {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                };
+                assert_eq!(status, expected, "{store_written:?}: {body}");
             }
         }
     }
@@ -374,15 +485,19 @@ mod tests {
                  "metadata": {"name": "mongo-1", "namespace": "shop"},
                  "spec": {"clusterName": "mongo", "storageName": "backups"},
                  "status": {"state": "ready", "destination": "s3://b/mongo/2026",
+                            "storageName": "backups", "type": "logical",
+                            "s3": {"bucket": "b", "prefix": "mongo", "credentialsSecret": "mongo-backups-s3",
+                                   "insecureSkipTLSVerify": true,
+                                   "serverSideEncryption": {"sseCustomerAlgorithm": "AES256"}},
                             "start": "2026-10-22T03:01:00Z", "completed": "2026-10-22T03:02:00Z"}}
             ]),
-            ("mongo-users", USERS),
+            &[("mongo-users", USERS)],
         )
     }
 
     /// The copy runs the backup agent though the original has backups off, takes no scheduled
     /// backups, and has the original's users in a Secret of its own.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn mongodb_restores_the_backup_into_a_copy_with_its_own_users() {
         let cluster = mongodb(&json!({}));
         let (bodies, request, plan) = created(&cluster, "mongodb/mongo", backup("mongo-1")).await;
@@ -439,6 +554,88 @@ mod tests {
             panic!("a creation is a POST");
         };
         assert_eq!(secret["stringData"]["MONGODB_BACKUP_PASSWORD"], "p4ss");
+    }
+
+    /// A failed restore is made again from the same backup, beside the failed ones; while another
+    /// runs or once one succeeded, nothing is.
+    #[tokio::test]
+    async fn a_failed_mongodb_restore_is_tried_again_under_a_free_name() {
+        let source = json!({"type": "logical", "destination": "s3://b/mongo/2026",
+                            "s3": {"bucket": "b", "credentialsSecret": "mongo-backups-s3"}});
+        let copied = |states: &[&str]| {
+            let database = json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
+                "metadata": {"name": "copy", "namespace": "shop",
+                             "annotations": {"zeabur.com/restored-from": "mongo"}},
+                "spec": {"replsets": [{"name": "rs0", "size": 1}]},
+                "status": {"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}}});
+            let restores = states.iter().zip(1..).map(|(state, n)| {
+                let name = if n == 1 {
+                    "copy-restore".to_owned()
+                } else {
+                    format!("copy-restore-{n}")
+                };
+                json!({"apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                       "metadata": {"name": name, "namespace": "shop",
+                                    "creationTimestamp": format!("2026-10-22T03:0{n}:00Z")},
+                       "spec": {"clusterName": "copy", "backupSource": source},
+                       "status": {"state": state, "error": "wait for resync to start"}})
+            });
+            let objects = std::iter::once(database).chain(restores).collect();
+            cluster(
+                &MONGO_KINDS,
+                Value::Array(objects),
+                &[("mongo-users", USERS)],
+            )
+        };
+        let path = "/api/v1/projects/shop/databases/mongodb/copy/restore/again/plan";
+
+        let failed = copied(&["error", "error"]);
+        let (_, databases) = send(
+            &app(&failed),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        let restored = &databases["items"][0]["restored"];
+        assert_eq!(restored["stage"], "failed");
+        assert_eq!(
+            restored["failure"],
+            json!({"message": "wait for resync to start"})
+        );
+        let (status, draft) = send(&app(&failed), "POST", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{draft}");
+        let request = json!({"changes": draft["changes"]});
+        let (status, plan) = send(
+            &app(&failed),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&request),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let write = &plan["objects"][0]["write"];
+        assert_eq!(write["type"], "create", "{plan}");
+        assert_eq!(write["body"]["metadata"]["name"], "copy-restore-3");
+        assert_eq!(
+            write["body"]["spec"],
+            json!({"clusterName": "copy", "backupSource": source})
+        );
+
+        for states in [
+            &["error", "running"][..],
+            &["ready", "error"],
+            &["ready"],
+            &[],
+        ] {
+            let (status, body) = send(&app(&copied(states)), "POST", path, None).await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{states:?}: {body}"
+            );
+        }
     }
 
     /// A catalogue database owns its workload account, so the copy has its own.
@@ -534,17 +731,19 @@ mod tests {
         }
     }
 
-    fn job(name: &str, owner: (&str, &str)) -> Value {
+    /// A finished backup Job whose container has `args`, as the operator writes them.
+    fn job(name: &str, owner: (&str, &str), args: &[&str]) -> Value {
         json!({"apiVersion": "batch/v1", "kind": "Job",
             "metadata": {"name": name, "namespace": "shop", "ownerReferences": [
                 {"apiVersion": "v1", "kind": owner.0, "name": owner.1, "uid": "u", "controller": true}]},
+            "spec": {"template": {"spec": {"restartPolicy": "Never",
+                "containers": [{"name": "backup", "image": "example/backup:1", "args": args}]}}},
             "status": {"succeeded": 1, "startTime": "2026-10-22T03:00:00Z",
                        "completionTime": "2026-10-22T03:01:00Z"}})
     }
 
-    #[tokio::test]
-    async fn mysql_restores_from_the_bucket_with_an_app_secret_of_its_own() {
-        let cluster = cluster(
+    fn mysql() -> MemoryCluster {
+        cluster(
             &MYSQL_KINDS,
             json!([
                 {"apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
@@ -559,10 +758,17 @@ mod tests {
                  "spec": {"schedule": "0 3 * * *", "jobConfig": {"serviceAccountName": "mysql-backup",
                      "bucketConfig": {"bucketName": "b", "endpointURL": "https://s3.test"},
                      "envFrom": [{"secretRef": {"name": "mysql-backups-s3"}}]}}},
-                job("moco-backup-mysql-1", ("CronJob", "moco-backup-mysql"))
+                job("moco-backup-mysql-1", ("CronJob", "moco-backup-mysql"),
+                    &["backup", "--threads=2", "--endpoint=https://s3.test", "--use-path-style", "b",
+                      "shop", "mysql"])
             ]),
-            ("mysql-app", &[("password", "p4ss")]),
-        );
+            &[("mysql-app", &[("password", "p4ss")])],
+        )
+    }
+
+    #[tokio::test]
+    async fn mysql_restores_from_the_bucket_with_an_app_secret_of_its_own() {
+        let cluster = mysql();
         let (bodies, ..) = created(&cluster, "mysql/mysql", backup("moco-backup-mysql-1")).await;
         let account = of_kind(&bodies, "ServiceAccount");
         // MOCO's Job reads the cluster with its token.
@@ -614,23 +820,138 @@ mod tests {
                 {"apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
                  "metadata": {"name": "maria-scheduled", "namespace": "shop"},
                  "spec": {"mariaDbRef": {"name": "maria"}, "schedule": {"cron": "0 3 * * *"},
-                          "storage": {"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test"}}}},
-                job("maria-scheduled-1", ("CronJob", "maria-scheduled"))
+                          "storage": {"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test",
+                              "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                              "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}}}}},
+                job("maria-scheduled-1", ("CronJob", "maria-scheduled"),
+                    &["backup", "--path", "/backup", "--max-retention", "168h0m0s", "--s3",
+                      "--s3-bucket", "b", "--s3-endpoint", "s3.test", "--s3-region", "us-east-1", "--s3-tls",
+                      "--s3-ca-cert-path", "/etc/pki/ca.crt", "--s3-prefix", "maria"])
             ]),
-            ("maria-root", &[("password", "p4ss")]),
+            &[
+                ("maria-root", &[("password", "p4ss")]),
+                ("maria-app", &[("pw", "4pp")]),
+            ],
         )
     }
 
-    /// The dump holds `root`'s password, so the copy keeps it; the app user gets a new one. A
-    /// catalogue database owns its workload account, so the copy has its own.
+    fn maria_copy() -> MemoryCluster {
+        let cluster = mariadb("mine");
+        cluster.update(|s| {
+            for name in ["copy", "other"] {
+                s.dynamic.push(
+                    serde_json::from_value(json!({
+                        "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                        "metadata": {"name": name, "namespace": "shop",
+                            "creationTimestamp": "2026-12-26T12:48:42Z",
+                            "annotations": {"zeabur.com/restored-from": "maria"}},
+                        "spec": {"storage": {"size": "5Gi"}},
+                        "status": {"conditions": [{"type":"Ready","status":"True"},
+                            {"type":"BackupRestored","status":"True"}]}
+                    }))
+                    .unwrap(),
+                );
+            }
+        });
+        cluster
+    }
+
+    async fn maria_stages(cluster: &MemoryCluster, lists: usize) -> Value {
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
+        let (status, body) = send(
+            &app(&recorded),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["errors"], json!([]));
+        let calls = recorded.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|c| c.starts_with("list_events "))
+                .count(),
+            lists,
+            "{calls:?}"
+        );
+        if lists > 0 {
+            assert!(calls.iter().any(|c| c
+                == "list_events shop regarding.kind=Job,reason=BackoffLimitExceeded,type=Warning"));
+        }
+        let mut stages = json!({});
+        for db in body["items"].as_array().unwrap() {
+            if let Some(copy) = db.get("restored") {
+                stages[db["name"].as_str().unwrap()] = copy["stage"].clone();
+            }
+        }
+        stages
+    }
+
     #[tokio::test]
-    async fn mariadb_starts_from_the_scheduled_backup_with_secrets_of_its_own() {
+    async fn mariadb_lists_events_once_only_for_unconfirmed_copies() {
+        assert_eq!(maria_stages(&mariadb("mine"), 0).await, json!({}));
+        let cluster = maria_copy();
+        let unknown = json!({"copy":"unknown","other":"unknown"});
+        assert_eq!(maria_stages(&cluster, 1).await, unknown);
+        // K3s reports the Job through core/v1. The Job and Restore are already gone.
+        let event = json!({
+            "metadata":{"namespace":"shop","name":"copy-restore.warning"},
+            "eventTime":null, "reportingController":"job-controller",
+            "regarding":{"kind":"Job","namespace":"shop","name":"copy-restore"},
+            "reason":"BackoffLimitExceeded","type":"Warning",
+            "deprecatedLastTimestamp":"2026-12-26T12:48:43Z"
+        });
+        let set = |value| {
+            cluster.update(|s| {
+                s.events.insert(
+                    "shop".to_owned(),
+                    vec![serde_json::from_value(value).unwrap()],
+                );
+            });
+        };
+        set(event.clone());
+        assert_eq!(
+            maria_stages(&cluster, 1).await,
+            json!({"copy":"failed","other":"unknown"})
+        );
+        for (key, value) in [
+            ("/deprecatedLastTimestamp", json!("2026-12-26T12:48:41Z")),
+            ("/deprecatedLastTimestamp", json!("2026-12-26T12:48:42Z")),
+            ("/deprecatedLastTimestamp", Value::Null),
+            ("/regarding/kind", json!("Pod")),
+            ("/reason", json!("DeadlineExceeded")),
+            ("/type", json!("Normal")),
+        ] {
+            let mut ignored = event.clone();
+            *ignored.pointer_mut(key).unwrap() = value;
+            set(ignored);
+            assert_eq!(maria_stages(&cluster, 1).await, unknown, "{key}");
+        }
+        set(event);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("events.events.k8s.io".to_owned());
+        });
+        assert_eq!(maria_stages(&cluster, 1).await, unknown);
+    }
+
+    /// It names the bucket: the scheduled `Backup` counts as complete only when its last run
+    /// worked, and the operator waits for that. The dump holds the passwords of `root` and of the
+    /// app user, so the copy keeps both, each under the original's key. A catalogue database owns
+    /// its workload account, so the copy has its own.
+    #[tokio::test]
+    async fn mariadb_starts_from_the_bucket_with_secrets_of_its_own() {
         let cluster = mariadb("maria-workload");
         let (bodies, ..) = created(&cluster, "mariadb/maria", backup("maria-scheduled-1")).await;
         let copy = &of_kind(&bodies, "MariaDB")["spec"];
         assert_eq!(
             copy["bootstrapFrom"],
-            json!({"backupRef": {"name": "maria-scheduled"}, "targetRecoveryTime": "2026-10-22T03:01:00Z"})
+            json!({"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test", "region": "us-east-1",
+                          "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                          "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}},
+                   "targetRecoveryTime": "2026-10-22T03:01:00Z"})
         );
         assert!(copy.get("suspend").is_none(), "{copy}");
         assert_eq!(
@@ -639,18 +960,61 @@ mod tests {
         );
         assert_eq!(
             copy["passwordSecretKeyRef"],
-            json!({"name": "copy-app", "key": "password", "generate": false})
+            json!({"name": "copy-app", "key": "pw", "generate": false})
+        );
+        let users = of_kind(&bodies, "SqlJob");
+        assert_eq!(
+            users["metadata"]["labels"],
+            json!({"zeabur.com/database": "copy"})
+        );
+        assert_eq!(users["spec"]["mariaDbRef"], json!({"name": "copy"}));
+        assert_eq!(users["spec"]["sql"], "FLUSH PRIVILEGES;");
+        assert_eq!(
+            users["spec"]["passwordSecretKeyRef"],
+            json!({"name": "copy-root", "key": "password"})
         );
         assert_eq!(copy["serviceAccountName"], "copy-workload");
         let account = of_kind(&bodies, "ServiceAccount");
         assert_eq!(account["metadata"]["name"], "copy-workload");
         assert_eq!(account["automountServiceAccountToken"], false);
-        for secret in ["copy-root", "copy-app"] {
+        for (secret, key) in [("copy-root", "password"), ("copy-app", "pw")] {
             assert_eq!(
                 secret_named(&bodies, secret)["stringData"],
-                json!({"password": FILLED_AT_APPLY})
+                json!({key: FILLED_AT_APPLY})
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_paused_mariadb_schedules_job_restores_with_the_live_schedules_keys() {
+        let cluster = mariadb("mine");
+        cluster.update(|s| {
+            let old = s.dynamic.iter_mut().find(|o| o.metadata.name.as_deref() == Some("maria-scheduled")).unwrap();
+            let mut current = old.clone();
+            old.data["spec"]["schedule"]["suspend"] = json!(true);
+            current.metadata.name = Some("maria-abcdef01".to_owned());
+            current.data["spec"]["schedule"]["cron"] = json!("0 6 * * *");
+            current.data["spec"]["storage"]["s3"] = json!({
+                "bucket":"second", "endpoint":"other.test", "prefix":"folder", "region":"eu-west-1",
+                "accessKeyIdSecretKeyRef":{"name":"maria-backups-s3","key":"AWS_ACCESS_KEY_ID"},
+                "secretAccessKeySecretKeyRef":{"name":"maria-backups-s3","key":"AWS_SECRET_ACCESS_KEY"}
+            });
+            s.dynamic.push(current);
+        });
+        let name = "maria-scheduled-1";
+        let (db, run) = listed(&cluster, name).await;
+        let backups = &db["backups"];
+        assert_eq!(backups["current"]["bucket"], "second");
+        assert_eq!(backups["current"]["time"]["minute"], 360);
+        assert_ne!(backups["standing"]["state"], "off");
+        assert_eq!(run["location"]["destination"], "s3://b/maria");
+        let (bodies, ..) = created(&cluster, "mariadb/maria", backup(name)).await;
+        let s3 = &of_kind(&bodies, "MariaDB")["spec"]["bootstrapFrom"]["s3"];
+        assert_eq!(s3["bucket"], "b");
+        assert_eq!(s3["prefix"], "maria");
+        assert_eq!(s3["endpoint"], "s3.test");
+        assert_eq!(s3["region"], "us-east-1");
+        assert_eq!(s3["accessKeyIdSecretKeyRef"]["name"], "maria-backups-s3");
     }
 
     #[tokio::test]
@@ -666,6 +1030,125 @@ mod tests {
             "mine"
         );
         assert!(bodies.iter().all(|b| b["kind"] != "ServiceAccount"));
+    }
+
+    fn without_recorded_s3(object: &mut DynamicObject) {
+        if let Some(status) = object.data.get_mut("status").and_then(Value::as_object_mut) {
+            status.remove("s3");
+        }
+    }
+
+    fn without_args(object: &mut DynamicObject) {
+        if let Some(container) = object.data.pointer_mut("/spec/template/spec/containers/0") {
+            container["args"] = json!([]);
+        }
+    }
+
+    /// The place comes from the object of the backup itself, so after a change of the bucket the
+    /// copy still reads an earlier backup where it is, with the keys the database has now.
+    #[tokio::test]
+    async fn a_backup_is_restored_from_the_place_it_records() {
+        type Change = fn(&mut DynamicObject);
+        /// The cluster, the database, its backup and where that is; then the settings changed to
+        /// another place, the place taken out of the backup's object, and what the copy reads: a
+        /// kind, a field of it and its value.
+        type Case = (
+            fn() -> MemoryCluster,
+            &'static str,
+            &'static str,
+            Value,
+            Change,
+            Change,
+            (&'static str, &'static str, Value),
+        );
+        let cases: [Case; 3] = [
+            (
+                || mongodb(&json!({})),
+                "mongodb/mongo",
+                "mongo-1",
+                json!({"destination": "s3://b/mongo"}),
+                |o| {
+                    if let Some(s3) = o.data.pointer_mut("/spec/backup/storages/backups/s3") {
+                        *s3 = json!({"bucket": "new", "region": "eu-west-1",
+                                     "endpointUrl": "https://new.test", "credentialsSecret": "keys-now"});
+                    }
+                },
+                without_recorded_s3,
+                (
+                    "PerconaServerMongoDBRestore",
+                    "/spec/backupSource",
+                    json!({"type": "logical", "destination": "s3://b/mongo/2026",
+                           "s3": {"bucket": "b", "prefix": "mongo", "credentialsSecret": "keys-now",
+                                  "insecureSkipTLSVerify": true,
+                                  "serverSideEncryption": {"sseCustomerAlgorithm": "AES256"}}}),
+                ),
+            ),
+            (
+                mysql,
+                "mysql/mysql",
+                "moco-backup-mysql-1",
+                json!({"destination": "s3://b/moco/shop/mysql", "endpoint": "https://s3.test"}),
+                |o| {
+                    if let Some(bucket) = o.data.pointer_mut("/spec/jobConfig/bucketConfig") {
+                        *bucket = json!({"bucketName": "new", "endpointURL": "https://new.test"});
+                    }
+                },
+                without_args,
+                (
+                    "MySQLCluster",
+                    "/spec/restore/jobConfig/bucketConfig",
+                    json!({"bucketName": "b", "endpointURL": "https://s3.test", "usePathStyle": true}),
+                ),
+            ),
+            (
+                || mariadb("mine"),
+                "mariadb/maria",
+                "maria-scheduled-1",
+                json!({"destination": "s3://b/maria", "endpoint": "https://s3.test"}),
+                |o| {
+                    if let Some(s3) = o.data.pointer_mut("/spec/storage/s3") {
+                        s3["bucket"] = json!("new");
+                        s3["prefix"] = json!("new");
+                        s3["endpoint"] = json!("new.test");
+                        s3["region"] = json!("eu-west-1");
+                        s3["tls"]["enabled"] = json!(false);
+                    }
+                },
+                without_args,
+                (
+                    "MariaDB",
+                    "/spec/bootstrapFrom/s3",
+                    json!({"bucket": "b", "prefix": "maria", "endpoint": "s3.test", "region": "us-east-1",
+                           "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                           "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}}),
+                ),
+            ),
+        ];
+        for (cluster, database, name, place, moved, unrecorded, reads) in cases {
+            let here = cluster();
+            let (_, run) = listed(&here, name).await;
+            assert_eq!(run["location"], place, "{run}");
+            assert!(run["restoreFrom"].is_string(), "{run}");
+
+            let elsewhere = cluster();
+            elsewhere.update(|s| s.dynamic.iter_mut().for_each(moved));
+            let (found, run) = listed(&elsewhere, name).await;
+            assert_eq!(run["location"], place, "{run}");
+            assert!(run["restoreFrom"].is_string(), "{run}");
+            let standing = &found["backups"]["standing"];
+            assert!(standing["restorableTo"].is_string(), "{standing}");
+            let (bodies, ..) = created(&elsewhere, database, backup(name)).await;
+            let (kind, field, value) = reads;
+            assert_eq!(of_kind(&bodies, kind).pointer(field), Some(&value));
+
+            let unknown = cluster();
+            unknown.update(|s| s.dynamic.iter_mut().for_each(unrecorded));
+            let (_, run) = listed(&unknown, name).await;
+            assert_eq!(run["locationUnknown"], true, "{run}");
+            assert_eq!(run["restoreFrom"], Value::Null, "{run}");
+            let (status, body) = draft(&unknown, database, backup(name), "copy").await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        }
     }
 
     /// A workload whose one container has `fields`, with the metadata `meta`.

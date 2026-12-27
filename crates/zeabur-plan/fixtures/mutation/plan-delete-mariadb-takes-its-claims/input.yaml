@@ -1,0 +1,96 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: shop
+  namespace: demo
+  uid: u-shop
+  resourceVersion: "2"
+spec:
+  replicas: 2
+  galera: {enabled: true}
+  storage: {size: 10Gi}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: shop
+  namespace: demo
+  uid: u-set-shop
+  resourceVersion: "3"
+  ownerReferences:
+    - {apiVersion: k8s.mariadb.com/v1alpha1, kind: MariaDB, name: shop, uid: u-shop, controller: true}
+spec:
+  replicas: 2
+  serviceName: shop
+  selector: {matchLabels: {app: shop}}
+  template:
+    metadata: {labels: {app: shop}}
+    spec:
+      containers: [{name: database, image: example/database:1}]
+  volumeClaimTemplates:
+    - metadata: {name: storage}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+    - metadata: {name: galera}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: shop-eu
+  namespace: demo
+  uid: u-set-shop-eu
+  resourceVersion: "3"
+  ownerReferences:
+    - {apiVersion: k8s.mariadb.com/v1alpha1, kind: MariaDB, name: shop-eu, uid: u-shop-eu, controller: true}
+spec:
+  replicas: 1
+  serviceName: shop-eu
+  selector: {matchLabels: {app: shop-eu}}
+  template:
+    metadata: {labels: {app: shop-eu}}
+    spec:
+      containers: [{name: database, image: example/database:1}]
+  volumeClaimTemplates:
+    - metadata: {name: storage}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: storage-shop-0, namespace: demo, resourceVersion: "4"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: storage-shop-1, namespace: demo, resourceVersion: "5"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: galera-shop-0, namespace: demo, resourceVersion: "6"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: galera-shop-1, namespace: demo, resourceVersion: "7"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: storage-shop-eu-0, namespace: demo, resourceVersion: "8"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}

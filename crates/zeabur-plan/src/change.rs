@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::id::ObjectKey;
 use zeabur_model::{
-    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
+    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, StartCommand, TaskConcurrency,
+    TransportProtocol, UpdateWindow, WorkloadRef,
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
@@ -87,6 +88,28 @@ pub enum Change {
         name: String,
         /// The keys to set or remove.
         changes: Vec<DataEdit>,
+    },
+    /// Keep one file across restarts.
+    KeepFile {
+        /// The service.
+        workload: WorkloadRef,
+        /// The container that reads it.
+        container: String,
+        /// Its absolute path.
+        path: String,
+        /// The file's bytes.
+        content: FileContent,
+        /// Keep it in a Secret.
+        secret: bool,
+    },
+    /// Stop mounting a file kept through Files.
+    StopKeepingFile {
+        /// The service.
+        workload: WorkloadRef,
+        /// The container that reads it.
+        container: String,
+        /// Its absolute path.
+        path: String,
     },
     /// Route a new hostname to a workload.
     AddDomain(AddDomainChange),
@@ -250,6 +273,18 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         set: Option<ProbeRequest>,
     },
+    /// Set what a container runs in place of its image's own command, or go back to that command.
+    #[serde(rename_all = "camelCase")]
+    StartCommand {
+        /// The workload.
+        workload: WorkloadRef,
+        /// The container; may be left out when the workload has only one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        container: Option<String>,
+        /// The command. Absent, or one that names nothing to run: the image's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set: Option<StartCommand>,
+    },
     /// Move the port a container listens on: its declared port, its probes, its `PORT` and the
     /// Services that send traffic to it (see the `port` module).
     #[serde(rename_all = "camelCase")]
@@ -407,6 +442,11 @@ pub enum Change {
         name: String,
         /// The edited object, YAML (JSON is YAML too).
         yaml: String,
+        /// The object as it was read when the edit began. What changed since stays, and the plan
+        /// is refused (`changed_since`) where that is a field the edit changes too. Without it,
+        /// the copy replaces the object as it is now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
         /// Take only `spec` from the copy, merged into the object's spec as a JSON merge patch
         /// (RFC 7386: a null removes a field), and keep the rest of the object, its metadata too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -444,9 +484,19 @@ pub enum Change {
     /// runs what the `Build` pushes, updated by Keel; a `Build` that exists takes the new source,
     /// method and paths.
     SetBuild(SetBuildChange),
+    /// Choose the Build for one container without restarting the workload.
+    ChooseBuild {
+        /// The service.
+        workload: WorkloadRef,
+        /// A regular or init container.
+        container: String,
+        /// A Build pushing to the container's repository.
+        build: String,
+    },
     /// Stop building a service (see the `built_service` module): delete the `Build` of its name
-    /// and the credentials Secret only it reads, pin each container that runs what it built to
-    /// that image's digest, and stop Keel when no other `Build` makes the service's images.
+    /// and the Secrets of its credentials and variables that only it reads, pin each container that
+    /// runs what it built to that image's digest, and stop Keel when no other `Build` makes the
+    /// service's images.
     #[serde(rename_all = "camelCase")]
     RemoveBuild {
         /// The service.
@@ -483,17 +533,21 @@ pub enum Change {
         /// for an object it just created; when left out, the version the plan reads.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
+        /// The `metadata.uid` of the object the person saw, so that one that has its name by now
+        /// is not deleted in its place; when left out, whichever object the plan reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uid: Option<String>,
         /// For a workload: also delete what only the service uses, its Kubernetes Services,
         /// routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-        /// For any other object, such as a database: also delete what Zeabur made for it and
-        /// nothing else names (see the `made` module). What stays is named in a warning with
-        /// the reason.
+        /// For a database or object store: also delete what Zeabur made for it and nothing
+        /// else names. The plan says what stays and why. Other kinds must leave `owned` off.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owned: bool,
         /// With `owned`, for a workload: the objects to delete with it, from those the plan
         /// offers. When left out, the offered objects Zeabur made for the service, but a
         /// PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-        /// plan names it.
+        /// plan names it. For a database or an object store: the claims to delete with it, from
+        /// those that only have the name of one of its data claims.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<Vec<ObjectName>>,
     },
@@ -584,8 +638,8 @@ pub enum Change {
         /// The IANA time zone of the schedule; by default the controller's, usually UTC.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time_zone: Option<String>,
-        /// The command, run by `/bin/sh -c`.
-        command: String,
+        /// What each run starts.
+        command: StartCommand,
         /// What happens when a run is due while the last one still runs.
         #[serde(default)]
         concurrency: TaskConcurrency,
@@ -618,9 +672,10 @@ pub enum Change {
         /// The IANA time zone of the schedule; empty removes it, for the controller's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time_zone: Option<String>,
-        /// The command, run by `/bin/sh -c`. Only for a task whose only container runs one.
+        /// What each run starts; one that names nothing to run is the image's own command. Only
+        /// for a task with one container.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        command: Option<String>,
+        command: Option<StartCommand>,
         /// What happens when a run is due while the last one still runs.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         concurrency: Option<TaskConcurrency>,
@@ -745,6 +800,8 @@ impl Change {
     /// The workload the change edits, when it names one.
     pub(crate) const fn workload(&self) -> Option<&WorkloadRef> {
         if let Self::Env { workload, .. }
+        | Self::KeepFile { workload, .. }
+        | Self::StopKeepingFile { workload, .. }
         | Self::Restart { workload }
         | Self::Rollback { workload, .. }
         | Self::AddVolume { workload, .. }
@@ -752,6 +809,7 @@ impl Change {
         | Self::SwapClaim { workload, .. }
         | Self::RemoveVolume { workload, .. }
         | Self::Probe { workload, .. }
+        | Self::StartCommand { workload, .. }
         | Self::Port { workload, .. }
         | Self::SetServiceDisplayName { workload, .. }
         | Self::ConfigReload { workload, .. }
@@ -761,6 +819,7 @@ impl Change {
         | Self::Scale { workload, .. }
         | Self::Resources { workload, .. }
         | Self::SecurityProfile { workload, .. }
+        | Self::ChooseBuild { workload, .. }
         | Self::RemoveBuild { workload } = self
         {
             Some(workload)
@@ -780,6 +839,8 @@ impl Change {
     pub const fn class(&self) -> PlanClass {
         match self {
             Self::Env { .. }
+            | Self::KeepFile { .. }
+            | Self::StopKeepingFile { .. }
             | Self::Data { .. }
             | Self::AddDomain(_)
             | Self::RenameDomain { .. }
@@ -806,6 +867,7 @@ impl Change {
             | Self::SwapClaim { .. }
             | Self::RemoveVolume { .. }
             | Self::Probe { .. }
+            | Self::StartCommand { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
             | Self::SetRootDisplayName { .. }
@@ -824,6 +886,7 @@ impl Change {
             | Self::Edit { .. }
             | Self::Create { .. }
             | Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
             | Self::SetBuild(_)
             | Self::RemoveBuild { .. }
             | Self::CreateImageService(_)
@@ -851,6 +914,7 @@ impl Change {
 
     /// The cluster reads the change needs besides the project's objects.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one arm per change kind")]
     pub fn reads(&self) -> ChangeReads {
         let none = ChangeReads::default();
         match self {
@@ -862,7 +926,7 @@ impl Change {
                 gateways: true,
                 ..none
             },
-            Self::Data { .. } => ChangeReads {
+            Self::KeepFile { .. } | Self::Data { .. } => ChangeReads {
                 config_reload: true,
                 ..none
             },
@@ -871,7 +935,10 @@ impl Change {
                     && matches!(resource.resource.as_str(), "configmaps" | "secrets"),
                 ..none
             },
-            Self::SetBuild(_) | Self::RemoveBuild { .. } => ChangeReads {
+            Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
+            | Self::SetBuild(_)
+            | Self::RemoveBuild { .. } => ChangeReads {
                 builds: true,
                 ..none
             },
@@ -894,6 +961,7 @@ impl Change {
                 ..none
             },
             Self::Env { .. }
+            | Self::StopKeepingFile { .. }
             | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
             | Self::Redirect(_)
@@ -917,6 +985,7 @@ impl Change {
             | Self::SwapClaim { .. }
             | Self::RemoveVolume { .. }
             | Self::Probe { .. }
+            | Self::StartCommand { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
             | Self::SetRootDisplayName { .. }
@@ -932,7 +1001,6 @@ impl Change {
             | Self::Resources { .. }
             | Self::SecurityProfile { .. }
             | Self::Create { .. }
-            | Self::CreateBuiltService(_)
             | Self::CreateImageService(_)
             | Self::Compose(_)
             | Self::CreateObjectStorage(_)
@@ -1136,6 +1204,8 @@ pub struct PublicPortChange {
     pub service: String,
     /// The Service port.
     pub port: i32,
+    /// The protocol of that port: a Service can have the same number on more than one.
+    pub protocol: TransportProtocol,
     /// The port on the internet: the `port` of the `LoadBalancer` Service. Without it, the
     /// Service port. A close ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1391,6 +1461,23 @@ impl ProbeKind {
             Self::Readiness => "readinessProbe",
             Self::Startup => "startupProbe",
         }
+    }
+}
+
+/// Text or base64-encoded file contents.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum FileContent {
+    /// UTF-8 text.
+    Text(String),
+    /// Binary content in standard base64.
+    Base64(String),
+}
+
+impl std::fmt::Debug for FileContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<file contents>")
     }
 }
 
@@ -1742,7 +1829,8 @@ pub struct PlannedObject {
     pub uid: Option<String>,
     /// The write.
     pub write: Write,
-    /// For an object a `create` makes, the index of that change in the request.
+    /// For an object a `create` makes or an `edit` writes, the index of that change in the
+    /// request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<usize>,
     /// What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write
@@ -1890,6 +1978,11 @@ pub enum RandomEncoding {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fill {
+    /// The file contents from a secret keepFile change.
+    KeptFile {
+        /// Index in the request.
+        change: usize,
+    },
     /// The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
     DeployKey,
     /// The keys of an S3 destination, under the names the change gives.
@@ -2035,14 +2128,25 @@ impl Write {
     }
 }
 
+/// Capabilities of one container.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerCapabilities {
+    /// The container.
+    pub container: String,
+    /// The capabilities, as the YAML names them (`CHOWN`).
+    pub capabilities: Vec<String>,
+}
+
 /// Something a person should know before applying.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", schema(as = PlanWarning))]
 pub enum Warning {
-    /// These workloads read a changed ConfigMap or Secret into environment variables, which a
-    /// running container reads only when it starts: restart them for the change to take effect.
+    /// Restart these workloads to pick up a changed ConfigMap or Secret in environment
+    /// variables or mounts that use `subPath` or `subPathExpr`.
     #[serde(rename_all = "camelCase")]
     RestartNeeded {
         /// The workloads.
@@ -2186,10 +2290,10 @@ pub enum Warning {
         reclaim_policy: Option<String>,
     },
     /// Deleting the service also deletes these objects: it made them and nothing else uses
-    /// them.
+    /// them, or the person chose them.
     #[serde(rename_all = "camelCase")]
     DeletesOwned {
-        /// The deleted workload.
+        /// The deleted workload, database or object store.
         target: ObjectName,
         /// The objects, in the order they are deleted.
         objects: Vec<ObjectName>,
@@ -2337,6 +2441,14 @@ pub enum Warning {
         /// The hostname that redirects.
         hostname: String,
     },
+    /// The `restricted` level removes these added capabilities: a program that needs one can fail.
+    #[serde(rename_all = "camelCase")]
+    RemovesCapabilities {
+        /// The workload.
+        workload: WorkloadRef,
+        /// Its containers that lose a capability.
+        containers: Vec<ContainerCapabilities>,
+    },
     /// Anyone on the internet can connect to the port: no password of Zeabur's stands in front
     /// of it. For a data store, its own password is all that protects the data.
     #[serde(rename_all = "camelCase")]
@@ -2345,6 +2457,8 @@ pub enum Warning {
         workload: WorkloadRef,
         /// The port on the internet.
         port: i32,
+        /// Its protocol.
+        protocol: TransportProtocol,
         /// What kind of data store the workload is, when it is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         data_store: Option<zeabur_model::DataStore>,
@@ -2360,6 +2474,8 @@ pub enum Warning {
         workload: WorkloadRef,
         /// The port.
         port: i32,
+        /// Its protocol.
+        protocol: TransportProtocol,
         /// The policies that isolate its pods, by name.
         policies: Vec<String>,
     },
@@ -2371,6 +2487,15 @@ pub enum Warning {
         route: String,
         /// Its hostnames without HTTPS.
         hostnames: Vec<String>,
+    },
+    /// The old pods stop also when the changed command does not work, so the service can be down
+    /// until the command is changed back (added by the API, which knows the dry run's answer).
+    #[serde(rename_all = "camelCase")]
+    CommandUnproven {
+        /// The workload.
+        workload: WorkloadRef,
+        /// Why the old pods do not wait.
+        reason: CommandUnprovenReason,
     },
     /// The new task runs the service's image as it is now; a later change to the service's
     /// image does not reach the task.
@@ -2452,7 +2577,7 @@ pub struct Plan {
 pub enum KeptReason {
     /// Other workloads, or pods of no workload, use it too.
     Shared,
-    /// It is a route that also leads to a Kubernetes Service that stays.
+    /// The route also sends traffic to a backend that stays.
     RoutesElsewhere,
     /// Another object owns it (`ownerReferences`), such as a database operator's resource its
     /// Secrets.
@@ -2461,11 +2586,24 @@ pub enum KeptReason {
     Managed,
     /// Only the service uses it, and the person did not choose to delete it with the service.
     NotSelected,
+    /// Only the output repository matches.
+    RepositoryOnly,
     /// Another database, or what Zeabur made for one, names it.
     UsedByDatabase,
     /// It is the certificate Secret of an Ingress that stays (`owner`), though the person chose
     /// to delete it.
     UsedByRoute,
+}
+
+/// Why the old pods do not wait until the changed command works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum CommandUnprovenReason {
+    /// The workload's strategy stops them before the new ones run.
+    StopsFirst,
+    /// The container has no readiness probe, so a new pod counts as ready once it starts.
+    NoReadinessProbe,
 }
 
 /// Why a new hostname gets no HTTPS.

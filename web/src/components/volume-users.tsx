@@ -11,6 +11,7 @@ import { useT } from "@/i18n"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 /** Why the disk cannot be restored over now, `held`: nothing once no service and no pod uses it.
+ * `users` names what uses it, once that is read.
  * `dialog` is the plan that stops a service. It stays while the list under it changes. */
 export function useDiskInUse(project: string, claim: string, enabled: boolean) {
   const read = useQuery({ ...volumeUsersQuery(project, claim), enabled })
@@ -19,7 +20,7 @@ export function useDiskInUse(project: string, claim: string, enabled: boolean) {
     enabled && (!read.data || read.data.errors.length > 0 || read.data.items.length > 0) ? (
       <InUse project={project} read={read} onStop={planner.plan} />
     ) : undefined
-  return { held, dialog: planner.dialog }
+  return { held, users: read.data?.items.map((user) => user.name) ?? [], dialog: planner.dialog }
 }
 
 type OnStop = ReturnType<typeof usePlanner>["plan"]
@@ -48,9 +49,9 @@ function InUse({
       </div>
     )
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className="flex flex-col divide-y divide-v2-border rounded-lg border border-v2-border">
       {read.data.items.map((user) => (
-        <li key={`${user.kind}/${user.name}`}>
+        <li key={`${user.kind}/${user.name}`} className="px-3 py-2.5">
           <User project={project} user={user} onStop={onStop} />
         </li>
       ))}
@@ -81,8 +82,8 @@ function User({
   const stop = () =>
     onStop({ title, changes: [{ op: "scale", workload: { kind, name }, replicas: 0 }] })
   return (
-    <div className="flex items-center justify-between gap-3 type-body text-main">
-      {t("restore.volume.inUse", name)}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 type-body text-main">
+      <span className="min-w-0 flex-1 basis-52">{t("restore.volume.inUse", name)}</span>
       <GateTip gate={gate}>
         <Button variant="secondary" size="sm" onClick={stop}>
           {title}

@@ -52,10 +52,10 @@ sudo /var/lib/rancher/rke2/bin/kubectl \
 | Reloader、监控、告警、通知配置 | 各自保留，由原控制器继续运行 |
 | 项目的 `zeabur.com/project` 标签和显示信息 | 保留，不影响工作负载运行 |
 | 成员的 RoleBinding／ClusterRoleBinding | `helm uninstall` 会保留，需要自行删除 |
-| `zeabur-s3-destinations` | Chart 标记为保留的 Namespace，已添加的目的地和密钥留在其中 |
+| `zeabur-s3-destinations` | Chart 标记为保留的 Namespace，已添加的存放位置和密钥留在其中 |
 | Zeabur Identity | Chart 安装的 Identity 会停止，账号和签名密钥留在 `zeabur-identity` Namespace。自己运行的 Identity（`identity.enabled=false`）照常运行 |
 
-备份使用的密钥已复制到各备份所在的 Namespace，运行时不会再读取 S3 目的地列表。删除列表不会撤销这些密钥，也不会删除远程备份。
+备份使用的密钥已复制到各备份所在的 Namespace，运行时不会再读取存放位置列表。删除列表不会撤销这些密钥，也不会删除远程备份。
 
 维护页和自定义错误页在项目内有自己的工作负载、Service 和配置。移除 Zeabur 开源版不会把维护中的域名自动切回应用。需要恢复流量时，先按[维护模式](../configure/maintenance.mdx)完成切换。
 
@@ -126,14 +126,14 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
   -l app.kubernetes.io/managed-by=zeabur,zeabur.com/api-token
 ```
 
-## 清理临时工具和目的地信息
+## 清理临时工具和存放位置信息
 
 ### 终端对象
 
-移除 chart 时，`zeabur-terminals` Namespace 和其中的 tools 副本会一起删除，服务器终端副本则会保留。关闭终端后，列出仍在的服务器终端副本：
+移除 chart 时，`zeabur-terminals` Namespace 和其中的 tools 副本会一起删除，服务器终端副本则会保留。关闭终端后，用 `kubectl get pods -n kube-system` 查找自己复制 `kubectl debug` 命令创建的 Pod。要列出 Zeabur 开源版创建且仍留在集群中的服务器终端 Pod，请运行：
 
 ```sh
-kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
+kubectl get pods --namespace kube-system -l zeabur.com/server-terminal
 ```
 
 确认没有正在使用的终端后，再按列表中的实际名称和 Namespace 删除：
@@ -142,20 +142,26 @@ kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
 kubectl delete pod <pod-name> --namespace <namespace>
 ```
 
+0.3 及更早版本的服务器终端使用另一个 Namespace。如果集群中还有它，请删除：
+
+```sh
+kubectl delete namespace zeabur-node-shell --ignore-not-found
+```
+
 服务器终端副本达到最长运行时间后会自行结束，但移除 Zeabur 开源版后就没有组件负责删除这些对象。调试容器会保留到原副本替换为止。仅为移除调试容器而重启应用会中断该副本，可以等下次部署时一起处理。
 
 删除终端副本不会自动还原在服务器终端中对主机所做的修改。
 
-### S3 目的地
+### 存放位置
 
-`zeabur-s3-destinations` 会保留已添加的目的地和密钥。要继续管理备份，就保留这个 Namespace。确定不再需要列表和原始凭证后，先查看对象，再删除此专用 Namespace：
+`zeabur-s3-destinations` 会保留已添加的存放位置和密钥。要继续管理备份，就保留这个 Namespace。确定不再需要列表和原始凭证后，先查看对象，再删除此专用 Namespace：
 
 ```sh
 kubectl get configmaps,secrets --namespace zeabur-s3-destinations
 kubectl delete namespace zeabur-s3-destinations
 ```
 
-这只会删除目的地列表和其中的机密变量，不会删除远程 bucket、备份，也不会删除已复制到其他 Namespace 的机密变量。要撤销密钥，先更新仍在使用这个密钥的备份，再到存储服务中停用密钥。
+这只会删除存放位置列表和其中的机密变量，不会删除远程 bucket、备份，也不会删除已复制到其他 Namespace 的机密变量。要撤销密钥，先更新仍在使用这个密钥的备份，再到存储服务中停用密钥。
 
 ## 同时移除 Zeabur Identity
 

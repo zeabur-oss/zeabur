@@ -4,8 +4,8 @@ test("a project is created from one name and opens the page for its first servic
   page,
 }) => {
   await page.goto("/projects")
-  await page.getByRole("button", { name: "New project" }).click()
-  const dialog = page.getByRole("dialog", { name: "New project" })
+  await page.getByRole("button", { name: "Create project" }).click()
+  const dialog = page.getByRole("dialog", { name: "Create project" })
   const name = dialog.getByRole("textbox", { name: "Name", exact: true })
   const create = dialog.getByRole("button", { name: "Create project" })
   await create.click()
@@ -24,12 +24,12 @@ test("a project is created from one name and opens the page for its first servic
 
 test("a name without Latin letters asks for the one in the cluster", async ({ page }) => {
   await page.goto("/projects")
-  await page.getByRole("button", { name: "New project" }).click()
-  const dialog = page.getByRole("dialog", { name: "New project" })
+  await page.getByRole("button", { name: "Create project" }).click()
+  const dialog = page.getByRole("dialog", { name: "Create project" })
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("線上商店")
   const cluster = dialog.getByRole("textbox", { name: "Name in the cluster" })
   await dialog.getByRole("button", { name: "Create project" }).click()
-  await expect(dialog).toContainText("Enter a name in Latin letters")
+  await expect(dialog).toContainText("enter a name in Latin letters")
   await cluster.fill("shop")
   await expect(dialog).toContainText("This name is in use.")
 })
@@ -53,8 +53,8 @@ test("a name taken by a namespace the person cannot see gets another suggestion"
     }),
   )
   await page.goto("/projects")
-  await page.getByRole("button", { name: "New project" }).click()
-  const dialog = page.getByRole("dialog", { name: "New project" })
+  await page.getByRole("button", { name: "Create project" }).click()
+  const dialog = page.getByRole("dialog", { name: "Create project" })
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Vault")
   await dialog.getByRole("button", { name: "Create project" }).click()
   await expect(dialog.getByRole("alert")).toContainText(

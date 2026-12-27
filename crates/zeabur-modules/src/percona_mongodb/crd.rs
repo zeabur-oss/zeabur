@@ -386,6 +386,9 @@ pub struct BackupStatus {
     /// What a restore names to use it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<String>,
+    /// The bucket it is in, as the storage was when the backup started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3: Option<S3>,
 }
 
 /// `PerconaServerMongoDBRestore`: a backup put into a cluster.
@@ -427,6 +430,9 @@ pub struct RestoreStatus {
     /// Where the restore is, in the same words as a backup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<BackupState>,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Where a backup is. The set may grow.

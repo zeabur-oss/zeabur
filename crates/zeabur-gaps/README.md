@@ -9,8 +9,9 @@ stable sentence keys with their values, so every client words them in its own la
 namespace's snapshot (workload conditions, pod templates and scheduling, the time of the read),
 the project's events and its `HTTPRoutes`, and returns what fails: a crash loop, a failed Job
 run, out of memory, an image that cannot be pulled, a failing probe, traffic that cannot reach
-it, a quota that blocks its pods, no node with room, a missing Secret or ConfigMap, and, for a
-failing service nothing else explains, the reason the cluster gave. Each has a cause, why (the
+it, a Service that selects no pod, replicas without DNS names, a quota that blocks its pods, no
+node with room, a missing Secret or ConfigMap, and, for a failing service nothing else explains,
+the reason the cluster gave. Each has a cause, why (the
 rule that applies), a fix and the evidence (status fields and events) it rests on, and a fault:
 where the cause lies (the code, the configuration, the cluster, a component, an upstream
 registry) and who can remove it (you, a cluster administrator, the component's owner). See the
@@ -47,8 +48,7 @@ fix names where the gap is closed and holds no value.
 |---|---|
 | `ephemeral-data` | an official database image whose data directory is on no persistent volume |
 | `dangling-route` | an Ingress or HTTPRoute without its Service, port, Gateway or parent, or that its Gateway refuses |
-| `service-selector` | a Service whose selector matches no workload of the project |
-| `stateful-service` | a StatefulSet with more than one replica without its governing Service |
+| `service-selector` | a Service whose selector matches no workload of the project, when no workload has its name |
 | `hpa-metric` | an autoscaler that cannot read what it scales by |
 | `paused-rollout` | a paused Deployment with a change that is not rolled out |
 | `claim-lost` | a claim whose volume is gone |

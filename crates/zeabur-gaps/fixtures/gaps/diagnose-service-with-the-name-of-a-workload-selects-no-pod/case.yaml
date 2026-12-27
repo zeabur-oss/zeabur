@@ -1,0 +1,5 @@
+description: Service api has the name of Deployment api and a selector that matches no pod, so an HTTPRoute to it leads nowhere, while the pods of api are ready. It is told once, by its cause.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: api

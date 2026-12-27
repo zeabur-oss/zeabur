@@ -21,6 +21,7 @@ use zeabur_model::kernel::names::{LABEL_DATABASE, LABEL_OBJECT_STORAGE};
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
 use crate::json::{ReadError, meta_of};
+use crate::owned::made_for;
 use crate::plan::Fetched;
 
 /// The labels Zeabur puts on what it creates for a database or an object store.
@@ -56,7 +57,7 @@ pub(crate) struct Made {
 }
 
 /// The root an object was made for, by `label`.
-fn made_for<'a>(meta: &'a ObjectMeta, label: &str) -> Option<&'a str> {
+fn root_of<'a>(meta: &'a ObjectMeta, label: &str) -> Option<&'a str> {
     meta.labels.as_ref()?.get(label).map(String::as_str)
 }
 
@@ -119,14 +120,15 @@ pub(crate) fn made(
             objects.iter().find_map(|(o, meta)| {
                 LABELS
                     .into_iter()
-                    .filter_map(|other| Some((other, made_for(meta, other)?)))
+                    .filter_map(|other| Some((other, root_of(meta, other)?)))
                     .find(|made| *made != (label, name) && mentions(&o.object, secret))
                     .map(|(_, root)| root.to_owned())
             })
         })
     };
     for (object, meta) in &objects {
-        if made_for(meta, label) != Some(name) || owned(meta) || object.resource == *resource {
+        if !made_for(meta, None, Some((label, name))) || owned(meta) || object.resource == *resource
+        {
             continue;
         }
         let is_secret = object.resource.group.is_empty() && object.resource.resource == "secrets";

@@ -19,6 +19,7 @@ pub mod history;
 use std::collections::BTreeMap;
 
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::adapters::provenance::{MANAGED_BY_LABEL, managed_by};
 
 use self::crd::{VMProbe, VmProbeSpec, VmProbeStaticTargets, VmProbeTargets, VmProberSpec};
@@ -97,10 +98,11 @@ pub fn probe(namespace: &str, name: &str, url: &str) -> VMProbe {
     probe
 }
 
-/// Whether [`probe`] made `probe`, so it goes with its domain. One a person wrote does not say so.
+/// Whether [`probe`] made the probe with this `metadata`, so it goes with its domain. One a person
+/// wrote does not say so.
 #[must_use]
-pub fn is_ours(probe: &VMProbe) -> bool {
-    managed_by(&probe.metadata) == Some(MANAGED_BY)
+pub fn is_ours(metadata: &ObjectMeta) -> bool {
+    managed_by(metadata) == Some(MANAGED_BY)
 }
 
 /// The URLs `probe` checks.

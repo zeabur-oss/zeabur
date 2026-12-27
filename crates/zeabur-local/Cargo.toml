@@ -31,3 +31,4 @@ tokio.workspace = true
 zeabur-kube = { workspace = true, features = ["memory"] }
 serde_json.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

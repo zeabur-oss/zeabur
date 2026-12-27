@@ -15,6 +15,7 @@ use base64::Engine as _;
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 use zeabur_core::problem::Status;
+use zeabur_kube::kind_schema::{Additional, GroupVersionKind, KindSchema, Schema};
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody,
     WriteRequest,
@@ -601,6 +602,47 @@ pub(crate) async fn a_secret_read_generically_keeps_its_keys_but_not_its_values(
     assert_eq!(revealed["user"], b"admin-value");
 }
 
+pub(crate) async fn apply_prunes_only_omitted_fields_owned_exclusively(
+    cluster: &impl Cluster,
+    namespace: &str,
+) {
+    let target = config_map(namespace, "prune");
+    let body = |data| {
+        json!({"apiVersion":"v1","kind":"ConfigMap",
+        "metadata":{"name":"prune","namespace":namespace},"data":data})
+    };
+    let other = |data| WriteBody::ApplyAs {
+        field_manager: "contract-other",
+        object: body(data),
+        force: false,
+    };
+    let first = WriteBody::Apply(body(json!({"old":"yes","shared":"yes","keep":"first"})));
+    cluster.write(&write(&target, first, false)).await.unwrap();
+    let shared = other(json!({"shared":"yes","theirs":"yes"}));
+    cluster.write(&write(&target, shared, false)).await.unwrap();
+    let patch = WriteBody::MergePatch(json!({"data":{"extra":"patched"}}));
+    cluster.write(&write(&target, patch, false)).await.unwrap();
+    assert_eq!(text(&stored(cluster, &target).await, "/data/old"), "yes");
+    let next = WriteBody::Apply(body(json!({"keep":"next"})));
+    let expected = json!({"shared":"yes","theirs":"yes","keep":"next","extra":"patched"});
+    let preview = cluster
+        .write(&write(&target, next.clone(), true))
+        .await
+        .unwrap();
+    assert_eq!(preview.object.unwrap().get("data"), Some(&expected));
+    assert_eq!(text(&stored(cluster, &target).await, "/data/old"), "yes");
+    cluster.write(&write(&target, next, false)).await.unwrap();
+    assert_eq!(stored(cluster, &target).await.get("data"), Some(&expected));
+    cluster
+        .write(&write(&target, other(json!({"theirs":"yes"})), false))
+        .await
+        .unwrap();
+    assert_eq!(
+        stored(cluster, &target).await.get("data"),
+        Some(&json!({"keep":"next","theirs":"yes","extra":"patched"}))
+    );
+}
+
 /// Given a ConfigMap whose field another manager applied, when Zeabur applies another value
 /// without `force`, then kube-apiserver refuses it with `409 Conflict` and a
 /// `FieldManagerConflict` cause that names the field and the manager [k8s-ssa-conflicts]; a dry
@@ -663,4 +705,53 @@ pub(crate) async fn an_apply_conflicts_on_a_field_another_manager_owns_until_it_
         .write(&write(&target, WriteBody::Apply(body("slower")), false))
         .await
         .expect("Zeabur owns the field now");
+}
+
+/// The names of the schemas that `schema` refers to, itself and inside it.
+fn references(schema: &Schema) -> Vec<&str> {
+    let additional = match &schema.additional_properties {
+        Some(Additional::Schema(schema)) => Some(schema.as_ref()),
+        Some(Additional::Allowed(_)) | None => None,
+    };
+    schema
+        .properties
+        .values()
+        .chain(additional)
+        .chain(schema.items.as_deref())
+        .chain(&schema.all_of)
+        .chain(&schema.any_of)
+        .chain(&schema.one_of)
+        .flat_map(references)
+        .chain(schema.reference.as_deref())
+        .collect()
+}
+
+/// The cluster describes a kind with every schema it refers to, by the names of Kubernetes'
+/// published OpenAPI document, and says so when it does not know a kind.
+pub(crate) async fn a_kind_is_described_with_every_schema_it_refers_to(cluster: &impl Cluster) {
+    let kind = |kind: &str| GroupVersionKind {
+        group: "apps".to_owned(),
+        version: "v1".to_owned(),
+        kind: kind.to_owned(),
+    };
+    let KindSchema { root, defs } = cluster
+        .kind_schema(&kind("Deployment"))
+        .await
+        .expect("read the schema")
+        .expect("Deployment is described");
+
+    assert!(root.properties.contains_key("spec"), "{root:?}");
+    let container = &defs["io.k8s.api.core.v1.Container"];
+    assert_eq!(container.required, ["name"]);
+    assert_eq!(
+        container.properties["image"].type_.as_deref(),
+        Some("string")
+    );
+    assert!(container.properties["image"].description.is_some());
+    for reference in defs.values().chain([&root]).flat_map(references) {
+        let name = reference.strip_prefix("#/$defs/").expect(reference);
+        assert!(defs.contains_key(name), "{name} is not in $defs");
+    }
+    let unknown = cluster.kind_schema(&kind("Deploiement")).await;
+    assert_eq!(unknown.expect("read the schema"), None);
 }

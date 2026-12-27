@@ -45,7 +45,7 @@ mod tests {
             }))],
             services: vec![from::<Service>(json!({
                 "metadata": {"name": "web", "namespace": "shop", "resourceVersion": "7"},
-                "spec": {"selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": 3000}]}
+                "spec": {"selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": "http"}]}
             }))],
             secrets: vec![SecretSummary {
                 secret: from::<Secret>(
@@ -157,7 +157,7 @@ mod tests {
         );
         let target = &domain["hops"][6];
         assert_eq!(target["expected"], "8080");
-        assert_eq!(target["saw"], "3000");
+        assert_eq!(target["saw"], "http");
 
         let private = &trace["routes"][1];
         assert_eq!(private["kind"], "private");
@@ -194,6 +194,76 @@ mod tests {
         let (_, again) = send(&app, "GET", TRACE, None).await;
         assert_eq!(again["routes"][0]["status"], "unknown", "{again}");
         assert_eq!(again["diagnoses"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_target_port_the_containers_do_not_declare_is_unknown_and_nothing_is_offered() {
+        let cluster = cluster(1);
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.services[0].spec = Some(from(
+                json!({"selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": 3000}]}),
+            ));
+        });
+        let app = app(&cluster, &[]);
+        let (status, trace) = send(&app, "GET", TRACE, None).await;
+        assert_eq!(status, StatusCode::OK, "{trace}");
+        let private = &trace["routes"][1];
+        assert_eq!(
+            hops(private),
+            pairs(&[
+                ("service", "ok"),
+                ("targetPort", "unknown"),
+                ("ready", "ok")
+            ])
+        );
+        assert_eq!(private["hops"][1]["saw"], "3000");
+        assert_eq!(private["fix"], Value::Null, "{private}");
+        let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(project["services"][0]["diagnoses"], json!([]), "{project}");
+    }
+
+    #[tokio::test]
+    async fn a_target_port_is_offered_only_from_the_ports_of_its_protocol() {
+        for (ports, offered) in [
+            (
+                json!([{"name": "http", "containerPort": 5353, "protocol": "UDP"}]),
+                None,
+            ),
+            (
+                json!([{"name": "http", "containerPort": 5353, "protocol": "UDP"},
+                    {"name": "web", "containerPort": 8080}]),
+                Some(8080),
+            ),
+        ] {
+            let cluster = cluster(1);
+            cluster.update(|s| {
+                let shop = s.objects.get_mut("shop").unwrap();
+                let spec = shop.deployments[0].spec.as_mut().unwrap();
+                spec.template.spec.as_mut().unwrap().containers[0].ports = Some(from(ports));
+                shop.services[0].spec = Some(from(json!({"selector": {"app": "web"}, "ports": [
+                    {"name": "http", "port": 80, "targetPort": "http"},
+                    {"name": "dns", "port": 53, "targetPort": "http", "protocol": "UDP"}]})));
+            });
+            let app = app(&cluster, &[]);
+            let (_, trace) = send(&app, "GET", TRACE, None).await;
+            let private = &trace["routes"][1];
+            assert_eq!(private["status"], "failed", "{trace}");
+            let written = private["fix"]["changes"][0]["yaml"].as_str().map(|yaml| {
+                let service: Value = serde_json::from_str(yaml).unwrap();
+                service["spec"]["ports"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|port| port["targetPort"].clone())
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(
+                written,
+                offered.map(|port: i32| vec![json!(port), json!("http")]),
+                "{trace}"
+            );
+        }
     }
 
     #[tokio::test]

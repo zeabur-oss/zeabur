@@ -4,3 +4,4 @@
 pub(crate) mod config;
 pub mod creatable;
 pub mod objects;
+pub mod schemas;

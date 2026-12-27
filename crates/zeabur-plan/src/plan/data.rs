@@ -225,11 +225,12 @@ impl Planner<'_> {
                 | RelationKind::Route
                 | RelationKind::ScaleTarget
                 | RelationKind::Owner
-                | RelationKind::ThroughOwner => continue,
+                | RelationKind::ThroughOwner
+                | RelationKind::Declared => continue,
             };
             *readers.entry(relation.workload.clone()).or_default() |= environment;
         }
-        let mut env_readers = BTreeSet::new();
+        let mut needs_restart = BTreeSet::new();
         let mut reloaded = BTreeSet::new();
         for (reference, reads_env) in readers {
             self.impact.insert(reference.clone());
@@ -250,8 +251,14 @@ impl Planner<'_> {
                     .is_some_and(|r| r.follows(kind == DataKind::Secret, name));
             if follows {
                 reloaded.insert(reference);
-            } else if reads_env {
-                env_readers.insert(reference);
+            } else if reads_env
+                || self
+                    .workload(&reference)
+                    .ok()
+                    .and_then(zeabur_graph::Workload::pod_spec)
+                    .is_some_and(|spec| zeabur_graph::mounts_subpath(spec, &object))
+            {
+                needs_restart.insert(reference);
             }
         }
         if !reloaded.is_empty() {
@@ -260,9 +267,9 @@ impl Planner<'_> {
                 confirmed: self.input.cluster.reloader == Some(true),
             });
         }
-        if !env_readers.is_empty() {
+        if !needs_restart.is_empty() {
             self.warnings.push(Warning::RestartNeeded {
-                workloads: env_readers.into_iter().collect(),
+                workloads: needs_restart.into_iter().collect(),
             });
         }
     }

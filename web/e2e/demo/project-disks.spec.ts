@@ -7,7 +7,7 @@ test("the disks of a project are one page, with one action on each", async ({ pa
   await expect(page).toHaveURL(/\/projects\/shop\/data$/)
   const table = page.getByRole("main").getByRole("table")
   await expect(table.getByRole("row", { name: /redis/ })).toContainText("of 2 GiB used")
-  await expect(table.getByRole("row", { name: /old-uploads/ })).toContainText("Unused")
+  await expect(table.getByRole("row", { name: /old-uploads/ })).toContainText("No Pod using it")
 
   await table.getByRole("button", { name: "Edit redis" }).click()
   const drawer = page.getByRole("dialog")
@@ -48,13 +48,16 @@ test("a disk whose backups can't be restored is deleted with the offer to back u
     return page.getByRole("dialog", { name: "Delete old-uploads" })
   }
   await expect(await deletionOf({ restorableTo: "2026-10-26T02:00:00Z" })).toContainText(
-    "the files can be restored from it",
+    "Its last backup is from",
   )
-  const none = await deletionOf({})
-  await expect(none).toContainText("This disk has no backup to restore from")
+  const ran = await deletionOf({})
+  await expect(ran).toContainText(/Its last backup ended .* Can't tell whether it can still be/)
+  await expect(ran.getByRole("button", { name: "Back up first" })).toBeVisible()
+  const none = await deletionOf({ points: [], backedUp: false })
+  await expect(none).toContainText("This disk has no backup.")
   await expect(none.getByRole("button", { name: "Back up first" })).toBeVisible()
-  await expect(await deletionOf({ state: "unknown" })).toContainText(
-    "can't tell whether this disk has a backup",
+  await expect(await deletionOf({ state: "unknown", points: [] })).toContainText(
+    "Can't tell whether this disk has a backup",
   )
 })
 
@@ -76,7 +79,7 @@ test("claims that could not be read are not reported as no disks", async ({ page
     await route.fulfill({ response, json: { ...(await response.json()), services: [] } })
   })
   await page.goto("/projects/blog/data")
-  await expect(page.getByRole("main")).toContainText("Not every disk could be read")
+  await expect(page.getByRole("main")).toContainText("Couldn't read some disks")
   await expect(page.getByRole("main")).not.toContainText("This project has no disks")
 })
 

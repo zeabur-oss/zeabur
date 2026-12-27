@@ -10,7 +10,8 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, planned_and_applied, send};
+    use crate::common::{app, send};
+    use crate::support::planned_and_applied;
 
     const API: &str = "seaweed.seaweedfs.com/v1";
 

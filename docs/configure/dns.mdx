@@ -22,7 +22,7 @@ A wildcard covers only one level of names. `*.example.com` covers `web-shop.exam
 
 ## Find the records to add in Zeabur OSS
 
-Go to **Cluster** → **Settings** → **Addresses of new services** and click **Edit**. Each application domain lists the records to add, including the type, name, and value, with copy buttons. It also shows whether the domain currently resolves to the cluster. After adding the records at your DNS provider, return here and click **Check again**.
+Go to **Cluster** → **Settings** → **Addresses of new services** and click **Edit** or **Use your own domain**. Save a new domain first, then open the form again to check it. Each application domain lists the records to add, including the type, name, and value, with copy buttons. It also shows whether the domain currently resolves to the cluster. After adding the records at your DNS provider, return here and click **Check again**.
 
 Start with a TTL of 300 seconds so corrections take effect sooner if you enter something incorrectly. Once you've confirmed the records work, you can increase it.
 
@@ -66,7 +66,7 @@ Click **Save**, then return to **Addresses of new services** in Zeabur OSS and c
 
 With the gray cloud, Let's Encrypt connects directly to the server for HTTP-01 validation, and Zeabur OSS's check also returns the server's address.
 
-To turn on the orange cloud (**Proxied**) and route traffic through Cloudflare, set Cloudflare's SSL/TLS mode to **Full (strict)**. DNS will then return Cloudflare's addresses, and Zeabur OSS will show the domain as **Points elsewhere**.
+To turn on the orange cloud (**Proxied**) and route traffic through Cloudflare, set Cloudflare's SSL/TLS mode to **Full (strict)**. DNS will then return Cloudflare's addresses. The form lists them and says that this is expected behind a CDN or proxy.
 
 ### Route 53
 
@@ -143,13 +143,13 @@ kubectl -n zeabur get configmap zeabur-settings -o jsonpath='{.data.domain-suffi
 
 If there's no output, Zeabur OSS uses the value from installation.
 
-Address the records should point to: Zeabur OSS reads the Ingress `status.loadBalancer`, which holds the ingress's external address:
+Address the records should point to: Zeabur OSS uses the records set under **Cluster** → **Settings** → **Public address of the cluster**. If there are none, it reads the Ingress `status.loadBalancer`, which holds the ingress's external address:
 
 ```sh
 kubectl get ingress -A
 ```
 
-The `ADDRESS` column contains the value to use in the A or AAAA record. If it's empty, the ingress hasn't received an external address yet. Ask the cluster administrator for the server's public IP address.
+The `ADDRESS` column contains the value to use in the A or AAAA record. If it is a hostname, use a CNAME record. If it's empty, the ingress hasn't received an external address yet. Ask the cluster administrator for the server's public IP address.
 
 ## Verify the result
 

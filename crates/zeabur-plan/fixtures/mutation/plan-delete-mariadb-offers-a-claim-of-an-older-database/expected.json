@@ -1,0 +1,51 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "MariaDB",
+        "name": "shop"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "storage-shop-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "4"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "MariaDB",
+        "name": "shop"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "shop"
+        }
+      ]
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "storage-shop-0"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "storage-shop-1"
+      },
+      "reason": "notSelected"
+    }
+  ]
+}

@@ -1,8 +1,11 @@
 //! Checks that join namespace objects. Findings describe observable state, never a live probe.
 
-use zeabur_graph::workloads;
-use zeabur_model::{Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity};
+use std::collections::BTreeSet;
 
+use zeabur_graph::workloads;
+use zeabur_model::{Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, WorkloadKind};
+
+use crate::diagnose::traffic::{governing, matches, selector_of, written};
 use crate::{Input, Rule};
 
 pub(crate) struct Check {
@@ -71,12 +74,6 @@ pub(crate) static UNMATCHED: Check = Check {
     path: "concepts/services-networking/service",
     inspect: unmatched,
 };
-pub(crate) static GOVERNING: Check = Check {
-    id: GapRule::StatefulService,
-    title: "StatefulSets",
-    path: "concepts/workloads/controllers/statefulset",
-    inspect: governing,
-};
 pub(crate) static PAUSED: Check = Check {
     id: GapRule::PausedRollout,
     title: "Deployments",
@@ -122,70 +119,36 @@ fn metric(check: &Check, input: &Input<'_>) -> Vec<Gap> {
         .collect()
 }
 
+/// A Service whose selector matches nothing. One with the name of a workload, or that gives a
+/// workload's replicas their names, is in the diagnosis of that service; no other tells whose it
+/// is.
 fn unmatched(check: &Check, input: &Input<'_>) -> Vec<Gap> {
     if !input.services_readable || input.cluster.workloads_incomplete {
         return vec![];
     }
     let snap = input.snapshot;
     let templates = workloads(snap);
+    let told: BTreeSet<&str> = templates
+        .iter()
+        .filter(|w| !matches!(w.kind(), WorkloadKind::Job | WorkloadKind::CronJob))
+        .flat_map(|w| [Some(w.name()), governing(*w)])
+        .flatten()
+        .collect();
     let labels: Vec<_> = templates
         .iter()
         .filter_map(|w| w.pod_template()?.metadata.as_ref()?.labels.as_ref())
         .chain(snap.pods.iter().filter_map(|p| p.metadata.labels.as_ref()))
         .collect();
-    let mut out = Vec::new();
-    for svc in &snap.services {
-        let Some(spec) = &svc.spec else { continue };
-        let Some(sel) = spec.selector.as_ref().filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        if spec.type_.as_deref() == Some("ExternalName")
-            || labels
-                .iter()
-                .any(|l| sel.iter().all(|(k, v)| l.get(k) == Some(v)))
-        {
-            continue;
-        }
-        let required = sel
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        out.push(check.finding(
-            ObjectReference::field("Service", name(&svc.metadata), "spec.selector".into()),
-            Message::new("gap.unmatched").with("selector", required),
-        ));
-    }
-    out
-}
-
-fn governing(check: &Check, input: &Input<'_>) -> Vec<Gap> {
-    if !input.services_readable {
-        return vec![];
-    }
-    input
-        .snapshot
-        .stateful_sets
+    snap.services
         .iter()
-        .filter_map(|sts| {
-            let spec = sts.spec.as_ref()?;
-            // The Service gives each replica an address for the others. One alone needs none.
-            if spec.replicas.unwrap_or(1) < 2 {
-                return None;
-            }
-            let target = spec.service_name.as_deref().filter(|n| !n.is_empty())?;
-            if input
-                .snapshot
-                .services
-                .iter()
-                .any(|s| name(&s.metadata) == target)
-            {
-                return None;
-            }
-            Some(check.finding(
-                ObjectReference::object("StatefulSet", name(&sts.metadata)),
-                Message::new("gap.governing").with("backend", target),
-            ))
+        .filter(|service| !told.contains(name(&service.metadata)))
+        .filter_map(|service| Some((service, selector_of(service)?)))
+        .filter(|(_, selector)| !labels.iter().any(|l| matches(selector, l)))
+        .map(|(service, selector)| {
+            check.finding(
+                ObjectReference::field("Service", name(&service.metadata), "spec.selector".into()),
+                Message::new("gap.unmatched").with("selector", written(selector)),
+            )
         })
         .collect()
 }

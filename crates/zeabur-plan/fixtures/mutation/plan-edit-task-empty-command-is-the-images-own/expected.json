@@ -1,0 +1,18 @@
+{
+  "impact": [{"kind": "CronJob", "name": "nightly"}],
+  "objects": [
+    {
+      "target": {"kind": "CronJob", "name": "nightly"},
+      "write": {
+        "type": "patch",
+        "operations": [
+          {"op": "test", "path": "/metadata/resourceVersion", "value": "12"},
+          {"op": "test", "path": "/spec/jobTemplate/spec/template/spec/containers/0/name", "value": "app"},
+          {"op": "remove", "path": "/spec/jobTemplate/spec/template/spec/containers/0/args"},
+          {"op": "remove", "path": "/spec/jobTemplate/spec/template/spec/containers/0/command"}
+        ]
+      }
+    }
+  ],
+  "warnings": []
+}

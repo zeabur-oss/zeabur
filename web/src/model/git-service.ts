@@ -11,6 +11,7 @@ import {
   type ImageService,
 } from "@/model/image-service"
 import type { Profile } from "@/model/pod-security"
+import { startField, startInvalid, startText } from "@/model/start-command"
 import { isNotInstalled } from "@/lib/status"
 
 type Change = Schemas.Change
@@ -27,7 +28,7 @@ export type Access = "public" | "deployKey" | "token" | "githubApp"
 
 export interface GitService extends Pick<
   ImageService,
-  "name" | "port" | "publicUrl" | "host" | "security"
+  "name" | "port" | "publicUrl" | "host" | "security" | "start"
 > {
   variables: Schemas.NameValue[]
   url: string
@@ -84,6 +85,7 @@ export const newGitService = (): GitService => ({
   host: "",
   variables: [],
   security: "restricted",
+  start: startText(undefined),
 })
 
 /** The profile a build's image suits: Railpack's images run as user 1000, and a Dockerfile's as
@@ -102,11 +104,18 @@ const BRANCH = new RegExp(rules["BuildSource.git.branch"].pattern)
  * access the form sends depends on it. */
 export type UrlProblem = "empty" | "pending" | "invalid" | "unread" | undefined
 
+/** Whether `url` holds a user name or password besides the plain user of an SSH address. */
+export function namesLogin(url: string): boolean {
+  const [, scheme = "", user] = /^\s*(?:([^:/@]+):\/\/)?(.*)@/s.exec(url) ?? []
+  return user !== undefined && (/^https?$/i.test(scheme) || user.includes(":"))
+}
+
 export function urlProblem(
   url: string,
   read: { current: boolean; answered: boolean; refused: boolean; failed: boolean },
 ): UrlProblem {
   if (url.trim() === "") return "empty"
+  if (namesLogin(url)) return "invalid"
   if (!read.current) return "pending"
   if (read.refused) return "invalid"
   if (read.failed) return "unread"
@@ -148,6 +157,7 @@ export function builtProblems(
     dockerfile: pathProblem(form.dockerfile),
     env: badEnv,
     buildEnv: badBuildEnv,
+    start: startInvalid(form.start),
   }
 }
 
@@ -174,6 +184,7 @@ export type BuiltService = Pick<
   | "host"
   | "variables"
   | "security"
+  | "start"
   | "method"
   | "buildVariables"
   | "directory"
@@ -256,6 +267,7 @@ export function builtServiceChange(
     ...(port && form.publicUrl ? { host: form.host.trim() } : {}),
     variables: form.variables,
     security: form.security,
+    ...startField(form.start),
     build: { ...build, buildVariables: form.buildVariables },
   }
 }
@@ -288,6 +300,10 @@ export const methodOf = (build: Build): BuildMethod =>
 const branchField = (ref: string | null | undefined) =>
   !ref || ref === "HEAD" ? "" : ref.replace(/^refs\/(heads|tags)\//, "")
 
+export function gitInstallation(current: GitSource | undefined, url: string, listed?: number) {
+  return current?.access === "githubApp" && url === current.url ? current.installationId : listed
+}
+
 /** The form for a Build as it is: its repository, branch, paths and method. Credentials stay in
  * their Secret: an SSH address reads with its deploy key, credentials over HTTPS with a token typed
  * again; a repository the GitHub App reads resolves to the App as in "Deploy from Git". */
@@ -302,6 +318,7 @@ export function gitSourceOf(build: Build | undefined): GitSource {
     directory: build.contextDir ?? "",
     dockerfile: build.dockerfile ?? "",
     access,
+    installationId: build.installationId ?? undefined,
   }
 }
 

@@ -103,7 +103,7 @@ test("history in each state: not allowed, not answering, cut at the limit", asyn
   await stub(page, logHistory({ error: down }))
   await page.reload()
   await chooseRun(page, "Last hour")
-  await expect(logs).toContainText("The log store did not respond")
+  await expect(logs).toContainText("The log store didn't respond")
   await expect(logs).toContainText("VictoriaLogs did not answer in 30 s")
 
   await stub(
@@ -140,12 +140,12 @@ test("a container that has not started says so and stays, instead of reloading",
   })
   await page.goto(logsPage)
   const logs = page.getByRole("tabpanel", { name: "Logs" })
-  await expect(logs).toContainText("No log yet: the container has not started.")
+  await expect(logs).toContainText("No log yet: the container hasn't started.")
   // The project is read again; the log is not read again with it.
   const projectPath = `/api/v1/projects/${encodeURIComponent(namespace)}`
   const again = page.waitForResponse((r) => new URL(r.url()).pathname === projectPath)
   await comeBack(page)
   await again
-  await expect(logs).toContainText("No log yet: the container has not started.")
+  await expect(logs).toContainText("No log yet: the container hasn't started.")
   expect(reads()).toBe(1)
 })

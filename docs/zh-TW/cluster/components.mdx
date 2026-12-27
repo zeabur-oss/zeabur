@@ -7,7 +7,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 ![已安裝的元件，以及可以安裝的元件](../images/shots/cluster-components.avif)
 
-記憶體的數字來自 Zeabur Catalog 在新叢集上量到的 Pod 用量。會做工作的元件，例如建置，數字包含一次這種工作：Zeabur Builder 的數字是跑一次建置的用量。Zeabur 開源版不檢查叢集有沒有這麼多空閒記憶體，請和**叢集** → **節點**上的剩餘記憶體比較。
+記憶體的數字來自 Zeabur Catalog 在新叢集上量到的 Pod 用量。會做工作的元件，例如建置，數字包含一次這種工作：Zeabur Builder 的數字是跑一次建置的用量。Zeabur 開源版不檢查叢集有沒有這麼多空閒記憶體，請和**叢集** → **伺服器**上的剩餘記憶體比較。
 
 ## 開始之前
 
@@ -26,7 +26,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 | **運作中** | Pod 已就緒。 | 無 |
 | **已安裝** | 已經裝好，但 Zeabur 開源版無法得知 Pod 是否就緒。 | 無 |
 
-按一下元件，可以看版本、安裝來源（K3s、HelmChart 或 Helm）、授權和偵測依據。跨大版本的更新會標**大版本**，版本比 Zeabur Catalog 測過的還新時會標**比已測試版本新**。
+按一下元件，可以看版本、安裝來源（K3s、HelmChart 或 Helm）、授權和偵測依據。跨大版本的更新會標**主版本更新**，版本比 Zeabur Catalog 測過的還新時會標**比已測試版本新**。
 
 **可以安裝**依名稱列出其他元件。上方的搜尋欄可以用名稱或用途找元件。
 
@@ -45,7 +45,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 在元件旁按**安裝**，會打開元件的面板，說明它負責什麼，以及比較常改的設定，例如日誌保留多久。多數叢集用預設值就可以。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
 
-其餘的設定在**其他設定和 YAML**，例如記憶體上限；**安裝步驟**會列出每個步驟要寫入的物件，按物件可以看 YAML。元件的每個 chart 也有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 開源版會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，再次安裝元件時會保留。如果你在表單裡存了同一個鍵，會以表單的值為準。必填的 Secret 值在面板上各有一欄，選填的收在這裡。
+其餘的設定在**其他設定和 YAML**，例如記憶體上限；**安裝步驟**會列出每個步驟要寫入的物件，按物件可以看 YAML。元件的每個 chart 也有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 開源版會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，再次安裝元件時會保留。如果編輯期間有人改了設定，按**保留我的修改並重新檢查**，沒改過的欄位就會帶入最新的值。確認後再儲存。必填的 Secret 值在面板上各有一欄，選填的收在這裡。
 
 表單裡的設定，改的是和 YAML 欄位同一份設定值。很少人會改的設定，例如 Longhorn 的 `csi.attacherReplicaCount`，放在**其他設定和 YAML**，名稱和 chart 裡的一樣。是非設定是開關；只有幾種選擇的設定是下拉選單；Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選；其他清單（例如 CrowdSec 永不封鎖的位址）是文字欄位，每行填一個。按**恢復預設值**會改回 Zeabur Catalog 的值。
 
@@ -67,6 +67,8 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 ## 修改元件的設定值
 
+增加伺服器後，**叢集** → **概覽**的**建議**可能會請你讓 Longhorn 把新磁碟區的資料多存幾份，或讓 Traefik 多跑一個副本，這樣有一台伺服器停機時也能繼續運作。有兩台伺服器可以執行 Longhorn 時，建議存 2 份，三台以上建議存 3 份；Traefik 建議 2 個副本。叢集管理員按**檢視設定**會開啟設定並填好建議值，儲存後才會生效。已經建立的磁碟區份數不變。自己設定過的值，之後不會再出現建議。
+
 要修改 Zeabur 開源版安裝的元件的設定值，請按一下元件，改好後按**儲存變更**；或用 `kubectl` 改 `kube-system` 裡和 chart 同名的 `HelmChartConfig` 的 `spec.values`：
 
 ```sh
@@ -75,7 +77,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zeabur OSS 不會改掉這個 `HelmChartConfig`：在那裡設的值，Zeabur OSS 安裝或升級元件時會保留，表單也會顯示它。
 
-不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur 開源版會用 Zeabur Catalog 的設定值重新寫入它。如果 kubectl 或其他工具改過 Zeabur 開源版要寫入的欄位，面板會列出每個欄位、設定它的工具、目前的值和變更後的值。想保留的修改，請先搬到 `HelmChartConfig`，再按**改用 Zeabur 的設定**。如果欄位是 Flux 或 Argo CD 設的，它同步時會再寫回去，請改它同步的儲存庫。
+不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur 開源版會用 Zeabur Catalog 的設定值重新寫入它。如果 kubectl 或其他工具改過 Zeabur 開源版要寫入的欄位，面板會列出每個欄位、設定它的工具、目前的值和變更後的值。想保留的修改，請先搬到 `HelmChartConfig`，再按**改用 Zeabur 開源版的設定**。如果欄位是 Flux 或 Argo CD 設的，它同步時會再寫回去，請改它同步的儲存庫。
 
 ## 用 zeaburctl 安裝
 
@@ -103,6 +105,10 @@ zeaburctl components export velero --format argocd
 一次要裝好幾個時，把 ID 都寫上，例如 `zeaburctl components export zeabur-builder keel`，內容會依序接在一起。
 
 預設印出 K3s/RKE2 的 `HelmChart`，由叢集內建的 helm-controller 安裝。其他叢集用 `--format` 改成 `helm`、`flux` 或 `argocd`。元件要填的值會留成 `<名稱>`，先換成實際的值，再用 `kubectl apply --server-side --field-manager zeabur -f` 套用，或提交到 GitOps 儲存庫。指令說明見 [zeaburctl](../reference/zeaburctl.mdx#components-export)。
+
+元件需要密碼或金鑰時，檔案開頭會有建立它們的 `kubectl create secret` 指令。第一次套用檔案之前執行一次就好。檔案裡沒有這些 Secret，所以再次套用時，現有的金鑰不會變。
+
+要更新元件，用新版的 `zeaburctl` 再匯出一次，然後套用新檔案，或是在儲存庫裡用它換掉舊檔案。開頭的指令不用再執行：Secret 已經存在時，`kubectl create` 會拒絕。如果 Argo CD 開了 prune，而儲存庫裡有舊版匯出的 Secret，請把這個 Secret 和真正的值留在儲存庫，因為從儲存庫消失的物件會被 Argo CD 刪除。
 
 保留匯出內容裡的 Namespace 物件，不要自己建立元件的 Namespace。`zeabur.com/platform: "true"` 標籤讓元件能通過專案的連線規則，`pod-security.kubernetes.io/*` 標籤則設定元件的 Pod Security 等級。如果 Namespace 已經存在，套用匯出的內容就會加上標籤。
 
@@ -177,17 +183,15 @@ spec:
 
 把 `10.0.0.0/8` 換成你的負載平衡器位址。RKE2 上把 `metadata.name` 改成 `rke2-traefik`，存成 `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`。chart 有哪些值，請看 chart 自己的文件。RKE2 的 chart 都在 [RKE2 charts 儲存庫](https://github.com/rancher/rke2-charts/tree/main/charts)。
 
-要還原，先刪掉這個檔案，再刪掉物件（RKE2 上是 `rke2-traefik`）。只刪檔案不會刪掉叢集裡的物件：
+要復原這項設定，從檔案的 `valuesContent` 移除這幾行再存檔。叢集會重新套用這個檔案，helm-controller 接著升級 Chart，不再帶這項設定。檔案裡的其他設定都會保留。
 
-```sh
-kubectl delete helmchartconfig traefik -n kube-system
-```
+## 查看服務受到的攻擊
 
-helm-controller 接著會用發行版原本的值再升級一次 chart。
+服務**概覽**的**安全**會寫出最近 7 天有幾個位址攻擊它的網域，以及最近一次攻擊做了什麼。CrowdSec 從 Traefik 的存取日誌得知被攻擊的是哪個網域，所以存取日誌必須是 JSON 格式。Zeabur 開源版安裝的 Traefik 已經設為 JSON；用其他方式安裝時，把存取日誌的格式設為 `format: json`。不是 JSON 的話就不會有這一列，但封鎖中的位址仍然列在**叢集** → **安全**。
 
 ## 解除封鎖
 
-如果有訪客打不開你的網站，可能是被 CrowdSec 封鎖了。在元件頁點 **CrowdSec**，面板會顯示封鎖功能是否正常，也會列出封鎖中的位址、封鎖原因和解除時間。
+如果有訪客打不開你的網站，可能是被 CrowdSec 封鎖了。請到**叢集** → **安全**，**阻擋攻擊**會列出封鎖中的位址、封鎖原因和解除時間，封鎖功能不正常時也會說明。
 
 點位址旁的「解除封鎖」，再選擇多久之內不要再封鎖它。訪客一分鐘內就能連上。
 
@@ -213,15 +217,15 @@ Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面�
 
 叢集連不上網際網路時，自己用 HTTPS 提供一份目錄：
 
-1. 從 [Zeabur Catalog 的發行版本](https://github.com/zeabur-oss/catalog/releases)下載 `api-v1.tar.gz` 並解開，裡面是 `v1` 資料夾。
-2. 用任何網頁伺服器提供裝著 `v1` 的資料夾，走 HTTPS，憑證要是叢集信任的。用私有 CA 時，見[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
+1. 從 [Zeabur Catalog 的發行版本](https://github.com/zeabur-oss/catalog/releases)下載 `api-v3.tar.gz` 並解開，裡面是 `v3` 資料夾。
+2. 用任何網頁伺服器提供裝著 `v3` 的資料夾，走 HTTPS，憑證要是叢集信任的。用私有 CA 時，見[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
 3. 讓 Zeabur 開源版改從鏡像下載：
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <版本> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v1/
+     --set catalog.url=https://catalog.example.internal/v3/
    ```
 
 網址必須以 `https://` 開頭。目錄只寫了要裝哪些 Chart 和映像檔，helm-controller 和節點還是會從原本的 Registry 拉，所以這些也要準備鏡像。
@@ -231,6 +235,10 @@ Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面�
 ## 常見失敗
 
 - 元件頁顯示權限不足：把畫面列出的缺少權限交給叢集管理員。
+
+### 讓 CrowdSec 能解析存取日誌
+
+CrowdSec 從 Traefik 的存取日誌找出攻擊，日誌必須是 JSON 格式。請把 Traefik chart 的 `accessLog.format` 設為 `json`；v41 以前的 chart，這個設定叫做 `logs.access.format`。Traefik 如果是用 Zeabur 開源版安裝的，請看[修改元件的設定值](#修改元件的設定值)；如果是 K3s 或 RKE2 內建的，請看[修改內建元件的設定](#修改內建元件的設定)。
 
 ### 排查安裝問題
 

@@ -19,7 +19,8 @@ never reach it.
    (VictoriaLogs' `extra_stream_filters`, VictoriaMetrics' `extra_label=namespace=<namespace>`)
    and the module's limits. The original query string and headers are never sent on. A filter
    parameter in the request is refused, not merged.
-6. The answer is streamed back within a time and a size, with only `Content-Type` of its headers.
+6. The answer is streamed back within a size and one deadline for the whole exchange, the access
+   review included, with only `Content-Type` of its headers.
 7. One audit line: user, namespace, backend, path, decision, duration and bytes; never the token,
    the query or the data.
 

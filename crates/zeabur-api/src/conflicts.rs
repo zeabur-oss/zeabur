@@ -103,10 +103,12 @@ fn conflict_manager(message: &str) -> Option<String> {
 
 /// The value at `field` of `object`, a path as kube-apiserver prints it: `.name` for a field,
 /// `[key="value",…]` for the item of a list with those keys, `[="value"]` for the item of a
-/// set, `[0]` for an index [smd-path]. A field name can hold dots, as a label's does, so the
-/// longest name the mapping has wins. `None` when the path is not in the object.
+/// set, `[0]` for an index [smd-path]. A key an item leaves out is there with its default
+/// [smd-default], as `protocol="TCP"` of a port. A field name can hold dots, as a label's does, so
+/// the longest name the mapping has wins. `None` when the path is not in the object.
 ///
 /// [smd-path]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/fieldpath/element.go
+/// [smd-default]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/v6.3.0/typed/helpers.go
 #[expect(
     clippy::disallowed_types,
     reason = "a conflict names a field path into an object of any kind"
@@ -198,9 +200,14 @@ fn item_index(items: &[Value], selector: &str) -> Option<usize> {
         (index < items.len()).then_some(index)
     } else {
         let keys = split_keys(selector)?;
+        // `protocol` is the only key of a list in the core types with a default that is a value.
+        let has = |item: &Value, key: &str, value: &Value| {
+            item.get(key)
+                .map_or(key == "protocol" && value == "TCP", |own| own == value)
+        };
         items
             .iter()
-            .position(|i| keys.iter().all(|(k, v)| i.get(k) == Some(v)))
+            .position(|i| keys.iter().all(|(k, v)| has(i, k, v)))
     }
 }
 
@@ -273,6 +280,22 @@ mod tests {
         assert_eq!(at(".spec.finalizers[=\"two\"]"), Some(json!("two")));
         assert_eq!(at(".spec.containers[1].name"), Some(json!("x")));
         assert_eq!(at(".spec.missing"), None);
+    }
+
+    /// Given a port without `protocol`, when kube-apiserver names it with the default, then it is
+    /// found, and one with another protocol is not.
+    #[test]
+    fn a_conflicts_port_is_found_by_its_default_protocol() {
+        let mut object = json!({"spec": {"ports": [
+            {"port": 53, "protocol": "UDP", "name": "dns"},
+            {"port": 53, "name": "dns-tcp"},
+        ]}});
+        let named = |protocol| format!(".spec.ports[port=53,protocol=\"{protocol}\"].name");
+        assert_eq!(field_value(&object, &named("TCP")), Some(&json!("dns-tcp")));
+        assert_eq!(field_value(&object, &named("UDP")), Some(&json!("dns")));
+        assert_eq!(field_value(&object, &named("SCTP")), None);
+        assert_eq!(remove_field(&mut object, &named("TCP")), Some(()));
+        assert_eq!(object["spec"]["ports"][1], json!({"port": 53}));
     }
 
     #[test]

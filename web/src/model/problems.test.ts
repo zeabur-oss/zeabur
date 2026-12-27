@@ -22,6 +22,7 @@ const problem = (
     project: "shop",
     kind: "Deployment",
     name,
+    health: "fail",
     restarts: 0,
   })),
 })

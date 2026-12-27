@@ -51,8 +51,9 @@ async fn k8up_kind(sandbox: &Sandbox, kind: &str) {
                                    "x-kubernetes-preserve-unknown-fields": true}}}]}
     }))
     .unwrap();
-    sandbox.delete_crd(&name);
-    let _exists = crds.create(&PostParams::default(), &crd).await;
+    if crds.create(&PostParams::default(), &crd).await.is_ok() {
+        sandbox.delete_crd(&name);
+    }
     served(&admin, GROUP, &plural).await;
 }
 

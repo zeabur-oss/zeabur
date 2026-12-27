@@ -31,24 +31,27 @@ describe("expiry", () => {
 })
 
 describe("where a token differs from its roles", () => {
-  it("is one line for projects with the same difference, and one for each given outside", () => {
+  it("is one line for projects with the same difference, and one for each with a binding to name", () => {
     const place = (
       namespace: string | undefined,
       more: TokenPlace["more"],
       outside: string[] = [],
+      groups: string[] = [],
     ) => ({
       namespace,
       more,
       missing: [],
       outside: outside.map((name) => ({ kind: "RoleBinding", name })),
+      groups: groups.map((name) => ({ kind: "RoleBinding", name })),
     })
     const lines = rightsLines([
       place(undefined, ["readLogs"], ["everywhere"]),
       place("blog", ["see"]),
       place("payments", ["see"], ["by-hand"]),
       place("shop", ["see"]),
+      place("team", ["see"], [], ["everyone"]),
     ])
-    expect(lines.map(({ names }) => names)).toEqual([[], ["blog", "shop"], ["payments"]])
+    expect(lines.map(({ names }) => names)).toEqual([[], ["blog", "shop"], ["payments"], ["team"]])
   })
 })
 

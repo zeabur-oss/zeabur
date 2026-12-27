@@ -13,7 +13,8 @@ mod tests {
     use zeabur_kube::{DynamicObject, NamespaceObjects, WriteBody};
     use zeabur_model::readiness::Condition;
 
-    use crate::common::{app, planned_and_applied, send};
+    use crate::common::{app, send};
+    use crate::support::planned_and_applied;
 
     fn reader(name: &str, annotations: &Value) -> Deployment {
         serde_json::from_value(json!({
@@ -199,9 +200,15 @@ mod tests {
             panic!("the setting is a JSON Patch");
         };
         assert_eq!(
-            operations[2],
-            json!({"op": "add", "path": "/metadata/annotations/reloader.stakater.com~1auto",
+            operations.get(2),
+            Some(&json!({"op": "test", "path": "/metadata/annotations", "value": {}}))
+        );
+        assert_eq!(
+            operations.get(3),
+            Some(
+                &json!({"op": "add", "path": "/metadata/annotations/reloader.stakater.com~1auto",
                    "value": "true"})
+            )
         );
         let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
         assert_eq!(project["services"][0]["configReload"]["auto"], true);

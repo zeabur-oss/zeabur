@@ -34,7 +34,7 @@ import { ComponentAction } from "@/routes/service/component-action"
 import { useDuration, useRequestTimes } from "@/routes/service/request-format"
 import { RequestHead, RequestRow } from "@/routes/service/request-row"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Input } from "@zeabur-oss/design-system/components/input"
+import { FilterField } from "@/components/filter-field"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
@@ -214,14 +214,12 @@ function SearchText({
     return () => window.clearTimeout(timer)
   })
   return (
-    <Input
-      type="search"
-      size="sm"
+    <FilterField
+      wide
       value={text}
       maxLength={170}
-      onChange={(event) => setTyped({ ...typed, text: event.target.value })}
-      aria-label={t("requests.search")}
-      placeholder={t("requests.search")}
+      onChange={(text) => setTyped({ ...typed, text })}
+      label={t("requests.search")}
       className="min-w-36 flex-1"
     />
   )
@@ -504,7 +502,11 @@ function Unread({
     <EmptyPage
       framed
       icon={WarningIcon}
-      title={t("logs.historyUnavailable")}
+      title={t(
+        log.source.via === "zeabur-proxy" && error.code === 400
+          ? "logs.proxyRejected"
+          : "logs.historyUnavailable",
+      )}
       text={
         <span className="font-mono break-words" translate="no">
           {error.details ? error.message : `${log.source.service}: ${error.message}`}

@@ -8,7 +8,6 @@ const t = ((key: string, ...args: unknown[]) => [key, ...args].join(" ")) as nev
 const done: ShellRead = { state: "done" }
 
 const context = (name: string, extra: Partial<Context> = {}): Context => ({
-  key: name,
   sourceId: "a",
   file: "/home/me/.kube/config",
   name,

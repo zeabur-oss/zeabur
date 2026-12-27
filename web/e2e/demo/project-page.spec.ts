@@ -5,9 +5,8 @@ test("a failure, the failing backups and the suggestions share Needs attention",
 }) => {
   await page.goto("/projects/shop?view=list")
   const attention = page.getByRole("region", { name: "Needs attention" })
-  await expect(attention.getByRole("listitem").filter({ hasText: "worker" })).toContainText(
-    "keeps crashing",
-  )
+  const worker = attention.getByRole("listitem").filter({ hasText: "worker" })
+  await expect(worker.filter({ hasText: "keeps crashing" })).toBeVisible()
   await expect(attention.getByRole("link", { name: "View backups" })).toHaveAttribute(
     "href",
     "/projects/shop/data?tab=backups",
@@ -31,7 +30,7 @@ test("Restart all services names what the server says may be down", async ({ pag
   await page.getByRole("menuitem", { name: "Restart all services" }).click()
   const dialog = page.getByRole("dialog", { name: "Restart all services" })
   await expect(dialog).toContainText(/redis.* may be down for a short time/)
-  await expect(dialog).toContainText("The other services replace their replicas one at a time")
+  await expect(dialog).toContainText(/web.*will replace replicas step by step/)
   await expect(dialog.getByRole("button", { name: "Restart" })).toBeEnabled()
 })
 

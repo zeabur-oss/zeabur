@@ -44,9 +44,22 @@ On Linux, `<arch>` is `amd64` or `arm64`. There's no build for Intel Macs or Win
 - **Fedora, RHEL or openSUSE**: `sudo dnf install ./zeabur-desktop-v<version>-linux-<arch>.rpm`, or `zypper install` on openSUSE.
 - **AppImage**: `chmod +x` the file and run it.
 
+## Terminals
+
+In Zeabur Desktop, the terminal of a service, a database or a server opens in a terminal app on your computer. It runs `kubectl` with the kubeconfig and context of the window, so [install kubectl](https://kubernetes.io/docs/tasks/tools/) first. The terminal of a server needs kubectl 1.30 or later.
+
+Terminals open in the system's default terminal app. To use another on macOS or Linux, click **Settings** at the bottom of the sidebar, or on macOS choose **Zeabur > Settings…**, and pick one under **Terminal app**. The list shows the apps Zeabur Desktop finds on your computer. If you uninstall the one you picked, terminals open in the system default again.
+
+- **Windows**: choose the app in Windows' own settings, under **Terminal**. Zeabur Desktop uses that one.
+- **Ghostty on macOS**: Ghostty asks you to allow each terminal before it opens.
+
+If an image has no shell, the terminal opens in a [debug container](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container) beside it.
+
+`zeaburctl ui` keeps terminals in the page. For a server, it shows a command that you copy into your own terminal.
+
 ## Updates
 
-Zeabur Desktop looks for a new version each time it starts. When there's one, the sidebar shows a button such as **Update to 0.3.1**. To look yourself, click the info button next to the language picker and choose **Check for updates**, or on macOS choose **Zeabur > Check for Updates…**.
+Zeabur Desktop looks for a new version each time it starts. When there's one, the sidebar shows a button such as **Update to 0.3.1**. To look yourself, click the info button next to **Settings** and choose **Check for updates**, or on macOS choose **Zeabur > Check for Updates…**.
 
 The update links to its release notes and installs only after you click **Update and restart**. Zeabur Desktop then closes its windows and restarts in the new version. A release is offered only newer releases. A pre-release, such as `0.3.0-beta.1`, is offered newer pre-releases too, and then the release they lead to.
 

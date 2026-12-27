@@ -19,9 +19,11 @@ async function requests(page: Page, change: (body: Schemas.ServiceRequests) => o
 test("requests, errors and response time follow the range and hover with CPU", async ({ page }) => {
   await page.goto(web)
   await expect(card(page, "Requests")).toContainText("per minute on average")
-  await expect(card(page, "Error rate")).toContainText("answered with 5xx")
+  await expect(card(page, "Error rate")).toContainText("5xx responses")
   await expect(card(page, "Error rate")).toContainText("Restart")
-  await expect(card(page, "Response time")).toContainText("95% of requests were faster")
+  await expect(card(page, "Response time")).toContainText(
+    "95% of requests finished within this time",
+  )
 
   await drawn(page)
   await card(page, "CPU").getByLabel("CPU, last hour").hover()
@@ -44,7 +46,7 @@ test("a missing component, a failed read, no requests and stopped counting each 
   const error = { code: 502, reason: "BadGateway", message: "unknown function" }
   await requests(page, () => ({ points: { error } }))
   await page.reload()
-  await expect(reason).toContainText("Requests cannot be read right now.")
+  await expect(reason).toContainText("Couldn't read request statistics.")
   await expect(reason).toContainText("unknown function")
 
   await requests(page, () => none)
@@ -58,7 +60,7 @@ test("a missing component, a failed read, no requests and stopped counting each 
     lastCounted: new Date(Date.parse(body.end) - 20 * 60_000).toISOString(),
   }))
   await page.reload()
-  await expect(page.getByRole("main")).toContainText("Requests have not been counted since")
+  await expect(page.getByRole("main")).toContainText("Requests haven't been counted since")
   await expect(card(page, "Error rate")).toBeVisible()
 })
 
@@ -76,7 +78,9 @@ test("who may not see the components reads whom to ask, without a button", async
     lastCounted: new Date(Date.parse(body.end) - 20 * 60_000).toISOString(),
   }))
   await page.reload()
-  await expect(main).toContainText("memory are not affected. Ask a cluster administrator.")
+  await expect(main).toContainText(
+    "another source and aren't affected. Ask a cluster administrator.",
+  )
   await expect(button).toHaveCount(0)
 
   await page.route("**/services/deployment/web/metrics*", async (route) => {

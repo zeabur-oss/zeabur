@@ -12,12 +12,13 @@ import {
   backupsForm,
   backupFieldsUnknown,
   backupsSummary,
+  backupsNotes,
   commands,
   connectionUri,
   createDatabase,
   databaseAddress,
   deleteDatabase,
-  eventsOf,
+  databaseEventObjects,
   nameProblem,
   newBackupTarget,
   newDatabase,
@@ -33,21 +34,12 @@ import {
   operatorName,
   creatable,
   asksForBackups,
-  shellCommand,
-  shellPod,
+  ownBackups,
   storageProblem,
   targetProblems,
   type Database,
 } from "@/model/databases"
-import {
-  echoT,
-  eventView,
-  objectKind,
-  objectList,
-  objectSummary,
-  origin,
-  pod,
-} from "@/test/fixtures"
+import { echoT, objectKind, objectList, objectSummary, pod } from "@/test/fixtures"
 
 const templates = [postgresTemplate(), ...engineTemplates()]
 
@@ -263,6 +255,9 @@ describe("connecting", () => {
     expect(connectionUri(mongo, "p@ss")).toBe(
       "mongodb://<username>:p%40ss@mongo-rs0.shop.svc:27017/admin?replicaSet=rs0",
     )
+    expect(connectionUri(community)).toBe(
+      "mongodb://app:<password>@mongo-svc.shop.svc:27017/admin?replicaSet=mongo",
+    )
   })
 
   test("from outside the cluster: forward a local port, read the Secret, connect locally", () => {
@@ -311,13 +306,18 @@ describe("connecting", () => {
   })
 
   test("kubectl commands for the object and a shell in the primary", () => {
-    expect(commands("shop", postgres)).toEqual({
+    const shell = { pod: "pg-1", container: "postgres", command: ["psql", "app"] }
+    expect(commands("shop", { ...postgres, shell })).toEqual({
       describe: "kubectl get clusters.postgresql.cnpg.io pg -n shop -o wide",
       shell: "kubectl exec -it -n shop pg-1 -c postgres -- psql app",
     })
-    expect(commands("shop", mongo).shell).toStartWith(
-      "kubectl exec -it -n shop mongo-rs0-0 -c mongod -- bash -c 'mongosh",
+    const quoted = { ...shell, command: ["bash", "-c", "exec mongosh -p \"$(cat 'a b')\""] }
+    expect(commands("shop", { ...postgres, shell: quoted }).shell).toBe(
+      `kubectl exec -it -n shop pg-1 -c postgres -- bash -c 'exec mongosh -p "$(cat '\\''a b'\\'')"'`,
     )
+    const substitution = { ...shell, command: ["psql", "$(id)"] }
+    expect(commands("shop", { ...postgres, shell: substitution }).shell).toEndWith("psql '$(id)'")
+    expect(commands("shop", postgres).shell).toBeUndefined()
   })
 })
 
@@ -335,42 +335,6 @@ describe("the database's own object", () => {
       resource: "perconaservermongodbs",
       name: "mongo",
     })
-  })
-})
-
-describe("a terminal in the database", () => {
-  test("starts the engine's shell", () => {
-    expect(shellCommand(postgres)).toEqual(["psql", "app"])
-    expect(shellCommand(mongo).slice(0, 2)).toEqual(["bash", "-c"])
-    expect(shellCommand(mongo)[2]).toStartWith("mongosh -u")
-  })
-
-  test("opens mongosh in the first member of a MongoDBCommunity, which holds no password", () => {
-    expect(shellPod(community)).toBe("mongo-0")
-    expect(shellCommand(community)).toEqual(["mongosh", "--port", "27017"])
-    expect(connectionUri(community)).toBe(
-      "mongodb://app:<password>@mongo-svc.shop.svc:27017/admin?replicaSet=mongo",
-    )
-  })
-
-  test("opens mongosh on the port a MongoDBCommunity's members listen on", () => {
-    const moved = { ...community, connection: { ...community.connection, port: 27018 } }
-    expect(shellCommand(moved)).toEqual(["mongosh", "--port", "27018"])
-    expect(commands("shop", moved).shell).toBe(
-      "kubectl exec -it -n shop mongo-0 -c mongod -- mongosh --port 27018",
-    )
-  })
-
-  test("opens mongosh over TLS with MCK's CA when a MongoDBCommunity's members need TLS", () => {
-    const tls = {
-      ...community,
-      connection: { ...community.connection, options: "replicaSet=mongo&tls=true" },
-    }
-    expect(shellCommand(tls)).toEqual([
-      "bash",
-      "-c",
-      "exec mongosh --port 27017 --tls --tlsCAFile /var/lib/tls/ca/*.pem --tlsAllowInvalidHostnames",
-    ])
   })
 })
 
@@ -411,21 +375,13 @@ describe("asking for backups", () => {
   })
 })
 
-describe("events", () => {
-  const event = (kind: string, name: string) => eventView({ regarding: origin(kind, name) })
-  test("are those about the object, its members and their volumes", () => {
-    const withPods = { ...postgres, pods: [pod({ name: "pg-1" })] }
-    const events = [
-      event("Cluster", "pg"),
-      event("Cluster", "other"),
-      event("Pod", "pg-1"),
-      event("Pod", "pg-2"),
-      event("PersistentVolumeClaim", "pg-1"),
-      event("Deployment", "pg"),
-    ]
-    const shown = eventsOf(events, withPods).map((e) => `${e.regarding?.kind}/${e.regarding?.name}`)
-    expect(shown).toEqual(["Cluster/pg", "Pod/pg-1", "PersistentVolumeClaim/pg-1"])
-  })
+test("its events are those about the object, its members and their volumes", () => {
+  const withPods = { ...postgres, pods: [pod({ name: "pg-1" })] }
+  expect(databaseEventObjects(withPods)).toEqual([
+    "Cluster/pg",
+    "Pod/pg-1",
+    "PersistentVolumeClaim/pg-1",
+  ])
 })
 
 describe("reshaping", () => {
@@ -547,13 +503,6 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       memoryLimit: "384Mi",
     })
   })
-
-  test("Dragonfly's terminal signs in with the password the operator gives the server", () => {
-    const cache = as("dragonfly", "Dragonfly", "dragonflies")
-    expect(commands("shop", { ...cache, primary: "db-1" }).shell).toBe(
-      `kubectl exec -it -n shop db-1 -c dragonfly -- sh -c 'REDISCLI_AUTH="$DFLY_requirepass" exec redis-cli'`,
-    )
-  })
 })
 
 describe("the review of a backup form", () => {
@@ -616,6 +565,38 @@ describe("changing backups", () => {
     name: "db",
     backups: { ...postgres.backups, store: store("db-backups", { retention: "7d" }) },
   } satisfies Database
+
+  test("a move explains which backups need a switch back and where cleanup stops", () => {
+    const notes = (engine: Database["engine"], name: string) =>
+      backupsNotes(
+        echoT,
+        { ...pg, engine, backups: { ...pg.backups, store: store(name), current: target } },
+        { ...target, bucket: "another" },
+      ).slice(1)
+    expect(notes("mariadb", "db-scheduled")).toEqual([
+      "db.backup.movedKeys",
+      "db.backup.movedCleanup",
+    ])
+    expect(notes("mongodb", "backups")).toEqual(["db.backup.movedKeys"])
+    expect(notes("mysql", "db-backups")).toEqual(["db.backup.movedKeys"])
+    expect(notes("postgresql", "db-backups")).toEqual([
+      "db.backup.movedList",
+      "db.backup.movedPitr",
+    ])
+  })
+
+  test("the form can edit a moved MariaDB schedule only with the database's keys", () => {
+    const ours = (name: string, secretName = "db-backups-s3") =>
+      ownBackups({
+        ...pg,
+        engine: "mariadb",
+        backups: { ...pg.backups, store: store(name, { secretName }) },
+      })
+    expect(ours("db-scheduled")).toBe(true)
+    expect(ours("db-abcdef01")).toBe(true)
+    expect(ours("db-abcdef01", "different")).toBe(false)
+    expect(ours("db-scheduled-by-someone")).toBe(false)
+  })
 
   test("the keys Secret exists when it is listed, though its values cannot be read", () => {
     const listed = (...names: string[]) =>

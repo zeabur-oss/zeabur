@@ -1,0 +1,7 @@
+description: A Gateway that refused an earlier generation of the HTTPRoute has not refused the present one.
+operation: gaps.rules
+params:
+  rules: [dangling-route]
+  gateways:
+    - {namespace: shop, name: edge}
+    - {namespace: shop, name: internal}

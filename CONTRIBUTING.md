@@ -253,7 +253,7 @@ prints the setup link that enrols the first admin's passkey. Your browser accept
 after a change: it rebuilds and redeploys what changed. Options:
 
 - `--profile full`: also CloudNativePG with the Barman Cloud plugin, the Percona Operator for
-  MongoDB, Keel, cert-manager, zot, a test S3 and Zeabur Builder (from `xtask/pins/zeabur-builder`).
+  MongoDB, MOCO, mariadb-operator, Keel, cert-manager, zot, a test S3 and Zeabur Builder (from `xtask/pins/zeabur-builder`).
 - `--identity-src ../identity`: Zeabur Identity from that working tree, as it is. To move to a newer
   Zeabur Identity, change the `identity` dependency's version in `deploy/chart/zeabur/Chart.yaml`
   and the `zeabur-identity-api` tag in `Cargo.toml` together.

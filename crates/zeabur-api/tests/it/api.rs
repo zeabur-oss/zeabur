@@ -280,6 +280,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn member_project_titles_only_read_namespaces() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let shop = s
+                .namespaces
+                .iter_mut()
+                .find(|ns| ns.metadata.name.as_deref() == Some("shop"))
+                .unwrap();
+            shop.metadata
+                .annotations
+                .get_or_insert_default()
+                .insert("zeabur.com/display-name".to_owned(), "Store".to_owned());
+        });
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
+        let api = TestApi::new(&recorded).router();
+        let path = "/api/v1/project-names";
+        let (status, list) = crate::common::send(&api, "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list["items"][0]["displayName"], "Store");
+        assert_eq!(recorded.tally().get("namespaces"), Some(&1));
+        assert!(
+            !recorded
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("namespace_workloads ")
+                    || call.starts_with("namespace_objects "))
+        );
+        cluster.update(|s| s.granted_reads = Some(BTreeSet::new()));
+        assert_eq!(
+            crate::common::send(&api, "GET", path, None).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
     async fn projects_list_adopted_namespaces_first_with_their_health() {
         let list = get(&cluster(), "/api/v1/projects").await;
         let items = &list["items"];
@@ -685,8 +720,19 @@ mod tests {
             "the kind is matched in any case"
         );
         assert_eq!(deployment["totalSize"], 4);
+        let quiet = get(
+            &cluster,
+            "/api/v1/projects/shop/events?regarding=Job/none,Pod/web-1&limit=1",
+        )
+        .await;
+        assert_eq!(names(&quiet), ["e4"], "newer ones of others take no place");
 
-        for bad in ["regarding=web", "limit=0", "limit=x"] {
+        for bad in [
+            "regarding=web",
+            "regarding=pod/web-1,web",
+            "limit=0",
+            "limit=x",
+        ] {
             let (status, ..) = call(
                 app(&cluster),
                 "GET",
@@ -1287,7 +1333,7 @@ mod tests {
                 serde_json::from_value(json!({
                     "apiVersion": "cert-manager.io/v1", "kind": "Certificate",
                     "metadata": {"name": "shop-tls", "namespace": "shop",
-                        "creationTimestamp": "2026-10-15T00:00:00Z",
+                        "creationTimestamp": "2026-10-15T00:00:00Z", "uid": "u-1",
                         "labels": {"app.kubernetes.io/managed-by": "Helm"}},
                     "spec": {"secretName": "shop-tls", "dnsNames": ["shop.example.test"]},
                     "status": {"conditions": [{"type": "Ready", "status": "True"}]}
@@ -1573,6 +1619,7 @@ mod tests {
             "{yaml}"
         );
         assert_eq!(object["origin"]["namespace"], "shop");
+        assert_eq!(object["origin"]["uid"], "u-1");
         assert_eq!(object["provenance"]["tool"], "Helm");
         assert_eq!(
             object["status"],
@@ -2011,67 +2058,88 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_nodes_memory_splits_into_system_components_services_and_free() {
+    async fn a_service_on_two_nodes_has_its_projects_rights() {
         let cluster = with_nodes();
-        let mut pod = String::new();
         cluster.update(|s| {
-            for (resource, kind, namespaced) in [
-                ("nodes", "NodeMetrics", false),
-                ("pods", "PodMetrics", true),
-            ] {
-                s.served.push(ServedResource::readable(
-                    "metrics.k8s.io",
-                    "v1beta1",
-                    resource,
-                    kind,
-                    namespaced,
-                ));
-            }
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.deployments
+                .first_mut()
+                .unwrap()
+                .metadata
+                .creation_timestamp =
+                Some(serde_json::from_value(json!("2026-01-02T03:04:05Z")).unwrap());
+            let first = shop.pods.first_mut().unwrap();
+            first
+                .metadata
+                .labels
+                .as_mut()
+                .unwrap()
+                .insert("pod-template-hash".to_owned(), "5d8f".to_owned());
+            let mut other = first.clone();
+            other.metadata.name = Some("web-2".to_owned());
+            other.spec.as_mut().unwrap().node_name = Some("vps-2".to_owned());
+            shop.pods.push(other);
+            s.forbidden_writes.insert("Namespace/shop".to_owned());
+            s.refused_rights.insert("get pods/log".to_owned());
+        });
+        let data = get(&cluster, "/api/v1/cluster/nodes/vps-1/services").await;
+        let actions = data.pointer("/items/0/actions").unwrap();
+        assert_eq!(actions.get("name"), Some(&json!("web")));
+        assert_eq!(actions.get("kind"), Some(&json!("Deployment")));
+        assert_eq!(actions.get("elsewhere"), Some(&json!(true)));
+        assert_eq!(actions.get("canChange"), Some(&json!(false)));
+        assert_eq!(actions.get("canReadLogs"), Some(&json!(false)));
+        assert!(data.pointer("/items/0/usage").is_none());
+        assert_eq!(
+            actions.get("createdAt"),
+            Some(&json!("2026-01-02T03:04:05Z"))
+        );
+    }
+
+    #[tokio::test]
+    async fn incomplete_placement_is_unknown() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.pods
+                .first_mut()
+                .unwrap()
+                .metadata
+                .labels
+                .as_mut()
+                .unwrap()
+                .insert("pod-template-hash".to_owned(), "5d8f".to_owned());
+            s.forbidden_resources.insert("pods".to_owned());
+        });
+        let data = get(&cluster, "/api/v1/cluster/nodes/vps-1/services").await;
+        let actions = data.pointer("/items/0/actions").unwrap();
+        assert!(actions.get("elsewhere").is_none(), "{actions}");
+    }
+
+    #[tokio::test]
+    async fn missing_cpu_does_not_hide_node_memory() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "metrics.k8s.io",
+                "v1beta1",
+                "nodes",
+                "NodeMetrics",
+                false,
+            ));
             s.dynamic.push(
                 serde_json::from_value(json!({
                     "apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
-                    "metadata": {"name": "vps-1"},
-                    "usage": {"cpu": "480m", "memory": "1Gi"}
-                }))
-                .unwrap(),
-            );
-            pod = s.objects["shop"].pods[0].metadata.name.clone().unwrap();
-        });
-        let list = get(&cluster, "/api/v1/cluster/nodes").await;
-        assert!(
-            list["items"][0].get("memory").is_some(),
-            "a node without pod samples still splits: {list}"
-        );
-        cluster.update(|s| {
-            s.dynamic.push(
-                serde_json::from_value(json!({
-                    "apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
-                    "metadata": {"name": pod, "namespace": "shop"},
-                    "timestamp": "2026-10-16T08:00:00Z", "window": "15s",
-                    "containers": [{"name": "web", "usage": {"cpu": "2m", "memory": "256Mi"}}]
+                    "metadata": {"name": "vps-1"}, "usage": {"memory": "1Gi"}
                 }))
                 .unwrap(),
             );
         });
         let list = get(&cluster, "/api/v1/cluster/nodes").await;
         assert_eq!(
-            list["items"][0]["memory"],
-            json!({
-                "systemBytes": 768 << 20,
-                "componentsBytes": 0,
-                "servicesBytes": 256 << 20,
-                "freeBytes": 1 << 30,
-            })
+            list.pointer("/items/0/usage"),
+            Some(&json!({"memory": "1Gi"}))
         );
-
-        cluster.update(|s| {
-            s.forbidden_resources
-                .insert("pods.metrics.k8s.io".to_owned());
-        });
-        let list = get(&cluster, "/api/v1/cluster/nodes").await;
-        assert!(list["items"][0].get("memory").is_none(), "{list}");
-        assert_eq!(list["items"][0]["usage"]["memory"], "1Gi");
-        assert_eq!(list["errors"][0]["details"]["kind"], "pods");
     }
 
     #[tokio::test]
@@ -2733,6 +2801,87 @@ mod tests {
         );
     }
 
+    /// The problems of a project tell it, and the suggestions no longer do. With the Deployments
+    /// unread, the Service can select the pods of one of them.
+    #[tokio::test]
+    async fn a_service_that_selects_no_pod_is_told_once() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().services.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "web", "namespace": "shop"},
+                    "spec": {"selector": {"app": "wbe"}, "ports": [{"port": 80}]}
+                }))
+                .unwrap(),
+            );
+        });
+        let told = async || {
+            let problems = get(&cluster, "/api/v1/projects/shop/problems").await;
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let causes = problems["items"].as_array().unwrap().iter();
+            let rules = gaps["items"].as_array().unwrap().iter();
+            (
+                causes
+                    .filter(|p| {
+                        p["diagnosis"]["cause"]["key"] == "diagnosis.unreachable.cause.selectsNone"
+                    })
+                    .count(),
+                rules.filter(|g| g["rule"] == "service-selector").count(),
+            )
+        };
+        assert_eq!(told().await, (1, 0));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("statefulsets.apps".to_owned());
+        });
+        assert_eq!(told().await, (0, 0));
+    }
+
+    /// Whether a policy blocks anything is up to the network plugin, so the two rules that say so
+    /// are silent where it is known to ignore policies.
+    #[tokio::test]
+    async fn a_policy_that_nothing_enforces_blocks_neither_dns_nor_a_connection() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let api: Value = json!({
+                "metadata": {"name": "api", "namespace": "shop"},
+                "spec": {"selector": {"matchLabels": {"app": "api"}},
+                    "template": {"metadata": {"labels": {"app": "api"}},
+                        "spec": {"containers": [{"name": "api", "image": "api",
+                            "env": [{"name": "WEB_URL", "value": "http://web:80"}]}]}}}
+            });
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.deployments.push(serde_json::from_value(api).unwrap());
+            shop.services.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "web", "namespace": "shop"},
+                    "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
+                }))
+                .unwrap(),
+            );
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+                    "metadata": {"name": "closed", "namespace": "shop"},
+                    "spec": {"podSelector": {"matchLabels": {"app": "api"}},
+                        "policyTypes": ["Egress"]}
+                }))
+                .unwrap(),
+            );
+        });
+        let rules = async || -> Vec<String> {
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let items = gaps["items"].as_array().unwrap().iter();
+            items
+                .map(|g| g["rule"].as_str().unwrap().to_owned())
+                .filter(|rule| ["dns-egress", "blocked-connection"].contains(&rule.as_str()))
+                .collect()
+        };
+        assert_eq!(rules().await, ["blocked-connection", "dns-egress"]);
+        cluster.update(|s| "v1.34.0+kubesolo".clone_into(&mut s.version));
+        assert_eq!(rules().await, Vec::<String>::new());
+    }
+
     #[tokio::test]
     async fn a_project_without_network_policy_is_one_advice_gap() {
         let cluster = cluster();
@@ -2840,7 +2989,7 @@ mod tests {
         assert_eq!(keep["maximum"], *days.end());
         assert_eq!(
             variant("BackupsPlanRequest", "restore")["into"]["maxLength"],
-            zeabur_modules::velero::cluster::NAMESPACE_MAX
+            zeabur_model::kernel::dns::LABEL_MAX
         );
     }
 
@@ -2971,7 +3120,7 @@ mod tests {
             ("Change", "the changes of a project plan request"),
             ("MemberChange", "the changes of a members plan request"),
             ("BackupsPlanRequest", "the body of the cluster backups plan"),
-            ("NodeShellPlanRequest", "the body of the node shell plan"),
+            ("OpenTerminal", "the terminal to open"),
             (
                 "NotificationsPlanRequest",
                 "the body of the notifications plan",
@@ -3052,10 +3201,9 @@ mod tests {
             assert_eq!(found["maxLength"], max, "{found}");
             assert_eq!(found["pattern"], pattern, "{found}");
         };
-        let backups = zeabur_modules::velero::cluster::NAMESPACE_MAX;
         rule(
             &variant("BackupsPlanRequest", "restore")["into"],
-            backups,
+            LABEL_MAX,
             DNS_LABEL_PATTERN,
         );
         rule(&schemas["ProjectName"], LABEL_MAX, DNS_LABEL_PATTERN);

@@ -47,15 +47,11 @@ pub fn project_policy(namespace: &str) -> NetworkPolicy {
     )
 }
 
-/// The name of the policy that lets `from` reach the project: a name is at most 63 characters and
-/// ends with a letter or a digit.
+/// The name of the policy that lets `from` reach the project. A namespace has at most 63
+/// characters and a policy 253, so the whole of `from` fits.
 #[must_use]
 pub fn allow_name(from: &str) -> String {
-    let name: String = format!("zeabur-allow-from-{from}")
-        .chars()
-        .take(63)
-        .collect();
-    name.trim_end_matches('-').to_owned()
+    format!("zeabur-allow-from-{from}")
 }
 
 /// The policy in `namespace` that lets every pod of the namespace `from` reach every pod of
@@ -199,13 +195,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_policy_name_fits_a_name_and_ends_with_a_letter_or_digit() {
+    fn each_namespace_let_in_has_a_policy_of_its_own() {
         assert_eq!(allow_name("blog"), "zeabur-allow-from-blog");
-        let long = allow_name(&"a".repeat(80));
-        assert_eq!(long.len(), 63);
-        let dashed = allow_name(&format!("{}-b", "a".repeat(44)));
-        assert_eq!(dashed.len(), 62);
-        assert!(!dashed.ends_with('-'));
+        let long = "a".repeat(60);
+        assert_ne!(
+            allow_name(&format!("{long}-b")),
+            allow_name(&format!("{long}-c"))
+        );
     }
 
     #[test]

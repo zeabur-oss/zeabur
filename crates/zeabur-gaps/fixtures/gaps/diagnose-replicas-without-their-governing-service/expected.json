@@ -1,0 +1,41 @@
+[
+  {
+    "cause": {
+      "key": "diagnosis.unreachable.cause.noGoverning",
+      "params": {
+        "endpoint": "queue-peers",
+        "service": "queue"
+      }
+    },
+    "evidence": [
+      {
+        "fieldPath": "spec.serviceName",
+        "kind": "StatefulSet",
+        "name": "queue",
+        "value": "queue-peers"
+      }
+    ],
+    "fault": {
+      "fixer": "you",
+      "layer": "configuration"
+    },
+    "fix": {
+      "key": "diagnosis.unreachable.fix.noGoverning",
+      "params": {
+        "endpoint": "queue-peers",
+        "service": "queue"
+      }
+    },
+    "kind": "unreachable",
+    "pods": [],
+    "remedy": "setNetworking",
+    "severity": "warn",
+    "why": {
+      "key": "diagnosis.unreachable.why.noGoverning",
+      "params": {
+        "endpoint": "queue-peers",
+        "service": "queue"
+      }
+    }
+  }
+]

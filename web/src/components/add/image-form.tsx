@@ -7,10 +7,11 @@ import { clusterQuery, creatableQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
 import { useCheck, type Check } from "@/components/add/check"
-import { CreateForm, madeDomain, FoldedFields, PublicFields } from "@/components/add/create-form"
+import { CreateForm, madeDomain, PublicFields } from "@/components/add/create-form"
 import { LinkButton } from "@/components/add/deploy-layout"
 import { useTakenNames } from "@/components/add/taken"
 import { AmountInput } from "@/components/amount-input"
+import { FoldedFields } from "@/components/folded-fields"
 import { FormField, NameField, TrimmedInput } from "@/components/form-field"
 import { parseQuantity } from "@/lib/amount"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
@@ -19,6 +20,7 @@ import { Note, PortField, Toggle } from "@/components/add/built-service"
 import { useDeploy } from "@/components/plan/deploy"
 import { SecurityProfileField } from "@/components/security-profile"
 import { growthWords, newDiskSize, useStorage } from "@/components/storage-class"
+import { StartFields } from "@/components/start-fields"
 import { useTyped } from "@/lib/typed"
 import { useT } from "@/i18n"
 import { createdYaml, handOff } from "@/lib/adding"
@@ -33,7 +35,7 @@ import {
   imageProblem,
   nameFromImage,
   newImageService,
-  parseEnv,
+  envVariables,
   servedPortProblem,
   rightsOf,
   serviceNameProblem,
@@ -50,6 +52,7 @@ import {
   type PullLogin,
 } from "@/model/image-settings"
 import { imageProfile, type Profile } from "@/model/pod-security"
+import { startInvalid } from "@/model/start-command"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
@@ -131,7 +134,7 @@ function useImageFields(project: string, start: string) {
   const pull = pullWith(login)
   const read = useReadImage(project, { image, ...pull }, options.port)
   const { security, picked, chosen, choose } = useImageSecurity(read.inspection)
-  const env = parseEnv(extras.env)
+  const env = envVariables(extras.env)
   const volume = options.volume && extras.volume
   const service: ImageService = {
     ...form,
@@ -183,6 +186,7 @@ function problemsOf({ service, extras, login, volume, badEnv, taken }: ImageFiel
     mountPath: volume && !MOUNT_PATH.test(extras.mountPath.trim()),
     volumeSize: volume && parseQuantity(extras.volumeSize) === undefined,
     registry: login && !loginComplete(login),
+    start: startInvalid(service.start),
   }
 }
 
@@ -339,11 +343,11 @@ function ImageMore(props: FieldProps) {
   const t = useT()
   const { fields, problems, check } = props
   const { project, options, service, extras, more, volume, portUnknown, set } = fields
-  const { env, mountPath, volumeSize, registry } = problems
+  const { env, mountPath, volumeSize, registry, start } = problems
   const port = portUnknown ? undefined : problems.port
   return (
     <FoldedFields
-      refused={check.tried && [env, mountPath, volumeSize, registry, port].some(Boolean)}
+      refused={check.tried && [env, mountPath, volumeSize, registry, port, start].some(Boolean)}
     >
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         {options.port && !portUnknown ? <ImagePort {...props} /> : null}
@@ -361,6 +365,14 @@ function ImageMore(props: FieldProps) {
           />
         </FormField>
       </div>
+      <StartFields
+        title={t("start.title")}
+        hint={t("start.optional")}
+        value={service.start}
+        set={(patch) => set({ start: { ...service.start, ...patch } })}
+        tried={check.tried}
+        program={fields.inspection?.entrypoint}
+      />
       <Variables {...props} />
       {options.volume ? <VolumeFields {...props} /> : <Note>{t("add.noVolume")}</Note>}
       {options.secrets ? (

@@ -13,9 +13,6 @@ export interface BackupTime {
   minute: number
 }
 
-/** 03:00 UTC daily; weekly on Sunday. */
-export const DEFAULT_TIME: BackupTime = { weekly: false, day: 0, minute: 3 * 60 }
-
 /** 02:00 daily in the browser's time, for backups that are not set up yet. */
 export const newTime = (offset = browserOffset()): BackupTime =>
   shiftTime({ weekly: false, day: 0, minute: 2 * 60 }, -offset)

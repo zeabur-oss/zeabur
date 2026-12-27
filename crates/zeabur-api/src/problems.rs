@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use futures_util::StreamExt as _;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Denied, Kind, Status, StatusDetails};
@@ -38,7 +38,7 @@ use crate::projects::ProjectRead;
 use crate::services::trace::{self, Entrances, Issued};
 
 /// What is wrong, and what could not be checked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProblemList {
     /// Each problem once: what stops a service first, then what reaches the most services.
@@ -47,7 +47,7 @@ pub struct ProblemList {
     pub errors: Vec<Status>,
     /// The projects that were not checked in full: a read of them failed or was refused, or the
     /// lookup of a domain did not answer.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unchecked: Vec<String>,
 }
 

@@ -106,5 +106,8 @@ describe("the dock", () => {
     expect(toolsTerminalUrl({ protocol: "http:", host: "z.local" }, undefined, "tools-ada")).toBe(
       "ws://z.local/api/v1/cluster/tools/tools-ada/terminal",
     )
+    expect(
+      toolsTerminalUrl({ protocol: "http:", host: "z.local" }, undefined, "tools-ada", "vps-1"),
+    ).toBe("ws://z.local/api/v1/cluster/tools/tools-ada/terminal?node=vps-1")
   })
 })

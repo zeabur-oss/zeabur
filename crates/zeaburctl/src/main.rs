@@ -21,6 +21,7 @@ mod lint;
 mod output;
 mod pack;
 mod page;
+mod sentences;
 mod telemetry;
 mod templates;
 mod ui;
@@ -67,8 +68,9 @@ enum Command {
     /// nothing. Zeabur doesn't need to be installed, and a namespace doesn't need to be a project.
     ///
     /// Exit codes: 0 when there is at most advice, 1 for a warning, 2 when a service fails, 3 when
-    /// the cluster cannot be reached or something could not be read, 4 when you cannot list
-    /// namespaces and name none. An invalid command line also exits 2.
+    /// the cluster can't be reached or nothing could be read, 4 when you can't list namespaces and
+    /// name none, 5 when nothing worse than advice was found but not everything was checked. An
+    /// invalid command line also exits 2.
     Lint(lint::LintArgs),
     /// Upload a folder to a service that builds one, and build it.
     ///

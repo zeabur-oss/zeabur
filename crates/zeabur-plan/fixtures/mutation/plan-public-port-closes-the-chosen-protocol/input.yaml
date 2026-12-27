@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dns
+  namespace: demo
+spec:
+  selector:
+    matchLabels: {app: dns}
+  template:
+    metadata:
+      labels: {app: dns}
+    spec:
+      containers:
+        - name: app
+          image: example/dns:1.0
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dns
+  namespace: demo
+spec:
+  selector: {app: dns}
+  ports:
+    - {name: dns-tcp, port: 53, targetPort: 5353, protocol: TCP}
+    - {name: dns, port: 53, targetPort: 5354, protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dns-public-53
+  namespace: demo
+  resourceVersion: "7"
+  labels: {app.kubernetes.io/name: dns}
+spec:
+  type: LoadBalancer
+  selector: {app: dns}
+  ports:
+    - {name: dns-tcp, port: 53, targetPort: 5353, protocol: TCP, nodePort: 31053}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dns-public-53-udp
+  namespace: demo
+  resourceVersion: "7"
+  labels: {app.kubernetes.io/name: dns}
+spec:
+  type: LoadBalancer
+  selector: {app: dns}
+  ports:
+    - {name: dns, port: 53, targetPort: 5354, protocol: UDP, nodePort: 31054}

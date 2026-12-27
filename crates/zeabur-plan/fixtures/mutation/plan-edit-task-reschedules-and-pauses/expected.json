@@ -13,7 +13,11 @@
           {"op": "add", "path": "/spec/successfulJobsHistoryLimit", "value": 5},
           {"op": "add", "path": "/spec/failedJobsHistoryLimit", "value": 2},
           {"op": "add", "path": "/spec/suspend", "value": true},
-          {"op": "replace", "path": "/spec/jobTemplate/spec/template/spec/containers/0/command", "value": ["/bin/sh", "-c", "bin/cleanup --all"]}
+          {"op": "test", "path": "/spec/jobTemplate/spec/template/spec/containers/0/name", "value": "app"},
+          {"op": "replace", "path": "/spec/jobTemplate/spec/template/spec/containers/0/command/0", "value": "/bin/sh"},
+          {"op": "add", "path": "/spec/jobTemplate/spec/template/spec/containers/0/command/1", "value": "-c"},
+          {"op": "add", "path": "/spec/jobTemplate/spec/template/spec/containers/0/command/2", "value": "bin/cleanup --all"},
+          {"op": "remove", "path": "/spec/jobTemplate/spec/template/spec/containers/0/args"}
         ]
       }
     }

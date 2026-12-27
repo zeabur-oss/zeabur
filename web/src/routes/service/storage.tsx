@@ -4,7 +4,7 @@ import { useState } from "react"
 import type { Schemas } from "@/api/client"
 import { useDiskDeletion } from "@/components/disks/deletion"
 import { missingCopies, placeWords, useRoom } from "@/components/disks/words"
-import { useHold } from "@/components/plan/draft"
+import { useHold, type SaidEdit } from "@/components/plan/draft"
 import { SettingButton, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { StatusPill } from "@/components/status"
 import { useStorage } from "@/components/storage-class"
@@ -27,7 +27,7 @@ import {
   type VolumeProblem,
   type VolumeRow,
 } from "@/model/volume-edit"
-import { claimMounts, measuredBy, type MissingReason } from "@/model/volume-use"
+import { claimMounts, type MissingReason } from "@/model/volume-use"
 import { DiskEdit, DiskView } from "@/routes/service/disk-drawer"
 import { NewDiskDrawer } from "@/routes/service/new-disk"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -114,7 +114,7 @@ export function StorageRows({ project, service }: { project: string; service: Se
   const volumes = useVolumeFills(
     project,
     service,
-    mounts.map(({ mount }) => measuredBy(mount)),
+    mounts.map(({ mount }) => mount),
   )
   const containers = service.containers.filter((c) => !c.init)
   const multi = containers.length > 1
@@ -128,7 +128,7 @@ export function StorageRows({ project, service }: { project: string; service: Se
   const disks = rows.map(({ mount, row }) => ({
     mount,
     row,
-    disk: diskOf(storage, service, mount, volumes.fill(measuredBy(mount))),
+    disk: diskOf(storage, service, mount, volumes.fill(mount)),
   }))
   const unmeasured = disks.some(({ disk }) => !disk.fill && !disk.unlimited)
   return (
@@ -278,11 +278,11 @@ function changedParts(t: Translate, row: VolumeRow): string {
 }
 
 /** A disk's edit in a few words, for the bar that holds it. */
-const diskSaid = (t: Translate, row: VolumeRow): string => {
+const diskSaid = (t: Translate, row: VolumeRow): SaidEdit => {
   const path = row.was?.mountPath ?? row.mountPath
   return row.removed
-    ? t("storage.said.removed", path)
-    : t("storage.said.changed", path, changedParts(t, row))
+    ? { name: t("storage.said.removed", path) }
+    : { name: t("storage.said.changed", path), value: changedParts(t, row) }
 }
 
 interface DiskRowProps {

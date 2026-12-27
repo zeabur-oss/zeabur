@@ -4,7 +4,7 @@ import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { scalingQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { usePages } from "@/components/gate"
@@ -16,7 +16,6 @@ import { useInstallAlong } from "@/components/use-install-along"
 import { ZoneField } from "@/components/zone-field"
 import { useT, type Translate } from "@/i18n"
 import { clock, clockMinute } from "@/lib/backup-time"
-import { isNotInstalled } from "@/lib/status"
 import {
   asked,
   dayChoices,
@@ -26,6 +25,7 @@ import {
   overnight,
   sameHours,
   scalingChanges,
+  scalingRule,
   scalingOf,
   scalingProblems,
   scalingValid,
@@ -44,16 +44,22 @@ const scales = (service: Service) => service.kind === "Deployment" || service.ki
 
 /** The rule that sets the service's replicas, and what the person can do without one. */
 export function useScaling(project: string, service: Service) {
-  const { data, isLoading } = useQuery({ ...scalingQuery(project), enabled: scales(service) })
-  const items = data?.items ?? []
+  const read = reading(useQuery({ ...scalingQuery(project), enabled: scales(service) }))
+  const data = read.state === "known" ? read.data : undefined
+  const { rule, missing, unread } = data
+    ? scalingRule(data, service)
+    : { rule: undefined, missing: false, unread: read.state === "failed" }
+  const loading = scales(service) && read.state === "loading"
   return {
-    rule: items.find((r) => r.workload.kind === service.kind && r.workload.name === service.name),
-    names: items.map((r) => r.name),
-    missing: isNotInstalled(data?.error),
-    refused: !!data?.error && !isNotInstalled(data.error),
+    rule,
+    missing,
+    unread,
+    names: data?.items.map((r) => r.name) ?? [],
     canCreate: !!data?.canCreate.allowed,
-    known: data !== undefined,
-    loading: isLoading,
+    known: read.state === "known",
+    loading,
+    /** Only a known absence of a rule permits a manual scale. */
+    manual: !rule && !unread && !loading,
   }
 }
 type Rule = ReturnType<typeof useScaling>
@@ -101,7 +107,7 @@ export function ScalingRow({
   if (!scales(service) || !scaling.known) return null
   const setting = <ScalingSetting {...{ service, scaling, replicas, onApplied }} />
   if (scaling.rule) return setting
-  if (readOnly || scaling.refused) return null
+  if (readOnly || scaling.unread) return null
   if (scaling.missing && !mayInstall)
     return <SettingRow label={t("scaling.title")} hint={t("scaling.askInstall")} />
   if (!scaling.canCreate)
@@ -144,7 +150,7 @@ function useScalingEdit(
       ? {
           changes,
           part: "compute",
-          said: [t("scaling.title")],
+          said: [{ name: t("scaling.title") }],
           notes: isScaled(value) ? [...words, t("scaling.atOtherTimes", value.otherwise)] : words,
           // The server knows the kind of object only once the component runs.
           blocked: missing ? t("scaling.waiting") : invalidWords(t, value),
@@ -443,13 +449,19 @@ export function ScalingFact({ project, service }: { project: string; service: Se
   const t = useT()
   const { rule } = useScaling(project, service)
   if (!rule) return null
+  const range = t("scaling.range", String(lowest(rule)), String(rule.maximum))
+  const queue = rule.queue
+    ? rule.triggers.find(({ type }) => !["cron", "cpu", "memory"].includes(type))
+    : undefined
   const stopped = service.replicas?.desired === 0 && rule.state === "idle"
   return (
     <OverviewFact label={t("form.replicas")}>
       <FactValue>
         {stopped
           ? t("scaling.stopped")
-          : t("scaling.range", String(lowest(rule)), String(rule.maximum))}
+          : queue
+            ? t("scaling.byQueue", queue.type, String(lowest(rule)), String(rule.maximum))
+            : range}
       </FactValue>
     </OverviewFact>
   )

@@ -5,16 +5,12 @@ kubectl label namespace crowdsec --overwrite \
   pod-security.kubernetes.io/enforce=privileged \
   pod-security.kubernetes.io/audit=privileged \
   pod-security.kubernetes.io/warn=privileged
-# The Traefik bouncer uses this key to call the CrowdSec local API.
-kubectl -n crowdsec create secret generic crowdsec-bouncer-key \
-  --from-literal=key="$(openssl rand -hex 64)" \
-  --dry-run=client -o yaml | kubectl apply -f -
-# The local API (LAPI) signs agent sessions with this shared secret.
-# The chart's LAPI reads this token. Auto-registration is off, so nothing uses it.
-kubectl -n crowdsec create secret generic crowdsec-lapi \
-  --from-literal=csLapiSecret="$(openssl rand -hex 64)" \
-  --from-literal=registrationToken="$(openssl rand -hex 64)" \
-  --dry-run=client -o yaml | kubectl apply -f -
+# kubectl refuses to create a Secret that exists, and its values stay.
+# key: The Traefik bouncer uses this key to call the CrowdSec local API.
+kubectl -n crowdsec create secret generic crowdsec-bouncer-key --from-literal=key="$(openssl rand -hex 64)"
+# csLapiSecret: The local API (LAPI) signs agent sessions with this shared secret.
+# registrationToken: The chart's LAPI reads this token. Auto-registration is off, so nothing uses it.
+kubectl -n crowdsec create secret generic crowdsec-lapi --from-literal=csLapiSecret="$(openssl rand -hex 64)" --from-literal=registrationToken="$(openssl rand -hex 64)"
 
 # ca
 kubectl create namespace crowdsec --dry-run=client -o yaml | kubectl apply -f -

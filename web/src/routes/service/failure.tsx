@@ -1,16 +1,15 @@
-// What a failing service's Overview says while nothing tells why: what changed before it began, and
-// what was looked at.
+// What is known of a failure while nothing tells why: what changed before it began, and what was
+// looked at.
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { logHistoryQuery, serviceFailureQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
-import { LineButton } from "@/components/overview-card"
 import { StatusDot } from "@/components/status"
 import { useSentence, useT } from "@/i18n"
 import { isNotInstalled, unreadError } from "@/lib/status"
-import { minutesBefore, topicOf } from "@/model/failure"
+import { topicOf } from "@/model/failure"
 import { versionsOf } from "@/model/project-changes"
 import type { Service } from "@/model/service"
 import { writerOf } from "@/routes/project/side"
@@ -20,37 +19,17 @@ type Failure = Schemas.ServiceFailure
 
 /** What is known of the failure, asked for only while its cause is not. */
 export function useFailure(project: string, service: Service, unknown: boolean) {
-  const { data } = useQuery({
+  const { data, isPending } = useQuery({
     ...serviceFailureQuery(project, service.kind, service.name),
     enabled: unknown,
   })
-  return unknown ? data : undefined
+  return { failure: unknown ? data : undefined, pending: unknown && isPending }
 }
 
-function useChangeWords() {
+export function useChangeWords() {
   const t = useT()
   const write = useSentence()
-  return (change: Schemas.ChangeBefore) => change.changed.map(write).join(t("common.sep"))
-}
-
-/** The change shortly before the failure, or that there was none. */
-export function JustBefore({ failure, onOpen }: { failure: Failure; onOpen: () => void }) {
-  const t = useT()
-  const words = useChangeWords()
-  const [newest] = failure.changes
-  if (failure.justBefore === "nothing")
-    return <p className="mt-3 text-sm text-secondary">{t("failure.nothingBefore")}</p>
-  if (failure.justBefore !== "changed" || !newest || !failure.since) return null
-  return (
-    <div className="mt-3">
-      <LineButton onClick={onOpen}>
-        <StatusDot health="warn" />
-        <span className="min-w-0 font-medium break-words">
-          {t("failure.justBefore", words(newest), minutesBefore(newest.at, failure.since))}
-        </span>
-      </LineButton>
-    </div>
-  )
+  return (change: Schemas.ChangeBefore) => t("common.changes", change.changed.map(write))
 }
 
 /** The changes before the failure and the checks, for the diagnosis beside the page. */

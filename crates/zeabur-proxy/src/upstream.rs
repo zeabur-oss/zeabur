@@ -12,7 +12,7 @@ use http_body::{Body, Frame};
 use http_body_util::{BodyExt as _, Empty};
 use hyper::body::Incoming;
 use hyper_util::client::legacy::connect::HttpConnector;
-use tokio::time::Sleep;
+use tokio::time::{Instant, Sleep};
 
 use crate::audit::{Audit, Outcome};
 use crate::reject::Reject;
@@ -44,13 +44,18 @@ pub(crate) enum Answer {
 /// The longest explanation of a refused query passed on.
 const MAX_REFUSAL: usize = 2048;
 
-/// Sends `upstream` to the backend at `base` with no header of the person's: the request has
-/// only what [`Upstream`] holds.
+/// A name that every cluster's DNS has. When it does not resolve either, the DNS is down.
+pub(crate) const ALWAYS_THERE: &str = "kubernetes.default.svc";
+
+/// Sends `upstream` to the backend at `base`, which has until `deadline` to answer, with no header
+/// of the person's: the request has only what [`Upstream`] holds. `always_there` tells a backend
+/// without an address from a DNS that is down.
 pub(crate) async fn send(
     client: &Client,
     base: &Uri,
     upstream: &Upstream,
-    wait: Duration,
+    deadline: Instant,
+    always_there: &str,
 ) -> Result<Answer, Reject> {
     let uri: Uri = format!(
         "{}{}",
@@ -59,13 +64,23 @@ pub(crate) async fn send(
     )
     .parse()
     .map_err(|_failed| Reject::Backend)?;
-    let request = Request::get(uri)
+    let request = Request::get(&uri)
         .body(Empty::new())
         .map_err(|_failed| Reject::Backend)?;
-    let response = tokio::time::timeout(wait, client.request(request))
-        .await
-        .map_err(|_failed| Reject::Backend)?
-        .map_err(|_failed| Reject::Backend)?;
+    let response = tokio::time::timeout_at(deadline, async {
+        match client.request(request).await {
+            Err(error)
+                if error.is_connect()
+                    && !resolves(uri.host().unwrap_or_default()).await
+                    && resolves(always_there).await =>
+            {
+                Err(Reject::NoBackend)
+            }
+            answer => answer.map_err(|_failed| Reject::Backend),
+        }
+    })
+    .await
+    .map_err(|_late| Reject::Backend)??;
     let status = response.status();
     if status == StatusCode::OK {
         let content_type = response.headers().get(http::header::CONTENT_TYPE).cloned();
@@ -79,7 +94,7 @@ pub(crate) async fn send(
         let mut text = Vec::new();
         let mut body = response.into_body();
         while text.len() < MAX_REFUSAL {
-            match tokio::time::timeout(wait, body.frame()).await {
+            match tokio::time::timeout_at(deadline, body.frame()).await {
                 Ok(Some(Ok(frame))) => {
                     if let Some(data) = frame.data_ref() {
                         text.extend_from_slice(data);
@@ -96,8 +111,14 @@ pub(crate) async fn send(
     Err(Reject::Backend)
 }
 
-/// The backend's answer on its way back: at most `max` bytes and until a deadline, trailers
-/// dropped. Ending, however it ends, writes the request's audit line.
+/// Whether `host`, as a URL has it, has an address.
+async fn resolves(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    tokio::net::lookup_host((host, 80)).await.is_ok()
+}
+
+/// The backend's answer on its way back: at most `max` bytes and until the exchange's deadline,
+/// trailers dropped. Ending, however it ends, writes the request's audit line.
 pub(crate) struct Capped {
     inner: Incoming,
     sent: u64,
@@ -107,12 +128,12 @@ pub(crate) struct Capped {
 }
 
 impl Capped {
-    pub(crate) fn new(inner: Incoming, max: u64, wait: Duration, audit: Audit) -> Self {
+    pub(crate) fn new(inner: Incoming, max: u64, deadline: Instant, audit: Audit) -> Self {
         Self {
             inner,
             sent: 0,
             max,
-            deadline: Box::pin(tokio::time::sleep(wait)),
+            deadline: Box::pin(tokio::time::sleep_until(deadline)),
             audit: Some(audit),
         }
     }

@@ -3,7 +3,7 @@ import { useId, useState, type ReactNode } from "react"
 
 import { isUnread } from "@/api/client"
 import { membersQuery, type MemberChange } from "@/api/members"
-import { projectsQuery } from "@/api/queries"
+import { projectNamesQuery } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
 import { useProjectMention } from "@/components/members/member-plan"
 import { Problem } from "@/components/problem"
@@ -60,7 +60,7 @@ function ProjectLabel({ name, title }: { name: string; title: string }) {
 
 /** A project's name as the sidebar shows it; its namespace until the projects load. */
 export function useProjectTitle(): (project: string) => string {
-  const projects = useQuery(projectsQuery)
+  const projects = useQuery(projectNamesQuery)
   return (project) =>
     projectTitle(
       projects.data?.items.find((item) => item.name === project),
@@ -177,7 +177,7 @@ export function ProjectPicker({
   none: ReactNode
 }) {
   const t = useT()
-  const projects = useQuery(projectsQuery)
+  const projects = useQuery(projectNamesQuery)
   const roles = useRoles()
   const [query, setQuery] = useState("")
   const [first] = useState(() => new Set(chosen.keys()))

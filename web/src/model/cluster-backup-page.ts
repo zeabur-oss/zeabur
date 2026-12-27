@@ -131,7 +131,6 @@ export const locationName = (data: Data, location: Schemas.VeleroLocation) =>
 function brokenLocation(data: Data): Schemas.VeleroLocation | undefined {
   const locations = (listItems(data.locations) ?? []).filter((l) => !l.error)
   const failed = listItems(data.backups)?.find((b) => b.name === data.verdict.backup)
-  if (data.verdict.state === "failed" && failed?.failure !== "locationUnavailable") return undefined
   const used = failed?.location ?? mainSchedule(data)?.location
   return (
     locations.find((l) => l.phase === "Unavailable" && l.name === used) ??
@@ -201,17 +200,18 @@ function kindOf(data: Data, failing: ProjectRow[], unread: boolean): CauseKind {
   return unread ? "unknown" : kind
 }
 
-/** The one thing to say first: what stops backups, else whose data fails, else how it goes. */
-export function causeOf(data: Data, rows: readonly ProjectRow[]): Cause {
+/** The one thing to say first: what stops backups, else whose data fails, else how it goes.
+ * `read` when the last read of the projects worked. */
+export function causeOf(data: Data, rows: readonly ProjectRow[], read: boolean): Cause {
   const live = rows.filter((r) => !r.deleted)
   const failing = live.filter((r) => r.failed || r.failing.length > 0)
-  const unread = live.some((r) => r.unread)
+  const unread = !read || live.some((r) => r.unread)
   const kind = kindOf(data, failing, unread)
   const schedule = mainSchedule(data)
   const stopped = live.filter((r) => !schedule || covers(schedule, r.project))
-  const location = brokenLocation(data)
+  const location = kind === "location" ? brokenLocation(data) : undefined
   return {
-    kind: location && kind === "failed" ? "location" : kind,
+    kind,
     tone: TONES[kind],
     location: location && {
       name: locationName(data, location),

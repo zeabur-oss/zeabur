@@ -3,7 +3,7 @@
 // Velero, one form turns backups on.
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { isStatus, toProblem, type Schemas, isUnread } from "@/api/client"
 import { backupProjectsQuery, clusterBackupsQuery, deletedBackupProjectsQuery } from "@/api/queries"
@@ -74,9 +74,22 @@ function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
 }
 
 /** The projects and the deleted ones, and what of them could not be read. */
-function useProjects(installed: boolean) {
+function useProjects(installed: boolean, restores: Data["restores"]) {
   const live = useQuery(backupProjectsQuery)
   const deleted = useQuery({ ...deletedBackupProjectsQuery, enabled: installed })
+  // A restore can create a project after the first read following Apply.
+  const previous = useRef(restores)
+  const { refetch } = live
+  useEffect(() => {
+    const before = previous.current
+    previous.current = restores
+    if (
+      before !== restores &&
+      "items" in before &&
+      before.items.some((r) => r.outcome === "running")
+    )
+      void refetch({ cancelRefetch: false })
+  }, [restores, refetch])
   return {
     live,
     deleted,
@@ -110,7 +123,7 @@ function Body({ data }: { data: Data }) {
   const open: OnPlan = (request, title, action) => setPlan({ request, title, action })
   const gate = gateOf("changeBackups", data.canChange, "cluster")
   const restoreGate = gateOf("restoreBackups", data.canRestore, "cluster")
-  const projects = useProjects(installed)
+  const projects = useProjects(installed, data.restores)
   const turnOn = useTurnOn(installed, setPlan)
   return (
     <>
@@ -139,7 +152,6 @@ function Body({ data }: { data: Data }) {
           {...plan}
           action={plan.action ?? undefined}
           key={JSON.stringify(plan.request)}
-          onPlan={open}
           onClose={() => setPlan(undefined)}
         />
       ) : null}
@@ -224,20 +236,28 @@ function Installed({
 }) {
   const t = useT()
   const [editing, setEditing] = useState<Editing>()
-  const cause = causeOf(data, projects.rows)
+  const cause = causeOf(data, projects.rows, projects.live.isSuccess)
   const step = useStep(data, cause, onPlan, setEditing)
+  const denied = [gate, restoreGate].flatMap((g) => (g.open ? [] : [t(`gate.action.${g.action}`)]))
   const unreadable = unreadableObjects(data)
   const stopped = !["ok", "running", "waiting", "data", "unknown"].includes(cause.kind)
   return (
     <>
-      <CauseCard cause={cause} data={data} gate={gate} onStep={step}>
-        {unreadable.length > 0 ? (
-          <p className="type-meta text-secondary" translate="no">
-            {t("clusterBackups.unreadable", unreadable.map((o) => o.name).join(", "))}
-          </p>
-        ) : null}
-        <RefusedKinds errors={data.errors} />
-      </CauseCard>
+      {cause.kind === "unknown" && projects.live.isPending ? (
+        <LoadingRows label={t("cluster.backups")} rows={1} />
+      ) : (
+        <CauseCard cause={cause} data={data} gate={gate} onStep={step}>
+          {unreadable.length > 0 ? (
+            <p className="type-meta text-secondary" translate="no">
+              {t("clusterBackups.unreadable", unreadable.map((o) => o.name).join(", "))}
+            </p>
+          ) : null}
+          <RefusedKinds errors={data.errors} />
+        </CauseCard>
+      )}
+      {denied.length > 0 ? (
+        <p className="type-meta text-secondary">{t("gate.askCluster", t("common.list", denied))}</p>
+      ) : null}
       <ProjectRestores data={data} gate={restoreGate} onPlan={onPlan} />
       <ProjectsSection
         projects={projects}

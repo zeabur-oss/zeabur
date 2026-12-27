@@ -264,7 +264,7 @@ function hasReadinessCheck(service: Service): boolean {
 }
 
 export const isHealthy = (status: Status) => status.health === "ok" || status.health === "idle"
-export const needsAttention = (status: Status) =>
+export const needsAttention = (status: Pick<Status, "health">) =>
   status.health === "fail" || status.health === "warn"
 
 export const healthRank: Record<Health, number> = { fail: 0, warn: 1, progress: 2, ok: 3, idle: 4 }
@@ -323,6 +323,15 @@ export function domainsOf(network: Network, service: Service): Domain[] {
         service,
       })
   return [...seen.values()]
+}
+
+/** Its domains in the order to open them: a redirect shows another one, a wildcard opens nothing. */
+export function sitesOf(network: Network, service: Service): Domain[] {
+  const redirects = new Set(
+    routesOf(network, service).flatMap((route) => (route.redirects ?? []).map(({ host }) => host)),
+  )
+  const rank = ({ host }: Domain) => (host.includes("*") ? 2 : redirects.has(host) ? 1 : 0)
+  return domainsOf(network, service).toSorted((a, b) => rank(a) - rank(b))
 }
 
 export const hostUrl = (domain: Pick<Domain, "host" | "https">) =>
@@ -390,14 +399,14 @@ export function claimsOf(project: Pick<Project, "services" | "resources">): Clai
 export const newestFirst = (a: Event, b: Event) =>
   (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? "")
 
-/** About the workload itself or one of its pods. */
-export function eventsFor(events: Event[], service: Service): Event[] {
-  const pods = new Set(service.pods.map((p) => p.name))
-  return events.filter(
-    (event) =>
-      (event.regarding?.kind === service.kind && event.regarding.name === service.name) ||
-      (event.regarding?.kind === "Pod" && pods.has(event.regarding.name ?? "")),
-  )
-}
+/** `objects` as events name what they are about. */
+export const asRegarding = (kind: string, objects: readonly { name: string }[]) =>
+  objects.map(({ name }) => `${kind}/${name}`)
+
+/** What the events of a service are about: the workload itself and its pods. */
+export const eventObjects = (service: Service): string[] => [
+  `${service.kind}/${service.name}`,
+  ...asRegarding("Pod", service.pods),
+]
 
 export const isWarning = (event: Event) => event.type === "Warning"

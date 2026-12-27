@@ -8,16 +8,17 @@
 //! It knows the data directories of the Docker official images that declare one, by repository
 //! name, as each image's Dockerfile declares it [docker-postgres] [docker-mysql] [docker-mariadb]
 //! [docker-mongo] [docker-redis] [docker-valkey] [docker-rabbitmq]. `postgres` 18 and later keep
-//! their data under `/var/lib/postgresql`, earlier majors under `/var/lib/postgresql/data`. An
-//! image from another publisher (`bitnami/postgresql`) keeps its data elsewhere and is not judged.
+//! their data under `/var/lib/postgresql`, earlier majors under `/var/lib/postgresql/data`;
+//! `PGDATA` moves it. An image from another publisher (`bitnami/postgresql`) keeps its data
+//! elsewhere and is not judged.
 //!
 //! The gap has no plan. A new disk starts empty and mounting it replaces the pod, so the change
 //! would lose the data it is meant to keep: a person exports the data first and imports it after.
 //! A StatefulSet's `volumeClaimTemplates` cannot change after it is created [k8s-sts-limitations],
 //! so there the person also creates the service again.
 //!
-//! A directory counts as kept when a persistent mount is at it, above it or below it: a mount
-//! below it may not hold all of it, but saying "nothing is kept" then would be wrong.
+//! A directory counts as kept when a persistent mount is at it or above it. A mount below it holds
+//! only a part: the files beside that mount go with the container.
 //!
 //! [k8s-volumes]: https://kubernetes.io/docs/concepts/storage/volumes/
 //! [k8s-emptydir]: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
@@ -73,18 +74,37 @@ fn data_directory(image: &str) -> Option<(&'static str, &'static str)> {
     .or_else(|| (path == "valkey/valkey").then_some(("valkey", "/data")))
 }
 
-/// Whether one of `a` and `b` is the other or a directory above it.
-fn overlaps(a: &str, b: &str) -> bool {
-    let a = a.trim_end_matches('/');
-    let b = b.trim_end_matches('/');
-    let within = |inner: &str, outer: &str| {
-        inner == outer
-            || outer.is_empty()
-            || inner
-                .strip_prefix(outer)
-                .is_some_and(|r| r.starts_with('/'))
-    };
-    within(a, b) || within(b, a)
+/// The software of `image` and its data directory, for a known image. `env` has the variables,
+/// each with its value when that is a literal.
+///
+/// `PGDATA` moves the directory of `postgres`; when it is read from elsewhere, the directory is not
+/// known.
+fn directory_with<'a>(
+    image: &str,
+    mut env: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+) -> Option<(&'static str, &'a str)> {
+    let (software, directory) = data_directory(image)?;
+    match env.find(|(name, _)| software == "postgres" && *name == "PGDATA") {
+        Some((_, moved)) => Some((software, moved?)),
+        None => Some((software, directory)),
+    }
+}
+
+/// [`directory_with`] of `container`.
+fn data_of(container: &Container) -> Option<(&'static str, &str)> {
+    let env = container.env.iter();
+    directory_with(
+        container.image.as_deref()?,
+        env.map(|variable| (variable.name.as_str(), variable.value.as_deref())),
+    )
+}
+
+/// Whether a mount at `mount` holds all of `directory`.
+fn holds(mount: &str, directory: &str) -> bool {
+    directory
+        .trim_end_matches('/')
+        .strip_prefix(mount.trim_end_matches('/'))
+        .is_some_and(|below| below.is_empty() || below.starts_with('/'))
 }
 
 /// What keeps `directory` in `container`: a persistent mount, an `emptyDir`, or nothing.
@@ -93,7 +113,7 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
         container
             .mounts
             .iter()
-            .any(|m| m.category == category && overlaps(&m.mount_path, directory))
+            .any(|m| m.category == category && holds(&m.mount_path, directory))
     };
     if at(MountCategory::Persistent) {
         Some(MountCategory::Persistent)
@@ -106,13 +126,16 @@ fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
 
 /// The data directory of `image`, an official database image, when none of `mounts` holds it. The
 /// data is then in the container's own filesystem and goes with the container.
+///
+/// `env` has the container's variables, each with its value when that is a literal.
 #[must_use]
 pub fn data_in_container<'a>(
     image: &str,
+    env: impl Iterator<Item = (&'a str, Option<&'a str>)>,
     mut mounts: impl Iterator<Item = &'a str>,
-) -> Option<&'static str> {
-    let (_, directory) = data_directory(image)?;
-    (!mounts.any(|path| overlaps(path, directory))).then_some(directory)
+) -> Option<&'a str> {
+    let (_, directory) = directory_with(image, env)?;
+    (!mounts.any(|path| holds(path, directory))).then_some(directory)
 }
 
 /// A database whose data directory is on no persistent volume; see the module documentation.
@@ -148,9 +171,7 @@ impl Rule for EphemeralData {
         };
         for service in input.project.services.iter().filter(|s| !runs(s)) {
             for container in service.containers.iter().filter(|c| !c.init) {
-                let Some((software, directory)) =
-                    container.image.as_deref().and_then(data_directory)
-                else {
+                let Some((software, directory)) = data_of(container) else {
                     continue;
                 };
                 let kept = kept_by(container, directory);
@@ -188,7 +209,6 @@ impl Rule for EphemeralData {
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     #[test]
@@ -220,13 +240,22 @@ mod tests {
     }
 
     fn gaps_of(kind: &str, volumes: &serde_json::Value, mounts: &serde_json::Value) -> Vec<Gap> {
+        gaps_with(kind, volumes, mounts, &serde_json::json!([]))
+    }
+
+    fn gaps_with(
+        kind: &str,
+        volumes: &serde_json::Value,
+        mounts: &serde_json::Value,
+        env: &serde_json::Value,
+    ) -> Vec<Gap> {
         let version = if kind == "Job" { "batch/v1" } else { "apps/v1" };
         let workload = serde_json::json!({"apiVersion": version, "kind": kind,
             "metadata": {"name": "db"},
             "spec": {"selector": {"matchLabels": {"app": "db"}},
                 "template": {"metadata": {"labels": {"app": "db"}},
                     "spec": {"volumes": volumes, "containers": [{"name": "postgres",
-                        "image": "postgres:17", "volumeMounts": mounts}]}}}});
+                        "image": "postgres:17", "volumeMounts": mounts, "env": env}]}}}});
         let mut snapshot = zeabur_graph::Snapshot {
             namespace: "shop".to_owned(),
             ..zeabur_graph::Snapshot::default()
@@ -282,11 +311,41 @@ mod tests {
     }
 
     #[test]
-    fn a_mount_at_above_or_below_the_directory_keeps_it() {
-        assert!(overlaps("/var/lib/postgresql/data", "/var/lib/postgresql"));
-        assert!(overlaps("/var/lib/postgresql", "/var/lib/postgresql/data"));
-        assert!(overlaps("/data/", "/data"));
-        assert!(!overlaps("/data-old", "/data"));
-        assert!(!overlaps("/var/lib/mysql-files", "/var/lib/mysql"));
+    fn only_a_mount_at_or_above_the_directory_keeps_it() {
+        let kept = |mount: &str, image: &str| {
+            data_in_container(image, std::iter::empty(), std::iter::once(mount)).is_none()
+        };
+        assert!(kept("/var/lib/postgresql", "postgres:17"));
+        assert!(kept("/data/", "redis:8"));
+        assert!(kept("/", "redis:8"));
+        assert!(!kept("/var/lib/postgresql/data", "postgres:18"));
+        assert!(!kept("/var/lib/mysql/backup", "mysql:8.4"));
+        assert!(!kept("/var/lib/mysql-files", "mysql:8.4"));
+    }
+
+    #[test]
+    fn a_disk_that_holds_pgdata_holds_the_data_of_postgres() {
+        let lost = |value| {
+            data_in_container(
+                "postgres:18",
+                std::iter::once(("PGDATA", value)),
+                std::iter::once("/var/lib/postgresql/data"),
+            )
+        };
+        assert_eq!(lost(Some("/var/lib/postgresql/data/pgdata")), None);
+        assert_eq!(lost(Some("/pgdata")), Some("/pgdata"));
+        // Read from a ConfigMap, so not known.
+        assert_eq!(lost(None), None);
+    }
+
+    #[test]
+    fn postgres_keeps_its_data_where_pgdata_says() {
+        let volumes = serde_json::json!([{"name": "data",
+            "persistentVolumeClaim": {"claimName": "db-data"}}]);
+        let mounts = serde_json::json!([{"name": "data", "mountPath": "/pgdata"}]);
+        let found = |env| gaps_with("Deployment", &volumes, &mounts, &env);
+        assert_eq!(found(serde_json::json!([])).len(), 1);
+        let moved = serde_json::json!([{"name": "PGDATA", "value": "/pgdata/17"}]);
+        assert_eq!(found(moved), []);
     }
 }

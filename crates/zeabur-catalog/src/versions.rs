@@ -264,7 +264,8 @@ pub struct Assessment {
     pub states: Vec<UpgradeState>,
     /// A newer build of the same minor, from a Plan.
     pub patch: Option<String>,
-    /// The next minor's build, from a Plan.
+    /// The next minor's build, from a Plan, or the next minor alone when the Plan is further
+    /// ahead.
     pub next_minor: Option<String>,
     /// Nodes whose kubelet minor differs from kube-apiserver's.
     pub skew: Vec<NodeSkew>,
@@ -356,21 +357,29 @@ fn skew(current: Version, kubelets: &[(String, String)], out: &mut Assessment) {
     }
 }
 
-/// Patch or next minor, from the newest version a Plan resolved.
+/// Patch or next minor, from the versions the Plans resolved. An upgrade goes one minor at a time,
+/// so a Plan that is further ahead gives the minor on the way, without a build.
 fn newer(current: Version, plans: &[PlanStatus], out: &mut Assessment) {
-    let resolved = plans
-        .iter()
-        .filter_map(|p| p.latest_version.as_deref())
-        .filter_map(|v| Some((Version::parse(v)?, v)))
-        .max_by_key(|(v, _)| *v);
-    if let Some((target, text)) = resolved
+    let resolved = || {
+        plans
+            .iter()
+            .filter_map(|p| p.latest_version.as_deref())
+            .filter_map(|v| Some((Version::parse(v)?, v)))
+    };
+    if let Some((target, text)) = resolved().max_by_key(|(v, _)| *v)
         && target > current
     {
         if (target.major, target.minor) == (current.major, current.minor) {
             out.patch = Some(text.to_owned());
             out.states.push(UpgradeState::PatchAvailable);
         } else {
-            out.next_minor = Some(text.to_owned());
+            let next = (current.major, current.minor + 1);
+            let build = resolved()
+                .filter(|(v, _)| (v.major, v.minor) == next)
+                .max_by_key(|(v, _)| *v);
+            out.next_minor = Some(
+                build.map_or_else(|| format!("v{}.{}", next.0, next.1), |(_, v)| v.to_owned()),
+            );
             out.states.push(UpgradeState::MinorAvailable);
         }
     }
@@ -432,6 +441,26 @@ mod tests {
         assert_eq!(
             assess(&inputs("v1.38.0")).states,
             [UpgradeState::NewerThanData]
+        );
+    }
+
+    #[test]
+    fn the_next_minor_is_one_minor_ahead_when_a_plan_is_further() {
+        let plan = |version: &str| PlanStatus {
+            latest_version: Some(version.to_owned()),
+            ..PlanStatus::default()
+        };
+        let next = |plans: &[PlanStatus]| {
+            assess(&Inputs {
+                plans,
+                ..inputs("v1.34.12+k3s1")
+            })
+            .next_minor
+        };
+        assert_eq!(next(&[plan("v1.36.5-k3s1")]).as_deref(), Some("v1.35"));
+        assert_eq!(
+            next(&[plan("v1.36.5-k3s1"), plan("v1.35.9-k3s1")]).as_deref(),
+            Some("v1.35.9-k3s1")
         );
     }
 

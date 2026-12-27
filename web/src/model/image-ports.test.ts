@@ -8,6 +8,8 @@ const read = (...ports: [number, string][]): Schemas.ImageInspection => ({
   platform: "linux/amd64",
   exposedPorts: ports.map(([port, protocol]) => ({ port, protocol })),
   user: "",
+  entrypoint: [],
+  cmd: [],
 })
 
 const nginx = read([80, "TCP"])
@@ -23,9 +25,15 @@ describe("the port field", () => {
   test("stays empty while the image is unread, unreadable or declares nothing", () => {
     expect(shownPort(undefined, undefined)).toBe("")
     expect(shownPort(undefined, read())).toBe("")
-    expect(shownPort(undefined, { image: "x", exposedPorts: [], unreadable: "unreachable" })).toBe(
-      "",
-    )
+    expect(
+      shownPort(undefined, {
+        image: "x",
+        entrypoint: [],
+        cmd: [],
+        exposedPorts: [],
+        unreadable: "unreachable",
+      }),
+    ).toBe("")
   })
 
   test("leaves out UDP and SCTP ports", () => {
@@ -53,6 +61,8 @@ describe("the note under it", () => {
     expect(
       portNote("", {
         image: "x",
+        entrypoint: [],
+        cmd: [],
         exposedPorts: [],
         unreadable: "no-platform",
         detail: "linux/s390x",

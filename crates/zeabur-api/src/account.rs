@@ -45,11 +45,12 @@ use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, never_a_project};
 use zeabur_core::problem::Denied;
 use zeabur_kube::{AccessRules, Cluster};
-use zeabur_model::ProjectDetails;
+use zeabur_model::{AccessReview, ProjectDetails};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
+use crate::own_terminal::{OwnTerminal, OwnTerminalUse};
 
 /// How many projects are reviewed at the same time.
 const CONCURRENCY: usize = 8;
@@ -117,6 +118,10 @@ pub struct AccountView {
     /// The issuer's page for your sign-in methods, when it names one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manage_sign_in_url: Option<String>,
+    /// How terminals open where Zeabur runs on your computer; absent in the cluster, where they
+    /// open in the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_terminal: Option<OwnTerminalUse>,
 }
 
 /// The person's role in `project`, whose read-only answer is `read_only` (see the module docs).
@@ -147,8 +152,19 @@ pub(crate) async fn role(
 
 /// Whether the person may do every verb on every resource, cluster-wide.
 pub(crate) async fn cluster_admin(cluster: &dyn Cluster) -> bool {
+    admin_review(cluster).await.allowed
+}
+
+async fn admin_review(cluster: &dyn Cluster) -> AccessReview {
     let everything = Denied::new("*", "*", "*", None, None);
-    cluster.review_access(&everything).await.unwrap_or(false)
+    cluster.review_access(&everything).await.into()
+}
+
+/// Whether the person is a cluster administrator, without reading their project roles.
+#[utoipa::path(get, path = "/api/v1/account/cluster-admin", tag = "identity", operation_id = "getClusterAdmin",
+    responses((status = 200, body = AccessReview), Problems<401>))]
+pub(crate) async fn admin(Person(cluster): Person) -> Json<AccessReview> {
+    Json(admin_review(cluster.as_ref()).await)
 }
 
 /// The adopted projects the person may list, by name; `None` when they may not list them.
@@ -205,6 +221,7 @@ pub(crate) async fn get(
         cluster_admin: admin,
         projects,
         manage_sign_in_url: page,
+        own_terminal: state.own_terminal.as_ref().map(OwnTerminal::used),
     }))
 }
 

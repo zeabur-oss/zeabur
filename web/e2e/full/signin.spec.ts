@@ -49,7 +49,7 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
     await page.goto("/cluster")
     const servers = page.getByRole("region", { name: "Servers" })
     await expect(servers.getByRole("list", { name: "Servers" })).toBeVisible({ timeout: 30_000 })
-    await expect(servers.getByText("Seeing the servers needs more rights.")).toBeHidden()
+    await expect(servers.getByText("Viewing the servers needs more permissions.")).toBeHidden()
   })
 
   await test.step("the terminal runs a command in the pod", async () => {

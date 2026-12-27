@@ -1,11 +1,18 @@
+import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import type { Page } from "@playwright/test"
+import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
   await page.goto(`/projects/shop/services/Deployment/${service}?tab=settings`)
   return page.getByRole("tabpanel", { name: "Settings" })
+}
+
+type PodTemplateSpec = {
+  template: { spec: { containers: { securityContext?: Record<string, unknown> }[] } }
 }
 
 const review = (page: Page) => page.getByRole("button", { name: "Review changes", exact: true })
@@ -85,10 +92,11 @@ test("a disk turns read-only or is unmounted, and Undo brings it back", async ({
 
 test("YAML opens from its row and comes back", async ({ page }) => {
   const settings = await open(page)
-  await settings.getByRole("button", { name: "Open YAML" }).click()
-  await expect(page).toHaveURL(/mode=yaml/)
-  await expect(page.getByRole("figure", { name: "YAML of web" })).toContainText("kind: Deployment")
-  await settings.getByRole("button", { name: "Back to settings" }).click()
+  await settings.getByRole("link", { name: "Open YAML" }).click()
+  await expect(page).toHaveURL(/of=apps(%2F|\/)Deployment(%2F|\/)web/)
+  await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "YAML of Deployment/web" })).toBeVisible()
+  await page.goBack()
   await expect(settings.getByRole("textbox", { name: "Replicas" })).toBeVisible()
 })
 
@@ -111,13 +119,35 @@ test("settings that Argo CD manages are text, and a card says where to change th
   await expect(settings.getByRole("textbox")).toHaveCount(0)
   await expect(settings.getByRole("switch")).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)
-  await expect(settings.getByRole("button", { name: "Open YAML" })).toBeVisible()
+  await expect(settings.getByRole("link", { name: "Open YAML" })).toBeVisible()
 })
 
 test("a link to one setting opens the page there", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#security")
   await expect(page.locator("#security")).toBeInViewport()
+})
+
+test("stopping a build says whether another source can still update the service", async ({
+  page,
+}) => {
+  const path = "/api/v1/projects/blog"
+  const project = (await (await page.request.get(path)).json()) as ProjectDocument
+  const sources = project.services.find((s) => s.name === "docs")?.buildSources ?? {}
+  await page.route("**" + path, (route) => route.fulfill({ json: project }))
+  // The demo's build secret has no version to review for deletion.
+  await page.route("**" + path + "/plan", async (route) => {
+    const restart = { op: "restart", workload: { kind: "Deployment", name: "docs" } }
+    await route.fulfill({ response: await route.fetch({ postData: { changes: [restart] } }) })
+  })
+  const review = async () => {
+    await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+    await page.getByRole("button", { name: "Stop building", exact: true }).click()
+    return page.getByRole("dialog")
+  }
+  await expect(await review()).toContainText("stops updating when you push")
+  for (const source of Object.values(sources)) source.candidates.push("nightly")
+  await expect(await review()).toContainText("Other sources push to the same image repository")
 })
 
 test("the drawer that connects a source stays open when the service gets its first Build", async ({
@@ -192,6 +222,74 @@ test("a security setting put back follows the cluster again", async ({ page }) =
   await expect(review(page)).toBeHidden()
 })
 
+test("a service that can access its server says so, and takes no other profile", async ({
+  page,
+}) => {
+  await changing(page, "shop", (s) =>
+    s.name === "web" ? { ...s, podSecurity: undefined, reachesHost: true } : s,
+  )
+  const settings = await open(page)
+  await expect(settings).toContainText("It can access the server it runs on.")
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  await expect(security).toHaveText(/Set in YAML/)
+  await expect(security).toBeDisabled()
+})
+
+/** Sets the first container's security context in the YAML of `web`. */
+async function setSecurityContext(page: Page, securityContext: Record<string, unknown>) {
+  const project = "/api/v1/projects/shop"
+  const read = await page.request.get(`${project}/objects/apps/v1/deployments/web`)
+  expect(read.ok()).toBe(true)
+  const { yaml } = (await read.json()) as Schemas.ObjectDocument
+  const { spec } = parse(yaml) as { spec: PodTemplateSpec }
+  const [first] = spec.template.spec.containers
+  if (first) first.securityContext = securityContext
+  const changes: Schemas.Change[] = [
+    {
+      op: "edit",
+      resource: { group: "apps", version: "v1", resource: "deployments" },
+      name: "web",
+      specOnly: true,
+      yaml: JSON.stringify({ spec }),
+    },
+  ]
+  const planned = await page.request.post(`${project}/plan`, { data: { changes } })
+  expect(planned.ok()).toBe(true)
+  const { objects } = (await planned.json()) as Schemas.PlanResponse
+  const writes = objects.map(({ target, write }) => ({ target, write }))
+  const applied = await page.request.post(`${project}/apply`, { data: { changes, writes } })
+  expect(applied.ok()).toBe(true)
+}
+
+test("Strict removes an added capability, and names a setting that it can't change", async ({
+  page,
+}) => {
+  const drop = { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"], add: ["CHOWN"] } }
+  await setSecurityContext(page, drop)
+  const settings = await open(page)
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  await expect(security).toHaveText(/Set in YAML/)
+  await expect(settings).toContainText(
+    "Its YAML has capabilities.add: CHOWN, which Strict doesn't allow.",
+  )
+  const makeStrict = async () => {
+    await security.click()
+    await page.getByRole("option", { name: /^Strict/ }).click()
+    await review(page).click()
+  }
+  await makeStrict()
+  await expect(page.getByRole("dialog")).toContainText(
+    "Strict removes added capabilities from web (CHOWN).",
+  )
+
+  await setSecurityContext(page, { ...drop, runAsUser: 0 })
+  await page.reload()
+  await makeStrict()
+  await expect(page.getByRole("dialog")).toContainText(
+    "web has runAsUser: 0 in its YAML, which Strict doesn't allow.",
+  )
+})
+
 test("the edit of a disk that is gone goes with it", async ({ page }) => {
   let gone = false
   await changing(page, "lab", (s) =>
@@ -230,7 +328,7 @@ test("a new disk cannot take the path of one that waits to be unmounted", async 
 test("a disk is added in plain words, and deleted only after a tick", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
   const storage = page.locator("#storage")
-  await expect(storage).toContainText("Files are lost")
+  await expect(storage).toContainText("its files are lost when it restarts")
   await storage.getByRole("button", { name: "Add disk" }).click()
   const form = page.getByRole("dialog", { name: "Add disk" }).first()
   await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
@@ -242,7 +340,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await expect(form).toContainText("It has no size limit of its own")
   await form.getByRole("radio", { name: /A copy on each of 2 servers/ }).click()
   await expect(form.getByRole("textbox", { name: "Size" })).toBeVisible()
-  await expect(form).toContainText("files already in /uploads are not moved")
+  await expect(form).toContainText("files already in /uploads aren't moved")
   await expect(form).toContainText("they all have to run on one server")
   await expect(form).not.toContainText("ReadWriteOnce")
 
@@ -257,7 +355,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
   const deletion = page.getByRole("dialog", { name: /^Delete / })
   const apply = deletion.getByRole("button", { name: "Delete disk" })
-  await expect(deletion).toContainText("web no longer has the files in /uploads.")
+  await expect(deletion).toContainText("web can no longer read the files in /uploads.")
   await expect(deletion).toContainText(/backup/)
   await expect(apply).toBeDisabled()
   await deletion.getByRole("checkbox", { name: /^I understand/ }).click()
@@ -274,4 +372,107 @@ test("a disk of a StatefulSet is changed in place, never added or removed", asyn
   const drawer = page.getByRole("dialog")
   await expect(drawer.getByRole("textbox", { name: "Size" })).toBeVisible()
   await expect(drawer.getByRole("button", { name: /disk$/ })).toHaveCount(0)
+})
+
+test("a deletion lists what was made for the service, not that nothing else uses it", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    // The demo has no service that can be deleted: the plan of a restart stands in for it.
+    const restart = { op: "restart", workload: { kind: "Deployment", name: "web" } }
+    const response = await route.fetch({ postData: { changes: [restart] } })
+    const plan = (await response.json()) as Schemas.Plan
+    const target = { kind: "Deployment", name: "web" }
+    const warnings: Schemas.PlanWarning[] = [
+      { type: "deletesOwned", target, objects: [{ kind: "Secret", name: "web-tls" }] },
+      {
+        type: "deletesOwned",
+        target: { kind: "Cluster", name: "orders" },
+        objects: [{ kind: "Secret", name: "orders-app" }],
+      },
+    ]
+    await route.fulfill({ response, json: { ...plan, warnings } })
+  })
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings")
+  await page.getByRole("button", { name: "Delete service" }).click()
+  const review = page.getByRole("dialog")
+  await expect(review).toContainText("Also deletes what was made for orders: Secret orders-app.")
+  await expect(review).toContainText("The objects Zeabur OSS created are selected.")
+  await expect(review).not.toContainText(/nothing else uses|Only this service uses/)
+})
+
+test("a new disk asks for a storage class when the cluster can't choose one", async ({ page }) => {
+  await change(page, "getProjectStorage", ["shop"], (storage) => ({
+    ...storage,
+    classes:
+      "items" in storage.classes
+        ? {
+            items: storage.classes.items.map((c) => ({
+              ...c,
+              default: false,
+              provisioner: "kubernetes.io/no-provisioner",
+            })),
+          }
+        : storage.classes,
+  }))
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
+  await page.locator("#storage").getByRole("button", { name: "Add disk" }).click()
+  const form = page.getByRole("dialog", { name: "Add disk" }).first()
+  await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
+  await expect(form.getByRole("combobox", { name: "Storage class" })).toHaveCount(0)
+  await form.getByRole("button", { name: "Add disk" }).click()
+  await expect(form).toContainText("Choose one, or the disk stays pending.")
+  await expect(page.getByRole("dialog", { name: "Add disk" })).toHaveCount(1)
+  await form.getByRole("combobox", { name: "Storage class" }).click()
+  await page.getByRole("option", { name: /local-path/ }).click()
+  await expect(form).not.toContainText("the disk stays pending")
+})
+
+test("on a phone the bar has the names of the edits only", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const settings = await open(page)
+  await settings.getByRole("textbox", { name: "Replicas" }).fill("7")
+  await settings.getByRole("textbox", { name: "Maximum memory" }).fill("777Mi")
+  const bar = page.locator("[data-slot=draft-bar]")
+  await expect(bar.getByText("Maximum memory")).toBeVisible()
+  await expect(bar.getByText("→ 777 MiB")).toBeHidden()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(bar.getByText("→ 777 MiB")).toBeVisible()
+})
+
+test("a service whose volume does not exist has no empty Backups section", async ({ page }) => {
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings")
+  const title = page.locator("#storage-backups")
+  await expect(title).toBeAttached()
+  await expect(title).toBeHidden()
+})
+
+test("a manual deployment keeps its repository visible in Settings and above both build actions on a phone", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  const service = "/projects/lab/services/Deployment/storefront"
+  const repository = "github.com/example/storefront.git"
+  await page.setViewportSize({ width: 860, height: 900 })
+  await page.goto(`${service}?tab=settings`)
+  const main = page.getByRole("main")
+  await expect(main.getByText(repository, { exact: true })).toHaveAttribute(
+    "title",
+    `https://${repository}`,
+  )
+  await expect(main).toContainText("Zeabur Builder builds this repository.")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${service}?tab=deployments`)
+  const source = main.getByText(repository, { exact: true })
+  await expect(source).toBeVisible()
+  const bottom = await source.evaluate((node) => node.getBoundingClientRect().bottom)
+  for (const name of ["Build settings", "Build again"]) {
+    const action = main.getByRole("button", { name, exact: true })
+    await expect(action).toBeVisible()
+    expect(
+      await action.evaluate((node) => node.getBoundingClientRect().top),
+    ).toBeGreaterThanOrEqual(bottom)
+  }
 })

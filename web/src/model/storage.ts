@@ -8,12 +8,13 @@ export type ProjectStorage = Schemas.ProjectStorage
 type ClaimStorage = Schemas.ClaimStorage
 
 /** The class a new volume gets when none is named. */
-const defaultClass = (storage: ProjectStorage | undefined): StorageClass | undefined =>
-  listItems(storage?.classes)?.find((c) => c.default)
+const defaultClass = (
+  storage: Pick<ProjectStorage, "classes"> | undefined,
+): StorageClass | undefined => listItems(storage?.classes)?.find((c) => c.default)
 
 /** The class `name` names, or the default for none; `undefined` when it cannot be read. */
 export function classNamed(
-  storage: ProjectStorage | undefined,
+  storage: Pick<ProjectStorage, "classes"> | undefined,
   name: string | null | undefined,
 ): StorageClass | undefined {
   if (!name) return defaultClass(storage)
@@ -80,6 +81,13 @@ export const chosenClass = (
   storage: ProjectStorage | undefined,
   choice: string | undefined,
 ): string | undefined => (choice && choice !== defaultClass(storage)?.name ? choice : undefined)
+
+/** Whether a new volume has to name a class first: without one it would stay pending. False while
+ * the classes are not read. */
+export const lacksClass = (
+  storage: ProjectStorage | undefined,
+  choice: string | undefined,
+): boolean => !choice && !defaultClass(storage) && offeredClasses(storage).length > 0
 
 /** Static volumes only: a claim waits until someone makes a PersistentVolume for it. */
 export const STATIC = "kubernetes.io/no-provisioner"

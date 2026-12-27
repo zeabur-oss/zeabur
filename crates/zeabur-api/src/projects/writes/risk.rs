@@ -13,9 +13,10 @@
 //! - high, with the reason the confirmation states: a restart that interrupts the service; scaling
 //!   to zero; removing a ConfigMap or Secret key; a rollback; a new volume that interrupts the
 //!   service, and any change of a volume it has (a claim cannot shrink, a moved mount hides the
-//!   files); a YAML edit, written as typed (a form's spec-only edit is not); removing a domain; the
-//!   project's own NetworkPolicy, which isolates the project, one that isolates its pods, or an
-//!   egress limit; opening a port to the internet; deleting an object or a project.
+//!   files); a YAML edit, written as typed (a form's spec-only edit is not), with the reasons of
+//!   what it shuts off or removes ([`edited`]); removing a domain; the project's own NetworkPolicy,
+//!   which isolates the project, one that isolates its pods, or an egress limit; opening a port to
+//!   the internet; deleting an object or a project.
 //! - normal: everything else.
 //!
 //! [nng-confirmation]: https://www.nngroup.com/articles/confirmation-dialog/
@@ -25,8 +26,12 @@ use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_model::WorkloadRef;
 use zeabur_model::kernel::isolation::PROJECT_POLICY;
-use zeabur_plan::Change;
 use zeabur_plan::json::{read, read_at};
+use zeabur_plan::{Change, PlannedObject};
+
+use super::preview::Preview;
+
+mod edited;
 
 /// How much a change can hurt.
 #[derive(
@@ -123,17 +128,32 @@ fn high_for(reason: RiskReason, workload: &WorkloadRef) -> Weight {
     }
 }
 
-/// The risk of `changes`, which interrupt the workloads `interrupted`; see the module
+/// The risk of `changes`, planned as `objects` with what `preview` says; see the module
 /// documentation.
-pub(crate) fn weigh(changes: &[Change], interrupted: &[&WorkloadRef]) -> Risk {
-    let weights: Vec<Weight> = changes.iter().map(|c| weigh_one(c, interrupted)).collect();
+pub(crate) fn weigh_plan(changes: &[Change], objects: &[PlannedObject], preview: &Preview) -> Risk {
+    let interrupted = preview.interrupted();
+    let mut weights: Vec<_> = changes.iter().map(|c| weigh_one(c, &interrupted)).collect();
+    for object in objects {
+        if let Some(index) = object.change
+            && matches!(changes.get(index), Some(Change::Create { .. }))
+            && let Some(after) = &object.after
+            && let Some(slot) = weights.get_mut(index)
+        {
+            *slot = weigh_create(after);
+        }
+    }
+    weights.extend(edited::weigh(changes, objects, preview));
+    highest(&weights)
+}
+
+fn highest(weights: &[Weight]) -> Risk {
     let level = weights
         .iter()
         .map(|w| w.level)
         .max()
         .unwrap_or(RiskLevel::Normal);
     let mut reasons: Vec<RiskCause> = Vec::new();
-    for one in &weights {
+    for one in weights {
         let Some(reason) = one.reason else { continue };
         let found = reasons.iter().position(|c| c.reason == reason);
         let at = found.unwrap_or_else(|| {
@@ -143,7 +163,9 @@ pub(crate) fn weigh(changes: &[Change], interrupted: &[&WorkloadRef]) -> Risk {
             });
             reasons.len() - 1
         });
-        if let (Some(cause), Some(workload)) = (reasons.get_mut(at), &one.workload) {
+        if let (Some(cause), Some(workload)) = (reasons.get_mut(at), &one.workload)
+            && !cause.workloads.contains(workload)
+        {
             cause.workloads.push(workload.clone());
         }
     }
@@ -159,7 +181,11 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
                 weight(RiskLevel::Low)
             }
         }
-        Change::AddVolume { workload, .. } if interrupted.contains(&workload) => {
+        Change::AddVolume { workload, .. }
+        | Change::KeepFile { workload, .. }
+        | Change::StopKeepingFile { workload, .. }
+            if interrupted.contains(&workload) =>
+        {
             high_for(RiskReason::Interrupts, workload)
         }
         Change::Scale {
@@ -173,14 +199,11 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::BuildLimits { .. }
         | Change::WarnRestricted
         | Change::SkipSuggestion { .. }
+        | Change::ChooseBuild { .. }
         | Change::Rebuild { .. }
         | Change::UploadToken { .. } => weight(RiskLevel::Low),
         Change::Data { changes, .. } if changes.iter().any(|edit| edit.op == "remove") => {
             high(RiskReason::DeletesKeys)
-        }
-        Change::Create { object, .. } if isolates(object) => high(RiskReason::Isolates),
-        Change::Create { object, .. } if isolates_project(object) => {
-            high(RiskReason::IsolatesProject)
         }
         Change::EgressLimit(limit) if limit.enabled => high(RiskReason::Isolates),
         Change::PublicPort(port) if !port.remove => high(RiskReason::OpensPort),
@@ -198,6 +221,8 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::DeleteProject
         | Change::ForceDeleteProject => high(RiskReason::Deletes),
         Change::Env { .. }
+        | Change::KeepFile { .. }
+        | Change::StopKeepingFile { .. }
         | Change::Data { .. }
         | Change::AddDomain(_)
         | Change::RenameDomain { .. }
@@ -217,6 +242,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::AddVolume { .. }
         | Change::LabelVolume(_)
         | Change::Probe { .. }
+        | Change::StartCommand { .. }
         | Change::Port { .. }
         | Change::SetServiceDisplayName { .. }
         | Change::SetRootDisplayName { .. }
@@ -244,6 +270,20 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::DebugContainer { .. }
         | Change::RestartRoot { .. }
         | Change::ClusterTools => weight(RiskLevel::Normal),
+    }
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn weigh_create(object: &serde_json::Value) -> Weight {
+    if isolates(object) {
+        high(RiskReason::Isolates)
+    } else if isolates_project(object) {
+        high(RiskReason::IsolatesProject)
+    } else {
+        weight(RiskLevel::Normal)
     }
 }
 
@@ -310,6 +350,11 @@ mod tests {
 
     fn workload() -> serde_json::Value {
         json!({"kind": "Deployment", "name": "api"})
+    }
+
+    fn weigh(changes: &[Change], interrupted: &[&WorkloadRef]) -> Risk {
+        let weights: Vec<Weight> = changes.iter().map(|c| weigh_one(c, interrupted)).collect();
+        highest(&weights)
     }
 
     fn reasons(risk: &Risk) -> Vec<RiskReason> {
@@ -412,23 +457,12 @@ mod tests {
         assert!(!isolates(
             &json!({"kind": "ConfigMap", "metadata": {"name": "p"}})
         ));
-        let create =
-            change(json!({"op": "create", "object": policy(json!({"podSelector": selector}))}));
-        assert_eq!(reasons(&weigh(&[create], &[])), [RiskReason::Isolates]);
     }
 
     #[test]
     fn the_projects_own_policy_isolates_the_project_and_one_that_lets_a_project_in_does_not() {
         let create = |policy: NetworkPolicy| {
-            weigh(
-                &[Change::Create {
-                    object: serde_json::to_value(policy).unwrap(),
-                    yaml: None,
-                    generate: std::collections::BTreeMap::new(),
-                    copy_from: None,
-                }],
-                &[],
-            )
+            highest(&[weigh_create(&serde_json::to_value(policy).unwrap())])
         };
         let own = create(project_policy("shop"));
         assert_eq!(own.level, RiskLevel::High);
@@ -451,7 +485,7 @@ mod tests {
         let port = |remove: bool| {
             change(
                 json!({"op": "publicPort", "workload": workload(), "service": "api",
-                "port": 5432, "remove": remove}),
+                "port": 5432, "protocol": "TCP", "remove": remove}),
             )
         };
         assert_eq!(

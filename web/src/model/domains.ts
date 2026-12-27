@@ -167,3 +167,8 @@ export function recordType(type: string, value: string): string {
   if (value.includes(":")) return "AAAA"
   return value === "" ? type : "CNAME"
 }
+
+export function domainCheckLabel(loading: boolean, unread: boolean) {
+  if (loading) return "domain.checking"
+  return unread ? "domain.checkUnread" : "domain.unknown"
+}

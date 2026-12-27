@@ -10,7 +10,6 @@ import {
   listed,
   tick,
   allowAll,
-  unticked,
   workloadKey,
   type ReservationForm,
 } from "@/model/reservation"
@@ -32,51 +31,43 @@ interface FormProps {
   onChange: (form: ReservationForm) => void
 }
 
-export function ReserveFields({
-  now: { services, others, limited },
-  form,
-  onChange,
-}: FormProps & { now: Schemas.Reservation }) {
+export type Who = "all" | "chosen"
+
+export function WhoField({ who, onChange }: { who: Who; onChange: (who: Who) => void }) {
   const t = useT()
   return (
-    <>
-      <RadioGroup
-        aria-label={t("reserve.who")}
-        value={form.who}
-        onValueChange={(who) => onChange({ ...form, who: who === "chosen" ? "chosen" : "all" })}
-      >
-        <RadioOption value="all" label={t("reserve.all")} description={t("reserve.all.hint")} />
-        <RadioOption
-          value="chosen"
-          label={t("reserve.chosen")}
-          description={t("reserve.chosen.hint")}
-        />
-      </RadioGroup>
-      {others.length > 0 ? (
-        <div className="flex flex-col gap-1 type-meta text-secondary">
-          <p className="text-pretty">{t(limited ? "reserve.limited.hint" : "reserve.others")}</p>
-          <p className="type-mono wrap-anywhere" translate="no">
-            {others.map(taintText).join(", ")}
-          </p>
-        </div>
-      ) : null}
-      {form.who === "chosen" ? (
-        <>
-          <Services services={services} form={form} onChange={onChange} />
-          <Unticked
-            count={unticked(services, form).length}
-            now={form.now}
-            onChange={(now) => onChange({ ...form, now })}
-          />
-        </>
-      ) : null}
-    </>
+    <RadioGroup
+      aria-label={t("reserve.who")}
+      value={who}
+      onValueChange={(value) => onChange(value === "chosen" ? "chosen" : "all")}
+    >
+      <RadioOption value="all" label={t("reserve.all")} description={t("reserve.all.hint")} />
+      <RadioOption
+        value="chosen"
+        label={t("reserve.chosen")}
+        description={t("reserve.chosen.hint")}
+      />
+    </RadioGroup>
+  )
+}
+
+/** What other tools set on the server. */
+export function Others({ now: { others, limited } }: { now: Schemas.Reservation }) {
+  const t = useT()
+  if (others.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1 type-meta text-secondary">
+      <p className="text-pretty">{t(limited ? "reserve.limited.hint" : "reserve.others")}</p>
+      <p className="type-mono wrap-anywhere" translate="no">
+        {others.map(taintText).join(", ")}
+      </p>
+    </div>
   )
 }
 
 const ROWS_SHOWN = 8
 
-function Services({ services, form, onChange }: FormProps & { services: Service[] }) {
+export function Services({ services, form, onChange }: FormProps & { services: Service[] }) {
   const t = useT()
   const rows = listed(services, form)
   const more = addable(services, form)
@@ -222,33 +213,6 @@ function AddService({
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
-  )
-}
-
-/** What happens to the replicas already here of the services not ticked. */
-function Unticked({
-  count,
-  now,
-  onChange,
-}: {
-  count: number
-  now: boolean
-  onChange: (now: boolean) => void
-}) {
-  const t = useT()
-  if (count === 0) return null
-  return (
-    <section aria-label={t("reserve.unticked", count)} className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-main">{t("reserve.unticked", count)}</h3>
-      <RadioGroup
-        aria-label={t("reserve.unticked", count)}
-        value={now ? "now" : "stay"}
-        onValueChange={(value) => onChange(value === "now")}
-      >
-        <RadioOption value="stay" label={t("reserve.stay")} description={t("reserve.stay.hint")} />
-        <RadioOption value="now" label={t("reserve.now")} description={t("reserve.now.hint")} />
-      </RadioGroup>
-    </section>
   )
 }
 

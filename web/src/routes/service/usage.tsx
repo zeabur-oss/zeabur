@@ -44,7 +44,8 @@ import {
   type Split,
   storeName,
 } from "@/model/usage"
-import { claimMounts, measuredBy } from "@/model/volume-use"
+import { claimMounts } from "@/model/volume-use"
+import { useMetricFormat } from "@/routes/service/amounts"
 import { ComponentAction } from "@/routes/service/component-action"
 import { RangeEnds, Requests, useRequests } from "@/routes/service/requests"
 import { Trend, TrendCard } from "@/routes/service/trend"
@@ -240,13 +241,6 @@ function SplitControl({ service, past }: { service: Service; past: Past }) {
   )
 }
 
-const useMetricFormat = (metric: Metric) => {
-  const f = useFormat()
-  return metric === "cpu"
-    ? { value: f.cpu, tick: f.coresExact, unit: 1 }
-    : { value: f.memory, tick: f.memory, unit: 2 ** 20 }
-}
-
 function MetricCard({
   metric,
   service,
@@ -421,10 +415,10 @@ function Volumes({ project, service }: { project: string; service: Service }) {
   const volumes = useVolumeFills(
     project,
     service,
-    mounts.map(({ mount }) => measuredBy(mount)),
+    mounts.map(({ mount }) => mount),
   )
   const filled = mounts.flatMap(({ mount }) => {
-    const fill = volumes.fill(measuredBy(mount))
+    const fill = volumes.fill(mount)
     return fill
       ? [{ path: mount.mountPath, fill, grows: canGrow(storage, mount.storageClass) }]
       : []

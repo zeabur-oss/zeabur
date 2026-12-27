@@ -1,0 +1,44 @@
+{
+  "objects": [
+    {
+      "target": {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDBRestore",
+        "plural": "perconaservermongodbrestores",
+        "name": "shop-restored-1023-restore-2"
+      },
+      "resourceVersion": null,
+      "before": null,
+      "write": {
+        "type": "create",
+        "body": {
+          "apiVersion": "psmdb.percona.com/v1",
+          "kind": "PerconaServerMongoDBRestore",
+          "metadata": {
+            "name": "shop-restored-1023-restore-2",
+            "labels": {
+              "zeabur.com/database": "shop-restored-1023"
+            },
+            "namespace": "demo"
+          },
+          "spec": {
+            "clusterName": "shop-restored-1023",
+            "backupSource": {
+              "type": "logical",
+              "destination": "s3://b/shop/2026-10-22T03:00:21Z",
+              "s3": {
+                "bucket": "b",
+                "prefix": "shop",
+                "endpointUrl": "https://s3.example.com",
+                "region": "us-east-1",
+                "credentialsSecret": "shop-backups-s3"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "impact": [],
+  "warnings": []
+}

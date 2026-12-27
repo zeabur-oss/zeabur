@@ -1,0 +1,5 @@
+description: StatefulSet queue has three replicas and names a Service that does not exist, so the replicas have no DNS names for each other. They run, so it is a warning.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: queue

@@ -7,7 +7,7 @@ test("a namespace that is not a project opens, and says how to add it", async ({
   await others.getByRole("link", { name: "intranet" }).click()
   const main = page.getByRole("main")
   const sections = page.getByRole("navigation", { name: "Project sections" })
-  await expect(main).toContainText("These services are not in Zeabur yet")
+  await expect(main).toContainText("These services aren't in Zeabur OSS yet")
   await expect(sections).toContainText("Not added")
   await expect(sections.getByRole("link", { name: "Settings" })).toHaveCount(0)
   await expect(page.getByRole("link", { name: "Create service" })).toHaveCount(0)
@@ -15,8 +15,8 @@ test("a namespace that is not a project opens, and says how to add it", async ({
   await expect(main.getByRole("heading", { name: "handbook", level: 1 })).toBeVisible()
   await page.goBack()
 
-  await page.getByRole("button", { name: "Add to Zeabur" }).click()
-  await expect(page.getByRole("dialog", { name: "Add intranet to Zeabur" })).toContainText(
+  await page.getByRole("button", { name: "Add to Zeabur OSS" }).click()
+  await expect(page.getByRole("dialog", { name: "Add intranet to Zeabur OSS" })).toContainText(
     "Nothing in it changes.",
   )
 })
@@ -32,10 +32,10 @@ test("without the right to add a namespace, the button says which right is missi
     })
   })
   await page.goto("/projects/intranet")
-  await page.getByRole("button", { name: "Add to Zeabur" }).click()
-  await expect(page.getByRole("dialog", { name: "You can't change intranet" })).toContainText(
-    "zeabur-manage",
-  )
+  await page.getByRole("button", { name: "Add to Zeabur OSS" }).click()
+  await expect(
+    page.getByRole("dialog", { name: "You don't have permission to change intranet" }),
+  ).toContainText("zeabur-manage")
 })
 
 test("a person who may not list the namespaces is still told that one is not added", async ({
@@ -46,7 +46,7 @@ test("a person who may not list the namespaces is still told that one is not add
   )
   await page.goto("/projects/intranet/settings")
   await expect(page).toHaveURL(/\/projects\/intranet$/)
-  await expect(page.getByRole("main")).toContainText("These services are not in Zeabur yet")
+  await expect(page.getByRole("main")).toContainText("These services aren't in Zeabur OSS yet")
 })
 
 test("a system namespace opens, and cannot be added", async ({ page }) => {
@@ -58,7 +58,7 @@ test("a system namespace opens, and cannot be added", async ({ page }) => {
     .click()
   await expect(page.getByRole("main")).toContainText("System components")
   await expect(page.getByRole("main")).toContainText("coredns")
-  await expect(page.getByRole("button", { name: "Add to Zeabur" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Add to Zeabur OSS" })).toHaveCount(0)
 
   await page.goto("/projects/kube-system/settings")
   await expect(page).toHaveURL(/\/projects\/kube-system$/)
@@ -92,15 +92,15 @@ test("a namespace without services says so once, with the way to add it", async 
   await page.goto("/projects/default")
   const main = page.getByRole("main")
   await expect(main).toContainText("No services here")
-  await expect(main).not.toContainText("These services are not in Zeabur yet")
-  await expect(main.getByRole("button", { name: "Add to Zeabur" })).toBeVisible()
+  await expect(main).not.toContainText("These services aren't in Zeabur OSS yet")
+  await expect(main.getByRole("button", { name: "Add to Zeabur OSS" })).toBeVisible()
 })
 
 test("the command palette creates nothing in a namespace that is not a project", async ({
   page,
 }) => {
   await page.goto("/projects/intranet")
-  await expect(page.getByRole("main")).toContainText("These services are not in Zeabur yet")
+  await expect(page.getByRole("main")).toContainText("These services aren't in Zeabur OSS yet")
   await page.getByRole("button", { name: /Search/ }).click()
   await expect(page.getByRole("option", { name: /intranet.*Not added/ })).toBeVisible()
   await expect(page.getByRole("option", { name: /Create in intranet/ })).toHaveCount(0)

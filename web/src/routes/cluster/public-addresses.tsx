@@ -5,7 +5,7 @@ import { useState, type Dispatch, type SetStateAction } from "react"
 import { toast } from "sonner"
 import PlusIcon from "~icons/ph/plus"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { domainsQuery, publicAddressesQuery, refresh, setQueryData } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { FormField } from "@/components/form-field"
@@ -40,11 +40,19 @@ function useSave() {
   })
 }
 
+/** What is said of the addresses when the cluster gave none. */
+const FOUND_NONE = {
+  loading: "common.loading",
+  failed: "clusterSettings.unread",
+  known: "clusterSettings.address.none",
+} as const
+
 export function PublicAddress() {
   const t = useT()
   const { setting, unread, editable } = useSetting()
   // Without records of your own, these are the addresses the cluster found.
-  const found = useQuery(domainsQuery).data?.records ?? []
+  const domains = reading(useQuery(domainsQuery))
+  const found = domains.state === "known" ? domains.data.records : []
   if (!setting && !unread) return null
   const own = setting?.records ?? []
   const list = t(
@@ -57,7 +65,7 @@ export function PublicAddress() {
       ? t("clusterSettings.address.own", list)
       : found.length > 0
         ? t("clusterSettings.address.found", list)
-        : t("clusterSettings.address.none"))
+        : t(FOUND_NONE[domains.state]))
   return (
     <SettingLine
       id="cluster-public-addresses"

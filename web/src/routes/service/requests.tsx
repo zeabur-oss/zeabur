@@ -11,17 +11,11 @@ import { useI18n, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { unreadError } from "@/lib/status"
 import { slowest, stepBefore, type RequestSearch } from "@/model/request-log"
-import {
-  requestSeries,
-  requestState,
-  stoppedAt,
-  type RequestState,
-  type ServiceRequests,
-} from "@/model/requests"
+import { requestState, stoppedAt, type RequestState, type ServiceRequests } from "@/model/requests"
 import type { Service } from "@/model/service"
 import type { Range, ServiceMetrics } from "@/model/usage"
 import { ComponentAction } from "@/routes/service/component-action"
-import { useDuration } from "@/routes/service/request-format"
+import { useRequestFormat, useRequestTrends } from "@/routes/service/request-trends"
 import { Trend, TrendCard } from "@/routes/service/trend"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -108,21 +102,6 @@ const Cards = ({ children }: { children: ReactNode }) => (
   <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">{children}</div>
 )
 
-function useRequestFormat() {
-  const { locale } = useI18n()
-  const t = useT()
-  const one = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
-  const share = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 })
-  return {
-    number: (n: number) => one.format(n),
-    average: (n: number) => one.format(n < 10 ? n : Math.round(n)),
-    times: (n: number) => t("usage.times", one.format(n)),
-    /** A share that is not zero never reads as zero. */
-    share: (n: number) => (n > 0 && n < 0.001 ? `<${share.format(0.001)}` : share.format(n)),
-    duration: useDuration(),
-  }
-}
-
 /** The service's requests, with the filters of `search`. */
 const requestsLink = (
   project: string,
@@ -163,8 +142,7 @@ function RequestCards({
 }) {
   const t = useT()
   const f = useRequestFormat()
-  const series = requestSeries(data)
-  const long = t(`usage.rangeLong.${data.range}`)
+  const { series, requests, errorRate, latency } = useRequestTrends(data)
   const { p95 } = data.latency
   const pick = usePick(project, service, data)
   return (
@@ -174,25 +152,7 @@ function RequestCards({
         figure={f.times(series.requests)}
         note={t("usage.perMinute", f.average(series.average))}
       >
-        <Trend
-          times={series.times}
-          lines={[
-            {
-              id: "requests",
-              name: t("usage.requestsLine"),
-              values: series.perMinute,
-              colour: "var(--progress)",
-            },
-          ]}
-          guides={[]}
-          marks={[]}
-          format={f.number}
-          tick={f.number}
-          pick={pick()}
-          // Half of an axis rounded to fours is a whole number.
-          unit={4}
-          label={t("usage.chartLabel", t("usage.requests"), long)}
-        />
+        <Trend {...requests} pick={pick()} />
       </TrendCard>
       <TrendCard
         title={t("usage.errorRate")}
@@ -211,27 +171,13 @@ function RequestCards({
         }
       >
         <Trend
-          times={series.times}
-          lines={[
-            {
-              id: "errors",
-              name: t("usage.errorLine"),
-              values: series.failed,
-              colour: "var(--fail)",
-            },
-          ]}
-          guides={[]}
+          {...errorRate}
           marks={(restarts ?? []).map((r) => ({
             id: r.pod,
             at: r.at,
             kind: r.oomKilled ? "oom" : "restart",
           }))}
-          format={f.share}
-          tick={f.share}
-          unit={0.01}
-          most={1}
           pick={pick(() => ({ status: "5xx" }))}
-          label={t("usage.chartLabel", t("usage.errorRate"), long)}
         />
       </TrendCard>
       <TrendCard
@@ -240,18 +186,8 @@ function RequestCards({
         note={t("usage.p95Note")}
       >
         <Trend
-          times={series.times}
-          lines={[
-            { id: "p95", name: t("usage.p95"), values: series.p95, colour: "var(--chart-1)" },
-            { id: "p50", name: t("usage.p50"), values: series.p50, colour: "var(--chart-2)" },
-          ]}
-          guides={[]}
-          marks={[]}
-          format={f.duration}
-          tick={f.duration}
-          unit={0.002}
+          {...latency}
           pick={pick((at) => ({ slowerThan: slowest(series.p95[series.times.indexOf(at)]) }))}
-          label={t("usage.chartLabel", t("usage.latency"), long)}
         />
       </TrendCard>
     </Cards>

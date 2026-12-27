@@ -3,8 +3,9 @@
 {{- $name := printf "%s-components" (include "zeabur.fullname" $) | trunc 63 | trimSuffix "-" }}
 {{- /* Not a Helm hook: Helm waits for hooks, and a failed install here would fail the release.
        cluster-admin, because installing a component is an admin's step (Cluster → Components
-       checks for every right). The Job deletes the binding when it succeeds, and the next
-       upgrade deletes all three. Argo CD runs them as a hook. */}}
+       checks for every right). The Job deletes the binding as its last step and fails when it
+       can't; the next upgrade deletes all three. Argo CD runs them as a hook at every sync, and
+       deletes the binding also when the Job failed. `zeaburctl doctor` finds one that is left. */}}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -24,7 +25,7 @@ metadata:
     {{- include "zeabur.labels" $ | nindent 4 }}
   annotations:
     argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded,HookFailed
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

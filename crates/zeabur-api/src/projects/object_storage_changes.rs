@@ -133,6 +133,7 @@ pub(crate) async fn delete_bucket(
         resource: resource(seaweedfs::BUCKETS.resource),
         name: object.name,
         resource_version: None,
+        uid: None,
         owned: false,
         with: None,
     }])))
@@ -247,6 +248,7 @@ async fn edit_store(
         resource: resource(read.resource),
         name: store.to_owned(),
         yaml,
+        base: None,
         spec_only: true,
     }])))
 }

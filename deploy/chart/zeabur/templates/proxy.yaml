@@ -237,21 +237,22 @@ spec:
            `kubernetes` is translated, so the rule names its endpoints. */}}
     {{- $apiServer := $proxy.apiServer }}
     {{- $ports := list }}
-    {{- if not $apiServer }}
     {{- $slice := lookup "discovery.k8s.io/v1" "EndpointSlice" "default" "kubernetes" }}
     {{- if $slice }}
+    {{- range $slice.ports }}
+    {{- $ports = append $ports (int .port) }}
+    {{- end }}
+    {{- if not $proxy.apiServer }}
     {{- range $slice.endpoints }}
     {{- range .addresses }}
     {{- $apiServer = append $apiServer (ternary (printf "%s/128" .) (printf "%s/32" .) (contains ":" .)) }}
     {{- end }}
     {{- end }}
-    {{- range $slice.ports }}
-    {{- $ports = append $ports .port }}
     {{- end }}
     {{- end }}
-    {{- end }}
-    {{- if not $ports }}
-    {{- $ports = list 443 6443 }}
+    {{- /* An address set by hand may listen on another port than the endpoints. */}}
+    {{- if or $proxy.apiServer (not $ports) }}
+    {{- $ports = concat $ports (list 443 6443) | uniq }}
     {{- end }}
     - ports:
         {{- range $ports }}

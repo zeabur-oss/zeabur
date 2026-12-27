@@ -122,12 +122,12 @@ pub struct TemplateList {
 /// The templates Zeabur offers, with what each one needs and whether the cluster has the
 /// components for it, read as the person.
 #[utoipa::path(get, path = "/api/v1/cluster/templates", tag = "cluster", operation_id = "listTemplates",
-    responses((status = 200, body = TemplateList)))]
+    responses((status = 200, body = TemplateList), Problems<503>))]
 pub(crate) async fn list(
     State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<TemplateList>, ApiError> {
-    let current = crate::cluster::catalog::current(&state).await;
+    let (_, current) = crate::cluster::catalog::read(&state).await?;
     let templates = current
         .templates
         .templates()
@@ -144,13 +144,13 @@ pub(crate) async fn list(
 /// say whether the cluster has room for it. Readable by every signed-in person.
 #[utoipa::path(get, path = "/api/v1/cluster/templates/{template}", tag = "cluster", operation_id = "getTemplate",
     params(("template" = String, Path, description = "The template's id (`error-pages`).")),
-    responses((status = 200, body = TemplateView), Problems<404>))]
+    responses((status = 200, body = TemplateView), Problems<404>, Problems<503>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path(template): Path<String>,
 ) -> Result<Json<TemplateView>, ApiError> {
-    let current = crate::cluster::catalog::current(&state).await;
+    let (_, current) = crate::cluster::catalog::read(&state).await?;
     let template = current
         .templates
         .template(&template)
@@ -194,19 +194,17 @@ pub(crate) async fn readme(
     RawQuery(query): RawQuery,
 ) -> Result<Json<TemplateReadme>, ApiError> {
     let wanted = language(query.as_deref())?;
-    let current = crate::cluster::catalog::current(&state).await;
+    let (snapshot, current) = crate::cluster::catalog::read(&state).await?;
     let not_found = || {
         ApiError::from(Problem::new(
             Kind::NotFound,
             format!("Zeabur Catalog has no README for the template {template:?}."),
         ))
     };
-    let (Some(snapshot), Some(id)) = (&current.snapshot, current.templates.id(&template)) else {
-        return Err(not_found());
-    };
+    let id = current.templates.id(&template).ok_or_else(not_found)?;
     let (language, blocks) = state
         .catalog
-        .readme(snapshot, id, wanted)
+        .readme(&snapshot, id, wanted)
         .await?
         .ok_or_else(not_found)?;
     Ok(Json(TemplateReadme { language, blocks }))

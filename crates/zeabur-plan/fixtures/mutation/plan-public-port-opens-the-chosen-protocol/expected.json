@@ -1,0 +1,29 @@
+{
+  "objects": [
+    {
+      "target": {"kind": "Service", "name": "dns-public-53-udp"},
+      "write": {
+        "type": "create",
+        "body": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "dns-public-53-udp",
+            "namespace": "demo",
+            "labels": {"app.kubernetes.io/name": "dns"}
+          },
+          "spec": {
+            "type": "LoadBalancer",
+            "allocateLoadBalancerNodePorts": true,
+            "selector": {"app": "dns"},
+            "ports": [{"name": "dns", "port": 53, "targetPort": 5354, "protocol": "UDP"}]
+          }
+        }
+      }
+    }
+  ],
+  "impact": [{"kind": "Deployment", "name": "dns"}],
+  "warnings": [
+    {"type": "publicPort", "workload": {"kind": "Deployment", "name": "dns"}, "port": 53, "protocol": "UDP", "health": "warn"}
+  ]
+}

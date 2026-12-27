@@ -15,9 +15,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/ */}}
 {{- define "zeabur.labels" -}}
 {{ include "zeabur.selectorLabels" . }}
-app.kubernetes.io/version: {{ .Chart.Version | quote }}
+app.kubernetes.io/version: {{ .Chart.Version | replace "+" "_" | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end -}}
 
 {{/* The sslip.io name of an IP address. sslip.io reads an IPv6 address with each ":" written as "-"
@@ -137,9 +137,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{- define "zeabur.proxyLabels" -}}
 {{ include "zeabur.proxySelectorLabels" . }}
-app.kubernetes.io/version: {{ .Chart.Version | quote }}
+app.kubernetes.io/version: {{ .Chart.Version | replace "+" "_" | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end -}}
 
 {{/* helm-controller's objects (templates/helm-controller.yaml). */}}
@@ -156,7 +156,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{ include "zeabur.helmControllerSelectorLabels" . }}
 app.kubernetes.io/version: {{ .Values.helmController.image.tag | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end -}}
 
 {{- define "zeabur.proxyTlsSecret" -}}

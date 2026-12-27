@@ -61,6 +61,7 @@ pub mod local;
 pub mod measure;
 pub mod members;
 pub mod notifications;
+pub mod own_terminal;
 pub mod page;
 pub mod pods;
 pub mod problems;
@@ -71,6 +72,7 @@ pub mod resolve;
 pub mod resources;
 mod role_yaml;
 pub mod rules;
+pub mod security;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -204,10 +206,7 @@ macro_rules! handlers {
             cluster::templates::list,
             cluster::templates::get,
             cluster::templates::readme,
-            cluster::node_shells::list,
-            cluster::node_shells::plan,
-            cluster::node_shells::apply,
-            cluster::node_shells::terminal,
+            own_terminal::open,
             cluster::tools::status,
             cluster::tools::plan,
             cluster::tools::apply,
@@ -217,7 +216,7 @@ macro_rules! handlers {
             cluster::admin_asks::terminal_access,
             cluster::maintenance::plan,
             cluster::maintenance::apply,
-            cluster::maintenance::drain::preview,
+            cluster::maintenance::drain::read,
             cluster::node_manifest::get,
             cluster::node_labels::plan,
             cluster::node_labels::apply,
@@ -230,17 +229,18 @@ macro_rules! handlers {
             cluster::nodes,
             cluster::nodes_head,
             cluster::usage::get,
-            cluster::claims::list,
+            cluster::disk_list::list,
             cluster::project_usage::get,
             cluster::health,
             cluster::upgrades,
             cluster::events,
             cluster::events_head,
             alerts::cluster,
-            vulnerabilities::cluster,
+            security::cluster,
             gaps::cluster,
             problems::cluster,
             projects::list,
+            projects::names,
             projects::get,
             projects::placement::get,
             projects::namespace::get,
@@ -250,6 +250,7 @@ macro_rules! handlers {
             resources::objects::list,
             resources::objects::get,
             resources::creatable::list,
+            resources::schemas::get,
             resources::config::config_maps,
             resources::config::reveal_secret,
             resources::config::secret_keys,
@@ -274,6 +275,7 @@ macro_rules! handlers {
             tools::terminal,
             services::releases::releases,
             services::trace::trace,
+            services::response::get,
             timeline::service,
             services::rollout::rollout,
             services::runs::runs,
@@ -316,11 +318,13 @@ macro_rules! handlers {
             projects::database_changes::per_thread_caches,
             projects::database_readers::get,
             projects::database_restores::restore,
+            projects::database_restores::again,
             projects::object_storage_changes::create_bucket,
             projects::object_storage_changes::delete_bucket,
             projects::object_storage_changes::storage,
             projects::object_storage_changes::update,
             projects::volume_restores::get,
+            projects::volume_restores::list,
             projects::volume_restores::draft,
             projects::volume_restores::users,
             projects::builds::get,
@@ -345,6 +349,7 @@ macro_rules! handlers {
             projects::usage::volumes,
             projects::recommendations::get,
             projects::scaling::get,
+            projects::attacks::get,
             projects::servers::get,
             projects::uptime::get,
             projects::uptime::history::get,
@@ -364,6 +369,7 @@ macro_rules! handlers {
             settings::sign_in::get_setting,
             settings::sign_in::set,
             account::get,
+            account::admin,
             account::client_address,
             members::handlers::list,
             members::handlers::head,
@@ -412,7 +418,19 @@ where
         .map(PathItemExt::to_method_filter)
         .reduce(axum::routing::MethodFilter::or);
     match filter {
-        Some(filter) => router.route(&P::path(), axum::routing::on(filter, handler)),
+        Some(filter) => {
+            let path = P::path();
+            let mut method = axum::routing::on(filter, handler);
+            // A 1 MiB file can appear in both the change and the reviewed patch, with JSON
+            // escaping.
+            if matches!(
+                path.as_str(),
+                "/api/v1/projects/{project}/plan" | "/api/v1/projects/{project}/apply"
+            ) {
+                method = method.layer(axum::extract::DefaultBodyLimit::max(20 << 20));
+            }
+            router.route(&path, method)
+        }
         None => router,
     }
 }
@@ -512,6 +530,8 @@ pub struct Options {
     pub images: Option<Arc<images::Inspector>>,
     /// Which addresses registries, buckets and GitHub may be reached at.
     pub reach: zeabur_http::Reach,
+    /// Asks services' sites; `None` connects at `reach`, trusting `settings.trusted_ca`.
+    pub sites: Option<Arc<dyn services::response::Sites>>,
     /// Zeabur's own service account in the terminal namespace (see [`tools`]).
     pub terminals: Option<Arc<dyn zeabur_kube::Cluster>>,
     /// Receives each feature a successful write used, for the experience program; `None` when
@@ -528,6 +548,8 @@ pub struct Options {
     /// How object stores' S3 gateways are connected to: [`cluster::s3::Route::PortForward`] where
     /// the API runs on the person's computer.
     pub gateway_route: cluster::s3::Route,
+    /// The person's own terminal, where the API runs on their computer (see [`own_terminal`]).
+    pub own_terminal: Option<own_terminal::OwnTerminal>,
 }
 
 impl Default for Options {
@@ -543,12 +565,14 @@ impl Default for Options {
             store_http: None,
             images: None,
             reach: zeabur_http::Reach::Any,
+            sites: None,
             terminals: None,
             used: None,
             changes: None,
             catalog: None,
             s3_endpoint: None,
             gateway_route: cluster::s3::Route::Direct,
+            own_terminal: None,
         }
     }
 }
@@ -579,12 +603,14 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         store_http,
         images,
         reach,
+        sites,
         terminals,
         used,
         changes,
         catalog,
         s3_endpoint,
         gateway_route,
+        own_terminal,
     } = options;
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
     let images = images.unwrap_or_else(|| {
@@ -598,6 +624,10 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         .as_ref()
         .ok()
         .map(|tls| zeabur_http::Https::new(reach, tls));
+    let sites = sites.or_else(|| {
+        let tls = tls.as_ref().ok()?;
+        Some(Arc::new(zeabur_http::Sites::new(reach, tls)))
+    });
     let catalog = catalog.map_or_else(
         || {
             tls.as_ref()
@@ -642,10 +672,12 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         )),
         images,
         github,
+        sites,
         releases: Arc::new(cluster::upgrade::Releases::default()),
         terminals,
         used,
         changes,
+        own_terminal,
     };
     // The in-cluster server reads the catalog now, so the first request does not wait for it.
     if state.terminals.is_some() && state.settings.namespace.is_some() {

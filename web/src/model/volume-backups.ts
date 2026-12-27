@@ -65,8 +65,6 @@ export function volumeTargetProblems(target: VolumeTarget): TargetProblem[] {
 /** A label value has at most 63 characters. */
 export const labelable = (claim: string) => claim.length <= 63
 
-const scheduleName = (claim: string) => `${claim}-backup`
-
 /** The form as `planVolumeBackups` takes it. */
 export function volumeBackupForm(target: VolumeTarget, as: BackupUser): Schemas.VolumeBackupForm {
   const { endpoint, bucket, path, region, time, keepDays, keepLast, keepWeekly } = target
@@ -96,12 +94,11 @@ export function scheduleOf(
   claim: string,
 ): Schedule | undefined {
   const k8up = data.schedules.filter((s) => s.provider === "k8up" && coversClaim(s, claim))
-  return k8up.find((s) => s.name.endsWith(`/${scheduleName(claim)}`)) ?? k8up[0]
+  return k8up.find((s) => ownSchedule(s, claim)) ?? k8up[0]
 }
 
-/** Whether `schedule` is the one made for `claim` alone, so stopping it stops nothing else. */
-export const ownSchedule = (schedule: Schedule, claim: string) =>
-  schedule.name.endsWith(`/${scheduleName(claim)}`)
+/** Whether `schedule` backs up `claim` alone, so stopping it stops nothing else. */
+export const ownSchedule = (schedule: Schedule, claim: string) => schedule.onlyVolume === claim
 
 export const k8upOf = (data: ProjectBackups) => data.providers.find((p) => p.module === "k8up")
 
@@ -116,3 +113,24 @@ type Workload = Schemas.WorkloadRef
 export const swapToVolume = (workload: Workload, from: string, to: string): Change[] => [
   { op: "swapClaim", workload, from, to },
 ]
+
+type LastBackup =
+  | { said: "lastBackup" | "lastRun"; at: string }
+  | { said: "noBackup" | "backupUnknown"; at?: undefined }
+
+/** Whether a read that failed could have shown the backup of a disk; one of a database could not. */
+const mayHideDisk = ({ details }: Schemas.Status) =>
+  !details?.group || details.group === "k8up.io" || details.group === "velero.io"
+
+/** What is known of the last backup of `claim`: a stored one, else a run that succeeded. There is
+ * none only when everything that could show one was read. */
+export function lastBackupOf(data: Schemas.ProjectBackups | undefined, claim: string): LastBackup {
+  const found = data?.coverage.find((c) => c.target.kind === "volume" && c.target.name === claim)
+  if (!data || !found) return { said: "backupUnknown" }
+  if (found.restorableTo) return { said: "lastBackup", at: found.restorableTo }
+  const run = found.points.find((p) => p.outcome === "succeeded" && p.finishedAt)?.finishedAt
+  if (run) return { said: "lastRun", at: run }
+  const complete =
+    found.state !== "unknown" && found.errors.length === 0 && !data.errors.some(mayHideDisk)
+  return { said: complete && !found.backedUp ? "noBackup" : "backupUnknown" }
+}

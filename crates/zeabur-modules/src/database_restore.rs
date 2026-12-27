@@ -12,18 +12,29 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::names::LABEL_DATABASE;
 
-use crate::backups::{Location, Outcome};
+use crate::backups::{Location, Outcome, Recorded};
 use crate::database_standing::Standing;
 use crate::databases::{Database, Engine, RESTORED_BACKUP, RESTORED_FROM, RESTORED_TIME};
 use crate::merge_patch::{Json, spec_of};
 use crate::moco::{APP_DATABASE, APP_SECRET};
 use crate::{cloudnative_pg, mariadb_operator, moco, percona_mongodb};
 
+/// A backup in its bucket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredBackup {
+    /// What its operator restores ([`crate::backups::Run::restore_from`]).
+    pub from: String,
+    /// Where it is.
+    pub place: Location,
+    /// What else its place needs.
+    pub recorded: Option<Recorded>,
+}
+
 /// What a copy starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
-    /// A backup, as its operator names what to restore ([`crate::backups::Run::restore_from`]).
-    Backup(String),
+    /// A backup.
+    Backup(StoredBackup),
     /// A time, for an engine that archives its log.
     Time(Timestamp),
 }
@@ -44,8 +55,11 @@ pub struct Point {
 pub enum NoPoint {
     /// It has no finished backup of this name.
     NoBackup(String),
-    /// The backup is not where the database keeps its backups now.
+    /// The backup is not where the database keeps its backups now, and its operator restores from
+    /// there only.
     Elsewhere(Location),
+    /// Nothing says where the backup is.
+    PlaceUnknown,
     /// Its operator does not restore to this time.
     OutsideRange(Timestamp),
 }
@@ -69,12 +83,17 @@ impl Point {
             .find(|run| run.outcome == Outcome::Succeeded && run.name == name)
             .ok_or_else(missing)?;
         match (&run.restore_from, &run.location) {
-            (Some(from), _) if standing.restorable_to.is_some() => Ok(Self {
+            (Some(from), Some(place)) if standing.restorable_to.is_some() => Ok(Self {
                 name: name.to_owned(),
                 taken_at: run.started_at,
-                start: Start::Backup(from.clone()),
+                start: Start::Backup(StoredBackup {
+                    from: from.clone(),
+                    place: place.clone(),
+                    recorded: run.recorded.clone(),
+                }),
             }),
             (None, Some(location)) => Err(NoPoint::Elsewhere(location.clone())),
+            (None, None) if run.location_unknown => Err(NoPoint::PlaceUnknown),
             _ => Err(missing()),
         }
     }
@@ -121,10 +140,8 @@ pub struct KeptSecret {
 pub struct Copy {
     /// The objects to create, in order.
     pub objects: Vec<Json>,
-    /// The Secret whose values the copy keeps.
-    pub kept: Option<KeptSecret>,
-    /// The name of a Secret to create with a new password under `password`.
-    pub password: Option<String>,
+    /// The Secrets whose values the copy keeps.
+    pub kept: Vec<KeptSecret>,
 }
 
 #[derive(Serialize)]
@@ -216,12 +233,8 @@ pub fn copy(
     point: &Point,
 ) -> Result<Copy, serde_json::Error> {
     let metadata = metadata(source, name, point)?;
-    let from = match &point.start {
-        Start::Backup(from) => from.clone(),
-        Start::Time(time) => time.to_string(),
-    };
-    match source.engine {
-        Engine::Postgresql => {
+    match (source.engine, &point.start) {
+        (Engine::Postgresql, _) => {
             let mut spec = spec_of(&source.object)?;
             cloudnative_pg::writes::restore(&mut spec, source, &point.start)?;
             Ok(Copy {
@@ -229,11 +242,11 @@ pub fn copy(
                 ..Copy::default()
             })
         }
-        Engine::Mongodb => mongodb(source, name, metadata, &from),
-        Engine::Mysql => mysql(source, namespace, name, metadata, &from),
-        Engine::Mariadb => mariadb(source, name, metadata, &from),
-        // Zeabur does not back Dragonfly up, so it has no point to start from.
-        Engine::Dragonfly => Ok(Copy::default()),
+        (Engine::Mongodb, Start::Backup(backup)) => mongodb(source, name, metadata, backup),
+        (Engine::Mysql, Start::Backup(backup)) => mysql(source, namespace, name, metadata, backup),
+        (Engine::Mariadb, Start::Backup(backup)) => mariadb(source, name, metadata, backup),
+        // Zeabur does not back Dragonfly up, and only PostgreSQL restores to a time.
+        (Engine::Dragonfly, _) | (_, Start::Time(_)) => Ok(Copy::default()),
     }
 }
 
@@ -254,7 +267,7 @@ fn mongodb(
     source: &Database,
     name: &str,
     metadata: ObjectMeta,
-    destination: &str,
+    backup: &StoredBackup,
 ) -> Result<Copy, serde_json::Error> {
     let mut spec: percona_mongodb::writes::ClusterEdit = spec_of(&source.object)?;
     let runners = spec.replsets.iter_mut().flatten();
@@ -267,14 +280,19 @@ fn mongodb(
         from: source.connection.secret_name.clone(),
         into: format!("{name}-secrets"),
     };
-    let store = source.backups.store.as_ref().map(|s| s.name.as_str());
+    let recorded = match &backup.recorded {
+        Some(Recorded::Storage(storage)) => Some(storage),
+        _ => None,
+    };
+    let store = source.backups.store.as_ref();
     let mut restore = percona_mongodb::writes::restore(
         &mut spec,
         name,
         users.into.clone(),
         source.version.as_deref(),
-        store,
-        destination,
+        recorded,
+        store.and_then(|s| s.secret_name.as_deref()),
+        &backup.from,
     )?;
     restore.metadata.labels = Some(made_for(name));
     let mut objects: Vec<Json> = own
@@ -286,8 +304,7 @@ fn mongodb(
     objects.push(serde_json::to_value(restore)?);
     Ok(Copy {
         objects,
-        kept: Some(users),
-        password: None,
+        kept: vec![users],
     })
 }
 
@@ -296,11 +313,11 @@ fn mysql(
     namespace: &str,
     name: &str,
     mut metadata: ObjectMeta,
-    taken: &str,
+    backup: &StoredBackup,
 ) -> Result<Copy, serde_json::Error> {
     let mut spec = spec_of(&source.object)?;
     let job = format!("{name}-restore");
-    moco::writes::restore(&mut spec, source, namespace, job.clone(), taken)?;
+    moco::writes::restore(&mut spec, source, namespace, job.clone(), backup)?;
     let app = metadata
         .annotations
         .as_mut()
@@ -319,8 +336,7 @@ fn mysql(
             serde_json::to_value(account(name, job, None))?,
             database(source, metadata, &spec)?,
         ],
-        kept: app,
-        password: None,
+        kept: app.into_iter().collect(),
     })
 }
 
@@ -328,37 +344,43 @@ fn mariadb(
     source: &Database,
     name: &str,
     metadata: ObjectMeta,
-    taken: &str,
+    backup: &StoredBackup,
 ) -> Result<Copy, serde_json::Error> {
     let mut spec: mariadb_operator::writes::ClusterEdit = spec_of(&source.object)?;
     let runner = std::iter::once(&mut spec.service_account_name);
     let own = own_account(&source.name, name, runner);
     let root = format!("{name}-root");
     let app = format!("{name}-app");
-    let kept = spec
-        .root_password_secret_key_ref
-        .as_ref()
-        .and_then(|password| password.name.clone())
-        .map(|from| KeptSecret {
-            from,
-            into: root.clone(),
-        });
-    let store = source.backups.store.as_ref();
-    mariadb_operator::writes::restore(
-        &mut spec,
-        (root, app.clone()),
-        store.map_or_default(|s| s.name.as_str()),
-        taken,
-    )?;
+    let kept = [
+        (&spec.root_password_secret_key_ref, &root),
+        (&spec.password_secret_key_ref, &app),
+    ]
+    .into_iter()
+    .filter_map(|(password, into)| {
+        let from = password.as_ref()?.name.clone()?;
+        let into = into.clone();
+        Some(KeptSecret { from, into })
+    })
+    .collect();
+    let region = match &backup.recorded {
+        Some(Recorded::Region(region)) => Some(region.clone()),
+        _ => None,
+    };
+    let s3 = source
+        .backups
+        .mariadb_s3()
+        .cloned()
+        .map(|now| mariadb_operator::writes::at_place(now, &backup.place, region));
+    mariadb_operator::writes::restore(&mut spec, (root, app), s3, &backup.from)?;
     let mut objects: Vec<Json> = own
         .map(serde_json::to_value)
         .transpose()?
         .into_iter()
         .collect();
     objects.push(database(source, metadata, &spec)?);
-    Ok(Copy {
-        objects,
-        kept,
-        password: spec.password_secret_key_ref.is_some().then_some(app),
-    })
+    if let Some(mut job) = mariadb_operator::writes::load_users(name, &source.object, &spec) {
+        job.metadata.labels = Some(made_for(name));
+        objects.push(serde_json::to_value(job)?);
+    }
+    Ok(Copy { objects, kept })
 }

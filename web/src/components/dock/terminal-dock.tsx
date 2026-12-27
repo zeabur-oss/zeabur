@@ -5,7 +5,6 @@ import PlusIcon from "~icons/ph/plus"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import { ControlsSlot } from "@/components/dock/controls"
-import { NodeShellTab } from "@/components/dock/node-shell-tab"
 import { TerminalPicker } from "@/components/dock/picker"
 import { KubectlTab, ShellTab } from "@/components/dock/tabs"
 import { useT, type Translate } from "@/i18n"
@@ -237,12 +236,11 @@ function HideDock() {
 
 function TabBody({ tab, ...rest }: { tab: Tab; shown: boolean; focus: number }) {
   if (tab.kind === "shell") return <ShellTab tab={tab} {...rest} />
-  if (tab.kind === "node") return <NodeShellTab tab={tab} {...rest} />
   return <KubectlTab tab={tab} {...rest} />
 }
 
 function tabParts(tab: Tab, t: Translate): [string, string | undefined] {
-  if (tab.kind === "node") return [t("nodeShell.tab"), tab.node]
+  if (tab.kind === "kubectl" && tab.server) return [t("nodeShell.tab"), tab.server]
   if (tab.kind === "kubectl") return ["kubectl", tab.project ?? t("clusterTools.tab")]
   const replica = tab.pod && shortPodName(tab.service, { name: tab.pod })
   return [tab.service.name, [replica, tab.container].filter(Boolean).join(" ")]

@@ -7,6 +7,7 @@ type CrowdSec = Schemas.CrowdSec
 export function standingOf({ reading, blocking, decisions }: CrowdSec) {
   if (!decisions) return "noDecisions"
   if (reading.state === "stopped") return "notReading"
+  if (reading.state === "notUnderstood") return "notUnderstood"
   if (blocking.state === "stopped") return "notBlocking"
   if (blocking.state === "off") return "recording"
   if (reading.state === "unknown" || blocking.state === "unknown") return "unread"
@@ -28,5 +29,5 @@ const REASONS = [
 export type Reason = (typeof REASONS)[number][1]
 
 /** Undefined for a scenario Zeabur has no words for, such as one of the person's own. */
-export const reasonOf = (scenario: string): Reason | undefined =>
+export const attackReason = (scenario: string): Reason | undefined =>
   REASONS.find(([pattern]) => pattern.test(scenario))?.[1]

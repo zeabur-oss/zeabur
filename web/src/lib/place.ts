@@ -3,7 +3,7 @@
 import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
-import { addressOf, objectKey, objectPlace } from "@/lib/objects"
+import { addressOf, objectKey, objectPlace, parseRefKey, refKey, type Ref } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
 
 export type ProjectEntry = "overview" | "data" | "changes" | "create" | "objects" | "settings"
@@ -15,6 +15,8 @@ export interface Place {
   route: RouteId
   project?: string
   entry?: ProjectEntry
+  dataTab?: "backups"
+  problem?: string
   /** `Kind/name` of the service on the service page, or in the project's quick look. */
   service?: string
   /** The tab, or the tab's view, that a link to another service keeps. */
@@ -23,6 +25,8 @@ export interface Place {
   database?: string
   /** The object store on its page. */
   objectStorage?: string
+  /** On the Objects page, what the objects shown belong to: a service, database or object store. */
+  root?: Ref
   /** The server on its page. */
   server?: string
 }
@@ -59,6 +63,10 @@ function thingAt(match: Match): Place | undefined {
     const { project, name } = match.params
     return { route, project, objectStorage: name }
   }
+  if (match.routeId === "/projects/$project/objects") {
+    const root = match.search.of ? parseRefKey(match.search.of) : undefined
+    return root && { route, project: match.params.project, root }
+  }
   if (match.routeId === "/cluster/servers/$server") return { route, server: match.params.server }
   return undefined
 }
@@ -68,7 +76,9 @@ export function usePlace(): Place {
   return useMatches({
     select: (matches): Place => {
       const match = matches.at(-1)
-      if (!match) return { route: "__root__" }
+      if (!match || matches.some((m) => m._notFound)) return { route: "__root__" }
+      if (match.routeId === "/problems/$kind")
+        return { route: match.routeId, problem: match.params.kind }
       const thing = thingAt(match)
       if (thing) return thing
       const route = match.routeId
@@ -78,6 +88,7 @@ export function usePlace(): Place {
         route,
         project: match.params.project,
         entry,
+        dataTab: match.routeId === "/projects/$project/data" ? match.search.tab : undefined,
         service: match.routeId === "/projects/$project" ? match.search.service : undefined,
       }
     },
@@ -166,6 +177,26 @@ export const podLogsLink = (
   { previous, container }: { previous?: true; container?: string } = {},
 ) => serviceLink(project, service, { tab: "logs", pod, previous, container })
 
+/** The objects that a service, database or object store is made of. */
+export function objectsLink(project: string, root: Ref) {
+  const address = addressOf(root.kind, root.name)
+  return {
+    to: "/projects/$project/objects" as const,
+    params: { project },
+    search: {
+      of: refKey(root),
+      object: address?.group === root.group ? objectKey(address) : undefined,
+    },
+  }
+}
+
+/** One object's YAML, beside the others of `root`. */
+export const objectLink = (project: string, object: string, root?: Ref) => ({
+  to: "/projects/$project/objects" as const,
+  params: { project },
+  search: { of: root && refKey(root), object },
+})
+
 /** The pod's YAML on the Objects page. */
 export const podObjectLink = (project: string, pod: string) => ({
   to: "/projects/$project/objects" as const,
@@ -180,10 +211,11 @@ export const podObjectLink = (project: string, pod: string) => ({
   },
 })
 
-/** The YAML of an object that a finding names. */
+/** The YAML of an object that a finding names. By its plural where that is known, as the Objects
+ * page lists it, so the others of its service stand beside it. */
 export function yamlLink(project: string, subject: Schemas.ObjectReference) {
   const address = addressOf(subject.kind, subject.name)
-  const object = objectPlace(subject)?.object ?? (address && objectKey(address))
+  const object = address ? objectKey(address) : objectPlace(subject)?.object
   if (!object) return undefined
   return { to: "/projects/$project/objects" as const, params: { project }, search: { object } }
 }

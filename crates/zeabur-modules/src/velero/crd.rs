@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{SecretKeySelector, TypedLocalObjectReference};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, Time};
 use kube::CustomResource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -26,9 +26,7 @@ type Rest = serde_json::Value;
 /// `Backup`: what it backs up, and where.
 ///
 /// A `Schedule`'s template is a `BackupSpec` too, and a backup made now copies it.
-#[derive(
-    CustomResource, Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema,
-)]
+#[derive(CustomResource, Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "velero.io",
     version = "v1",
@@ -44,6 +42,27 @@ pub struct BackupSpec {
     /// The namespaces it leaves out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excluded_namespaces: Option<Vec<String>>,
+    /// The kinds it covers; empty or `*` for every kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub included_resources: Option<Vec<String>>,
+    /// The kinds it leaves out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excluded_resources: Option<Vec<String>>,
+    /// The namespaced kinds it covers; empty or `*` for every one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub included_namespace_scoped_resources: Option<Vec<String>>,
+    /// The namespaced kinds it leaves out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excluded_namespace_scoped_resources: Option<Vec<String>>,
+    /// The labels of the objects it covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_selector: Option<LabelSelector>,
+    /// The labels of the objects it covers, one of which must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub or_label_selectors: Option<Vec<LabelSelector>>,
+    /// The ConfigMap with more rules on what it leaves out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_policy: Option<TypedLocalObjectReference>,
     /// Whether it copies every volume's files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_volumes_to_fs_backup: Option<bool>,
@@ -125,7 +144,7 @@ pub struct BackupProgress {
 }
 
 /// `Schedule`: when backups run, and what each one is.
-#[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(CustomResource, Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "velero.io",
     version = "v1",

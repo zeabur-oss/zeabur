@@ -8,14 +8,16 @@ type Run = Schemas.BackupRun
 /** A backup this recent does not call for another before the project goes. */
 const RECENT_MS = 24 * 60 * 60 * 1000
 
-/** What happens to a volume's data: `Retain` keeps the PersistentVolume, `Delete` deletes it. A
- * claim that was never bound has none. */
+/** What happens to a volume's data: `Retain` keeps the PersistentVolume, `Delete` deletes it and
+ * `Recycle` its files. Unknown when the PersistentVolume could not be read; a claim that was never
+ * bound has none. */
 export type DataFate = "deleted" | "kept" | "unknown"
 
 export function dataFate(volume: Schemas.VolumeDeletion): DataFate | undefined {
   if (!volume.volume) return undefined
   switch (volume.reclaimPolicy) {
     case "Delete":
+    case "Recycle":
       return "deleted"
     case "Retain":
       return "kept"
@@ -71,6 +73,10 @@ export function restoreAfterDeletion(backups: Backup[]): "project" | "s3" | unde
   if (backups.some((b) => b.fate === "stays")) return "s3"
   return undefined
 }
+
+/** When the newest cluster backup of the project that left nothing out ended. */
+export const lastClusterBackup = (backups?: Pick<Schemas.ProjectBackups, "coverage">) =>
+  backups?.coverage.find((c) => c.target.kind === "namespace")?.restorableTo ?? undefined
 
 /** The deletion warning of a plan, when it deletes the project. */
 export function projectDeletionOf(

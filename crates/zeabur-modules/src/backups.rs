@@ -20,6 +20,8 @@ use zeabur_model::{
     Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
+use crate::merge_patch::Json;
+
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +79,15 @@ pub struct Location {
     pub endpoint: Option<String>,
 }
 
+/// How a restore reaches the place of a backup, beyond its address, as the operator recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recorded {
+    /// The region in the arguments of a MariaDB backup Job.
+    Region(String),
+    /// `status.s3` of a MongoDB backup, with every setting of the storage.
+    Storage(Json),
+}
+
 /// One backup run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -103,14 +114,18 @@ pub struct Run {
     /// the time MOCO and mariadb-operator restore to. Absent when it cannot be restored yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_from: Option<String>,
-    /// Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
-    /// not where the database keeps its backups now. Absent when it is not recorded.
+    /// Where it is, for a backup of a database, from the object of the backup itself. A restore
+    /// reads it there. When `restoreFrom` is absent, this is not where the database keeps its
+    /// backups now, and its operator restores from that place only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
-    /// It finished, and nothing records where it is. A restore finds it only when the database
-    /// still keeps its backups there.
+    /// It is a finished backup of a database and nothing says where it is, so it cannot be
+    /// restored. Said in the database's own list.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub location_unknown: bool,
+    /// What else its place needs. Not sent.
+    #[serde(skip)]
+    pub recorded: Option<Recorded>,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectReference>,
@@ -137,6 +152,30 @@ impl Run {
         self.started_at
     }
 
+    /// Takes the restore away from a finished backup that does not say where it is.
+    pub(crate) fn check_place(&mut self) {
+        self.location_unknown = self.outcome == Outcome::Succeeded && self.location.is_none();
+        if self.location_unknown {
+            self.restore_from = None;
+        }
+    }
+
+    /// [`Self::check_place`] for an operator that restores only from `kept_at`, where the database
+    /// keeps its backups now: a backup elsewhere has no restore.
+    ///
+    /// Without `kept_at` a known place stands: there is nothing to compare it with.
+    pub(crate) fn check_kept_at(&mut self, kept_at: Option<&Location>) {
+        self.check_place();
+        let elsewhere = self
+            .location
+            .as_ref()
+            .zip(kept_at)
+            .is_some_and(|(place, kept_at)| place != kept_at);
+        if elsewhere {
+            self.restore_from = None;
+        }
+    }
+
     /// It left a backup in its store: it succeeded, or some items failed.
     #[must_use]
     pub const fn stored(&self) -> bool {
@@ -155,10 +194,17 @@ pub struct Schedule {
     pub provider: String,
     /// The cron expression, as the provider writes it (CloudNativePG's has a seconds field).
     pub cron: String,
+    /// The operator's time zone before a settings edit.
+    #[serde(skip)]
+    pub time_zone: Option<String>,
     /// The schedule is paused or suspended.
     pub paused: bool,
     /// What it covers in the project.
     pub targets: Vec<Target>,
+    /// The one volume it backs up, when it was made for that volume alone: stopping it stops the
+    /// backups of no other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_volume: Option<String>,
     /// What else to know about the coverage (an i18n key), such as `velero.volumesNeedSnapshots`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -198,16 +244,20 @@ pub struct Findings {
     /// Its reads that failed: the targets they may hide a schedule or run of are unknown.
     #[serde(skip)]
     pub unread: Vec<Unread>,
+    /// Its objects that read but do not say whether they hold a target. Its state is then unknown,
+    /// unless an active schedule is known to cover it.
+    #[serde(skip)]
+    pub unclear: Vec<Unread>,
 }
 
-/// A read of a provider's objects that failed, and the targets it may hide a schedule or run of.
+/// What of a provider could not be read or told, and the targets it may be a schedule or run of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unread {
     /// The provider (module id).
     pub provider: String,
     /// The targets; empty for every target the provider can back up ([`may_cover`]).
     pub targets: Vec<Target>,
-    /// Why the read failed.
+    /// Why.
     pub error: Status,
 }
 
@@ -285,8 +335,8 @@ pub struct Coverage {
     pub points: Vec<Run>,
     /// A finished backup of it exists, by any provider, also one older than `points`.
     pub backed_up: bool,
-    /// Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-    /// unreadable object may be a schedule or a later run of it.
+    /// Why the schedules and runs that name it could not be read, or do not say whether they hold
+    /// it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
     pub errors: Vec<Status>,
 }
 
@@ -418,7 +468,12 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                         .iter()
                         .filter(|u| u.hides(target))
                         .map(|u| u.error.clone());
-                    schedules.chain(runs).chain(unread)
+                    let unclear = f
+                        .unclear
+                        .iter()
+                        .filter(|u| scheduled_by.is_empty() && u.hides(target))
+                        .map(|u| u.error.clone());
+                    schedules.chain(runs).chain(unread).chain(unclear)
                 })
                 .collect::<Vec<_>>();
             let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());
@@ -624,6 +679,7 @@ mod tests {
             restore_from: None,
             location: None,
             location_unknown: false,
+            recorded: None,
             object: None,
             error: unreadable.then(|| bad(name)),
         };
@@ -660,6 +716,7 @@ mod tests {
             restore_from: None,
             location: None,
             location_unknown: false,
+            recorded: None,
             object: None,
             error: None,
         }

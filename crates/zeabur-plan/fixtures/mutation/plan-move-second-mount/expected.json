@@ -1,0 +1,8 @@
+{
+  "objects": [{"changes": [
+    {"path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/archive].mountPath", "after": "/archive"},
+    {"path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/archive].name", "after": "data"},
+    {"path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/output].mountPath", "before": "/output"},
+    {"path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/output].name", "before": "data"}
+  ]}]
+}

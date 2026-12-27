@@ -6,6 +6,7 @@ import { en, type Messages } from "@/i18n/en"
 import { NodeIssueKind } from "@/api/zeabur"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
+import { cliSentences, cliSentencesFile } from "@/test/cli-sentences"
 import { present } from "@/test/present"
 
 const crates = resolve(import.meta.dir, "../../../crates")
@@ -60,13 +61,30 @@ describe("server sentences", () => {
     expect(missing).toEqual([])
   })
 
+  test("zeaburctl prints the English sentences of this catalogue", () => {
+    expect(readFileSync(cliSentencesFile, "utf8")).toBe(cliSentences())
+  })
+
+  test("the labels no replica has are one or several", () => {
+    const key = "diagnosis.unreachable.cause.selectsNone"
+    expect(say("en", key, { endpoint: "web", selector: "app=web" })).toBe(
+      "The private address web leads nowhere, because no replica has the label app=web.",
+    )
+    expect(say("en", key, { endpoint: "web", selector: "app=web,tier=api" })).toBe(
+      "The private address web leads nowhere, because no replica has the labels app=web, tier=api.",
+    )
+    expect(say("zh-TW", key, { endpoint: "web", selector: "app=web,tier=api" })).toBe(
+      "沒有副本同時帶有標籤 app=web、tier=api，所以私有位址 web 沒有連到任何副本。",
+    )
+  })
+
   test("a select picks the case for the value, and none when the value is absent", () => {
     const key = "diagnosis.runFailed.why.gaveUp"
     expect(say("en", key, { exitCode: "1" })).toBe(
-      "The task gave up after its retries; the last run ended with exit code 1.",
+      "The task stopped retrying. The last run ended with exit code 1.",
     )
     expect(say("en", key, { backoffLimit: "0", exitCode: "1" })).toBe(
-      "The task doesn't retry a failed run; this one ended with exit code 1.",
+      "The task doesn't retry a failed run. This run ended with exit code 1.",
     )
     expect(say("zh-TW", key, { backoffLimit: "0", exitCode: "1" })).toBe(
       "這項工作失敗後不會重試，這次的結束碼是 1。",
@@ -77,7 +95,7 @@ describe("server sentences", () => {
     const key = "diagnosis.probeFailure.why.liveness"
     const params = { periodDefault: "false", thresholdDefault: "false", threshold: "2" }
     expect(say("en", key, { ...params, period: "60", total: "120" })).toBe(
-      "The cluster checks every 1 minute and restarts the container after 2 failures in a row (about 2 minutes).",
+      "The cluster checks every 1 minute and restarts the container after 2 consecutive failures (about 2 minutes).",
     )
     expect(say("en", key, { ...params, period: "90", total: "180" })).toContain("every 90 seconds")
     expect(say("zh-TW", key, { ...params, period: "60", total: "120" })).toBe(

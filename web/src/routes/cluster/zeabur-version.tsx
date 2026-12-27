@@ -36,7 +36,7 @@ export function useNewer(): {
   }
 }
 
-/** "Zeabur v0.1.1", and a pill when a newer release is out. */
+/** "Zeabur OSS v0.1.1", and a pill when a newer release is out. */
 export function ZeaburVersionBadges() {
   const t = useT()
   const { zeabur, newer } = useNewer()
@@ -44,7 +44,7 @@ export function ZeaburVersionBadges() {
   return (
     <>
       <span className="type-mono text-muted-foreground" translate="no">
-        Zeabur v{zeabur.version}
+        {t("timeline.tool.zeabur")} v{zeabur.version}
       </span>
       {newer ? (
         newer.security.length > 0 ? (

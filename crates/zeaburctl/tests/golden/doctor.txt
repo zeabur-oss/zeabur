@@ -6,6 +6,7 @@ skipped  components
          skipped: needs get customresourcedefinitions.apiextensions.k8s.io/helmchartconfigs.helm.cattle.io
          fix: Ask a cluster administrator for access, or use an account that has it.
 ok       cluster-gaps
+ok       setup-rights
 ok       zeabur-identity-installed
          identity.zeabur.com serves OAuthClient, User
          namespace zeabur-identity exists

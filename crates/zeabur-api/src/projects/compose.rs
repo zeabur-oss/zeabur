@@ -15,7 +15,7 @@ use zeabur_catalog::Catalog;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::PodSecurityLevel;
+use zeabur_model::{PodSecurityLevel, StartCommand};
 use zeabur_plan::compose::{
     ComposeChange, ComposeRequest, ComposeService, ComposeVariable, Conversion, Counterpart,
     convert,
@@ -230,25 +230,32 @@ fn image_service(
         pull_secret: None,
         // Compose images often run as root; Baseline lets them start.
         security: PodSecurityLevel::Baseline,
-        command: service.command.clone(),
-        args: service.args.clone(),
+        start_command: Some(StartCommand::Program {
+            command: service.command.clone(),
+            args: service.args.clone(),
+        })
+        .filter(|command| !command.is_empty()),
         wait_for: None,
     }
 }
 
 /// The variables of a service; the first of each name, because a later one would come after a
-/// `$(…)` that reads it.
+/// `$(…)` that reads it. An empty one gives way to one with a value, such as the password a
+/// database gets.
 fn variables(
     variables: &[ComposeVariable],
     targets: &BTreeMap<&str, Target>,
 ) -> Vec<ServiceVariable> {
-    let mut seen = BTreeSet::new();
-    variables
+    let rewritten: Vec<ServiceVariable> = variables
         .iter()
         .flat_map(|variable| {
             let refers = variable.refers.as_ref();
             refers
-                .and_then(|r| targets.get(r.service.as_str())?.rewrite(variable, r.part))
+                .and_then(|r| {
+                    targets
+                        .get(r.service.as_str())?
+                        .rewrite(variable, variables, r.part)
+                })
                 .unwrap_or_else(|| {
                     vec![ServiceVariable {
                         name: variable.name.clone(),
@@ -258,7 +265,18 @@ fn variables(
                     }]
                 })
         })
-        .filter(|variable| seen.insert(variable.name.clone()))
+        .collect();
+    let filled = |v: &ServiceVariable| v.value_from.is_some() || !v.value.is_empty();
+    let with_value: BTreeSet<String> = rewritten
+        .iter()
+        .filter(|v| filled(v))
+        .map(|v| v.name.clone())
+        .collect();
+    let mut seen = BTreeSet::new();
+    rewritten
+        .into_iter()
+        .filter(|v| filled(v) || !with_value.contains(&v.name))
+        .filter(|v| seen.insert(v.name.clone()))
         .collect()
 }
 

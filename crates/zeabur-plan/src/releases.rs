@@ -19,7 +19,7 @@
 //! [k8s-deployment-rollback]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment
 //! [k8s-controllerrevision]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/controller-revision-v1/
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
 use k8s_openapi::api::core::v1::{Container, Pod, PodTemplateSpec};
@@ -230,28 +230,6 @@ pub fn releases(
     Ok(out)
 }
 
-/// The time from which `releases`, newest first, hold every release.
-///
-/// `None` when no revision from the first to the newest is missing, else the first release after
-/// the newest missing one. A release used again keeps its first creation time, so it does not date
-/// the others.
-#[must_use]
-pub fn known_since(releases: &[Release]) -> Option<Timestamp> {
-    let held: BTreeSet<i64> = releases
-        .iter()
-        .flat_map(|r| std::iter::once(r.revision).chain(r.earlier_revisions.iter().copied()))
-        .collect();
-    let newest = *held.last()?;
-    let missing = (1..newest)
-        .rev()
-        .find(|revision| !held.contains(revision))?;
-    releases
-        .iter()
-        .rev()
-        .find(|r| r.revision > missing && r.earlier_revisions.is_empty())
-        .and_then(|r| r.created_at)
-}
-
 /// Says what each release changed, and how it differs from the current one.
 fn describe(releases: &mut [Release]) -> Result<(), ReadError> {
     let templates = releases
@@ -449,68 +427,6 @@ mod tests {
         assert_eq!(list[1].differences[0].this.as_deref(), Some("web:2"));
         assert_eq!(list[1].differences[0].current.as_deref(), Some("web:1"));
         assert_eq!(list[0].differences, []);
-    }
-
-    #[test]
-    fn the_history_is_known_from_the_oldest_release_that_was_not_used_again() {
-        let known = |sets: &[(i64, &str, &str)]| {
-            let sets: Vec<ReplicaSet> = sets
-                .iter()
-                .map(|(n, had, created)| {
-                    from_value(json!({
-                        "metadata": {"name": format!("web-{n}"), "creationTimestamp": created,
-                                     "ownerReferences": owner("Deployment", "web"),
-                                     "annotations": {REVISION: n.to_string(), REVISION_HISTORY: had}},
-                        "spec": {"selector": {}, "template": {"spec": {"containers": []}}}
-                    }))
-                    .unwrap()
-                })
-                .collect();
-            let web = WorkloadRef {
-                kind: WorkloadKind::Deployment,
-                name: "web".to_owned(),
-            };
-            let object = json!({"metadata": {"name": "web"}});
-            let list = releases(&web, &object, &sets, &[], &[]).unwrap();
-            known_since(&list).map(|at| at.to_string())
-        };
-        assert_eq!(
-            known(&[
-                (12, "", "2026-10-12T00:00:00Z"),
-                (11, "", "2026-10-11T00:00:00Z"),
-                (10, "2", "2026-10-02T00:00:00Z"),
-            ])
-            .as_deref(),
-            Some("2026-10-11T00:00:00Z")
-        );
-        assert_eq!(
-            known(&[
-                (13, "", "2026-10-13T00:00:00Z"),
-                (12, "", "2026-10-12T00:00:00Z"),
-                (10, "", "2026-10-10T00:00:00Z"),
-            ])
-            .as_deref(),
-            Some("2026-10-12T00:00:00Z"),
-            "one between is gone"
-        );
-        // The first one is in use again, but those between are gone.
-        assert_eq!(
-            known(&[
-                (12, "1", "2026-10-01T00:00:00Z"),
-                (11, "", "2026-10-11T00:00:00Z"),
-                (10, "", "2026-10-10T00:00:00Z"),
-            ])
-            .as_deref(),
-            Some("2026-10-10T00:00:00Z")
-        );
-        assert_eq!(
-            known(&[
-                (3, "1", "2026-10-01T00:00:00Z"),
-                (2, "", "2026-10-02T00:00:00Z"),
-            ]),
-            None
-        );
-        assert_eq!(known(&[]), None);
     }
 
     fn owner(kind: &str, name: &str) -> Value {

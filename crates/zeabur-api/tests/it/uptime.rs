@@ -13,8 +13,8 @@ mod tests {
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::{Cluster as _, Identity, NamespaceObjects, ServedResource};
 
-    use crate::common::{planned_and_applied, send};
-    use crate::support::TestApi;
+    use crate::common::send;
+    use crate::support::{TestApi, planned_and_applied};
 
     /// The end of a step of every range.
     const NOW: i64 = 1_800_000_000;
@@ -325,6 +325,49 @@ mod tests {
         let app = TestApi::new(&cluster).with_clock(now).router();
         planned_and_applied(&app, "shop", removed).await;
         assert_eq!(probes(&cluster).await.len(), 2);
+    }
+
+    /// Given a check that does not read, removing its domain fails and names it: its alert would
+    /// fire for ever. A probe a person wrote that does not read is not in the way.
+    #[tokio::test]
+    async fn a_check_that_does_not_read_is_not_left_behind_unsaid() {
+        let request = json!({"changes": [{"op": "removeDomain", "hostname": "shop.example.com",
+            "route": {"kind": "Ingress", "name": "web"}}]});
+        for (odd, expected) in [
+            ("shop.example.com", StatusCode::UNPROCESSABLE_ENTITY),
+            ("mine", StatusCode::OK),
+        ] {
+            let cluster = checked_shop(vec![ingress("web", &["shop.example.com"])]);
+            cluster.update(|s| {
+                let probe = s
+                    .dynamic
+                    .iter_mut()
+                    .find(|o| o.metadata.name.as_deref() == Some(odd))
+                    .unwrap();
+                probe.data["spec"]["targets"] = json!("shop.example.com");
+            });
+            let app = TestApi::new(&cluster).with_clock(now).router();
+            let path = "/api/v1/projects/shop/plan";
+            let (status, answer) = send(&app, "POST", path, Some(&request)).await;
+            assert_eq!(status, expected, "{answer}");
+            assert_eq!(
+                answer["detail"]
+                    .as_str()
+                    .is_some_and(|d| d.contains("\"shop.example.com\" is invalid")),
+                expected != StatusCode::OK,
+                "{answer}"
+            );
+
+            // The request may delete the check itself.
+            let mut both = request.clone();
+            both["changes"].as_array_mut().unwrap().push(
+                json!({"op": "delete", "name": odd, "resource":
+                {"group": "operator.victoriametrics.com", "version": "v1beta1",
+                 "resource": "vmprobes"}}),
+            );
+            let (status, answer) = send(&app, "POST", path, Some(&both)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
     }
 
     #[tokio::test]

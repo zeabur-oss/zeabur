@@ -1,0 +1,9 @@
+description: "A MariaDB takes the claims of its StatefulSet with it; the claim of a MariaDB with a similar name stays."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: k8s.mariadb.com, version: v1alpha1, resource: mariadbs}
+        name: shop
+        owned: true

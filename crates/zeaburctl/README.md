@@ -14,6 +14,9 @@ may not read is `skipped`, naming the rule it needs; it does not fail the run. W
 kube-apiserver trusts Zeabur Identity's issuer cannot be read through RBAC, so it is reported as not
 checked.
 
+`setup-rights` reads the cluster directly: it warns when the chart's set-up Job no longer runs
+and its `ClusterRoleBinding` is still there, with the command that deletes it.
+
 `--output json` prints `{"checks": [{"name", "status", "findings", "fix"}]}`, with `status` one
 of `ok`, `warning`, `critical`, `skipped` and `error`, and `fix` `null` when there is nothing to
 do.

@@ -7,7 +7,7 @@ import PulseIcon from "~icons/ph/pulse"
 import XIcon from "~icons/ph/x"
 
 import { unreadWhy, isUnread, type Schemas } from "@/api/client"
-import { eventsQuery } from "@/api/queries"
+import { eventsAboutQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
@@ -121,14 +121,15 @@ export const eventRowClass = "flex w-full items-start gap-3 px-5 py-3 text-left 
 /** The events of one service, database or object store, or of one of its replicas. */
 export function ServiceEvents({
   project,
-  events,
+  about,
   pod,
   onAllPods,
   refused,
   picker,
 }: {
   project: string
-  events: Schemas.EventView[]
+  /** What they are about, the workload first. */
+  about: readonly string[]
   pod?: string
   onAllPods: () => void
   /** The kinds the person may not read, the events among them. */
@@ -137,8 +138,8 @@ export function ServiceEvents({
   picker?: ReactNode
 }) {
   const t = useT()
-  const read = useQuery(eventsQuery(project))
-  const rows = serviceEventRows(eventsOf(events, pod))
+  const read = useQuery(eventsAboutQuery(project, pod ? [`Pod/${pod}`] : about))
+  const rows = serviceEventRows(read.data ?? [])
   const chosen = pod ? <OnlyPod pod={pod} onClear={onAllPods} /> : null
   const toolbar =
     picker || chosen ? (
@@ -182,11 +183,6 @@ const ServiceEventRow = ({ row }: { row: EventRow }) => (
     <EventFacts row={row} title={<Cause row={row} />} about={<Replicas row={row} />} />
   </div>
 )
-
-const eventsOf = (events: Schemas.EventView[], pod?: string) =>
-  pod
-    ? events.filter(({ regarding }) => regarding?.kind === "Pod" && regarding.name === pod)
-    : events
 
 function ReadEvents({
   rows,

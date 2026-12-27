@@ -1,11 +1,13 @@
 // The field of an input, shared by the forms of templates and components: a switch for a boolean,
 // a select for a value with choices, a picker of projects for a list of namespaces, a number
 // field for an integer, a text area for another list, and a text field.
+import { reading } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 
 import { projectsQuery } from "@/api/queries"
 import { FormField, TrimmedInput } from "@/components/form-field"
+import { Problem } from "@/components/problem"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { newSecretProblem } from "@/model/app-templates"
@@ -126,6 +128,7 @@ export function InputField({
 /** An input as a row of a settings sheet: its words, and a control that shows the value that holds.
  * A changed one offers the default again. */
 export function InputRow({
+  focus,
   input,
   value,
   fallback,
@@ -140,6 +143,7 @@ export function InputRow({
   /** The values to choose from, for an input that takes any value. */
   choices?: string[]
   problem?: InputProblem
+  focus?: boolean
   /** Why the server refuses a value that fits the input. */
   refused?: string
   onChange: (value: string) => void
@@ -147,13 +151,7 @@ export function InputRow({
   const t = useT()
   const { locale } = useI18n()
   const words = inputWords(input, locale)
-  const label = input.label ? (
-    words.label
-  ) : (
-    <span className="type-mono break-all" translate="no">
-      {input.name}
-    </span>
-  )
+  const label = rowLabel(input, words.label)
   const errors = refused ? [refused] : inputErrors(input, value || fallback, problem, t)
   if (input.schema.items?.format === "namespace")
     return (
@@ -189,6 +187,7 @@ export function InputRow({
       onReset={value !== "" && value !== fallback ? () => onChange("") : undefined}
     >
       <RowControl
+        focus={focus}
         input={input}
         value={value}
         fallback={fallback}
@@ -242,7 +241,23 @@ function Row({
   )
 }
 
+function rowLabel(input: TemplateInput, label: string) {
+  return input.label ? (
+    label
+  ) : (
+    <span className="type-mono break-all" translate="no">
+      {input.name}
+    </span>
+  )
+}
+
+function focusSetting(field: HTMLInputElement | null) {
+  field?.focus()
+  field?.scrollIntoView({ block: "center" })
+}
+
 function RowControl({
+  focus,
   input,
   value,
   fallback,
@@ -252,6 +267,7 @@ function RowControl({
   input: TemplateInput
   value: string
   fallback: string
+  focus?: boolean
   offered?: string[]
   onChange: (value: string) => void
 }) {
@@ -272,6 +288,7 @@ function RowControl({
     <Input
       size="sm"
       className={integer ? "w-20" : "w-52 max-sm:w-full"}
+      ref={focus ? focusSetting : undefined}
       inputMode={integer ? "numeric" : undefined}
       placeholder={t("components.notSet")}
       autoComplete="off"
@@ -388,8 +405,8 @@ function NamespacesField({
 }) {
   const t = useT()
   const id = useId()
-  const projects = useQuery(projectsQuery)
-  const known = projects.data?.items.map((p) => p.name) ?? []
+  const projects = reading(useQuery(projectsQuery))
+  const known = projects.state === "known" ? projects.data.items.map((p) => p.name) : []
   const shown = [...known, ...names.filter((n) => !known.includes(n))]
   const toggle = (name: string, on: boolean) =>
     onChange(on ? [...names, name].sort() : names.filter((n) => n !== name))
@@ -399,8 +416,9 @@ function NamespacesField({
       {description ? (
         <p className="text-pretty type-meta text-muted-foreground">{description}</p>
       ) : null}
-      <ul className="max-h-64 divide-y divide-main overflow-y-auto rounded-lg border border-main">
-        {shown.length === 0 ? (
+      {projects.state === "failed" ? <Problem error={projects.error} /> : null}
+      <ul className="max-h-64 divide-y divide-main overflow-y-auto rounded-lg border border-main empty:hidden">
+        {shown.length === 0 && projects.state === "known" ? (
           <li className="px-3 py-2 text-muted-foreground">{t("components.noNamespaces")}</li>
         ) : null}
         {shown.map((name) => (

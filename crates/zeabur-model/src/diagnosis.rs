@@ -88,7 +88,7 @@ impl DiagnosisSeverity {
     }
 }
 
-/// The port a container should use instead: the lowest its image declares.
+/// The port a container should use instead: the only one its image declares.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -270,6 +270,8 @@ pub struct AffectedService {
     pub kind: crate::WorkloadKind,
     /// The workload's name.
     pub name: String,
+    /// Its health. One that is `ok` or `idle` had the problem and runs again.
+    pub health: Health,
     /// Restarts, summed over its pods.
     pub restarts: i32,
 }

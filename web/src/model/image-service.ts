@@ -1,9 +1,12 @@
 // A service from a container image: the "Docker image" form, sent as one `createImageService`
 // change. The server makes its objects.
+import { registryPath } from "@/model/builds"
+import { parseDotenv } from "@/model/env-edit"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { type Profile } from "@/model/pod-security"
 import { textProblem } from "@/model/rules"
+import { startField, startText, type StartText } from "@/model/start-command"
 
 type Change = Schemas.Change
 
@@ -29,6 +32,7 @@ export interface ImageService {
   /** The private registry's login: typed in, or a Secret of the project. */
   pull?: Pick<Schemas.ImageServiceChange, "registry" | "pullSecret">
   security: Profile
+  start: StartText
 }
 
 export const newImageService = (): ImageService => ({
@@ -42,18 +46,18 @@ export const newImageService = (): ImageService => ({
   secretVariables: true,
   replicas: 1,
   security: "baseline",
+  start: startText(undefined),
 })
 
 const NAME = rules["ImageServiceChange.name"]
 const IMAGE = new RegExp(rules["ImageServiceChange.image"].pattern)
+const COMPONENT = /^[a-z0-9]+(?:(?:[.]|_{1,2}|-+)[a-z0-9]+)*$/
 const HOST = /^(?=.{1,253}$)([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /** The repository's last path segment, without tag or digest. */
 function repository(image: string): string {
-  const withoutDigest = image.split("@")[0] ?? ""
-  const last = withoutDigest.split("/").at(-1) ?? ""
-  return last.split(":")[0] ?? ""
+  return registryPath(image).path.split("/").at(-1) ?? ""
 }
 
 /** Whether the reference pins a tag or a digest; without one the registry serves `latest`. */
@@ -79,7 +83,12 @@ export type FieldProblem = "empty" | "invalid" | "long" | "taken"
 export function imageProblem(image: string): "empty" | "invalid" | undefined {
   const value = image.trim()
   if (value === "") return "empty"
-  return IMAGE.test(value) ? undefined : "invalid"
+  if (!IMAGE.test(value)) return "invalid"
+  return registryPath(value)
+    .path.split("/")
+    .every((part) => COMPONENT.test(part))
+    ? undefined
+    : "invalid"
 }
 
 export function serviceNameProblem(
@@ -137,28 +146,17 @@ export const builtName = (source: string, taken: readonly string[]) =>
 export const hostPlaceholder = (project: string, suffix?: string | null) =>
   suffix ? `<name>-${project}.${suffix}` : "web.example.com"
 
-/** `KEY=value` lines as pasted from a `.env` file; the lines that are not, from 1. */
-export function parseEnv(text: string): { variables: Schemas.NameValue[]; bad: number[] } {
-  const variables: Schemas.NameValue[] = []
-  const bad: number[] = []
-  text.split("\n").forEach((raw, i) => {
-    const line = raw.trim()
-    if (line === "" || line.startsWith("#")) return
-    const match = /^(?:export\s+)?([^=\s]+)\s*=\s*(.*)$/.exec(line)
-    const name = match?.[1] ?? ""
-    if (!match || !VARIABLE.test(name)) {
-      bad.push(i + 1)
-      return
-    }
-    let value = match[2] ?? ""
-    const quote = value[0]
-    if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote))
-      value = value.slice(1, -1)
-    const at = variables.findIndex((v) => v.name === name)
-    if (at >= 0) variables.splice(at, 1)
-    variables.push({ name, value })
-  })
-  return { variables, bad }
+/** The variables of `.env` text, the last one of a name kept, and the lines that are none. */
+export function envVariables(text: string): { variables: Schemas.NameValue[]; bad: number[] } {
+  const { entries, unread } = parseDotenv(text)
+  const named = entries.filter((e) => VARIABLE.test(e.name))
+  const unnamed = entries.filter((e) => !VARIABLE.test(e.name))
+  return {
+    variables: named
+      .filter((e, i) => !named.slice(i + 1).some((later) => later.name === e.name))
+      .map(({ name, value }) => ({ name, value })),
+    bad: [...unread, ...unnamed.map((e) => e.line)].toSorted((a, b) => a - b),
+  }
 }
 
 /** The change the form sends. */
@@ -174,6 +172,7 @@ export function imageChange(form: ImageService): Schemas.ImageServiceChange {
     volumes: form.volumes ?? [],
     replicas: form.replicas,
     ...form.pull,
+    ...startField(form.start),
     security: form.security,
   }
 }

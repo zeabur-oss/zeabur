@@ -19,16 +19,10 @@ type Data = Schemas.ProjectObjectStorage
 
 export const useObjectStorage = (project: string) => useQuery(objectStorageQuery(project))
 
-export function ObjectStorageState({
-  store,
-  size = "sm",
-}: {
-  store: ObjectStorage
-  size?: "sm" | "md"
-}) {
+function ObjectStorageState({ store }: { store: ObjectStorage }) {
   const t = useT()
   return (
-    <StatusPill health={store.status.health} size={size}>
+    <StatusPill health={store.status.health} size="sm">
       {store.status.word === "ready"
         ? t(dbWord(store.status))
         : `${t(dbWord(store.status))}${t("common.sep")}${t("db.membersReady", store.ready, store.members)}`}

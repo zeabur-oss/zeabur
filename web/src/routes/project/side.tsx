@@ -1,4 +1,4 @@
-// What the project's menu opens: activity, domains and runtime alerts; and its object storage.
+// What the project's menu opens: activity and domains; and its object storage.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
@@ -7,11 +7,12 @@ import GlobeIcon from "~icons/ph/globe"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
-import type { Schemas } from "@/api/client"
-import { projectAlertsQuery, projectTimelineQuery } from "@/api/queries"
-import { AlertList, AlertsRefused, RecentNote } from "@/components/alerts"
+import { shownData, type Reading, type Schemas } from "@/api/client"
+import { projectTimelineQuery } from "@/api/queries"
+import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { Ago } from "@/components/bits"
-import { refusedAmong, RefusedKinds, Unusable } from "@/components/refused"
+import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusDot } from "@/components/status"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
@@ -37,7 +38,6 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
-import { serviceOf, type Alert } from "@/model/alerts"
 import { activityTone, warningTone } from "@/model/severity"
 import { refusedPlaces } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
@@ -68,11 +68,12 @@ export function Activity({
 }: {
   project: string
   services: Service[]
-  events: Event[]
+  events: Reading<Schemas.EventList>
   unreadable: Schemas.Status[]
 }) {
   const t = useT()
-  const items = useQuery(projectTimelineQuery(project)).data?.items
+  const timeline = useQuery(projectTimelineQuery(project))
+  const items = shownData(timeline)?.items
   return (
     <div className="flex flex-col gap-3">
       <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} line />
@@ -83,11 +84,15 @@ export function Activity({
           entries={items.filter((entry) => !isTrouble(entry))}
           empty={t("timeline.empty")}
         />
+      ) : events.state === "loading" || (events.state === "failed" && timeline.isPending) ? (
+        <LoadingRows label={t("common.loading")} rows={3} />
+      ) : events.state === "failed" ? (
+        <Problem error={events.error} what={t("project.activity")} />
       ) : (
         <EventEntries
           project={project}
           services={services}
-          events={events.filter((event) => !isWarning(event))}
+          events={events.data.items.filter((event) => !isWarning(event))}
           empty={t("events.empty")}
         />
       )}
@@ -489,40 +494,6 @@ export function ObjectStorageSection({ project }: { project: string }) {
       )}
       <ObjectStorageNotes data={data} />
     </section>
-  )
-}
-
-/** What Falco saw in the project's containers, when there is something to say. */
-export function useProjectAlerts(project: string) {
-  const data = useQuery(projectAlertsQuery(project)).data
-  const said = isRefused(data?.error) || (!data?.error && (data?.items.length ?? 0) > 0)
-  return said ? data : undefined
-}
-
-/** Every runtime alert, newest first: the Runtime alerts drawer. */
-export function Alerts({ project, services }: { project: string; services: Service[] }) {
-  const data = useProjectAlerts(project)
-  if (!data) return null
-  const place = (alert: Alert) => {
-    const service = serviceOf(alert, services)
-    if (!service) return null
-    return (
-      <Link
-        {...serviceLink(project, service)}
-        className="truncate font-medium text-foreground hover:underline"
-        translate="no"
-      >
-        {serviceTitle(service)}
-      </Link>
-    )
-  }
-  return (
-    <div className="flex flex-col gap-3">
-      <AlertsRefused data={data} />
-      <Unusable errors={data.errors} />
-      <RecentNote />
-      <AlertList alerts={data.items} place={place} />
-    </div>
   )
 }
 

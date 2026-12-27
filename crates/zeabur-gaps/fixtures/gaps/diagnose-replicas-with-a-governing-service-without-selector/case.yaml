@@ -1,0 +1,5 @@
+description: The governing Service of StatefulSet queue has no selector. Something else can write its endpoints, so nothing is told.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: queue

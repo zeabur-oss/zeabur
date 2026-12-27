@@ -6,6 +6,9 @@
 //! Zeabur reads once more, and otherwise keeps the snapshot it has. With
 //! `settings.template_fetch` off, Zeabur reads no template file and offers no template.
 //!
+//! A request gets the snapshot kept at once, and a task beside it reads the newer one. Only while
+//! there is no snapshot does a request wait for the read.
+//!
 //! Zeabur's own service account keeps the snapshot, gzipped, in the ConfigMap `zeabur-catalog`.
 //! On a person's computer the snapshot lives in memory only.
 //!
@@ -25,6 +28,7 @@ use std::time::{Duration, Instant};
 use axum::extract::State;
 pub use database::Patch as DatabasePatch;
 use futures_util::future::BoxFuture;
+use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{self, ApiError as CatalogError, MAX_FILE, Snapshot};
@@ -55,6 +59,8 @@ const RETRY: Duration = Duration::from_mins(1);
 const RETRY_FIRST: Duration = Duration::from_secs(5);
 /// The largest manifest file Zeabur downloads; the Gateway API's is over 1 MiB.
 const MAX_MANIFEST: usize = 16 << 20;
+/// How many component and template files Zeabur reads at a time.
+const AT_ONCE: usize = 8;
 /// How long downloading one manifest file may take, redirects included.
 const DOWNLOAD: Duration = Duration::from_mins(1);
 
@@ -157,7 +163,9 @@ pub struct Catalog {
     cache: Option<(Arc<dyn Cluster>, String)>,
     /// Whether template files are read.
     templates: bool,
-    kept: tokio::sync::Mutex<Kept>,
+    kept: std::sync::Mutex<Kept>,
+    /// Held while the catalog is read, so one read goes at a time.
+    reading: Arc<tokio::sync::Mutex<()>>,
     /// The manifest files downloaded, by their hex SHA-256.
     files: std::sync::Mutex<BTreeMap<String, Arc<str>>>,
     /// The READMEs read, by catalog commit, template and language.
@@ -207,20 +215,20 @@ impl std::fmt::Debug for Catalog {
 
 #[derive(Default)]
 struct Kept {
-    snapshot: Option<Arc<Snapshot>>,
-    components: Arc<Vec<Component>>,
-    templates: Arc<Templates>,
-    database_patches: Arc<BTreeMap<Engine, DatabasePatch>>,
-    store_patch: Option<Arc<DatabasePatch>>,
+    current: Current,
     etag: Option<String>,
+    /// When to read again; at once while there is none.
     next: Option<Instant>,
-    error: Option<String>,
-    cache_error: Option<String>,
-    cache_read: bool,
+}
+
+impl Kept {
+    fn due(&self, now: Instant) -> bool {
+        self.next.is_none_or(|next| now >= next)
+    }
 }
 
 /// The catalog as Zeabur has it now.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Current {
     /// The snapshot, when one was ever read.
     pub snapshot: Option<Arc<Snapshot>>,
@@ -238,23 +246,27 @@ pub struct Current {
     pub cache_error: Option<String>,
 }
 
-impl Kept {
-    /// Keeps `snapshot`, and the components and templates that come from it.
-    fn keep(&mut self, snapshot: Snapshot) {
+impl Current {
+    /// `snapshot`, and the components and templates that come from it.
+    fn of(snapshot: Snapshot) -> Self {
         let (templates, dropped) = Templates::new(&snapshot);
         for dropped in &dropped {
             tracing::warn!(template = %dropped.id, reason = %dropped.reason, "a Zeabur Catalog template is not offered");
         }
-        self.components = Arc::new(zeabur_catalog::catalogue(&snapshot));
-        self.database_patches = Arc::new(
-            [Engine::Mysql, Engine::Mariadb, Engine::Mongodb]
-                .into_iter()
-                .filter_map(|engine| Some((engine, DatabasePatch::latest(&templates, engine)?)))
-                .collect(),
-        );
-        self.store_patch = DatabasePatch::latest_store(&templates).map(Arc::new);
-        self.templates = Arc::new(templates);
-        self.snapshot = Some(Arc::new(snapshot));
+        Self {
+            components: Arc::new(zeabur_catalog::catalogue(&snapshot)),
+            database_patches: Arc::new(
+                [Engine::Mysql, Engine::Mariadb, Engine::Mongodb]
+                    .into_iter()
+                    .filter_map(|engine| Some((engine, DatabasePatch::latest(&templates, engine)?)))
+                    .collect(),
+            ),
+            store_patch: DatabasePatch::latest_store(&templates).map(Arc::new),
+            templates: Arc::new(templates),
+            snapshot: Some(Arc::new(snapshot)),
+            error: None,
+            cache_error: None,
+        }
     }
 }
 
@@ -277,10 +289,14 @@ impl Catalog {
             fetch,
             cache,
             templates,
-            kept: tokio::sync::Mutex::new(Kept {
-                error,
+            kept: std::sync::Mutex::new(Kept {
+                current: Current {
+                    error,
+                    ..Current::default()
+                },
                 ..Kept::default()
             }),
+            reading: Arc::default(),
             files: std::sync::Mutex::default(),
             readmes: std::sync::Mutex::default(),
         }
@@ -397,84 +413,134 @@ impl Catalog {
         &self.url
     }
 
-    /// The snapshot, read again when the last read is older than the API's `max-age`, or a
-    /// minute after a failed read (5 seconds while there is no snapshot). One read goes at a
-    /// time, and the others wait for it.
-    pub async fn current(&self, now: Instant, fetched_at: Timestamp) -> Current {
-        let mut kept = self.kept.lock().await;
-        if !kept.cache_read {
-            kept.cache_read = true;
-            if let Some((cluster, namespace)) = &self.cache {
-                match read_cache(cluster.as_ref(), namespace).await {
-                    Ok(Some(mut snapshot)) => {
-                        // Drop the templates of a cache written while templates were offered.
-                        if !self.templates {
-                            snapshot.index.templates.clear();
-                            snapshot.templates.clear();
-                            snapshot.template_problems.clear();
-                        }
-                        kept.keep(snapshot);
-                    }
-                    Ok(None) => {}
-                    Err(e) => tracing::warn!(error = %e, "the cached Zeabur Catalog is not used"),
-                }
-            }
+    fn with<T>(&self, use_it: impl FnOnce(&mut Kept) -> T) -> T {
+        use_it(
+            &mut self
+                .kept
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    /// The snapshot kept. When the last read is older than the API's `max-age`, or a minute after
+    /// a failed one, a task beside the caller reads it again. While there is no snapshot, the
+    /// caller waits for the copy in the cluster, or else for the API, which is asked again 5
+    /// seconds after a failed read.
+    pub async fn current(self: &Arc<Self>, now: Instant, fetched_at: Timestamp) -> Current {
+        if self.with(|kept| kept.current.snapshot.is_none()) {
+            let _turn = self.reading.lock().await;
+            self.first(now, fetched_at).await;
         }
-        if let Some(fetch) = &self.fetch
-            && kept.next.is_none_or(|next| now >= next)
+        let (current, due) = self.with(|kept| (kept.current.clone(), kept.due(now)));
+        if due
+            && current.snapshot.is_some()
+            && let Ok(turn) = Arc::clone(&self.reading).try_lock_owned()
         {
-            let mut answer = self.refresh(fetch.as_ref(), &kept, fetched_at).await;
-            if matches!(answer, Err(Refusal::Catalog(CatalogError::Mismatch(_)))) {
-                answer = self.refresh(fetch.as_ref(), &kept, fetched_at).await;
-            }
-            match answer {
-                Ok(None) => {
-                    kept.next = Some(now + FRESH);
-                    kept.error = None;
-                }
-                Ok(Some((snapshot, etag))) => {
-                    if let Some((cluster, namespace)) = &self.cache {
-                        let written = write_cache(cluster.as_ref(), namespace, &snapshot).await;
-                        if let Err(e) = &written {
-                            tracing::warn!(error = %e, "the Zeabur Catalog was not cached");
-                        }
-                        kept.cache_error = written.err();
+            let catalog = Arc::clone(self);
+            tokio::spawn(async move {
+                catalog.read(now, fetched_at).await;
+                drop(turn);
+            });
+        }
+        current
+    }
+
+    /// The first snapshot: the copy in the cluster, or else the API's.
+    async fn first(&self, now: Instant, fetched_at: Timestamp) {
+        if !self.with(|kept| kept.current.snapshot.is_none() && kept.due(now)) {
+            return;
+        }
+        if let Some((cluster, namespace)) = &self.cache {
+            match read_cache(cluster.as_ref(), namespace).await {
+                Ok(Some(mut snapshot)) => {
+                    // Drop the templates of a cache written while templates were offered.
+                    if !self.templates {
+                        snapshot.index.templates.clear();
+                        snapshot.templates.clear();
+                        snapshot.template_problems.clear();
                     }
-                    kept.keep(snapshot);
-                    kept.etag = etag;
-                    kept.next = Some(now + FRESH);
-                    kept.error = None;
+                    let current = Current::of(snapshot);
+                    self.with(|kept| {
+                        let error = kept.current.error.take();
+                        kept.current = Current { error, ..current };
+                    });
+                    return;
                 }
-                Err(e) => {
-                    let wait = if kept.snapshot.is_some() {
-                        RETRY
-                    } else {
-                        RETRY_FIRST
-                    };
-                    kept.next = Some(now + wait);
-                    kept.error = Some(e.to_string());
-                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "the cached Zeabur Catalog is not used"),
             }
         }
-        Current {
-            snapshot: kept.snapshot.clone(),
-            components: Arc::clone(&kept.components),
-            templates: Arc::clone(&kept.templates),
-            database_patches: Arc::clone(&kept.database_patches),
-            store_patch: kept.store_patch.clone(),
-            error: kept.error.clone(),
-            cache_error: kept.cache_error.clone(),
+        self.read(now, fetched_at).await;
+    }
+
+    /// Reads the API, unless a read since `now` did, and keeps what it answers.
+    async fn read(&self, now: Instant, fetched_at: Timestamp) {
+        let Some((previous, etag)) = self.with(|kept| {
+            kept.due(now)
+                .then(|| (kept.current.snapshot.clone(), kept.etag.clone()))
+        }) else {
+            return;
+        };
+        let failed = now
+            + if previous.is_some() {
+                RETRY
+            } else {
+                RETRY_FIRST
+            };
+        let Some(fetch) = &self.fetch else {
+            self.with(|kept| kept.next = Some(failed));
+            return;
+        };
+        let (fetch, previous) = (fetch.as_ref(), previous.as_deref());
+        let mut answer = self.newer(fetch, previous, etag.clone(), fetched_at).await;
+        if matches!(answer, Err(Refusal::Catalog(CatalogError::Mismatch(_)))) {
+            answer = self.newer(fetch, previous, etag, fetched_at).await;
+        }
+        match answer {
+            Ok(None) => self.with(|kept| {
+                kept.next = Some(now + FRESH);
+                kept.current.error = None;
+            }),
+            Ok(Some((snapshot, etag))) => {
+                let cache_error = self.write(&snapshot).await;
+                let current = Current {
+                    cache_error,
+                    ..Current::of(snapshot)
+                };
+                self.with(|kept| {
+                    *kept = Kept {
+                        current,
+                        etag,
+                        next: Some(now + FRESH),
+                    };
+                });
+            }
+            Err(e) => self.with(|kept| {
+                kept.next = Some(failed);
+                kept.current.error = Some(e.to_string());
+            }),
         }
     }
 
-    /// A new snapshot and the `ETag` of its `catalog.json`; `None` when the one kept is current.
-    async fn refresh(
+    /// Keeps `snapshot` in the cluster; answers why it could not.
+    async fn write(&self, snapshot: &Snapshot) -> Option<String> {
+        let (cluster, namespace) = self.cache.as_ref()?;
+        let error = write_cache(cluster.as_ref(), namespace, snapshot)
+            .await
+            .err()?;
+        tracing::warn!(%error, "the Zeabur Catalog was not cached");
+        Some(error)
+    }
+
+    /// A new snapshot and the `ETag` of its `catalog.json`; `None` when `previous` is
+    /// current, whose `ETag` is `etag`.
+    async fn newer(
         &self,
         fetch: &dyn Fetch,
-        kept: &Kept,
+        previous: Option<&Snapshot>,
+        etag: Option<String>,
         fetched_at: Timestamp,
     ) -> Result<Option<(Snapshot, Option<String>)>, Refusal> {
-        let etag = kept.snapshot.as_ref().and_then(|_| kept.etag.clone());
         let url = format!("{}catalog.json", self.url);
         let (bytes, etag) = match fetch.get(url, etag).await.map_err(Refusal::Fetch)? {
             Fetched::NotModified => return Ok(None),
@@ -484,7 +550,6 @@ impl Catalog {
         if !self.templates {
             index.templates.clear();
         }
-        let previous = kept.snapshot.as_deref();
         // A file the snapshot lacks is asked for again: one an older build could not read, or
         // a template file a cache from before templates were cached never held.
         if previous.is_some_and(|p| p.index == index && p.stale(&index) == (Vec::new(), Vec::new()))
@@ -496,17 +561,28 @@ impl Catalog {
             || (ids(&index.components), ids(&index.templates)),
             |p| p.stale(&index),
         );
-        let mut fetched = api::Fetched::default();
-        for id in components {
+        let component = async |id: String| {
             let bytes = self.file(fetch, &format!("components/{id}.json")).await?;
             let file = api::component(&index, &id, &bytes)?;
-            fetched.components.insert(id, file);
-        }
-        for id in templates {
+            Ok::<_, Refusal>((id, file))
+        };
+        let template = async |id: String| {
             let bytes = self.file(fetch, &format!("templates/{id}.json")).await?;
             let file = api::template(&index, &id, &bytes)?;
-            fetched.templates.insert(id, file);
-        }
+            Ok::<_, Refusal>((id, file))
+        };
+        let fetched = api::Fetched {
+            components: stream::iter(components)
+                .map(component)
+                .buffer_unordered(AT_ONCE)
+                .try_collect()
+                .await?,
+            templates: stream::iter(templates)
+                .map(template)
+                .buffer_unordered(AT_ONCE)
+                .try_collect()
+                .await?,
+        };
         let snapshot = Snapshot::assemble(index, fetched, previous, fetched_at)?;
         let problems = snapshot.problems.iter().chain(&snapshot.template_problems);
         for (id, problem) in problems {
@@ -628,7 +704,23 @@ pub(crate) async fn get(
     }))
 }
 
-/// The catalog now, read again when it is stale.
+/// The snapshot kept, and what comes from it; `503` when Zeabur never read one.
+pub(crate) async fn read(state: &AppState) -> Result<(Arc<Snapshot>, Current), ApiError> {
+    let current = current(state).await;
+    let snapshot = current.snapshot.clone().ok_or_else(|| {
+        ApiError::from(Problem::new(
+            Kind::Unavailable,
+            format!(
+                "Zeabur cannot reach Zeabur Catalog at {}: {}",
+                state.catalog.url(),
+                current.error.as_deref().unwrap_or_default()
+            ),
+        ))
+    })?;
+    Ok((snapshot, current))
+}
+
+/// The catalog now; a stale one is read again beside the request.
 pub(crate) async fn current(state: &AppState) -> Current {
     let now = (state.clock)();
     let fetched_at = Timestamp::from_second(now.as_second()).unwrap_or(now);
@@ -699,23 +791,43 @@ mod tests {
         }
     }
 
-    fn catalog(fake: &Arc<Fake>, cache: Option<Arc<dyn Cluster>>) -> Catalog {
-        let fetch: Arc<dyn Fetch> = Arc::<Fake>::clone(fake);
-        Catalog::new(
+    fn catalog_of(
+        fetch: Result<Arc<dyn Fetch>, String>,
+        cache: Option<Arc<dyn Cluster>>,
+        templates: bool,
+    ) -> Arc<Catalog> {
+        Arc::new(Catalog::new(
             "https://catalog.test/v3/".to_owned(),
-            Ok(fetch),
+            fetch,
             cache.map(|c| (c, "zeabur".to_owned())),
-            false,
-        )
+            templates,
+        ))
     }
 
-    fn fixture(templates: bool) -> Catalog {
-        Catalog::new(
-            "https://catalog.test/v3/".to_owned(),
-            Ok(Arc::new(Fixture::default())),
-            None,
-            templates,
-        )
+    fn catalog(fake: &Arc<Fake>, cache: Option<Arc<dyn Cluster>>) -> Arc<Catalog> {
+        let fetch: Arc<dyn Fetch> = Arc::<Fake>::clone(fake);
+        catalog_of(Ok(fetch), cache, false)
+    }
+
+    fn fixture(templates: bool) -> Arc<Catalog> {
+        catalog_of(Ok(Arc::new(Fixture::default())), None, templates)
+    }
+
+    fn memory() -> Arc<dyn Cluster> {
+        Arc::new(zeabur_kube::memory::MemoryCluster::new(
+            zeabur_kube::memory::State::default(),
+        ))
+    }
+
+    /// The catalog at `now`, after the read that the first request starts beside itself.
+    async fn after_the_read(
+        catalog: &Arc<Catalog>,
+        now: Instant,
+        fetched_at: Timestamp,
+    ) -> Current {
+        catalog.current(now, fetched_at).await;
+        drop(catalog.reading.lock().await);
+        catalog.current(now, fetched_at).await
     }
 
     #[tokio::test]
@@ -747,9 +859,64 @@ mod tests {
             .await;
         assert_eq!(fake.reads.lock().unwrap().len(), 2);
 
-        let later = catalog.current(start + FRESH, second(2)).await;
+        let later = after_the_read(&catalog, start + FRESH, second(2)).await;
         assert_eq!(later.snapshot.unwrap().fetched_at, second(0));
         assert_eq!(fake.reads.lock().unwrap().len(), 3);
+    }
+
+    /// Given a snapshot kept and an API that does not answer, when the snapshot is stale or a
+    /// restarted Zeabur finds it in the cluster, then a request gets it at once.
+    #[tokio::test]
+    async fn a_request_does_not_wait_for_the_read_of_a_newer_release() {
+        /// Never answers.
+        struct Silent;
+        impl Fetch for Silent {
+            fn get(&self, _: String, _: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
+                Box::pin(std::future::pending())
+            }
+        }
+        let cluster = memory();
+        catalog(&Fake::new(), Some(Arc::clone(&cluster)))
+            .current(Instant::now(), second(0))
+            .await;
+
+        let restarted = catalog_of(Ok(Arc::new(Silent)), Some(cluster), false);
+        for _ in 0..2 {
+            let current = restarted.current(Instant::now(), second(1));
+            let now = tokio::time::timeout(Duration::from_secs(5), current)
+                .await
+                .unwrap();
+            assert!(now.snapshot.is_some());
+        }
+    }
+
+    /// Given a cluster without internet whose first read of the stored snapshot fails, when the
+    /// catalog is asked again, then the stored snapshot is read.
+    #[tokio::test]
+    async fn a_stored_snapshot_that_could_not_be_read_is_asked_for_again() {
+        let cluster =
+            zeabur_kube::memory::MemoryCluster::new(zeabur_kube::memory::State::default());
+        let stored: Arc<dyn Cluster> = Arc::new(cluster.clone());
+        catalog(&Fake::new(), Some(Arc::clone(&stored)))
+            .current(Instant::now(), second(0))
+            .await;
+
+        let offline = Fake::new();
+        *offline.down.lock().unwrap() = true;
+        let restarted = catalog(&offline, Some(stored));
+        let refuse = |refused: bool| {
+            cluster.update(|s| {
+                s.forbidden_in_namespaces.clear();
+                s.forbidden_in_namespaces
+                    .extend(refused.then(|| "configmaps".to_owned()));
+            });
+        };
+        let start = Instant::now();
+        refuse(true);
+        assert!(restarted.current(start, second(1)).await.snapshot.is_none());
+        refuse(false);
+        let now = restarted.current(start + RETRY_FIRST, second(2)).await;
+        assert!(now.snapshot.is_some());
     }
 
     #[tokio::test]
@@ -759,7 +926,7 @@ mod tests {
         let start = Instant::now();
         kept.current(start, second(0)).await;
         *fake.down.lock().unwrap() = true;
-        let now = kept.current(start + FRESH, second(1)).await;
+        let now = after_the_read(&kept, start + FRESH, second(1)).await;
         assert!(now.snapshot.is_some());
         assert_eq!(now.error.as_deref(), Some("connection refused"));
 
@@ -806,9 +973,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_cluster_cache_outlives_a_restart() {
-        let cluster: Arc<dyn Cluster> = Arc::new(zeabur_kube::memory::MemoryCluster::new(
-            zeabur_kube::memory::State::default(),
-        ));
+        let cluster = memory();
         let fake = Fake::new();
         catalog(&fake, Some(Arc::clone(&cluster)))
             .current(Instant::now(), second(0))
@@ -816,26 +981,16 @@ mod tests {
 
         let offline = Fake::new();
         *offline.down.lock().unwrap() = true;
-        let now = catalog(&offline, Some(cluster))
-            .current(Instant::now(), second(1))
-            .await;
+        let offline = catalog(&offline, Some(cluster));
+        let now = after_the_read(&offline, Instant::now(), second(1)).await;
         assert_eq!(now.snapshot.unwrap().fetched_at, second(0));
         assert!(now.error.is_some());
     }
 
     #[tokio::test]
     async fn a_cache_with_templates_offers_none_after_a_restart_with_templates_off() {
-        let cluster: Arc<dyn Cluster> = Arc::new(zeabur_kube::memory::MemoryCluster::new(
-            zeabur_kube::memory::State::default(),
-        ));
-        let cached = |fetch: Result<Arc<dyn Fetch>, String>, templates| {
-            Catalog::new(
-                "https://catalog.test/v3/".to_owned(),
-                fetch,
-                Some((Arc::clone(&cluster), "zeabur".to_owned())),
-                templates,
-            )
-        };
+        let cluster = memory();
+        let cached = |fetch, templates| catalog_of(fetch, Some(Arc::clone(&cluster)), templates);
         let before = cached(Ok(Arc::new(Fixture::default())), true)
             .current(Instant::now(), second(0))
             .await;
@@ -851,30 +1006,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_cache_that_lists_templates_without_their_files_reads_them() {
-        let cluster: Arc<dyn Cluster> = Arc::new(zeabur_kube::memory::MemoryCluster::new(
-            zeabur_kube::memory::State::default(),
-        ));
+        let cluster = memory();
         let mut old = api::fixture().unwrap();
         old.templates.clear();
         write_cache(cluster.as_ref(), "zeabur", &old).await.unwrap();
 
-        let now = Catalog::new(
-            "https://catalog.test/v3/".to_owned(),
-            Ok(Arc::new(Fixture::default())),
-            Some((cluster, "zeabur".to_owned())),
-            true,
-        )
-        .current(Instant::now(), second(1))
-        .await;
+        let catalog = catalog_of(Ok(Arc::new(Fixture::default())), Some(cluster), true);
+        let now = after_the_read(&catalog, Instant::now(), second(1)).await;
         assert_eq!(now.error, None);
         assert!(now.templates.template("ghost").is_ok());
     }
 
     #[tokio::test]
     async fn a_cached_file_that_did_not_read_is_read_again_after_a_restart() {
-        let cluster: Arc<dyn Cluster> = Arc::new(zeabur_kube::memory::MemoryCluster::new(
-            zeabur_kube::memory::State::default(),
-        ));
+        let cluster = memory();
         let fake = Fake::new();
         let mut listed = api::index(&fake.index.lock().unwrap()).unwrap();
         listed.templates.clear();
@@ -885,9 +1030,8 @@ mod tests {
         let old = Snapshot::assemble(listed, unread, None, second(0)).unwrap();
         write_cache(cluster.as_ref(), "zeabur", &old).await.unwrap();
 
-        let now = catalog(&fake, Some(cluster))
-            .current(Instant::now(), second(1))
-            .await;
+        let catalog = catalog(&fake, Some(cluster));
+        let now = after_the_read(&catalog, Instant::now(), second(1)).await;
         let snapshot = now.snapshot.unwrap();
         assert!(snapshot.problems.is_empty());
         assert!(snapshot.components.contains_key("cert-manager"));

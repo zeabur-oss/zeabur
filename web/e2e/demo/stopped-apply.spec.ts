@@ -70,18 +70,20 @@ async function create(page: Page, names: string[], words: { review: string; appl
 const said = [
   {
     locale: "en-US",
+    rest: "Apply the rest",
     review: "Review changes",
     apply: "Create 3 objects",
     kind: "Config file",
     done: "Created",
     uncertain: "May have been created",
     notSent: "Not started: Config file",
-    again: "Review what is left",
-    others: "Go on without it",
+    again: "Review what's left",
+    others: "Skip and continue",
     exists: "is in the cluster now",
   },
   {
     locale: "zh-TW",
+    rest: "套用剩下的變更",
     review: "檢查變更",
     apply: "建立 3 個物件",
     kind: "設定檔",
@@ -89,11 +91,12 @@ const said = [
     uncertain: "不確定是否已建立",
     notSent: "還沒開始：設定檔",
     again: "檢查剩下的變更",
-    others: "略過它，繼續其他變更",
+    others: "略過並繼續其他變更",
     exists: "已經在叢集裡",
   },
   {
     locale: "zh-CN",
+    rest: "应用剩下的变更",
     review: "检查变更",
     apply: "创建 3 个对象",
     kind: "配置文件",
@@ -101,7 +104,7 @@ const said = [
     uncertain: "不确定是否已创建",
     notSent: "还没开始：配置文件",
     again: "检查剩下的变更",
-    others: "跳过它，继续其他变更",
+    others: "跳过并继续其他变更",
     exists: "已经在集群里",
   },
 ]
@@ -114,17 +117,21 @@ for (const words of said) {
       page,
     }) => {
       const names = ["a", "b", "c"].map((name) => `lost-${name}-${Date.now()}`)
-      let applies = 0
-      await page.route("**/api/v1/projects/shop/apply", async (route) => {
-        applies += 1
-        const { body, applied } = await send(page, route, 2)
-        const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
-        await refuse(route, 503, "unavailable", {
-          applied: [first],
-          unknown: second,
-          failed: { step: 1, dryRun: false, object: second },
-        })
-      })
+      await page.route(
+        "**/api/v1/projects/shop/apply",
+        async (route) => {
+          const { body, applied } = await send(page, route, 2)
+          const [first, second] = body.writes.map((write, i) =>
+            written(write, "create", applied[i]),
+          )
+          await refuse(route, 503, "unavailable", {
+            applied: [first],
+            unknown: second,
+            failed: { step: 1, dryRun: false, object: second },
+          })
+        },
+        { times: 1 },
+      )
       await create(page, names, words)
 
       const stopped = page.getByRole("dialog")
@@ -140,7 +147,17 @@ for (const words of said) {
       await expect(again).toContainText(names[2] ?? "")
       await expect(again).not.toContainText(names[1] ?? "")
       await expect(again).not.toContainText(names[0] ?? "")
-      expect(applies).toBe(1)
+      const finished = page.waitForResponse("**/api/v1/projects/shop/apply")
+      await again.getByRole("button", { name: words.rest, exact: true }).click()
+      const response = await finished
+      expect(response.ok(), await response.text()).toBe(true)
+      const { applied } = (await response.json()) as Applied
+      expect(applied.map(({ target }) => target.name)).toEqual([names[2]])
+      await expect(again).toBeHidden()
+      const maps = await page.request.get("/api/v1/projects/shop/configmaps")
+      const { items } = (await maps.json()) as Schemas.ConfigMapList
+      for (const name of names)
+        expect(items.find((item) => item.origin.name === name)?.data).toEqual({ a: "b" })
     })
   })
 }
@@ -167,7 +184,7 @@ test("a creation refused part way offers to delete only what it created", async 
 })
 
 /** The title of the review counts what is left, once it is known. */
-const whatIsLeft = /^(Review what is left|1 change left to apply)$/
+const whatIsLeft = /^(Review what's left|1 change left to apply)$/
 
 async function saveVariable(page: Page, reached: boolean) {
   await page.route("**/api/v1/projects/shop/apply", async (route) => {
@@ -192,7 +209,7 @@ async function saveVariable(page: Page, reached: boolean) {
     .click()
   const stopped = page.getByRole("dialog", { name: "Not finished: Save changes to api" })
   await expect(stopped).toContainText("Deployment shop/apiMay have been changed")
-  return stopped.getByRole("button", { name: "Review what is left" })
+  return stopped.getByRole("button", { name: "Review what's left" })
 }
 
 test("a new plan says whether the change with the lost answer reached the cluster", async ({
@@ -221,5 +238,29 @@ test("a new plan that fails says there is still no way to tell", async ({ page }
   await review.click()
   await expect(page.getByRole("dialog", { name: whatIsLeft })).toContainText(
     "There is still no way to tell whether the change to Deployment api reached the cluster.",
+  )
+})
+
+test("a partial restart names the refused service and the ones still waiting", async ({ page }) => {
+  let missed: string[] = []
+  await page.route("**/api/v1/projects/shop/apply", async (route) => {
+    const { body, applied } = await send(page, route, 1)
+    const [first, second] = body.writes.map((write, i) => written(write, "patch", applied[i]))
+    missed = body.writes.slice(1).map((write) => write.target.name)
+    await refuse(route, 403, "forbidden", {
+      applied: [first],
+      failed: { step: 1, dryRun: false, object: second },
+    })
+  })
+  await page.goto("/projects/shop?view=list")
+  const table = page.getByRole("table", { name: "Services" })
+  for (const name of ["api", "web", "worker"])
+    await table.getByRole("checkbox", { name, exact: true }).click()
+  await page.getByRole("button", { name: "Restart", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click()
+  const stopped = page.getByRole("dialog", { name: /^Not finished/ })
+  await expect(stopped).toBeVisible()
+  await expect(stopped).toContainText(
+    `Couldn't restart ${new Intl.ListFormat("en").format(missed)}.`,
   )
 })

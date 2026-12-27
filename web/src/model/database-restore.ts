@@ -17,6 +17,18 @@ export interface RestorePoint {
   time?: string
   /** A point in time to recover to, RFC 3339 in UTC, instead of a backup (CloudNativePG). */
   target?: string
+  /** The earlier place it is in, when the database now keeps its backups elsewhere. */
+  place?: string
+}
+
+/** Where `run` is, when that is not where the database keeps its backups now. */
+export function earlierPlace(database: Database, run: Schemas.BackupRun): string | undefined {
+  const { location } = run
+  const { store } = database.backups
+  if (!location || !store?.destination) return undefined
+  const sameHost = location.endpoint === store.endpoint
+  if (sameHost && location.destination === store.destination) return undefined
+  return [location.destination, sameHost ? undefined : location.endpoint].filter(Boolean).join(" ")
 }
 
 /** The times between which any one can be restored, for a database that archives its log. */
@@ -26,11 +38,12 @@ export function recoveryRange(database: Database): TimeRange | undefined {
   return { from: new Date(anyTimeFrom), to: new Date(restorableTo) }
 }
 
-/** Whether it is unknown where `backup` is or, without one, the backups a point in time needs. */
-export const placeUnknown = ({ backups }: Database, backup?: string): boolean =>
-  (backup === undefined
-    ? backups.standing.anyTimeLocationUnknown
-    : backups.runs.find((run) => run.name === backup)?.locationUnknown) ?? false
+/** What may have left a gap in the log that a restore to `time` needs. */
+export function possibleGap(database: Database, time: Date) {
+  const found = database.backups.standing.archiveBreak
+  if (!found) return undefined
+  return found.completeFrom && time >= new Date(found.completeFrom) ? undefined : found
+}
 
 /** A time as RFC 3339 in UTC, to the second. */
 const utcInstant = (time: Date) => time.toISOString().replace(/\.\d{3}Z$/, "Z")
@@ -58,7 +71,11 @@ export function restorePoints(database: Database): RestorePoint[] {
   if (!database.backups.standing.restorableTo) return []
   return database.backups.runs
     .filter((r) => r.outcome === "succeeded" && r.restoreFrom)
-    .map((r) => ({ backup: r.name, time: r.startedAt ?? undefined }))
+    .map((r) => ({
+      backup: r.name,
+      time: r.startedAt ?? undefined,
+      place: earlierPlace(database, r),
+    }))
 }
 
 /** `<name>-restored-<MMDD>`, the original's name cut to fit `max`. */

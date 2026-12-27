@@ -38,6 +38,7 @@ export type VolumeProblem =
   | "badName"
   | "nameTaken"
   | "badClaimName"
+  | "noClass"
 
 export function rowState(row: VolumeRow): RowState {
   if (!row.was) return "added"
@@ -52,9 +53,6 @@ export function rowState(row: VolumeRow): RowState {
 const blank = (row: VolumeRow) => !row.was && row.mountPath.trim() === "" && row.name === null
 
 const live = (row: VolumeRow) => !row.removed && !blank(row)
-
-export const editedCount = (rows: readonly VolumeRow[]) =>
-  rows.filter((row) => !blank(row) && rowState(row) !== "same").length
 
 const VOLUME_NAME = rules["VolumeRequest.name"]
 const CLAIM_NAME = rules["VolumeRequest.claimName"]

@@ -184,6 +184,14 @@ jobs:
           rust-cache: true
       - name: Run browser tests on a cluster
         run: nix develop -c scripts/ci/cluster-ui.sh
+      - name: Keep the traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cluster-ui-test-results
+          path: target/e2e-ui/results
+          if-no-files-found: ignore
+          retention-days: 7
 
   e2e:
     name: End-to-end tests

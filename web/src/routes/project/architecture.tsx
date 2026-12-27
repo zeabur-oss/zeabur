@@ -40,7 +40,6 @@ import {
   type Service,
 } from "@/model/service"
 import { storeTitle } from "@/model/rename"
-import { useProjectEvents } from "@/routes/project/data"
 import { QuickLook } from "@/routes/project/quick-look"
 
 const px = (n: number) => `${n}px`
@@ -72,7 +71,6 @@ export function ProjectMap({
   onSelect: (id?: string) => void
 }) {
   const t = useT()
-  const events = useProjectEvents(project)
   const edges = edgesOf(data)
   // The last service shown stays in the panel while it closes.
   const [shown, setShown] = useState(selected)
@@ -93,7 +91,6 @@ export function ProjectMap({
           service={open}
           services={data.services}
           edges={edges}
-          events={events}
           onClose={() => onSelect(undefined)}
           onSelect={onSelect}
         />

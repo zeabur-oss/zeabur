@@ -57,25 +57,29 @@ export const verbOf = ({ verb }: Written): Verb =>
  * - `notMade`: the object is as it was at the review.
  * - `replaced`: another object has the name now.
  * - `exists`: an object to create is there, and nothing says who created it.
+ * - `unread`: there is nothing to compare.
  * - `unsure`: the object differs, and nothing says who changed it.
  */
-export type Verdict = "made" | "notMade" | "replaced" | "exists" | "unsure"
+export type Verdict = "made" | "notMade" | "replaced" | "exists" | "unsure" | "unread"
 
 type Planned = Pick<Schemas.PlanResponse, "objects">
 
 /** A Secret's values are hidden and a deletion shows only in the metadata, so those two need the
  * version. A status changes the version of any other object, so its text decides. */
-const unchanged = (before: Schemas.PlannedObject, after: Schemas.PlannedObject) =>
-  before.target.kind === "Secret" || before.write.type === "delete"
-    ? before.resourceVersion === after.resourceVersion
-    : before.beforeYaml === after.beforeYaml
+const evidence = (object: Schemas.PlannedObject) =>
+  object.target.kind === "Secret" || object.write.type === "delete"
+    ? object.resourceVersion
+    : object.beforeYaml
 
 export function verdictOf(uncertain: Written, reviewed: Planned, now: Planned): Verdict {
   const before = reviewed.objects.find((object) => same(uncertain, object.target))
   const after = now.objects.find((object) => same(uncertain, object.target))
   if (!after) return "made"
   if (before?.uid && after.uid && before.uid !== after.uid) return "replaced"
-  if (before && unchanged(before, after)) return "notMade"
+  const was = before && evidence(before)
+  const current = evidence(after)
+  if (!was || !current) return "unread"
+  if (was === current) return "notMade"
   return after.write.type !== "delete" && after.changes.length === 0 ? "made" : "unsure"
 }
 

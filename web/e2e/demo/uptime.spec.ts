@@ -26,7 +26,9 @@ test("a checked domain shows its response times and each outage", async ({ page 
 })
 
 test("an outage that lasts is the state of the domain", async ({ page }) => {
-  const start = new Date(Date.now() - 13 * 60_000).toISOString()
+  const now = new Date("2026-10-26T09:00:00Z")
+  await page.clock.setFixedTime(now)
+  const start = new Date(now.getTime() - 13 * 60_000).toISOString()
   await page.route("**/api/v1/projects/shop/uptime?*", async (route) => {
     const response = await route.fetch()
     const uptime = (await response.json()) as Schemas.ProjectUptime
@@ -38,8 +40,8 @@ test("an outage that lasts is the state of the domain", async ({ page }) => {
   await page.route("**/api/v1/projects/shop/uptime/history?*", async (route) => {
     const response = await route.fetch()
     const history = (await response.json()) as Schemas.UptimeHistory
-    const now: Schemas.UptimeOutage = { start, reason: { type: "status", status: 502 } }
-    await route.fulfill({ response, json: { ...history, outages: [now, ...history.outages] } })
+    const outage: Schemas.UptimeOutage = { start, reason: { type: "status", status: 502 } }
+    await route.fulfill({ response, json: { ...history, outages: [outage, ...history.outages] } })
   })
   await openDomain(page, "shop.example.com")
   const state = page.getByRole("region", { name: "Status" })

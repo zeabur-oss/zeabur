@@ -151,6 +151,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         }),
         backups: Backups::default(),
         backup_abilities: None,
+        shell: None,
         created_at: store.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: None,
         object: databases::written(store),
@@ -221,6 +222,20 @@ mod tests {
         assert_eq!(db.version.as_deref(), Some("1.34.1"));
         assert_eq!(db.connection.secret_name, "cache-auth");
         assert!(db.backups.store.is_none());
+        let shell = Database {
+            primary: Some("cache-1".to_owned()),
+            ..db
+        }
+        .terminal();
+        assert_eq!(shell.pod, "cache-1");
+        assert_eq!(
+            shell.command,
+            [
+                "sh",
+                "-c",
+                "REDISCLI_AUTH=\"$DFLY_requirepass\" exec redis-cli"
+            ]
+        );
     }
 
     #[test]

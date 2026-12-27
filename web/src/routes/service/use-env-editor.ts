@@ -3,7 +3,7 @@ import { useRef, useState } from "react"
 import type { Schemas } from "@/api/client"
 import { covers, useDraft, useHold } from "@/components/plan/draft"
 import { useT, type Translate } from "@/i18n"
-import { databaseOfEnv, disconnection } from "@/model/connect"
+import { disconnection } from "@/model/connect"
 import type { Database } from "@/model/databases"
 import {
   changesOf,
@@ -21,20 +21,10 @@ import {
   type KeyRef,
   type Parsed,
 } from "@/model/env-edit"
-import { keyChanges, keyRefOf, moveRow, startRows, takenKeysOf } from "@/model/env-sources"
+import { keyChanges, isEditable, moveRow, startRows, takenKeysOf } from "@/model/env-sources"
 import type { Service } from "@/model/service"
 
 const placeOf = (container: string, name: string) => `${container}/${name}`
-
-/** Whether the list edits the entry: it holds a value or reads a key that is not a database's. */
-function isEditable(
-  container: Service["containers"][number],
-  env: Schemas.EnvVar,
-  databases: Database[],
-) {
-  if (env.source.kind === "Literal") return true
-  return keyRefOf(env) !== undefined && !databaseOfEnv(env, container.env, databases)
-}
 
 /** The names a database or Kubernetes sets, by container. */
 const takenNames = (service: Service, databases: Database[]) =>

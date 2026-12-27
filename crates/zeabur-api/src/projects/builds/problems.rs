@@ -103,9 +103,12 @@ pub(super) fn wrong_port(service: &mut Service, builds: &[ZeaburBuilderBuild], n
             .iter()
             .find(|c| c.name == diagnosis.container)
             .and_then(|c| c.image.as_deref());
-        let Some((image, build)) =
-            image.and_then(|image| Some((image, zeabur_builder::build_of(image, builds)?)))
-        else {
+        let build = service
+            .build_sources
+            .get(&diagnosis.container)
+            .and_then(|s| s.build.as_deref())
+            .and_then(|name| builds.iter().find(|b| b.name == name));
+        let Some((image, build)) = image.zip(build) else {
             continue;
         };
         if !still_refusing(service, diagnosis, now) {
@@ -113,7 +116,8 @@ pub(super) fn wrong_port(service: &mut Service, builds: &[ZeaburBuilderBuild], n
         }
         let to = declared(image, build)
             .filter(|ports| !ports.contains(&port))
-            .and_then(|ports| ports.into_iter().min());
+            .and_then(|ports| <[u16; 1]>::try_from(ports).ok())
+            .map(|[only]| only);
         let port_text = port.to_string();
         let fix = to.map_or_else(
             || Message::new("diagnosis.wrongPort.fix.none"),
@@ -238,6 +242,16 @@ mod tests {
 
     fn judged(output: &str, started: &str, builds: &[ZeaburBuilderBuild]) -> Diagnosis {
         let mut service = checkout(output, started);
+        if let Some(build) = builds.first() {
+            service.build_sources.insert(
+                "checkout".into(),
+                zeabur_model::BuildSourceMatch {
+                    build: Some(build.name.clone()),
+                    candidates: vec![build.name.clone()],
+                    reason: Some(zeabur_model::BuildMatchReason::Repository),
+                },
+            );
+        }
         wrong_port(&mut service, builds, NOW.parse().unwrap());
         service.diagnoses.remove(0)
     }
@@ -247,9 +261,7 @@ mod tests {
 
     #[test]
     fn a_built_app_that_still_refuses_its_port_after_a_minute_listens_on_another() {
-        let ports = [build(
-            &json!({"exposedPorts": ["9000/tcp", "3000/tcp", "53/udp"]}),
-        )];
+        let ports = [build(&json!({"exposedPorts": ["3000/tcp", "53/udp"]}))];
         let wrong = judged(REFUSED, LONG_AGO, &ports);
         assert_eq!(wrong.kind, DiagnosisKind::WrongPort);
         assert_eq!(wrong.cause.params["port"], "8080");
@@ -273,6 +285,7 @@ mod tests {
         for extra in [
             json!({}),
             json!({"exposedPorts": ["8080/tcp", "3000/tcp"]}),
+            json!({"exposedPorts": ["9000/tcp", "3000/tcp"]}),
             json!({"exposedPorts": ["53/udp"]}),
             json!({"exposedPorts": ["3000/tcp"],
                 "latestImage": "zot.zot.svc:5000/lab/checkout:main-2-aaaaaaa"}),

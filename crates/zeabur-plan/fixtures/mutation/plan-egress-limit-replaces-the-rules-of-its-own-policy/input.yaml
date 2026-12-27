@@ -20,6 +20,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: web-egress-limit
+  labels: {app.kubernetes.io/managed-by: zeabur}
   namespace: demo
   resourceVersion: "52"
 spec:

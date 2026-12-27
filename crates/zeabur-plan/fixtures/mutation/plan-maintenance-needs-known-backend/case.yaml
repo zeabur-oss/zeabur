@@ -1,0 +1,9 @@
+description: "Ending maintenance requires the page server and its maintenance port."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: maintenance
+        route: {kind: HTTPRoute, name: web-www}
+        hostname: www.shop.example.test
+        enabled: false

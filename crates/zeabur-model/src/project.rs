@@ -175,6 +175,32 @@ fn by_name<'a, T>(list: &'a [T], name: &str, key: impl Fn(&T) -> &String) -> Opt
         .and_then(|index| list.get(index))
 }
 
+/// Builds that push to one container's repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct BuildSourceMatch {
+    /// All the candidates by name, including the selected one.
+    pub candidates: Vec<String>,
+    /// Absent when the person still needs to choose.
+    pub build: Option<String>,
+    /// Why this Build was selected.
+    pub reason: Option<BuildMatchReason>,
+}
+
+/// What identifies a container's Build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum BuildMatchReason {
+    /// The person chose it.
+    Choice,
+    /// Only this Build made the image.
+    Digest,
+    /// Only this Build pushes to the repository.
+    Repository,
+}
+
 /// A workload and what it uses: what people think of as "a service".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -197,6 +223,9 @@ pub struct Service {
     pub pods: Vec<crate::PodSummary>,
     /// Its regular containers, then its init containers.
     pub containers: Vec<Container>,
+    /// Builds by container name. A container without a match is absent.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub build_sources: BTreeMap<String, BuildSourceMatch>,
     /// The names of the Kubernetes Services selecting its pods, sorted by name; each is in
     /// the document's `endpoints`.
     pub endpoint_names: Vec<String>,
@@ -219,10 +248,18 @@ pub struct Service {
     /// The user and groups its pods run as; absent when its template sets none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_as: Option<crate::RunAs>,
-    /// The security profile its template has the settings of, `restricted` or `baseline`; absent
-    /// when it has a mix of the two.
+    /// The security profile its template has: `restricted` when it meets that level, `baseline`
+    /// when it meets that one and sets nothing that stops an image that runs as root. Absent for
+    /// any other template.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_security: Option<crate::PodSecurityLevel>,
+    /// The settings that break the `restricted` level, when it has no `podSecurity`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks_restricted: Vec<crate::PodSecuritySetting>,
+    /// Its pods can access the node they run on: a host namespace or path, a privileged
+    /// container, or a capability the `baseline` level refuses.
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub reaches_host: bool,
     /// How a Deployment, StatefulSet or DaemonSet selects its pods (`spec.selector`); absent
     /// for a Job or CronJob.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -353,6 +390,9 @@ pub enum RelationKind {
     /// Owner references tie the object to one the workload uses: it is the top owner of one, or
     /// its nearest owner belongs to the workload. It is not deleted with the workload.
     ThroughOwner,
+    /// A field that the catalog declares for a custom object's kind names its parent, such as a
+    /// MariaDB `Backup`'s `spec.mariaDbRef.name`.
+    Declared,
 }
 
 /// One reference between a workload and a resource.
@@ -465,9 +505,12 @@ mod tests {
             display_name: None,
             app_name: None,
             config_reload: None,
+            build_sources: BTreeMap::new(),
             image_updates: None,
             run_as: None,
             pod_security: None,
+            breaks_restricted: Vec::new(),
+            reaches_host: false,
             selector: None,
             diagnoses: Vec::new(),
             role: ServiceRole::Worker,

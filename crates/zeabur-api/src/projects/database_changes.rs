@@ -234,6 +234,7 @@ fn spec_edit(
         resource,
         name: name.to_owned(),
         yaml,
+        base: None,
         spec_only: true,
     }))
 }
@@ -266,13 +267,24 @@ struct SpecOf {
 
 /// `after` created with the database's label, or, when the object exists as the form last wrote
 /// it, `before`, edited where the form changes it.
-fn write<K>(database: &Database, after: K, before: Option<K>) -> Result<Option<Change>, ApiError>
+fn write<K>(database: &Database, after: K, before: Option<&K>) -> Result<Option<Change>, ApiError>
+where
+    K: Resource<DynamicType = ()> + Serialize,
+{
+    if before.is_none() {
+        return write_object(&labelled(after, &database.name), None);
+    }
+    write_object(&after, before)
+}
+
+/// `after` created, or, when the object exists as `before`, its spec edited where they differ.
+pub(super) fn write_object<K>(after: &K, before: Option<&K>) -> Result<Option<Change>, ApiError>
 where
     K: Resource<DynamicType = ()> + Serialize,
 {
     let kind = K::kind(&());
     let Some(before) = before else {
-        return created(&labelled(after, &database.name), &kind).map(Some);
+        return created(after, &kind).map(Some);
     };
     let spec = |written: &K| {
         object(written)
@@ -286,12 +298,7 @@ where
         resource: K::plural(&()).into_owned(),
     };
     let name = after.meta().name.clone().unwrap_or_default();
-    spec_edit(
-        resource,
-        &kind,
-        &name,
-        diff(&spec(&after)?, &spec(&before)?),
-    )
+    spec_edit(resource, &kind, &name, diff(&spec(after)?, &spec(before)?))
 }
 
 /// The keys Secret, read as the person. A Secret the person may not read is taken to exist and
@@ -440,8 +447,113 @@ fn key_writes(
     })
 }
 
+/// Pause the other schedules before changing the shared keys or starting the next one.
+fn pause_mariadb(database: &Database, keep: Option<&str>) -> Result<Vec<Change>, ApiError> {
+    use mariadb_operator::crd::Backup;
+    let names = Names::of(&database.name);
+    let mut changes = Vec::new();
+    for (name, spec) in &database.backups.mariadb {
+        let Some(schedule) = &spec.schedule else {
+            continue;
+        };
+        if keep == Some(name.as_str()) || schedule.suspend == Some(true) {
+            continue;
+        }
+        if !mariadb_operator::writes::own_schedule(&names, name, spec) {
+            return Err(refused(format!(
+                "Database {} already has a backup schedule named {name} outside Zeabur.",
+                database.name
+            )));
+        }
+        let before = Backup::new(name, spec.clone());
+        let mut after = before.clone();
+        if let Some(schedule) = &mut after.spec.schedule {
+            schedule.suspend = Some(true);
+        }
+        changes.extend(write_object(&after, Some(&before))?);
+    }
+    Ok(changes)
+}
+
+fn mariadb_backups(
+    database: &Database,
+    target: &Target,
+    keys: KeysSecret,
+) -> Result<Vec<Change>, ApiError> {
+    let name = database.name.as_str();
+    let schedules = &database.backups.mariadb;
+    let backup =
+        mariadb_operator::writes::scheduled_backup(name, &database.object, target, schedules);
+    let next = backup.metadata.name.as_deref().unwrap_or_default();
+    let before = schedules
+        .get(next)
+        .map(|spec| mariadb_operator::crd::Backup::new(next, spec.clone()));
+    if before
+        .as_ref()
+        .is_some_and(|b| b.spec.storage != backup.spec.storage || b.spec.schedule.is_none())
+    {
+        return Err(refused(format!(
+            "Backup {next} already exists at a different location."
+        )));
+    }
+    let mut changes = pause_mariadb(database, Some(next))?;
+    changes.extend(key_writes(database, target, keys)?);
+    changes.extend(write(database, backup, before.as_ref())?);
+    Ok(changes)
+}
+
 fn paused(database: &Database) -> bool {
     own_schedule(database).is_some_and(|s| s.paused)
+}
+
+fn mysql_backups(
+    database: &Database,
+    target: &Target,
+    current: Option<&Target>,
+    keys: KeysSecret,
+) -> Result<Vec<Change>, ApiError> {
+    let name = database.name.as_str();
+    let names = Names::of(name);
+    let mut changes = Vec::new();
+    if current.is_none() {
+        let account = ServiceAccount {
+            metadata: ObjectMeta {
+                name: Some(names.account.clone()),
+                ..ObjectMeta::default()
+            },
+            ..ServiceAccount::default()
+        };
+        changes.push(created(&labelled(account, name), "ServiceAccount")?);
+    }
+    changes.extend(key_writes(database, target, keys)?);
+    let policy = |target: &Target| {
+        moco::writes::policy(
+            name,
+            database.storage.as_deref(),
+            database.storage_class.as_deref(),
+            target,
+        )
+    };
+    changes.extend(write(
+        database,
+        policy(target),
+        current
+            .map(|c| {
+                let mut before = policy(c);
+                before.spec.time_zone = own_schedule(database).and_then(|s| s.time_zone.clone());
+                before
+            })
+            .as_ref(),
+    )?);
+    changes.extend(edit_object(
+        database,
+        |spec: &mut moco::writes::ClusterEdit| {
+            spec.backup_policy_name = Some(names.store.clone());
+            Ok(())
+        },
+    )?);
+
+    Ok(changes)
 }
 
 /// The changes that back the database of `form` up as it says, read as the person: the keys
@@ -478,7 +590,8 @@ pub(crate) async fn backups(
                 cloudnative_pg::writes::object_store(name, &target, region),
                 current
                     .as_ref()
-                    .map(|c| cloudnative_pg::writes::object_store(name, c, keys.region_saved)),
+                    .map(|c| cloudnative_pg::writes::object_store(name, c, keys.region_saved))
+                    .as_ref(),
             )?);
             changes.extend(edit_object(&database, |spec| {
                 cloudnative_pg::writes::with_plugin(spec, Some(&names.store));
@@ -497,7 +610,7 @@ pub(crate) async fn backups(
             changes.extend(write(
                 &database,
                 cloudnative_pg::writes::scheduled_backup(name, &target, false),
-                scheduled,
+                scheduled.as_ref(),
             )?);
         }
         Engine::Mongodb => {
@@ -506,50 +619,8 @@ pub(crate) async fn backups(
                 percona_mongodb::writes::with_backups(spec, name, &target, current.as_ref())
             })?);
         }
-        Engine::Mysql => {
-            if current.is_none() {
-                let account = ServiceAccount {
-                    metadata: ObjectMeta {
-                        name: Some(names.account.clone()),
-                        ..ObjectMeta::default()
-                    },
-                    ..ServiceAccount::default()
-                };
-                changes.push(created(&labelled(account, name), "ServiceAccount")?);
-            }
-            changes.extend(key_writes(&database, &target, keys)?);
-            let policy = |target: &Target| {
-                moco::writes::policy(
-                    name,
-                    database.storage.as_deref(),
-                    database.storage_class.as_deref(),
-                    target,
-                )
-            };
-            changes.extend(write(
-                &database,
-                policy(&target),
-                current.as_ref().map(policy),
-            )?);
-            changes.extend(edit_object(
-                &database,
-                |spec: &mut moco::writes::ClusterEdit| {
-                    spec.backup_policy_name = Some(names.store.clone());
-                    Ok(())
-                },
-            )?);
-        }
-        Engine::Mariadb => {
-            changes.extend(key_writes(&database, &target, keys)?);
-            let backup = |target: &Target, suspend: bool| {
-                mariadb_operator::writes::scheduled_backup(name, &database.object, target, suspend)
-            };
-            changes.extend(write(
-                &database,
-                backup(&target, false),
-                current.as_ref().map(|c| backup(c, paused(&database))),
-            )?);
-        }
+        Engine::Mysql => changes.extend(mysql_backups(&database, &target, current.as_ref(), keys)?),
+        Engine::Mariadb => changes.extend(mariadb_backups(&database, &target, keys)?),
         Engine::Dragonfly => {}
     }
     Ok(Json(Draft::of(changes)))
@@ -585,7 +656,7 @@ pub(crate) async fn stop(
                 changes.extend(write(
                     &database,
                     schedule(true),
-                    Some(schedule(paused(&database))),
+                    Some(&schedule(paused(&database))),
                 )?);
             }
         }
@@ -602,21 +673,7 @@ pub(crate) async fn stop(
                 },
             )?);
         }
-        Engine::Mariadb => {
-            let backup = |suspend| {
-                mariadb_operator::writes::scheduled_backup(
-                    name,
-                    &database.object,
-                    &current,
-                    suspend,
-                )
-            };
-            changes.extend(write(
-                &database,
-                backup(true),
-                Some(backup(paused(&database))),
-            )?);
-        }
+        Engine::Mariadb => changes.extend(pause_mariadb(&database, None)?),
         Engine::Dragonfly => {}
     }
     Ok(Json(Draft::of(changes)))
@@ -652,12 +709,22 @@ pub(crate) async fn now(
         ),
         Engine::Mariadb => created(
             &labelled(
-                mariadb_operator::writes::backup(name, &database.object, store, &backup),
+                mariadb_operator::writes::backup(
+                    name,
+                    &database.object,
+                    database.backups.mariadb_s3(),
+                    &backup,
+                ),
                 name,
             ),
             "Backup",
         ),
         Engine::Mongodb => {
+            if !database.backups.ready {
+                return Err(refused(format!(
+                    "Wait for database {name} to restart with backups before backing it up."
+                )));
+            }
             let storage = store.map_or("backups", |s| s.name.as_str());
             created(
                 &labelled(
@@ -707,6 +774,7 @@ pub(crate) async fn remove(
         },
         name: backup,
         resource_version: None,
+        uid: None,
         owned: false,
         with: None,
     }])))

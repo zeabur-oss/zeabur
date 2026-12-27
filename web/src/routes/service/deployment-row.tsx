@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react"
 
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
+import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
 
 export function Row({
@@ -11,6 +12,7 @@ export function Row({
   facts,
   aside,
   actions,
+  stackActions,
   children,
 }: {
   health?: Health
@@ -20,13 +22,19 @@ export function Row({
   /** After the facts, apart from them. */
   aside?: ReactNode
   actions?: ReactNode
+  stackActions?: boolean
   children?: ReactNode
 }) {
   const t = useT()
   const said = facts?.filter(Boolean) ?? []
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="flex min-h-14 min-w-0 items-center gap-3 px-4 py-2.5">
+      <div
+        className={cn(
+          "flex min-h-14 min-w-0 items-center gap-3 px-4 py-2.5",
+          stackActions && "max-sm:flex-col max-sm:items-start",
+        )}
+      >
         {health ? <StatusDot health={health} /> : null}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm font-medium wrap-anywhere text-main">

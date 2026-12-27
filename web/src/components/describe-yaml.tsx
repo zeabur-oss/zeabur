@@ -5,23 +5,20 @@ import { useState, type ReactNode } from "react"
 import { Segmented } from "@/components/bits"
 import { useT } from "@/i18n"
 
-export type View = "describe" | "yaml"
+type View = "describe" | "yaml"
 
 export function DescribeYaml({
   describe,
   yaml,
-  first = "describe",
   className,
 }: {
   describe: ReactNode
   /** Without it there is only the description and no switch. */
   yaml?: ReactNode
-  /** The one shown at first. */
-  first?: View
   className?: string
 }) {
   const t = useT()
-  const [view, setView] = useState<View>(first)
+  const [view, setView] = useState<View>("describe")
   const frame = className ?? "flex flex-col gap-3"
   if (yaml === undefined || yaml === null) return <div className={frame}>{describe}</div>
   return (

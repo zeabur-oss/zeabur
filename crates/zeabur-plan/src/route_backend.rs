@@ -620,8 +620,7 @@ impl RouteBackend for GatewayApi {
         enabled: bool,
     ) -> Result<(), PlanError> {
         if !enabled {
-            let server = planner.page_server().ok();
-            return planner.restore_backends(name, &object, server.as_ref());
+            return planner.restore_backends(name, &object, &planner.page_server()?);
         }
         if redirect_rule(&read_http_route(&object)?).is_some() {
             return Err(error(

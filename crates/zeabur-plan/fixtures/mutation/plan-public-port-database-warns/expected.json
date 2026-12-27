@@ -24,6 +24,6 @@
   ],
   "impact": [{"kind": "StatefulSet", "name": "db"}],
   "warnings": [
-    {"type": "publicPort", "workload": {"kind": "StatefulSet", "name": "db"}, "port": 5432, "dataStore": "postgres", "health": "fail"}
+    {"type": "publicPort", "workload": {"kind": "StatefulSet", "name": "db"}, "port": 5432, "protocol": "TCP", "dataStore": "postgres", "health": "fail"}
   ]
 }

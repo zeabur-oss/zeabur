@@ -25,16 +25,21 @@
 //! `spec.backupPolicyName` names a `BackupPolicy`: the schedule, the bucket and the Job's
 //! settings. MOCO runs it as the CronJob `moco-backup-<cluster>`; each backup is one of its Jobs.
 //! MOCO keeps every backup: it has no retention [moco-backup]. `status.backup.time` is when the
-//! last backup was taken, which a restore of it names as `spec.restore.restorePoint`.
+//! last backup was taken, which a restore of it names as `spec.restore.restorePoint`. No status
+//! names the bucket. The Job does: its arguments are `backup`, the options, then the bucket, the
+//! namespace and the cluster [moco-backup-job].
 //!
 //! [moco-usage]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/usage.md
 //! [moco-crd]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/crd_mysqlcluster_v1beta2.md
 //! [moco-backup]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/backup.md
+//! [moco-backup-job]: https://github.com/cybozu-go/moco/blob/v0.37.0/controllers/mysqlcluster_controller.go
 //! [moco-types]: https://github.com/cybozu-go/moco/blob/v0.37.0/api/v1beta2/mysqlcluster_types.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
 pub mod crd;
 pub mod writes;
+
+use std::collections::BTreeMap;
 
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -48,7 +53,7 @@ use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Status};
 
 use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
-use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -148,13 +153,28 @@ fn app_user(meta: &ObjectMeta) -> Option<AppUser> {
     })
 }
 
-/// The state with the app setup Job: progressing while it runs, failed when it failed.
-fn with_setup(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) {
+/// The state with the cluster's own Jobs. The one that restores a backup into it is not run again
+/// ([`controllers/mysqlcluster_controller.go`][restore-job], `WithBackoffLimit(0)`), and the
+/// conditions do not say that it failed. The app setup: progressing while it runs, failed when it
+/// failed.
+///
+/// [restore-job]: https://github.com/cybozu-go/moco/blob/v0.37.0/controllers/mysqlcluster_controller.go
+fn with_jobs(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) {
+    let named = |name: &str| {
+        jobs.iter()
+            .find(|j| j.metadata.name.as_deref() == Some(name))
+    };
+    let restore = format!("moco-restore-{name}");
+    if named(&restore).is_some_and(|job| databases::job_condition(job, "Failed").is_some()) {
+        return (
+            State::Failed,
+            Some(format!(
+                "The Job {restore} could not restore the backup. Its logs say why."
+            )),
+        );
+    }
     let setup = format!("{name}-app-setup");
-    let Some(job) = jobs
-        .iter()
-        .find(|j| j.metadata.name.as_deref() == Some(&setup))
-    else {
+    let Some(job) = named(&setup) else {
         return (state, None);
     };
     if databases::job_condition(job, "Complete").is_some() || state != State::Ready {
@@ -174,6 +194,7 @@ fn with_setup(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>)
 /// A `BackupPolicy`, read. One that does not read keeps its name and labels, so the cluster that
 /// names it still has a store, and its gap leaves the backups unknown.
 struct PolicyRead {
+    time_zone: Option<String>,
     name: Option<String>,
     labels_database: Option<String>,
     schedule: Option<String>,
@@ -205,6 +226,7 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
                 name,
                 labels_database,
                 schedule: filled(Some(&policy.spec.schedule)),
+                time_zone: policy.spec.time_zone,
                 bucket: filled(Some(&config.bucket_config.bucket_name)),
                 endpoint: filled(config.bucket_config.endpoint_url.as_ref()),
                 secret: config
@@ -227,6 +249,7 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
                 name,
                 labels_database,
                 schedule: None,
+                time_zone: None,
                 bucket: None,
                 endpoint: None,
                 secret: None,
@@ -234,6 +257,31 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
             (read, Some(gap))
         }
     }
+}
+
+/// Where MOCO puts the backups of the cluster `name` in `bucket`.
+fn destination(bucket: &str, namespace: &str, name: &str) -> String {
+    format!("s3://{bucket}/moco/{namespace}/{name}")
+}
+
+/// Where a backup Job with this command line writes.
+fn place(line: &[&str]) -> Option<(Location, Option<Recorded>)> {
+    let words: Vec<&str> = line
+        .iter()
+        .copied()
+        .filter(|word| !word.starts_with("--"))
+        .collect();
+    let &["backup", bucket, namespace, name] = words.as_slice() else {
+        return None;
+    };
+    let location = Location {
+        destination: destination(bucket, namespace, name),
+        endpoint: line
+            .iter()
+            .find_map(|word| word.strip_prefix("--endpoint="))
+            .map(str::to_owned),
+    };
+    Some((location, None))
 }
 
 /// The backups of the cluster `name`: the policy it names (or one Zeabur made for it), the last
@@ -272,7 +320,7 @@ fn backups_of(
         name: wanted.clone(),
         destination: policy
             .and_then(|p| p.bucket.as_ref())
-            .map(|bucket| format!("s3://{bucket}/moco/{namespace}/{name}")),
+            .map(|bucket| destination(bucket, namespace, name)),
         endpoint: policy.and_then(|p| p.endpoint.clone()),
         secret_name: policy.and_then(|p| p.secret.clone()),
         region: None,
@@ -291,13 +339,15 @@ fn backups_of(
             provider: MODULE.id.to_owned(),
             cron,
             paused: named.is_none(),
+            time_zone: policy.and_then(|p| p.time_zone.clone()),
             targets: vec![target.clone()],
             note: None,
             ..Schedule::default()
         })
         .into_iter()
         .collect();
-    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &[format!("moco-backup-{name}")]);
+    let owners = [format!("moco-backup-{name}")];
+    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &owners, place);
     let stored = runs.iter().any(Run::stored) || last_backup.is_some();
     newest(&mut runs, 20);
     // The newest backup's binary logs are not in the bucket yet, so it restores to the time of
@@ -308,6 +358,9 @@ fn backups_of(
     ) {
         run.restore_from = Some(time.clone());
     }
+    for run in &mut runs {
+        run.check_place();
+    }
     Backups {
         ready: errors.is_empty() && store.in_use && state == State::Ready,
         endpoints: store
@@ -316,6 +369,7 @@ fn backups_of(
             .then(|| store.endpoint.clone())
             .into_iter()
             .collect(),
+        mariadb: BTreeMap::new(),
         store: Some(store),
         schedules,
         runs,
@@ -379,7 +433,7 @@ pub fn database(
         .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
     let members = spec.replicas.unwrap_or(1);
-    let (state, setup_problem) = with_setup(state(&cluster, members), &name, &jobs);
+    let (state, job_problem) = with_jobs(state(&cluster, members), &name, &jobs);
     let conditions = status.map_or(&[][..], |s| s.conditions.as_slice());
     let healthy = conditions.iter().find(|c| c.kind == "Healthy");
     let mysqld = spec
@@ -424,7 +478,7 @@ pub fn database(
         readiness: Some(readiness_of(&cluster)),
         conditions: crate::conditions(object)?,
         phase: healthy.and_then(|c| c.reason.clone()),
-        message: setup_problem.or_else(|| {
+        message: job_problem.or_else(|| {
             healthy
                 .filter(|c| c.status != ConditionStatus::True)
                 .and_then(|c| filled(c.message.as_ref()))
@@ -468,6 +522,7 @@ pub fn database(
             gaps.into_iter().flatten().collect(),
         ),
         backup_abilities: None,
+        shell: None,
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: None,
         object: databases::written(object),
@@ -542,6 +597,30 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_whose_restore_job_failed_says_so() {
+        use crate::databases::RestoreStage;
+        let copy = cluster(&serde_json::json!({}));
+        let stage = |status: Value| {
+            let job = object(serde_json::json!({
+                "apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": "moco-restore-mysql", "namespace": "shop"},
+                "status": status
+            }));
+            let copy = database("shop", &copy, &[], &[job]);
+            (copy.restored.unwrap().stage, copy.message)
+        };
+        assert_eq!(
+            stage(serde_json::json!({"active": 1})).0,
+            RestoreStage::Restoring
+        );
+        let (failed, message) = stage(serde_json::json!({
+            "failed": 1, "conditions": [{"type": "Failed", "status": "True", "reason": "BackoffLimitExceeded"}]
+        }));
+        assert_eq!(failed, RestoreStage::Failed);
+        assert!(message.unwrap().contains("moco-restore-mysql"));
+    }
+
+    #[test]
     fn a_healthy_cluster_with_its_policy_and_backup_jobs() {
         let policy = object(serde_json::json!({
             "apiVersion": "moco.cybozu.com/v1beta2", "kind": "BackupPolicy",
@@ -557,6 +636,9 @@ mod tests {
                 "metadata": {"name": name, "namespace": "shop", "ownerReferences": [
                     {"apiVersion": "batch/v1", "kind": "CronJob", "name": owner, "uid": "u",
                      "controller": true}]},
+                "spec": {"template": {"spec": {"containers": [{"name": "backup", "args": [
+                    "backup", "--threads=2", "--endpoint=https://s3.example.com", "b", "shop",
+                    "mysql"]}]}}},
                 "status": status
             }))
         };

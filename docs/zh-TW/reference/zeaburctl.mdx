@@ -18,7 +18,7 @@ brew install zeabur-oss/tap/zeaburctl
 brew install zeabur-oss/tap/zeaburctl-beta
 ```
 
-也可以依[發行檔與驗證](./releases.mdx)下載符合作業系統和處理器的執行檔。Windows 請下載 `zeaburctl-v<version>-windows-amd64.zip`，解壓出 `zeaburctl.exe`，在 PowerShell 或命令提示字元裡執行。有新版時，`zeaburctl` 每天最多印出一行提醒。這項檢查會傳送什麼、怎麼關閉，見[檢查更新](./telemetry.mdx#檢查更新)。
+也可以依[發行檔與驗證](./releases.mdx)下載符合作業系統和處理器的執行檔。Windows 請下載 `zeaburctl-v<version>-windows-amd64.zip`，解壓出 `zeaburctl.exe`，在 PowerShell 或命令提示字元裡執行。有新版時，`zeaburctl` 會印出一行提醒。這項檢查會傳送什麼、怎麼關閉，見[檢查更新](./telemetry.mdx#檢查更新)。
 
 ## 指令
 
@@ -45,7 +45,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `templates export` | 印出部署 Zeabur Catalog 範本時寫入專案的物件 | 只讀叢集來檢查範本需要的元件，什麼都不改 |
 | `telemetry status` | 顯示 `zeaburctl ui` 會不會傳送事件，以及是哪個設定決定的 | 不連叢集，什麼都不改 |
 | `telemetry disable`、`telemetry enable` | 退出或加入體驗計畫 | 在這台電腦的 `config.yaml` 寫入 `telemetry: false` 或 `true` |
-| `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集，什麼都不改 |
+| `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集 |
 
 ## 輸出和錯誤
 
@@ -126,6 +126,8 @@ JSON 最外層是 `checks` 陣列，每一項有 `name`、`status`、`findings` 
 
 叢集裡沒有 Zeabur 開源版面板時，`zeaburctl doctor` 會跳過 Zeabur Identity 的檢查，因為只有面板需要 Zeabur Identity。只用 `zeaburctl ui` 打開的叢集沒有面板。doctor 會在你看得到的專案裡，找帶有 `app.kubernetes.io/name=zeabur` label 的 Deployment。讀不到 Namespace 或某個專案的 Deployment 時，就照樣檢查。
 
+`setup-rights` 檢查安裝時用的管理員權限是否還留著。chart 的 `zeabur-components` Job 用這個權限安裝 cert-manager，最後一步會刪除自己的 ClusterRoleBinding，交還權限。Job 已經沒有在執行，ClusterRoleBinding 卻還在時，這一項是 `warning`，`fix` 會列出刪除用的 `kubectl delete clusterrolebinding` 指令。Job 還在執行時，會說明安裝還沒完成。無法列出 ClusterRoleBinding 或讀取這個 Job 時，這一項是 `skipped`。
+
 kube-apiserver 是否信任 Zeabur Identity 的 issuer，寫在控制平面的 `AuthenticationConfiguration` 檔案裡，RBAC 讀不到，所以這一項會標示未檢查。要檢查的話，到控制平面的主機上讀這個檔案。
 
 ## `lint`
@@ -135,7 +137,7 @@ zeaburctl lint --namespace shop
 zeaburctl lint --namespace shop --context production --output json
 ```
 
-`lint` 印出網頁介面上的建議和診斷，讓腳本和 coding agent 也讀得到。指令用你的 kubeconfig 讀取，不會改動叢集，也只需要你原有的讀取權限。任何 Kubernetes 叢集都能用，不必安裝 Zeabur 開源版，Namespace 也不必是專案。
+`lint` 印出網頁介面上的建議和問題，用詞也相同（英文），讓腳本和 coding agent 也讀得到。指令用你的 kubeconfig 讀取，不會改動叢集，也只需要你原有的讀取權限。任何 Kubernetes 叢集都能用，不必安裝 Zeabur 開源版，Namespace 也不必是專案。
 
 | 選項 | 預設值與用途 |
 |---|---|
@@ -145,7 +147,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 JSON 有這些欄位：
 
-- `findings`：最嚴重的排在最前面。每一項有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `diagnosis`，屬於某個 Namespace 或服務時還有 `namespace` 和 `service`。`gap` 是少了什麼，附上 `rule`、物件（`subject`）、`message`、`fix` 和依據的 `citations`。`diagnosis` 說明服務為什麼出問題，附上 `cause`、`fix` 和從叢集讀到的 `evidence`。沒有 `namespace` 的項目屬於整個叢集。
+- `findings`：最嚴重的排在最前面。每一項有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `problem`，屬於某個 Namespace 或服務時還有 `namespace` 和 `service`。`gap` 是少了什麼，附上 `rule`、物件（`subject`）、`message`、`fix` 和依據的 `citations`。`problem` 是一個原因和受影響的所有對象：`diagnosis` 裡有 `cause`、`fix` 和從叢集讀到的 `evidence`，`services` 列出服務。沒有 `namespace` 的項目屬於整個叢集。
 - `omitted`：省略了幾項。指令最多印出 500 項。
 - `skipped`：哪些資料讀不到，以及原因。需要這些資料的項目不會列出。
 
@@ -154,10 +156,11 @@ JSON 有這些欄位：
 | `0` | 沒有找到問題，或只有建議 |
 | `1` | 有警告 |
 | `2` | 有服務出問題、Namespace 不存在，或指令參數錯誤 |
-| `3` | 連不到叢集，或讀取失敗 |
+| `3` | 連不到叢集，或指定的 Namespace 什麼都讀不到 |
 | `4` | 沒有權限列出 Namespace，也沒有指定 |
+| `5` | 沒有比建議更嚴重的結果，但有些項目沒檢查到。`skipped` 會列出缺了什麼 |
 
-多種結果同時出現時，依服務出問題、警告、讀取失敗的順序決定結束代碼。權限不足而讀不到的資料會列在 `skipped`，不影響結束代碼；但指定的 Namespace 什麼都讀不到時，結束代碼是 `3`。
+多種結果同時出現時，依服務出問題、警告、`5` 的順序決定結束代碼。如果你只有一個專案的權限，就讀不到叢集的節點和元件，結束代碼會是 `5` 而不是 `0`。在 CI 裡，如果這樣就夠了，把 `5` 也當成通過。
 
 ## `up`
 
@@ -172,16 +175,17 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 ### 需要什麼
 
 - 叢集裝了 Zeabur Builder。沒裝時，指令在上傳前就會停下來，請改用映像檔部署。
+- 叢集裝了 Keel，建置完成後才會自動部署。指令不會檢查有沒有裝。沒裝時，建置完成後到服務的**部署紀錄**按**部署最新映像檔**，檢查變更後套用。
 - `kube-public` Namespace 裡有 Zeabur 開源版 chart 建立的 `zeabur-info` 設定檔。指令從這裡讀到 registry 的位址，登入叢集的人都能讀。沒有這個設定檔時，指令不能建立新服務，也不會轉發連接埠。
 - 連得到 registry。registry 在叢集裡時（例如 `zot.zot.svc:5000`），指令會經由 Kubernetes API 轉發連接埠，就像 `kubectl port-forward`。這需要 registry 所在 Namespace 的 `get services`、`list endpointslices` 和 `pods/portforward` 的 `get`、`create` 權限，任何專案的開發者都有，見[建置用 registry 裡的映像檔](./permissions.mdx#建置用-registry-裡的映像檔)。registry 的憑證，指令用 Zeabur Builder 公開給所有登入者的 CA 來驗證。
 
 ### 選擇專案與服務
 
-沒給 `--project` 時，指令用 kubeconfig context 的 Namespace，並印出用的是哪個專案。權杖只在一個專案有角色時，API 權杖的 kubeconfig 就會設定這個 Namespace。context 沒有設定 Namespace 時，指令會在終端機讓你從清單選專案。如果沒給 `--service`，指令會詢問服務名稱，預設用資料夾名稱。
+沒給 `--project` 時，指令用 kubeconfig context 的 Namespace，並印出用的是哪個專案。權杖只在一個專案有角色時，API 權杖的 kubeconfig 就會設定這個 Namespace。context 沒有設定 Namespace 時，只有一個專案就直接用它，有多個就在終端機讓你從清單選。如果沒給 `--service`，指令會詢問服務名稱，預設用資料夾名稱。
 
 如果服務不存在，指令會在建立前詢問一次。加上 `--yes` 可以跳過這次確認。
 
-在腳本或 CI 裡執行時，指令不會詢問。你必須用 `--service` 指定服務；context 沒有設定 Namespace 時，也要用 `--project` 指定專案。如果服務不存在，要加 `--yes` 才會建立；沒加時，指令以 `4` 結束，什麼都不建立。
+在腳本或 CI 裡執行時，指令不會詢問。你必須用 `--service` 指定服務；context 沒有設定 Namespace，而且有多個專案時，才需要用 `--project` 指定專案。如果服務不存在，要加 `--yes` 才會建立；沒加時，指令以 `4` 結束，什麼都不建立。
 
 新服務的內容和網頁「上傳資料夾」建立的相同，包含 Build 和 Deployment。如果有給 `--port`，也會建立 Service，並設定 `PORT` 環境變數。如果沒給連接埠，服務就不接受連線。建置方式預設是 `railpack`，也可以用 `--method dockerfile` 改用 Dockerfile。
 
@@ -213,7 +217,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 | 選項 | 預設與用途 |
 |---|---|
-| `--project <專案>` | 服務所在的既有專案，預設是 kubeconfig context 的 Namespace。context 沒有設定時，在終端機從清單選擇，腳本與 CI 必填 |
+| `--project <專案>` | 服務所在的既有專案，預設是 kubeconfig context 的 Namespace。context 沒有設定時，只有一個專案就直接用它，有多個就在終端機從清單選擇；有多個時，腳本與 CI 必填 |
 | `--service <服務>` | 服務名稱。省略時在終端機詢問，預設用資料夾名稱，腳本與 CI 必填 |
 | `--context <名稱>` | 預設用 kubeconfig 的目前 context |
 | `--method railpack\|dockerfile` | 新服務的建置方式，預設是 `railpack` |
@@ -226,7 +230,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 zeaburctl components export <id>... [--format helmchart|helm|flux|argocd]
 ```
 
-印出安裝 Catalog 元件的內容。可以一次寫好幾個元件，內容依序接在一起。內容來自 zeaburctl 內建的 Catalog，版本和設定值都已釘選。指令不連叢集，所以不用 `--context`。
+印出安裝 Catalog 元件的內容。可以一次寫好幾個元件，內容依序接在一起。指令會下載 Zeabur Catalog，版本和設定值都已釘選。指令不連叢集，所以不用 `--context`。
 
 | 選項 | 預設與用途 |
 |---|---|
@@ -249,7 +253,7 @@ Zeabur OSS 從元件頁安裝的元件，你的設定值放在和 chart 同名�
 zeaburctl templates export <id> --project <專案> [--set <名稱>=<值>]... [--context <名稱>]
 ```
 
-範本部署到專案時會寫入一組物件，這個指令以 YAML 印出它們，可以直接交給 `kubectl diff --server-side --field-manager zeabur-catalog` 和 `kubectl apply --server-side --field-manager zeabur-catalog`。這些物件和網頁介面寫入的一樣，標籤相同，`metadata.namespace` 是該專案。範本來自 zeaburctl 內建的 Catalog。
+範本部署到專案時會寫入一組物件，這個指令以 YAML 印出它們，可以直接交給 `kubectl diff --server-side --field-manager zeabur-catalog` 和 `kubectl apply --server-side --field-manager zeabur-catalog`。這些物件和網頁介面寫入的一樣，標籤相同，`metadata.namespace` 是該專案。指令會從 Zeabur Catalog 下載範本。
 
 | 選項 | 用途 |
 |---|---|
@@ -292,7 +296,7 @@ zeaburctl telemetry reset
 ## 連線與權限問題
 
 - 找不到 context 或連不到 Kubernetes API：檢查 kubeconfig 的 context、API 位址與網路連線，再用同一個 `--context` 重試。
-- 瀏覽器顯示 `This link was already used or is not valid.`：重新執行 `zeaburctl ui`，開啟新印出的完整連結。
+- 瀏覽器顯示 `This link was already used or isn't valid.`：重新執行 `zeaburctl ui`，開啟新印出的完整連結。
 - 部分清單讀不到：依畫面列出的 verb、resource 和 Namespace 申請權限。要換 context，結束指令後用新的 `--context` 重新執行。
 - 沒有用量歷史：確認 metrics store 位址、Service 連接埠和 `services/proxy` 權限。用量歷史從 metrics store 開始收集時算起，之前的時段是空的。
 

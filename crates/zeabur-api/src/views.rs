@@ -613,6 +613,8 @@ pub struct NodeView {
     /// It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
     /// Kubernetes sets for a condition or a cordon.
     pub restricted: bool,
+    /// Zeabur keeps it for chosen services, with its own taint.
+    pub reserved: bool,
     /// Its address inside the cluster's network (`InternalIP`), when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub internal_ip: Option<String>,
@@ -637,25 +639,17 @@ pub struct NodeView {
     /// absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limits: Option<ResourceList>,
-    /// The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
-    /// mirrors, finished pods and those in `pinnedPods`); absent when pods, or the
-    /// PersistentVolumes their claims use, cannot be listed.
+    /// The pods placed here that `kubectl drain` moves (all but a DaemonSet's, static pods'
+    /// mirrors and finished pods); absent when the pods cannot be listed, or not all of them were
+    /// read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub movable_pods: Option<u64>,
     /// How many of those are being deleted; absent when `movablePods` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leaving_pods: Option<u64>,
-    /// Pods maintenance leaves here because a volume they use is only on this node, not counted
-    /// in `movablePods`; absent when `movablePods` is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pinned_pods: Option<u64>,
     /// What it uses now, from metrics-server (approximate, for autoscaling); absent without it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<ResourceList>,
-    /// Its memory by who uses it, from metrics-server; absent without node and pod metrics, or
-    /// when pods or namespaces cannot be listed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub memory: Option<MemorySplit>,
     /// The kubelet's filesystem (`nodefs`), where pods' logs, writable layers and `emptyDir`
     /// volumes live, from the metrics store; absent when the store has no value for this node.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -665,26 +659,6 @@ pub struct NodeView {
     pub created_at: Option<Timestamp>,
     /// What is wrong with it, worst first.
     pub issues: Vec<crate::cluster::node_health::NodeIssue>,
-}
-
-/// A node's memory by who uses it (see `cluster::memory_split`). The parts add up to the
-/// node's capacity.
-#[expect(
-    clippy::struct_field_names,
-    reason = "the API names every byte count with its unit"
-)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct MemorySplit {
-    /// The operating system, the kubelet and the container runtime: what the node uses less
-    /// what its pods use.
-    pub system_bytes: u64,
-    /// Pods outside projects: Zeabur, its components and Kubernetes' own.
-    pub components_bytes: u64,
-    /// Pods in projects.
-    pub services_bytes: u64,
-    /// Capacity less what the node uses.
-    pub free_bytes: u64,
 }
 
 /// A filesystem's size and use.
@@ -811,7 +785,8 @@ pub struct Upgrades {
     /// Plan resolved a newer version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<String>,
-    /// The next minor's build a Plan resolved (upgrade one minor at a time); absent otherwise.
+    /// The next minor's build a Plan resolved, or the next minor alone (`v1.35`) when the Plan is
+    /// further ahead (upgrade one minor at a time); absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_minor: Option<String>,
     /// Nodes whose kubelet minor differs from kube-apiserver's.

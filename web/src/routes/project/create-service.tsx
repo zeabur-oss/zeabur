@@ -4,7 +4,7 @@ import { getRouteApi, Link, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { unreadWhy } from "@/api/client"
+import { shownData, unreadWhy } from "@/api/client"
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
@@ -48,7 +48,12 @@ export function CreateServicePage() {
         <Viewer project={project} />
       ) : (
         <>
-          <Ways project={project} entries={addEntries(choices, t)} mayDeploy={choices.image} />
+          <Ways
+            project={project}
+            entries={addEntries(choices, t)}
+            unread={choices.unread}
+            mayDeploy={choices.image}
+          />
           {choices.yaml ? <FromYaml project={project} /> : null}
         </>
       )}
@@ -61,10 +66,12 @@ export function CreateServicePage() {
 function Ways({
   project,
   entries,
+  unread,
   mayDeploy,
 }: {
   project: string
   entries: AddEntry[]
+  unread?: Error
   mayDeploy: boolean
 }) {
   const t = useT()
@@ -97,7 +104,13 @@ function Ways({
       {target ? (
         <PastedTile project={project} entry={target} pasted={address} />
       ) : (
-        <Found project={project} entries={entries} mayDeploy={mayDeploy} query={query.trim()} />
+        <Found
+          project={project}
+          entries={entries}
+          unread={unread}
+          mayDeploy={mayDeploy}
+          query={query.trim()}
+        />
       )}
     </>
   )
@@ -125,11 +138,14 @@ function PastedTile({
 function Found({
   project,
   entries,
+  unread,
   mayDeploy,
   query,
 }: {
   project: string
   entries: AddEntry[]
+  /** Why databases or object storage may be missing among the entries. */
+  unread?: Error
   mayDeploy: boolean
   query: string
 }) {
@@ -144,7 +160,12 @@ function Found({
   )
   const services = found.filter((entry) => entry.group === "service")
   const data = found.filter((entry) => entry.group !== "service")
-  const nothing = found.length === 0 && templates.items.length === 0 && !templates.waiting
+  const nothing =
+    found.length === 0 &&
+    !unread &&
+    !templates.error &&
+    templates.items.length === 0 &&
+    !templates.waiting
   return (
     <>
       {services.length > 0 ? (
@@ -157,34 +178,71 @@ function Found({
           </div>
         </Group>
       ) : null}
-      {data.length > 0 ? (
-        <Group id="create-data" title={t("add.group.data")}>
-          <ClosedNote entries={data} />
-          <Cards>
-            {data.map((entry) => (
-              <ChoiceCard
-                key={entry.what}
-                testid={`${entryTestid(entry.what)}-tile`}
-                title={entry.label}
-                onClick={choose(entry)}
-              >
-                <span className="type-meta text-secondary">{t(`add.card.${entry.what}`)}</span>
-                {entry.why ? <Lacks>{entry.why}</Lacks> : null}
-              </ChoiceCard>
-            ))}
-          </Cards>
-        </Group>
-      ) : null}
-      {templates.items.length > 0 || templates.error ? (
-        <Group id="create-apps" title={t("createService.apps")} count={templates.items.length}>
-          {templates.error ? <Problem error={templates.error} /> : null}
-          <Apps project={project} items={templates.items} open={mayDeploy} />
-        </Group>
-      ) : null}
+      <DataGroup project={project} entries={data} unread={unread} />
+      <TemplateGroup project={project} templates={templates} query={query} mayDeploy={mayDeploy} />
       <p role="status" className="type-body text-secondary empty:hidden">
         {nothing ? t("createService.nothing", query) : null}
       </p>
     </>
+  )
+}
+
+function TemplateGroup({
+  project,
+  templates,
+  query,
+  mayDeploy,
+}: {
+  project: string
+  templates: ReturnType<typeof useFoundTemplates>
+  query: string
+  mayDeploy: boolean
+}) {
+  const t = useT()
+  if (!templates.items.length && !templates.error && (query || templates.waiting)) return null
+  return (
+    <Group
+      id="create-apps"
+      title={t("createService.apps")}
+      count={templates.error ? undefined : templates.items.length}
+    >
+      {templates.error ? <Problem error={templates.error} /> : null}
+      <Apps project={project} items={templates.items} open={mayDeploy} />
+    </Group>
+  )
+}
+
+/** The databases and object storage, with why some may be missing. */
+function DataGroup({
+  project,
+  entries,
+  unread,
+}: {
+  project: string
+  entries: AddEntry[]
+  unread?: Error
+}) {
+  const t = useT()
+  const choose = useChoose(project)
+  if (entries.length === 0 && !unread) return null
+  return (
+    <Group id="create-data" title={t("add.group.data")}>
+      <ClosedNote entries={entries} />
+      {unread ? <Problem error={unread} /> : null}
+      <Cards>
+        {entries.map((entry) => (
+          <ChoiceCard
+            key={entry.what}
+            testid={`${entryTestid(entry.what)}-tile`}
+            title={entry.label}
+            onClick={choose(entry)}
+          >
+            <span className="type-meta text-secondary">{t(`add.card.${entry.what}`)}</span>
+            {entry.why ? <Lacks>{entry.why}</Lacks> : null}
+          </ChoiceCard>
+        ))}
+      </Cards>
+    </Group>
   )
 }
 
@@ -193,7 +251,7 @@ function useFoundTemplates(query: string) {
   const t = useT()
   const { locale } = useI18n()
   const read = useQuery(templatesQuery)
-  const items = listed(read.data?.items ?? [])
+  const items = listed(shownData(read)?.items ?? [])
   const found = filterTemplates(items, query, locale)
   const all = t("add.template").toLowerCase().includes(query.toLowerCase())
   return {

@@ -5,7 +5,6 @@ import { backupCron, newTime } from "@/lib/backup-time"
 import {
   covers,
   insideCluster,
-  lastGood,
   locationForm,
   locationProblems,
   locationRequest,
@@ -46,20 +45,6 @@ const schedule = (patch: Partial<Schemas.VeleroSchedule> = {}): Schemas.VeleroSc
   zeabur: true,
   object: { apiVersion: "velero.io/v1", kind: "Schedule", namespace: "velero", name: "zeabur" },
   ...patch,
-})
-
-const backup = (
-  outcome: Schemas.BackupOutcome,
-  name = `zeabur-${outcome}`,
-): Schemas.VeleroBackup => ({
-  name,
-  namespaces: [],
-  excluded: [],
-  fsBackup: false,
-  outcome,
-  errors: 0,
-  warnings: 0,
-  object: { apiVersion: "velero.io/v1", kind: "Backup", namespace: "velero", name },
 })
 
 describe("the location form", () => {
@@ -145,6 +130,14 @@ describe("the schedule form", () => {
     })
   })
 
+  test("custom retention stays until days are entered", () => {
+    const current = schedule({ keepDays: undefined, ttl: "43200m" })
+    const form = scheduleForm(current)
+    expect(scheduleProblems(form)).toEqual([])
+    expect(scheduleRequest(form, current)).not.toHaveProperty("keepDays")
+    expect(scheduleRequest({ ...form, keepDays: 14 }, current)).toMatchObject({ keepDays: 14 })
+  })
+
   test("a cron of another shape is kept as written", () => {
     const monthly = schedule({ cron: "30 2 1 * *" })
     const form = scheduleForm(monthly)
@@ -171,13 +164,10 @@ describe("the schedule form", () => {
   })
 })
 
-test("coverage and the last good backup", () => {
+test("coverage", () => {
   expect(covers({ namespaces: [] }, "shop")).toBe(true)
   expect(covers({ namespaces: ["*"], excluded: ["shop"] }, "shop")).toBe(false)
   expect(covers({ namespaces: ["web"] }, "shop")).toBe(false)
-  expect(lastGood([backup("failed"), backup("partiallyFailed"), backup("succeeded")])?.name).toBe(
-    "zeabur-partiallyFailed",
-  )
 })
 
 describe("a plan's lines", () => {
@@ -197,10 +187,7 @@ describe("a plan's lines", () => {
     )
   })
 
-  test("name a route by its namespace and a project by its name", () => {
-    expect(writeThing(t, write("HTTPRoute", "web", "shop"))).toBe(
-      "clusterBackups.thing.route(shop, web)",
-    )
+  test("name a project by its name", () => {
     expect(writeThing(t, write("Namespace", "shop"))).toBe("clusterBackups.thing.Namespace(shop)")
   })
 })

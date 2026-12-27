@@ -1,0 +1,11 @@
+description: "A claim offered with a store's deletion goes when the person chooses it."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: seaweed.seaweedfs.com, version: v1, resource: seaweeds}
+        name: files
+        owned: true
+        with:
+          - {kind: PersistentVolumeClaim, name: mount0-files-volume-1}

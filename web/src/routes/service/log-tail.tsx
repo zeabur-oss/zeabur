@@ -7,29 +7,42 @@ import { isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { logsQuery } from "@/api/queries"
 import { EmptyLine } from "@/components/empty-page"
+import { OverviewPart } from "@/components/overview-card"
 import { LoadingRows } from "@/components/page"
 import { StatusDot } from "@/components/status"
-import { useI18n, useT } from "@/i18n"
+import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { failedRunOf } from "@/model/recent"
 import type { Service } from "@/model/service"
-import { Group } from "@/components/group"
 import { parseLine } from "@/routes/service/log-lines"
 
 const LINES = 6
 
-export function LogTail({ project, service }: { project: string; service: Service }) {
-  const t = useT()
-  const run = failedRunOf(service)
+type Run = NonNullable<ReturnType<typeof failedRunOf>>
+
+/** The failed run whose last lines tell why; nothing for a person who may not read logs. */
+export function useFailedRun(project: string, service: Service): Run | undefined {
   const readable = useLogsReadable(project)
-  if (!run || !readable) return null
+  return readable ? failedRunOf(service) : undefined
+}
+
+export function LogTail({
+  project,
+  service,
+  run,
+}: {
+  project: string
+  service: Service
+  run: Run
+}) {
+  const t = useT()
   const previous = run.previous || undefined
   return (
-    <Group
+    <OverviewPart
       id="log-tail"
       title={t("overview.lastLines")}
-      action={
+      aside={
         <Link
           {...serviceLink(project, service, {
             tab: "logs",
@@ -45,24 +58,17 @@ export function LogTail({ project, service }: { project: string; service: Servic
       }
     >
       <Lines project={project} run={run} />
-    </Group>
+    </OverviewPart>
   )
 }
 
-function Lines({
-  project,
-  run,
-}: {
-  project: string
-  run: NonNullable<ReturnType<typeof failedRunOf>>
-}) {
+function Lines({ project, run }: { project: string; run: Run }) {
   const t = useT()
-  const { locale, timeZone } = useI18n()
   const query = logsQuery(project, run.pod, {
     container: run.container,
     tailLines: LINES,
     previous: run.previous,
-    timestamps: true,
+    timestamps: false,
   })
   const logs = useQuery({
     ...query,
@@ -71,35 +77,26 @@ function Lines({
   })
   if (logs.isPending)
     return (
-      <div className="px-4 py-3">
+      <div className="px-5 py-2.5">
         <LoadingRows label={t("common.loading")} rows={2} />
       </div>
     )
   if (isUnread(logs))
     return (
-      <p className="flex items-center gap-2 px-4 py-3 type-body text-secondary">
+      <p className="flex items-center gap-2 px-5 py-2.5 type-body text-secondary">
         <StatusDot health="warn" />
         {t("overview.lastLinesFailed")}
       </p>
     )
   const lines = logs.data.lines.filter((line) => line.trim() !== "").slice(-LINES)
-  if (lines.length === 0) return <EmptyLine>{t("overview.lastLinesNone")}</EmptyLine>
-  const clock = new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-    timeZone,
-  })
+  if (lines.length === 0)
+    return <EmptyLine className="px-5 py-2.5">{t("overview.lastLinesNone")}</EmptyLine>
   return (
-    <ol className="flex flex-col py-2 type-mono" translate="no">
+    <ol className="flex flex-col pt-1 pb-4 type-mono" translate="no">
       {lines.map((raw, i) => {
         const line = parseLine(raw)
         return (
-          <li key={`${i}:${raw}`} className="flex min-w-0 gap-4 px-4 py-1">
-            {line.time === undefined ? null : (
-              <span className="shrink-0 text-tertiary tabular-nums">{clock.format(line.time)}</span>
-            )}
+          <li key={`${i}:${raw}`} className="flex min-w-0 px-5 py-0.5">
             <span
               className={cn(
                 "min-w-0 wrap-anywhere",

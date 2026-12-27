@@ -2,12 +2,8 @@
 //! project.
 //!
 //! - **The backup.** The lists come from Velero's list of the backup's objects, not from the
-//!   project as it runs now (`backup_download::resource_list`). A Service is reached in the cluster
-//!   as `<service>.<namespace>.svc` [k8s-dns], so a copy that keeps every value still reaches the
-//!   original's Services. The plan names them, the Secrets to check, the CronJobs that a copy
-//!   pauses, and the routes that come back in a last step.
-//!
-//! [k8s-dns]: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#namespaces-of-services
+//!   project as it runs now (`backup_download::resource_list`). The plan names the CronJobs that a
+//!   copy pauses and the routes that stay out of the restore.
 
 use serde::Serialize;
 use utoipa::ToSchema;

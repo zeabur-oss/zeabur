@@ -184,7 +184,7 @@ type Scope = "cluster" | "projects"
 export interface ScheduleForm {
   /** When it runs, or `undefined` to keep a schedule written another way. */
   time: BackupTime | undefined
-  keepDays: number
+  keepDays: number | undefined
   scope: Scope
   namespaces: string[]
 }
@@ -192,6 +192,8 @@ export interface ScheduleForm {
 const DEFAULT_CRON = rules["BackupsPlanRequest.schedule.cron"].default
 const KEEP_DAYS = rules["BackupsPlanRequest.schedule.keepDays"]
 
+export function scheduleForm(schedule: undefined): ScheduleForm & { keepDays: number }
+export function scheduleForm(schedule: Schedule | undefined): ScheduleForm
 export function scheduleForm(schedule: Schedule | undefined): ScheduleForm {
   if (!schedule)
     return {
@@ -202,7 +204,7 @@ export function scheduleForm(schedule: Schedule | undefined): ScheduleForm {
     }
   return {
     time: backupTimeOf(schedule.cron),
-    keepDays: schedule.keepDays ?? KEEP_DAYS.default,
+    keepDays: schedule.keepDays ?? undefined,
     scope: schedule.namespaces.length === 0 ? "cluster" : "projects",
     namespaces: schedule.namespaces,
   }
@@ -213,7 +215,10 @@ export type ScheduleProblem = "keep" | "projects"
 export function scheduleProblems(form: ScheduleForm): ScheduleProblem[] {
   const problems: ScheduleProblem[] = []
   const { minimum, maximum } = KEEP_DAYS
-  if (!Number.isInteger(form.keepDays) || form.keepDays < minimum || form.keepDays > maximum)
+  if (
+    form.keepDays !== undefined &&
+    (!Number.isInteger(form.keepDays) || form.keepDays < minimum || form.keepDays > maximum)
+  )
     problems.push("keep")
   if (form.scope === "projects" && form.namespaces.length === 0) problems.push("projects")
   return problems
@@ -226,18 +231,12 @@ export function scheduleRequest(
   return {
     op: "schedule",
     cron: form.time === undefined ? (current?.cron ?? DEFAULT_CRON) : backupCron(form.time),
-    keepDays: form.keepDays,
+    ...(form.keepDays === undefined ? {} : { keepDays: form.keepDays }),
     namespaces: form.scope === "cluster" ? [] : [...form.namespaces].sort(),
   }
 }
-
 /** When a backup was taken: when it finished, else when it started. */
 export const takenAt = (backup: Backup) => backup.finishedAt ?? backup.startedAt
-
-/** The newest backup that finished, with or without some items. */
-export function lastGood(backups: Backup[]): Backup | undefined {
-  return backups.find((b) => b.outcome === "succeeded" || b.outcome === "partiallyFailed")
-}
 
 /** Whether a namespace is in a schedule's or a backup's scope. */
 export function covers(scope: { namespaces: string[]; excluded?: string[] }, namespace: string) {
@@ -268,9 +267,6 @@ export function writeThing(t: Translate, { target: write }: Schemas.ClusterWrite
     case "Namespace":
     case "ConfigMap":
       return t(`clusterBackups.thing.${write.kind}`, write.name)
-    case "Ingress":
-    case "HTTPRoute":
-      return t("clusterBackups.thing.route", write.namespace ?? "", write.name)
     case "Secret":
       return t(
         write.name === CA_SECRET ? "clusterBackups.thing.caSecret" : "clusterBackups.thing.Secret",

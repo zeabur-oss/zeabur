@@ -100,15 +100,38 @@ mod tests {
         assert_eq!(writes.len(), 1);
         assert_eq!(writes[0].target.name, "zeabur-metrics-store");
 
-        cluster.update(|s| {
-            s.dynamic
-                .push(object(json!({"apiVersion": "networking.k8s.io/v1",
-                "kind": "NetworkPolicy",
-                "metadata": {"name": "zeabur-metrics-store", "namespace": "observability"}})));
-        });
+        let policy = object(write["write"]["body"].clone());
+        cluster.update(|s| s.dynamic.push(policy));
         let (_, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
         assert_eq!(open(&gaps, "zeabur-metrics-store"), None);
         assert!(open(&gaps, "zeabur-log-store").is_some());
+    }
+
+    #[tokio::test]
+    async fn a_store_policy_with_other_content_is_said_and_not_overwritten() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.dynamic.push(object(json!({
+                "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+                "metadata": {"name": "zeabur-metrics-store", "namespace": "observability"},
+                "spec": {"podSelector": {}, "policyTypes": ["Ingress"], "ingress": [{}]}
+            })));
+        });
+        let router = TestApi::new(&cluster).with_settings(in_cluster()).router();
+        let (status, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
+        assert_eq!(status, StatusCode::OK, "{gaps}");
+        assert_eq!(open(&gaps, "zeabur-metrics-store"), None);
+        let gap = gaps["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|gap| gap["rule"] == "store-policy")
+            .expect("the policy has other content");
+        assert_eq!(gap["fix"]["type"], "manual");
+        assert_eq!(
+            gap["subject"]["name"],
+            "vmsingle-vm-victoria-metrics-k8s-stack"
+        );
     }
 
     #[tokio::test]

@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use k8s_openapi::api::core::v1::{Namespace, Pod};
+use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
@@ -24,9 +25,10 @@ use tokio::sync::Semaphore;
 use zeabur_core::problem::Denied;
 use zeabur_model::table::Table;
 
+use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
     ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, RawList, ServicePort, WriteRequest, Written,
 };
@@ -126,6 +128,11 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn version(&self) -> Answer<'_, String> {
         self.note("version".to_owned());
         self.inner.version()
+    }
+
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>> {
+        self.note(format!("kind_schema {}", kind.kind));
+        self.inner.kind_schema(kind)
     }
 
     fn readyz(&self) -> Answer<'_, String> {
@@ -238,9 +245,15 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.cluster_workloads(resource, limit)
     }
 
-    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
-        self.note("cluster_claims".to_owned());
-        self.inner.cluster_claims(limit)
+    fn list_each<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        limit: usize,
+        each: &'a mut EachObject<'a>,
+    ) -> Answer<'a, Option<bool>> {
+        self.note(scoped("list_each", resource, namespace));
+        self.inner.list_each(resource, namespace, limit, each)
     }
 
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {
@@ -323,6 +336,18 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.list_raw(resource, namespace)
     }
 
+    fn list_raw_labelled<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        key: &'a str,
+        value: &'a str,
+    ) -> Answer<'a, RawList> {
+        self.note(scoped("list_raw_labelled", resource, namespace));
+        self.inner
+            .list_raw_labelled(resource, namespace, key, value)
+    }
+
     fn list_labelled<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -332,6 +357,11 @@ impl<C: Cluster> Cluster for Recording<C> {
     ) -> Answer<'a, Vec<ObjectMeta>> {
         self.note(scoped("list_labelled", resource, namespace));
         self.inner.list_labelled(resource, namespace, key, value)
+    }
+
+    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>> {
+        self.note(format!("list_events {namespace} {fields}"));
+        self.inner.list_events(namespace, fields)
     }
 
     /// Edge: passes the port's answer on, of any kind.

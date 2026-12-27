@@ -66,16 +66,16 @@ mod tests {
     use base64::Engine as _;
     use http_body_util::BodyExt as _;
     use kube::Client;
-    use kube::api::{Api, DeleteParams};
+    use kube::api::{Api, DeleteParams, ListParams, LogParams};
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
-    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
+    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod, ServiceAccount};
     use zeabur_kube::k8s_openapi::api::rbac::v1::{Role, RoleBinding};
-    use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+    use zeabur_test_support::sandbox::{PERSON, Sandbox, create, quota_refuses};
     use zeabur_test_support::wait::until;
 
-    use crate::common::{app, apply_body, plan_and_apply, planned_and_applied, send};
-    use crate::waits::answered;
+    use crate::common::{app, apply_body, plan_and_apply, send};
+    use crate::waits::{answered, planned_and_applied};
 
     const SECRET_VALUE: &str = "s3cr3t-value-that-must-not-leak";
 
@@ -540,7 +540,7 @@ mod tests {
             Duration::from_secs(30),
             async || {
                 let made = replica_sets
-                    .list(&kube::api::ListParams::default())
+                    .list(&ListParams::default())
                     .await
                     .unwrap()
                     .items;
@@ -1132,6 +1132,71 @@ mod tests {
         );
     }
 
+    /// A start command through plan and apply. The shell gets the typed line unchanged: `$$` is its
+    /// process id and `$(greet)` its function, although Kubernetes would replace both, the second
+    /// with the variable `greet` [k8s-expand]. Without a command, the image's own runs again: the
+    /// `sh` of busybox, which shows its prompt on a terminal. The prompt ends its line, because a
+    /// log has only whole lines.
+    ///
+    /// [k8s-expand]: https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/#use-environment-variables-to-define-arguments
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn a_start_command_runs_as_typed_and_gives_way_to_the_images_own() {
+        let (sandbox, app) = project_as(
+            "zeabur-command",
+            json!([{"apiGroups": ["", "apps"], "resources": ["*"],
+                    "verbs": ["get", "list", "patch"]}]),
+        )
+        .await;
+        let (ns, admin) = (sandbox.namespace().to_owned(), sandbox.admin().clone());
+        create(
+            &objects(&admin, &ns, "apps", "Deployment"),
+            json!({"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "web", "namespace": ns},
+                "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
+                    "template": {"metadata": {"labels": {"app": "web"}},
+                        "spec": {"terminationGracePeriodSeconds": 1,
+                            "containers": [{"name": "web", "image": "busybox:1.37",
+                                "stdin": true, "tty": true,
+                                "env": [{"name": "greet", "value": "from Kubernetes"},
+                                    {"name": "PS1", "value": "a shell is ready\n"}]}]}}}}),
+        )
+        .await;
+        let pods: Api<Pod> = Api::namespaced(admin.clone(), &ns);
+        // The only pod left logs `text`.
+        let logged = async |text: &str| {
+            until(text, Duration::from_mins(2), async || {
+                let pods_now = pods.list(&ListParams::default()).await.unwrap().items;
+                let [only] = pods_now.as_slice() else {
+                    return Err(format!("{} pods", pods_now.len()));
+                };
+                let name = only.metadata.name.as_deref().unwrap_or_default();
+                match pods.logs(name, &LogParams::default()).await {
+                    Ok(logs) if logs.contains(text) => Ok(()),
+                    Ok(logs) => Err(logs),
+                    Err(e) => Err(e.to_string()),
+                }
+            })
+            .await;
+        };
+        let workload = json!({"kind": "Deployment", "name": "web"});
+        logged("a shell is ready").await;
+
+        let line = "greet() { echo hello; }\necho \"process $$ says $(greet)\"; exec sleep 3600";
+        let set = json!([{"op": "startCommand", "workload": workload,
+            "set": {"type": "shell", "line": line}}]);
+        let plan = planned_and_applied(&app, &ns, set).await;
+        assert_eq!(
+            plan["warnings"],
+            json!([{"type": "commandUnproven", "workload": workload,
+                "reason": "noReadinessProbe"}])
+        );
+        logged("process 1 says hello").await;
+
+        let clear = json!([{"op": "startCommand", "workload": workload}]);
+        planned_and_applied(&app, &ns, clear).await;
+        logged("a shell is ready").await;
+    }
+
     /// Deletions as the person: a ready-made NetworkPolicy created and then undone at the
     /// `resourceVersion` its creation returned is gone; a deletion planned before someone else
     /// changed the object is refused with `409` by its precondition; a deletion the person's role
@@ -1348,19 +1413,14 @@ mod tests {
                                      "count/networkpolicies.networking.k8s.io": "0"}}}),
         )
         .await;
-        // Quota admission refuses everything until the quota controller has filled the status.
-        until("the quota's status", Duration::from_secs(60), async || {
-            let quota = quotas.get("limits").await.unwrap().data;
-            match quota.pointer("/status/used") {
-                Some(_) => Ok(()),
-                None => Err(quota),
-            }
-        })
-        .await;
-
         let preset = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
             "metadata": {"name": "zeabur-isolate-web"},
             "spec": {"podSelector": {"matchLabels": {"app": "web"}}, "policyTypes": ["Ingress"]}});
+        quota_refuses(
+            &objects(&admin, &ns, "networking.k8s.io", "NetworkPolicy"),
+            &preset,
+        )
+        .await;
         let (status, problem) =
             plan_and_apply(&app, &ns, json!([{"op": "create", "object": preset}])).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");

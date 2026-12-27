@@ -5,7 +5,7 @@ description: When a service is down or the cluster has a problem, where to look 
 
 When a service has a problem, start with the list at the top of **Home**, then open the service and read the first block of its **Overview**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
 
-The sections below say where each screen is, what it reads, and how to query the same data with kubectl. Zeabur OSS reads with your rights. Anything it can't read is explained on the screen, for example **Some checks need rights you don't have.**
+The sections below say where each screen is, what it reads, and how to query the same data with kubectl. Zeabur OSS reads with your rights. Anything it can't read is explained on the screen, for example **You don't have permission to run some checks.**
 
 ## Home: which services are down
 
@@ -40,11 +40,11 @@ Zeabur OSS works out which services are affected by matching Ingresses, nodes, a
 
 ## What is wrong with a service
 
-**Overview** starts with the service's state and since when. When something is wrong, it gives the cause in one line, how often the service restarted, and a button for the next step, such as **View logs** or **Change memory**. **Why and what to do** opens the rest. Expand **Evidence** there to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text. Variable values in the settings are hidden. Logs are copied as they are, so check them before you paste.
+The top of the service's page shows its state on every tab and since when it has been running, or how long it has waited for its first ready replica. While the service fails, it shows how often it restarted instead. When something is wrong, **Overview** says it in one line at the top. **See the diagnosis** opens the cause and what to do, such as **Change memory**. Expand **Evidence** there to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text. Variable values in the settings are hidden. Logs are copied as they are, so check them before you paste.
 
-When no cause is found yet, **Overview** says so. If something changed in the hour before the service started to fail, it shows that change, and **Roll back** undoes a deployment. **See the diagnosis** lists the changes before the failure and what was checked: the logs, the settings the app reads, its memory and its server. A listed change came before the failure, but it may not be the cause.
+When no cause is found yet, **Overview** says so. If something changed in the hour before the service started to fail, it names that change, and **Roll back** at the top of the page undoes a deployment. The diagnosis lists the changes before the failure and what was checked: the logs, the settings the app reads, its memory and its server. A listed change came before the failure, but it may not be the cause.
 
-Below, **Latest logs** shows what the failing replica wrote last. **Recent history** puts deployments, restarts, memory, and CPU on one time axis of 1 hour, 24 hours, or 7 days, so you can see what changed before the problem began. The time axis needs a metrics store, as [usage history](../configure/logs-terminal.mdx#view-usage) does. Without one, **Recent history** lists the deployments and the last restart of each container.
+Below, **Latest logs** shows what the failing replica wrote last. **Recent history** lists the latest deployments and restarts with their times. For a service with a public domain, the chart above shows the error rate of the last hour with a line at each deployment, so you can see whether the errors began after one. The chart needs a metrics store, as [usage history](../configure/logs-terminal.mdx#view-usage) does.
 
 ![The worker service keeps crashing. Its overview offers logs, a terminal and Copy diagnosis](../images/shots/service-problem.avif)
 
@@ -132,9 +132,9 @@ kubectl -n kube-system get events --sort-by=.lastTimestamp
 
 Kubernetes keeps events for one hour by default, and kubectl can't retrieve earlier ones either. An empty list doesn't mean nothing went wrong before that.
 
-## Runtime alerts (Falco)
+## Suspicious actions (Falco)
 
-Once installed, Falco writes an alert when it sees suspicious behavior, such as a shell opened in a container or a sensitive file read. **Runtime alerts** on the service **Overview** lists alerts for this service's replicas. On the project page, they are under **Runtime alerts** in the **⋯** menu. Alerts that belong to no Namespace, such as a process on the node itself, appear under **Node alerts** on **Cluster** → **Overview**. When there are no alerts, that section doesn't appear.
+Once installed, Falco writes an alert when it sees suspicious behavior, such as a shell opened in a container or a sensitive file read. For a serious one, the project page names the service under **Needs attention** for 7 days. Click **View** for the service's **Security** page, which shows what was done, the command, when it happened, and how many times. Alerts that belong to no Namespace, such as a process on the node itself, appear under **Server alerts** on **Cluster** → **Overview**.
 
 Alerts are stored in the `PolicyReport` falcosidekick writes: alerts that have a Namespace go in that Namespace's `falco-policy-report`, and the rest go in the `ClusterPolicyReport` `falco-cluster-policy-report`. Falco installed from Zeabur Catalog keeps only the latest 100 alerts in each report, so the list shows only recent alerts.
 
@@ -149,9 +149,9 @@ To send alerts to Slack or email, see [Send cluster alerts to a notification cha
 
 ## Known vulnerabilities (Trivy Operator)
 
-Once installed, Trivy Operator scans the images your services run. **Vulnerabilities** on the service **Overview** shows how many it found, by severity. Click the counts for the package, the version in the image, the version that fixes it, and a link to the advisory. The list also has passwords and keys left in the image. Only the images of the current deployment count. The row doesn't appear until the first scan finishes.
+Once installed, Trivy Operator scans the images your services run. **Security** on the service **Overview** shows critical and high vulnerabilities and secrets left in the image. It is there only when something was found. Click **View** for each package with the version in the image, the version that fixes it, and a link to the advisory. The page also lists passwords and keys left in the image. Only the images of the current deployment count.
 
-To see which services to update first, open **Cluster** → **Components** and click **Trivy Operator**. The services with the most serious findings come first. Databases that an operator runs aren't in either list.
+To see which services to look at first, open **Cluster** → **Security**. It lists what Falco and Trivy Operator found in every service, the most serious first. Databases that an operator runs aren't in either list.
 
 ```sh
 kubectl -n shop get vulnerabilityreports -o wide
@@ -162,7 +162,7 @@ Kubernetes RBAC decides who can read the reports. Trivy Operator scans an image 
 
 ## Connection checks
 
-The service **Overview** lists each domain, with a few words when something is wrong. Select them to open **Networking**, where the row of the domain says what to do. **Why and what to do** there gives the cause, and its connection checks list each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
+The service **Overview** names each domain with something wrong. The link beside it opens **Networking**, where the row of the domain says what to do. **Why and what to do** there gives the cause, and its connection checks list each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
 
 | Hop | What Zeabur OSS checks | Check with kubectl or another command |
 | --- | --- | --- |
@@ -196,6 +196,6 @@ kubectl -n shop describe networkpolicy <name>
 
 After the fix:
 
-- The service's **Overview** shows **Running**, and its domains have a green dot.
+- The top of the service's page shows **Running**, and its domains have a green dot on **Networking**.
 - **Cluster** → **Overview** shows **Nothing needs attention.**
 - Every replica from `kubectl -n shop get pods` is `Running`, and the `READY` column is full.

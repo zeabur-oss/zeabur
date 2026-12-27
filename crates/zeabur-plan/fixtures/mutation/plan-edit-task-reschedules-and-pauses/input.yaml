@@ -19,4 +19,5 @@ spec:
           containers:
             - name: app
               image: example/web:1.0
-              command: ["/bin/sh", "-c", "bin/cleanup"]
+              command: ["bin/cleanup"]
+              args: ["--days", "30"]

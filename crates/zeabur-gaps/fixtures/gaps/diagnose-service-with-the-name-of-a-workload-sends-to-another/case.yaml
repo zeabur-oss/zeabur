@@ -1,0 +1,5 @@
+description: A blue-green release. Service api has the name of Deployment api and sends to the pods of api-green, so nothing is wrong with it.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: api

@@ -1,0 +1,23 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "web"
+      },
+      "write": {
+        "type": "delete"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "stays",
+      "object": {
+        "kind": "NetworkPolicy",
+        "name": "web-egress-limit"
+      },
+      "reason": "notSelected"
+    }
+  ]
+}

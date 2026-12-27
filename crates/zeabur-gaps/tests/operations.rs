@@ -95,6 +95,22 @@ mod tests {
         external["spec"]["selector"] = Value::Null;
         assert_eq!(check("service-selector", vec![external], false), []);
     }
+    /// The diagnosis of the workload tells about its Service, and about the one its replicas use.
+    #[test]
+    fn a_service_of_a_workload_is_left_to_its_diagnosis() {
+        let mut other = app();
+        other["spec"]["template"]["metadata"]["labels"] = json!({"app":"other"});
+        assert_eq!(
+            check("service-selector", vec![svc(), other.clone()], false),
+            []
+        );
+        other["kind"] = json!("StatefulSet");
+        other["metadata"]["name"] = json!("db");
+        other["spec"]["serviceName"] = json!("api");
+        let alone = other.clone();
+        other["spec"]["replicas"] = json!(3);
+        pair("service-selector", vec![svc(), alone], vec![svc(), other]);
+    }
     #[test]
     fn an_ingress_uses_a_port_that_its_service_has() {
         let ingress = |port: Value| {
@@ -121,17 +137,6 @@ mod tests {
             false,
         );
         assert_eq!(gaps, []);
-    }
-    #[test]
-    fn governing_service() {
-        let mut sts = app();
-        sts["kind"] = json!("StatefulSet");
-        sts["spec"]["serviceName"] = json!("api");
-        sts["spec"]["replicas"] = json!(3);
-        let mut alone = sts.clone();
-        alone["spec"]["replicas"] = json!(1);
-        pair("stateful-service", vec![sts.clone()], vec![sts, svc()]);
-        assert_eq!(check("stateful-service", vec![alone], true), []);
     }
     #[test]
     fn claim_lifecycle() {

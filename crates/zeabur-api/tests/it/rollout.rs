@@ -39,8 +39,10 @@ mod tests {
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
                     "name": release, "uid": format!("{release}-uid"), "controller": true}]},
             "spec": {"containers": [{"name": "app", "image": "example/web"}]},
-            "status": {"phase": "Running", "containerStatuses": [{"name": "app",
-                "ready": waiting.is_none(), "restartCount": 5, "image": "example/web",
+            "status": {"phase": "Running",
+                "conditions": [{"type": "Ready",
+                    "status": if waiting.is_none() { "True" } else { "False" }}],
+                "containerStatuses": [{"name": "app", "ready": waiting.is_none(), "restartCount": 5, "image": "example/web",
                 "imageID": "", "state": state,
                 "lastState": {"terminated": {"exitCode": 1, "reason": "Error",
                     "finishedAt": "2026-10-02T08:05:00Z"}}}]}

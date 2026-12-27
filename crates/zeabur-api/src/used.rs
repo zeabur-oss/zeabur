@@ -475,6 +475,7 @@ mod tests {
     fn opening_a_port_is_found_and_closing_one_is_not() {
         let port = |remove| {
             json!([{"op": "publicPort", "workload": web(), "service": "web", "port": 25565,
+                    "protocol": "TCP",
                     "remove": remove}])
         };
         assert_eq!(features(port(false)), [Feature::PublicPortOpened]);
@@ -528,7 +529,8 @@ mod tests {
         assert_eq!(
             features(
                 json!([{"op": "scheduleTask", "from": web(), "name": "nightly",
-                             "schedule": "0 3 * * *", "command": "./cleanup"}])
+                             "schedule": "0 3 * * *",
+                             "command": {"type": "shell", "line": "./cleanup"}}])
             ),
             [Feature::CronJobCreated]
         );

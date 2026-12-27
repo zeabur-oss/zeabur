@@ -3,7 +3,15 @@ import { QueryObserver } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { ApiError, isUnread, localProblem, unreadWhy, type Problem, shownData } from "@/api/client"
+import {
+  ApiError,
+  isUnread,
+  localProblem,
+  reading,
+  unreadWhy,
+  type Problem,
+  shownData,
+} from "@/api/client"
 import { queryClient } from "@/api/queries"
 import { refetchStale, useStaleSince } from "@/api/stale"
 
@@ -57,13 +65,15 @@ describe("a read that fails", () => {
     ["with an error", failure(500)],
     ["with a proxy's 403", failure(403)],
     ["with a proxy's 404", failure(404)],
-  ])("%s is unread before the first success, and old after it", async (_, error) => {
+  ])("%s has failed before the first success, and is old after it", async (_, error) => {
     const before = await shown(fails(error))
+    expect(reading(before)).toEqual({ state: "failed", error })
     expect(isUnread(before)).toBe(true)
     expect(unreadWhy(before)).toBe(error)
     expect(staleSince()).toBe(0)
 
     const after = await shown(() => "web", fails(error))
+    expect(reading(after)).toEqual({ state: "known", data: "web", stale: true })
     expect(isUnread(after)).toBe(false)
     expect(unreadWhy(after)).toBeNull()
     expect(shownData(after)).toBe("web")
@@ -75,10 +85,23 @@ describe("a read that fails", () => {
     ["403 says that the person may not see it", refused],
   ])("with the server's %s, also after the first success", async (_, denial) => {
     const after = await shown(() => "web", fails(denial))
+    expect(reading(after)).toEqual({ state: "failed", error: denial })
     expect(isUnread(after)).toBe(true)
     expect(shownData(after)).toBeUndefined()
     expect(staleSince()).toBe(0)
   })
+})
+
+test("a read without an answer yet is loading, and one that is not asked for stays so", () => {
+  const observer = observed()
+  expect(reading(observer.getCurrentResult())).toEqual({ state: "loading" })
+  observer.setOptions({ queryKey: ["read"], enabled: false })
+  expect(reading(observer.getCurrentResult())).toEqual({ state: "loading" })
+})
+
+test("an empty answer is known, and not taken for no answer", async () => {
+  const empty = await shown(() => "")
+  expect(reading(empty)).toEqual({ state: "known", data: "", stale: false })
 })
 
 test("a failed read that no page shows any more is not old", async () => {

@@ -82,7 +82,7 @@ use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use zeabur_core::guard::{self, Origins};
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -182,21 +182,6 @@ impl From<ExitStatus> for ServerFrame {
     }
 }
 
-/// The parameters of a terminal (for the description; parsed by [`ExecQuery`]).
-#[expect(
-    dead_code,
-    reason = "describes the parameters in the OpenAPI document; parsed by hand"
-)]
-#[derive(Debug, Default, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct ExecParams {
-    /// The container; by default the one the pod's `kubectl.kubernetes.io/default-container`
-    /// annotation names, or its first.
-    container: Option<String>,
-    /// The command, one argument per parameter (`command=ls&command=-l`); `/bin/sh` by default.
-    command: Option<Vec<String>>,
-}
-
 /// A terminal's query string.
 #[derive(Debug, Default)]
 struct ExecQuery {
@@ -294,7 +279,9 @@ where
 /// either way. A handshake from another origin is refused with `403`.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/exec", tag = "pods",
     operation_id = "openPodTerminal",
-    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), ExecParams),
+    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path),
+           ("container" = Option<String>, Query, description = "The container; by default the one the pod's `kubectl.kubernetes.io/default-container`\nannotation names, or its first."),
+           ("command" = Option<Vec<String>>, Query, description = "The command, one argument per parameter (`command=ls&command=-l`); `/bin/sh` by default.")),
     responses((status = 101, description = "Switched to the terminal's WebSocket"),
               Problems<401>,
               Problems<403>))]
@@ -345,7 +332,6 @@ async fn open(
     pod: &str,
     query: ExecQuery,
 ) -> Result<(String, ExecSession), ApiError> {
-    outside_node_shells(project)?;
     let pods = ResourceRef::new("", "v1", "pods", "Pod");
     let what = format!("pod {pod}");
     let object = cluster
@@ -373,19 +359,6 @@ async fn open(
         .await
         .map_err(|e| exec_refusal(read_problem(e, &format!("a terminal in pod {pod}"), right)))?;
     Ok((container, session))
-}
-
-/// Refused for the namespace of node shells: their terminal is `cluster::node_shells`', for
-/// cluster administrators and whoever opened the shell only, and their files are the host's.
-pub(crate) fn outside_node_shells(namespace: &str) -> Result<(), ApiError> {
-    if namespace == zeabur_core::names::NODE_SHELL_NAMESPACE {
-        return Err(Problem::new(
-            Kind::Forbidden,
-            "Node shells open from the node's page, and only for whoever opened them.",
-        )
-        .into());
-    }
-    Ok(())
 }
 
 /// `create` on `pods/exec`, which a terminal takes.

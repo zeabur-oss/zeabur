@@ -8,7 +8,6 @@ import {
   backupTimeOf,
   clockMinute,
   clocksChange,
-  DEFAULT_TIME,
   shiftTime,
   timeWords,
 } from "@/lib/backup-time"
@@ -16,6 +15,9 @@ import {
 const t = translator(en)
 const taipei = 8 * 60
 const newYork = -5 * 60
+
+/** 03:00 UTC daily. */
+const night = { weekly: false, day: 0, minute: 3 * 60 }
 
 describe("backup times", () => {
   test("any minute of a day or a week is cron in UTC and reads back", () => {
@@ -25,7 +27,7 @@ describe("backup times", () => {
     expect(backupTimeOf("45 17 * * 6")).toEqual(weekly)
     expect(backupTimeOf("0 45 17 * * 6")).toEqual(weekly)
     expect(backupTimeOf("0 3 * * 7")).toEqual({ weekly: true, day: 0, minute: 180 })
-    expect(backupCron(DEFAULT_TIME)).toBe("0 3 * * *")
+    expect(backupCron(night)).toBe("0 3 * * *")
   })
 
   test("other shapes are no backup time", () => {
@@ -47,8 +49,8 @@ describe("backup times", () => {
   test("words give the browser's time, then UTC", () => {
     const sunday = { weekly: true, day: 0, minute: 17 * 60 }
     expect(timeWords(t, sunday, taipei)).toBe("Every Monday at 01:00 (Sun 17:00 UTC)")
-    expect(timeWords(t, DEFAULT_TIME, taipei)).toBe("Every day at 11:00 (03:00 UTC)")
-    expect(timeWords(t, DEFAULT_TIME, 0)).toBe("Every day at 03:00 (UTC)")
+    expect(timeWords(t, night, taipei)).toBe("Every day at 11:00 (03:00 UTC)")
+    expect(timeWords(t, night, 0)).toBe("Every day at 03:00 (UTC)")
     expect(timeWords(translator(zhTW), sunday, taipei)).toBe("每週一 01:00（UTC 週日 17:00）")
   })
 

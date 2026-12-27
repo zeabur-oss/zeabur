@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
-import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
+import { unreadWhy, type Schemas } from "@/api/client"
+import { configMapsQuery, projectQuery, secretKeysQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
+import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { variableSourcesOf, type Service } from "@/model/service"
@@ -20,17 +21,22 @@ const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
 type Container = Schemas.Service["containers"][number]
 
 /** The keys of a config file or secret, read only when one key is to be chosen. */
-function useKeys(project: string, kind: Kind, name: string, wanted: boolean): string[] {
+function useKeys(project: string, kind: Kind, name: string, wanted: boolean) {
   const configMaps = useQuery({
     ...configMapsQuery(project),
     enabled: wanted && kind === "ConfigMap",
   })
-  const secret = useQuery({
-    ...objectQuery(project, { group: "", version: "v1", resource: "secrets", name }),
+  const secrets = useQuery({
+    ...secretKeysQuery(project),
     enabled: wanted && kind === "Secret",
   })
-  if (kind === "Secret") return Object.keys(secret.data?.secretData ?? {})
-  return Object.keys(configMaps.data?.items.find((c) => c.origin.name === name)?.data ?? {})
+  if (kind === "Secret")
+    return {
+      keys: secrets.data?.items.find((s) => s.name === name)?.keys ?? [],
+      unread: unreadWhy(secrets),
+    }
+  const found = configMaps.data?.items.find((c) => c.origin.name === name)
+  return { keys: Object.keys(found?.data ?? {}), unread: unreadWhy(configMaps) }
 }
 
 function groupProblem(t: Translate, own: Container | undefined, kind: Kind, name: string) {
@@ -108,9 +114,10 @@ export default function UseSharedDrawer({
     variable: one.variable,
     key: one.key,
   })
+  const disabled = !name || one.missing
   const review = () => {
     setTried(true)
-    if (!change) return
+    if (disabled || !change) return
     step.plan({
       title: t("useShared.planTitle", name, service.name),
       service: workload,
@@ -124,7 +131,7 @@ export default function UseSharedDrawer({
       onClose={onClose}
       title={t("useShared.title", service.name)}
       description={t("useShared.lead")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!name} />}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={disabled} />}
     >
       <ReviewForm onReview={review}>
         <GroupField
@@ -217,12 +224,15 @@ function GroupField({
 
 /** One key of a group, and the variable it goes in: the key's name until another is typed. */
 function useOneKey(project: string, kind: Kind, name: string, wanted: boolean) {
-  const keys = useKeys(project, kind, name, wanted)
+  const { keys, unread } = useKeys(project, kind, name, wanted)
   const [key, setKey] = useState<string>()
   const [variable, setVariable] = useState<string>()
   const picked = key && keys.includes(key) ? key : keys[0]
   return {
     keys,
+    unread,
+    /** It is wanted, and there is none to use. */
+    missing: wanted && (!!unread || !picked),
     key: picked,
     setKey,
     variable: (variable ?? picked ?? "").trim(),
@@ -232,6 +242,7 @@ function useOneKey(project: string, kind: Kind, name: string, wanted: boolean) {
 
 function OneKeyFields({ one, errors }: { one: ReturnType<typeof useOneKey>; errors: string[] }) {
   const t = useT()
+  if (one.unread) return <Problem error={one.unread} />
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <FormField label={t("useShared.key")}>

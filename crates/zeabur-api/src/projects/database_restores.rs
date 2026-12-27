@@ -6,9 +6,12 @@
 //! ([`zeabur_modules::database_restore`]); the original does not change.
 //!
 //! The backup holds some passwords of the original (MongoDB's system users, MySQL's app user,
-//! MariaDB's `root`), so the new database gets a Secret of its own with the same values. The
-//! draft names the Secret and its keys, and the apply reads the values as the person: they never
-//! travel through the browser.
+//! MariaDB's `root` and app user), so the new database gets Secrets of its own with the same
+//! values. The draft names each Secret and its keys, and the apply reads the values as the person:
+//! they never travel through the browser.
+//!
+//! `POST …/restore/again/plan`, on the new database, restores the same backup into it again after
+//! its restore failed.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +26,7 @@ use zeabur_modules::backups::Location;
 use zeabur_modules::database_restore::{KeptSecret, NoPoint, Point, copy};
 use zeabur_modules::database_standing::standing;
 use zeabur_modules::databases::Engine;
-use zeabur_plan::{Change, Draft, Random, RandomEncoding, SecretValues};
+use zeabur_plan::{Change, Draft, SecretValues};
 
 use super::database_changes::{find_with_backups, labelled, unread};
 use super::volume_backups::{internal, missing, refused};
@@ -96,6 +99,15 @@ pub(crate) async fn restore(
              its backups in another place. Set its backups to that place again, then restore it.",
             endpoint.as_deref().unwrap_or("the default endpoint")
         )),
+        NoPoint::PlaceUnknown if engine == Engine::Postgresql => refused(format!(
+            "The backup settings of database {name} changed after this backup, so it isn't known \
+             whether the backup is still where they point. Once the next backup of the database \
+             has finished, Zeabur OSS checks again."
+        )),
+        NoPoint::PlaceUnknown => refused(format!(
+            "Nothing records where this backup of database {name} is stored, so Zeabur OSS can't \
+             restore it."
+        )),
         NoPoint::OutsideRange(at) => {
             refused(format!("The backups of database {name} do not reach {at}."))
         }
@@ -103,20 +115,8 @@ pub(crate) async fn restore(
     let new = form.name.as_str();
     let made = copy(&database, &project, new, &point).map_err(|e| internal("new database", &e))?;
     let mut changes = Vec::new();
-    if let Some(kept) = &made.kept {
+    for kept in &made.kept {
         changes.push(kept_secret(cluster, &project, new, kept).await?);
-    }
-    if let Some(secret) = made.password {
-        let password = Random {
-            bytes: 18,
-            encoding: RandomEncoding::Base64url,
-        };
-        changes.push(Change::Create {
-            object: empty_secret(new, secret)?,
-            yaml: None,
-            generate: BTreeMap::from([("password".to_owned(), password)]),
-            copy_from: None,
-        });
     }
     changes.extend(made.objects.into_iter().map(|object| Change::Create {
         object,
@@ -125,6 +125,41 @@ pub(crate) async fn restore(
         copy_from: None,
     }));
     Ok(Json(Draft::of(changes)))
+}
+
+/// The restore of the same backup into this database again, read as the person: only when every
+/// restore into it failed. The operator of MongoDB makes the database first and restores into it,
+/// so the database is there and may be empty.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/restore/again/plan", tag = "projects",
+    operation_id = "planDatabaseRestoreAgain",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("engine" = String, Path, description = "`mongodb`"),
+           ("name" = String, Path, description = "The database the backup was restored into")),
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
+pub(crate) async fn again(
+    Person(cluster): Person,
+    Path((project, engine, name)): Path<(String, Engine, String)>,
+) -> Result<Json<Draft>, ApiError> {
+    let (database, backups_error) =
+        find_with_backups(cluster.as_ref(), &project, engine, &name).await?;
+    if let Some(status) = backups_error {
+        return Err(unread(status));
+    }
+    let failure = database
+        .restored
+        .and_then(|restored| restored.failure)
+        .ok_or_else(|| {
+            refused(format!(
+                "Database {name} has no failed restore to try again, or another restore into it \
+                 runs or has succeeded."
+            ))
+        })?;
+    Ok(Json(Draft::of(vec![Change::Create {
+        object: failure.again,
+        yaml: None,
+        generate: BTreeMap::new(),
+        copy_from: None,
+    }])))
 }
 
 /// The copy of the Secret `kept` names, for the database `database`.

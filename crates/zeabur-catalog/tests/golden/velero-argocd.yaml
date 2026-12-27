@@ -1,4 +1,13 @@
 # Apply in the namespace Argo CD runs in (argocd).
+# Run these commands once, before you apply this file the first time. kubectl refuses to
+# create a Secret that exists, and its values stay.
+#   kubectl create namespace velero
+# cloud: Velero reads the bucket's credentials for the location in the settings from this AWS-style credentials file. Leave it empty when Zeabur's Backups page sets the location.
+#   kubectl -n velero create secret generic velero-credentials --from-literal=cloud='<cloud>'
+# ca.crt: The CA certificate, in PEM, that signs the S3 endpoint's certificate, such as a self-hosted MinIO's own CA. Leave it empty for a store with a public certificate.
+#   kubectl -n velero create secret generic velero-ca --from-literal=ca.crt='<ca.crt>'
+# key: The S3 server encrypts every backup object, Secrets included, with this SSE-C key. The AWS plugin needs exactly 32 bytes.
+#   kubectl -n velero create secret generic velero-backup-key --from-literal=key="$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=')"
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -8,36 +17,6 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
     zeabur.com/platform: "true"
   name: velero
----
-# Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
-# cloud: Velero reads the bucket's credentials for the location in the settings from this AWS-style credentials file. Leave it empty when Zeabur's Backups page sets the location.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: velero-credentials
-  namespace: velero
-stringData:
-  cloud: "<cloud>"
----
-# Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
-# ca.crt: The CA certificate, in PEM, that signs the S3 endpoint's certificate, such as a self-hosted MinIO's own CA. Leave it empty for a store with a public certificate.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: velero-ca
-  namespace: velero
-stringData:
-  ca.crt: "<ca.crt>"
----
-# Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
-# key: The S3 server encrypts every backup object, Secrets included, with this SSE-C key. The AWS plugin needs exactly 32 bytes.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: velero-backup-key
-  namespace: velero
-stringData:
-  key: "<random: openssl rand -base64 24 | tr '+/' '-_' | tr -d '='>"
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

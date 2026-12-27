@@ -47,6 +47,7 @@ instant-xml.workspace = true
 json-patch.workspace = true
 # The kubeconfig of the tools pod.
 kube.workspace = true
+md-5.workspace = true
 pastey.workspace = true
 rusty-s3.workspace = true
 rustls.workspace = true

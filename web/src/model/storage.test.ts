@@ -6,6 +6,7 @@ import {
   chosenClass,
   classNamed,
   copiesOf,
+  lacksClass,
   offeredClasses,
   placementOf,
   type ProjectStorage,
@@ -84,6 +85,15 @@ describe("classes", () => {
     expect(chosenClass(storage, "longhorn")).toBe("longhorn")
     expect(chosenClass(refused, undefined)).toBeUndefined()
   })
+})
+
+test("a class has to be named only when the cluster is known to have no default", () => {
+  const noDefault = { ...storage, classes: { items: [longhorn] } }
+  expect(lacksClass(noDefault, undefined)).toBe(true)
+  expect(lacksClass(noDefault, "longhorn")).toBe(false)
+  expect(lacksClass(storage, undefined)).toBe(false)
+  expect(lacksClass(refused, undefined)).toBe(false)
+  expect(lacksClass(undefined, undefined)).toBe(false)
 })
 
 describe("a new database's class", () => {
