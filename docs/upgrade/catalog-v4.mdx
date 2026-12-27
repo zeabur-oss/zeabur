@@ -1,25 +1,32 @@
 ---
-title: Move to Catalog v4
-description: Keep backups running, check which projects use SeaweedFS and update a Catalog mirror for Zeabur OSS v0.4.0.
+title: Prepare Velero, SeaweedFS and your own Catalog for v0.4.0
+description: Move Velero's storage location out of its settings, choose which projects can use SeaweedFS, and change the address of your own Zeabur Catalog, with kubectl and helm.
 ---
 
-Zeabur OSS v0.4.0 reads Catalog v4. Check the sections that apply to you before upgrading. If Flux, Argo CD or Helm manages a component, make the changes there.
+Zeabur OSS v0.4.0 reads Zeabur Catalog v4. Look at these three things. Each section starts with a check that tells you whether your cluster is affected. Run these checks before you upgrade Zeabur OSS:
 
-The commands assume a cluster administrator using Bash or Zsh, Helm 4 and kubectl. Run each section in one shell. For the final component updates, use zeaburctl v0.4.0.
+| What | When |
+| --- | --- |
+| [Velero](#velero) with a storage location in its settings | After you upgrade Zeabur OSS, before you update Velero |
+| [SeaweedFS](#seaweedfs) that works only in its own namespace | Only if you want projects to use it |
+| [Your own copy of Zeabur Catalog](#your-own-catalog) | Together with the upgrade of Zeabur OSS |
+
+You need `kubectl` and `helm` with cluster administrator rights, in `bash` or `zsh`. To update Velero or SeaweedFS without the interface, you also need `zeaburctl` of the same version as Zeabur OSS, on a computer that can reach the public Zeabur Catalog.
+
+Run the commands of one section in order and in the same shell, because later ones use what earlier ones define. Go on only when the check of a step holds. No command prints a key.
+
+The steps are for components that Zeabur OSS installed. If Flux, Argo CD or your own `helm install` runs a component, change the same values there.
 
 ## Velero
 
-If Velero's settings still hold a backup location, updating would stop backups. Move the location to **Cluster → Backups** first. Your backups stay in the bucket.
+Velero from Catalog v4 no longer reads its S3 keys from its settings. If you updated it while the storage location is still in the settings, backups would stop, so Zeabur OSS v0.4.0 blocks that update. These steps move the location to where **Cluster** → **Backups** keeps it. The backups in the bucket stay as they are.
 
-### In the interface
+<Steps>
+<Step>
 
-Use the first two steps while still on v0.3. If you already upgraded Zeabur OSS, use the commands below. The update stays blocked until Helm has applied the empty list.
+### See whether Velero is affected
 
-1. Open **Cluster → Components → Velero → Other settings and YAML**. Record the bucket, endpoint, region and folder. If `configuration.backupStorageLocation` is missing or empty, skip to step 3. Otherwise, save a copy of the encryption key as shown below. Set only that list to `[]`, save and wait for Helm to finish.
-2. Under **Cluster → Backups → Where backups go**, edit the same location. Enter the S3 keys again and supply the private CA if needed. Review and apply. Wait for a successful connection.
-3. [Upgrade Zeabur OSS](steps.mdx), then update Velero in **Cluster → Components**. Check a new backup and [restore from an older one](../cluster/backups.mdx).
-
-### 1. Compare installed and stored settings
+The first command reads the values that Helm installed. The second reads the settings that Zeabur OSS stores.
 
 ```sh
 in_settings() { helm get all velero -n velero --template '{{range .Release.Config.configuration.backupStorageLocation}}{{.name}} {{.bucket}}{{"\n"}}{{end}}'; }
@@ -27,9 +34,17 @@ in_settings
 kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.values.configuration.backupStorageLocation[*]}{.name} {.bucket}{"\n"}{end}'
 ```
 
-Both commands should print the same location and bucket, such as `default backups`. If both succeed with no output, update as usual. If only the first prints a location, update Velero once while still on v0.3, then run both again. If they differ in another way, stop. Check where those values come from, including any `valuesContent`.
+- **Both print the same line, such as `default backups`:** Velero is affected. Go on.
+- **The first prints nothing, and the second prints nothing or says `NotFound`:** Velero isn't affected. Update it as usual.
+- **Only the first prints a line:** run `kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}'`. If it prints settings and Zeabur OSS is still on v0.3, update Velero there once, then run both commands again. If it prints nothing, or Zeabur OSS is already on v0.4, stop as in the next case.
+- **Anything else:** the location comes from somewhere these steps don't cover, such as `valuesContent` written by hand. Stop, and ask the person who set it up.
 
-### 2. Save the settings and encryption key
+</Step>
+<Step>
+
+### Save what is there
+
+This writes three files and changes nothing in the cluster.
 
 ```sh
 umask 077
@@ -41,9 +56,19 @@ kubectl -n velero get secret velero-backup-key -o go-template='{{len (index .dat
 kubectl -n velero get backups.velero.io -o custom-columns=NAME:.metadata.name,PHASE:.status.phase
 ```
 
-Keep `backup-key.yaml` securely outside the cluster. You need it to read the backups. Check that all three files contain data, the number is `44` (32 bytes encoded in base64) and no backup is `InProgress`. Stop if the length differs. Wait for any running backups to finish.
+`backup-key.yaml` holds the key that encrypts every backup. Keep a copy outside the cluster, because nobody can read the backups without it.
 
-### 3. Clear only the location list
+**Check:** the number is `44`, and every backup has ended: its phase is `Completed`, `PartiallyFailed`, `Failed` or `FailedValidation`.
+
+- **The number is different:** stop. This isn't the key that the backups need.
+- **A backup has another phase, or none:** wait until it ends.
+
+</Step>
+<Step>
+
+### Empty the list in the settings
+
+This sets `configuration.backupStorageLocation` to an empty list and leaves your other settings. The cluster then runs Helm with the new settings, and Helm keeps the location itself. With `failurePolicy: retry`, the cluster tries a failed run again. Without it, the cluster would uninstall Velero first.
 
 ```sh
 kubectl -n kube-system patch helmchartconfig velero --type=merge --field-manager=zeabur-settings \
@@ -54,9 +79,25 @@ helm status velero -n velero | grep '^STATUS'
 kubectl -n velero get backupstoragelocation default
 ```
 
-`failurePolicy: retry` keeps the release installed if Helm fails. Check that `in_settings` prints nothing and the status is `deployed`. Otherwise, check `kubectl -n kube-system logs job/helm-install-velero --tail=30`. If `default` is missing, recreate it in step 5.
+**Check:** `in_settings` prints nothing, the status is `deployed`, and the location `default` is still listed.
 
-### 4. Copy the keys and certificate
+- **`in_settings` still prints a line:** see why Helm failed with `kubectl -n kube-system logs job/helm-install-velero --tail=30`.
+- **The location is gone:** go on. [Point the location to the copied keys](#point-the-location-to-the-copied-keys) shows how to create it again. The backups are still in the bucket.
+
+</Step>
+<Step>
+
+### Copy the keys
+
+First see which keys the location uses:
+
+```sh
+kubectl -n velero get backupstoragelocation default -o jsonpath='{.spec.credential.name}{"\n"}'
+```
+
+If this prints `zeabur-backup-credentials`, someone changed the location in **Cluster** → **Backups**, and the right keys are already in place. Skip the rest of this step. In the next one, run only the lines that define `validated` and `recheck`, then `recheck`.
+
+Otherwise, copy the S3 keys and the CA certificate into the two Secrets that the Backups page uses. The output shows only the length of each value.
 
 ```sh
 kubectl -n velero get secret velero-credentials -o jsonpath='{.data.cloud}' | base64 --decode |
@@ -70,40 +111,52 @@ for s in velero-credentials zeabur-backup-credentials velero-ca zeabur-backup-ca
 done
 ```
 
-Compare the old and new lengths for `cloud` and `ca.crt`. Each pair must match. For a public certificate with an empty CA, run `kubectl -n velero delete secret zeabur-backup-ca` and use `"caCertRef":null` in the patch below.
+**Check:** each new Secret has the same key and length as the old one: `cloud` for the S3 keys, `ca.crt` for the CA.
 
-If `velero-credentials` is missing, `cloud` is empty or the keys are wrong, use an editor to save the following as `cloud`. Replace both placeholders. Run the commands and check that the length is positive.
+- **`velero-credentials` is missing, or its length is 0:** write the keys to a file named `cloud` with an editor:
 
-```ini
-[default]
-aws_access_key_id=<access key ID>
-aws_secret_access_key=<secret access key>
-```
+  ```ini
+  [default]
+  aws_access_key_id=<access key ID>
+  aws_secret_access_key=<secret access key>
+  ```
 
-```sh
-kubectl -n velero create secret generic zeabur-backup-credentials --from-file=cloud --dry-run=client -o yaml |
-  kubectl apply --server-side --field-manager=zeabur -f - && rm cloud
-kubectl -n velero get secret zeabur-backup-credentials -o go-template='{{len (index .data "cloud")}}{{"\n"}}'
-```
+  Then create the Secret from the file, and delete the file:
 
-### 5. Point the location to the new Secrets
+  ```sh
+  kubectl -n velero delete secret zeabur-backup-credentials --ignore-not-found
+  kubectl -n velero create secret generic zeabur-backup-credentials --from-file=cloud
+  rm cloud
+  ```
+
+- **The length of `ca.crt` is 0:** your storage service doesn't need a CA certificate. Run `kubectl -n velero delete secret zeabur-backup-ca`, and write `"caCertRef":null` in the next step.
+
+</Step>
+<Step>
+
+### Point the location to the copied keys
+
+This makes the location `default` read the new Secrets. The bucket, the address and the encryption stay. `recheck` waits until Velero looks at the bucket again, which takes about a minute.
 
 ```sh
 validated() { kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.lastValidationTime}'; }
 recheck() { was=$(validated); for i in $(seq 40); do [ "$(validated)" != "$was" ] && break; sleep 5; done
   kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.phase} {.status.lastValidationTime} {.status.message}{"\n"}'; }
-```
-
-If `default` still exists, run this patch.
-
-```sh
 kubectl -n velero patch backupstoragelocation default --type=merge -p '{"spec":{
   "credential":{"name":"zeabur-backup-credentials","key":"cloud"},
   "objectStorage":{"caCertRef":{"name":"zeabur-backup-ca","key":"ca.crt"}}}}'
 recheck
 ```
 
-Only if `default` disappeared, use this block instead. Copy the values from `location-before.yaml`, including any `prefix` under `objectStorage`. Leave out `caCertRef` for a public certificate, `s3Url` and `s3ForcePathStyle` for AWS S3, and `customerKeyEncryptionSecret` if it wasn't there before.
+**Check:** the line starts with `Available`, and its time is later than your change.
+
+If it says `Unavailable`, the message names the cause:
+
+- **`AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`:** the keys are wrong, or they aren't allowed to use the bucket. If they are wrong, create the Secret from a file, as in [Copy the keys](#copy-the-keys).
+- **`x509`:** the CA is wrong.
+- **`NoSuchBucket`:** compare the bucket with the one in `location-before.yaml`.
+
+If the location was gone after you emptied the list, run only the lines that define `validated` and `recheck`, then create the location with the values from `location-before.yaml`:
 
 ```sh
 bucket=backups
@@ -131,18 +184,23 @@ EOF
 recheck
 ```
 
-Wait until the status is `Available` and the validation time is newer than your change. For `SignatureDoesNotMatch`, `AccessDenied` or `InvalidAccessKeyId`, repeat step 4 with the correct keys. For `x509`, check the CA. For `NoSuchBucket`, compare the bucket with the saved file.
+Leave out `caCertRef` for a storage service that doesn't need a CA certificate, and `s3Url` and `s3ForcePathStyle` for AWS S3. If `location-before.yaml` has a `prefix`, add it. If it has no `customerKeyEncryptionSecret`, leave that out too.
 
-### 6. Update Velero
+</Step>
+<Step>
 
-[Upgrade Zeabur OSS](steps.mdx) if needed. Keep `-l catalog.zeabur.com/component=velero`. It limits the update to the HelmChart so it can't overwrite `velero-backup-key`.
+### Update Velero
+
+Open **Cluster** → **Components** and update Velero there. To do it without the interface, use `zeaburctl`:
 
 ```sh
 zeaburctl components export velero > velero.yaml
 kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=velero -f velero.yaml
 ```
 
-Check for `helmchart.helm.cattle.io/velero serverside-applied`. If kubectl reports a conflict, check which tool owns that field before proceeding.
+`kubectl apply` prints one line, `helmchart.helm.cattle.io/velero serverside-applied`.
+
+Then wait for the update:
 
 ```sh
 for i in $(seq 60); do sleep 5; [ "$(helm get all velero -n velero --template '{{.Release.Config.credentials.useSecret}} {{.Release.Info.Status}}')" = 'false deployed' ] && break; done
@@ -152,11 +210,18 @@ recheck
 helm get all velero -n velero --template 'useSecret={{.Release.Config.credentials.useSecret}}{{"\n"}}'
 ```
 
-Look for `deployed`, a successful rollout, a newer `Available` check, and `useSecret=false`. If you see `useSecret=true`, the update didn't run. If it fails, check the Job log from step 3.
+**Check:** the status is `deployed`, the rollout succeeds, `recheck` says `Available` with a later time than before, and the last line is `useSecret=false`.
 
-### 7. Test a new backup and an old restore
+- **The last line is `useSecret=true`:** the update didn't run. Make sure that `kubectl apply` printed its line.
+- **`kubectl apply` reports a conflict:** another tool set that field. Find out which one before you change anything.
+- **The status stays `failed`:** see why with `kubectl -n kube-system logs job/helm-install-velero --tail=30`.
 
-Set `project` to a project with ConfigMaps in the oldest completed backup. Run this test only if `check-v4` isn't already in use. It restores only ConfigMaps into that separate namespace.
+</Step>
+<Step>
+
+### Make a backup and read an old one
+
+Set `project` to a project that your oldest completed backup holds. The commands back it up again, and restore only the ConfigMaps of the oldest backup into a new namespace, `check-v4`. If you already have a namespace with this name, use another name in every command that follows. No service starts twice and no domain moves.
 
 ```sh
 project=my-project
@@ -181,15 +246,34 @@ kubectl -n velero wait restores.velero.io/check-v4 --for=jsonpath='{.status.phas
 kubectl -n check-v4 get configmaps
 ```
 
-Both waits should print `condition met` and the expected ConfigMaps should appear. If a wait times out, run `kubectl -n velero get backups.velero.io/after-v4 restores.velero.io/check-v4 -o yaml` and `kubectl -n velero logs deployment/velero --tail=50`. If only the restore fails, compare the encryption key with the saved copy before continuing.
+**Check:** both `wait` commands end with `condition met`, and the project's ConfigMaps are listed.
 
-### 8. Remove the test copy and old Secrets
+If one of them times out, look at the phase and the reason:
 
 ```sh
-kubectl -n velero get deployment velero -o yaml | grep -cE 'velero-credentials|velero-ca'
+kubectl -n velero get backups.velero.io/after-v4 restores.velero.io/check-v4 -o yaml
+kubectl -n velero logs deployment/velero --tail=50
 ```
 
-Continue only if the output is `0`. Otherwise return to step 6. Never delete `velero-backup-key`.
+If only the old backup can't be read, compare `velero-backup-key` with your copy before you do anything else.
+
+To restore a whole project, see [Restore from a backup](../cluster/backups.mdx#restore-from-a-backup).
+
+</Step>
+<Step>
+
+### Remove what is no longer used
+
+First check that neither Velero nor a storage location uses the old Secrets:
+
+```sh
+{ kubectl -n velero get deployment velero -o yaml; kubectl -n velero get backupstoragelocations.velero.io -o yaml; } |
+  grep -cE 'velero-credentials|velero-ca'
+```
+
+**Check:** it prints `0`. If it prints another number, keep the Secrets. Either the update isn't finished, and you go back to [Update Velero](#update-velero), or another storage location still uses them.
+
+Then delete the restored copy and the two old Secrets:
 
 ```sh
 kubectl delete namespace check-v4
@@ -198,24 +282,43 @@ kubectl -n velero delete secret velero-credentials velero-ca
 recheck
 ```
 
-Check for `Available` again. Keep the encryption key safe. The test backup expires after 30 days.
+**Check:** `recheck` still says `Available`, with a later time than before.
+
+Store `backup-key.yaml` somewhere safe outside the cluster, then delete the folder `velero-v4`. The backup `after-v4` expires after 30 days.
+
+</Step>
+</Steps>
 
 ## SeaweedFS
 
-If you turned off **All projects** without picking any projects, the operator watches only `seaweedfs-operator`. In **Cluster → Components → SeaweedFS Operator**, leave that namespace selected to keep the same access. Select the projects you need. Clearing the selection lets the operator read and write every Secret in the cluster.
+Catalog v4 asks one question instead of two: which projects can use SeaweedFS. An empty list means all projects.
 
-### Check the projects
+If `rbac.clusterWide` is off today and no project is chosen in `watchNamespaces`, SeaweedFS works only in its own namespace. The update doesn't change that, and the form then shows `seaweedfs-operator` as the only project. If that is what you want, update SeaweedFS as usual. To let projects use it, choose them in the form after the update, or follow these steps.
+
+<Steps>
+<Step>
+
+### See whether SeaweedFS is affected
+
+The second command lists the projects that already use SeaweedFS. Include each of them in the next step.
 
 ```sh
 helm get all seaweedfs-operator -n seaweedfs-operator --template 'clusterWide={{.Release.Config.rbac.clusterWide}} projects={{.Release.Config.watchNamespaces}}{{"\n"}}'
 kubectl get seaweeds.seaweed.seaweedfs.com -A
 ```
 
-Look for `clusterWide=false` with `projects=<no value>`, `<nil>` or `[]`. Include every project listed by kubectl. Each namespace must exist.
+SeaweedFS works only in its own namespace if the first line says `clusterWide=false` and `projects=<no value>`, `projects=<nil>` or `projects=[]`.
 
-### Choose projects and verify access
+</Step>
+<Step>
 
-Replace the example list with your namespaces, such as `'["shop","blog"]'` or `'["seaweedfs-operator"]'`. For all projects use `projects='[]'` and `"clusterWide":true` together.
+### Choose the projects
+
+Set `projects` to one of these:
+
+- **Some projects:** list them, such as `'["shop","blog"]'`. Each namespace must exist.
+- **Only its own namespace, as today:** `'["seaweedfs-operator"]'`.
+- **All projects:** `'[]'`, and write `"clusterWide":true` in the command. SeaweedFS Operator can then read every Secret in the cluster.
 
 ```sh
 projects='["my-project"]'
@@ -223,6 +326,13 @@ was=$(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Relea
 kubectl -n kube-system patch helmchartconfig seaweedfs-operator --type=merge --field-manager=zeabur-settings \
   -p '{"spec":{"failurePolicy":"retry","values":{"rbac":{"clusterWide":false},"watchNamespaces":'"$projects"'}}}'
 ```
+
+The cluster then runs Helm with the new settings. With `failurePolicy: retry`, the operator stays when a run fails. Without it, one wrong name in the list uninstalls the operator.
+
+</Step>
+<Step>
+
+### Check the projects
 
 ```sh
 for i in $(seq 60); do sleep 5; case $(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}} {{.Release.Info.Status}}') in "$was "*) ;; *deployed) break ;; esac; done
@@ -232,11 +342,16 @@ kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.s
 kubectl get rolebindings -A | grep seaweedfs-operator
 ```
 
-Look for `deployed`, a successful rollout, your projects listed in `--watch-namespaces`, and a RoleBinding in each project. If you chose all projects, that flag won't appear. If nothing changed, check `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30`. Correct any missing namespace and repeat the patch.
+**Check:** the status is `deployed`, `--watch-namespaces` names your projects, and each project has a RoleBinding. If you chose all projects, there is no `--watch-namespaces`, and no RoleBinding in the projects.
+
+If the arguments haven't changed, see why with `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30`. The usual cause is a namespace that doesn't exist. Correct the list, and run [Choose the projects](#choose-the-projects) again.
+
+</Step>
+<Step>
 
 ### Update SeaweedFS
 
-After upgrading Zeabur OSS, update SeaweedFS in **Cluster → Components** or run the following commands.
+Open **Cluster** → **Components** and update SeaweedFS there. Your projects stay. To do it without the interface, use `zeaburctl`:
 
 ```sh
 was=$(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}}')
@@ -244,7 +359,7 @@ zeaburctl components export seaweedfs-operator > seaweedfs.yaml
 kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml
 ```
 
-Expect `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`. If there's an ownership conflict, resolve it in the tool that manages that field before you continue.
+`kubectl apply` prints one line, `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`. Then wait for the update:
 
 ```sh
 want=$(kubectl create --dry-run=client -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml -o jsonpath='{.spec.version}')
@@ -256,22 +371,46 @@ kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.s
 kubectl get rolebindings -A | grep seaweedfs-operator
 ```
 
-Check that `now` shows the chart version you want and `deployed`. Check the projects and RoleBindings again. If the revision didn't change, the chart may already be up to date. If the version differs or Helm reports `failed`, check the apply output and the same Job log.
+**Check:** `now` shows the wanted chart version and `deployed`, `--watch-namespaces` names your projects, and each project has a RoleBinding. If you chose all projects, there is no `--watch-namespaces`, and no RoleBinding in the projects.
 
-## Zeabur Builder
+- **`now` starts with the same number as `before`:** nothing changed. If the chart version is already the wanted one, there was nothing to update. Otherwise, make sure that `kubectl apply` printed its line, and read `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30`.
+- **The status is `failed`:** read the same log. The operator from before the update keeps running.
+- **`kubectl apply` reports a conflict:** another tool set that field. Find out which one before you change anything.
 
-If `helm -n builder-system get values builder` shows `agent.enabled: true`, [keep the AI builder](https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/) before updating. The component form now sets the build cache. The model's API key stays in its Secret.
+</Step>
+</Steps>
 
-## Your own Catalog address
+## Your own Catalog
+
+Only if you [host a copy of Zeabur Catalog](../cluster/components.mdx#use-a-mirror). Zeabur OSS v0.4.0 reads the files under `/v4/` instead of `/v3/`.
+
+<Steps>
+<Step>
+
+### See which address is set
+
+The first line is the address you set. The second is the one Zeabur OSS uses.
 
 ```sh
 helm get all zeabur -n zeabur --template '{{.Release.Config.catalog.url}}{{"\n"}}'
 kubectl -n zeabur get deployment zeabur -o jsonpath='{range .spec.template.spec.containers[*].env[?(@.name=="ZEABUR_CATALOG_URL")]}{.value}{"\n"}{end}'
 ```
 
-The first command shows the configured URL. The second shows the URL in use. If you haven't set a custom URL, the new chart sets it for you. For a mirror, unpack the Catalog release's `api-v4.tar.gz` beside `v3` first. Keep both folders until every installation uses v4.
+If the first line is an address, go on. If it says `<no value>`, or if `helm` reports that `catalog` is nil, you set no address, and the new version brings the right one.
 
-Set `url` to your mirror address and update it during the upgrade. Zeabur OSS restarts and everyone signs in again.
+</Step>
+<Step>
+
+### Serve the new files
+
+Download `api-v4.tar.gz` from the [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases), and unpack it next to your `v3` folder. Keep `v3` until every Zeabur OSS that reads it is on v0.4.0.
+
+</Step>
+<Step>
+
+### Upgrade Zeabur OSS with the new address
+
+This upgrades Zeabur OSS and changes the address in one go. Your other values stay. Everyone signs in again.
 
 ```sh
 version=0.4.0
@@ -281,4 +420,15 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur --version $version \
 kubectl -n zeabur rollout status deployment/zeabur --timeout=180s
 ```
 
-Run the two checks again. Both URLs should end in `/v4/`. **Cluster → Components** should show the Catalog version and download time. If it doesn't, check `curl -fsS "${url}catalog.json"` and the certificate trust chain in Zeabur OSS.
+**Check:** run the commands of [See which address is set](#see-which-address-is-set) again. Both lines show the address that ends in `/v4/`. **Cluster** → **Components** shows the version of the Catalog and when it was downloaded.
+
+If the page can't download the Catalog, read `catalog.json` from your address, on a computer that trusts the certificate:
+
+```sh
+curl -fsS https://catalog.example.internal/v4/catalog.json
+```
+
+If this works, check that Zeabur OSS trusts the CA of the certificate. See [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
+
+</Step>
+</Steps>

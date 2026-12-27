@@ -1,7 +1,7 @@
 ---
-default: patch
+default: major
 ---
 
-# Move the backup location before updating Velero
+# Move Velero's storage location before you update Velero
 
-Zeabur OSS blocks the update while Velero’s settings still hold a backup location. The upgrade guide shows how to move it and check that backups work.
+Zeabur OSS blocks the update of Velero while the storage location is still in its settings, because backups would stop. The upgrade guide shows how to move the location and test your backups.

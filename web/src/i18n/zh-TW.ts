@@ -1940,6 +1940,8 @@ export const zhTW: Messages = {
   "components.registryAddress": "映像檔倉庫位址",
   "components.yaml": "其他設定（YAML）",
   "components.useDefault": "恢復預設值",
+  "components.moveLocation": "移動存放位置",
+  "components.keepAgent": "保留 AI 建置器",
   "components.onePerLine": "每行一個。",
   "components.badItem": (item) => `「${item}」的格式不對。`,
   "components.noNamespaces": "沒有可以選擇的 Namespace。",
@@ -5372,9 +5374,9 @@ export const zhTW: Messages = {
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
   "sentence.problem.summary.veleroLocation": () =>
-    "Velero 的設定裡還有備份位置，直接更新會讓備份停止。請先把備份位置移出設定，再更新。步驟請看 https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero",
+    "Velero 的設定裡還有備份存放位置，直接更新會讓備份停止。請先把存放位置移出設定，再更新。",
   "sentence.problem.summary.builderAgent": () =>
-    "請先保留 AI 建置器，再更新 Zeabur Builder。步驟請看 https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/",
+    "從這個版本起，AI 建置器改由你自己管理，設定裡還開著它就無法更新。請先照步驟保留 AI 建置器，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>

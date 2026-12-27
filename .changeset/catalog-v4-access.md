@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# Check what a component can access
+# See what a component can access before you install it
 
-The component page shows the access a component needs before you install it.
+The component page now says what the component can read and change in your cluster.

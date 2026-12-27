@@ -2127,6 +2127,8 @@ export const en = {
   "components.registryAddress": "Registry address",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
+  "components.moveLocation": "Move the storage location",
+  "components.keepAgent": "Keep the AI builder",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” isn't in the right format.`,
   "components.noNamespaces": "No namespaces to choose from.",
@@ -5942,9 +5944,9 @@ export const en = {
   "sentence.problem.summary.replaced": (p: P) =>
     `${p.name} is another object with the same name. The one you reviewed is gone.`,
   "sentence.problem.summary.veleroLocation": () =>
-    "Velero's settings still hold a backup location, and this update would stop your backups. First move the location out of the settings, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero",
+    "Velero's settings still hold a storage location, and this update would stop your backups. Move the location out of the settings first, then update.",
   "sentence.problem.summary.builderAgent": () =>
-    "Keep the AI builder before updating Zeabur Builder. Follow https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/",
+    "From this version on, you manage the AI builder yourself, so this update can't go ahead while it's still turned on in the settings. Follow the steps to keep the AI builder, then update.",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>

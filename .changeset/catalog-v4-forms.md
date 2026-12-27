@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# Components and templates use the same form
+# Components and templates have the same kind of form
 
-Component settings now use the labels, descriptions and groups from the Catalog. You can still edit other chart settings in YAML.
+The settings of a component now have names, descriptions and groups, as in a template. You can still set the chart's other values in YAML.

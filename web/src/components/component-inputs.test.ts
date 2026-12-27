@@ -229,8 +229,27 @@ describe("The form of a release with inputs", () => {
       ],
     })
     expect(render(held)).toContain("this update would stop your backups")
-    expect(render(held)).toContain("catalog-v4#velero")
+    expect(render(held)).toContain(
+      'href="https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4/#velero"',
+    )
     expect(isOtherRefused(fields(held), {})).toBe(false)
+  })
+
+  test("links to the steps that keep the AI builder", () => {
+    const held = release({
+      component: "zeabur-builder",
+      release: "builder",
+      patches: {},
+      problems: [
+        {
+          ...refusal("agent.enabled", "fallback"),
+          summary: { key: "problem.summary.builderAgent", params: {} },
+        },
+      ],
+    })
+    expect(render(held)).toContain(
+      'href="https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/"',
+    )
   })
 
   test("shows a generated address as text", () => {

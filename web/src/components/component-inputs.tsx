@@ -1,6 +1,7 @@
 import { type ComponentProps, lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
+import { DocsLink } from "@/components/docs-link"
 import { FormField } from "@/components/form-field"
 import { InputField, InputGroup } from "@/components/input-field"
 import { StorageClassField, useStorage } from "@/components/storage-class"
@@ -103,9 +104,20 @@ export function MainInputs(props: InputsProps) {
             </p>
           ))}
           {r.problems.filter(isUpgrade).map((problem) => (
-            <p key={problem.at} role="alert" className="type-body text-pretty text-destructive">
-              {wordsOf(t, problem)}
-            </p>
+            <div key={problem.at} className="flex flex-col gap-1">
+              <p role="alert" className="type-body text-pretty text-destructive">
+                {wordsOf(t, problem)}
+              </p>
+              {problem.summary?.key === VELERO_LOCATION ? (
+                <DocsLink page="upgrade/catalog-v4" anchor="velero">
+                  {t("components.moveLocation")}
+                </DocsLink>
+              ) : (
+                <DocsLink product="builder" page="operations/upgrade-ai-builder">
+                  {t("components.keepAgent")}
+                </DocsLink>
+              )}
+            </div>
           ))}
         </div>
       ))}
@@ -258,9 +270,10 @@ export function OtherInputs({ fields, values, checked, onChange }: InputsProps) 
   ))
 }
 
+const VELERO_LOCATION = "problem.summary.veleroLocation"
+
 const isUpgrade = (p: Schemas.ReleaseProblem) =>
-  p.summary?.key === "problem.summary.veleroLocation" ||
-  p.summary?.key === "problem.summary.builderAgent"
+  p.summary?.key === VELERO_LOCATION || p.summary?.key === "problem.summary.builderAgent"
 
 export const isOtherRefused = (fields: Fields, values: Values) =>
   fields.releases.some((r) => editorProblems(fields, r, values).length > 0)

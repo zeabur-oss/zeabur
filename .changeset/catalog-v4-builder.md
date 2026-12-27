@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# The Builder form shows the registry address and cache settings
+# Set the build cache in Zeabur Builder's form
 
-You can change the build cache size and storage class. The registry keeps its address across updates.
+The form now has the size and the storage class of the build cache, and shows the registry address. The address stays the same after an update.

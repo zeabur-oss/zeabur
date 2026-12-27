@@ -1,7 +1,7 @@
 ---
-default: patch
+default: major
 ---
 
-# Zeabur OSS reads Catalog v4
+# Zeabur OSS reads Zeabur Catalog v4
 
-If you host your own Catalog, publish the v4 files and change your Catalog address to end in /v4/ when you upgrade.
+If you host your own copy of Zeabur Catalog, serve the v4 files and set an address that ends in `/v4/` when you upgrade.

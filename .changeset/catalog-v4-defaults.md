@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# Clear a setting to use its default
+# Clear a setting to go back to its default
 
-Clearing a component field restores its default and keeps the other values you added in YAML.
+When you clear a field of a component, its default applies again. Values that you added in YAML stay.
