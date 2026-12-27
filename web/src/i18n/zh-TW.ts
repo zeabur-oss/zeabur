@@ -5289,7 +5289,7 @@ export const zhTW: Messages = {
   "sentence.problem.conflict.fix.inUse": () => "先刪除這些物件，再移除一次。",
   "sentence.problem.conflict.fix.removeFirst": () => "先移除這些物件，再重新移除。",
   "sentence.problem.conflict.fix.alreadyExists": () =>
-    "部署到別的專案。可以自己取名時，也可以改用別的名稱。",
+    "改用別的專案。名稱可以改的話，也可以換一個。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器開始執行。如果一直沒有執行，容器的日誌和事件會說明原因。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍後再試一次。",

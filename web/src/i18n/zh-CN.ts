@@ -5274,7 +5274,7 @@ export const zhCN: Messages = {
   "sentence.problem.conflict.fix.inUse": () => "先删除这些对象，再重新移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "先移除这些对象，再重新移除。",
   "sentence.problem.conflict.fix.alreadyExists": () =>
-    "部署到其他项目。可以自己命名时，也可以换一个名称。",
+    "改用其他项目。如果名称可以修改，也可以换一个名称。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器开始运行。如果一直没有运行，容器的日志和事件会说明原因。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍后重试。",
