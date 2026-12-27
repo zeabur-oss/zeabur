@@ -10,10 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
+use zeabur_api::projects::writes::covers;
+use zeabur_graph::controller_of;
 use zeabur_kube::k8s_openapi::api::admissionregistration::v1::ValidatingAdmissionPolicyBinding;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
-use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod, PodSpec, PodTemplateSpec, Service};
+use zeabur_kube::k8s_openapi::api::core::v1::{
+    Namespace, Pod, PodSpec, PodTemplateSpec, Secret, Service,
+};
 use zeabur_kube::k8s_openapi::api::networking::v1::{Ingress, IngressSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
@@ -32,12 +36,12 @@ struct Custom<S> {
     spec: Option<S>,
 }
 
+/// A Secret without its values.
 #[derive(Deserialize)]
-struct Certificate {
-    #[serde(default, rename = "commonName")]
-    common_name: String,
-    #[serde(default, rename = "dnsNames")]
-    dns_names: Vec<String>,
+struct SecretName {
+    metadata: ObjectMeta,
+    #[serde(default, rename = "type")]
+    type_: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -370,6 +374,42 @@ impl Reader<'_> {
         self.check.findings.extend(missed.findings);
     }
 
+    /// Names each TLS Secret of a project whose certificate is for a domain of the system. Traefik
+    /// can serve it there: all certificates are in one store.
+    async fn certificates(&mut self, system: &BTreeSet<String>) {
+        let secrets = ResourceRef::of::<Secret>();
+        let projects = &self.projects;
+        let read = self
+            .cluster
+            .list_reduced(&secrets, None, LIMIT, |secret: SecretName| {
+                let namespace = secret.metadata.namespace?;
+                (secret.type_ == "kubernetes.io/tls" && projects.contains(&namespace))
+                    .then_some((namespace, secret.metadata.name?))
+            })
+            .await;
+        let names = match read {
+            Ok(read) => read.unwrap_or_default().items,
+            Err(error) => return self.missed(&secrets, error),
+        };
+        for (namespace, name) in names.into_iter().flatten() {
+            let values = match self.cluster.reveal_secret(&namespace, &name).await {
+                Ok(values) => values,
+                Err(error) if error.is_not_found() => continue,
+                Err(error) => return self.missed(&secrets, error),
+            };
+            let Some(pem) = values.get("tls.crt") else {
+                continue;
+            };
+            if let Some(domain) = system.iter().find(|domain| covers(pem, domain)) {
+                self.check.raise(Status::Warning);
+                self.check.findings.push(format!(
+                    "Secret {namespace}/{name} has a certificate for {domain}, a domain of \
+                     Zeabur's own services"
+                ));
+            }
+        }
+    }
+
     async fn pods_of<K>(&mut self, spec: impl Fn(&K) -> Option<&PodSpec> + Send + Sync)
     where
         K: zeabur_kube::k8s_openapi::Metadata<Ty = ObjectMeta>
@@ -521,20 +561,7 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
             custom,
         )
         .await;
-    reader
-        .look(
-            &ResourceRef::new("cert-manager.io", "v1", "certificates", "Certificate"),
-            |certificate: &Custom<Certificate>, _| {
-                let Some(spec) = &certificate.spec else {
-                    return Vec::new();
-                };
-                let mut names = spec.dns_names.clone();
-                names.push(spec.common_name.clone());
-                taken(&names).into_iter().collect()
-            },
-            custom,
-        )
-        .await;
+    reader.certificates(&domains_of_system).await;
     for group in ["traefik.io", "traefik.containo.us"] {
         reader
             .look(
@@ -592,14 +619,9 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
     reader
         .pods_of(|p: &Pod| {
             // A pod of a workload is named by its workload.
-            let owned = p
-                .metadata
-                .owner_references
-                .iter()
-                .flatten()
-                .next()
-                .is_some();
-            p.spec.as_ref().filter(|_| !owned)
+            p.spec
+                .as_ref()
+                .filter(|_| controller_of(&p.metadata).is_none())
         })
         .await;
 
@@ -651,7 +673,7 @@ mod tests {
             "networking.k8s.io/v1",
             "Ingress",
             "zeabur-identity",
-            &json!({"rules": [{"host": "login.example.com"}]}),
+            &json!({"rules": [{"host": "login.example.com"}, {"host": "shop.example.test"}]}),
         );
         let named = [
             binding("zeabur-project-services", "zeabur-project-services", None),
@@ -688,7 +710,7 @@ mod tests {
                     "HTTPRoute",
                     true,
                 ),
-                served("cert-manager.io", "v1", "certificates", "Certificate", true),
+                served("", "v1", "secrets", "Secret", true),
                 served("traefik.io", "v1alpha1", "middlewares", "Middleware", true),
                 served("seaweed.seaweedfs.com", "v1", "buckets", "Bucket", true),
             ],
@@ -771,15 +793,6 @@ mod tests {
             ),
             (
                 object(
-                    "cert-manager.io/v1",
-                    "Certificate",
-                    "shop",
-                    &json!({"secretName": "x", "dnsNames": ["*.example.com"]}),
-                ),
-                "Certificate shop/x names *.example.com, a domain of Zeabur's own services",
-            ),
-            (
-                object(
                     "seaweed.seaweedfs.com/v1",
                     "Bucket",
                     "shop",
@@ -848,6 +861,34 @@ mod tests {
         ]);
         let check = project_rules(&cluster(objects)).await;
         assert_eq!(check, Check::new(NAME));
+    }
+
+    #[tokio::test]
+    async fn a_certificate_for_a_domain_of_the_system_is_named() {
+        const CERT: &[u8] =
+            include_bytes!("../../../zeabur-api/src/projects/writes/testdata/shop.crt");
+        for (namespace, findings) in [
+            (
+                "shop",
+                vec![
+                    "Secret shop/x has a certificate for shop.example.test, a domain of Zeabur's \
+                     own services",
+                ],
+            ),
+            ("ops", Vec::new()),
+        ] {
+            let cluster = cluster(vec![json!({
+                "apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+                "metadata": {"name": "x", "namespace": namespace},
+            })]);
+            cluster.update(|s| {
+                s.secret_values.insert(
+                    format!("{namespace}/x"),
+                    [("tls.crt".to_owned(), CERT.to_vec())].into(),
+                );
+            });
+            assert_eq!(project_rules(&cluster).await.findings, findings);
+        }
     }
 
     #[tokio::test]

@@ -49,6 +49,7 @@ mod volumes;
 use std::sync::Arc;
 
 use axum::extract::State;
+pub use certificates::covers;
 use creations::served_kinds;
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,

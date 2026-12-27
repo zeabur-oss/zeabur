@@ -102,21 +102,23 @@ spec:
       message: >-
         Add a hostname to this HTTPRoute. Without one it takes every domain of its listener,
         Zeabur's own included.
-    # Some versions of Traefik put these values between backticks into the text of their rule.
+    # Traefik puts these values between backticks or quotes into the text of its rule.
     # https://doc.traefik.io/traefik/reference/routing-configuration/http/routing/rules-and-priority/
     - expression: >-
         variables.system || !variables.ingress || !has(object.spec.rules) ||
-        object.spec.rules.all(r, !has(r.http) || r.http.paths.all(p, !has(p.path) || !p.path.contains('`')))
+        object.spec.rules.all(r, !has(r.http) || r.http.paths.all(p, !has(p.path) || !p.path.matches('[`"]')))
       reason: Invalid
-      message: Remove the backtick from the paths of this Ingress.
+      message: Remove the backtick or the quote from the paths of this Ingress.
     - expression: >-
         variables.system || variables.ingress || !has(object.spec.rules) ||
         object.spec.rules.all(r, !has(r.matches) || r.matches.all(m,
-        (!has(m.path) || !has(m.path.value) || !m.path.value.contains('`')) &&
-        (!has(m.headers) || m.headers.all(h, !h.value.contains('`'))) &&
-        (!has(m.queryParams) || m.queryParams.all(q, !q.name.contains('`') && !q.value.contains('`')))))
+        (!has(m.path) || !has(m.path.value) || !m.path.value.matches('[`"]')) &&
+        (!has(m.headers) || m.headers.all(h, !h.value.matches('[`"]'))) &&
+        (!has(m.queryParams) || m.queryParams.all(q, !q.name.matches('[`"]') && !q.value.matches('[`"]')))))
       reason: Invalid
-      message: Remove the backtick from the paths, headers and query parameters of this HTTPRoute.
+      message: >-
+        Remove the backtick or the quote from the paths, headers and query parameters of this
+        HTTPRoute.
     # Traefik reads the name of an annotation in any case.
     - expression: >-
         variables.system || !variables.ingress || variables.annotations.all(k,

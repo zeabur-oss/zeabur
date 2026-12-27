@@ -297,6 +297,17 @@ pub(crate) fn check(
     })
 }
 
+/// Whether the first certificate in `pem` is one for `host`; `false` when it cannot be read.
+#[must_use]
+pub fn covers(pem: &[u8], host: &str) -> bool {
+    let leaf = CertificateDer::pem_slice_iter(pem).next();
+    let Some((Ok(leaf), Ok(name))) = leaf.map(|leaf| (leaf, ServerName::try_from(host))) else {
+        return false;
+    };
+    ParsedCertificate::try_from(&leaf)
+        .is_ok_and(|parsed| verify_server_name(&parsed, &name).is_ok())
+}
+
 fn pem_text(pem: &str) -> String {
     format!("{}\n", pem.trim())
 }

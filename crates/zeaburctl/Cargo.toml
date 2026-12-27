@@ -18,6 +18,7 @@ ui = ["zeabur-local/ui"]
 zeabur-api.workspace = true
 zeabur-catalog.workspace = true
 zeabur-core.workspace = true
+zeabur-graph.workspace = true
 zeabur-http.workspace = true
 zeabur-kube.workspace = true
 zeabur-local.workspace = true
