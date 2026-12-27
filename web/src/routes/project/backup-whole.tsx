@@ -55,6 +55,14 @@ function useWhole(project: string, data: Data | undefined, rows: (DatabaseRow | 
   return standingWords(t, locale, own?.restorableTo ?? undefined, outcome, holds(t, rows))
 }
 
+/** A newest backup that did not succeed: what happened, not what to restore. */
+const unsettled = {
+  unknown: ["dataBackups.wholeUnknown", "idle"],
+  partiallyFailed: ["clusterBackups.history.partial", "warn"],
+  failed: ["dataBackups.wholeFailed", "warn"],
+  running: ["clusterBackups.cause.running", "progress"],
+} as const
+
 function standingWords(
   t: Translate,
   locale: string,
@@ -62,23 +70,17 @@ function standingWords(
   outcome: Schemas.BackupOutcome | undefined,
   held: string,
 ): { title: string; health: Health; sub: string | undefined } {
+  if (!outcome) return { title: t("dataBackups.waiting"), health: "progress", sub: undefined }
   const time = to ? formatDayTime(to, locale) : undefined
-  const title = time ? t("dataBackups.canRestoreTo", time) : undefined
+  if (outcome === "succeeded")
+    return {
+      title: time ? t("dataBackups.canRestoreTo", time) : t("backups.succeeded"),
+      health: "ok",
+      sub: held,
+    }
+  const [word, health] = unsettled[outcome]
   const sub = time ? t("dataBackups.canRestoreToWith", time, held) : undefined
-  switch (outcome) {
-    case "unknown":
-      return { title: t("dataBackups.wholeUnknown"), health: "idle", sub }
-    case "partiallyFailed":
-      return { title: t("clusterBackups.history.partial"), health: "warn", sub }
-    case "failed":
-      return { title: t("dataBackups.wholeFailed"), health: "warn", sub }
-    case "running":
-      return { title: t("clusterBackups.cause.running"), health: "progress", sub }
-    case "succeeded":
-      return { title: title ?? t("backups.succeeded"), health: "ok", sub: held }
-    default:
-      return { title: t("dataBackups.waiting"), health: "progress", sub: undefined }
-  }
+  return { title: t(word), health, sub }
 }
 
 /** What the whole-project backup copies: the files of a disk only where the server says so. */
