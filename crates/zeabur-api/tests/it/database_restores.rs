@@ -270,13 +270,23 @@ mod tests {
         }
     }
 
-    /// The old primary may have lost what it had not archived, and nothing says whether it did: a
-    /// time from before the next backup can still be tried.
     #[tokio::test]
-    async fn postgresql_can_be_restored_to_a_time_behind_a_possible_gap_in_the_log() {
+    async fn postgresql_stops_one_archive_timeout_before_a_change_of_primary() {
         let cluster = postgresql_promoted_at(true, "2026-10-21T10:00:00Z");
-        let from = json!({"type": "time", "at": "2026-10-21T10:30:00Z"});
-        created(&cluster, "postgresql/pg", from).await;
+        let at = |time: &str| json!({"type": "time", "at": time});
+        created(&cluster, "postgresql/pg", at("2026-10-21T09:55:00Z")).await;
+        for time in [
+            "2026-10-21T09:55:01Z",
+            "2026-10-21T10:00:00Z",
+            "2026-10-21T10:30:00Z",
+        ] {
+            let (status, problem) = draft(&cluster, "postgresql/pg", at(time), "copy").await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+            assert!(
+                problem["detail"].as_str().unwrap().contains("new backup"),
+                "{problem}"
+            );
+        }
     }
 
     /// `postgresql`, whose backup `pg-1` records that it went to `destination`, or nothing.
@@ -368,6 +378,20 @@ mod tests {
                 "{next} {newest}: {run}"
             );
             if known {
+                let at = |time: &str| json!({"type": "time", "at": time});
+                let (status, problem) = draft(
+                    &cluster,
+                    "postgresql/pg",
+                    at("2026-10-22T03:04:59Z"),
+                    "copy",
+                )
+                .await;
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+                assert!(
+                    problem["detail"].as_str().unwrap().contains(after),
+                    "{problem}"
+                );
+                created(&cluster, "postgresql/pg", at(after)).await;
                 // What was archived in another place meanwhile would be missing.
                 assert_eq!(
                     database["backups"]["standing"]["archiveBreak"],

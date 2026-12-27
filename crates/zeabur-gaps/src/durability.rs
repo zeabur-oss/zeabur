@@ -311,16 +311,37 @@ mod tests {
     }
 
     #[test]
-    fn only_a_mount_at_or_above_the_directory_keeps_it() {
+    fn an_image_volume_hides_a_mount_above_it() {
         let kept = |mount: &str, image: &str| {
             data_in_container(image, std::iter::empty(), std::iter::once(mount)).is_none()
         };
-        assert!(kept("/var/lib/postgresql", "postgres:17"));
+        assert!(!kept("/var/lib/postgresql", "postgres:17"));
+        assert!(!kept("/var/lib/postgresql", "postgres:17@sha256:abcd"));
+        assert!(kept("/var/lib/postgresql", "postgres:18"));
+        assert!(!kept("/data", "mongo:8"));
+        assert!(kept("/", "valkey/valkey:8"));
         assert!(kept("/data/", "redis:8"));
+        assert!(!kept("/", "redis:8.4"));
+        assert!(kept("/", "redis:8.6"));
         assert!(kept("/", "redis:8"));
+        assert!(kept("/var/lib/postgresql/18", "postgres:18"));
         assert!(!kept("/var/lib/postgresql/data", "postgres:18"));
         assert!(!kept("/var/lib/mysql/backup", "mysql:8.4"));
         assert!(!kept("/var/lib/mysql-files", "mysql:8.4"));
+    }
+
+    #[test]
+    fn neither_a_disk_nor_scratch_space_above_the_image_volume_holds_the_data() {
+        let mounts = serde_json::json!([{"name": "db", "mountPath": "/var/lib/postgresql"}]);
+        for volumes in [
+            serde_json::json!([{"name": "db", "emptyDir": {}}]),
+            serde_json::json!([{"name": "db", "persistentVolumeClaim": {"claimName": "data"}}]),
+        ] {
+            assert_eq!(
+                gaps(&volumes, &mounts)[0].message.key,
+                "gap.ephemeralData.none"
+            );
+        }
     }
 
     #[test]

@@ -688,6 +688,16 @@ mod tests {
     }
 
     #[test]
+    fn removal_needs_a_majority_of_the_members_that_stay() {
+        let mut down = server("c");
+        down.status.get_or_insert_default().conditions = None;
+        let nodes = [server("a"), server("b"), down];
+        assert!(removal_warnings("a", &nodes).contains(&MaintenanceWarning::NoMajority));
+        assert!(!removal_warnings("c", &nodes).contains(&MaintenanceWarning::NoMajority));
+        assert!(!removal_warnings("a", &nodes[..2]).contains(&MaintenanceWarning::NoMajority));
+    }
+
+    #[test]
     fn k3s_without_the_etcd_role_has_its_data_elsewhere() {
         let k3s = |etcd: bool, name: &str| {
             let mut n = server(name);

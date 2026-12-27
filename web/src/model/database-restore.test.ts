@@ -12,6 +12,7 @@ import {
   restorePoints,
 } from "@/model/database-restore"
 import type { Database } from "@/model/databases"
+import { insideRange } from "@/model/restore-form"
 import type { Service } from "@/model/service"
 
 const run = (name: string, restoreFrom?: string, outcome = "succeeded") => ({
@@ -67,6 +68,30 @@ describe("restore points", () => {
       } as Database["backups"],
     })
     expect(restorePoints(gone)).toEqual([])
+  })
+
+  test("a restore can use either side of an archive break but not the unarchived seconds", () => {
+    const pg = base({
+      backups: {
+        ...base({}).backups,
+        standing: {
+          state: "ok",
+          anyTimeFrom: "2026-10-20T03:00:00Z",
+          restorableTo: "2026-10-25T11:55:00Z",
+          beforeBreakTo: "2026-10-21T09:55:00Z",
+          archiveBreak: {
+            reason: "primaryChanged",
+            at: "2026-10-21T10:00:00Z",
+            completeFrom: "2026-10-22T03:05:00Z",
+          },
+        },
+      },
+    })
+    const accepts = (at: string) => insideRange(new Date(at), recoveryRange(pg))
+    expect(accepts("2026-10-21T09:55:00Z")).toBe(true)
+    expect(accepts("2026-10-21T09:55:01Z")).toBe(false)
+    expect(accepts("2026-10-21T10:00:00Z")).toBe(false)
+    expect(accepts("2026-10-22T03:05:00Z")).toBe(true)
   })
 
   test("a database that archives its log restores to any second of its range, typed in the shown zone", () => {

@@ -406,6 +406,22 @@ mod tests {
     }
 
     #[test]
+    fn an_unnamed_run_counts_for_both_schedules_but_only_the_daily_one_is_late() {
+        let mut db = database(
+            POSTGRES,
+            vec![run("a", Outcome::Succeeded, "2026-10-23T03:00:00Z")],
+        );
+        db.backups.schedules.push(Schedule {
+            name: "shop/weekly".to_owned(),
+            cron: "0 4 * * 0".to_owned(),
+            ..db.backups.schedules[0].clone()
+        });
+        let found = of(&db);
+        assert_eq!(found.state, BackupState::Failing);
+        assert_eq!(found.failing_since, Some(at("2026-10-24T03:00:00Z")));
+    }
+
+    #[test]
     fn an_archived_log_restores_to_now_and_to_the_failure_once_archiving_fails() {
         let mut db = database(
             POSTGRES,

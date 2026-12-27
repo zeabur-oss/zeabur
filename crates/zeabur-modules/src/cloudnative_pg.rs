@@ -1220,6 +1220,65 @@ mod tests {
     }
 
     #[test]
+    fn a_weekly_backup_cannot_hide_a_stopped_daily_schedule() {
+        use crate::database_standing::{BackupState, standing};
+
+        let pg = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg"}, "spec": {"instances": 1, "plugins": [{
+                "name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                "parameters": {"barmanObjectName": "store"}}]}
+        }));
+        let store = object(serde_json::json!({
+            "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+            "metadata": {"name": "store"}, "spec": {"configuration": {"destinationPath": "s3://b/p"}}
+        }));
+        let schedule = |name: &str, cron: &str, made: &str| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+                "metadata": {"name": name, "creationTimestamp": made},
+                "spec": {"schedule": cron, "cluster": {"name": "pg"}}
+            }))
+        };
+        let run = |name: &str, at: &str| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "labels": {"cnpg.io/scheduled-backup": name}},
+                "spec": {"cluster": {"name": "pg"}},
+                "status": {"phase": "completed", "startedAt": at}
+            }))
+        };
+        let old = "2026-10-01T00:00:00Z";
+        let daily = run("daily", "2026-10-23T03:00:00Z");
+        let weekly = run("weekly", "2026-10-25T03:00:00Z");
+        let check = |made: &str, runs: &[DynamicObject]| {
+            let schedules = [
+                schedule("daily", "0 0 3 * * *", made),
+                schedule("weekly", "0 0 3 * * 0", old),
+            ];
+            let db = database("shop", &pg, std::slice::from_ref(&store), &schedules, runs);
+            standing(&db, None, "2026-10-26T09:00:00Z".parse().unwrap())
+        };
+        let stopped = check(old, &[daily.clone(), weekly.clone()]);
+        assert_eq!(stopped.state, BackupState::Failing);
+        assert_eq!(
+            stopped.failing_since,
+            Some("2026-10-24T03:00:00Z".parse().unwrap())
+        );
+        assert_eq!(
+            check(old, std::slice::from_ref(&weekly)).state,
+            BackupState::Ok
+        );
+        assert_eq!(
+            check("2026-10-26T08:00:00Z", &[daily.clone(), weekly.clone()]).state,
+            BackupState::Ok
+        );
+        let mut unnamed = weekly;
+        unnamed.metadata.labels = None;
+        assert_eq!(check(old, &[daily, unnamed]).state, BackupState::Ok);
+    }
+
+    #[test]
     fn a_healthy_cluster_with_its_plugin_store_and_its_own_backups() {
         let pg = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
