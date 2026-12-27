@@ -911,6 +911,40 @@ mod tests {
         }
     }
 
+    /// `SearXNG` and `SillyTavern` give their generated Secret the same name. The second one is
+    /// refused at the review, by the name of that Secret, and the first keeps its values.
+    #[tokio::test]
+    async fn a_template_whose_secret_another_template_made_is_refused_before_a_write() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let deploy = |template: &str| {
+            json!({"op": "template", "template": template, "revision": revision(template),
+                "domain": format!("{template}.example.com")})
+        };
+        let (first, second) = (deploy("searxng"), deploy("sillytavern"));
+        let both = json!({"changes": [first.clone(), second.clone()]});
+        let (status, problem) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&both)).await;
+        assert!(status.is_client_error(), "{problem}");
+        assert!(problem.to_string().contains("app-secrets"), "{problem}");
+
+        plan_and_apply(&app, &json!({"changes": [first]})).await;
+        let state = || cluster.inspect(|s| (s.writes.len(), s.secret_values.clone()));
+        let before = state();
+        let second = json!({"changes": [second]});
+        let (status, problem) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&second)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["summary"]["params"]["objects"], "Secret app-secrets",
+            "{problem}"
+        );
+        // Without that Secret the first template loses its password.
+        let fix = problem["fix"].as_str().unwrap();
+        assert!(fix.contains("another project"), "{problem}");
+        assert!(!fix.contains("elete"), "{problem}");
+        assert_eq!(state(), before);
+    }
+
     /// A template's objects are created: an apply of the same reviewed install again is refused
     /// and keeps the generated values.
     #[tokio::test]

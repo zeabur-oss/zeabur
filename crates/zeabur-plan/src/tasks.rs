@@ -446,7 +446,7 @@ fn controlled_by(job: &Job, uid: &str) -> bool {
 }
 
 /// A Job is finished once its `Complete` or `Failed` condition is true.
-fn finished(job: &Job) -> bool {
+pub(crate) fn finished(job: &Job) -> bool {
     job.status
         .as_ref()
         .and_then(|s| s.conditions.as_ref())

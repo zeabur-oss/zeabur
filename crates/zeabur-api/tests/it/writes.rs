@@ -1358,7 +1358,8 @@ mod tests {
         let objects = [
             json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"},
                 "spec": {"selector": {"app": "web"}, "ports": [{"port": 8080}]}}),
-            json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "other-public-8080"},
+            json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "other-public-8080",
+                    "labels": {"app.kubernetes.io/name": "other", "zeabur.com/service": "other"}},
                 "spec": {"type": "LoadBalancer", "selector": {"app": "other"},
                     "ports": [{"port": 8080}]}}),
         ];
