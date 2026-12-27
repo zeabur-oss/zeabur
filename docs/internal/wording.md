@@ -14,7 +14,8 @@ sends with a problem, the sign-in pages `zeabur` serves, `zeaburctl`'s output an
    variables"); changes that only create say "Create", with the count when there are more than
    one ("Create 3 objects"); several kinds together say "Apply 4 changes". A form whose objects
    are only the means (database backups) says the change in its own words and takes its own verb
-   ("Set up backups"), not the object edits.
+   ("Set up backups"), not the object edits. The service draft bar says **Apply** (套用／应用)
+   and **Details** (詳細資訊／详细信息). The dialog keeps the action verb.
 2. **Limits where they bite.** Warn only before an uncommon or irreversible action, and state the
    real consequence. Whether deleting a disk deletes data depends on its reclaim policy; say what
    is known.

@@ -563,12 +563,11 @@ async fn build_plan(
     claim_edits(&mut plan, ownership);
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
-    let from_yaml = creations::from_yaml(&opened);
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
     let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
     plan.warnings.extend(unproven);
     let risk = risk::weigh_plan(&opened.changes, &plan.objects, &preview);
-    let gaps = if from_yaml {
+    let gaps = if creations::from_yaml(&opened) {
         creations::gaps(project, &plan)
     } else {
         Vec::new()
@@ -576,6 +575,7 @@ async fn build_plan(
     if let Some(candidate) = candidate {
         plan.objects.splice(0..0, candidate.record);
     }
+    secrets::hide_edits(&mut plan, &request)?;
     Ok(PlanResponse {
         plan,
         preview,
@@ -696,6 +696,8 @@ async fn apply_writes(
     in_scope(cluster.as_ref(), project, &writes).await?;
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &changes, &mut writes).await?;
+    super::volume_restores::check_restores(cluster.as_ref(), project, &writes, (state.clock)())
+        .await?;
     let applied = write_plan(&cluster, project, &writes).await?;
     if class == PlanClass::DeleteProject {
         project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
@@ -928,6 +930,11 @@ async fn fill(
         let mut values = Vec::new();
         for fill in &reviewed.fills {
             match fill {
+                Fill::EditedKey { change, key } => {
+                    let value =
+                        secrets::edited_key(&reviewed.target, changes.changes.get(*change), key)?;
+                    values.push((key.clone(), value));
+                }
                 Fill::KeptFile { change } => {
                     files::fill(
                         &reviewed.target,

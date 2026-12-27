@@ -40,7 +40,10 @@ pub(crate) async fn config_maps(
             let name = cm.metadata.name.as_deref().unwrap_or_default();
             ConfigMapView {
                 id: id::resource(&project, ResourceKind::ConfigMap, name),
-                origin: ObjectReference::complete("v1", "ConfigMap", Some(&project), name),
+                origin: ObjectReference {
+                    resource_version: cm.metadata.resource_version,
+                    ..ObjectReference::complete("v1", "ConfigMap", Some(&project), name)
+                },
                 data: cm.data.unwrap_or_default(),
                 binary_keys: cm.binary_data.unwrap_or_default().into_keys().collect(),
             }
@@ -85,6 +88,7 @@ fn keys_of(secret: Secret) -> Option<SecretKeys> {
     let string_data = secret.string_data.unwrap_or_default().into_keys();
     let keys: std::collections::BTreeSet<String> = data.chain(string_data).collect();
     Some(SecretKeys {
+        resource_version: secret.metadata.resource_version,
         name,
         keys: keys.into_iter().collect(),
     })
@@ -100,16 +104,23 @@ pub(crate) async fn reveal_secret(
     Person(cluster): Person,
     Path((project, name)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    let values = cluster.reveal_secret(&project, &name).await.map_err(|e| {
-        read_problem(
-            e,
-            &format!("secret {name}"),
-            get_read("", "secrets", Some(&project), &name),
-        )
-    })?;
+    let read = cluster
+        .reveal_versioned_secret(&project, &name)
+        .await
+        .map_err(|e| {
+            read_problem(
+                e,
+                &format!("secret {name}"),
+                get_read("", "secrets", Some(&project), &name),
+            )
+        })?;
     let body = RevealedSecret {
-        origin: ObjectReference::complete("v1", "Secret", Some(&project), &name),
-        values: values
+        origin: ObjectReference {
+            resource_version: read.resource_version,
+            ..ObjectReference::complete("v1", "Secret", Some(&project), &name)
+        },
+        values: read
+            .values
             .into_iter()
             .map(|(key, bytes)| (key, secret_value(bytes)))
             .collect::<BTreeMap<_, _>>(),
@@ -154,6 +165,7 @@ mod tests {
         assert_eq!(
             keys_of(secret("s3", "Opaque", &["secret-key", "access-key"])),
             Some(SecretKeys {
+                resource_version: None,
                 name: "s3".to_owned(),
                 keys: vec!["access-key".to_owned(), "secret-key".to_owned()],
             })

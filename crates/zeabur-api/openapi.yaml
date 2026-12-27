@@ -5039,6 +5039,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/placement":
     get:
       tags:
@@ -10346,6 +10351,11 @@ components:
             type: string
             enum:
             - data
+          resourceVersion:
+            type:
+            - string
+            - "null"
+            description: The version read by the editor. Omit only for changes without a prior read.
       - type: object
         description: Keep one file across restarts.
         required:
@@ -10369,6 +10379,11 @@ components:
           path:
             type: string
             description: Its absolute path.
+          resourceVersion:
+            type:
+            - string
+            - "null"
+            description: The version of the kept file to replace. Omit to create a new file.
           secret:
             type: boolean
             description: Keep it in a Secret.
@@ -14504,9 +14519,8 @@ components:
     DatabaseArchiveBreak:
       type: object
       description: |-
-        The last event that can leave a gap in a database's log archive. The provider does not say
-        whether there is one. With a gap, a restore to a time behind it fails, and the backups still
-        restore.
+        The first possible gap in the recovery window. One interval covers all known breaks.
+        Individual backups can still be restored by name.
       required:
       - reason
       - at
@@ -14520,9 +14534,9 @@ components:
           - string
           - "null"
           format: date-time
-          description: |-
-            When the first backup after it finished. The log has no gap from here on. Absent until
-            there is one.
+          description: >-
+            The finish time of the first usable backup that began after the last break, if
+            any.
         reason:
           $ref: "#/components/schemas/DatabaseArchiveBreakReason"
           description: What happened.
@@ -14593,14 +14607,20 @@ components:
           - string
           - "null"
           format: date-time
-          description: |-
-            Any time from this one to `restorable_to` can be restored; absent when only the times of
-            backups can.
+          description: >-
+            The first time available for a restore by time, excluding the gap in the
+            archive.
         archiveBreak:
           oneOf:
           - $ref: "#/components/schemas/DatabaseArchiveBreak"
-            description: Why a time may not be reachable, for the times before its `completeFrom`.
+            description: The event that interrupted the archive and when restores resume.
           - type: "null"
+        beforeBreakTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: The last safe time before the break, allowing for the archive lag.
         errors:
           type: array
           items:
@@ -14617,6 +14637,11 @@ components:
           - string
           - "null"
           description: Why, in the provider's words.
+        missedSchedule:
+          type:
+          - string
+          - "null"
+          description: The schedule that has missed every run from `failing_since` on.
         nextAt:
           type:
           - string
@@ -14960,7 +14985,7 @@ components:
           at:
             type: string
             format: date-time
-            description: The time, between `anyTimeFrom` and `restorableTo` of `backups.standing`.
+            description: A time in the recovery window outside the gap in the archive.
           type:
             type: string
             enum:
@@ -16755,6 +16780,24 @@ components:
             the pod's spec says.
     Fill:
       oneOf:
+      - type: object
+        description: The value typed for a Secret key in the editor.
+        required:
+        - change
+        - key
+        - type
+        properties:
+          change:
+            type: integer
+            description: Index of the change in the request.
+            minimum: 0
+          key:
+            type: string
+            description: Name of the key in that change.
+          type:
+            type: string
+            enum:
+            - editedKey
       - type: object
         description: The file contents from a secret keepFile change.
         required:
@@ -26782,12 +26825,6 @@ components:
         required:
         - type
         properties:
-          replicas:
-            type:
-            - integer
-            - "null"
-            format: int32
-            description: The replicas to start the claim's service again with. The `Restore` notes them.
           type:
             type: string
             enum:
@@ -28140,6 +28177,11 @@ components:
         name:
           type: string
           description: The Secret's name.
+        resourceVersion:
+          type:
+          - string
+          - "null"
+          description: The version of the Secret that held these keys.
     SecretKeysList:
       type: object
       description: The Secrets of a project by name and keys, never their values.
@@ -32047,10 +32089,7 @@ components:
           - type: "null"
         overClaim:
           type: boolean
-          description: |-
-            The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-            it, so its service cannot use a new one. Every claim can be restored into a new claim, and
-            the others only so.
+          description: For a StatefulSet's own disk, whether the set is scaled to zero.
         restoredFrom:
           type:
           - string

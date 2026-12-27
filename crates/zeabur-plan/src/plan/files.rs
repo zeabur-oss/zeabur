@@ -22,6 +22,19 @@ fn problem(code: &str, detail: &str) -> PlanError {
     }
 }
 
+pub(super) fn check_version(expected: Option<&str>, actual: Option<&str>) -> Result<(), PlanError> {
+    if expected.is_some_and(|v| !v.is_empty()) && expected == actual {
+        return Ok(());
+    }
+    Err(PlanError {
+        kind: ErrorKind::Conflict,
+        ..problem(
+            "file_changed",
+            "The file changed. Reopen it before editing.",
+        )
+    })
+}
+
 fn mounted() -> PlanError {
     problem(
         "file_mounted",
@@ -147,7 +160,11 @@ impl Planner<'_> {
         object.map(Some)
     }
 
-    #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
+    #[expect(
+        clippy::too_many_lines,
+        clippy::too_many_arguments,
+        reason = "one change kind, read top to bottom"
+    )]
     pub(super) fn keep_file(
         &mut self,
         workload: &WorkloadRef,
@@ -156,6 +173,7 @@ impl Planner<'_> {
         content: &FileContent,
         secret: bool,
         change: usize,
+        resource_version: Option<&str>,
     ) -> Result<(), PlanError> {
         let name = file_name(workload, container, path)?;
         let bytes = content.bytes()?;
@@ -168,6 +186,15 @@ impl Planner<'_> {
         });
         let kind = if secret { "Secret" } else { "ConfigMap" };
         let existing = self.file_object(workload, container, path, &name, secret)?;
+        if existing.is_some() || resource_version.is_some() {
+            let metadata = existing.as_ref().map(crate::json::meta_of).transpose()?;
+            check_version(
+                resource_version,
+                metadata
+                    .as_ref()
+                    .and_then(|m| m.resource_version.as_deref()),
+            )?;
+        }
         let (field, value) = match content {
             _ if secret => ("data", placeholder()),
             FileContent::Text(text) => ("data", text.clone()),
@@ -385,6 +412,7 @@ mod tests {
 
     fn keep(path: &str, content: FileContent, secret: bool) -> Change {
         Change::KeepFile {
+            resource_version: None,
             workload: WorkloadRef {
                 kind: WorkloadKind::Deployment,
                 name: "web".into(),

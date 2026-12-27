@@ -1,4 +1,6 @@
 import { useRef, useState } from "react"
+import { toast } from "sonner"
+import { configMapsQuery, secretKeysQuery, queryClient } from "@/api/queries"
 import type { Schemas } from "@/api/client"
 import { nameOf, join } from "@/api/paths"
 import { usePlanner } from "@/components/plan/planner"
@@ -66,6 +68,7 @@ export function useKeeping(
     folder: string
     source?: FileSource
     replaceSecret?: boolean
+    resourceVersion?: string
   }>()
   const current = service?.containers.find((c) => !c.init && c.name === container)
   if (!service || !container || !current || service.provenance.tool || service.kind === "Job")
@@ -96,12 +99,16 @@ export function useKeeping(
     content: Schemas.FileContent,
     secret: boolean,
     onApplied: () => void,
-    { added = false, unknown = false } = {},
+    {
+      added = false,
+      unknown = false,
+      resourceVersion,
+    }: { added?: boolean; unknown?: boolean; resourceVersion?: string } = {},
   ) => {
     plan(
       {
         title: t("files.keepTitle", path),
-        changes: [{ op: "keepFile", workload, container, path, content, secret }],
+        changes: [{ op: "keepFile", workload, container, path, content, secret, resourceVersion }],
         notes: [
           t("files.readOnlyReview", stop(path)?.restore ?? !added),
           ...(!secret ? [t("files.passwordReview")] : []),
@@ -112,8 +119,27 @@ export function useKeeping(
     )
   }
   const close = () => setAdding(undefined)
-  const replace = (path: string, secret: boolean) =>
-    setAdding({ folder: path, replaceSecret: secret })
+  const replace = async (path: string, secret: boolean, version?: string) => {
+    const name = files.find((m) => m.mountPath === path)?.object?.name
+    try {
+      const resourceVersion =
+        version ??
+        (secret
+          ? (await queryClient.query({ ...secretKeysQuery(project), staleTime: 0 })).items.find(
+              (s) => s.name === name,
+            )?.resourceVersion
+          : (await queryClient.query({ ...configMapsQuery(project), staleTime: 0 })).items.find(
+              (c) => c.origin.name === name,
+            )?.origin.resourceVersion)
+      if (resourceVersion) {
+        setAdding({ folder: path, replaceSecret: secret, resourceVersion })
+        return
+      }
+    } catch {
+      // A replacement needs the version even when its contents stay hidden.
+    }
+    toast.error(t("data.unavailable"))
+  }
   const offline = (
     <>
       <Button size="sm" variant="secondary" onClick={() => setAdding({ folder: "/" })}>
@@ -158,6 +184,7 @@ export function useKeeping(
             keep={(path, content, secret) =>
               keep(path, content, secret, close, {
                 added: true,
+                resourceVersion: adding.resourceVersion,
                 unknown: !adding.source && adding.replaceSecret === undefined,
               })
             }

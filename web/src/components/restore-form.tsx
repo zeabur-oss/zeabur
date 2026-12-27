@@ -266,28 +266,48 @@ function TimeField({
   const { t, locale } = useI18n()
   const utc = timeZoneChoice.useValue() === "utc"
   const [text, setText] = useState(() => (time ? inputTime(time, utc) : ""))
-  const from = formatDayTime(range.from.toISOString(), locale)
-  const to = formatDayTime(range.to.toISOString(), locale)
+  const early = range.earlier && time && time <= range.earlier.to
+  const current = early && range.earlier ? range.earlier : range
+  const other = early ? range : range.earlier
+  const day = (at: Date) => formatDayTime(at.toISOString(), locale)
+  const from = day(current.from)
+  const to = day(current.to)
   const outside = !insideRange(time, range)
   return (
-    <FormField
-      label={t("restore.when")}
-      hint={outside ? undefined : t("restore.range", from, to)}
-      errors={outside ? [t("restore.outside", from, to)] : []}
-    >
-      <Input
-        size="sm"
-        type="datetime-local"
-        step={1}
-        min={inputTime(range.from, utc)}
-        max={inputTime(range.to, utc)}
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value)
-          onTime(timeOfInput(event.target.value, utc))
-        }}
-      />
-    </FormField>
+    <>
+      <FormField
+        label={t("restore.when")}
+        hint={outside ? undefined : t("restore.range", from, to)}
+        errors={outside ? [t("restore.outside", from, to)] : []}
+      >
+        <Input
+          size="sm"
+          type="datetime-local"
+          step={1}
+          min={inputTime(current.from, utc)}
+          max={inputTime(current.to, utc)}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value)
+            onTime(timeOfInput(event.target.value, utc))
+          }}
+        />
+      </FormField>
+      {other ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            setText(inputTime(other.to, utc))
+            onTime(other.to)
+          }}
+        >
+          {t("restore.otherRange", day(other.from), day(other.to))}
+        </Button>
+      ) : null}
+    </>
   )
 }
 

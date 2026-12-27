@@ -15,7 +15,7 @@ Next, you might try to increase the replica count directly in Zeabur OSS. Zeabur
 
 ## A teammate makes a change after your review
 
-You change the replica count from 2 to 3 and click **Review changes**. Zeabur OSS shows the diff it would write to the cluster. Nothing in the cluster has changed yet.
+You change the replica count from 2 to 3 and click **Details**. Zeabur OSS shows the diff it would write to the cluster. Nothing in the cluster has changed yet.
 
 While you're getting a glass of water, a teammate uses `kubectl` to change the image in the same Deployment. When you return and click **Scale to 3**, Zeabur OSS rejects the change and asks you to review it again. The new diff uses your teammate's updated version, so you won't accidentally revert the image they changed.
 

@@ -1524,11 +1524,11 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn reveal_secret<'a>(
+    fn reveal_versioned_secret<'a>(
         &'a self,
         namespace: &'a str,
         name: &'a str,
-    ) -> Answer<'a, BTreeMap<String, Vec<u8>>> {
+    ) -> Answer<'a, crate::port::RevealedSecret> {
         Box::pin(async move {
             let key = format!("{namespace}/{name}");
             let mut state = self.allowed(Some(namespace))?;
@@ -1536,11 +1536,26 @@ impl Cluster for MemoryCluster {
                 return Err(forbidden(&key));
             }
             state.secret_reads += 1;
-            state
+            let values = state
                 .secret_values
                 .get(&key)
                 .cloned()
-                .ok_or_else(|| not_found(&key))
+                .ok_or_else(|| not_found(&key))?;
+            let resource_version = state
+                .objects
+                .get(namespace)
+                .and_then(|objects| {
+                    objects
+                        .secrets
+                        .iter()
+                        .find(|s| s.secret.metadata.name.as_deref() == Some(name))
+                })
+                .and_then(|s| s.secret.metadata.resource_version.clone());
+            drop(state);
+            Ok(crate::port::RevealedSecret {
+                resource_version,
+                values,
+            })
         })
     }
 

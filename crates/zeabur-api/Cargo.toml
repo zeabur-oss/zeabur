@@ -42,6 +42,7 @@ http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }
 hyper-util.workspace = true
 instant-xml.workspace = true
+xmlparser.workspace = true
 json-patch.workspace = true
 # The kubeconfig of the tools pod.
 kube.workspace = true

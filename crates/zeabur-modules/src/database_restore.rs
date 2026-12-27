@@ -60,6 +60,8 @@ pub enum NoPoint {
     Elsewhere(Location),
     /// Nothing says where the backup is.
     PlaceUnknown,
+    /// The archive may be incomplete until the next base backup finishes.
+    ArchiveGap(Option<Timestamp>),
     /// Its operator does not restore to this time.
     OutsideRange(Timestamp),
 }
@@ -105,16 +107,23 @@ impl Point {
     /// When the times it can be restored to do not include `time`.
     pub fn at(standing: &Standing, time: Timestamp) -> Result<Self, NoPoint> {
         let outside = || NoPoint::OutsideRange(time);
+        let second = Timestamp::from_second(time.as_second())
+            .ok()
+            .ok_or_else(outside)?;
+        if let Some(gap) = standing.archive_break
+            && standing.before_break_to.is_none_or(|end| time > end)
+            && gap.complete_from.is_none_or(|start| second < start)
+        {
+            return Err(NoPoint::ArchiveGap(gap.complete_from));
+        }
         let (from, to) = standing
             .any_time_from
             .zip(standing.restorable_to)
             .ok_or_else(outside)?;
-        if !(from..=to).contains(&time) {
+        if second < from || time > to {
             return Err(outside());
         }
-        let time = Timestamp::from_second(time.as_second())
-            .ok()
-            .ok_or_else(outside)?;
+        let time = second;
         Ok(Self {
             name: time.to_string(),
             taken_at: Some(time),

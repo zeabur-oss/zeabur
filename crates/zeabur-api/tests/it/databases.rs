@@ -503,11 +503,17 @@ mod tests {
         );
     }
 
+    fn after_mysql_backup(cluster: &MemoryCluster) -> axum::Router {
+        TestApi::new(cluster)
+            .with_clock(|| "2026-10-22T04:00:00Z".parse().unwrap())
+            .router()
+    }
+
     /// Every database a backup tool covers has a row in the project's backups with its own
     /// state and backups, whichever engine runs it. A database Zeabur does not back up has none.
     #[tokio::test]
     async fn the_projects_backups_give_each_engines_database_its_own_state_and_points() {
-        let app = app(&cluster());
+        let app = after_mysql_backup(&cluster());
         let (status, backups) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{backups}");
         let row = |name: &str| {
@@ -547,8 +553,13 @@ mod tests {
                 "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "R", "message": "", "lastTransitionTime": "2026-10-20T00:00:00Z"}]}
             })));
         });
-        let (status, backups) =
-            send(&app(&cluster), "GET", "/api/v1/projects/shop/backups", None).await;
+        let (status, backups) = send(
+            &after_mysql_backup(&cluster),
+            "GET",
+            "/api/v1/projects/shop/backups",
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{backups}");
         let rows: Vec<&Value> = backups["coverage"]
             .as_array()

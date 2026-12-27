@@ -841,16 +841,21 @@ mod tests {
         )
         .await;
 
-        let plan = planned_and_applied(
-            &app,
-            &ns,
-            json!([{"op": "data", "kind": "Secret", "name": "db",
-                "changes": [{"op": "set", "key": "password", "value": "hunter3"}]}]),
-        )
-        .await;
-        // The value typed comes back in the write; no other value shows.
-        let mut shown = plan["objects"][0].clone();
-        shown.as_object_mut().unwrap().remove("write");
+        let version = secrets
+            .get("db")
+            .await
+            .unwrap()
+            .metadata
+            .resource_version
+            .unwrap();
+        let changes = json!([{"op": "data", "kind": "Secret", "name": "db",
+                "resourceVersion": version,
+                "changes": [{"op": "set", "key": "password", "value": "hunter3"}]}]);
+        let plan = planned_and_applied(&app, &ns, changes.clone()).await;
+        let (status, problem) = plan_and_apply(&app, &ns, changes).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], "file_changed");
+        let shown = &plan["objects"][0];
         for value in [
             "hunter2",
             "aHVudGVyMg==",

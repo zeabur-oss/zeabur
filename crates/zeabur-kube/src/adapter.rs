@@ -776,11 +776,11 @@ impl Cluster for UserClient {
         })
     }
 
-    fn reveal_secret<'a>(
+    fn reveal_versioned_secret<'a>(
         &'a self,
         namespace: &'a str,
         name: &'a str,
-    ) -> Answer<'a, BTreeMap<String, Vec<u8>>> {
+    ) -> Answer<'a, crate::port::RevealedSecret> {
         bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(name)?;
@@ -800,7 +800,10 @@ impl Cluster for UserClient {
                     .into_iter()
                     .map(|(k, v)| (k, v.into_bytes())),
             );
-            Ok(values)
+            Ok(crate::port::RevealedSecret {
+                resource_version: secret.metadata.resource_version,
+                values,
+            })
         })
     }
 

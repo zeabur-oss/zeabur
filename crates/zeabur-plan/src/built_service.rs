@@ -1099,7 +1099,7 @@ impl<'a> Planner<'a> {
                         value: Some(value),
                     })
                     .collect();
-                self.data(DataKind::Secret, &secret_name, &edits)?;
+                self.data(DataKind::Secret, &secret_name, &edits, None)?;
                 Ok(true)
             }
             (Some(_), Some(kind)) => Err(refused(
@@ -1147,7 +1147,7 @@ impl<'a> Planner<'a> {
                     value: Some(v.value.clone()),
                 })
                 .collect();
-            return self.data(DataKind::Secret, &secret, &edits);
+            return self.data(DataKind::Secret, &secret, &edits, None);
         }
         let values = variables
             .iter()

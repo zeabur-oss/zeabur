@@ -2649,7 +2649,7 @@ export const zhCN: Messages = {
   "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的数据会保留在磁盘上。`,
   "plan.cost.dataStays": (n) =>
     n === 1 ? "磁盘上的数据会保留。" : `有磁盘的 ${n} 个服务，数据都会保留。`,
-  "plan.cost.undo": "应用后，可在通知中点击“撤销”调回原来的副本数。",
+  "plan.cost.undo": "应用后，可点击“撤销”调回原来的副本数。",
   "risk.interrupts": (names) => `${names} 替换副本时可能短暂中断。`,
   "risk.scaleToZero": (names) => `${names} 会停止，在再次调高副本数之前不会提供服务。`,
   "risk.deletesKeys": "删除的值无法在这里恢复。",
@@ -3167,10 +3167,11 @@ export const zhCN: Messages = {
   "data.hide": (key) => `隐藏 ${key} 的值`,
   "data.bytes": (n) => `${n} 字节`,
   "data.download": (key) => `下载 ${key}`,
+  "data.unavailable": "无法读取内容或版本，请重新打开后再试。",
   "data.binary": "二进制",
   "data.noChanges": "没有变更。",
   "net.addDomain": "添加域名",
-  "net.addDomainLater": "点击“检查变更”并应用后，域名才会生效。",
+  "net.addDomainLater": "应用变更后，域名才会生效。",
   "net.addDomainBody": "可以直接使用这个域名，也可以换成你自己的。",
   "net.wholeDomain": "输入完整的域名，例如 app.example.com。",
   "net.menu.copy": "复制域名",
@@ -4494,6 +4495,8 @@ export const zhCN: Messages = {
   "dbBackups.nothing": "没有可以还原的备份",
   "dbBackups.next": (at) => `下次备份在${latinStart(at)}${at}`,
   "dbBackups.scheduled": "会继续定时备份",
+  "dbBackups.missedSince": (name, at) =>
+    `定时备份 ${name} 从${latinStart(at)}${at}${latinEnd(at)}起就没再运行`,
   "dbBackups.failing": "备份失败，之后的数据还没有备份",
   "dbBackups.failingNone": "备份失败，目前的数据没有备份",
   "dbBackups.stalled": "有一条备份卡住了，这条备份结束或移除前，不会开始新的备份",
@@ -4539,6 +4542,8 @@ export const zhCN: Messages = {
   "restore.byBackup": "选择备份",
   "restore.range": (from, to) =>
     `可以选${latinStart(from)}${from} 到${latinStart(to)}${to} 之间的任何时间`,
+  "restore.otherRange": (from, to) =>
+    `改选${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
   "restore.outside": (from, to) =>
     `选择${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之间的时间。`,
   "restore.thatTime": "那次备份的时间",
@@ -4567,9 +4572,13 @@ export const zhCN: Messages = {
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
   "restore.db.primaryChanged": (at) =>
-    `不一定能还原到这个时间。数据库在 ${at} 换过主副本，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
+    `数据库在${latinStart(at)}${at}${latinEnd(at)}切换了主副本，当时的更改可能没有完整备份。`,
   "restore.db.scheduleChanged": (at) =>
-    `不一定能还原到这个时间。备份设置在 ${at} 改过，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
+    `备份设置在${latinStart(at)}${at}${latinEnd(at)}改过，当时的更改可能没有完整备份。`,
+  "sentence.database.archiveGap": () => "数据库日志可能不完整",
+  "sentence.database.restoreFrom": (p) =>
+    `中断后可以从${latinStart(p.at)}${p.at}${latinEnd(p.at)}起选择还原时间。`,
+  "sentence.database.restoreAfterBackup": () => "要先完成一次新备份，才能还原到更晚的时间。",
   "restore.db.open": "打开数据库",
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,
@@ -4609,7 +4618,8 @@ export const zhCN: Messages = {
   "restore.volume.over": "还原到目前的磁盘",
   "restore.volume.stoppedKeys": "自动备份已经停止，会用当时留下的密钥读取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的文件不会变动`,
-  "restore.volume.keepsOwn": (service) => `${service} 照常运行，继续使用原来的磁盘`,
+  "restore.volume.stopFirst": (service) =>
+    `${service} 只能使用自己的磁盘。要还原到这个磁盘，请先停止 ${service}`,
   "restore.volume.thenSwitch": (service) => `完成后，由你决定要不要让 ${service} 改用新的磁盘`,
   "restore.volume.thenStart": (service) => `还原完成后，由你启动 ${service}`,
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}时的文件`,
@@ -6089,14 +6099,20 @@ export const zhCN: Messages = {
     `端口 ${port} 会在服务器地址上开放。如果服务器上已有其他程序占用这个端口，端口会保持关闭。`,
   "warn.passwordOverHttp": (hosts) => `${hosts} 没有 HTTPS，密码会以明文在网络上传输。`,
   "draft.add": "加入变更",
-  "draft.pendingHere": "有等待检查的变更",
+  "draft.pendingHere": "有尚未应用的变更",
+  "draft.replacing": "正在替换副本…",
+  "draft.leaveSafe": "离开页面后，副本仍会继续替换。",
+  "draft.unread": "无法获取副本替换进度。",
+  "draft.progress": "查看进度",
   "draft.count": (n) => `${n} 项变更待应用`,
   "draft.variables": (removed, added, changed) =>
     [removed && `移除 ${removed}`, changed && `修改 ${changed}`, added && `添加 ${added}`]
       .filter(Boolean)
       .join("，"),
-  "draft.rolls": "应用时会逐一更换副本。",
-  "draft.interrupts": "应用时会短暂中断。",
+  "draft.rolls": (paths) =>
+    paths ? `应用时会逐一更换副本，并清空 ${paths}。` : "应用时会逐一更换副本。",
+  "draft.interrupts": (paths) =>
+    paths ? `应用时服务会短暂中断，并清空 ${paths}。` : "应用时会短暂中断。",
   "draft.nextRun": "从下次运行开始生效。",
   "draft.review": "检查变更",
   "draft.leaveTitle": "不保存就离开？",
@@ -6393,6 +6409,8 @@ export const zhCN: Messages = {
   "sentence.files.file_parent.fix": () => "请从根目录开始填写完整路径。",
   "sentence.files.file_link": () => "无法保留文件夹、链接或通过链接访问的文件。",
   "sentence.files.file_link.fix": () => "请填写文件的实际路径。",
+  "sentence.files.file_changed": () => "你修改的时候，已经有新版本保存进来了。",
+  "sentence.files.file_changed.fix": () => "请先复制你的修改，再重新打开比对。",
   "sentence.files.file_taken": () => "继续操作会覆盖项目中的其他文件。",
   "sentence.files.file_taken.fix": () => "请换个路径，以便保留两个文件。",
   "sentence.files.file_encoding": () => "无法读取文件内容。",
@@ -6553,6 +6571,7 @@ export const zhCN: Messages = {
   "files.uploading": (n) => `正在上传 ${n} 个文件`,
   "files.uploaded": "已上传",
   "files.waiting": "等待中",
+  "files.unknown": "结果未知",
   "files.failed": "失败",
   "files.of": (done, total) => `${done}／${total}`,
   "bucketFiles.noBuckets": "先在“概览”创建一个，再到这里上传文件。",
@@ -6568,6 +6587,8 @@ export const zhCN: Messages = {
   "sentence.files.configMapReadOnly.fix": () => "在配置文件的编辑器里修改。",
   "sentence.files.secretReadOnly": (p) => `这些文件来自机密变量 ${p.object}。`,
   "sentence.files.secretReadOnly.fix": () => "在机密变量的编辑器里修改。",
+  "sentence.crowdsec.exceptionLost": (p) => `${p.address} 的 CrowdSec 例外已失效`,
+  "sentence.crowdsec.exceptionLost.fix": () => "再次解除对这个地址的封禁。",
   "sentence.crowdsec.failed": (p) => `无法运行 CrowdSec 的命令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "确认 crowdsec 项目里的 Pod 都在运行，然后重试。",
   "sentence.databases.restoreSourceUnknown": () => "无法确定这个数据库是从哪份备份恢复的。",
@@ -6617,5 +6638,18 @@ export const zhCN: Messages = {
   "sentence.files.left.fix": (p) => `部分文件还在 ${p.left}。错误信息：${p.message}`,
   "sentence.files.changed": (p) => `${p.path} 在移动时有变动。`,
   "sentence.files.changed.fix": (p) => `现在的内容保留在原处，移动的版本在 ${p.to}。`,
+  "sentence.files.copyUnknown": (p) => `无法确定文件是否已复制到 ${p.to}。`,
+  "sentence.files.copyUnknown.fix": () =>
+    "已保留原文件。请刷新列表，检查目标位置的文件后再决定是否重试。",
+  "sentence.files.copyRefused": () => "对象存储拒绝了复制请求。",
+  "sentence.files.copyRefused.fix": () => "原文件仍在原处。请先查看错误详情，再试一次。",
+  "sentence.files.uploadUnknown": () => "无法确定上传是否成功。",
+  "sentence.files.uploadUnknown.fix": (p) =>
+    `请保留原文件，刷新列表后核对文件内容。请管理员检查编号为 ${p.id} 的上传任务。`,
+  "sentence.files.uploadRefused": (p) => `对象存储未能完成 ${p.path} 的上传。`,
+  "sentence.files.uploadRefused.fix": () => "请查看错误详情，解决问题后重新上传。",
+  "sentence.files.reviewRestore": (p) => `无法确认磁盘 ${p.claim} 现在能否还原。`,
+  "sentence.files.reviewRestore.fix": () =>
+    "请重新检查磁盘和占用它的服务，确认 StatefulSet 的副本数为 0 后，再核对还原计划。",
   // files:end
 }

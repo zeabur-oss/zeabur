@@ -120,7 +120,9 @@ test("a staged edit stays when the project can't be read again", async ({ page }
   await panel.getByRole("textbox", { name: "Value of NODE_ENV" }).press("Enter")
   await failProject(page, "shop")
   await expect(panel.getByRole("listitem").filter({ hasText: "NODE_ENV" })).toContainText("staging")
-  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeVisible()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
+  ).toBeVisible()
 })
 
 test("an open terminal stays connected when the project can't be read again", async ({ page }) => {

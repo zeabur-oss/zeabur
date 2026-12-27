@@ -47,7 +47,7 @@ pub enum DatabaseRestoreFrom {
     },
     /// A time, for an engine that archives its log.
     Time {
-        /// The time, between `anyTimeFrom` and `restorableTo` of `backups.standing`.
+        /// A time in the recovery window outside the gap in the archive.
         #[schema(value_type = String, format = DateTime)]
         at: Timestamp,
     },
@@ -110,6 +110,31 @@ pub(crate) async fn restore(
             "Nothing records where this backup of database {name} is stored, so Zeabur OSS can't \
              restore it."
         )),
+        NoPoint::ArchiveGap(from) => {
+            let (fix, key) = from.map_or_else(
+                || {
+                    (
+                        "A new backup must finish before you can restore to a later time."
+                            .to_owned(),
+                        Message::new("database.restoreAfterBackup"),
+                    )
+                },
+                |at| {
+                    (
+                        format!("After the gap, you can restore from {at} onward."),
+                        Message::new("database.restoreFrom").with("at", at.to_string()),
+                    )
+                },
+            );
+            let mut problem = Problem::new(
+                Kind::Invalid,
+                format!("The database log may be incomplete. {fix}"),
+            );
+            problem.summary = Message::new("database.archiveGap");
+            problem.fix = fix;
+            problem.fix_key = Some(key);
+            ApiError::from(problem)
+        }
         NoPoint::OutsideRange(at) => {
             refused(format!("The backups of database {name} do not reach {at}."))
         }

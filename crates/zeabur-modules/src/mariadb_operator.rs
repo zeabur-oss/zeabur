@@ -230,11 +230,16 @@ fn backups_of(
             meta.name.as_deref(),
         )
     });
-    let schedules = kept
-        .and_then(|b| {
+    let mut schedules: Vec<_> = backups
+        .iter()
+        .filter_map(|b| {
             let schedule = b.spec.schedule.as_ref()?;
+            if schedule.suspend == Some(true) && kept?.metadata.name != b.metadata.name {
+                return None;
+            }
             Some(Schedule {
                 name: format!("{namespace}/{}", b.metadata.name.as_ref()?),
+                created_at: b.metadata.creation_timestamp.as_ref().map(|t| t.0),
                 provider: MODULE.id.to_owned(),
                 cron: filled(Some(&schedule.cron))?,
                 paused: schedule.suspend == Some(true),
@@ -243,7 +248,6 @@ fn backups_of(
                 ..Schedule::default()
             })
         })
-        .into_iter()
         .collect();
     let store = kept.and_then(|b| Some(store_of(b, b.spec.storage.s3.as_ref()?)));
     let endpoints = backups
@@ -260,7 +264,7 @@ fn backups_of(
         })
         .filter_map(|b| Some((b.metadata.name?, b.spec)))
         .collect();
-    let mut runs = databases::job_runs(MODULE.id, &target, jobs, owners, place);
+    let mut runs = databases::job_runs(MODULE.id, &target, jobs, owners, &mut schedules, place);
     for run in &mut runs {
         run.check_place();
     }

@@ -540,6 +540,9 @@ pub struct RevealedSecret {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretKeys {
+    /// The version of the Secret that held these keys.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_version: Option<String>,
     /// The Secret's name.
     pub name: String,
     /// The keys of its `data` and `stringData`, sorted.

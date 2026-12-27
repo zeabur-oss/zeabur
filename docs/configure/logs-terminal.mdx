@@ -142,6 +142,8 @@ Mounted folders and files are labeled with their type:
 | Image | Only files saved with **Save and keep** or **Save as a secret** are kept |
 | Config file, secret | Kept, and shared by all replicas. Edits are reviewed before they're applied. |
 
+If someone changes a config file or secret while you edit it, Zeabur OSS keeps their version. Copy your edits, reopen the file and compare before saving. If the contents or version can’t be read, check your read access and reopen the file.
+
 File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't have `tar`, click **Add a debug container** to read volumes through a debug container instead. It can't read files from the image itself.
 
 ### Keep a file after a restart
