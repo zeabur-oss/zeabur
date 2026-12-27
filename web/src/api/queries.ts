@@ -303,6 +303,10 @@ export const configMapsQuery = (project: string) =>
     queryFn: async ({ signal }) => await zeabur.listConfigMaps(project, { signal }),
   })
 
+/** The restore points and the other lists fail apart; each failure is read again. */
+const restoreErrors = ({ error, errors }: Schemas.VolumeRestores) =>
+  error ? [error, ...errors] : errors
+
 export const volumeRestoresQuery = (project: string, claim: string) =>
   queryOptions({
     queryKey: ["project", project, "volume-restores", claim],
@@ -311,7 +315,7 @@ export const volumeRestoresQuery = (project: string, claim: string) =>
       soon(
         query,
         query.state.data?.restores.some((restore) => restore.outcome === "running"),
-        query.state.data?.errors,
+        query.state.data && restoreErrors(query.state.data),
       ),
   })
 
@@ -333,7 +337,7 @@ export const projectVolumeRestoresQuery = (project: string, claims: string[]) =>
         query.state.data?.some(({ read }) =>
           read.restores.some((restore) => restore.outcome === "running"),
         ),
-        query.state.data?.flatMap(({ read }) => read.errors),
+        query.state.data?.flatMap(({ read }) => restoreErrors(read)),
       ),
   })
 
