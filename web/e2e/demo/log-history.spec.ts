@@ -44,8 +44,14 @@ test("when history is off, the replica log stays available", async ({ page }) =>
     lines: ["2026-10-22T09:00:00Z still in Kubernetes"],
   })
   await stub(page, logHistory({ items: [] }, { historyUnavailable: "disabled-by-admin" }))
-  const logs = await openHistory(page)
+  await page.goto(logsPage)
+  const run = page.getByRole("combobox", { name: "Run" })
+  await run.click()
+  await page.getByRole("option", { name: "Last hour" }).click()
+  const logs = page.getByRole("tabpanel", { name: "Logs" })
   await expect(logs.getByText("An administrator turned off project history.")).toHaveCount(1)
+  // The picker names the log that shows.
+  await expect(run).toHaveText("Current run")
   await expect(logs.getByRole("log")).toContainText("still in Kubernetes")
   await expect(logs.getByRole("alert")).toHaveCount(0)
 })
