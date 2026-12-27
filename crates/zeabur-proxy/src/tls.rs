@@ -56,13 +56,20 @@ impl Reloading {
     }
 
     /// A server configuration with this certificate, HTTP/1.1 only.
-    #[must_use]
-    pub fn config(self) -> rustls::ServerConfig {
-        let mut config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_cert_resolver(Arc::new(self));
+    ///
+    /// # Errors
+    ///
+    /// When the provider cannot support the default protocol versions.
+    pub fn config(self) -> Result<rustls::ServerConfig, String> {
+        let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(self));
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
-        config
+        Ok(config)
     }
 
     /// The certificate to serve now.

@@ -714,12 +714,20 @@ mod tests {
         assert_eq!(cut.unwrap_err().kind(), io::ErrorKind::TimedOut);
     }
 
+    fn tls_acceptor() -> TlsAcceptor {
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .expect("protocol versions")
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
+        TlsAcceptor::from(Arc::new(config))
+    }
+
     #[tokio::test]
     async fn an_unfinished_tls_handshake_does_not_hold_up_stopping() {
-        let config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
-        let tls = TlsAcceptor::from(Arc::new(config));
+        let tls = tls_acceptor();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -744,10 +752,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_client_that_never_starts_the_tls_handshake_is_disconnected() {
-        let config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
-        let tls = TlsAcceptor::from(Arc::new(config));
+        let tls = tls_acceptor();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let proxy = proxy(Uri::from_static("http://127.0.0.1"), Fake::default(), 1);
