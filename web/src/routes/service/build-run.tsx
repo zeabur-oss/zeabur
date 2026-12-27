@@ -9,6 +9,7 @@ import { logsQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { RunPhases } from "@/components/build-phases"
 import { Problem } from "@/components/problem"
+import { useNow } from "@/lib/page-visible"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
   durationOf,
@@ -44,7 +45,7 @@ const triggers = {
 /** What started a run and how long it took. */
 export function useRunFacts(run: BuildRun): string[] {
   const t = useT()
-  const [now] = useState(() => Date.now())
+  const now = useNow(1000, !!run.startedAt && !runFinished(run))
   const ms = durationOf(run, now)
   const trigger = run.trigger ? triggers[run.trigger as keyof typeof triggers] : undefined
   return [
@@ -77,10 +78,10 @@ export function RunRecord({
   const t = useT()
   return (
     <>
-      {run.phase === "Failed" ? <FailedRun run={run} /> : null}
+      {run.phase === "Failed" || run.reason === "ModelKeyMissing" ? <FailedRun run={run} /> : null}
       <RunPhases project={project} run={run} build={build} newest={newest}>
         <Said run={run} />
-        {run.plan ? <AgentPlan report={run.plan} /> : null}
+        {run.plan ? <AgentPlan report={run.plan} message={run.message} /> : null}
         {run.pod ? (
           <RawLog project={project} pod={run.pod} containers={run.containers} />
         ) : runFinished(run) ? (
@@ -114,7 +115,9 @@ function OutOfMemory() {
 function FailedRun({ run }: { run: BuildRun }) {
   const t = useT()
   if (run.reason === "OutOfMemory") return <OutOfMemory />
-  return <p className="text-sm text-fail-strong">{t(reasonKey(run.reason))}</p>
+  const stopped = run.plan?.stopped
+  const reason = stopped === "ModelKeyMissing" || stopped === "ModelFailed" ? stopped : run.reason
+  return <p className="text-sm text-fail-strong">{t(reasonKey(reason))}</p>
 }
 
 /** The builder's own words, when no step below shows them. */
@@ -154,16 +157,18 @@ function planFacts(t: Translate, locale: string, report: PlanReport) {
 }
 
 /** Why the plan stopped, or where its Dockerfile came from. */
-function PlanOutcome({ report }: { report: PlanReport }) {
+function PlanOutcome({ report, message }: { report: PlanReport; message?: string | null }) {
   const t = useT()
   const from = report.dockerfile
   if (report.stopped) {
     return (
       <div className="flex flex-col gap-1">
         <p className="text-sm font-medium">{t("builds.agent.stopped")}</p>
-        <p className="max-w-prose text-sm break-words text-fail-strong" lang="en" translate="no">
-          {report.detail ?? report.stopped}
-        </p>
+        {(report.detail ?? report.stopped) !== message ? (
+          <p className="max-w-prose text-sm break-words text-fail-strong" lang="en" translate="no">
+            {report.detail ?? report.stopped}
+          </p>
+        ) : null}
       </div>
     )
   }
@@ -177,13 +182,13 @@ function PlanOutcome({ report }: { report: PlanReport }) {
 
 /** What the agent planned in this run: where the Dockerfile came from, what the model found and
  * the tokens it used. */
-function AgentPlan({ report }: { report: PlanReport }) {
+function AgentPlan({ report, message }: { report: PlanReport; message?: string | null }) {
   const t = useT()
   const { locale } = useI18n()
   return (
     <section aria-label={t("builds.agent.title")} className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{t("builds.agent.title")}</h3>
-      <PlanOutcome report={report} />
+      <PlanOutcome report={report} message={message} />
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm empty:hidden">
         {planFacts(t, locale, report).map(([label, value]) => (
           <div key={label} className="flex min-w-0 items-baseline gap-2">

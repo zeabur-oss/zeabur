@@ -76,6 +76,8 @@ Imported services use **Compatible** security because most Compose images run as
 
 ## Review settings that change or are skipped
 
+Zeabur skips `tmpfs` mounts. Check the warnings even when you choose a managed database or object store. Rename a database or store if its name is taken. If several services match a connection, set the intended host explicitly before importing.
+
 | Original setting | Behavior after import and affected scenarios |
 | --- | --- |
 | `scale`, `deploy.replicas` | Can't import a service with 0 replicas. Leave it out of the file or set the count to 1 and pause the service after import. |

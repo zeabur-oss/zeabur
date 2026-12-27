@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn creation_records_only_a_choice_between_builds() {
+    async fn creation_keeps_the_source_when_a_second_build_arrives() {
         for shared in [false, true] {
             let cluster = cluster();
             if shared {
@@ -163,11 +163,18 @@ mod tests {
                 .find(|o| o["target"]["kind"] == "Deployment")
                 .unwrap();
             let saved = &deployment["after"]["metadata"]["annotations"]["zeabur.com/builds"];
-            if shared {
-                assert_eq!(saved, &json!({"site":"site"}).to_string());
-            } else {
-                assert!(saved.is_null());
+            if !shared {
+                cluster.update(|s| {
+                    s.dynamic.push(
+                        serde_json::from_value(build_named("other", "dev", &json!({}))).unwrap(),
+                    );
+                });
             }
+            assert_eq!(
+                site(&cluster).await["buildSources"]["site"]["build"],
+                "site"
+            );
+            assert_eq!(saved, &json!({"site":"site"}).to_string());
         }
     }
 
@@ -593,7 +600,7 @@ mod tests {
             "reason": "OutOfMemory", "lastTransitionTime": "2026-10-23T08:00:00Z"}]});
         waiting_service_with(&cluster, Some("Building"), Some(&status));
         let initial = build_views(&cluster, None).await;
-        assert_eq!(initial["builds"][0]["problem"]["reason"], "OutOfMemory");
+        assert!(initial["builds"][0]["problem"].is_null());
         assert_eq!(initial["builds"][0]["outOfMemory"], false);
         cluster.update(|s| {
             s.forbidden_in_namespaces
@@ -693,7 +700,37 @@ mod tests {
         });
         let service = site(&cluster).await;
         assert_eq!(service["status"]["word"], "waitingUpload", "{service}");
+        assert_eq!(build_views(&cluster, None).await["building"], false);
         assert_eq!(service["diagnoses"], json!([]), "{service}");
+    }
+
+    #[tokio::test]
+    async fn a_retry_reports_its_own_failure_in_both_views() {
+        let cluster = cluster();
+        waiting_service_with(
+            &cluster,
+            Some("Failed"),
+            Some(&source_not_ready("OutOfMemory", "2026-10-22T08:00:00Z")),
+        );
+        cluster.update(|s| {
+            s.dynamic.last_mut().unwrap().data["status"] = json!({"phase":"Failed","reason":"PlanFailed","message":"provider refused the key"});
+        });
+        let builds = build_views(&cluster, None).await;
+        let service = site(&cluster).await;
+        assert_eq!(
+            service["diagnoses"][0]["why"]["key"], "diagnosis.buildFailed.why.message",
+            "{service}"
+        );
+        assert_eq!(builds["builds"][0]["outOfMemory"], false);
+        assert_eq!(builds["builds"][0]["currentRun"], "site-x1");
+        assert_eq!(
+            builds["builds"][0]["problem"]["message"],
+            "provider refused the key"
+        );
+        assert_eq!(
+            service["diagnoses"][0]["why"]["params"]["message"],
+            builds["builds"][0]["problem"]["message"]
+        );
     }
 
     fn cluster_failed() -> MemoryCluster {

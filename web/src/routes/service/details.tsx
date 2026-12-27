@@ -156,7 +156,7 @@ function Source({
   if (!made) return service.image ? <Image image={service.image} change={changes?.image} /> : null
   const { build, image } = made
   // The server matched the Build to this image by its repository.
-  const by = madeBy(image, [build], builds.runs, { [image]: build.repository ?? "" })
+  const by = madeBy(image, [build], builds.runs, { [image]: build.repository ?? "" }, [build.name])
   return (
     <OverviewFact label={t("icon.code")}>
       <FactValue>

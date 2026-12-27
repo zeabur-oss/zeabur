@@ -11,7 +11,7 @@ import { Problem } from "@/components/problem"
 import { ReadOnlySettings, SettingButton, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { buildChoices, sourceContainer, type Build } from "@/model/builds"
+import { buildChoices, reasonKey, sourceContainer, type Build } from "@/model/builds"
 import { buildOptionsOf, pathProblem, type BuildOptions } from "@/model/git-service"
 import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
@@ -147,7 +147,22 @@ function BuildOptionsRow({
     build.env.length > 0 && t("buildOptions.variables", build.env.length),
   ].filter(Boolean) as string[]
   return (
-    <SettingRow label={t("buildOptions.title")} container={name} hint={facts.join(t("common.sep"))}>
+    <SettingRow
+      label={t("buildOptions.title")}
+      container={name}
+      hint={
+        <>
+          {facts.join(t("common.sep"))}
+          {build.problem ? (
+            <span className="block wrap-anywhere text-fail-strong">
+              {build.problem.reason === "ModelKeyMissing"
+                ? t(reasonKey(build.problem.reason))
+                : (build.problem.message ?? build.problem.reason)}
+            </span>
+          ) : null}
+        </>
+      }
+    >
       <SettingButton
         label={[t("common.edit"), t("buildOptions.title"), name].filter(Boolean).join(" ")}
         onClick={() => setOpen(true)}

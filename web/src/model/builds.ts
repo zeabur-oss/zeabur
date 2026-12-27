@@ -96,19 +96,11 @@ export function runsLatest(image: string, build: Build): boolean | undefined {
 export const runsOf = (runs: readonly BuildRun[], build: Build) =>
   runs.filter((run) => run.build === build.name)
 
-const FINISHED = new Set(["Succeeded", "Failed", "Cancelled"])
-
 /** The branch the Build builds: what its default branch resolved to, or the ref it names. */
 export function branchOf(build: Build): string | undefined {
   const named = build.gitRef && build.gitRef !== "HEAD" ? build.gitRef : undefined
   const name = (named ?? build.resolvedRef)?.replace(/^refs\/(heads|tags)\//, "")
   return name === "HEAD" ? undefined : name
-}
-
-/** Why the Build cannot build, unless a run is under way. */
-export function buildProblem(build: Build, latest: BuildRun | undefined) {
-  if (latest && (!latest.phase || !FINISHED.has(latest.phase))) return undefined
-  return build.problem ?? undefined
 }
 
 /** Milliseconds from start to finish, or to `now` while it runs. */
@@ -217,13 +209,6 @@ export const foreignPolicy = (service: Service) => {
 export const shortSha = (sha?: string | null) =>
   sha ? sha.replace(/^sha256:/, "").slice(0, 7) : undefined
 
-/** What the build's `Ready=False` condition says, when it says something. */
-export function notReadyMessage(build: Build): string | undefined {
-  return (
-    build.conditions.find((c) => c.type === "Ready" && c.status === "False")?.message ?? undefined
-  )
-}
-
 export interface SourceTrouble {
   as: "retrying" | "builderMissing" | "sourceFailed" | "notReady"
   /** The key the Git host refused. */
@@ -231,23 +216,23 @@ export interface SourceTrouble {
   message?: string
 }
 
-/** Why a new build cannot start. A run under way or failed speaks for itself. */
-export function sourceTrouble(build: Build, latest?: BuildRun): SourceTrouble | undefined {
+/** The server has already weighed the current run against the Build's conditions. */
+export function sourceTrouble(build: Build): SourceTrouble | undefined {
   const refused = build.rejectedCredentials ?? undefined
-  const problem = buildProblem(build, latest)
+  const problem = build.problem
   if (problem) return { as: troubleKind(problem), refused, message: problem.message ?? undefined }
-  const quiet = latest !== undefined && latest.phase !== "Succeeded"
-  const message = quiet ? undefined : notReadyMessage(build)
-  if (refused) return { as: "sourceFailed", refused, message }
-  return message ? { as: "notReady", message } : undefined
+  return refused ? { as: "sourceFailed", refused } : undefined
 }
 
 function troubleKind(problem: NonNullable<Build["problem"]>): SourceTrouble["as"] {
+  if (problem.condition === "Ready") return "notReady"
   if (!problem.lasting) return "retrying"
   return problem.condition === "BuilderReady" ? "builderMissing" : "sourceFailed"
 }
 
 const REASON_KEYS = {
+  ModelKeyMissing: "builds.reason.ModelKeyMissing",
+  ModelFailed: "builds.reason.ModelFailed",
   PlanFailed: "builds.reason.PlanFailed",
   SourceFailed: "builds.reason.SourceFailed",
   RegistryCredentialsMissing: "builds.reason.RegistryCredentialsMissing",
