@@ -25,18 +25,20 @@ const removed = store<Pick<Schemas.MaintenancePlan, "node" | "leave"> | undefine
 const NEEDS_CONFIRMATION = new Set<Schemas.MaintenanceWarning["type"]>([
   "onlyNode",
   "lastControlPlane",
+  "noMajority",
   "localDisks",
   "serversNotChecked",
   "dataNotChecked",
 ])
 
-function warningText(t: Translate, warning: Schemas.MaintenanceWarning): string {
+function warningText(t: Translate, node: string, warning: Schemas.MaintenanceWarning): string {
   switch (warning.type) {
     case "onlyNode":
       return t("maint.warn.onlyNode")
     case "lastControlPlane":
-    case "noMajority":
       return t("maint.warn.lastControlPlane")
+    case "noMajority":
+      return t("maint.off.noMajority", node)
     case "fewControlPlanes":
       return t("maint.warn.fewControlPlanes", warning.left)
     case "serversNotChecked":
@@ -130,7 +132,7 @@ function Consequences({
         <Consequence>
           <ul className="flex flex-col gap-1">
             {warnings.map((warning) => (
-              <li key={warning.type}>{warningText(t, warning)}</li>
+              <li key={warning.type}>{warningText(t, node, warning)}</li>
             ))}
           </ul>
         </Consequence>

@@ -53,6 +53,32 @@ describe("the trouble with the last backup", () => {
       }),
     )
 
+  test("a recent success does not hide the schedule that stopped", () => {
+    const db = database({
+      backups: {
+        ready: true,
+        schedules: [],
+        runs: [run({})],
+        standing: { state: "failing", missedSchedule: "daily", failingSince: "sunday" },
+      },
+    })
+    expect(backupTrouble(db)).toEqual({ as: "standing" })
+    expect(backupStanding(t, db, (at) => at).outlook).toBe("dbBackups.missedSince(daily, sunday)")
+  })
+
+  test("a good backup alone cannot confirm that schedules still run", () => {
+    const db = database({
+      backups: {
+        ready: true,
+        schedules: [],
+        runs: [run({})],
+        standing: { state: "unknown", restorableTo: "monday" },
+      },
+    })
+    expect(backupTrouble(db)).toEqual({ as: "standing" })
+    expect(backupStanding(t, db, (at) => at).outlook).toBe("dbBackups.unknown")
+  })
+
   test("is one that did not finish, since its start", () => {
     const going = run({ outcome: "running", finishedAt: undefined })
     expect(of([going], ["nightly"])).toEqual({ as: "unfinished", at: "monday" })

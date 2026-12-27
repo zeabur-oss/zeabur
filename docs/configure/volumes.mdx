@@ -26,12 +26,14 @@ Open the service's **Settings** → **Disks and schedules** and click **Add disk
 
 Enter the **Mount path**, the folder the application keeps its files in, such as `/data`. Use an absolute path. Each mount in a container needs its own path, but two containers can both use `/data`.
 
+Mount the disk at the folder the database writes to. For example, `postgres:17` uses `/var/lib/postgresql/data` by default. If you mount only its parent, the image volume hides the disk at `data`. A nested scratch mount also loses its files when the replica goes away.
+
 If the cluster has more than one kind of storage, choose a **Location**:
 
 - **A copy on each of 2 servers** (the number comes from the cluster) keeps the data usable when one server fails. Writes are slower, and the disk takes that many times the space. The form picks it when the cluster has it and more than one server.
 - **On one server only** reads and writes fastest and takes its space once, but the data can't be used while that server is down. Pick it for data you can make again, such as a cache.
 
-Then enter a **Size** if the form asks for one; the default is `1Gi`. K3s's built-in local storage doesn't enforce a size. A disk there shares the space of its server, so the form doesn't ask.
+Then enter a **Size** if the form asks for one; the default is `1Gi`. With built-in K3s storage or Local Path Provisioner from Zeabur Catalog, disks share the server's space. Neither enforces a size, so the form skips this field.
 
 ![The Add disk form with mount path /data](../images/shots/volume-add.avif)
 

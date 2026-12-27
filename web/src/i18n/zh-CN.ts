@@ -4487,6 +4487,8 @@ export const zhCN: Messages = {
   "dbBackups.nothing": "没有可以还原的备份",
   "dbBackups.next": (at) => `下次备份在${latinStart(at)}${at}`,
   "dbBackups.scheduled": "会继续定时备份",
+  "dbBackups.missedSince": (name, at) =>
+    `定时备份 ${name} 从${latinStart(at)}${at}${latinEnd(at)}起就没再运行`,
   "dbBackups.failing": "备份失败，之后的数据还没有备份",
   "dbBackups.failingNone": "备份失败，目前的数据没有备份",
   "dbBackups.stalled": "有一条备份卡住了，这条备份结束或移除前，不会开始新的备份",
@@ -4532,6 +4534,8 @@ export const zhCN: Messages = {
   "restore.byBackup": "选择备份",
   "restore.range": (from, to) =>
     `可以选${latinStart(from)}${from} 到${latinStart(to)}${to} 之间的任何时间`,
+  "restore.otherRange": (from, to) =>
+    `改选${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
   "restore.outside": (from, to) =>
     `选择${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之间的时间。`,
   "restore.thatTime": "那次备份的时间",
@@ -4560,9 +4564,13 @@ export const zhCN: Messages = {
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
   "restore.db.primaryChanged": (at) =>
-    `不一定能还原到这个时间。数据库在 ${at} 换过主副本，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
+    `数据库在${latinStart(at)}${at}${latinEnd(at)}切换了主副本，当时的更改可能没有完整备份。`,
   "restore.db.scheduleChanged": (at) =>
-    `不一定能还原到这个时间。备份设置在 ${at} 改过，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
+    `备份设置在${latinStart(at)}${at}${latinEnd(at)}改过，当时的更改可能没有完整备份。`,
+  "sentence.database.archiveGap": () => "数据库日志可能不完整",
+  "sentence.database.restoreFrom": (p) =>
+    `中断后可以从${latinStart(p.at)}${p.at}${latinEnd(p.at)}起选择还原时间。`,
+  "sentence.database.restoreAfterBackup": () => "要先完成一次新备份，才能还原到更晚的时间。",
   "restore.db.open": "打开数据库",
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,
@@ -6564,6 +6572,8 @@ export const zhCN: Messages = {
   "sentence.files.configMapReadOnly.fix": () => "在配置文件的编辑器里修改。",
   "sentence.files.secretReadOnly": (p) => `这些文件来自机密变量 ${p.object}。`,
   "sentence.files.secretReadOnly.fix": () => "在机密变量的编辑器里修改。",
+  "sentence.crowdsec.exceptionLost": (p) => `${p.address} 的 CrowdSec 例外已失效`,
+  "sentence.crowdsec.exceptionLost.fix": () => "再次解除对这个地址的封禁。",
   "sentence.crowdsec.failed": (p) => `无法运行 CrowdSec 的命令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "确认 crowdsec 项目里的 Pod 都在运行，然后重试。",
   "sentence.databases.restoreSourceUnknown": () => "无法确定这个数据库是从哪份备份恢复的。",

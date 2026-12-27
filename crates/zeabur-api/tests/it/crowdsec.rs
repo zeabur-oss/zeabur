@@ -289,6 +289,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_renewal_restores_the_exception_or_reports_its_loss() {
+        let path = "/api/v1/cluster/components/crowdsec/allow";
+        let pod = "crowdsec/crowdsec-lapi-1";
+        let add = "cscli allowlists add zeabur 203.0.113.7 -d";
+        let body = json!({"address": "203.0.113.7", "comment": "new"});
+        for (expiration, duration, lost) in [
+            ("2026-12-20T09:02:03Z", " -e 3723s", false),
+            ("0001-01-01T00:00:00.000Z", "", true),
+        ] {
+            let cluster = cluster(true, true, 1, "2026-12-20T08:00:00Z");
+            let restore = format!("{add} office{duration}");
+            cluster.update(|s| {
+                let lists = json!([{"name": "zeabur", "items": [{"value": "203.0.113.7",
+                    "description": "office", "expiration": expiration}]}]);
+                s.stream_output.insert(
+                    format!("{pod} cscli allowlists list -o json"),
+                    lists.to_string().into_bytes(),
+                );
+                s.stream_error
+                    .insert(format!("{pod} {add} new"), b"write failed".to_vec());
+                if lost {
+                    s.stream_error
+                        .insert(format!("{pod} {restore}"), b"still down".to_vec());
+                }
+            });
+            let app = crate::support::TestApi::new(&cluster)
+                .with_clock(|| "2026-12-20T08:00:00Z".parse().unwrap())
+                .router();
+            let (status, answer) = send(&app, "POST", path, Some(&body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+            cluster.update(|s| {
+                assert_eq!(s.streams.last().unwrap().1.join(" "), restore);
+            });
+            if lost {
+                assert_eq!(answer["summary"]["key"], "crowdsec.exceptionLost");
+                assert_eq!(answer["summary"]["params"]["address"], "203.0.113.7");
+            } else {
+                assert_eq!(answer["detail"], "write failed");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn an_address_let_through_is_allowlisted_before_its_decisions_go() {
         let cluster = cluster(true, true, 1, &Timestamp::now().to_string());
         let body = json!({"address": "203.0.113.7", "comment": "-e the office", "days": 30});

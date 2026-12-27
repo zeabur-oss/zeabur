@@ -4499,6 +4499,8 @@ export const zhTW: Messages = {
   "dbBackups.nothing": "沒有可以還原的備份",
   "dbBackups.next": (at) => `下次備份在${latinStart(at)}${at}`,
   "dbBackups.scheduled": "會依排程繼續備份",
+  "dbBackups.missedSince": (name, at) =>
+    `備份排程 ${name} 從${latinStart(at)}${at}${latinEnd(at)}起就沒再執行`,
   "dbBackups.failing": "備份失敗，之後的資料還沒有備份",
   "dbBackups.failingNone": "備份失敗，目前的資料沒有備份",
   "dbBackups.stalled": "有一筆備份卡住了，這筆備份結束或移除前，不會開始新的備份",
@@ -4544,6 +4546,8 @@ export const zhTW: Messages = {
   "restore.byBackup": "選擇備份",
   "restore.range": (from, to) =>
     `可以選${latinStart(from)}${from} 到${latinStart(to)}${to} 之間的任何時間`,
+  "restore.otherRange": (from, to) =>
+    `改選${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
   "restore.outside": (from, to) =>
     `選擇${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之間的時間。`,
   "restore.thatTime": "那次備份的時間",
@@ -4572,9 +4576,13 @@ export const zhTW: Messages = {
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
   "restore.db.primaryChanged": (at) =>
-    `不一定能還原到這個時間。資料庫在 ${at} 換過主要副本，那時的變更可能沒有完整備份。如果還原失敗，改選備份。`,
+    `資料庫在${latinStart(at)}${at}${latinEnd(at)}換過主要副本，當時的變更可能沒有完整備份。`,
   "restore.db.scheduleChanged": (at) =>
-    `不一定能還原到這個時間。備份設定在 ${at} 改過，那時的變更可能沒有完整備份。如果還原失敗，改選備份。`,
+    `備份設定在${latinStart(at)}${at}${latinEnd(at)}改過，當時的變更可能沒有完整備份。`,
+  "sentence.database.archiveGap": () => "資料庫日誌可能不完整",
+  "sentence.database.restoreFrom": (p) =>
+    `中斷後可從${latinStart(p.at)}${p.at}${latinEnd(p.at)}起選擇還原時間。`,
+  "sentence.database.restoreAfterBackup": () => "要先完成一次新備份，才能還原到更晚的時間。",
   "restore.db.open": "開啟資料庫",
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,
@@ -6583,6 +6591,8 @@ export const zhTW: Messages = {
   "sentence.files.configMapReadOnly.fix": () => "在設定檔的編輯器裡修改。",
   "sentence.files.secretReadOnly": (p) => `這些檔案來自機密變數 ${p.object}。`,
   "sentence.files.secretReadOnly.fix": () => "在機密變數的編輯器裡修改。",
+  "sentence.crowdsec.exceptionLost": (p) => `${p.address} 的 CrowdSec 例外已失效`,
+  "sentence.crowdsec.exceptionLost.fix": () => "再解除一次這個位址的封鎖。",
   "sentence.crowdsec.failed": (p) => `無法執行 CrowdSec 的指令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "確認 crowdsec 專案裡的 Pod 都在執行，再試一次。",
   "sentence.databases.restoreSourceUnknown": () => "無法確認這個資料庫是從哪一份備份還原的。",

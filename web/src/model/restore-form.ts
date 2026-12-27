@@ -19,6 +19,7 @@ export interface MomentPlace {
 export interface TimeRange {
   from: Date
   to: Date
+  earlier?: { from: Date; to: Date }
 }
 
 export interface RestoreForm {
@@ -42,7 +43,10 @@ export interface RestoreChoice {
 }
 
 export const insideRange = (time: Date | undefined, range: TimeRange | undefined) =>
-  !!time && !!range && time >= range.from && time <= range.to
+  !!time &&
+  !!range &&
+  ((time >= range.from && time <= range.to) ||
+    (!!range.earlier && time >= range.earlier.from && time <= range.earlier.to))
 
 function chosenMoment(form: RestoreForm, moments: Moment[], range: TimeRange | undefined) {
   if (form.mode === "time")
