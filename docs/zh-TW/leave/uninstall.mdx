@@ -104,7 +104,7 @@ kubectl get storageclasses
 
 ## 成員權限與准入政策
 
-Chart 卸載會移除 `zeabur-member`、專案的聚合 ClusterRole、其規則集，以及 `zeabur-project-namespace` ValidatingAdmissionPolicy 與 binding。
+Chart 卸載會移除 `zeabur-member`、專案的聚合 ClusterRole、其規則集，以及 `zeabur-project-*` ValidatingAdmissionPolicy 與 binding。
 
 Chart 也會移除 `zeabur-system-hosts` 政策和對應的 binding，之後專案可以使用 Zeabur 開源版或 Zeabur Identity 的網域。見 [Zeabur 開源版和 Zeabur Identity 的網域](../reference/security.mdx#zeabur-開源版和-zeabur-identity-的網域)。
 

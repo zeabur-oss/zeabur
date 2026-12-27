@@ -3,9 +3,44 @@ title: 安全性
 description: 了解登录、机密、应用变更、终端和主机的权限及数据边界。
 ---
 
-把同事设为**开发者**之前，先检查项目里有哪些 Secret 和 ServiceAccount：开发者都能访问。打开**服务器终端**就等于获得整台主机的 root 权限。Zeabur 开源版沿用 Kubernetes 的身份和准入规则，下面按功能说明各类访问的范围。
+把同事设为**开发者**之前，先检查项目里有哪些机密变量和 ServiceAccount，因为开发者全都能用。打开**服务器终端**就等于获得整台主机的 root 权限。
 
 角色对照见[权限](./permissions.mdx)，安装配置见[在已有集群中安装](../install/existing-cluster.mdx)。
+
+## 项目保证什么
+
+项目成员只有管理员授予的权限，也只能看到管理员允许的数据。其他项目的机密变量、日志、用量和文件，角色以外的权限，以及 Zeabur 开源版和 Zeabur Identity 的域名，成员都无法访问或使用。如果你找到绕过的方法，那就是漏洞，请[私下报告](#私下报告漏洞)。
+
+**开发者**在自己的项目里始终可以：
+
+- 读取和修改所有机密变量。
+- 用项目里任何一个 ServiceAccount 运行服务，并获得管理员授予这个账号的权限。
+
+下面这些情况，项目无法防范：
+
+- **互不信任的人**。请使用不同的集群。
+- **服务用光 CPU、内存或磁盘容量**。所有项目共用服务器。
+- **容器通过内核或容器运行时逃逸到服务器**。新项目只应用 Pod Security 的 `baseline` 级别。
+- **两个项目使用同一个域名**。见[项目之间的域名](#项目之间的域名)。
+- **管理员账号或 Zeabur 开源版本身被人控制**。见[登录与凭证](#登录与凭证)。
+
+### 项目里的对象有哪些规则
+
+Kubernetes 的角色只能允许或拒绝整类对象。Chart 另外安装了准入策略，检查对象的具体配置。凡是带有 `zeabur.com/project` 标签的 Namespace 都适用，数据库 operator 在其中创建的对象也一样。
+
+| 对象 | 项目里不能使用 |
+|---|---|
+| Service | `externalIPs`、服务器自己在用的负载均衡器端口（例如 `22` 或 `6443`），以及 `svccontroller.k3s.cattle.io` 开头的 annotation |
+| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 开源版不认识的类型，以及其他 Namespace 的对象名称 |
+| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 选项、`TraefikService`、没有 host 的规则，以及 Zeabur 开源版和 Zeabur Identity 的域名（写在 cert-manager 的 annotation 里也不行） |
+| Pod 和工作负载 | `system-` 开头的 PriorityClass |
+| SeaweedFS 的存储桶和访问密钥 | 其他 Namespace 的对象存储 |
+
+成员需要其中一项时，可以请管理员创建。域名规则对管理员也有效。
+
+策略安装前就在项目里的对象会继续运行，成员也还能修改这些对象的其他配置。要列出这些对象，运行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。
+
+服务器还有其他端口要保留时，加到 chart 的 `projectRules.reservedLoadBalancerPorts`。
 
 ## 登录与凭证
 
@@ -142,7 +177,7 @@ Pod Security 不管理网络，项目之间的连接见下一节。
 
 ## 项目之间的网络
 
-Zeabur 开源版的信任范围是整个集群：能登录的人都是可信用户，Zeabur 开源版没有团队的概念。要隔开互不信任的用户，就使用不同的集群。项目之间的网络隔离是为了减少意外：服务出问题或遭到入侵时，不会直接连接其他项目。
+新项目只接受自己的服务和集群组件的连接。服务出问题或遭到入侵时，无法连接其他项目的服务。
 
 ### 新项目里有什么
 

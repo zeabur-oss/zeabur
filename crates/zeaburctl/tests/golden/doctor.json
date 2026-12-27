@@ -30,6 +30,14 @@
       "fix": null
     },
     {
+      "name": "project-rules",
+      "status": "skipped",
+      "findings": [
+        "skipped: the chart's policies for projects are not installed"
+      ],
+      "fix": null
+    },
+    {
       "name": "zeabur-identity-installed",
       "status": "ok",
       "findings": [

@@ -3,9 +3,44 @@ title: Security
 description: Permissions and data boundaries for sign-in, secrets, applying changes, terminals, and the host.
 ---
 
-Before assigning a coworker the **Developer** role, check which secrets and ServiceAccounts are in the project: developers can access all of them. Opening a **Server terminal** gives full root access to the host. Zeabur OSS follows Kubernetes identity and admission rules.
+Before assigning a coworker the **Developer** role, check which secrets and ServiceAccounts are in the project: developers can use all of them. Opening a **Server terminal** gives full root access to the host.
 
 For role details, see [Permissions](./permissions.mdx). For installation settings, see [Install on an existing cluster](../install/existing-cluster.mdx).
+
+## What a project guarantees
+
+A member of a project gets no permission and no data that an administrator didn't give them. The secrets, logs, usage, and files of other projects stay out of reach, and so do permissions beyond the member's role and the domains of Zeabur OSS and Zeabur Identity. If you find a way around this, it's a vulnerability. [Report it privately](#report-vulnerabilities-privately).
+
+In their own project, a **Developer** can always do the following:
+
+- Read and change every secret.
+- Run a service as any ServiceAccount in the project, with the permissions an administrator gave that account.
+
+A project doesn't protect you from the following:
+
+- **People who don't trust each other.** Give them separate clusters.
+- **A service that uses up CPU, memory, or disk.** Projects share the servers.
+- **A container that escapes to the server** through the kernel or the container runtime. New projects enforce the Pod Security level `baseline`, and no more.
+- **Two projects with the same domain.** See [Domains across projects](#domains-across-projects).
+- **Someone who takes over an administrator's account or Zeabur OSS itself.** See [Sign-in and credentials](#sign-in-and-credentials).
+
+### Rules for the objects in a project
+
+Kubernetes roles allow or deny an entire kind of object. The chart also installs admission policies that check what the object asks for. They apply to every namespace with the label `zeabur.com/project`, and also to what a database operator creates there.
+
+| Object | Refused in a project |
+|---|---|
+| Service | `externalIPs`, a load balancer port that the servers use themselves, such as `22` or `6443`, and the `svccontroller.k3s.cattle.io` annotations |
+| Traefik Middleware | `plugin`, `forwardAuth`, `rateLimit.redis`, types that Zeabur OSS doesn't recognize, and names of objects in other namespaces |
+| Ingress and HTTPRoute | Middlewares and TLS options from other namespaces, a `TraefikService`, a rule without a host, and the domains of Zeabur OSS and Zeabur Identity, including in cert-manager's annotations |
+| Pods and workloads | Priority classes that start with `system-` |
+| SeaweedFS buckets and access keys | An object store in another namespace |
+
+When a member needs one of these, an administrator can create the object. The rules for domains apply to administrators too.
+
+Objects that were in a project before the policies were installed keep running, and members can still edit their other fields. To list these objects, run [`zeaburctl doctor`](./zeaburctl.mdx#doctor).
+
+To reserve more ports on your servers, add them to `projectRules.reservedLoadBalancerPorts` in the chart's values.
 
 ## Sign-in and credentials
 
@@ -142,7 +177,7 @@ Pod Security doesn't control networking. For connections between projects, see t
 
 ## Networking between projects
 
-Zeabur OSS's trust boundary is the entire cluster: everyone who can sign in is a trusted user, and Zeabur OSS has no concept of teams. Use separate clusters for people who don't trust each other. Network isolation between projects limits the impact of incidents: if a service fails or is compromised, it can't connect directly to other projects.
+A new project accepts connections only from its own services and from the cluster's components. If a service fails or is compromised, it can't connect to the services of other projects.
 
 ### What a new project includes
 

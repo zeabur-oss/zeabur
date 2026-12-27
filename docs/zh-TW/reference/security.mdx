@@ -3,9 +3,44 @@ title: 安全性
 description: 了解登入、機密、變更套用、終端機與主機的權限及資料邊界。
 ---
 
-把同事設為**開發者**之前，先檢查專案裡有哪些 Secret 和 ServiceAccount：開發者都拿得到。開啟**伺服器終端機**等於取得整台主機的 root。Zeabur 開源版沿用 Kubernetes 的身分和准入規則，下面依功能說明每一種存取的範圍。
+把同事設為**開發者**之前，先檢查專案裡有哪些機密變數和 ServiceAccount，因為開發者全都能用。開啟**伺服器終端機**等於取得整台主機的 root 權限。
 
 角色對照見[權限](./permissions.mdx)，安裝設定見[在既有叢集安裝](../install/existing-cluster.mdx)。
+
+## 專案保證什麼
+
+專案成員只有管理員給的權限，也只看得到管理員給的資料。其他專案的機密變數、日誌、用量和檔案，角色以外的權限，以及 Zeabur 開源版和 Zeabur Identity 的網域，成員都碰不到。如果你找到繞過的方法，那就是漏洞，請[私下回報](#私下回報漏洞)。
+
+**開發者**在自己的專案裡一定能做這些事：
+
+- 讀取和修改所有機密變數。
+- 用專案裡任何一個 ServiceAccount 執行服務，並取得管理員給這個帳號的權限。
+
+下面這些情況，專案擋不住：
+
+- **彼此不信任的人**。請分成不同的叢集。
+- **服務用光 CPU、記憶體或磁碟容量**。所有專案共用伺服器。
+- **容器透過核心或容器執行環境逃逸到伺服器**。新專案只套用 Pod Security 的 `baseline` 等級。
+- **兩個專案用同一個網域**。見[專案之間的網域](#專案之間的網域)。
+- **管理員帳號或 Zeabur 開源版本身被人控制**。見[登入與認證資訊](#登入與認證資訊)。
+
+### 專案裡的物件有哪些規則
+
+Kubernetes 的角色只能允許或拒絕整類物件。Chart 另外安裝了准入政策，檢查物件的設定內容。凡是帶有 `zeabur.com/project` 標籤的 Namespace 都適用，資料庫 operator 在裡面建立的物件也一樣。
+
+| 物件 | 專案裡不能用 |
+|---|---|
+| Service | `externalIPs`、伺服器自己在用的負載平衡器連接埠（例如 `22` 或 `6443`），以及 `svccontroller.k3s.cattle.io` 開頭的 annotation |
+| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 開源版不認得的類型，以及其他 Namespace 的物件名稱 |
+| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 選項、`TraefikService`、沒有 host 的規則，以及 Zeabur 開源版和 Zeabur Identity 的網域（寫在 cert-manager 的 annotation 裡也不行） |
+| Pod 和工作負載 | `system-` 開頭的 PriorityClass |
+| SeaweedFS 的儲存貯體和存取金鑰 | 其他 Namespace 的物件儲存 |
+
+成員需要其中一項時，可以請管理員建立。網域的規則對管理員也有效。
+
+政策安裝前就在專案裡的物件會繼續執行，成員也還能修改這些物件的其他設定。要列出這些物件，執行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。
+
+伺服器還有其他連接埠要保留時，加到 chart 的 `projectRules.reservedLoadBalancerPorts`。
 
 ## 登入與認證資訊
 
@@ -142,7 +177,7 @@ Pod Security 不管網路，專案之間的連線見下一節。
 
 ## 專案之間的網路
 
-Zeabur 開源版的信任範圍是整個叢集：能登入的人都是可信任的使用者，Zeabur 開源版沒有團隊的概念。要把彼此不信任的人分開，就分成不同的叢集。專案之間的網路隔離是為了減少意外：一個服務出問題或被入侵時，不會直接連到別的專案。
+新專案只接受自己的服務和叢集元件的連線。服務出問題或被入侵時，連不到其他專案的服務。
 
 ### 新專案裡有什麼
 

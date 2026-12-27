@@ -104,7 +104,7 @@ Check that database and backup operators are still running, then check backup re
 
 ## Member permissions and admission policies
 
-Uninstalling the chart removes `zeabur-member`, the aggregated ClusterRoles for projects, their rule sets, and the `zeabur-project-namespace` ValidatingAdmissionPolicy and its binding.
+Uninstalling the chart removes `zeabur-member`, the aggregated ClusterRoles for projects, their rule sets, and the `zeabur-project-*` ValidatingAdmissionPolicies and their bindings.
 
 The chart also removes the `zeabur-system-hosts` policy and its bindings, so nothing stops a project from using Zeabur OSS's or Zeabur Identity's domain afterward. See [Zeabur OSS and Zeabur Identity domains](../reference/security.mdx#domains-for-zeabur-oss-and-zeabur-identity).
 

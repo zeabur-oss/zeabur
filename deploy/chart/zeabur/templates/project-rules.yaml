@@ -7,7 +7,7 @@
 # member. Only whoever may `zeabur-manage` the namespace is skipped (cluster-admin's `*` covers it).
 #
 # A value that the object already has may stay, so an older object keeps running and accepts other
-# changes. `zeaburctl doctor` lists such objects.
+# changes. `zeaburctl doctor` lists such objects (crates/zeaburctl/src/doctor/project_rules.rs).
 #
 # The kinds a Developer may write are in files/member-roles.yaml. scripts/check-chart.sh fails for
 # a new one until somebody has looked at what its fields reach.

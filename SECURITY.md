@@ -1,5 +1,12 @@
 # Security policy
 
+## What a project guarantees
+
+A member of a project gets no permission and no data that an administrator didn't give them. A way
+around this is a vulnerability.
+[Security](https://oss.zeabur.com/docs/zeabur/reference/security/#what-a-project-guarantees) says what a project
+guarantees and what it doesn't.
+
 ## Reporting a vulnerability
 
 Please report vulnerabilities privately through GitHub's private vulnerability reporting:

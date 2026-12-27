@@ -6,6 +6,7 @@
 #   scripts/e2e-project-rules.sh
 set -euo pipefail
 
+root=$(cd "$(dirname "$0")/.." && pwd)
 project=zeabur-e2e-rules
 developer=(--as=zeabur-e2e-developer --as-group=system:authenticated -n "$project")
 trap 'kubectl delete namespace "$project" --wait=false --ignore-not-found >/dev/null' EXIT
@@ -121,6 +122,13 @@ fi
 # An administrator may, and what is there already stays.
 jq --arg ns "$project" '.metadata = {name: "old", namespace: $ns}' \
   <<<"$(service '{"externalIPs": ["192.0.2.1"]}')" | kubectl apply -f - >/dev/null
+"$root/target/debug/zeaburctl" doctor --output json >"${TMPDIR:-/tmp}/project-rules.json" || true
+jq -e --arg found "Service $project/old has externalIPs" \
+  'any(.checks[]; .name == "project-rules" and .status == "warning" and (.findings | index($found)))' \
+  "${TMPDIR:-/tmp}/project-rules.json" >/dev/null || {
+  echo "error: zeaburctl doctor doesn't name the older Service" >&2
+  exit 1
+}
 kubectl "${developer[@]}" label service old zeabur.com/e2e=kept >/dev/null
 kubectl "${developer[@]}" patch service old --type=merge -p '{"spec": {"ports": [{"port": 81}]}}' >/dev/null
 if out=$(kubectl "${developer[@]}" patch service old --type=merge \

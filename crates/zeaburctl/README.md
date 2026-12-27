@@ -15,7 +15,8 @@ kube-apiserver trusts Zeabur Identity's issuer cannot be read through RBAC, so i
 checked.
 
 `setup-rights` reads the cluster directly: it warns when the chart's set-up Job no longer runs
-and its `ClusterRoleBinding` is still there, with the command that deletes it.
+and its `ClusterRoleBinding` is still there, with the command that deletes it. `project-rules`
+reads it too: it names the objects in projects that the chart's admission policies would refuse now.
 
 `--output json` prints `{"checks": [{"name", "status", "findings", "fix"}]}`, with `status` one
 of `ok`, `warning`, `critical`, `skipped` and `error`, and `fix` `null` when there is nothing to
