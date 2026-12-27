@@ -99,6 +99,7 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
     })
 
     await test.step("the first image arrives and the service runs", async () => {
+      let moved = false
       await expect
         .poll(
           async () => {
@@ -108,13 +109,19 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
             const body = (await answer.json()) as ProjectDocument
             const service = body.services.find((s) => s.name === name)
             expect(service?.status.word).not.toBe("failed")
+            // The pod of the placeholder image is still there while the built one starts.
+            if (moved) expect(service?.status.health).not.toBe("fail")
+            moved = !!service?.containers.every((c) => !c.image?.endsWith(":pending"))
             return !!service && service.pods.length > 0 && service.pods.every((p) => p.ready)
           },
-          { timeout: 900_000, intervals: [10_000] },
+          { timeout: 900_000, intervals: [1_000] },
         )
         .toBe(true)
       await developer.goto(`${servicePage}?tab=deployments`)
       await expect(developer.getByRole("main")).toContainText("Built")
+      await expect(
+        developer.getByRole("button", { name: "Roll back to this version" }),
+      ).toHaveCount(0)
       if (whoami) {
         await expect(developer.getByText("github.com/traefik/whoami.git")).toBeVisible()
         await expect(developer.getByText("Branch master")).toBeVisible()

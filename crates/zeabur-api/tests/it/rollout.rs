@@ -14,6 +14,10 @@ mod tests {
     use crate::common::{app, send};
 
     fn rs(n: u32, ready: i32) -> Value {
+        replica_set(n, ready, &format!("example/web:{n}"))
+    }
+
+    fn replica_set(n: u32, ready: i32, image: &str) -> Value {
         json!({
             "metadata": {"name": format!("web-{n}abcd"), "namespace": "shop",
                 "uid": format!("web-{n}abcd-uid"),
@@ -23,7 +27,7 @@ mod tests {
                 "annotations": {"deployment.kubernetes.io/revision": n.to_string()}},
             "spec": {"selector": {"matchLabels": {"app": "web"}},
                 "template": {"metadata": {"labels": {"app": "web"}},
-                    "spec": {"containers": [{"name": "app", "image": format!("example/web:{n}")}]}}},
+                    "spec": {"containers": [{"name": "app", "image": image}]}}},
             "status": {"replicas": 1, "readyReplicas": ready}
         })
     }
@@ -93,6 +97,69 @@ mod tests {
             let (_, body) = send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
             assert_eq!(body["inProgress"], in_progress, "{waiting:?}: {body}");
         }
+    }
+
+    async fn rollback_after_build(revision: u32) -> Option<zeabur_plan::PlanRequest> {
+        #[derive(serde::Deserialize)]
+        struct Response {
+            revision: u32,
+            status: String,
+            rollback: Option<zeabur_plan::PlanRequest>,
+        }
+        let pending = from_value(replica_set(1, 0, "example/web:pending")).unwrap();
+        let sets = std::iter::once(pending)
+            .chain((2..=revision).map(|n| from_value(rs(n, 0)).unwrap()))
+            .collect();
+        let deployment = from_value(json!({
+            "metadata":{"name":"web","namespace":"shop","uid":"u","generation":revision,
+                "annotations":{"deployment.kubernetes.io/revision":revision.to_string()}},
+            "spec":{"selector":{"matchLabels":{"app":"web"}},"template":{"metadata":{"labels":{"app":"web"}},
+                "spec":{"containers":[{"name":"app","image":format!("example/web:{revision}")}]}}},
+            "status":{"replicas":1,"updatedReplicas":1,"readyReplicas":0,"observedGeneration":revision}
+        })).unwrap();
+        let cluster = MemoryCluster::new(State {
+            identity: Identity {
+                username: "alice".to_owned(),
+                ..Identity::default()
+            },
+            namespaces: vec![from_value(json!({"metadata":{"name":"shop"}})).unwrap()],
+            objects: BTreeMap::from([(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    namespace: "shop".to_owned(),
+                    deployments: vec![deployment],
+                    ..NamespaceObjects::default()
+                },
+            )]),
+            replica_sets: BTreeMap::from([("shop".to_owned(), sets)]),
+            ..State::default()
+        });
+        let (status, body) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/services/deployment/web/rollout",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let response: Response = from_value(body).unwrap();
+        assert_eq!(response.revision, revision);
+        assert_eq!(response.status, "progressing");
+        response.rollback
+    }
+
+    #[tokio::test]
+    async fn the_first_built_image_has_no_rollback() {
+        assert_eq!(rollback_after_build(2).await, None);
+    }
+
+    #[tokio::test]
+    async fn the_next_build_can_roll_back_to_the_first_built_image() {
+        let plan = rollback_after_build(3).await.unwrap();
+        assert!(matches!(
+            plan.changes.as_slice(),
+            [zeabur_plan::Change::Rollback { revision: 2, .. }]
+        ));
     }
 
     #[tokio::test]

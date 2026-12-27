@@ -666,8 +666,7 @@ pub fn built_image<'a>(
     };
     let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
     let pending = container.image.as_deref().is_some_and(|image| {
-        !image.contains('@')
-            && tag(image) == Some(zeabur_graph::builds::PENDING_TAG)
+        zeabur_graph::builds::is_placeholder(image)
             && build.repository.as_deref() == Some(zeabur_graph::builds::repository(image).as_str())
     });
     if build.latest_image.is_some() || serving || !pending {
