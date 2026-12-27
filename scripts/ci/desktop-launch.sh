@@ -9,7 +9,8 @@ export DO_NOT_TRACK=1 GDK_BACKEND=x11
 
 "$app" &
 first=$!
-trap 'kill "$first" 2>/dev/null || true; wait "$first" 2>/dev/null || true; rm -rf "$HOME"' EXIT
+# WebKit's helpers can still write to $HOME after the app ends, so it stays in the temporary folder.
+trap 'kill "$first" 2>/dev/null || true; wait "$first" 2>/dev/null || true' EXIT
 
 chooser() {
   timeout 60 xdotool search --sync --onlyvisible --name '^Zeabur$' | head -n 1
