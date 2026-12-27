@@ -1,4 +1,12 @@
-import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react"
+import {
+  memo,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  type ReactNode,
+} from "react"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 import { usePresence } from "@zeabur-oss/design-system/components/presence"
@@ -14,19 +22,11 @@ import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
 import { failureOf } from "@/components/plan/failure"
 import { toastRefusal, usePlanner, type PlanAsk, type PlanHooks } from "@/components/plan/planner"
 import { useI18n, useSentence, useT } from "@/i18n"
+import { currentRollout, editing, nextBar, type Bar } from "@/model/draft-apply"
 import { needsDraftReview } from "@/model/draft-review"
 import type { Service } from "@/model/service"
 import { useGoBack, useRollout } from "@/routes/service/standing"
 import { Progress, RollBack } from "@/routes/service/status-card"
-
-type Undo = () => void
-type Bar =
-  | { phase: "editing"; refusal?: Problem; submitted?: Schemas.Change[] }
-  | { phase: "planning" }
-  | { phase: "applying" }
-  | { phase: "replacing"; since: number; undo?: Undo; notify: () => void }
-  | { phase: "applied"; undo?: Undo }
-  | { phase: "failed"; since: number; undo?: Undo; rollout: Schemas.RolloutProgress }
 
 interface Props {
   project: string
@@ -35,12 +35,32 @@ interface Props {
   onTab: (tab: "overview" | "logs") => void
 }
 
-const editing = { phase: "editing" } as const
+function useApplyBar({ project, service, draft }: Props) {
+  const [bar, dispatch] = useReducer(nextBar, editing)
+  const pending = draft.count > 0 || draft.blocked !== undefined
+  const read = useRollout(project, service, "since" in bar)
+  const { rollout, dataUpdatedAt } = read
 
-function useDraftApply({ project, service, draft }: Props) {
+  useLayoutEffect(() => {
+    dispatch({ type: "edited", changes: draft.withHeld(), pending })
+  }, [bar, draft, pending])
+  useLayoutEffect(() => {
+    if (rollout) dispatch({ type: "rolloutRead", rollout, dataUpdatedAt })
+  }, [bar, rollout, dataUpdatedAt])
+  useEffect(() => {
+    if (bar.phase !== "applied") return
+    const timer = setTimeout(() => dispatch({ type: "dismissed" }), 10_000)
+    return () => clearTimeout(timer)
+  }, [bar.phase])
+
+  return { bar, dispatch, pending, current: currentRollout(bar, read), error: read.error }
+}
+
+function useDraftApply(props: Props) {
+  const { project, service, draft } = props
+  const { bar, dispatch, pending, current, error } = useApplyBar(props)
   const t = useT()
   const { locale } = useI18n()
-  const [bar, setBar] = useState<Bar>(editing)
   const effect = useDraftEffect(project, service, draft)
   const mounted = useRef(false)
   const leave = useEffectEvent(() => {
@@ -59,33 +79,30 @@ function useDraftApply({ project, service, draft }: Props) {
     notes: draft.notes.length ? draft.notes : undefined,
     service: { kind: service.kind, name: service.name },
   }
-  const refuse = (refusal: Problem) => setBar({ phase: "editing", refusal, submitted: ask.changes })
+  const refuse = (problem: Problem) =>
+    dispatch({ type: "refused", problem, submitted: ask.changes })
   const hooks: PlanHooks = {
-    onConfirmed: () => setBar({ phase: "applying" }),
-    onFailed: () => setBar(editing),
+    onConfirmed: () => dispatch({ type: "confirmed" }),
+    onFailed: () => dispatch({ type: "failed" }),
     inline: {
       here: () => mounted.current,
       refused: refuse,
-      applied: (plan, undo, notify) => {
-        const rolls = plan.preview.rollouts.some(
-          ({ workload, actions }) =>
-            workload.kind === service.kind &&
-            workload.name === service.name &&
-            actions.includes("roll"),
-        )
-        setBar(
-          rolls
-            ? { phase: "replacing", since: Date.now(), undo, notify }
-            : { phase: "applied", undo },
-        )
-      },
+      applied: (plan, undo, notify) =>
+        dispatch({
+          type: "applied",
+          service,
+          rollouts: plan.preview.rollouts,
+          since: Date.now(),
+          undo,
+          notify,
+        }),
     },
   }
   const planner = usePlanner(project, draft.applied, true, hooks)
   const apply = useApplyReviewed(project, planner.reopen, { onApplied: draft.applied, hooks })
   const submit = async () => {
     if (bar.phase !== "editing" || !draft.count || draft.blocked !== undefined) return
-    setBar({ phase: "planning" })
+    dispatch({ type: "submitted" })
     let plan: Schemas.PlanResponse
     try {
       plan = await planProject(project, { changes: ask.changes })
@@ -96,46 +113,26 @@ function useDraftApply({ project, service, draft }: Props) {
     }
     const summary = describe(t, ask, plan, () => service.replicas ?? undefined)
     if (needsDraftReview(plan, summary, bar.refusal ? undefined : effect?.expected, ask.skipped)) {
-      setBar(editing)
+      dispatch({ type: "review" })
       planner.reopen(ask, undefined, plan)
     } else apply(ask, plan)
   }
-  const pending = draft.count > 0 || draft.blocked !== undefined
-  if (bar.phase === "editing" && bar.submitted) {
-    const before = bar.submitted
-    if (before.length !== ask.changes.length || before.some((c, i) => c !== ask.changes[i]))
-      setBar(editing)
-  }
-  if (pending && (bar.phase === "applied" || "since" in bar)) setBar(editing)
-
-  const following = bar.phase === "replacing" || bar.phase === "failed"
-  const { rollout, dataUpdatedAt, error } = useRollout(project, service, following)
-  // The cache can still describe the previous release.
-  const current = following && dataUpdatedAt >= bar.since ? rollout : undefined
-  if (current && following && !pending) {
-    if (current.status === "done") setBar({ phase: "applied", undo: bar.undo })
-    if (current.status === "stuck" && (bar.phase !== "failed" || current !== bar.rollout))
-      setBar({ phase: "failed", since: bar.since, undo: bar.undo, rollout: current })
-  }
-  const refusal = bar.phase === "editing" ? bar.refusal : undefined
-  const failure = refusal && failureOf(t, locale, refusal)
   return {
     bar,
     pending,
     effect: effect?.text,
     current,
     error,
-    failure,
     submit,
     details: () => planner.plan(ask),
     dialog: planner.dialog,
-    close: () => setBar(editing),
+    close: () => dispatch({ type: "dismissed" }),
   }
 }
 
 export function PendingChanges(props: Props) {
   const state = useDraftApply(props)
-  const { bar, pending, dialog, close } = state
+  const { bar, pending, dialog } = state
   const visible = pending || bar.phase !== "editing"
   const presence = usePresence<HTMLDivElement>(visible)
   const root = presence.props.ref
@@ -148,12 +145,6 @@ export function PendingChanges(props: Props) {
         ?.focus()
     if (node) node.inert = !visible
   }, [visible, root])
-  const dismiss = useEffectEvent(() => close())
-  useEffect(() => {
-    if (bar.phase !== "applied") return
-    const timer = setTimeout(dismiss, 10_000)
-    return () => clearTimeout(timer)
-  }, [bar.phase])
   return (
     <>
       {presence.mounted ? (
@@ -166,122 +157,208 @@ export function PendingChanges(props: Props) {
   )
 }
 
-const primary = {
-  editing: "plan.apply",
-  planning: "plan.planning",
-  applying: "plan.applying",
-  replacing: "draft.progress",
-  applied: "common.close",
-  failed: "common.close",
-} as const
-
 type View = Props & { state: ReturnType<typeof useDraftApply>; visible: boolean }
+
+function EditActions({ view, busy, focus }: { view: View; busy: boolean; focus: () => void }) {
+  const t = useT()
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={busy || view.draft.blocked !== undefined}
+        tabIndex={busy ? -1 : undefined}
+        onClick={view.state.details}
+        // The dialog returns focus here. Only the main button stays after Apply.
+        onFocus={busy ? focus : undefined}
+        focusableWhenDisabled={busy}
+      >
+        {t("refused.details")}
+      </Button>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={view.draft.discard}>
+        {t("draft.discard")}
+      </Button>
+    </>
+  )
+}
 
 // Keep the last words and actions during the exit.
 const BarView = memo(
-  function BarView({ project, service, draft, onTab, state }: View) {
+  function BarView(view: View) {
+    const { project, service, draft, onTab, state } = view
+    const { bar, effect, current, error, submit, close } = state
     const t = useT()
+    const { locale } = useI18n()
     const write = useSentence()
     const logs = useLogsReadable(project)
     const action = useRef<HTMLButtonElement>(null)
-    const { bar, effect, current, error, failure, submit, details, close } = state
-    const { label, edits } = describeDraft(t, draft, service)
-    const busy = bar.phase === "planning" || bar.phase === "applying"
-    const failed = bar.phase === "failed" || !!failure
-    const edit = bar.phase === "editing" || busy
-    const undo = "undo" in bar && bar.undo
-    const title = () => {
-      switch (bar.phase) {
-        case "applied":
-          return t("toast.applied")
-        case "failed":
-          return write(bar.rollout.message)
-        case "replacing":
-          return current ? <Progress service={service} rollout={current} /> : t("draft.replacing")
-        default:
-          return failure?.title ?? label ?? <DraftEdits edits={edits} />
-      }
-    }
-    const detail = () => {
-      if (bar.phase === "failed")
-        return bar.rollout.old > 0 ? t("rollout.older", bar.rollout.old) : undefined
-      if (bar.phase === "applied") return undefined
-      if (bar.phase === "replacing") return error ? t("draft.unread") : t("draft.leaveSafe")
-      if (failure)
-        return <span className="whitespace-normal wrap-anywhere">{failure.description}</span>
+
+    const status = {
+      "data-phase": bar.phase,
+      role: "status",
+      "aria-live": "polite",
+      blocked: draft.blocked,
+    } as const
+    const alert = {
+      ...status,
+      role: "alert",
+      "aria-live": "assertive",
+      "data-phase": "failed",
+    } as const
+
+    // All phases render the same button in the same slot.
+    function actions(
+      before: ReactNode,
+      text: string,
+      onClick: () => void,
+      variant: "outline" | "default" = "outline",
+      busy = false,
+    ) {
       return (
         <>
-          <DraftEdits edits={label ? edits : []} />
-          {effect ? <span className="block whitespace-normal">{effect}</span> : null}
+          {before}
+          <Button
+            size="sm"
+            variant={variant}
+            ref={action}
+            loading={busy}
+            focusableWhenDisabled={busy}
+            disabled={draft.blocked !== undefined}
+            onClick={onClick}
+          >
+            {text}
+          </Button>
         </>
       )
     }
-    return (
-      <DraftBar
-        data-phase={failed ? "failed" : bar.phase}
-        role={failed ? "alert" : "status"}
-        aria-live={failed ? "assertive" : "polite"}
-        label={title()}
-        detail={detail()}
-        blocked={draft.blocked}
-        actions={
+
+    function editActions(text: string, busy: boolean) {
+      return actions(
+        <EditActions view={view} busy={busy} focus={() => action.current?.focus()} />,
+        text,
+        submit,
+        "default",
+        busy,
+      )
+    }
+
+    function undoAction(undo?: () => void) {
+      if (!undo) return null
+      return (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            close()
+            undo()
+          }}
+        >
+          {t("toast.undo")}
+        </Button>
+      )
+    }
+
+    function draftContent() {
+      const { label, edits } = describeDraft(t, draft, service)
+      return {
+        label: label ?? <DraftEdits edits={edits} />,
+        detail: (
           <>
-            {edit ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy || draft.blocked !== undefined}
-                tabIndex={busy ? -1 : undefined}
-                onClick={details}
-                // The dialog returns focus here. Only the main button stays after Apply.
-                onFocus={() => {
-                  if (busy) action.current?.focus()
-                }}
-                focusableWhenDisabled={busy}
-              >
-                {t("refused.details")}
-              </Button>
-            ) : null}
-            {edit ? (
-              <Button variant="ghost" size="sm" disabled={busy} onClick={draft.discard}>
-                {t("draft.discard")}
-              </Button>
-            ) : null}
-            {bar.phase === "failed" && logs ? (
-              <Button variant="outline" size="sm" onClick={() => onTab("logs")}>
-                {t("deployments.seeLogs")}
-              </Button>
-            ) : null}
-            {bar.phase === "failed" && !undo ? (
-              <Recovery project={project} service={service} rollout={bar.rollout} />
-            ) : null}
-            {undo ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  close()
-                  undo()
-                }}
-              >
-                {t("toast.undo")}
-              </Button>
-            ) : null}
-            <Button
-              size="sm"
-              variant={edit ? "default" : "outline"}
-              ref={action}
-              loading={busy}
-              focusableWhenDisabled={busy}
-              disabled={draft.blocked !== undefined}
-              onClick={edit ? submit : bar.phase === "replacing" ? () => onTab("overview") : close}
-            >
-              {t(primary[bar.phase])}
-            </Button>
+            <DraftEdits edits={label ? edits : []} />
+            {effect ? <span className="block whitespace-normal">{effect}</span> : null}
           </>
-        }
-      />
-    )
+        ),
+      }
+    }
+
+    function editingView(problem?: Problem) {
+      const buttons = editActions(t("plan.apply"), false)
+      if (!problem) return <DraftBar {...status} {...draftContent()} actions={buttons} />
+      const failure = failureOf(t, locale, problem)
+      return (
+        <DraftBar
+          {...alert}
+          label={failure.title}
+          detail={<span className="whitespace-normal wrap-anywhere">{failure.description}</span>}
+          actions={buttons}
+        />
+      )
+    }
+
+    function planningView() {
+      return (
+        <DraftBar {...status} {...draftContent()} actions={editActions(t("plan.planning"), true)} />
+      )
+    }
+
+    function applyingView() {
+      return (
+        <DraftBar {...status} {...draftContent()} actions={editActions(t("plan.applying"), true)} />
+      )
+    }
+
+    function replacingView(undo?: () => void) {
+      return (
+        <DraftBar
+          {...status}
+          label={current ? <Progress service={service} rollout={current} /> : t("draft.replacing")}
+          detail={error ? t("draft.unread") : t("draft.leaveSafe")}
+          actions={actions(undoAction(undo), t("draft.progress"), () => onTab("overview"))}
+        />
+      )
+    }
+
+    function appliedView(undo?: () => void) {
+      return (
+        <DraftBar
+          {...status}
+          label={t("toast.applied")}
+          actions={actions(undoAction(undo), t("common.close"), close)}
+        />
+      )
+    }
+
+    function failedView({ rollout, undo }: Extract<Bar, { phase: "failed" }>) {
+      const recovery = (
+        <>
+          {logs ? (
+            <Button variant="outline" size="sm" onClick={() => onTab("logs")}>
+              {t("deployments.seeLogs")}
+            </Button>
+          ) : null}
+          {undo ? (
+            undoAction(undo)
+          ) : (
+            <Recovery project={project} service={service} rollout={rollout} />
+          )}
+        </>
+      )
+      return (
+        <DraftBar
+          {...alert}
+          label={write(rollout.message)}
+          detail={rollout.old > 0 ? t("rollout.older", rollout.old) : undefined}
+          actions={actions(recovery, t("common.close"), close)}
+        />
+      )
+    }
+
+    switch (bar.phase) {
+      case "editing":
+        return editingView(bar.refusal?.problem)
+      case "planning":
+        return planningView()
+      case "applying":
+        return applyingView()
+      case "replacing":
+        return replacingView(bar.undo)
+      case "applied":
+        return appliedView(bar.undo)
+      case "failed":
+        return failedView(bar)
+      default:
+        return bar satisfies never
+    }
   },
   (_, next) => !next.visible,
 )
