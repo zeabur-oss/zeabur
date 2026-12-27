@@ -362,18 +362,21 @@ function Schedules({ database }: { database: Database }) {
 
 const WarnDot = () => <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warn" />
 
+const placeName = (store: Database["backups"]["store"]) => store?.destination ?? store?.name
+
 function Place({ project, database }: { project: string; database: Database }) {
   const { from, known } = useKeysFrom(project, database)
   const { store, standing } = database.backups
+  const broken = standing.state === "failing" && !standing.missedSchedule
   return (
     <span className="flex min-w-0 items-center gap-2">
-      {standing.state === "failing" && !standing.missedSchedule ? <WarnDot /> : null}
+      {broken ? <WarnDot /> : null}
       <span
         className="min-w-0 wrap-anywhere"
         translate="no"
         title={store?.destination ?? undefined}
       >
-        {known ? (from ?? store?.destination ?? store?.name) : "\u00a0"}
+        {known ? (from ?? placeName(store)) : "\u00a0"}
       </span>
     </span>
   )
