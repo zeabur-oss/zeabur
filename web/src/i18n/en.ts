@@ -4339,6 +4339,8 @@ export const en = {
     "The image registry has no such image. Check the name and tag, or enter the port.",
   "add.portUnreadable.unauthorized":
     "The image registry needs credentials to read this image. Add them under “Private image registry”, or enter the port.",
+  "add.portUnreadable.private-address":
+    "This registry is on a private network. Enter the port the image listens on, then deploy. To have it filled in, ask an administrator to allow this registry.",
   "add.portUnreadable.other": "Couldn't read the image's port. Enter the port it listens on.",
   "add.noTag": "Without a tag the registry serves latest, which is hard to track later.",
   "add.problem.image.empty": "Enter the image to run.",

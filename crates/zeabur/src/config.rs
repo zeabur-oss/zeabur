@@ -4,6 +4,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use secrecy::SecretString;
 use secrecy::zeroize::Zeroizing;
@@ -11,6 +12,7 @@ use zeabur_api::sealing::PlanKey;
 use zeabur_auth::client::ExtraRoots;
 use zeabur_auth::session::Limits;
 use zeabur_auth::url::BaseUrl;
+use zeabur_http::PrivateHost;
 
 /// Kubernetes made simple and secure by default: the in-cluster server.
 ///
@@ -88,6 +90,11 @@ pub(crate) struct Args {
     /// URL is HTTP only.
     #[arg(long, env = "ZEABUR_CLUSTER_ISSUER", default_value = "")]
     pub(crate) cluster_issuer: String,
+    /// The hosts on a private network that Zeabur may read from when a person names one, such as
+    /// the registry of an image, comma-separated, as `host` or `host:port`. The build registry is
+    /// one of them.
+    #[arg(long, env = "ZEABUR_PRIVATE_HOSTS", value_delimiter = ',')]
+    pub(crate) private_hosts: Vec<String>,
     /// The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
     /// service deployed from Git runs `<registry>/<project>/<service>`. Empty: services are not
     /// deployed from Git.
@@ -261,6 +268,7 @@ impl Args {
             );
         }
         (settings.domains, settings.builds) = (domains(self)?, builds(self)?);
+        settings.private_hosts = private_hosts(self)?;
         settings.trusted_ca = bundle(&[(&self.extra_ca_file, "--extra-ca-file")])?;
         settings.public_host = Some(host(public_url.authority()).to_owned());
         settings.public_url = Some(public_url.as_str().to_owned());
@@ -327,6 +335,18 @@ fn domains(args: &Args) -> Result<zeabur_api::settings::DomainSettings, String> 
         zeabur_api::settings::domains::parse_cluster_issuer(&args.cluster_issuer)
             .map_err(|e| format!("--cluster-issuer: {e}"))?;
     Ok(domains)
+}
+
+/// The private hosts that a person may name, from `args`.
+fn private_hosts(args: &Args) -> Result<Arc<[PrivateHost]>, String> {
+    let registry = args.build_registry.trim().trim_end_matches('/');
+    args.private_hosts
+        .iter()
+        .map(|host| host.trim())
+        .chain([registry])
+        .filter(|host| !host.is_empty())
+        .map(|host| host.parse().map_err(|e| format!("--private-hosts: {e}")))
+        .collect()
 }
 
 /// Where services deployed from Git keep their images, from `args`.
@@ -652,6 +672,26 @@ mod tests {
             let error = args(&files, &["--catalog-url", url]).unwrap_err();
             assert!(error.starts_with("--catalog-url:"), "{error}");
         }
+    }
+
+    #[test]
+    fn a_person_may_name_the_build_registry_and_the_private_hosts_of_the_administrator() {
+        let files = Files::new("private-hosts");
+        let hosts = |more: &[&str]| args(&files, more).map(|c| c.settings.private_hosts.to_vec());
+        let of = |names: &[&str]| names.iter().map(|n| n.parse().unwrap()).collect::<Vec<_>>();
+        assert_eq!(hosts(&[]).unwrap(), of(&[]));
+        assert_eq!(
+            hosts(&[
+                "--private-hosts",
+                "registry.internal, 10.0.0.5:5000",
+                "--build-registry",
+                "zot.zot.svc:5000/",
+            ])
+            .unwrap(),
+            of(&["registry.internal:443", "10.0.0.5:5000", "zot.zot.svc:5000"])
+        );
+        let error = hosts(&["--private-hosts", "https://registry.internal"]).unwrap_err();
+        assert!(error.starts_with("--private-hosts:"), "{error}");
     }
 
     #[test]

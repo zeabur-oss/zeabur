@@ -66,7 +66,8 @@ mod tests {
         fn get<'a>(
             &'a self,
             get: Get,
-        ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+        ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>>
+        {
             let authorization = get
                 .authorization
                 .as_ref()

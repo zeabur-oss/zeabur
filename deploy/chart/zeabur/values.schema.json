@@ -164,6 +164,15 @@
         "required": ["configMap", "secret"]
       }
     },
+    "privateHosts": {
+      "description": "The hosts on a private network Zeabur may connect to when a person types one, host[:port].",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^([A-Za-z0-9][-A-Za-z0-9.]*|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{1,5})?$",
+        "maxLength": 259
+      }
+    },
     "outboundProxy": {
       "description": "A proxy for Zeabur's own outbound HTTP and HTTPS. Not the Zeabur Proxy of proxy.*.",
       "type": "object",

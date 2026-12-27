@@ -408,7 +408,7 @@ impl Transport for Registry {
     fn get<'a>(
         &'a self,
         get: Get,
-    ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>> {
         let body = if get.url.contains("/manifests/") {
             Some(self.manifest.clone())
         } else if get.url.ends_with(&format!("/blobs/{}", self.digest)) {

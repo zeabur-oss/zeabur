@@ -3937,6 +3937,8 @@ export const zhTW: Messages = {
   "add.portUnreadable.not-found": "映像檔倉庫找不到這個映像檔。檢查名稱和標籤，或直接輸入連接埠。",
   "add.portUnreadable.unauthorized":
     "讀取映像檔需要認證資訊。在「私有映像檔倉庫」選擇或新增認證資訊，或直接輸入連接埠。",
+  "add.portUnreadable.private-address":
+    "這個映像檔倉庫在私人網路。填寫應用程式監聽的連接埠就能部署。如果要自動填入，請管理員允許這個倉庫。",
   "add.portUnreadable.other": "無法從映像檔讀取連接埠，填寫應用程式監聽的連接埠。",
   "add.noTag": "未指定版本時會使用 latest，日後難以追蹤。",
   "add.problem.image.empty": "填入要執行的映像檔。",

@@ -7,7 +7,6 @@ use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
 
 use http::Uri;
 use hyper::rt::{Read, ReadBufCursor, Write};
@@ -21,10 +20,10 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::site::private;
-use crate::{DEADLINE, Reach, allowed, counted, describe};
+use crate::{DEADLINE, Reach, allowed, counted};
 
 /// How long an address has to connect before the next one is tried alongside it.
-const STAGGER: Duration = Duration::from_millis(250);
+const STAGGER: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// How much of a proxy's answer to `CONNECT` is read before giving up.
 const PROXY_HEAD_LIMIT: usize = 16 * 1024;
@@ -63,7 +62,7 @@ impl Proxies {
 
 /// How long a tunnel has to open, with the target's name resolved. Less than [`DEADLINE`], so that
 /// a proxy that is late is known as the reason.
-const TUNNEL: Duration = Duration::from_secs(4);
+const TUNNEL: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// The proxy did not open a tunnel, which says nothing about the target.
 #[derive(Debug)]
@@ -108,21 +107,75 @@ pub struct Connector {
     tls: tokio_rustls::TlsConnector,
     proxies: Proxies,
     resolve: Resolver,
-    /// Where a site is served, by address or name. When given, `Reach::Public` allows a private
-    /// address only when it is one of these.
-    served: Option<Arc<[String]>>,
-    /// How long a failed connection to an address that is not public takes. When given, all of
-    /// them fail with [`UNREAD`] after this time.
-    alike: Option<Duration>,
+    private: Private,
 }
 
-/// How long each failed connection of [`Connector::alike`] takes. This is less than [`DEADLINE`],
-/// so that the caller's own limit does not answer first.
-pub(crate) const ALIKE: Duration = Duration::from_secs(4);
+/// Which private addresses [`Reach::Public`] allows.
+#[derive(Clone)]
+enum Private {
+    /// All: an administrator chose the host.
+    Any,
+    /// Where a site is served, by address or name.
+    Served(Arc<[String]>),
+    /// Those of the hosts an administrator allows; a person typed this one.
+    Allowed(Arc<[PrivateHost]>),
+}
 
-/// What a failed connection of [`Connector::alike`] says.
-pub(crate) const UNREAD: &str =
-    "Zeabur could not read from this address. The reason is in the log of Zeabur's server.";
+/// A host on a private network that an administrator allows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateHost {
+    host: String,
+    port: u16,
+}
+
+impl std::str::FromStr for PrivateHost {
+    type Err = String;
+
+    /// Reads `host` or `host:port`, as an image names its registry. Without a port it is 443.
+    fn from_str(text: &str) -> Result<Self, String> {
+        let bad = || format!("{text:?} is not a host such as registry.internal:5000");
+        let authority: http::uri::Authority = text.parse().map_err(|_error| bad())?;
+        let host = bare(authority.host()).to_ascii_lowercase();
+        let port = authority.port_u16();
+        let written = port.map_or_else(
+            || authority.host().to_owned(),
+            |port| format!("{}:{port}", authority.host()),
+        );
+        if host.is_empty() || written != text {
+            return Err(bad());
+        }
+        Ok(Self {
+            host,
+            port: port.unwrap_or(443),
+        })
+    }
+}
+
+/// A person typed a host with a private address that no administrator allows.
+#[derive(Debug)]
+pub(crate) struct NotAllowed;
+
+impl std::fmt::Display for NotAllowed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Zeabur does not connect to private addresses unless an administrator allows it",
+        )
+    }
+}
+
+impl std::error::Error for NotAllowed {}
+
+/// Whether `error` comes from [`NotAllowed`].
+pub(crate) fn is_not_allowed(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source())
+        .filter_map(|error| error.downcast_ref::<io::Error>()?.get_ref())
+        .any(|inner| inner.is::<NotAllowed>())
+}
+
+/// `host` without the brackets of an IPv6 address.
+fn bare(host: &str) -> &str {
+    host.trim_start_matches('[').trim_end_matches(']')
+}
 
 /// A connector that connects where `reach` allows, trusts what `tls` trusts, and uses the proxy
 /// the environment names.
@@ -143,8 +196,7 @@ pub fn connector_with(
         tls: tokio_rustls::TlsConnector::from(Arc::clone(tls)),
         proxies,
         resolve: system_resolver(),
-        served: None,
-        alike: None,
+        private: Private::Any,
     }
 }
 
@@ -165,14 +217,13 @@ impl Connector {
     /// Allows a private address only when `served` names it, by itself or by a name that resolves
     /// to it now.
     pub(crate) fn served_on(mut self, served: Vec<String>) -> Self {
-        self.served = Some(served.into());
+        self.private = Private::Served(served.into());
         self
     }
 
-    /// Makes every failed connection to an address that is not public look the same: it says
-    /// [`UNREAD`] after `time`, and the reason goes to the log. For hosts that a person types.
-    pub(crate) const fn alike(mut self, time: Duration) -> Self {
-        self.alike = Some(time);
+    /// Allows a private address only for the hosts in `allowed`.
+    pub(crate) fn allowing(mut self, allowed: Arc<[PrivateHost]>) -> Self {
+        self.private = Private::Allowed(allowed);
         self
     }
 
@@ -189,13 +240,13 @@ impl Connector {
     pub(crate) async fn targets(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         if let Ok(ip) = host.parse::<IpAddr>() {
             let address = SocketAddr::new(ip, port);
-            if self.checked(vec![address]).await.is_empty() {
+            if self.checked(host, vec![address]).await?.is_empty() {
                 return Err(refused(format!("Zeabur does not connect to {ip}")));
             }
             return Ok(vec![address]);
         }
         let found = (self.resolve)(host.to_owned(), port).await?;
-        let addresses = self.checked(found).await;
+        let addresses = self.checked(host, found).await?;
         if addresses.is_empty() {
             return Err(refused(format!(
                 "Zeabur does not connect to the addresses of {host}"
@@ -204,18 +255,35 @@ impl Connector {
         Ok(addresses)
     }
 
-    /// Those of `addresses` that `reach` allows, without the private ones where a site is not
-    /// served.
-    async fn checked(&self, mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    /// Those of `addresses` that `reach` allows, without the private ones that `private` does not.
+    async fn checked(
+        &self,
+        host: &str,
+        mut addresses: Vec<SocketAddr>,
+    ) -> io::Result<Vec<SocketAddr>> {
         addresses.retain(|a| allowed(self.reach, a.ip()));
-        let Some(served) = self.served.as_deref() else {
-            return addresses;
-        };
-        if self.reach == Reach::Public && addresses.iter().any(|a| private(a.ip())) {
-            let served = self.addresses_of(served).await;
-            addresses.retain(|a| !private(a.ip()) || served.contains(&counted(a.ip())));
+        if self.reach == Reach::Any || !addresses.iter().any(|a| private(a.ip())) {
+            return Ok(addresses);
         }
-        addresses
+        match &self.private {
+            Private::Any => {}
+            Private::Served(served) => {
+                let served = self.addresses_of(served).await;
+                addresses.retain(|a| !private(a.ip()) || served.contains(&counted(a.ip())));
+            }
+            Private::Allowed(hosts) => {
+                addresses.retain(|a| {
+                    !private(a.ip())
+                        || hosts
+                            .iter()
+                            .any(|h| h.port == a.port() && h.host.eq_ignore_ascii_case(host))
+                });
+                if addresses.is_empty() {
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, NotAllowed));
+                }
+            }
+        }
+        Ok(addresses)
     }
 
     /// The addresses that `served` names. A name that does not resolve adds none.
@@ -239,49 +307,10 @@ impl Connector {
         };
         let host = uri
             .host()
-            .map(|h| h.trim_start_matches('[').trim_end_matches(']').to_owned())
+            .map(|h| bare(h).to_owned())
             .ok_or_else(|| io::Error::other("the URL has no host"))?;
         let port = uri.port_u16().unwrap_or(if https { 443 } else { 80 });
-        let Some(time) = self.alike else {
-            return self.open_to(&uri, https, host, port).await;
-        };
-        let targets = self.targets(&host, port).await?;
-        let public = targets.iter().all(|a| is_public(a.ip()));
-        // The name is resolved once, so the addresses looked at here are the ones connected to.
-        let this = self.clone().resolved(host.clone(), targets);
-        if public {
-            return this.open_to(&uri, https, host, port).await;
-        }
-        let end = Instant::now() + time;
-        let opened = tokio::time::timeout_at(end, this.open_to(&uri, https, host.clone(), port));
-        let reason = match opened.await {
-            Ok(Ok(connection)) => return Ok(connection),
-            Ok(Err(error)) => describe(&error),
-            Err(_elapsed) => "no answer in time".to_owned(),
-        };
-        tracing::info!(%host, port, %reason, "could not connect to a host that a person named");
-        tokio::time::sleep_until(end).await;
-        Err(io::Error::other(UNREAD))
-    }
-
-    /// Answers `host` with `addresses`, and asks the resolver for any other name, such as the
-    /// proxy's.
-    fn resolved(mut self, host: String, addresses: Vec<SocketAddr>) -> Self {
-        let other = Arc::clone(&self.resolve);
-        self.resolve = Arc::new(move |name, port| {
-            if name == host {
-                let addresses = addresses.clone();
-                Box::pin(async move { Ok(addresses) })
-            } else {
-                other(name, port)
-            }
-        });
-        self
-    }
-
-    /// The connection to `host`, with TLS for `https`.
-    async fn open_to(&self, uri: &Uri, https: bool, host: String, port: u16) -> io::Result<Conn> {
-        let tcp = match self.route(&host, uri) {
+        let tcp = match self.route(&host, &uri) {
             None => self.dial(&host, port).await?,
             Some(proxy) => self.tunnel(&proxy, &host, port).await?,
         };
@@ -444,11 +473,6 @@ fn late(message: String) -> io::Error {
 
 fn refused(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, message)
-}
-
-/// Whether `ip` is an address on the public internet, as far as Zeabur tells them apart.
-const fn is_public(ip: IpAddr) -> bool {
-    allowed(Reach::Public, ip) && !private(ip)
 }
 
 /// Whether `host` names this machine or its link: a name under `localhost`, or a loopback,

@@ -618,6 +618,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
             reach,
             &tls,
             settings.trusted_ca.clone(),
+            settings.private_hosts.clone(),
         ))
     });
     let github = tls

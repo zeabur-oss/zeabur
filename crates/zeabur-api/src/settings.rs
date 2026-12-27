@@ -46,6 +46,9 @@ pub mod domains;
 pub mod public_addresses;
 pub mod sign_in;
 
+use std::sync::Arc;
+
+use zeabur_http::PrivateHost;
 use zeabur_kube::ServicePort;
 
 /// The ConfigMap people's settings are kept in, in Zeabur's namespace.
@@ -97,6 +100,9 @@ pub struct Settings {
     /// makes from the API: to registries, object stores and GitHub (`--extra-ca-file`); `None`:
     /// the platform's roots only.
     pub trusted_ca: Option<Vec<u8>>,
+    /// The hosts with a private address that a person may name, such as the registry of an image:
+    /// the chart's `privateHosts` and the build registry.
+    pub private_hosts: Arc<[PrivateHost]>,
     /// The GitHub the cluster's GitHub App is made on (see [`crate::cluster::github_app`]).
     pub github: GitHubSettings,
     /// Where Zeabur reaches the registry to push an uploaded folder, as `host:port` or a URL,
@@ -236,6 +242,7 @@ impl Default for Settings {
             domains: DomainSettings::default(),
             builds: BuildSettings::default(),
             trusted_ca: None,
+            private_hosts: Arc::default(),
             github: GitHubSettings::default(),
             upload_address: None,
             deployment: None,

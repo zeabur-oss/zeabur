@@ -269,6 +269,19 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 Zeabur 开源版登录 Identity、读取镜像、读取对象存储中的备份、连接 GitHub 时，除了内置的 Mozilla CA，也会信任这些证书。Zeabur 开源版只在启动时读取这个文件，修改配置文件后需要运行 `kubectl -n zeabur rollout restart deployment/zeabur`。
 
+## 允许私有网络中的镜像仓库
+
+填写镜像时，Zeabur 开源版会从仓库读取端口。除非管理员允许，Zeabur 开源版不会连接私有地址。镜像仍然可以部署，在表单中填写端口即可。如果要自动填入端口，把仓库加到 `privateHosts`：
+
+```sh
+helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+  --version <version> \
+  --namespace zeabur --reset-then-reuse-values \
+  --set 'privateHosts={registry.internal:5000}'
+```
+
+主机的写法与镜像名称中的相同，没有写端口就是 `443`。如果仓库使用另一台私有主机登录或存放镜像层，也要加上那台主机。`builds.registry` 的仓库始终允许。
+
 ## 让对外连接经过代理
 
 集群只能通过代理连到互联网时，开启 `outboundProxy`。Zeabur 开源版自己发出的请求会改走这个代理，包括从镜像仓库读取镜像、读取对象存储中的备份，以及连接 GitHub。

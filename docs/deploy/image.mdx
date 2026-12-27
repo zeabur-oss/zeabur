@@ -228,7 +228,7 @@ To mount it, set the Deployment's `spec.replicas` to `1` and add `strategy: {typ
 
 | Situation | What to do |
 | --- | --- |
-| Can't read the image's ports | Follow the prompt to check the image name, tag, and registry credentials. If you know the actual port, enter it directly. |
+| Can't read the image's ports | Follow the prompt to check the image name, tag, and registry credentials. If you know the actual port, enter it directly. For a registry on a private network, an administrator can [allow it](../install/existing-cluster.mdx#allow-a-registry-on-a-private-network). |
 | Image is only available for other architectures | Use a tag that supports the node architecture, or rebuild the image for that architecture. |
 | Can't pull the image | Check the reason in **Overview** or **Deployments**. Confirm that the node can reach the registry. To update its credentials, go to **Settings** → **Source and version**, then select **Add login** or **Edit login** on the **Private image** row. Select **Add to changes** in the drawer, then **Review changes** and apply. |
 | Container can't start because of root or permission issues | Check the image's user, directory permissions, and security settings. Choose **Compatible** for an image that needs root. To keep Strict security, use an image that runs with a non-root numeric UID. If the project still enforces `restricted`, ask an administrator to change the project's Pod Security level to `baseline`. |

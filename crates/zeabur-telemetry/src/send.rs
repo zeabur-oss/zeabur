@@ -321,7 +321,7 @@ impl Post {
         };
         let answer = match tokio::time::timeout(TIMEOUT, https.request(request)).await {
             Ok(Ok(answer)) => answer,
-            Ok(Err(error)) => return retry(error),
+            Ok(Err(error)) => return retry(error.why),
             Err(_elapsed) => return retry("no answer in time".to_owned()),
         };
         let status = answer.status();

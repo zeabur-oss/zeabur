@@ -7,8 +7,13 @@
 //! ([`Reach::Public`]) refuses loopback, link-local (the cloud metadata service), unspecified,
 //! multicast and broadcast addresses, whether a name resolves to them or the URL names them, and
 //! also as the IPv6 address that stands for such an IPv4 address.
-//! Addresses on private networks stay reachable, since registries and stores live there; the
-//! client that asks a web site ([`Sites`]) reaches them only where the site is served.
+//!
+//! Private addresses, the cluster's own included, depend on who names the host:
+//!
+//! - A setting of an administrator: allowed, since registries and stores live there.
+//! - A person, such as the registry of an image ([`Https::for_typed_hosts`]): refused, except for
+//!   the hosts that an administrator allows.
+//! - The domain of a site ([`Sites`]): only where the site is served.
 //!
 //! # Through a proxy
 //!
@@ -44,7 +49,7 @@ use rustls::pki_types::pem::PemObject as _;
 mod connect;
 mod site;
 
-pub use connect::{Connector, Proxies, Resolver, connector, connector_with};
+pub use connect::{Connector, PrivateHost, Proxies, Resolver, connector, connector_with};
 pub use site::{Answered, Sites, Unanswered};
 
 /// How long one exchange may take, connection included.
@@ -95,18 +100,15 @@ impl Https {
         Self { client, reach }
     }
 
-    /// [`Self::new`] for hosts that a person types, such as an image's registry.
-    ///
-    /// In the cluster, every failed connection to an address that is not public gives the same
-    /// answer after the same time, and the reason goes to the log. On the person's own computer
-    /// each failure says its reason.
+    /// [`Self::new`] for hosts that a person types. [`Reach::Public`] then refuses a private
+    /// address, unless `allowed` has its host and port.
     #[must_use]
-    pub fn for_typed_hosts(reach: Reach, tls: &Arc<rustls::ClientConfig>) -> Self {
-        let connector = connector_with(reach, tls, Proxies::from_env());
-        let connector = match reach {
-            Reach::Any => connector,
-            Reach::Public => connector.alike(connect::ALIKE),
-        };
+    pub fn for_typed_hosts(
+        reach: Reach,
+        tls: &Arc<rustls::ClientConfig>,
+        allowed: Arc<[PrivateHost]>,
+    ) -> Self {
+        let connector = connector_with(reach, tls, Proxies::from_env()).allowing(allowed);
         Self {
             client: pooled(connector, IDLE),
             reach,
@@ -129,9 +131,12 @@ impl Https {
     pub async fn request(
         &self,
         request: Request<Full<Bytes>>,
-    ) -> Result<Response<Incoming>, String> {
+    ) -> Result<Response<Incoming>, Failed> {
         refuse_named(self.reach, request.uri())?;
-        self.client.request(request).await.map_err(|e| describe(&e))
+        self.client.request(request).await.map_err(|e| Failed {
+            private: connect::is_not_allowed(&e),
+            why: describe(&e),
+        })
     }
 
     /// Sends `request` and reads at most `limit` bytes of the answer, whatever its status, within
@@ -228,6 +233,30 @@ impl Https {
             .to_bytes()
             .to_vec();
         Ok((status, headers, body))
+    }
+}
+
+/// Why a request got no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    /// The innermost cause.
+    pub why: String,
+    /// The host has a private address, and no administrator allows it.
+    pub private: bool,
+}
+
+impl From<String> for Failed {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            private: false,
+        }
+    }
+}
+
+impl From<Failed> for String {
+    fn from(failed: Failed) -> Self {
+        failed.why
     }
 }
 

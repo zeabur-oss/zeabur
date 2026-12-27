@@ -15,9 +15,6 @@
 //! that the catalog component providing it names in `provides.registry.ca`, read as the person.
 //! Only connections to that registry's host trust it.
 //!
-//! A failed connection to a registry on a private network always gives the same answer (see
-//! [`zeabur_http::Https::for_typed_hosts`]).
-//!
 //! A registry that cannot be read is an answer, not an error: deploying never waits on it.
 //! Answers are kept for a few minutes, per credential.
 
@@ -33,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_http::PrivateHost;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_registry::reference::{Reference, registry_name};
@@ -61,6 +59,8 @@ pub struct Inspector {
     reach: zeabur_http::Reach,
     /// How a read that brings its own CA connects.
     extra: Extra,
+    /// The registries on a private network that an administrator allows.
+    private: Arc<[PrivateHost]>,
 }
 
 /// How a read that brings the build registry's CA connects.
@@ -89,6 +89,7 @@ impl Inspector {
             kept: Mutex::new(HashMap::new()),
             reach: zeabur_http::Reach::Any,
             extra: Extra::Given,
+            private: Arc::default(),
         }
     }
 
@@ -99,15 +100,21 @@ impl Inspector {
     }
 
     /// Through [`zeabur_http::Https`] reaching `reach`, trusting what `tls` trusts (see
-    /// [`zeabur_http::tls`]), which is the platform's roots and `trusted_ca`.
+    /// [`zeabur_http::tls`]), which is the platform's roots and `trusted_ca`. In the cluster, a
+    /// registry with a private address is read only when `private` has it.
     #[must_use]
     pub fn connected(
         reach: zeabur_http::Reach,
         tls: &Result<Arc<rustls::ClientConfig>, String>,
         trusted_ca: Option<Vec<u8>>,
+        private: Arc<[PrivateHost]>,
     ) -> Self {
         let transport: Arc<dyn Transport> = match tls {
-            Ok(tls) => Arc::new(zeabur_http::Https::for_typed_hosts(reach, tls)),
+            Ok(tls) => Arc::new(zeabur_http::Https::for_typed_hosts(
+                reach,
+                tls,
+                Arc::clone(&private),
+            )),
             Err(error) => Arc::new(Broken(error.clone())),
         };
         let mut insecure: Vec<String> = Vec::new();
@@ -117,6 +124,7 @@ impl Inspector {
         Self {
             reach,
             extra: Extra::Https { trusted_ca },
+            private,
             ..Self::new(transport, insecure)
         }
     }
@@ -141,7 +149,11 @@ impl Inspector {
         match zeabur_http::tls(Some(&bundle)) {
             Ok(tls) => Some(Pinned {
                 host: reference.api_host().to_ascii_lowercase(),
-                trusting: zeabur_http::Https::for_typed_hosts(self.reach, &tls),
+                trusting: zeabur_http::Https::for_typed_hosts(
+                    self.reach,
+                    &tls,
+                    Arc::clone(&self.private),
+                ),
                 other: Arc::clone(&self.transport),
             }),
             Err(error) => {
@@ -215,8 +227,9 @@ impl Transport for Pinned {
     fn get<'a>(
         &'a self,
         get: zeabur_registry::Get,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<zeabur_registry::Answer, String>> + Send + 'a>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = Result<zeabur_registry::Answer, zeabur_http::Failed>> + Send + 'a>,
+    > {
         let to_host = get
             .url
             .parse::<axum::http::Uri>()
@@ -240,10 +253,11 @@ impl Transport for Broken {
     fn get<'a>(
         &'a self,
         _get: zeabur_registry::Get,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<zeabur_registry::Answer, String>> + Send + 'a>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = Result<zeabur_registry::Answer, zeabur_http::Failed>> + Send + 'a>,
+    > {
         let error = format!("Zeabur could not set up TLS: {}", self.0);
-        Box::pin(async move { Err(error) })
+        Box::pin(async move { Err(error.into()) })
     }
 }
 
@@ -285,6 +299,8 @@ pub enum UnreadableReason {
     Credentials,
     /// The registry did not answer, or not in time.
     Unreachable,
+    /// The registry has a private address, and no administrator allows it (`privateHosts`).
+    PrivateAddress,
     /// The registry answered something Zeabur cannot read.
     Unexpected,
 }
@@ -436,6 +452,7 @@ pub(crate) async fn inspect(
                 Unreadable::Unauthorized => (UnreadableReason::Unauthorized, None),
                 Unreadable::NoPlatform(offered) => (UnreadableReason::NoPlatform, Some(offered)),
                 Unreadable::Unreachable(why) => (UnreadableReason::Unreachable, Some(why)),
+                Unreadable::Private(why) => (UnreadableReason::PrivateAddress, Some(why)),
                 Unreadable::Unexpected(why) => (UnreadableReason::Unexpected, Some(why)),
             };
             tracing::debug!(image = %image, ?reason, detail = ?detail, "image configuration unreadable");

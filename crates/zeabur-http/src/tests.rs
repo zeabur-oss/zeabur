@@ -818,73 +818,107 @@ async fn a_redirect_of_a_site_is_its_answer() {
     assert_eq!(ask(&sites, &url, &[]).await, Ok(302));
 }
 
-/// What a request to `https://registry.test:<port>` says when it fails, and how long that took. The
-/// name leads to this machine, which is not a public address.
-async fn failure_at(port: u16, alike: Option<Duration>) -> (String, Duration) {
-    let connector = connector_with(Reach::Any, &tls(None).unwrap(), Proxies::none())
-        .resolving(resolving_to("127.0.0.1"));
-    let connector = match alike {
-        Some(time) => connector.alike(time),
-        None => connector,
-    };
-    let client = Https {
-        client: pooled(connector, IDLE),
-        reach: Reach::Any,
-    };
-    let request = Request::get(format!("https://registry.test:{port}/v2/"))
-        .body(Full::default())
-        .unwrap();
-    let start = std::time::Instant::now();
-    let error = client.exchange(request, 1024).await.unwrap_err();
-    (error, start.elapsed())
-}
-
-/// A closed port, one that accepts and says nothing, one that does not speak TLS, and a certificate
-/// that is not trusted.
-#[tokio::test]
-async fn failed_connections_to_a_typed_private_host_look_the_same() {
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap().port()
-    };
-    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let plain = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let plain_port = plain.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        while let Ok((mut stream, _)) = plain.accept().await {
-            let _sent = stream.write_all(b"220 ready\r\n").await;
-        }
-    });
-    let untrusted = zeabur_test_support::tls::serve().await.port();
-    let time = Duration::from_millis(400);
-    for port in [
-        closed,
-        silent.local_addr().unwrap().port(),
-        plain_port,
-        untrusted,
-    ] {
-        let (error, took) = failure_at(port, Some(time)).await;
-        assert_eq!(error, connect::UNREAD);
-        assert!(took >= time, "answered after {took:?}");
-    }
-    let (told, _) = failure_at(closed, None).await;
-    assert_ne!(told, connect::UNREAD);
-}
-
-/// The name is resolved once: an answer that changes between two lookups changes nothing.
-#[tokio::test]
-async fn a_typed_host_is_connected_to_where_it_was_looked_at() {
-    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let count = Arc::clone(&asked);
-    let resolve: Resolver = Arc::new(move |_host, port| {
-        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Box::pin(async move { Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))]) })
-    });
-    let connector = connector_with(Reach::Any, &tls(None).unwrap(), Proxies::none())
+/// The addresses the client for typed hosts connects to for `host`, with `hosts` allowed.
+async fn typed_targets(
+    host: &str,
+    port: u16,
+    resolve: Resolver,
+    hosts: &[&str],
+) -> std::io::Result<Vec<String>> {
+    let hosts = hosts.iter().map(|h| h.parse().unwrap()).collect();
+    connector_with(Reach::Public, &tls(None).unwrap(), Proxies::none())
         .resolving(resolve)
-        .alike(Duration::from_millis(50));
-    let client: Client<_, Full<Bytes>> = pooled(connector, IDLE);
-    let uri = "https://registry.test:1/v2/".parse().unwrap();
-    assert!(client.get(uri).await.is_err());
-    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        .allowing(hosts)
+        .targets(host, port)
+        .await
+        .map(|found| found.iter().map(|a| a.ip().to_string()).collect())
+}
+
+#[tokio::test]
+async fn a_typed_host_with_a_private_address_is_refused_by_number_and_by_name() {
+    for address in PRIVATE {
+        for host in [address, "registry.test"] {
+            let found = typed_targets(host, 443, resolving_to(address), &[]).await;
+            assert!(
+                connect::is_not_allowed(&found.unwrap_err()),
+                "{host} {address}"
+            );
+        }
+    }
+    let found = typed_targets("registry.test", 443, resolving_to("203.0.113.7"), &[]).await;
+    assert_eq!(found.unwrap(), ["203.0.113.7"]);
+}
+
+#[tokio::test]
+async fn an_administrator_allows_one_host_and_port() {
+    let asked = |host: &'static str, port| async move {
+        let hosts = ["registry.internal:5000", "harbor.internal", "10.0.0.9:5000"];
+        let resolve = resolving_to("10.0.0.5");
+        typed_targets(host, port, resolve, &hosts).await.is_ok()
+    };
+    for (host, port) in [
+        ("registry.internal", 5000),
+        ("Registry.Internal", 5000),
+        ("harbor.internal", 443),
+        ("10.0.0.9", 5000),
+    ] {
+        assert!(asked(host, port).await, "{host}:{port}");
+    }
+    for (host, port) in [
+        ("registry.internal", 443),
+        ("harbor.internal", 9200),
+        // The same address under another name, or by number.
+        ("other.internal", 5000),
+        ("10.0.0.5", 5000),
+    ] {
+        assert!(!asked(host, port).await, "{host}:{port}");
+    }
+}
+
+/// Link-local and loopback addresses stay refused for an allowed host.
+#[tokio::test]
+async fn an_allowed_host_never_leads_to_the_machine_itself() {
+    for address in ["127.0.0.1", "169.254.169.254", "::1"] {
+        let hosts = ["registry.internal"];
+        let found = typed_targets("registry.internal", 443, resolving_to(address), &hosts).await;
+        assert!(found.is_err(), "{address}");
+    }
+}
+
+/// The refusal comes before a connection.
+#[tokio::test]
+async fn a_refused_private_host_gives_one_answer_for_every_port() {
+    let mut answers = Vec::new();
+    for port in [443, 5000] {
+        let connector = connector_with(Reach::Public, &tls(None).unwrap(), Proxies::none())
+            .resolving(resolving_to("10.0.0.5"))
+            .allowing(Arc::default());
+        let client = Https {
+            client: pooled(connector, IDLE),
+            reach: Reach::Public,
+        };
+        let request = Request::get(format!("https://registry.test:{port}/v2/"))
+            .body(Full::default())
+            .unwrap();
+        answers.push(client.request(request).await.unwrap_err());
+    }
+    assert!(answers.iter().all(|answer| answer.private), "{answers:?}");
+    assert_eq!(answers.first(), answers.last());
+}
+
+#[test]
+fn a_private_host_is_a_host_and_a_port() {
+    let read = |text: &str| text.parse::<PrivateHost>();
+    assert_eq!(read("Registry.Internal"), read("registry.internal:443"));
+    assert_eq!(read("[fd00::5]"), read("[fd00::5]:443"));
+    for bad in [
+        "",
+        "https://a.internal",
+        "a.internal/team",
+        "me@a.internal",
+        "a:x",
+        ":5000",
+    ] {
+        assert!(read(bad).is_err(), "{bad}");
+    }
 }

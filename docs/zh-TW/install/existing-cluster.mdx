@@ -269,6 +269,19 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 Zeabur 開源版登入 Identity、讀取映像檔、讀取物件儲存裡的備份、連線 GitHub 時，除了內建的 Mozilla CA，也信任這些憑證。Zeabur 開源版只在啟動時讀取這個檔案，修改 ConfigMap 後要執行 `kubectl -n zeabur rollout restart deployment/zeabur`。
 
+## 允許私人網路裡的映像檔倉庫
+
+填寫映像檔時，Zeabur 開源版會從倉庫讀取連接埠。除非管理員允許，Zeabur 開源版不會連線到私人位址。映像檔還是可以部署，在表單填寫連接埠就好。如果要自動填入連接埠，把倉庫加到 `privateHosts`：
+
+```sh
+helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+  --version <version> \
+  --namespace zeabur --reset-then-reuse-values \
+  --set 'privateHosts={registry.internal:5000}'
+```
+
+主機的寫法和映像檔名稱裡的相同，沒有寫連接埠就是 `443`。如果倉庫用另一台私人主機登入或存放映像層，也要加上那台主機。`builds.registry` 的倉庫一律允許。
+
 ## 讓對外連線經過代理
 
 叢集只能經由代理連到網際網路時，開啟 `outboundProxy`。Zeabur 開源版自己發出的請求會改走這個代理，包括向 Registry 讀取映像檔、讀取物件儲存裡的備份，以及連線 GitHub。
