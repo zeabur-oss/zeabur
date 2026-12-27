@@ -1069,6 +1069,7 @@ export const en = {
   "builds.word.cancelled": "Build cancelled",
   "builds.word.none": "Not built yet",
   "builds.word.sourceFailed": "Can't get the source",
+  "builds.word.notAllowed": "Builds aren't allowed yet",
   "builds.word.builderMissing": "Builder not found",
   "builds.word.retrying": "Retrying",
   "builds.rejected.deployKey":
@@ -1255,6 +1256,8 @@ export const en = {
     "The build ran out of time. Build again, and if it keeps running out of time, make the build smaller.",
   "builds.reason.BuildFailed":
     "The build stopped with an error. Open the details to see which step.",
+  "builds.reason.NamespaceNotAllowed":
+    "An administrator must allow builds in this project first, under Suggestions on the cluster page. Then build again.",
   "builds.reason.InfraError": "The build was interrupted partway. Build again.",
   "builds.reason.BuildkitdNotStarted":
     "The build engine didn't start, so building again won't help yet. The details below give the cause.",
@@ -1672,6 +1675,9 @@ export const en = {
   "clusterTools.about":
     "This terminal includes kubectl and helm and acts as you across the cluster. kubectl starts in the default namespace. The terminal runs in a temporary container that gets deleted when you're done.",
   "clusterTools.tab": "cluster",
+  "buildPermissions.lead":
+    "Zeabur Builder will be able to build in these projects. This won't change its cluster-wide permissions.",
+  "buildPermissions.done": "No projects need build permissions.",
   "storeFence.title": "Let only the store's own components, Zeabur OSS, and Zeabur Proxy connect",
   "storeFence.what": "Planning connection rules for the store (NetworkPolicy)",
   "storeFence.lead":
@@ -2296,6 +2302,11 @@ export const en = {
     "Creates the project's namespace. Services in it may run as root but can't reach the host.",
   "confirm.adopt": "Adds the project label to the namespace. Nothing in it changes.",
   "confirm.unadopt": "The namespace stops showing as a project. Nothing in it is deleted.",
+  "confirm.allowBuilds": "Allows Zeabur Builder to build in this project.",
+  "confirm.adoptWithBuilds":
+    "Adds the project label and allows Zeabur Builder to build in this project.",
+  "confirm.unadoptWithBuilds":
+    "Removes the project label and the zeabur-builder RoleBinding. Services and data stay in the namespace.",
   "confirm.deleteProject":
     "Deletes the project's namespace and everything in it, as kubectl delete namespace does. This can't be undone.",
   "confirm.forceDeleteProject":
@@ -2946,6 +2957,9 @@ export const en = {
     "You don't have permission to view all builds in this project, so this service's build settings may stay. Ask a cluster administrator to delete any that are left.",
   "warn.gatewaysUnknown":
     "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
+  "warn.builderRoleUnknown":
+    "Zeabur couldn't verify Zeabur Builder's permissions. This plan leaves them unchanged.",
+  "warn.buildsPermissionDenied": "An administrator must allow builds in this project.",
   "warn.networkPolicyUnknown":
     "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3528,6 +3542,7 @@ export const en = {
       ? plural(names.length, noun, `${noun}s`)
       : new Intl.ListFormat("en").format(names),
   "gap.names": (names: string, why: string) => `${names}. ${why}`,
+  "gap.allowBuilds": "Allow builds",
   "gap.limitConnections": "Limit connections",
   "gap.turnOn": "Turn on",
   "gap.look": "View",

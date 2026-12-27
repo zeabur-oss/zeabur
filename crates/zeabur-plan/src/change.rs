@@ -558,12 +558,9 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<Vec<ObjectName>>,
     },
-    /// Make the namespace a project: add the label `zeabur.com/project: "true"` to the
-    /// Namespace, and nothing else. Refused for the namespaces Kubernetes keeps for itself
-    /// (`kube-` prefix). Planned on its own or with the project's details only.
+    /// Add the project label and grant Zeabur Builder its role if needed.
     Adopt,
-    /// Stop showing the namespace as a project: remove that label, and nothing else. Nothing in
-    /// the namespace is deleted.
+    /// Remove the project label and the matching Zeabur Builder RoleBinding.
     Unadopt,
     /// Delete the project: its database objects, then its Namespace and everything in it, as
     /// `kubectl delete namespace` does (see the `project_deletion` module). Planned on its own.
@@ -723,8 +720,7 @@ pub enum Change {
 pub enum PlanClass {
     /// Changes to the objects in the project.
     Objects,
-    /// Changes to the project's Namespace only: adopting it, letting it go, its details. The
-    /// objects in it are not read.
+    /// Project details, adoption and removal, including the Builder RoleBinding.
     Namespace,
     /// A new project's Namespace. Planned alone.
     CreateProject,
@@ -2249,6 +2245,10 @@ pub enum Warning {
     /// The namespaces could not be read, so whether the cluster's own ones are marked is not
     /// known. The new project gets no `NetworkPolicy`.
     NetworkPolicyUnknown,
+    /// Zeabur could not identify the controller or read its bindings.
+    BuilderRoleUnknown,
+    /// The person cannot grant the role to Builder.
+    BuildsPermissionDenied,
     /// A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads
     /// keep their current contents.
     #[serde(rename_all = "camelCase")]

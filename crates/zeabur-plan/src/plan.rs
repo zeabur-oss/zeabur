@@ -152,6 +152,12 @@ pub struct ClusterInputs<'a> {
     /// Some namespace carries [`zeabur_model::kernel::isolation::PLATFORM_LABEL`]: a new project
     /// gets its `NetworkPolicy`. `None` when the namespaces could not be read.
     pub platform_namespaces: Option<bool>,
+    /// The namespace role of Zeabur Builder.
+    pub builder_role: &'a zeabur_model::kernel::builder::BuilderRole,
+    /// The project's bindings, empty for a new project.
+    pub role_bindings: &'a [zeabur_model::kernel::builder::RoleBinding],
+    /// Both access reviews permit a new binding.
+    pub can_allow_builds: bool,
     /// Whether a list of what may use an object of the project (its pods and workloads) could not
     /// be read: an object that seems unused may be in use.
     pub users_unread: bool,
@@ -171,6 +177,9 @@ impl Default for ClusterInputs<'_> {
             reloader: None,
             kinds: &[],
             platform_namespaces: Some(false),
+            builder_role: &zeabur_model::kernel::builder::BuilderRole::Absent,
+            role_bindings: &[],
+            can_allow_builds: false,
             users_unread: false,
             node_capacity: None,
             servers: None,
