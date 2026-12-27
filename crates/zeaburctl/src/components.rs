@@ -140,6 +140,17 @@ mod tests {
     }
 
     #[test]
+    fn exported_commands_warn_before_updating_velero() {
+        for format in ["helm", "helmchart", "flux", "argocd"] {
+            let commands = text_of(&export(&["velero", "--format", format])).unwrap();
+            assert!(
+                commands.lines().any(|line| line.strip_prefix("# ")
+                    == Some(zeabur_catalog::install::VELERO_LOCATION))
+            );
+        }
+    }
+
+    #[test]
     fn export_prints_each_component_named() {
         let both = text_of(&export(&["cert-manager", "keel"])).unwrap();
         let one = |c: &str| text_of(&export(&[c])).unwrap();

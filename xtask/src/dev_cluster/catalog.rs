@@ -7,7 +7,7 @@ use super::DevCluster;
 use crate::process::{BUILD, QUICK};
 
 /// Zeabur Catalog's API, which `ZEABUR_CATALOG_URL` replaces.
-const API: &str = "https://oss-catalog.zeabur.com/v3/";
+const API: &str = "https://oss-catalog.zeabur.com/v4/";
 
 /// `CATALOG_STOP_AT`: the release from which on the catalog's commands are left out.
 pub(crate) fn stop_at_from_env() -> Option<String> {
