@@ -520,6 +520,7 @@ mod tests {
         let volumes = ["data".to_owned()];
         let found = findings("shop", schedules, backups, &volumes);
         crate::backups::coverage(
+            k8s_openapi::jiff::Timestamp::UNIX_EPOCH,
             &crate::backups::targets("shop", &volumes, &[]),
             std::slice::from_ref(&found),
         )

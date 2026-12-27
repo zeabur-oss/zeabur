@@ -112,6 +112,7 @@ use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::{Pod, Secret};
+use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
@@ -1575,7 +1576,41 @@ fn read_failed(error: ClusterError, what: &str) -> ApiError {
     ApiError::from(error.into_problem(what))
 }
 
-pub(super) fn release_owns(meta: &ObjectMeta, name: &str, namespace: &str) -> bool {
+/// Other classes can use the drivers of the same release.
+pub(crate) async fn local_path_drivers<'a>(
+    state: &AppState,
+    classes: &'a [StorageClass],
+) -> BTreeSet<&'a str> {
+    if !classes.iter().any(|c| {
+        c.metadata
+            .annotations
+            .as_ref()
+            .is_some_and(|a| a.contains_key(HELM_RELEASE_NAME_ANNOTATION))
+    }) {
+        return BTreeSet::new();
+    }
+    let catalog = super::catalog::current(state).await;
+    let Some(file) = catalog
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.components.get("local-path-provisioner"))
+    else {
+        return BTreeSet::new();
+    };
+    classes
+        .iter()
+        .filter(|class| {
+            file.declaration
+                .releases
+                .iter()
+                .filter_map(Release::helm)
+                .any(|r| release_owns(&class.metadata, r.helm_name(), &r.namespace))
+        })
+        .map(|class| class.provisioner.as_str())
+        .collect()
+}
+
+fn release_owns(meta: &ObjectMeta, name: &str, namespace: &str) -> bool {
     let annotation = |key| meta.annotations.as_ref().and_then(|a| a.get(key));
     annotation(HELM_RELEASE_NAME_ANNOTATION).is_some_and(|n| n == name)
         && annotation(HELM_RELEASE_NAMESPACE_ANNOTATION).is_some_and(|n| n == namespace)

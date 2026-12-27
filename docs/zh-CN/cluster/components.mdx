@@ -203,6 +203,8 @@ Zeabur OSS 会用你的账号，在 CrowdSec 的 Pod 里运行它的 `cscli` 命
 
 不是 Zeabur 开源版安装的组件，请用当初安装的文件或工具移除，例如 `kubectl delete -f`、`helm uninstall`、Flux 或 Argo CD。
 
+准备移除 Local Path Provisioner 时，先查看哪些磁盘还在使用它。不同存储类的磁盘可能共用这个组件。如果页面提示无法确认，先检查磁盘和存储类的配置。
+
 移除前先确认没有东西还在使用它，例如仍有该组件的自定义资源、仍有 Longhorn 的卷，或仍有副本从 zot 拉取镜像。Longhorn 这类保存数据的组件，移除时会连数据一起删除，先备份。
 
 移除后，组件的 Namespace 和卷会保留。有些 Chart 会连 CRD 和这些 CRD 的所有对象一起删除，其他 CRD 会保留。确定用不到留下的内容后，再手动删除。

@@ -20,6 +20,7 @@ use zeabur_model::{
     Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
+use crate::database_standing::{Timing, timing};
 use crate::merge_patch::Json;
 
 /// What a backup covers.
@@ -307,7 +308,7 @@ pub fn may_cover(provider: &str, target: &Target) -> bool {
 pub enum CoverageState {
     /// The newest finished backup succeeded, and a schedule covers it.
     Ok,
-    /// The newest finished backup failed or partly failed.
+    /// The newest finished backup failed or partly failed, or a database schedule missed its runs.
     Failing,
     /// A schedule covers it, and no backup of it has finished yet.
     Waiting,
@@ -360,9 +361,17 @@ impl Coverage {
 /// How a target stands: an unreadable object first, as it may hide a later failure; then a
 /// failed newest finished backup, which matters whether or not a schedule still covers it; then
 /// no schedule; then the newest finished backup.
-fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
+fn state(
+    scheduled: bool,
+    points: &[Run],
+    unreadable: bool,
+    timing: Option<Timing<'_>>,
+) -> CoverageState {
     if unreadable {
         return CoverageState::Unknown;
+    }
+    if matches!(timing, Some(Timing::Missed(..))) {
+        return CoverageState::Failing;
     }
     let finished = points
         .iter()
@@ -371,6 +380,7 @@ fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
     match finished.map(|r| r.outcome) {
         Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
         _ if !scheduled => CoverageState::Unscheduled,
+        Some(Outcome::Succeeded) if timing == Some(Timing::Unknown) => CoverageState::Unknown,
         Some(Outcome::Succeeded) => CoverageState::Ok,
         Some(Outcome::Unknown) => CoverageState::Unknown,
         Some(Outcome::Running) | None => CoverageState::Waiting,
@@ -432,14 +442,20 @@ fn of_engine(provider: &str, target: &Target) -> bool {
 
 /// Combines the providers' findings into one coverage row per target, in the order given.
 #[must_use]
-pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
+pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
     targets
         .iter()
         .map(|target| {
-            let scheduled_by = findings
+            let active = findings
                 .iter()
                 .flat_map(|f| &f.schedules)
-                .filter(|s| !s.paused && s.error.is_none() && s.targets.contains(target))
+                .filter(|s| !s.paused && s.error.is_none() && s.targets.contains(target));
+            let timing = if target.kind == TargetKind::Database {
+                active.clone().map(|s| timing(s, now)).min()
+            } else {
+                None
+            };
+            let scheduled_by = active
                 .map(|s| format!("{}:{}", s.provider, s.name))
                 .collect::<Vec<_>>();
             let mut points: Vec<Run> = findings
@@ -482,7 +498,12 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                     schedules.chain(runs).chain(unread).chain(unclear)
                 })
                 .collect::<Vec<_>>();
-            let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());
+            let state = state(
+                !scheduled_by.is_empty(),
+                &points,
+                !errors.is_empty(),
+                timing,
+            );
             let restorable_to = restorable_to(target, findings, &points);
             let backed_up = points.iter().any(|run| {
                 run.error.is_none()
@@ -740,6 +761,7 @@ mod tests {
 
     fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> CoverageState {
         coverage(
+            Timestamp::UNIX_EPOCH,
             std::slice::from_ref(target),
             &[Findings {
                 schedules,
@@ -761,7 +783,7 @@ mod tests {
                 runs: vec![ok.clone()],
                 ..Findings::default()
             };
-            coverage(std::slice::from_ref(&data), &[found])[0].restorable_to
+            coverage(Timestamp::UNIX_EPOCH, std::slice::from_ref(&data), &[found])[0].restorable_to
         };
         assert_eq!(restorable(Vec::new()), None);
         let at = Timestamp::UNIX_EPOCH;
@@ -826,6 +848,7 @@ mod tests {
         let mut odd = run_of(&data, "odd", Outcome::Unknown, 1);
         odd.error = Some(bad("odd"));
         let covered = coverage(
+            Timestamp::UNIX_EPOCH,
             std::slice::from_ref(&data),
             &[Findings {
                 schedules: Vec::new(),
@@ -862,6 +885,7 @@ mod tests {
             run_of(&namespace, "velero-1", Outcome::Succeeded, 3),
         ];
         let found = coverage(
+            Timestamp::UNIX_EPOCH,
             &[data.clone(), logs, namespace],
             &[Findings {
                 schedules: vec![scheduled(&data)],
@@ -900,7 +924,11 @@ mod tests {
             unread: vec![Unread::of(crate::k8up::MODULE.id, refusal.clone())],
             ..Findings::default()
         };
-        let rows = coverage(&[data, namespace, database], &[velero, k8up]);
+        let rows = coverage(
+            Timestamp::UNIX_EPOCH,
+            &[data, namespace, database],
+            &[velero, k8up],
+        );
         let states: Vec<_> = rows.iter().map(|c| (c.state, c.errors.clone())).collect();
         assert_eq!(
             states,
@@ -932,6 +960,7 @@ mod tests {
             ..Findings::default()
         };
         let rows = coverage(
+            Timestamp::UNIX_EPOCH,
             &[database(Engine::Postgresql), database(Engine::Mysql)],
             &[findings],
         );
@@ -950,7 +979,12 @@ mod tests {
                 runs,
                 ..Findings::default()
             };
-            coverage(std::slice::from_ref(&data), &[findings])[0].backed_up
+            coverage(
+                Timestamp::UNIX_EPOCH,
+                std::slice::from_ref(&data),
+                &[findings],
+            )[0]
+            .backed_up
         };
         assert!(!of(runs.clone()));
         runs.push(run_of(&data, "ok", Outcome::Succeeded, 1));

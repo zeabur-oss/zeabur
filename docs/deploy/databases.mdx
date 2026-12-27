@@ -117,6 +117,8 @@ When you use a shared storage location, applying the changes copies its keys to 
 
 After setting up backups for PostgreSQL, MongoDB, or MariaDB, select **Back up now** in the **Backups** tab and apply it. For MongoDB, wait for the database to restart after setup so the backup agent can start. When the backup finishes, the top of the tab shows the time the data is **Restorable to**. Until then, there's no backup you can restore.
 
+Overview and Backups name the schedule and the first missed run after two missed runs and an hour of grace. A manual backup or another schedule’s success does not clear the warning.
+
 When backups fail, the top still says how far back you can restore, and that data written since then isn't backed up. Select **Check settings** to check the location and the keys. The failed entry in **Backup history** has the error message. When the backups can't be read, the page says so instead of showing that there are none.
 
 ## Change or turn off backups
@@ -138,7 +140,7 @@ Earlier PostgreSQL backups leave the list within about half an hour. To restore 
 
 ### Choose a restore source
 
-Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. After the database moves to another replica or its backup settings change, some changes may not be backed up until the next backup finishes. The form says when this affects the time you chose. If that restore fails, choose a backup. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**. For a backup in an earlier storage location, the form shows where it is and which secret holds the keys.
+Go to the original database's **Backups** and select **Restore**. For PostgreSQL, choose **Any time** within the ranges shown. A change of primary or backup settings can leave a gap in the log. The form excludes one interval, starting one archive timeout before the first change. It ends when a backup that started after the last change finishes. You can still pick an available backup by name. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**. For a backup in an earlier storage location, the form shows where it is and which secret holds the keys.
 
 Enter an unused **New database name**, read **What happens**, select **Start restore**, then apply the changes.
 

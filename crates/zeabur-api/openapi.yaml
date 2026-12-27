@@ -14451,9 +14451,8 @@ components:
     DatabaseArchiveBreak:
       type: object
       description: |-
-        The last event that can leave a gap in a database's log archive. The provider does not say
-        whether there is one. With a gap, a restore to a time behind it fails, and the backups still
-        restore.
+        The first possible gap in the recovery window. One interval covers all known breaks.
+        Individual backups can still be restored by name.
       required:
       - reason
       - at
@@ -14467,9 +14466,9 @@ components:
           - string
           - "null"
           format: date-time
-          description: |-
-            When the first backup after it finished. The log has no gap from here on. Absent until
-            there is one.
+          description: >-
+            The finish time of the first usable backup that began after the last break, if
+            any.
         reason:
           $ref: "#/components/schemas/DatabaseArchiveBreakReason"
           description: What happened.

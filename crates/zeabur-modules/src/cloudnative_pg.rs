@@ -67,8 +67,9 @@
 //! - The `ObjectStore` points to another place and back. The segments of the time between are in
 //!   the other place. A write that changed only how long backups are kept counts too.
 //!
-//! A base backup that begins after the event waits for its own segments. Restores by time
-//! stop one archive timeout before the event and resume when that backup finishes. The new
+//! A base backup waits for its own segments. The API has one gap. Restores by time stop
+//! one archive timeout before the first event and resume after a backup that began after
+//! the last event. This can omit usable times between events. The new
 //! `Cluster` names the time as `recoveryTarget.targetTime` in RFC 3339. CloudNativePG picks the
 //! newest backup that ended before it [cnpg-recovery].
 //!
@@ -346,35 +347,26 @@ fn changed(object: &DynamicObject) -> Option<Timestamp> {
     databases::last_write(&object.metadata).filter(|time| made.is_none_or(|made| *time > made))
 }
 
-/// When the `ScheduledBackup`s of the cluster `name` were last written after they were made.
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the objects of the generic list (`crate::Reading::Objects`)"
-)]
-fn schedule_changed(name: &str, scheduled: &[DynamicObject]) -> Option<Timestamp> {
-    scheduled
-        .iter()
-        .filter(|o| cluster_of(o) == Some(name))
-        .filter_map(changed)
-        .max()
-}
-
-/// The last event that can leave a gap in the archive: see the module's "Recovery window".
-fn last_break(
+fn archive_break(
+    first: Timestamp,
     promoted: Timestamp,
-    settings_changed: Option<Timestamp>,
+    changes: impl Iterator<Item = Timestamp>,
     runs: &[Run],
-) -> ArchiveBreak {
-    let (reason, at) = settings_changed
-        .filter(|at| *at > promoted)
-        .map_or((ArchiveBreakReason::PrimaryChanged, promoted), |at| {
-            (ArchiveBreakReason::ScheduleChanged, at)
-        });
-    ArchiveBreak {
-        reason,
+) -> Option<ArchiveBreak> {
+    let mut events = changes.chain([promoted]).filter(|at| *at > first);
+    let start = events.next()?;
+    let (at, last) = events.fold((start, start), |(lo, hi), event| {
+        (lo.min(event), hi.max(event))
+    });
+    Some(ArchiveBreak {
+        reason: if at == promoted {
+            ArchiveBreakReason::PrimaryChanged
+        } else {
+            ArchiveBreakReason::ScheduleChanged
+        },
         at,
-        complete_from: first_backup_after(at, runs),
-    }
+        complete_from: first_backup_after(last, runs),
+    })
 }
 
 /// When the first backup that started after `at` finished.
@@ -393,20 +385,22 @@ struct Archive<'a> {
     spec: &'a ClusterSpec,
     status: &'a ClusterStatus,
     store: Option<&'a StoreRead<'a>>,
-    settings_changed: Option<Timestamp>,
     /// Every backup of the cluster.
     runs: &'a [Run],
 }
 
 /// The times a new database can start from: see the module's "Recovery window".
-fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option<RecoveryWindow> {
+fn recovery_window(
+    archive: &Archive<'_>,
+    changes: impl Iterator<Item = Timestamp>,
+    errors: &mut Vec<ApiStatus>,
+) -> Option<RecoveryWindow> {
     let &Archive {
         name,
         server,
         spec,
         status,
         store,
-        settings_changed,
         runs,
     } = archive;
     let archiving = status
@@ -453,7 +447,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         ));
         return None;
     };
-    let archive_break = Some(last_break(promoted, settings_changed, runs)).filter(|b| b.at > first);
+    let archive_break = archive_break(first, promoted, changes, runs);
     Some(RecoveryWindow {
         earliest_at: first,
         lag_seconds,
@@ -745,10 +739,13 @@ pub fn database(
             spec,
             status: &status,
             store: window_store,
-            settings_changed: schedule_changed(&name, scheduled)
-                .max(read_store.as_ref().and_then(|s| changed(s.object))),
             runs: &found.runs,
         },
+        scheduled
+            .iter()
+            .filter(|o| cluster_of(o) == Some(&name))
+            .filter_map(changed)
+            .chain(read_store.as_ref().and_then(|s| changed(s.object))),
         &mut backup_errors,
     );
     newest(&mut found.runs, 20);
@@ -1023,8 +1020,17 @@ fn all_findings(
             object: link,
             error: None,
         };
-        let labels = object.metadata.labels.as_ref();
-        let parent = labels.and_then(|l| l.get("cnpg.io/scheduled-backup"));
+        let parent = zeabur_graph::OwnerGraph::references(&object.metadata)
+            .iter()
+            .find(|owner| owner.api_version == OPERATOR && owner.kind == SCHEDULED_BACKUPS.kind)
+            .map(|owner| &owner.name)
+            .or_else(|| {
+                object
+                    .metadata
+                    .labels
+                    .as_ref()?
+                    .get("cnpg.io/scheduled-backup")
+            });
         databases::record_run(&mut out.schedules, parent.map(String::as_str), &run);
         out.runs.push(run);
     }
@@ -1271,7 +1277,7 @@ mod tests {
         );
         assert_eq!(
             check(old, std::slice::from_ref(&weekly)).state,
-            BackupState::Ok
+            BackupState::Unknown
         );
         assert_eq!(
             check("2026-10-26T08:00:00Z", &[daily.clone(), weekly.clone()]).state,
@@ -1279,7 +1285,9 @@ mod tests {
         );
         let mut unnamed = weekly;
         unnamed.metadata.labels = None;
-        assert_eq!(check(old, &[daily, unnamed]).state, BackupState::Ok);
+        let manual = check(old, &[daily, unnamed]);
+        assert_eq!(manual.missed_schedule.as_deref(), Some("daily"));
+        assert_eq!(manual.failing_since, stopped.failing_since);
     }
 
     #[test]
@@ -1529,8 +1537,8 @@ mod tests {
                 "backups on again, after another primary",
                 ("2026-10-21T10:00:00Z", "2026-10-22T12:00:00Z", &nights[..]),
                 Some((
-                    ArchiveBreakReason::ScheduleChanged,
-                    "2026-10-22T12:00:00Z".to_owned(),
+                    ArchiveBreakReason::PrimaryChanged,
+                    "2026-10-21T10:00:00Z".to_owned(),
                     from("2026-10-23T03:05:00Z"),
                 )),
             ),
@@ -1799,7 +1807,7 @@ mod tests {
         }));
         let found = findings("shop", &[broken], &[broken_run]);
         let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
-        let covered = crate::backups::coverage(&targets, &[found]);
+        let covered = crate::backups::coverage(Timestamp::UNIX_EPOCH, &targets, &[found]);
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
         let points: Vec<_> = covered[0].points.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(points, ["odd"]);
@@ -1850,6 +1858,7 @@ mod tests {
         assert_eq!(found.runs.len(), 1);
         assert!(found.runs[0].error.is_some());
         let covered = crate::backups::coverage(
+            Timestamp::UNIX_EPOCH,
             &[target_named("db").unwrap()],
             &[findings("shop", &[], &[nameless])],
         );
@@ -1860,8 +1869,11 @@ mod tests {
             name: "data".to_owned(),
             engine: None,
         };
-        let volume =
-            crate::backups::coverage(&[claim], &[findings("shop", &[], &[nameless_again()])]);
+        let volume = crate::backups::coverage(
+            Timestamp::UNIX_EPOCH,
+            &[claim],
+            &[findings("shop", &[], &[nameless_again()])],
+        );
         assert_eq!(volume[0].errors, []);
         assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
     }

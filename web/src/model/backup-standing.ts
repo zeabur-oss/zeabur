@@ -35,14 +35,19 @@ const OUTLOOK = {
   unscheduled: ["dbBackups.unscheduled", "dbBackups.unscheduled"],
   off: ["dbBackups.off", "dbBackups.offNone"],
   notInstalled: ["dbBackups.offNone", "dbBackups.offNone"],
-  unknown: ["dbBackups.partlyRead", "dbBackups.unread"],
 } as const
+
+function unknownOutlook({ standing, runs }: Database["backups"]) {
+  if (!standing.errors?.length && runs.length > 0) return "dbBackups.unknown"
+  return standing.restorableTo ? "dbBackups.partlyRead" : "dbBackups.unread"
+}
 
 /** The line under the headline. */
 function outlook(t: Translate, { backups }: Database, day: (iso: string) => string) {
   const { state, restorableTo, nextAt, missedSchedule, failingSince } = backups.standing
   if (missedSchedule && failingSince)
     return t("dbBackups.missedSince", missedSchedule, day(failingSince))
+  if (state === "unknown") return t(unknownOutlook(backups))
   if (state !== "ok" && state !== "waiting") return t(OUTLOOK[state][restorableTo ? 0 : 1])
   if (!backups.ready) return t("db.backup.starting")
   return nextAt ? t("dbBackups.next", day(nextAt)) : t("dbBackups.scheduled")
@@ -61,14 +66,15 @@ export const backupStanding = (
 export const isStalled = (database: Database, run: Schemas.BackupRun) =>
   (database.backups.standing.stalled ?? []).includes(run.name)
 
-/** The last backup when it did not finish or failed, and since when. */
-export function backupTrouble(
-  database: Database,
-): { as: "unfinished" | "failed"; at: string } | undefined {
-  const run = backsUp(database.engine) ? lastRun(database) : undefined
+/** A schedule warning takes precedence over the newest run. */
+export function backupTrouble(database: Database) {
+  if (!backsUp(database.engine)) return undefined
+  const { state, missedSchedule } = database.backups.standing
+  if (missedSchedule || state === "unknown") return { as: "standing" } as const
+  const run = lastRun(database)
   if (!run?.startedAt) return undefined
-  if (isStalled(database, run)) return { as: "unfinished", at: run.startedAt }
+  if (isStalled(database, run)) return { as: "unfinished", at: run.startedAt } as const
   return run.outcome === "failed"
-    ? { as: "failed", at: run.finishedAt ?? run.startedAt }
+    ? ({ as: "failed", at: run.finishedAt ?? run.startedAt } as const)
     : undefined
 }

@@ -500,13 +500,12 @@ pub struct RecoveryWindow {
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
-    /// The last event after `earliest_at` that can leave a gap in the log.
+    /// The first event after `earliest_at` that can leave a gap in the log.
     pub archive_break: Option<ArchiveBreak>,
 }
 
-/// The last event that can leave a gap in a database's log archive. The provider does not say
-/// whether there is one. With a gap, a restore to a time behind it fails, and the backups still
-/// restore.
+/// The first possible gap in the recovery window. One interval covers all known breaks.
+/// Individual backups can still be restored by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = DatabaseArchiveBreak)]
@@ -515,8 +514,7 @@ pub struct ArchiveBreak {
     pub reason: ArchiveBreakReason,
     /// When.
     pub at: Timestamp,
-    /// When the first backup after it finished. The log has no gap from here on. Absent until
-    /// there is one.
+    /// The finish time of the first usable backup that began after the last break, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub complete_from: Option<Timestamp>,
 }
@@ -1016,26 +1014,38 @@ pub(crate) fn job_runs(
                 finished_at: finished,
                 object: None,
             };
-            // MOCO has one policy per cluster. MariaDB names the Backup's CronJob.
-            let schedule = (target.engine == Some(Engine::Mariadb) && owner.kind == "CronJob")
-                .then_some(owner.name.as_str());
-            record_run(schedules, schedule, &run);
+            if owner.kind == "CronJob" {
+                if target.engine == Some(Engine::Mysql) {
+                    // MOCO has one policy. Its CronJob is named after the cluster.
+                    if let [policy] = schedules {
+                        record_start(policy, &run);
+                    }
+                } else {
+                    record_run(schedules, Some(&owner.name), &run);
+                }
+            }
             run
         })
         .collect()
 }
 
-/// Record starts before limiting the history shown. A run with no schedule counts for all.
+/// Record starts before limiting the history shown. Manual runs have no parent.
 pub(crate) fn record_run(schedules: &mut [Schedule], name: Option<&str>, run: &Run) {
-    let Some(at) = run.time().filter(|_| run.error.is_none()) else {
-        return;
-    };
-    for schedule in schedules {
-        if name.is_none_or(|n| schedule.name.rsplit('/').next() == Some(n))
-            && schedule.created_at.is_none_or(|made| at >= made)
-        {
-            schedule.last_run = Some(at).max(schedule.last_run);
-        }
+    let Some(name) = name else { return };
+    if let Some(schedule) = schedules
+        .iter_mut()
+        .find(|s| s.name.rsplit('/').next() == Some(name) && s.targets == run.targets)
+    {
+        record_start(schedule, run);
+    }
+}
+
+fn record_start(schedule: &mut Schedule, run: &Run) {
+    if let Some(at) = run.time()
+        && run.error.is_none()
+        && schedule.created_at.is_none_or(|made| at >= made)
+    {
+        schedule.last_run = Some(at).max(schedule.last_run);
     }
 }
 

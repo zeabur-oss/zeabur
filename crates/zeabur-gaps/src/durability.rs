@@ -128,19 +128,12 @@ fn contains(mount: &str, directory: &str) -> bool {
 
 /// What keeps `directory` in `container`: a persistent mount, an `emptyDir`, or nothing.
 fn kept_by(container: &Container, directory: &str, volume: Option<&str>) -> Option<MountCategory> {
-    let at = |category: MountCategory| {
-        container
-            .mounts
-            .iter()
-            .any(|m| m.category == category && holds(&m.mount_path, directory, volume))
-    };
-    if at(MountCategory::Persistent) {
-        Some(MountCategory::Persistent)
-    } else if at(MountCategory::Ephemeral) {
-        Some(MountCategory::Ephemeral)
-    } else {
-        None
-    }
+    container
+        .mounts
+        .iter()
+        .filter(|m| holds(&m.mount_path, directory, volume))
+        .max_by_key(|m| m.mount_path.trim_end_matches('/').len())
+        .map(|m| m.category)
 }
 
 /// The data directory of `image`, an official database image, when none of `mounts` holds it. The
@@ -376,6 +369,33 @@ mod tests {
         assert_eq!(lost(Some("/pgdata")), Some("/pgdata"));
         // Read from a ConfigMap, so not known.
         assert_eq!(lost(None), None);
+    }
+
+    #[test]
+    fn the_mount_closest_to_pgdata_wins_in_either_order() {
+        let volumes = serde_json::json!([
+            {"name": "disk", "persistentVolumeClaim": {"claimName": "db-data"}},
+            {"name": "scratch", "emptyDir": {}}
+        ]);
+        let env = serde_json::json!([{"name": "PGDATA", "value": "/pg/data"}]);
+        for (outer, inner) in [("disk", "scratch"), ("scratch", "disk")] {
+            let parent = serde_json::json!({"name": outer, "mountPath": "/pg"});
+            let child = serde_json::json!({"name": inner, "mountPath": "/pg/data"});
+            for mounts in [
+                serde_json::json!([parent, child]),
+                serde_json::json!([child, parent]),
+            ] {
+                let found = gaps_with("Deployment", &volumes, &mounts, &env);
+                if inner == "scratch" {
+                    assert_eq!(
+                        found.first().map(|g| g.message.key.as_str()),
+                        Some("gap.ephemeralData.ephemeral")
+                    );
+                } else {
+                    assert_eq!(found, []);
+                }
+            }
+        }
     }
 
     #[test]

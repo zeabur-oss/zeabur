@@ -1156,7 +1156,7 @@ mod tests {
             name: "cache".to_owned(),
             engine: None,
         };
-        let covered = crate::backups::coverage(&[cache], &[found]);
+        let covered = crate::backups::coverage(Timestamp::UNIX_EPOCH, &[cache], &[found]);
         assert_eq!(covered[0].state, crate::backups::CoverageState::Failing);
     }
 

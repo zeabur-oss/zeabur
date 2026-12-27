@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_model::Status;
 
-use crate::backups::{Outcome, Run};
+use crate::backups::{Outcome, Run, Schedule};
 use crate::database_backups::Time;
 use crate::databases::{ArchiveBreak, Database, Engine, RecoveryWindow};
 
@@ -181,6 +181,31 @@ pub fn missed(
     (now.duration_since(second) > LATE_AFTER).then_some(first)
 }
 
+/// A known missed run takes precedence over an uncertain schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Timing<'a> {
+    Missed(Timestamp, &'a str),
+    Unknown,
+    Current,
+}
+
+pub(crate) fn timing(schedule: &Schedule, now: Timestamp) -> Timing<'_> {
+    let Some(time) = Time::of_cron(&schedule.cron) else {
+        return Timing::Unknown;
+    };
+    let Some(start) = schedule.last_run.or(schedule.created_at) else {
+        return Timing::Unknown;
+    };
+    let Some(since) = missed(start, now, |after| time.next_after(after)) else {
+        return Timing::Current;
+    };
+    // Earlier runs may have been removed or may not name their schedule.
+    if schedule.last_run.is_none() {
+        return Timing::Unknown;
+    }
+    Timing::Missed(since, schedule.name.rsplit('/').next().unwrap_or_default())
+}
+
 const fn failed(run: &Run) -> bool {
     matches!(run.outcome, Outcome::Failed | Outcome::PartiallyFailed)
 }
@@ -232,14 +257,11 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .iter()
         .filter(|s| !s.paused && s.error.is_none())
         .collect();
-    let missed = active
-        .iter()
-        .filter_map(|s| {
-            let time = Time::of_cron(&s.cron)?;
-            let since = missed(s.last_run?, now, |after| time.next_after(after))?;
-            Some((since, s.name.rsplit('/').next()?))
-        })
-        .min();
+    let timing = active.iter().map(|s| timing(s, now)).min();
+    let missed = match timing {
+        Some(Timing::Missed(since, name)) => Some((since, name)),
+        _ => None,
+    };
     let in_use = backups.store.as_ref().is_some_and(|s| s.in_use);
     let archive = backups.archive_failure.as_ref().filter(|_| in_use);
     let broken = finished.filter(|r| failed(r));
@@ -259,6 +281,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         match finished.map(|r| r.outcome) {
             None => BackupState::Waiting,
             Some(Outcome::Unknown) => BackupState::Unknown,
+            Some(_) if timing == Some(Timing::Unknown) => BackupState::Unknown,
             Some(_) => BackupState::Ok,
         }
     };
@@ -291,7 +314,6 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backups::Schedule;
     use crate::databases::{ArchiveFailure, Backups, DatabaseProvider, Store};
 
     fn at(time: &str) -> Timestamp {
@@ -412,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unnamed_run_counts_for_both_schedules_but_only_the_daily_one_is_late() {
+    fn only_the_daily_schedule_is_late_when_both_last_ran_on_friday() {
         let mut db = database(
             POSTGRES,
             vec![run("a", Outcome::Succeeded, "2026-10-23T03:00:00Z")],

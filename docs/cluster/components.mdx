@@ -203,6 +203,8 @@ To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OS
 
 Remove a component Zeabur OSS didn't install through the same files or tools you used to install it, such as `kubectl delete -f`, `helm uninstall`, Flux, or Argo CD.
 
+Before removing Local Path Provisioner, check the disks listed. Several storage classes can use the same provisioner. If Zeabur OSS cannot identify its disks, check the claims and their storage classes first.
+
 Before you remove one, check that nothing still uses it. For example, custom resources may still exist, Longhorn volumes may remain, or replicas may still pull images from zot. Removing a component that stores data, such as Longhorn, also deletes that data, so back it up first.
 
 After removal, the component's namespace and volumes remain. Some charts also delete CRDs and all their objects; other CRDs remain. Delete what remains by hand once you're sure you no longer need it.
