@@ -3,7 +3,7 @@ title: Prepare Velero, SeaweedFS and your own Catalog for v0.4.0
 description: Move Velero's storage location out of its settings, choose which projects can use SeaweedFS, and change the address of your own Zeabur Catalog, with kubectl and helm.
 ---
 
-Zeabur OSS v0.4.0 reads Zeabur Catalog v4. Look at these three things. Each section starts with a check that tells you whether your cluster is affected. Run these checks before you upgrade Zeabur OSS:
+Zeabur OSS v0.4.0 reads Zeabur Catalog v4. Three things may need a manual step. Each section starts with a check that tells you whether your cluster needs it. Run the checks before you upgrade Zeabur OSS:
 
 | What | When |
 | --- | --- |
@@ -36,7 +36,14 @@ kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.valu
 
 - **Both print the same line, such as `default backups`:** Velero is affected. Go on.
 - **The first prints nothing, and the second prints nothing or says `NotFound`:** Velero isn't affected. Update it as usual.
-- **Only the first prints a line:** run `kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}'`. If it prints settings and Zeabur OSS is still on v0.3, update Velero there once, then run both commands again. If it prints nothing, or Zeabur OSS is already on v0.4, stop as in the next case.
+- **Only the first prints a line:** see whether an early v0.3 saved the settings in another place:
+
+  ```sh
+  kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}{"\n"}'
+  ```
+
+  - **It prints settings, and Zeabur OSS is on v0.3:** update Velero once in **Cluster** → **Components**, then run the first two commands again. If Zeabur OSS is on v0.3.5 or earlier, upgrade it to v0.3.15 before you update Velero.
+  - **It prints nothing, or Zeabur OSS is already on v0.4:** stop, as in the next case.
 - **Anything else:** the location comes from somewhere these steps don't cover, such as `valuesContent` written by hand. Stop, and ask the person who set it up.
 
 </Step>

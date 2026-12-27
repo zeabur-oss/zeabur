@@ -47,7 +47,7 @@ Click **Install** next to a component. Its panel shows what the component does a
 
 **Other settings and YAML** shows the values you set for each chart, as YAML. Use it for settings that the form doesn't have, such as `csi.attacherReplicaCount` of Longhorn. **Install steps** lists the objects that Zeabur OSS will write. Click an object to see its YAML. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving.
 
-The form and the YAML change the same values: `spec.values` of the `HelmChartConfig` with the chart's name. To go back to Zeabur Catalog's value, clear the field or choose **Use the default**. Values that you added in YAML or with `kubectl` stay. The form asks for a Secret value only if the Secret doesn't have it yet.
+The form and the YAML change the same values: `spec.values` of the `HelmChartConfig` with the chart's name. To go back to Zeabur Catalog's value, clear the field or choose **Use the default**. Values that you added in YAML or with `kubectl` stay. The form asks for a Secret value only if the Secret doesn't have it yet. To replace a value you entered before, paste the new one under **Other settings and YAML**.
 
 The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
 

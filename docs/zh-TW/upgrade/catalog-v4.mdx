@@ -3,7 +3,7 @@ title: 為 v0.4.0 調整 Velero、SeaweedFS 和自己架設的 Catalog
 description: 用 kubectl 和 helm，把 Velero 的存放位置移出設定、選擇哪些專案能用 SeaweedFS，並更改自己架設的 Zeabur Catalog 網址。
 ---
 
-Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。請看下面三種情況。每一節都從檢查開始，看你的叢集需不需要調整。這些檢查請在升級 Zeabur 開源版之前先做：
+Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。有三種情況可能要自己動手調整。每一節都從檢查開始，看你的叢集需不需要調整。請在升級 Zeabur 開源版之前先檢查：
 
 | 情況 | 什麼時候做 |
 | --- | --- |
@@ -36,7 +36,14 @@ kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.valu
 
 - **兩個都印出同一行，例如 `default backups`**：需要調整，請繼續。
 - **第一個沒有印出內容，第二個也沒有，或顯示 `NotFound`**：不需要調整，照平常的方式更新 Velero。
-- **只有第一個印出一行**：執行 `kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}'`。如果有印出設定，而且 Zeabur 開源版還是 v0.3，請先在那裡更新一次 Velero，再重新執行前面兩個指令。如果沒有印出內容，或 Zeabur 開源版已經是 v0.4，請照下一種情況停下來。
+- **只有第一個印出一行**：確認設定是不是由較早的 v0.3 存在別的地方：
+
+  ```sh
+  kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}{"\n"}'
+  ```
+
+  - **有印出設定，而且 Zeabur 開源版是 v0.3**：到**叢集** → **元件**更新一次 Velero，再重新執行前面兩個指令。如果 Zeabur 開源版是 v0.3.5 或更早的版本，請先升級到 v0.3.15 再更新 Velero。
+  - **沒有印出內容，或 Zeabur 開源版已經是 v0.4**：請先停下來，做法和下一種情況相同。
 - **其他情況**：存放位置是用其他方式設定的，例如手寫的 `valuesContent`，不適用這些步驟。請先停下來，問當初設定的人。
 
 </Step>

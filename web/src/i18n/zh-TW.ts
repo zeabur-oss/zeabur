@@ -1940,6 +1940,7 @@ export const zhTW: Messages = {
   "components.registryAddress": "映像檔倉庫位址",
   "components.yaml": "其他設定（YAML）",
   "components.useDefault": "恢復預設值",
+  "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
   "components.moveLocation": "移動存放位置",
   "components.keepAgent": "保留 AI 建置器",
   "components.onePerLine": "每行一個。",

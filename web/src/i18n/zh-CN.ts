@@ -1936,6 +1936,7 @@ export const zhCN: Messages = {
   "components.registryAddress": "镜像仓库地址",
   "components.yaml": "其他设置（YAML）",
   "components.useDefault": "恢复默认值",
+  "components.keptSecret": "上次安装时已设置。粘贴新的值就会替换。",
   "components.moveLocation": "移动存放位置",
   "components.keepAgent": "保留 AI 构建器",
   "components.onePerLine": "每行一个。",

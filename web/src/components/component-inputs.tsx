@@ -159,7 +159,9 @@ function ComponentField(props: InputsProps & { component: string; input: Templat
       <InputField
         input={input}
         value={value}
-        problem={checked ? inputProblem(input, value) : undefined}
+        problem={
+          checked && (value || secret.state !== "kept") ? inputProblem(input, value) : undefined
+        }
         onChange={(next) =>
           onChange({
             ...values,
@@ -240,7 +242,33 @@ function StorageClassInput(props: ComponentProps<typeof InputField>) {
   )
 }
 
-export function OtherInputs({ fields, values, checked, onChange }: InputsProps) {
+/** The keys a person gave that the cluster holds, to replace them. */
+function StoredKeys(props: InputsProps) {
+  const t = useT()
+  return Object.entries(props.fields.forms).flatMap(([component, form]) =>
+    form.inputs
+      .filter(
+        (input) => !input.generate && secretOf(props.fields, component, input)?.state === "kept",
+      )
+      .map((input) => (
+        <div key={`${component}/${input.name}`} className="flex flex-col gap-1">
+          <ComponentField {...props} component={component} input={input} />
+          <p className="type-meta text-secondary">{t("components.keptSecret")}</p>
+        </div>
+      )),
+  )
+}
+
+export function OtherInputs(props: InputsProps) {
+  return (
+    <>
+      <StoredKeys {...props} />
+      <ReleaseEditors {...props} />
+    </>
+  )
+}
+
+function ReleaseEditors({ fields, values, checked, onChange }: InputsProps) {
   const t = useT()
   return fields.releases.map((release) => (
     <FormField

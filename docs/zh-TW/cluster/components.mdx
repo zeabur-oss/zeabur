@@ -47,7 +47,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 **其他設定和 YAML** 用 YAML 列出你為每個 chart 設定的值。表單裡沒有的設定，例如 Longhorn 的 `csi.attacherReplicaCount`，就在這裡填。**安裝步驟**會列出要寫入的物件，按物件可以看 YAML。如果編輯期間有人改了設定，按**保留我的修改並重新檢查**，沒改過的欄位就會帶入最新的值。確認後再儲存。
 
-表單和 YAML 改的是同一份設定值，也就是同名 `HelmChartConfig` 的 `spec.values`。清空欄位或按**恢復預設值**，就會改回 Zeabur Catalog 的值。你在 YAML 裡或用 `kubectl` 加入的值會保留。Secret 裡還沒有的值，表單才會請你填。
+表單和 YAML 改的是同一份設定值，也就是同名 `HelmChartConfig` 的 `spec.values`。清空欄位或按**恢復預設值**，就會改回 Zeabur Catalog 的值。你在 YAML 裡或用 `kubectl` 加入的值會保留。Secret 裡還沒有的值，表單才會請你填。想換掉之前填的值，就在**其他設定和 YAML** 貼上新的值。
 
 元件的命名空間會設成 Zeabur Catalog 為元件宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
 

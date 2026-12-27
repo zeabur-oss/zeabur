@@ -2127,6 +2127,7 @@ export const en = {
   "components.registryAddress": "Registry address",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
+  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
   "components.moveLocation": "Move the storage location",
   "components.keepAgent": "Keep the AI builder",
   "components.onePerLine": "One per line.",

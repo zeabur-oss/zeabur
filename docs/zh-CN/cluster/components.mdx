@@ -47,7 +47,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 **其他设置和 YAML** 用 YAML 列出你为每个 chart 设置的值。表单里没有的设置，例如 Longhorn 的 `csi.attacherReplicaCount`，就在这里填写。**安装步骤**会列出要写入的对象，点击对象可以查看 YAML。如果编辑时有人改了设置，点击**保留我的修改并重新检查**。你改过的值会保留，其他设置会更新。核对后再保存。
 
-表单和 YAML 修改的是同一份设置值，也就是同名 `HelmChartConfig` 的 `spec.values`。清空字段或点击**恢复默认值**，就会改回 Zeabur Catalog 的值。你在 YAML 里或用 `kubectl` 添加的值会保留。Secret 里还没有的值，表单才会请你填写。
+表单和 YAML 修改的是同一份设置值，也就是同名 `HelmChartConfig` 的 `spec.values`。清空字段或点击**恢复默认值**，就会改回 Zeabur Catalog 的值。你在 YAML 里或用 `kubectl` 添加的值会保留。Secret 里还没有的值，表单才会请你填写。想替换之前填写的值，就在**其他设置和 YAML** 粘贴新的值。
 
 组件的命名空间会设置为 Zeabur Catalog 为组件声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
 

@@ -192,9 +192,22 @@ describe("The form of a release with inputs", () => {
     const html = render(release({}), false, [token])
     expect(html).toContain("Label of token")
     expect(html).toContain('type="password"')
-    expect(render(release({}), false, [{ ...token, state: "kept" }])).not.toContain(
-      "Label of token",
-    )
+    expect(renderOther(release({}), false, [token])).not.toContain("Label of token")
+  })
+
+  test("puts a stored key under the other settings, where a person can replace it", () => {
+    const token: Schemas.ComponentSecret = {
+      component: "longhorn",
+      key: "ns/auth/token",
+      input: "token",
+      state: "kept",
+    }
+    expect(render(release({}), false, [token])).not.toContain("Label of token")
+    const other = renderOther(release({}), true, [token])
+    expect(other).toContain("Label of token")
+    expect(other).toContain('type="password"')
+    expect(other).toContain("Paste a new value to replace it.")
+    expect(other).not.toContain('aria-invalid="true"')
   })
 
   test("shows SeaweedFS watching only its own namespace without broadening access", () => {
