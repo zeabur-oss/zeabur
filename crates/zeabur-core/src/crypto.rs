@@ -75,7 +75,9 @@ pub fn random_token<const N: usize>() -> Result<String, RandomError> {
 pub fn seal(key: &[u8; 32], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, RandomError> {
     let nonce = random::<NONCE_LEN>()?;
     let key = aead_key(key).ok_or(RandomError)?;
-    let mut in_out = Zeroizing::new(plaintext.to_vec());
+    // Room for the tag: a Vec that grows moves, and leaves the plaintext in the freed memory.
+    let mut in_out = Zeroizing::new(Vec::with_capacity(plaintext.len() + AES_256_GCM.tag_len()));
+    in_out.extend_from_slice(plaintext);
     key.seal_in_place_append_tag(
         Nonce::assume_unique_for_key(nonce),
         Aad::from(aad),
