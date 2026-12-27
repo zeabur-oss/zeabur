@@ -9,7 +9,7 @@
 //!
 //! [k8s-owners]: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::{ContainerState, ContainerStateTerminated, ContainerStatus, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
@@ -21,6 +21,40 @@ use zeabur_model::{
 
 use crate::snapshot::{Snapshot, name_of};
 use crate::workload::Workload;
+
+/// Names of pods whose ReplicaSet and Deployment have different known revisions.
+#[must_use]
+pub fn replaced_pods(snapshot: &Snapshot) -> BTreeSet<&str> {
+    fn revision(meta: &ObjectMeta) -> Option<&str> {
+        meta.annotations
+            .as_ref()?
+            .get("deployment.kubernetes.io/revision")
+            .map(String::as_str)
+    }
+    let deployments: BTreeMap<_, _> = snapshot
+        .deployments
+        .iter()
+        .filter_map(|d| Some((d.metadata.uid.as_deref()?, revision(&d.metadata)?)))
+        .collect();
+    let replaced: BTreeSet<_> = snapshot
+        .replica_sets
+        .iter()
+        .filter_map(|rs| {
+            let owner = controller(rs).filter(|o| o.kind == "Deployment")?;
+            let current = deployments.get(owner.uid.as_str())?;
+            (revision(rs)? != *current).then_some(rs.uid.as_deref()?)
+        })
+        .collect();
+    snapshot
+        .pods
+        .iter()
+        .filter_map(|pod| {
+            let owner = controller(&pod.metadata)?;
+            (owner.kind == "ReplicaSet" && replaced.contains(owner.uid.as_str()))
+                .then_some(pod.metadata.name.as_deref()?)
+        })
+        .collect()
+}
 
 /// The pods of `workload`, sorted by name.
 #[must_use]

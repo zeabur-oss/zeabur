@@ -24,7 +24,7 @@
 //!
 //! # Reverting
 //!
-//! A release that is running now carries the plan that returns to the release before it (the
+//! The current release can return to the last older release without a placeholder image (the
 //! `rollback` change). A write carries none: `managedFields` keep who owns a field, not the value
 //! it held before, so its inverse cannot be computed.
 //!
@@ -409,17 +409,13 @@ fn join_writes(releases: &mut [TimelineEntry], writes: &mut Vec<TimelineEntry>) 
 fn releases(workload: &WorkloadRef, releases: &[Release]) -> Vec<TimelineEntry> {
     releases
         .iter()
-        .enumerate()
-        .filter_map(|(index, release)| {
-            let before = releases.get(index + 1);
-            let revert = before
-                .filter(|_| release.current)
-                .map(|before| PlanRequest {
-                    changes: vec![Change::Rollback {
-                        workload: workload.clone(),
-                        revision: before.revision,
-                    }],
-                });
+        .filter_map(|release| {
+            let revert = release.rollback_target(releases).map(|before| PlanRequest {
+                changes: vec![Change::Rollback {
+                    workload: workload.clone(),
+                    revision: before.revision,
+                }],
+            });
             let mut message = Message::new("timeline.release")
                 .with("revision", release.revision.to_string())
                 .with("images", release.images.join(", "));
@@ -793,19 +789,40 @@ mod tests {
     }
 
     #[test]
+    fn the_first_real_release_has_no_revert() {
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let pending = Release {
+            placeholder: true,
+            ..release("pending", 1, false)
+        };
+        let held = [release("second", 2, true), pending];
+        assert_eq!(releases(&web, &held)[0].revert, None);
+    }
+
+    #[test]
     fn only_the_running_release_reverts_to_the_one_before() {
         let web = WorkloadRef {
             kind: WorkloadKind::Deployment,
             name: "web".to_owned(),
         };
-        let held = [release("web-7d9f", 2, true), release("web-5c4b", 1, false)];
+        let held = [
+            release("third", 3, true),
+            release("second", 2, false),
+            Release {
+                placeholder: true,
+                ..release("pending", 1, false)
+            },
+        ];
         let entries = releases(&web, &held);
         assert_eq!(
             entries[0].revert,
             Some(PlanRequest {
                 changes: vec![Change::Rollback {
                     workload: web,
-                    revision: 1
+                    revision: 2
                 }],
             })
         );
