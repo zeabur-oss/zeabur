@@ -400,7 +400,7 @@ mod tests {
         let named = cluster(&format!("http://{address}/v2/other?query=up"), "u1");
         let (status, answer) = post(&app(&named, &address), UPLOAD, vec![1; 10]).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        assert!(!heard(&registry).is_empty());
+        assert_ne!(heard(&registry), Vec::<String>::new());
     }
 
     /// In the cluster the setting is missing. On the person's computer Zeabur reads it from
