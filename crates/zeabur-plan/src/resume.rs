@@ -258,11 +258,7 @@ impl Planner<'_> {
                 .ingresses
                 .iter()
                 .find(|r| r.metadata.name.as_ref() == Some(&target.name))
-                .is_some_and(|r| {
-                    zeabur_graph::ingress_backends(r)
-                        .iter()
-                        .any(|(s, _)| !goes(s))
-                }),
+                .is_some_and(|r| !zeabur_graph::ingress_routes_only_to(r, goes)),
             _ => false,
         }
     }

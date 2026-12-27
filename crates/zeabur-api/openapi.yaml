@@ -15873,7 +15873,8 @@ components:
           - $ref: "#/components/schemas/OpenedPort"
             description: |-
               For a `LoadBalancer` Service with the name Zeabur gives a public port
-              (`kernel::names::public_service_name`) and one port: the Service port it opens.
+              (`kernel::names::public_service_name`), the label `zeabur.com/service` and one port: the
+              Service port it opens.
           - type: "null"
         origin:
           $ref: "#/components/schemas/ObjectReference"
@@ -16930,6 +16931,19 @@ components:
             type: string
             enum:
             - hostPath
+      - type: object
+        description: A temporary folder that is left out.
+        required:
+        - target
+        - type
+        properties:
+          target:
+            type: string
+            description: Where it was mounted.
+          type:
+            type: string
+            enum:
+            - tmpfs
       - type: object
         description: "`build:`. With an image the image is run; without one the service is not made."
         required:

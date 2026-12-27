@@ -6393,6 +6393,7 @@ dependencies = [
  "md-5",
  "pastey",
  "rustls",
+ "rustls-webpki",
  "rusty-s3",
  "secrecy",
  "semver",

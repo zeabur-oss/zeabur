@@ -273,6 +273,11 @@ pub enum Finding {
         /// Where it was mounted.
         target: String,
     },
+    /// A temporary folder that is left out.
+    Tmpfs {
+        /// Where it was mounted.
+        target: String,
+    },
     /// `build:`. With an image the image is run; without one the service is not made.
     Build {
         /// The build context.
@@ -566,6 +571,7 @@ struct Spec {
     env_file: Field<EnvFiles>,
     environment: Field<Environment>,
     volumes: Field<Vec<Field<Volume>>>,
+    tmpfs: Field<Tmpfs>,
 }
 
 #[derive(Deserialize)]
@@ -654,6 +660,13 @@ enum EnvFile {
         #[serde(default)]
         required: Field<bool>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Tmpfs {
+    One(String),
+    Many(Vec<String>),
 }
 
 #[derive(Deserialize)]
@@ -1040,7 +1053,7 @@ fn volumes(spec: &Spec, findings: &mut Vec<Finding>) -> Vec<ComposeVolume> {
                 findings.push(Finding::DockerSocket { source });
             }
             Mount::Bind => findings.push(Finding::HostPath { source, target }),
-            Mount::Tmpfs => {}
+            Mount::Tmpfs => findings.push(Finding::Tmpfs { target }),
             Mount::Volume => {
                 let base = if source.is_empty() {
                     "data".to_owned()
@@ -1065,6 +1078,17 @@ fn volumes(spec: &Spec, findings: &mut Vec<Finding>) -> Vec<ComposeVolume> {
                 });
             }
         }
+    }
+    let paths = match spec.tmpfs.checked("tmpfs", findings) {
+        Some(Tmpfs::One(path)) => std::slice::from_ref(path),
+        Some(Tmpfs::Many(paths)) => paths.as_slice(),
+        None => &[],
+    };
+    for path in paths {
+        let target = path.split_once(':').map_or(path.as_str(), |(path, _)| path);
+        findings.push(Finding::Tmpfs {
+            target: target.to_owned(),
+        });
     }
     out
 }
@@ -1399,6 +1423,8 @@ fn part_of(variable: &ComposeVariable, hosts: &[String], creds: &Credentials) ->
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     const WAIT: &str = "busybox:1.37.0";
@@ -1838,8 +1864,13 @@ services:
         let agent = find(&c, "agent");
         assert_eq!(agent.image, None);
         assert_eq!(agent.volumes, []);
+        let (tmpfs, others) = agent.findings.split_last().unwrap();
         assert_eq!(
-            agent.findings,
+            serde_json::to_value(tmpfs).unwrap(),
+            json!({"type": "tmpfs", "target": "/tmp"})
+        );
+        assert_eq!(
+            others,
             [
                 Finding::Build {
                     context: "./agent".into()
@@ -1880,6 +1911,19 @@ services:
         let yaml = format!("services:\n  agent:\n    image: example/agent:1\n{fields}");
         let c = convert_yaml(&yaml, &[(".env", env)]);
         find(&c, "agent").findings.clone()
+    }
+
+    #[test]
+    fn temporary_folders_are_listed_with_their_paths() {
+        assert_eq!(
+            serde_json::to_value(agent_findings("    tmpfs: /run", "")).unwrap(),
+            json!([{"type": "tmpfs", "target": "/run"}])
+        );
+        assert_eq!(
+            serde_json::to_value(agent_findings("    tmpfs: [/run, /cache:mode=1777]", ""))
+                .unwrap(),
+            json!([{"type": "tmpfs", "target": "/run"}, {"type": "tmpfs", "target": "/cache"}])
+        );
     }
 
     #[test]

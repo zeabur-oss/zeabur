@@ -1190,6 +1190,7 @@ kind: Service
 metadata:
   labels:
     app.kubernetes.io/name: redis
+    zeabur.com/service: redis
   name: redis-public-6379
   namespace: shop
 spec:
