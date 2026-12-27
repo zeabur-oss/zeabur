@@ -36,6 +36,9 @@ A new project has these settings:
 - The namespace has the project label. Its security level is `baseline`: services can run as root but can't access the host.
 - Services that don't ask for one get no token for the Kubernetes API.
 - If the cluster has a namespace labeled `zeabur.com/platform: "true"`, Zeabur OSS also [isolates the project](#isolate-the-project-from-other-projects), so services in other projects can't connect to it.
+- If Zeabur Builder is installed, it can build in the project. The permission is a RoleBinding named `zeabur-builder`.
+
+If you can't give Zeabur Builder this permission, the project is created without it. An administrator can add it later: open **Cluster**, find **Suggestions**, and click **Allow builds**.
 
 ## Add an existing namespace to Zeabur OSS
 
@@ -47,9 +50,9 @@ If the cluster already runs an application, you can turn its namespace into a pr
 
 2. Click **Add to Zeabur OSS** at the top of the page, review the change, and apply it.
 
-Zeabur OSS only adds the project label `zeabur.com/project: "true"` to the namespace. The services, data, and security settings in it stay unchanged.
+Zeabur OSS adds the project label `zeabur.com/project: "true"` and, as in a new project, lets Zeabur Builder build there. The services, data, and security settings in the namespace stay unchanged. If the namespace already has a RoleBinding named `zeabur-builder` for something else, create that one again under another name and delete the old one first.
 
-To stop showing it as a project, open the project's **Settings** and click **Remove** in the **Remove from Zeabur OSS** row. This only removes the project label. The namespace and everything in it stay intact. To delete it along with its contents, see [Delete a project](./delete-project.mdx).
+To stop showing it as a project, open the project's **Settings** and click **Remove** in the **Remove from Zeabur OSS** row. This removes the project label and the `zeabur-builder` RoleBinding. Everything else in the namespace stays. To delete it along with its contents, see [Delete a project](./delete-project.mdx).
 
 ## Change the name, description, and icon
 
@@ -107,7 +110,7 @@ The **Projects** page lists the project with the name, description, and icon you
 
 ## Do the same with kubectl
 
-All project settings are namespace labels, annotations, and standard NetworkPolicy objects. Kubernetes continues to enforce these settings after you remove Zeabur OSS.
+All project settings are namespace labels and annotations, and standard NetworkPolicy and RoleBinding objects. Kubernetes continues to enforce these settings after you remove Zeabur OSS.
 
 ### Create a project
 
@@ -139,6 +142,14 @@ automountServiceAccountToken: false
 `zeabur.com/icon` can be `folder`, `globe`, `storefront`, `rocket`, `cube`, `database`, `cloud`, `code`, `terminal`, `chart`, `chat`, `book`, `flask`, `game`, `heart`, or `briefcase`.
 
 If a namespace in the cluster has the label `zeabur.com/platform: "true"`, Zeabur OSS also creates the `zeabur-project` NetworkPolicy. Apply it with the Namespace, as shown in [Isolate the project and allow other projects](#isolate-the-project-and-allow-other-projects).
+
+To let Zeabur Builder build in the project, bind its ClusterRole. The label gives the namespace where Zeabur Builder runs:
+
+```sh
+kubectl get clusterroles -L builder.zeabur.com/controller-namespace -l builder.zeabur.com/controller-namespace
+kubectl create rolebinding zeabur-builder -n my-app \
+  --clusterrole=<name> --serviceaccount=<controller-namespace>:zeabur-builder
+```
 
 ### Add or remove a project and change its details
 

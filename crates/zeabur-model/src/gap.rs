@@ -44,6 +44,8 @@ pub enum GapGroup {
 pub enum GapRule {
     /// A `NetworkPolicy` that blocks a connection between two services.
     BlockedConnection,
+    /// Projects without a grant to Zeabur Builder.
+    BuildsPermission,
     /// A claim whose volume is gone.
     ClaimLost,
     /// A route whose traffic arrives nowhere.
@@ -92,6 +94,7 @@ impl GapRule {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::BlockedConnection => "blocked-connection",
+            Self::BuildsPermission => "builds-permission",
             Self::ClaimLost => "claim-lost",
             Self::DanglingRoute => "dangling-route",
             Self::DatabaseWithoutBackup => "database-without-backup",
@@ -127,6 +130,7 @@ impl GapRule {
             | Self::ProjectWithoutNetworkPolicy
             | Self::PodSecurityWarn
             | Self::NetworkPolicyNotEnforced
+            | Self::BuildsPermission
             | Self::StoreOpen
             | Self::StorePolicy
             | Self::RetiredIngressController => GapGroup::Security,
@@ -166,6 +170,8 @@ pub struct Citation {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fix {
+    /// Grant Builder its role in each project that lacks it.
+    AllowBuilds,
     /// Let one service reach another, where the connection rules of `workload` are.
     AllowConnection {
         /// The id of the service that connects.
