@@ -1162,7 +1162,7 @@ mod tests {
             let (status, problem) =
                 json_of(&app(&cluster), "GET", &format!("{BASE}/objects"), None).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{case}: {problem}");
-            assert!(other.lock().unwrap().hosts.is_empty(), "{case}");
+            assert_eq!(other.lock().unwrap().hosts, Vec::<String>::new(), "{case}");
         }
     }
 
