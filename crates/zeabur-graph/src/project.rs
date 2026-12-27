@@ -894,7 +894,8 @@ mod tests {
     fn a_public_port_opens_one_protocol_of_its_number() {
         let opens = |name: &str, ports: serde_json::Value| {
             let service = serde_json::from_value(json!({
-                "metadata": {"name": name},
+                "metadata": {"name": name,
+                    "labels": {"app.kubernetes.io/name": "web", "zeabur.com/service": "web"}},
                 "spec": {"type": "LoadBalancer", "ports": ports},
             }))
             .unwrap();

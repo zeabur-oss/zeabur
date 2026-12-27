@@ -447,7 +447,8 @@ mod tests {
             kind: WorkloadKind::Deployment,
             name: "web".to_owned(),
         };
-        let object = json!({"metadata": {"name": "web", "annotations": {REVISION: "5"}}});
+        let object =
+            json!({"metadata": {"name": "web", "uid": "u", "annotations": {REVISION: "5"}}});
         let list = releases(&web, &object, &sets, &[], &[]).unwrap();
         let changed = |r: &Release| r.changed.as_ref().map(|m| m[0].key.clone());
         assert_eq!(changed(&list[0]).as_deref(), Some("release.changed.image"));
@@ -477,7 +478,8 @@ mod tests {
                     {"name": "proxy", "image": sidecar}]}}}
             })).unwrap()
         };
-        let deployment = json!({"metadata": {"name": "web", "annotations": {REVISION: "3"}}});
+        let deployment =
+            json!({"metadata": {"name": "web", "uid": "u", "annotations": {REVISION: "3"}}});
         let sets = [rs(1, "proxy:1"), rs(2, "proxy:pending"), rs(3, "proxy:3")];
         let history = releases(&web, &deployment, &sets, &[], &[]).unwrap();
         assert_eq!(history[0].rollback_target(&history).unwrap().revision, 1);
@@ -485,7 +487,8 @@ mod tests {
 
     #[test]
     fn a_deployment_numbers_its_replica_sets_and_names_the_current_one() {
-        let deployment = json!({"metadata": {"name": "web", "annotations": {REVISION: "3"}}});
+        let deployment =
+            json!({"metadata": {"name": "web", "uid": "u", "annotations": {REVISION: "3"}}});
         let rs = |n: i64, image: &str, ready: i32| -> ReplicaSet {
             from_value(json!({
                 "metadata": {"name": format!("web-{n}"), "ownerReferences": owner("Deployment", "web"),
@@ -525,8 +528,28 @@ mod tests {
     }
 
     #[test]
+    fn a_recreated_deployment_cannot_roll_back_to_its_predecessors_replica_set() {
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let sets = [from_value(json!({
+            "metadata": {"name": "web-old", "annotations": {REVISION: "1"}, "ownerReferences": [
+                {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "uid": "old", "controller": true},
+                {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "uid": "new"}
+            ]},
+            "spec": {"selector": {}, "template": {}}
+        })).unwrap()];
+        for meta in [json!({"name": "web", "uid": "new"}), json!({"name": "web"})] {
+            let object = json!({"metadata": meta});
+            assert!(releases(&web, &object, &sets, &[], &[]).unwrap().is_empty());
+        }
+    }
+
+    #[test]
     fn a_stateful_set_reads_controller_revisions_and_counts_their_pods() {
-        let set = json!({"metadata": {"name": "db"}, "status": {"updateRevision": "db-bbb"}});
+        let set =
+            json!({"metadata": {"name": "db", "uid": "u"}, "status": {"updateRevision": "db-bbb"}});
         let revision = |name: &str, n: i64, image: &str| -> ControllerRevision {
             from_value(json!({
                 "metadata": {"name": name, "ownerReferences": owner("StatefulSet", "db")},
@@ -544,6 +567,10 @@ mod tests {
             }))
             .unwrap()
         };
+        let mut old = revision("db-old", 3, "pg:14");
+        old.metadata.owner_references.as_mut().unwrap()[0].uid = "old".to_owned();
+        let mut stale = pod("db-2", "db-bbb", "False");
+        stale.metadata.owner_references.as_mut().unwrap()[0].uid = "old".to_owned();
         let list = releases(
             &WorkloadRef {
                 kind: WorkloadKind::StatefulSet,
@@ -554,10 +581,12 @@ mod tests {
             &[
                 revision("db-aaa", 1, "pg:15"),
                 revision("db-bbb", 2, "pg:16"),
+                old,
             ],
             &[
                 pod("db-0", "db-bbb", "True"),
                 pod("db-1", "db-aaa", "False"),
+                stale,
             ],
         )
         .unwrap();
