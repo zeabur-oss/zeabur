@@ -63,6 +63,10 @@ pub const PUBLIC_ADDRESSES_KEY: &str = "public-addresses";
 /// Zeabur's settings as the server was started: the defaults, and where people's choices are
 /// kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is an independent choice of the administrator"
+)]
 pub struct Settings {
     /// The metrics store when no one has chosen another.
     pub metrics_store: ServicePort,

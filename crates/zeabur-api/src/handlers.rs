@@ -42,7 +42,7 @@ pub struct AppState {
     /// Where the issuer lets people manage how they sign in (see [`crate::account`]).
     pub sign_in: Arc<dyn crate::account::SignInPage>,
     /// Reads the history stores as the person.
-    pub(crate) history: crate::history::Reader,
+    pub history: crate::history::Reader,
     /// Reads images' configurations from their registries (see [`crate::images`]).
     pub images: Arc<crate::images::Inspector>,
     /// The client of GitHub's API; `None` when TLS could not be set up.

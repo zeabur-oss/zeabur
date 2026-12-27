@@ -7,7 +7,7 @@ mod store;
 
 use std::sync::Arc;
 
-use access::{Audit, Target};
+use access::{Audit, ServiceGrant, Target};
 pub use access::{Read, ServiceHttp, StoreHttp};
 pub(crate) use logs::{Lines, RequestList, StatusClass};
 pub(crate) use metrics::{Charts, Measurements, OverTime, Timeline, Uptime, Usage};
@@ -16,9 +16,9 @@ pub(crate) use store::Disks;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::Cluster;
-use zeabur_modules::prometheus_api::Namespace;
+use zeabur_modules::prometheus_api::{Namespace, PrometheusSample};
 
-use crate::settings::store::Store;
+use crate::settings::store::{Store, Stored};
 use crate::settings::{SettingSource, Settings, metrics_store};
 
 /// The store a history came from.
@@ -56,8 +56,9 @@ pub(crate) struct Page<T> {
     pub errors: Vec<Status>,
 }
 
-#[derive(Clone)]
-pub(crate) struct Reader {
+/// Reads the stores after the check that each read needs.
+#[derive(Debug, Clone)]
+pub struct Reader {
     settings: Arc<Settings>,
     http: Option<StoreHttp>,
 }
@@ -93,7 +94,7 @@ mod questions {
 use questions::Question;
 
 impl Reader {
-    pub(crate) fn new(settings: Arc<Settings>, http: Option<StoreHttp>) -> Self {
+    pub(crate) const fn new(settings: Arc<Settings>, http: Option<StoreHttp>) -> Self {
         Self { settings, http }
     }
 
@@ -109,7 +110,7 @@ impl Reader {
             Right::Logs => Store {
                 service: self.settings.logs_store.clone(),
                 source: SettingSource::Default,
-                stored: Default::default(),
+                stored: Stored::default(),
             },
         };
         let mut source = HistorySource {
@@ -134,6 +135,39 @@ impl Reader {
             unavailable,
             errors: store.stored.errors.into_iter().collect(),
         }
+    }
+
+    pub(crate) async fn probe(&self, cluster: &dyn Cluster, store: &Store) -> Option<Status> {
+        let mut audit = Audit::new("", "probe");
+        match self.whole(cluster, store, &mut audit).await {
+            Ok(grant) => store::probe(&grant).await,
+            Err(status) => Some(status),
+        }
+    }
+
+    pub(crate) async fn disks(
+        &self,
+        cluster: &dyn Cluster,
+        store: &Store,
+        question: Disks,
+    ) -> Result<Vec<PrometheusSample>, Status> {
+        let mut audit = match &question {
+            Disks::Nodes => Audit::new("", "node-disks"),
+            Disks::Volumes(namespace) => {
+                Audit::new(namespace.as_ref().map_or("", Namespace::as_str), "volumes")
+            }
+        };
+        let grant = self.whole(cluster, store, &mut audit).await?;
+        store::disks(&grant, question).await
+    }
+
+    async fn whole<'a>(
+        &'a self,
+        cluster: &'a dyn Cluster,
+        store: &'a Store,
+        audit: &'a mut Audit,
+    ) -> Result<ServiceGrant<'a>, Status> {
+        self.target(cluster, store, audit).await?.whole().await
     }
 
     async fn target<'a>(

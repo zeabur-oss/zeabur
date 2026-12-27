@@ -38,15 +38,14 @@ pub(super) async fn get(
     path_and_query: &str,
     bytes: &AtomicUsize,
 ) -> Result<String, Status> {
-    let answer = match direct {
-        Some((direct, port)) => direct.0.get(service, port, path_and_query).await,
-        None => {
-            let body = cluster
-                .proxy_get(service, path_and_query)
-                .await
-                .map_err(|error| failure(service, error))?;
-            Read::Answer(200, body.into_bytes())
-        }
+    let answer = if let Some((direct, port)) = direct {
+        direct.0.get(service, port, path_and_query).await
+    } else {
+        let body = cluster
+            .proxy_get(service, path_and_query)
+            .await
+            .map_err(|error| failure(service, error))?;
+        Read::Answer(200, body.into_bytes())
     };
     if let Read::Answer(_, body) = &answer {
         bytes.fetch_add(body.len(), Ordering::Relaxed);

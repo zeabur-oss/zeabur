@@ -1,4 +1,4 @@
-//! Only a SelfSubjectAccessReview as the person can grant a read.
+//! Only a `SelfSubjectAccessReview` as the person can grant a read.
 //! <https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access>
 
 mod client;
@@ -180,7 +180,7 @@ impl<'a> Target<'a> {
         let page = Authorized::new(namespace, question, grant)?;
         timeout(PAGE, Q::ask(&page))
             .await
-            .map_err(|_| timed_out())?
+            .map_err(|_elapsed| timed_out())?
             .map(Some)
     }
 
@@ -211,14 +211,14 @@ impl<'a, Q: Question> Authorized<'a, Q> {
         if grant.namespace != namespace || grant.right != Q::RIGHT {
             return Err(refused(Q::RIGHT.resource(), namespace.as_str()));
         }
-        Ok(Self { question, grant })
+        Ok(Self { grant, question })
     }
 
-    pub(super) fn namespace(&self) -> &Namespace {
+    pub(super) const fn namespace(&self) -> &Namespace {
         self.grant.namespace
     }
 
-    pub(super) fn question(&self) -> &Q {
+    pub(super) const fn question(&self) -> &Q {
         &self.question
     }
 
@@ -231,6 +231,6 @@ impl ServiceGrant<'_> {
     pub(super) async fn get(&self, path: &str) -> Result<String, Status> {
         timeout(PAGE, self.0.get(path))
             .await
-            .map_err(|_| timed_out())?
+            .map_err(|_elapsed| timed_out())?
     }
 }
