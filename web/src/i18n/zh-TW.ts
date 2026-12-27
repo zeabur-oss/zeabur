@@ -1436,7 +1436,7 @@ export const zhTW: Messages = {
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
   "logs.source.app": "應用程式",
-  "logs.around": (time) => `${time} 前後`,
+  "logs.around": (time, seconds) => `${time} 前後 ${seconds} 秒`,
   "logs.duringRequest": (start, end) => `${start} 開始，${end} 結束。底色標出這段時間寫的日誌。`,
   "logs.backToRequests": "返回請求",
   "requests.time": "時間",

@@ -1578,7 +1578,7 @@ export const en = {
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
-  "logs.around": (time: string) => `Around ${time}`,
+  "logs.around": (time: string, seconds: number) => `Within ${seconds} seconds of ${time}`,
   "logs.duringRequest": (start: string, end: string) =>
     `From ${start} to ${end}. Log lines from that time are highlighted.`,
   "logs.backToRequests": "Back to requests",

@@ -55,12 +55,12 @@ export const stepBefore = (seconds: number, step: number) => ({
 export const slowest = (p95: number | null | undefined): SlowerThan | undefined =>
   slowerThan.findLast((choice) => choice < (p95 ?? 0) * 1000)
 
-const AROUND = 10_000
+export const AROUND_SECONDS = 10
 
-/** From 10 seconds before a request to 10 seconds after it. */
+/** From `AROUND_SECONDS` before a request to as long after it. */
 export const around = ({ startedAt, endedAt }: AroundRequest) => ({
-  from: new Date(Date.parse(startedAt) - AROUND).toISOString(),
-  to: new Date(Date.parse(endedAt) + AROUND).toISOString(),
+  from: new Date(Date.parse(startedAt) - AROUND_SECONDS * 1000).toISOString(),
+  to: new Date(Date.parse(endedAt) + AROUND_SECONDS * 1000).toISOString(),
 })
 
 /** Why a list is empty. `outdated`: Traefik has an update, and before it may not say which service
