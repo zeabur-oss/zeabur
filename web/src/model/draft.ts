@@ -72,7 +72,7 @@ const mountKey = (change: { workload: Schemas.WorkloadRef; mountPath: string }) 
 /** Two changes with one key edit the same thing: the later one stands. */
 const keys: Keys = {
   env: (c) => `env:${workloadKey(c.workload)}:${c.container ?? ""}`,
-  data: (c) => `data:${c.kind}/${c.name}`,
+  data: (c) => `data:${c.kind}/${c.name}/${c.resourceVersion ?? ""}`,
   scale: (c) => `scale:${workloadKey(c.workload)}`,
   resources: (c) => `resources:${workloadKey(c.workload)}:${c.container ?? ""}`,
   probe: (c) => `probe:${workloadKey(c.workload)}:${c.container ?? ""}:${c.probe}`,

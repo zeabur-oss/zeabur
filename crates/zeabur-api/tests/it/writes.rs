@@ -74,17 +74,124 @@ mod tests {
             "container":"app","path":path,"content":{"text":text},"secret":true})
     }
 
+    async fn file_version(app: &Router, secret: bool) -> String {
+        let (path, pointer) = if secret {
+            ("secrets", "/items/0/resourceVersion")
+        } else {
+            ("configmaps", "/items/0/origin/resourceVersion")
+        };
+        let (status, body) = send(app, "GET", &format!("/api/v1/projects/shop/{path}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        body.pointer(pointer).unwrap().as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_file_edit_respects_the_version_opened_before_review_and_apply() {
+        for secret in [false, true] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            let mut kept = keep_file("/config", "original");
+            kept["secret"] = json!(secret);
+            let created = crate::support::planned_and_applied(&app, "shop", json!([kept])).await;
+            let name = created.pointer("/objects/0/target/name").unwrap();
+            let kind = if secret { "Secret" } else { "ConfigMap" };
+            let version = file_version(&app, secret).await;
+            let plan_url = "/api/v1/projects/shop/plan";
+            let (status, _) = post(app.clone(), plan_url, &json!({"changes":[kept]})).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            kept["content"] = json!({"text":"draft"});
+            kept["resourceVersion"] = json!(version);
+            let edit = |value: &str| {
+                json!({"op":"data","kind":kind,"name":name,"resourceVersion":version,
+                "changes":[{"op":"set","key":"file","value":value}]})
+            };
+            let draft = edit("draft");
+            let reviewed = plan(&app, &json!({"changes":[draft]})).await;
+            if secret {
+                assert!(!reviewed.to_string().contains("draft"));
+                assert!(!reviewed.to_string().contains(&STANDARD.encode("original")));
+            }
+            crate::support::planned_and_applied(&app, "shop", json!([edit("later")])).await;
+            for stale in [&draft, &kept] {
+                let (status, problem) =
+                    post(app.clone(), plan_url, &json!({"changes":[stale]})).await;
+                assert_eq!(status, StatusCode::CONFLICT, "{kind}");
+                assert_eq!(problem.pointer("/code"), Some(&json!("file_changed")));
+            }
+            let (status, _) = post(
+                app.clone(),
+                "/api/v1/projects/shop/apply",
+                &apply_body(&json!([draft]), &reviewed),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            cluster
+                .inspect(|s| {
+                    if secret {
+                        let at = format!("shop/{}", name.as_str().unwrap());
+                        assert_eq!(s.secret_values[&at]["file"], b"later");
+                    } else {
+                        assert_eq!(
+                            s.objects["shop"].config_maps[0].data.as_ref().unwrap()["file"],
+                            "later"
+                        );
+                    }
+                })
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_value_is_not_an_explicit_empty_edit() {
+        for secret in [false, true] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            let mut kept = keep_file("/config", "original");
+            kept["secret"] = json!(secret);
+            let created = crate::support::planned_and_applied(&app, "shop", json!([kept])).await;
+            let name = created
+                .pointer("/objects/0/target/name")
+                .unwrap()
+                .as_str()
+                .unwrap();
+            let kind = if secret { "Secret" } else { "ConfigMap" };
+            let mut edit = json!({"op":"data","kind":kind,"name":name,
+                "resourceVersion":file_version(&app,secret).await,
+                "changes":[{"op":"set","key":"file"}]});
+            let (status, _) = post(
+                app.clone(),
+                "/api/v1/projects/shop/plan",
+                &json!({"changes":[edit]}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            edit["changes"][0]["value"] = json!("");
+            crate::support::planned_and_applied(&app, "shop", json!([edit])).await;
+            cluster
+                .inspect(|s| {
+                    if secret {
+                        assert_eq!(s.secret_values[&format!("shop/{name}")]["file"], b"");
+                    } else {
+                        assert_eq!(
+                            s.objects["shop"].config_maps[0].data.as_ref().unwrap()["file"],
+                            ""
+                        );
+                    }
+                })
+                .unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn a_secret_file_is_filled_only_at_apply() {
         let cluster = cluster();
         let app = app(&cluster);
         for value in ["private-value", "new-private-value"] {
-            let planned = crate::support::planned_and_applied(
-                &app,
-                "shop",
-                json!([keep_file("/token", value)]),
-            )
-            .await;
+            let mut change = keep_file("/token", value);
+            if value == "new-private-value" {
+                change["resourceVersion"] = json!(file_version(&app, true).await);
+            }
+            let planned = crate::support::planned_and_applied(&app, "shop", json!([change])).await;
             let answer = planned.to_string();
             assert!(!answer.contains(value));
             assert!(!answer.contains(&STANDARD.encode(value)));
@@ -123,6 +230,7 @@ mod tests {
         let created = crate::support::planned_and_applied(&app, "shop", json!([change])).await;
         let name = created["objects"][0]["target"]["name"].as_str().unwrap();
         let bytes = vec![255; 1024 * 1024];
+        change["resourceVersion"] = json!(file_version(&app, false).await);
         change["content"] = json!({"base64":STANDARD.encode(&bytes)});
         crate::support::planned_and_applied(&app, "shop", json!([change])).await;
         let stop = json!({"op":"stopKeepingFile","workload":{"kind":"Deployment","name":"web"},

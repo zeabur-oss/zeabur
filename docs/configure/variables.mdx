@@ -84,6 +84,8 @@ When the same name comes from more than one source, only one value takes effect:
 
 Each config file and secret the service reads has its own group, with the variables that come from it. Click **Edit config file** or **Edit secret** at the top of the group to open its editor. The eye icon in a secret's group shows or hides its values. In the editor, each value stays hidden until you click its eye icon, and the copy button copies a value without showing it. For a binary value, the editor shows its size and a download button. You can also enter new values without showing the old ones. Use YAML to edit config file data marked **Binary**.
 
+Clearing what you typed while a value is hidden keeps the original. To set an empty value, show it first and then clear it. Unchanged keys stay as they are. If someone saves a newer version, reopen the editor and compare your changes before saving.
+
 First, check **Read by** at the top of the editor. For example, if both `web` and `worker` read `app-config`, changing its values from the editor opened in `web` changes the source for both services. The list also includes services that mount the source as a file.
 
 After editing a key or clicking **Add key**, submit the changes for review. When you open the source editor from a service page, it adds your changes to that service's draft. You still need to click **Apply** in the bar.
