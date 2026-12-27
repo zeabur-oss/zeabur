@@ -70,9 +70,9 @@ fn app(sandbox: &Sandbox) -> Router {
     )
 }
 
-fn with_terminals(sandbox: &Sandbox, terminals: &Sandbox) -> Router {
+fn with_terminals(sandbox: &Sandbox, terminals: &Sandbox, grace: Duration) -> Router {
     let mut settings = Settings::default();
-    settings.terminal.tools_grace = Duration::ZERO;
+    settings.terminal.tools_grace = grace;
     terminals
         .namespace()
         .clone_into(&mut settings.terminal.namespace);
@@ -271,7 +271,7 @@ async fn removing_the_tools_binding_stops_new_tools_on_the_same_server() {
     use zeabur_kube::k8s_openapi::api::rbac::v1::RoleBinding;
     let sandbox = sandbox().await;
     let terminals = terminals().await;
-    let app = with_terminals(&sandbox, &terminals);
+    let app = with_terminals(&sandbox, &terminals, WAIT);
     let path = format!("/api/v1/projects/{}/tools", sandbox.namespace());
     let (_, before) = send(&app, "GET", &path, None).await;
     assert_eq!(before["available"], true, "{before}");
@@ -301,7 +301,7 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
     let sandbox = sandbox().await;
     let terminals = terminals().await;
     let ns = sandbox.namespace().to_owned();
-    let app = with_terminals(&sandbox, &terminals);
+    let app = with_terminals(&sandbox, &terminals, Duration::ZERO);
     let (planned, applied) = plan_and_apply(&app, &ns, json!({"op": "clusterTools"})).await;
     assert!(!planned.to_string().contains(sandbox.token()));
     let name = applied["applied"][0]["target"]["name"]
@@ -379,7 +379,8 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
 async fn a_server_terminal_is_root_on_the_server_and_its_pod_goes_after() {
     let person = administrator("zeabur-server-terminal").await;
     let terminals = terminals().await;
-    let app = with_terminals(&person, &terminals);
+    // The tools pod stays between the two terminals below.
+    let app = with_terminals(&person, &terminals, WAIT);
     let nodes = Api::<Node>::all(person.admin().clone());
     let node = nodes.list(&ListParams::default()).await.unwrap().items[0].name_any();
 

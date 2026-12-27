@@ -464,6 +464,13 @@ mod tests {
                 let (_, stopped) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
                 assert_eq!(stopped["items"][0]["releaseRevision"], number);
                 assert_eq!(stopped["items"][0]["workloadRevision"], number - 1);
+                assert_eq!(
+                    stopped["items"][0]
+                        .get("releaseHistory")
+                        .cloned()
+                        .unwrap_or(json!([])),
+                    if number == 2 { json!([]) } else { json!([1]) }
+                );
             }
             let left = left_of(&request, &planned, &problem);
             let (status, again) = send(&app, "POST", path, Some(&left)).await;
