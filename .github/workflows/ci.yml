@@ -95,9 +95,13 @@ jobs:
         run: nix develop -c scripts/ci/ui.sh
 
   demo:
-    name: Demo browser tests
+    name: Demo browser tests (${{ matrix.half }}/2)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,12 +112,12 @@ jobs:
         with:
           rust-cache: true
       - name: Test the demo server in a browser
-        run: nix develop -c scripts/ci/demo.sh
+        run: nix develop -c scripts/ci/demo.sh --shard=${{ matrix.half }}/2
       - name: Keep the traces of failed tests
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: demo-test-results
+          name: demo-test-results-${{ matrix.half }}
           path: web/test-results
           if-no-files-found: ignore
           retention-days: 7
