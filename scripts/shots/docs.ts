@@ -293,7 +293,7 @@ const reviewMaintenance = async (page: Page) => {
   await openSetting(page, "maintenance")
   await expect(page.locator(`${drawer} textarea`)).toBeVisible()
   await page.locator('[data-slot="dialog-footer"] button:last-child').click()
-  await page.locator('[data-slot="draft-bar"] button:last-child').click()
+  await page.locator('[data-slot="draft-bar"] button:first-child').click()
 }
 test("domain-cert", async ({ page, shot }) => {
   await openSetting(page, "certificate")
@@ -461,7 +461,7 @@ test("variables-secret", async ({ page, shot }) => {
 })
 test("variables-review", async ({ page, shot }) => {
   await changeNodeEnv(page)
-  await page.locator('[data-slot="draft-bar"] button:last-child').click()
+  await page.locator('[data-slot="draft-bar"] button:first-child').click()
   await expect(page.locator('[data-slot="dialog-content"] [role="group"]')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -491,7 +491,7 @@ test("domain-review", async ({ page, shot }) => {
   await page.locator('#net-public [data-slot="container-header"] button').click()
   await page.locator("[role=dialog] form input").first().fill("app.example.com")
   await page.locator('[role=dialog] form button[type="submit"]').click()
-  await page.locator('[data-slot="draft-bar"] button:last-child').click()
+  await page.locator('[data-slot="draft-bar"] button:first-child').click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -537,7 +537,7 @@ async function pickImageUpdates(page: Page) {
   await pickOption(page, selects.nth(1), 2)
 }
 async function reviewDraft(page: Page) {
-  await page.locator('[data-slot="draft-bar"] button:last-child').click()
+  await page.locator('[data-slot="draft-bar"] button:first-child').click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
 }
 test.describe(() => {
@@ -581,7 +581,7 @@ test("compute-review", async ({ page, shot }) => {
   })
   await expect(page.locator("#compute input").first()).toBeVisible()
   await page.locator("#compute input").first().fill("3")
-  await page.locator('[data-slot="draft-bar"] button:last-child').click()
+  await page.locator('[data-slot="draft-bar"] button:first-child').click()
   await expect(page.locator('[data-slot="dialog-content"] [role="group"]')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -908,7 +908,7 @@ test("cluster", async ({ page, shot }) => {
 // Change NODE_ENV, save, and open the technical details of the review.
 test("change-review", async ({ page, shot }) => {
   await changeNodeEnv(page)
-  await page.locator('[data-slot="draft-bar"] button[data-slot="button"]:last-child').click()
+  await page.locator('[data-slot="draft-bar"] button:first-child').click()
   await page.locator('[role="dialog"] button:text-is("YAML")').click()
   await expect(page.locator('[role="dialog"] pre, [role="dialog"] code').first()).toBeVisible()
   await shot({ clip: '[role="dialog"]' })

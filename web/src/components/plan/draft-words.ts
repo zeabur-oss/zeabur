@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { projectPlanQuery } from "@/api/queries"
 import type { Draft, SaidEdit } from "@/components/plan/draft"
+import { bounded } from "@/components/plan/groups"
 import { useT, type Translate } from "@/i18n"
 import { partOrder } from "@/model/draft"
 import { variableEdits } from "@/model/env-edit"
@@ -51,24 +52,34 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   const workload: Schemas.WorkloadRef = { kind: service.kind, name: service.name }
   const changes = draft.withHeld()
   const changed = changes.some((change) => replaces.has(change.op))
-  const downtime = useReplaceDowntime(project, workload, changed)
+  const restart = useReplacement(project, workload, changed)
   if (service.kind === "CronJob" && changes.some((c) => replaces.has(c.op) || c.op === "editTask"))
-    return t("draft.nextRun")
+    return { text: t("draft.nextRun"), expected: "quiet" } as const
   if (changes.length > 0 && changes.every((change) => quiet.has(change.op))) {
     const scale = changes.find((change) => change.op === "scale")
-    return scale ? t("draft.scales", scale.replicas) : t("draft.noRestart")
+    return {
+      text: scale ? t("draft.scales", scale.replicas) : t("draft.noRestart"),
+      expected: "quiet",
+    } as const
   }
-  if (!changed || downtime === undefined) return undefined
-  return t(downtime ? "draft.interrupts" : "draft.rolls")
+  if (!changed || !restart) return undefined
+  const paths = [...new Set(restart.paths)]
+  const { text, rest } = bounded(t, paths)
+  return {
+    text: t(restart.downtime ? "draft.interrupts" : "draft.rolls", text),
+    expected: { workload, paths: paths.slice(0, paths.length - rest.length) },
+  }
 }
 
-/** Whether replacing the replicas of `workload` interrupts it, as the server says; `undefined`
- * while it is not known, and where the change replaces none by itself. */
 export function useReplaceDowntime(
   project: string,
   workload: Schemas.WorkloadRef,
   enabled = true,
 ): boolean | undefined {
+  return useReplacement(project, workload, enabled)?.downtime
+}
+
+function useReplacement(project: string, workload: Schemas.WorkloadRef, enabled: boolean) {
   const plan = useQuery({
     ...projectPlanQuery(project, { changes: [{ op: "restart", workload }] }),
     enabled: enabled && rolled.has(workload.kind),
@@ -76,5 +87,13 @@ export function useReplaceDowntime(
   const rollout = plan.data?.preview.rollouts.find(
     (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
   )
-  return !rollout || rollout.strategy === "OnDelete" ? undefined : rollout.downtime
+  if (!plan.data || !rollout || rollout.strategy === "OnDelete") return undefined
+  const paths = plan.data.preview.dataLoss.flatMap((loss) =>
+    loss.kind === "emptyDir" &&
+    loss.workload?.kind === workload.kind &&
+    loss.workload.name === workload.name
+      ? (loss.mountPaths ?? [])
+      : [],
+  )
+  return { downtime: rollout.downtime, paths }
 }

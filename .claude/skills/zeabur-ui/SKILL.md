@@ -38,7 +38,9 @@ metadata:
   service page is a header and eight segmented `Tabs` named as hosted Zeabur names them (Overview,
   Logs, Deployments, Usage, Networking, Variables, Files, Settings) in `max-w-content`; Settings is one
   page with a `SectionNav`, and edits in Networking, Variables and Settings collect in one
-  `DraftBar`. The Kubernetes view of a tab is a second segment inside it (`?mode=`: Logs'
+  `DraftBar`. Apply always plans first. Use `needsDraftReview` for the decision and pass the
+  same plan to the dialog or the apply. Details opens the review on request. Keep progress,
+  failure and Undo in the bar while the service is open. The Kubernetes view of a tab is a second segment inside it (`?mode=`: Logs'
   Terminal, Deployments' Events, Settings' YAML). The header's ⋯ menu holds actions only (Copy
   diagnosis, Delete), never a view; a tab is never also a header button. Overview leads with one status card: one state that includes the domains (a
   running service with a domain not set up or not reached is a problem naming it), then each

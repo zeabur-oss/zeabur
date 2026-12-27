@@ -62,7 +62,7 @@ Zeabur 开源版保存的是 UTC 时间，不会随夏令时调整。上面的�
 
 ### 检查并应用
 
-点击页面底部的**检查变更**，确认内容后应用。
+点击页面底部的**详细信息**，确认内容后应用。
 
 ![检查页面写着 db 会自动更新到新的补丁版本和次要版本，每周日 03:00（UTC）检查，每次更新都会重启服务](../images/shots/image-updates-review.avif)
 
@@ -75,7 +75,7 @@ Keel 到了时间就检查镜像仓库，有符合条件的新版本就换上，
 
 ## 关闭自动更新
 
-在**自动更新**中选择**关闭**，再点击页面底部的**检查变更**。变更检查页面会列出 Zeabur 开源版要从服务移除的 Keel 设置：`keel.sh/policy`、`keel.sh/trigger` 和 `keel.sh/pollSchedule`，选择了**同一个标签的新镜像**的服务还有 `keel.sh/match-tag`。点击**关闭**应用，服务会继续使用当前的镜像。
+在**自动更新**中选择**关闭**，再点击页面底部的**详细信息**。变更检查页面会列出 Zeabur 开源版要从服务移除的 Keel 设置：`keel.sh/policy`、`keel.sh/trigger` 和 `keel.sh/pollSchedule`，选择了**同一个标签的新镜像**的服务还有 `keel.sh/match-tag`。点击**关闭**应用，服务会继续使用当前的镜像。
 
 ![检查页面写着 db 不再自动更新，并列出会移除的 keel.sh/policy、keel.sh/pollSchedule 和 keel.sh/trigger](../images/shots/image-updates-off-review.avif)
 

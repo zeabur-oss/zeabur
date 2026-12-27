@@ -2642,7 +2642,7 @@ export const zhCN: Messages = {
   "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的数据会保留在磁盘上。`,
   "plan.cost.dataStays": (n) =>
     n === 1 ? "磁盘上的数据会保留。" : `有磁盘的 ${n} 个服务，数据都会保留。`,
-  "plan.cost.undo": "应用后，可在通知中点击“撤销”调回原来的副本数。",
+  "plan.cost.undo": "应用后，可点击“撤销”调回原来的副本数。",
   "risk.interrupts": (names) => `${names} 替换副本时可能短暂中断。`,
   "risk.scaleToZero": (names) => `${names} 会停止，在再次调高副本数之前不会提供服务。`,
   "risk.deletesKeys": "删除的值无法在这里恢复。",
@@ -3160,7 +3160,7 @@ export const zhCN: Messages = {
   "data.binary": "二进制",
   "data.noChanges": "没有变更。",
   "net.addDomain": "添加域名",
-  "net.addDomainLater": "点击“检查变更”并应用后，域名才会生效。",
+  "net.addDomainLater": "应用变更后，域名才会生效。",
   "net.addDomainBody": "可以直接使用这个域名，也可以换成你自己的。",
   "net.wholeDomain": "输入完整的域名，例如 app.example.com。",
   "net.menu.copy": "复制域名",
@@ -6071,14 +6071,20 @@ export const zhCN: Messages = {
     `端口 ${port} 会在服务器地址上开放。如果服务器上已有其他程序占用这个端口，端口会保持关闭。`,
   "warn.passwordOverHttp": (hosts) => `${hosts} 没有 HTTPS，密码会以明文在网络上传输。`,
   "draft.add": "加入变更",
-  "draft.pendingHere": "有等待检查的变更",
+  "draft.pendingHere": "有尚未应用的变更",
+  "draft.replacing": "正在替换副本…",
+  "draft.leaveSafe": "离开页面后，副本仍会继续替换。",
+  "draft.unread": "无法获取副本替换进度。",
+  "draft.progress": "查看进度",
   "draft.count": (n) => `${n} 项变更待应用`,
   "draft.variables": (removed, added, changed) =>
     [removed && `移除 ${removed}`, changed && `修改 ${changed}`, added && `添加 ${added}`]
       .filter(Boolean)
       .join("，"),
-  "draft.rolls": "应用时会逐一更换副本。",
-  "draft.interrupts": "应用时会短暂中断。",
+  "draft.rolls": (paths) =>
+    paths ? `应用时会逐一更换副本，并清空 ${paths}。` : "应用时会逐一更换副本。",
+  "draft.interrupts": (paths) =>
+    paths ? `应用时服务会短暂中断，并清空 ${paths}。` : "应用时会短暂中断。",
   "draft.nextRun": "从下次运行开始生效。",
   "draft.review": "检查变更",
   "draft.leaveTitle": "不保存就离开？",

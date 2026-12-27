@@ -16,7 +16,6 @@ import {
   claimDataSaid,
   describe,
   sayLeft,
-  undoTitle,
   type CommandChange,
   type Description,
   type StartOf,
@@ -25,7 +24,7 @@ import { bounded, type MountsOf } from "@/components/plan/groups"
 import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
 import { KubeWarnings, warnedObject } from "@/components/plan/kube-warnings"
-import { carryOut } from "@/components/plan/outcome"
+import { useApplyReviewed } from "@/components/plan/apply-reviewed"
 import type { PlanAsk } from "@/components/plan/planner"
 import type { Open } from "@/components/plan/shell"
 import { DescribeYaml } from "@/components/describe-yaml"
@@ -55,19 +54,18 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { DiffBlock } from "@/components/yaml"
-import { useI18n, useT, writeSentence, type Translate } from "@/i18n"
+import { useT, writeSentence, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { cn } from "@/lib/utils"
 import { toolNotes, type Skipped, type ToolNote } from "@/model/managed"
 import { startDiff } from "@/model/start-command"
 import { generatedSecrets } from "@/model/app-templates"
-import { destinationOf } from "@/model/destination"
 import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
 import { portName } from "@/model/public-ports"
 import { projectDeletionOf } from "@/model/project-deletion"
 import { scratchRows } from "@/model/replace-effects"
-import { undoOf, type PodsOf } from "@/model/undo"
+import type { PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
 import { SummaryRows } from "@/components/plan/summary-rows"
 
@@ -195,9 +193,9 @@ const leftTitle = (t: Translate, left = 0) =>
 
 /** The plan of an ask. After an apply that stopped, the ask says only what is left, and is
  * `finished` when nothing is. */
-function useAskedPlan(project: string, given: PlanAsk) {
+function useAskedPlan(open: Open) {
   const t = useT()
-  const owned = useOwnedPlan(project, given)
+  const owned = useOwnedPlan(open)
   const { ask, plan } = owned
   const left = ask.resume && plan.data ? leftOf(plan.data) : undefined
   return {
@@ -206,18 +204,6 @@ function useAskedPlan(project: string, given: PlanAsk) {
     title: ask.resume ? leftTitle(t, left?.length) : ask.title,
     finished: left?.length === 0,
   }
-}
-
-/** The changes that undo what an apply of `ask` wrote. There are none for the rest of an apply
- * that stopped: what it wrote before would stay. */
-function undoAsk(
-  t: Translate,
-  ask: PlanAsk,
-  plan: Schemas.PlanResponse,
-  applied: Schemas.Applied[],
-) {
-  const changes = ask.resume ? undefined : undoOf(ask.changes, plan, applied)
-  return changes ? { changes, title: undoTitle(t, changes, ask.changes) } : undefined
 }
 
 /** What the review reads of the project's services as the page has them, before the change. */
@@ -240,10 +226,8 @@ function useConfirm(
   { open, onClose, onConfirmed, reopen }: PlanProps,
   { ask, plan, finished }: ReturnType<typeof useAskedPlan>,
 ) {
-  const { project, onApplied, hooks } = open
-  const t = useT()
-  const { locale } = useI18n()
-  const navigate = useNavigate()
+  const { project, onApplied } = open
+  const apply = useApplyReviewed(project, reopen, open)
   return () => {
     const reviewed = plan.data
     if (!reviewed) return
@@ -252,20 +236,7 @@ function useConfirm(
       onClose()
       return
     }
-    void carryOut({
-      project,
-      plan: reviewed,
-      ask,
-      t,
-      locale,
-      view: ask.view ?? destinationOf(project, ask.changes, reviewed, ask.service),
-      undo: (applied) => undoAsk(t, ask, reviewed, applied),
-      navigate: (href) => void navigate({ href }),
-      reopen,
-      onApplied,
-      hooks,
-    })
-    hooks?.onConfirmed?.()
+    apply(ask, reviewed)
     ;(onConfirmed ?? onClose)()
   }
 }
@@ -273,9 +244,9 @@ function useConfirm(
 /** The plan of an ask: what it says, and its buttons. */
 function usePlan(props: PlanProps, bare = false) {
   const { open, onClose, onRefused } = props
-  const { project, ask: given, reviewed, uncertain } = open
+  const { project, reviewed, uncertain } = open
   const t = useT()
-  const asked = useAskedPlan(project, given)
+  const asked = useAskedPlan(open)
   const { ask, plan, title } = asked
   const confirm = useConfirm(props, asked)
   const now = useServicesNow(project)

@@ -19,11 +19,16 @@ test("a variable is added in the list and applied after one review", async ({ pa
   await expect(page.getByText(`Add ${name}`, { exact: true })).toBeVisible()
   await expect(page.getByText("Applying replaces the replicas one at a time.")).toBeVisible()
 
-  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   const plan = page.getByRole("dialog", { name: "Save changes to api" })
   await plan.getByRole("button", { name: "Save variables", exact: true }).click()
   await expect(plan).toBeHidden()
-  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeHidden()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
+  ).toBeHidden()
   await expect(panel.getByRole("listitem").filter({ hasText: name })).toContainText("300")
 })
 
@@ -31,7 +36,9 @@ test("a removed variable comes back with Undo, and Discard drops every edit", as
   const panel = await open(page, "web")
   await panel.getByRole("button", { name: "Remove NODE_ENV" }).click()
   await panel.getByRole("button", { name: "Undo" }).click()
-  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeHidden()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
+  ).toBeHidden()
 
   await panel.getByRole("button", { name: "Edit NODE_ENV" }).click()
   await panel.getByRole("textbox", { name: "Value of NODE_ENV" }).fill("staging")

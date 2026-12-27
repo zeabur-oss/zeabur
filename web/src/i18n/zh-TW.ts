@@ -2649,7 +2649,7 @@ export const zhTW: Messages = {
   "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的資料會保留在磁碟上。`,
   "plan.cost.dataStays": (n) =>
     n === 1 ? "磁碟上的資料會保留。" : `有磁碟的 ${n} 個服務，資料都會保留。`,
-  "plan.cost.undo": "套用後，可在通知中按「復原」調回原本的副本數。",
+  "plan.cost.undo": "套用後，可按「復原」調回原本的副本數。",
   "risk.interrupts": (names) => `${names} 更換副本時可能短暫中斷。`,
   "risk.scaleToZero": (names) => `${names} 會停止，再次調高副本數之前都不會提供服務。`,
   "risk.deletesKeys": "刪除的值無法在這裡復原。",
@@ -3168,7 +3168,7 @@ export const zhTW: Messages = {
   "data.binary": "二進位",
   "data.noChanges": "沒有變更。",
   "net.addDomain": "新增網域",
-  "net.addDomainLater": "按「檢查變更」並套用後，網域才會生效。",
+  "net.addDomainLater": "套用變更後，網域才會生效。",
   "net.addDomainBody": "可以直接使用這個網域，也可以換成你自己的。",
   "net.wholeDomain": "輸入完整的網域，例如 app.example.com。",
   "net.menu.copy": "複製網域",
@@ -6088,14 +6088,20 @@ export const zhTW: Messages = {
     `連接埠 ${port} 會在伺服器的位址上開放。如果伺服器上已有其他程式占用這個連接埠，連接埠會保持關閉。`,
   "warn.passwordOverHttp": (hosts) => `${hosts} 沒有 HTTPS，密碼會以明文在網路上傳送。`,
   "draft.add": "加入變更",
-  "draft.pendingHere": "有等待檢查的變更",
+  "draft.pendingHere": "有尚未套用的變更",
+  "draft.replacing": "正在更換副本…",
+  "draft.leaveSafe": "可以離開這一頁，副本會繼續更換。",
+  "draft.unread": "無法讀取副本更換進度。",
+  "draft.progress": "檢視進度",
   "draft.count": (n) => `${n} 項變更待套用`,
   "draft.variables": (removed, added, changed) =>
     [removed && `移除 ${removed}`, changed && `修改 ${changed}`, added && `新增 ${added}`]
       .filter(Boolean)
       .join("，"),
-  "draft.rolls": "套用時會逐一更換副本。",
-  "draft.interrupts": "套用時會短暫中斷。",
+  "draft.rolls": (paths) =>
+    paths ? `套用時會逐一更換副本，並清空 ${paths}。` : "套用時會逐一更換副本。",
+  "draft.interrupts": (paths) =>
+    paths ? `套用時服務會短暫中斷，並清空 ${paths}。` : "套用時會短暫中斷。",
   "draft.nextRun": "從下次執行開始生效。",
   "draft.review": "檢查變更",
   "draft.leaveTitle": "不儲存就離開？",
