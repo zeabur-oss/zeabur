@@ -931,7 +931,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_upload_to_a_project_without_build_permission_says_who_can_allow_it() {
-        let cluster = cluster("127.0.0.1:1");
+        let cluster = cluster();
         with_build(&cluster, &json!({"type": "archive", "archive": {}}));
         cluster.update(|s| {
             let build = s
