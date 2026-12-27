@@ -125,12 +125,12 @@ export function useKeeping(
       const resourceVersion =
         version ??
         (secret
-          ? (
-              await queryClient.fetchQuery({ ...secretKeysQuery(project), staleTime: 0 })
-            ).items.find((s) => s.name === name)?.resourceVersion
-          : (
-              await queryClient.fetchQuery({ ...configMapsQuery(project), staleTime: 0 })
-            ).items.find((c) => c.origin.name === name)?.origin.resourceVersion)
+          ? (await queryClient.query({ ...secretKeysQuery(project), staleTime: 0 })).items.find(
+              (s) => s.name === name,
+            )?.resourceVersion
+          : (await queryClient.query({ ...configMapsQuery(project), staleTime: 0 })).items.find(
+              (c) => c.origin.name === name,
+            )?.origin.resourceVersion)
       if (resourceVersion) {
         setAdding({ folder: path, replaceSecret: secret, resourceVersion })
         return

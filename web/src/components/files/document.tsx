@@ -23,25 +23,26 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 const Code = lazy(() => import("@/components/files/code").then((m) => ({ default: m.Code })))
 
 /** What was typed, beside the text it was typed over; nothing while the file is as it was read. */
-export function useDraft(resourceVersion?: string) {
-  const [draft, setDraft] = useState<{ original: string; text: string; resourceVersion?: string }>()
+export function useDraft() {
+  const [draft, setDraft] = useState<{ original: string; text: string; replaced?: string }>()
   return {
-    resourceVersion: draft?.resourceVersion,
     original: draft?.original,
     text: draft?.text,
+    /** Whether `file`, as read now, is not what was typed over. Right after a save, the read can
+     * still be the text that the save replaced. */
+    stale: (file: string) =>
+      draft !== undefined && file !== draft.original && file !== draft.replaced,
     type: (original: string, text: string) =>
       setDraft((was) => {
         const over = was?.original ?? original
-        return text === toLineFeeds(over)
-          ? undefined
-          : { original: over, text, resourceVersion: was?.resourceVersion ?? resourceVersion }
+        return text === toLineFeeds(over) ? undefined : { ...was, original: over, text }
       }),
     drop: () => setDraft(undefined),
     /** `text` is now the file's; what was typed since then stays. */
     saved: (text: string, file: string) =>
       setDraft((was) =>
         was && was.text !== text
-          ? { original: file, text: was.text, resourceVersion: was.resourceVersion }
+          ? { original: file, text: was.text, replaced: was.original }
           : undefined,
       ),
   }

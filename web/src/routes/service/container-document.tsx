@@ -205,21 +205,25 @@ function useKeyEdit(
     keyName: key,
     kept,
     data,
+    value,
     locked,
   }: {
     path: string
     keyName: string | undefined
     kept: boolean | undefined
     data: ReturnType<typeof useDataObject>
+    value: string | undefined
     locked: boolean
   },
 ) {
   const t = useT()
   const { keeping } = use(ContainerFiles)
   const secret = kind === "Secret"
-  const draft = useDraft(data.resourceVersion)
-  const { resourceVersion } = draft
-  const problem = missing(data, key) ? "unavailable" : saveProblem(data, resourceVersion)
+  const draft = useDraft()
+  const { resourceVersion } = data
+  const problem = missing(data, key)
+    ? "unavailable"
+    : (saveProblem(data) ?? (value !== undefined && draft.stale(value) ? "stale" : undefined))
   const disabled = locked || problem !== undefined
   const { plan, dialog } = usePlanner(project, undefined, true)
   const save = (original: string, text: string) => {
@@ -264,6 +268,7 @@ function KeyDocument({
     keyName: key,
     kept,
     data,
+    value,
     locked: !visible || value === undefined || why !== undefined,
   })
   const href = source.download({ path, name: nameOf(path), folder: false, opens: true })

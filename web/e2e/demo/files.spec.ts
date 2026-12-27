@@ -506,6 +506,36 @@ test("a secret file keeps the version another editor saved before review", async
   expect((await response.json()).secretData["client.key"]).toBe(btoa("saved later"))
 })
 
+test("typing on while a secret file is saved leaves edits that can be saved too", async ({
+  page,
+}) => {
+  await page.goto(`${web}?tab=files&path=/app/certs&file=client.key`)
+  await panel(page).getByRole("button", { name: "Show contents" }).last().click()
+  const contents = panel(page).getByRole("textbox", { name: /^Contents/ })
+  const review = panel(page).getByRole("button", { name: "Review changes" })
+  await contents.fill("first")
+  await review.click()
+  let release = () => {}
+  const typed = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route("**/apply", async (route) => {
+    await typed
+    await route.continue()
+  })
+  await page.getByRole("dialog").getByRole("button", { name: /^Save/ }).click()
+  await contents.fill("first and more")
+  release()
+  await expect(said(page, "Applied")).toBeVisible()
+  await review.click()
+  const next = dialog(page, /web-certs/)
+  await expect(next).toContainText("client.key")
+  await next.getByRole("button", { name: /^Save/ }).click()
+  await expect(review).toBeHidden()
+  const response = await page.request.get("/api/v1/projects/shop/objects/core/v1/secrets/web-certs")
+  expect((await response.json()).secretData["client.key"]).toBe(btoa("first and more"))
+})
+
 test("the terminal opens in the folder, with the command still to be sent", async ({ page }) => {
   await page.goto(`${web}?tab=files`)
   await row(page, "public").click({ button: "right" })
