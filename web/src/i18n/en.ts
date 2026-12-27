@@ -1095,7 +1095,6 @@ export const en = {
     "This build reused the Dockerfile an earlier build saved, without using AI.",
   "builds.agent.from.repository":
     "The source has its own Dockerfile, so this build used it, without using AI.",
-  "builds.agent.stopped": "Stopped without a Dockerfile",
   "builds.agent.language": "Language",
   "builds.agent.port": "Port",
   "builds.agent.buildVariables": "Build variables",
@@ -1208,7 +1207,15 @@ export const en = {
   "builds.summary.noPlan": "Uses the project's Dockerfile, so there's nothing to analyze",
   "builds.summary.skipped": "Didn't run",
   "builds.summary.keyRefused": "The provider refused the key",
-  "builds.summary.noApp": "Found no app to build",
+  "builds.summary.stopped.ModelKeyMissing": "The key for the AI provider is missing",
+  "builds.summary.stopped.ModelFailed": "The request to the AI provider failed",
+  "builds.summary.stopped.NoAppFound": "Found no app to build",
+  "builds.summary.stopped.SeveralApps": "Found several apps",
+  "builds.summary.stopped.NeedsBuildVariable": "A build variable is missing",
+  "builds.summary.stopped.NeedsPrivateDependency": "Can't read a private dependency",
+  "builds.summary.stopped.UnsupportedPlatform": "Can't build for the platform it needs",
+  "builds.summary.stopped.BudgetSpent": "AI ran out of time or tokens",
+  "builds.summary.stopped.BuildKeepsFailing": "The Dockerfile AI wrote doesn't build",
   "builds.summary.language": (language: string) => `${language} project`,
   "builds.summary.planWaits": "Starts once the source is here",
   "builds.summary.buildWaits": "Starts once the analysis is done",
@@ -1268,6 +1275,24 @@ export const en = {
   "builds.reason.BuildkitdStarting": "The build engine is starting. This build begins shortly.",
   "builds.reason.OutOfMemory":
     "The build ran out of memory. Raise this project's build memory, or make the build smaller.",
+  "builds.reason.stopped.ModelKeyMissing":
+    "This project has no key for the AI provider. An administrator can add it.",
+  "builds.reason.stopped.ModelFailed":
+    "The request to the AI provider failed, so AI couldn't write a Dockerfile. Build again, and if it still fails, ask an administrator to check the model and the API address.",
+  "builds.reason.stopped.NoAppFound":
+    "AI found no app to build here. Check the root directory in Build settings, or add a Dockerfile to the project.",
+  "builds.reason.stopped.SeveralApps":
+    "There are several apps here. Enter the folder of the one to build as the root directory in Build settings.",
+  "builds.reason.stopped.NeedsBuildVariable":
+    "The build needs a variable that isn't set. Add it to the build variables in Build settings, then build again.",
+  "builds.reason.stopped.NeedsPrivateDependency":
+    "The build needs a private package or repository it can't read. Open the details to see which one.",
+  "builds.reason.stopped.UnsupportedPlatform":
+    "This app can't be built for the platform it needs. Open the details to see which one.",
+  "builds.reason.stopped.BudgetSpent":
+    "AI ran out of time or tokens before the Dockerfile was ready. Build again. If that doesn't help, add a Dockerfile to the project, or ask an administrator to choose another model.",
+  "builds.reason.stopped.BuildKeepsFailing":
+    "AI wrote a Dockerfile, but the image still didn't build after several tries. Open the details to see the last error.",
   "builds.oom.open": "Open build settings",
   "builds.reason.Cancelled": "A newer build replaced this one, or someone cancelled it.",
   "builds.reason.other": "The build failed. Open the details to see why.",

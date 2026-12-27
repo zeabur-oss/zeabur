@@ -41,8 +41,10 @@
 //!
 //! `ZEABUR_DEMO_BUILD_AGENT=1` builds `blog/docs` with the `agent` builder, whose newest run
 //! reports the Dockerfile the model wrote; `stopped` reports a plan that found no app, and
-//! `refused` one whose key the provider refused. `ZEABUR_DEMO_BUILD_PLAN_FAILED=1` fails the plan
-//! of Railpack. `ZEABUR_DEMO_AI=none` leaves the AI builder without settings.
+//! `refused` one whose key the provider refused, `unreachable` one whose provider did not answer,
+//! `unbuildable` one whose Dockerfile did not build, `unfinished` one that ran out of time.
+//! `ZEABUR_DEMO_BUILD_PLAN_FAILED=1` fails the plan of Railpack. `ZEABUR_DEMO_AI=none` leaves the
+//! AI builder without settings.
 //!
 //! `ZEABUR_DEMO_DOWN=vps-3,cert-manager` stops `vps-3` from reporting and leaves cert-manager
 //! without a ready replica; either one alone works too.
@@ -564,6 +566,23 @@ fn docs_plan_failed(agent: Option<&str>) -> Option<Value> {
             let refused = "ProviderResponseError: status 401 Unauthorized: invalid x-api-key";
             let plan = json!({"stopped": "ModelFailed", "modelCalled": true, "detail": refused});
             (refused, Some(plan))
+        }
+        Some("unreachable") => {
+            let gone = "HttpError: Http client error: client error (Connect)";
+            let plan = json!({"stopped": "ModelFailed", "modelCalled": true, "detail": gone});
+            (gone, Some(plan))
+        }
+        Some("unbuildable") => {
+            let last =
+                "failed step: [2/2] COPY no-such-file /\nerror: \"/no-such-file\": not found";
+            let plan = json!({"stopped": "BuildKeepsFailing", "modelCalled": true, "detail": last,
+                "inputTokens": 5_000, "outputTokens": 500});
+            (last, Some(plan))
+        }
+        Some("unfinished") => {
+            let limit = "ran for 1200 s";
+            let plan = json!({"stopped": "BudgetSpent", "modelCalled": true, "detail": limit});
+            (limit, Some(plan))
         }
         _ => return None,
     };

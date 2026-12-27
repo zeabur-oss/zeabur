@@ -148,6 +148,38 @@ test.describe("with a refused key", () => {
   })
 })
 
+for (const { how, reason, detail } of [
+  {
+    how: "unreachable",
+    reason: "The request to the AI provider failed, so AI couldn't write a Dockerfile.",
+    detail: "client error (Connect)",
+  },
+  {
+    how: "unbuildable",
+    reason: "AI wrote a Dockerfile, but the image still didn't build after several tries.",
+    detail: "COPY no-such-file /",
+  },
+  {
+    how: "unfinished",
+    reason: "AI ran out of time or tokens before the Dockerfile was ready.",
+    detail: "ran for 1200 s",
+  },
+])
+  test.describe(`with an ${how} plan`, () => {
+    test.use({ demoEnv: { ZEABUR_DEMO_BUILD_AGENT: how } })
+
+    test("the failed build gives the reason, and doesn't say the project has no app", async ({
+      page,
+    }) => {
+      await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
+      const panel = page.getByRole("tabpanel", { name: "Deployments" })
+      await expect(panel).toContainText(reason)
+      await expect(panel).toContainText(detail)
+      await expect(panel).not.toContainText("Found no app to build")
+      await expect(panel).not.toContainText("Couldn't tell how to build this project")
+    })
+  })
+
 test.describe("a developer of blog", () => {
   test.use({
     demoEnv: { ZEABUR_DEMO_KEEL: "1", ZEABUR_DEMO_AI: "none", ZEABUR_DEMO_MEMBER: "blog" },

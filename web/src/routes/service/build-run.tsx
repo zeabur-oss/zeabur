@@ -12,6 +12,7 @@ import { Problem } from "@/components/problem"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
   durationOf,
+  planStop,
   reasonKey,
   runFinished,
   shortSha,
@@ -83,7 +84,7 @@ export function RunRecord({
       ) : null}
       <RunPhases project={project} run={run} build={build} newest={newest}>
         <Said run={run} />
-        {run.plan && !run.plan.keyRefused ? <AgentPlan report={run.plan} /> : null}
+        {run.plan ? <AgentPlan report={run.plan} /> : null}
         {run.pod ? (
           <RawLog project={project} pod={run.pod} containers={run.containers} />
         ) : runFinished(run) ? (
@@ -129,6 +130,8 @@ function FailedRun({
   if (latest?.builder === "railpack" && run.reason === "PlanFailed")
     return <LetAiWrite project={project} build={latest.name} />
   if (run.reason === "OutOfMemory") return <OutOfMemory />
+  const stop = planStop(run.plan)
+  if (stop) return <p className="text-sm text-fail-strong">{t(`builds.reason.stopped.${stop}`)}</p>
   return <p className="text-sm text-fail-strong">{t(reasonKey(run.reason))}</p>
 }
 
@@ -163,31 +166,9 @@ function planFacts(t: Translate, locale: string, report: PlanReport) {
     [t("builds.agent.port"), report.port ? String(report.port) : ""],
     [t("builds.agent.buildVariables"), (report.buildVariables ?? []).join(", ")],
     [t("builds.agent.runtimeVariables"), (report.runtimeVariables ?? []).join(", ")],
-    [t("builds.agent.tokens"), report.modelCalled ? tokens : ""],
+    [t("builds.agent.tokens"), report.inputTokens || report.outputTokens ? tokens : ""],
   ]
   return facts.filter(([, value]) => value)
-}
-
-/** Why the plan stopped, or where its Dockerfile came from. */
-function PlanOutcome({ report }: { report: PlanReport }) {
-  const t = useT()
-  const from = report.dockerfile
-  if (report.stopped) {
-    return (
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium">{t("builds.agent.stopped")}</p>
-        <p className="max-w-prose text-sm break-words text-fail-strong" lang="en" translate="no">
-          {report.detail ?? report.stopped}
-        </p>
-      </div>
-    )
-  }
-  if (!from || !(from in dockerfileFrom)) return null
-  return (
-    <p className="text-sm text-secondary">
-      {t(dockerfileFrom[from as keyof typeof dockerfileFrom])}
-    </p>
-  )
 }
 
 /** What the agent planned in this run: where the Dockerfile came from, what the model found and
@@ -195,12 +176,15 @@ function PlanOutcome({ report }: { report: PlanReport }) {
 function AgentPlan({ report }: { report: PlanReport }) {
   const t = useT()
   const { locale } = useI18n()
+  const facts = planFacts(t, locale, report)
+  const from = dockerfileFrom[report.dockerfile as keyof typeof dockerfileFrom]
+  if (!from && facts.length === 0) return null
   return (
     <section aria-label={t("builds.agent.title")} className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{t("builds.agent.title")}</h3>
-      <PlanOutcome report={report} />
+      {from ? <p className="text-sm text-secondary">{t(from)}</p> : null}
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm empty:hidden">
-        {planFacts(t, locale, report).map(([label, value]) => (
+        {facts.map(([label, value]) => (
           <div key={label} className="flex min-w-0 items-baseline gap-2">
             <dt className="shrink-0 text-secondary">{label}</dt>
             <dd className="min-w-0 font-mono text-xs wrap-anywhere" translate="no">

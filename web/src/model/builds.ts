@@ -268,6 +268,25 @@ export function reasonKey(reason: string | null | undefined): ReasonKey {
   return REASON_KEYS[reason as keyof typeof REASON_KEYS] ?? "builds.reason.other"
 }
 
+/** Why a plan with AI stopped, as Zeabur Builder's `PlanStop` names it. */
+const PLAN_STOPS = [
+  "ModelKeyMissing",
+  "ModelFailed",
+  "NoAppFound",
+  "SeveralApps",
+  "NeedsBuildVariable",
+  "NeedsPrivateDependency",
+  "UnsupportedPlatform",
+  "BudgetSpent",
+  "BuildKeepsFailing",
+] as const
+
+type PlanStop = (typeof PLAN_STOPS)[number]
+
+/** Why a plan with AI stopped; nothing for a plan that did not, and for a reason Zeabur does not know. */
+export const planStop = (plan: BuildRun["plan"]): PlanStop | undefined =>
+  PLAN_STOPS.find((stop) => stop === plan?.stopped)
+
 /** What of the project's builds was not read; nothing when Zeabur Builder is not installed. */
 export function buildErrors(data: Schemas.ProjectBuilds | undefined): Schemas.Status[] {
   if (!data || isNotInstalled(data.error)) return []

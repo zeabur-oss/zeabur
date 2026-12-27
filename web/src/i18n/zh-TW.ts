@@ -1007,7 +1007,6 @@ export const zhTW: Messages = {
   "builds.agent.from.agent": "這次建置的 Dockerfile 是 AI 寫的。",
   "builds.agent.from.previous": "這次建置沿用之前儲存的 Dockerfile，沒有使用 AI。",
   "builds.agent.from.repository": "程式碼裡已經有 Dockerfile，這次建置直接使用，沒有用到 AI。",
-  "builds.agent.stopped": "已停止，未產生 Dockerfile",
   "builds.agent.language": "語言",
   "builds.agent.port": "連接埠",
   "builds.agent.buildVariables": "建置變數",
@@ -1111,7 +1110,15 @@ export const zhTW: Messages = {
   "builds.summary.noPlan": "使用專案裡的 Dockerfile，不用分析",
   "builds.summary.skipped": "沒有執行",
   "builds.summary.keyRefused": "服務商拒絕了金鑰",
-  "builds.summary.noApp": "找不到可以建置的應用程式",
+  "builds.summary.stopped.ModelKeyMissing": "缺少 AI 服務商的金鑰",
+  "builds.summary.stopped.ModelFailed": "向 AI 服務商傳送的要求失敗",
+  "builds.summary.stopped.NoAppFound": "找不到可以建置的應用程式",
+  "builds.summary.stopped.SeveralApps": "找到多個應用程式",
+  "builds.summary.stopped.NeedsBuildVariable": "缺少建置變數",
+  "builds.summary.stopped.NeedsPrivateDependency": "無法讀取私有的相依套件",
+  "builds.summary.stopped.UnsupportedPlatform": "無法為所需的平台建置",
+  "builds.summary.stopped.BudgetSpent": "AI 的時間或 token 用完了",
+  "builds.summary.stopped.BuildKeepsFailing": "AI 寫的 Dockerfile 無法建置",
   "builds.summary.language": (language) => `${language} 專案`,
   "builds.summary.planWaits": "取得程式碼後開始",
   "builds.summary.buildWaits": "分析完成後開始",
@@ -1161,6 +1168,22 @@ export const zhTW: Messages = {
     "這個專案同時執行的建置數量已達上限。其他建置結束後，本次建置會自動開始。",
   "builds.reason.BuildkitdStarting": "建置引擎正在啟動，稍後會自動開始建置。",
   "builds.reason.OutOfMemory": "建置時記憶體不足。調高專案的建置記憶體，或減少需要建置的內容。",
+  "builds.reason.stopped.ModelKeyMissing": "這個專案沒有 AI 服務商的金鑰，可以請管理員加入。",
+  "builds.reason.stopped.ModelFailed":
+    "向 AI 服務商傳送的要求失敗，AI 無法寫出 Dockerfile。可以重新建置，如果仍然失敗，就請管理員確認模型和 API 位址。",
+  "builds.reason.stopped.NoAppFound":
+    "AI 找不到可以建置的應用程式。確認建置設定裡的根目錄，或在專案中加入 Dockerfile。",
+  "builds.reason.stopped.SeveralApps": "這裡有多個應用程式。在建置設定的根目錄填入要建置的資料夾。",
+  "builds.reason.stopped.NeedsBuildVariable":
+    "建置需要的變數還沒設定。在建置設定的建置變數裡加入，再重新建置。",
+  "builds.reason.stopped.NeedsPrivateDependency":
+    "建置需要私有的套件或儲存庫，但無法讀取。展開詳細資料，檢視是哪一個。",
+  "builds.reason.stopped.UnsupportedPlatform":
+    "無法為這個應用程式所需的平台建置。展開詳細資料，檢視是哪一個。",
+  "builds.reason.stopped.BudgetSpent":
+    "AI 還沒寫好 Dockerfile，時間或 token 就用完了。可以重新建置，如果還是一樣，就在專案中加入 Dockerfile，或請管理員換一個模型。",
+  "builds.reason.stopped.BuildKeepsFailing":
+    "AI 寫了 Dockerfile，但試了幾次都無法建置映像檔。展開詳細資料，檢視最後一次的錯誤。",
   "builds.oom.open": "開啟建置設定",
   "builds.reason.Cancelled": "本次建置已由較新的建置取代，或已有人取消。",
   "builds.reason.other": "建置失敗。展開詳細資料以檢視原因。",

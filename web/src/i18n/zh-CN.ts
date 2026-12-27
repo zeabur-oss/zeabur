@@ -1007,7 +1007,6 @@ export const zhCN: Messages = {
   "builds.agent.from.agent": "这次构建的 Dockerfile 是 AI 写的。",
   "builds.agent.from.previous": "这次构建沿用之前保存的 Dockerfile，没有使用 AI。",
   "builds.agent.from.repository": "代码里已经有 Dockerfile，这次构建直接使用，没有用到 AI。",
-  "builds.agent.stopped": "已停止，未生成 Dockerfile",
   "builds.agent.language": "语言",
   "builds.agent.port": "端口",
   "builds.agent.buildVariables": "构建变量",
@@ -1110,7 +1109,15 @@ export const zhCN: Messages = {
   "builds.summary.noPlan": "使用项目里的 Dockerfile，无需分析",
   "builds.summary.skipped": "没有执行",
   "builds.summary.keyRefused": "服务商拒绝了密钥",
-  "builds.summary.noApp": "找不到可以构建的应用",
+  "builds.summary.stopped.ModelKeyMissing": "缺少 AI 服务商的密钥",
+  "builds.summary.stopped.ModelFailed": "向 AI 服务商发送的请求失败",
+  "builds.summary.stopped.NoAppFound": "找不到可以构建的应用",
+  "builds.summary.stopped.SeveralApps": "找到多个应用",
+  "builds.summary.stopped.NeedsBuildVariable": "缺少构建变量",
+  "builds.summary.stopped.NeedsPrivateDependency": "无法读取私有依赖",
+  "builds.summary.stopped.UnsupportedPlatform": "无法为所需的平台构建",
+  "builds.summary.stopped.BudgetSpent": "AI 的时间或 token 用完了",
+  "builds.summary.stopped.BuildKeepsFailing": "AI 写的 Dockerfile 无法构建",
   "builds.summary.language": (language) => `${language} 项目`,
   "builds.summary.planWaits": "获取代码后开始",
   "builds.summary.buildWaits": "分析完成后开始",
@@ -1160,6 +1167,22 @@ export const zhCN: Messages = {
     "这个项目同时运行的构建数量已达上限。其他构建结束后，本次构建会自动开始。",
   "builds.reason.BuildkitdStarting": "构建引擎正在启动，稍后会自动开始构建。",
   "builds.reason.OutOfMemory": "构建时内存不足。调高项目的构建内存，或减少需要构建的内容。",
+  "builds.reason.stopped.ModelKeyMissing": "这个项目没有 AI 服务商的密钥，可以请管理员添加。",
+  "builds.reason.stopped.ModelFailed":
+    "向 AI 服务商发送的请求失败，AI 无法写出 Dockerfile。可以重新构建，如果仍然失败，就请管理员确认模型和 API 地址。",
+  "builds.reason.stopped.NoAppFound":
+    "AI 找不到可以构建的应用。确认构建设置里的根目录，或在项目中添加 Dockerfile。",
+  "builds.reason.stopped.SeveralApps": "这里有多个应用。在构建设置的根目录填入要构建的文件夹。",
+  "builds.reason.stopped.NeedsBuildVariable":
+    "构建需要的变量还没设置。在构建设置的构建变量里添加，然后重新构建。",
+  "builds.reason.stopped.NeedsPrivateDependency":
+    "构建需要私有的包或仓库，但无法读取。展开详细信息，查看是哪一个。",
+  "builds.reason.stopped.UnsupportedPlatform":
+    "无法为这个应用所需的平台构建。展开详细信息，查看是哪一个。",
+  "builds.reason.stopped.BudgetSpent":
+    "AI 还没写好 Dockerfile，时间或 token 就用完了。可以重新构建，如果还是一样，就在项目中添加 Dockerfile，或请管理员换一个模型。",
+  "builds.reason.stopped.BuildKeepsFailing":
+    "AI 写了 Dockerfile，但试了几次都无法构建镜像。展开详细信息，查看最后一次的错误。",
   "builds.oom.open": "打开构建设置",
   "builds.reason.Cancelled": "本次构建已由较新的构建取代，或已有人取消。",
   "builds.reason.other": "构建失败。展开详细信息查看原因。",
