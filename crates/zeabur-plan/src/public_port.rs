@@ -28,7 +28,7 @@ use zeabur_model::{Health, LocalObjectRef, Message, RelationKind, TransportProto
 use crate::change::{PublicPortChange, Target, Warning};
 use crate::image_service::refused;
 use crate::plan::{ErrorKind, PlanError, Planner, Working, refusal, to_json};
-use crate::rules::service_labels;
+use crate::rules::{LABEL_SERVICE, service_labels};
 
 pub(crate) fn service_target(name: &str) -> Target {
     Target {
@@ -298,7 +298,13 @@ impl<'a> Planner<'a> {
         change: &PublicPortChange,
         opened: Option<&KubeService>,
     ) -> Result<(), PlanError> {
-        let Some(object) = opened else {
+        let Some(object) = opened.filter(|object| {
+            crate::made_for(
+                &object.metadata,
+                None,
+                Some((LABEL_SERVICE, &change.workload.name)),
+            )
+        }) else {
             let port = change.protocol.label(change.port);
             return Err(refusal(
                 ErrorKind::NotFound,
