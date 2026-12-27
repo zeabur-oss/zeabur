@@ -1,20 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  catalogCopyNotice,
-  entriesOf,
-  idleMemory,
-  installableOf,
-  installedOf,
-  type Job,
-} from "@/model/component-list"
-
-test("a saved catalog copy can be off or temporarily unavailable", () => {
-  expect(catalogCopyNotice(undefined)).toBeUndefined()
-  expect(catalogCopyNotice("disabled-by-admin")).toBe("components.copyDisabled")
-  expect(catalogCopyNotice("unavailable")).toBe("components.copyUnavailable")
-})
+import { entriesOf, idleMemory, installableOf, installedOf, type Job } from "@/model/component-list"
 
 const component = (id: string, idle?: number) =>
   ({

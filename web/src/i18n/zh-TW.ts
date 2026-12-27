@@ -1439,8 +1439,6 @@ export const zhTW: Messages = {
   "tools.disabled": "管理員已關閉 kubectl 終端機。你仍可開啟容器裡的終端機。",
   "tools.denied": "你沒有權限在這裡開啟 kubectl 終端機。",
   "tools.unavailable": "暫時無法開啟 kubectl 終端機，請稍後再試。",
-  "components.copyDisabled": "管理員關閉了在叢集保存目錄的功能。你仍可從線上目錄取得元件和範本。",
-  "components.copyUnavailable": "暫時無法在叢集保存目錄。重新啟動後，要連得上線上目錄才能再讀取。",
   "logs.queryRejected": "日誌儲存服務拒絕了這筆查詢",
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",

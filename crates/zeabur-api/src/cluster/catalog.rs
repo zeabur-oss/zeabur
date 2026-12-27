@@ -219,6 +219,8 @@ struct Kept {
     etag: Option<String>,
     /// When to read again; at once while there is none.
     next: Option<Instant>,
+    /// Whether the cluster still lacks this snapshot.
+    unsaved: bool,
 }
 
 impl Kept {
@@ -495,12 +497,12 @@ impl Catalog {
 
     /// Reads the API, unless a read since `now` did, and keeps what it answers.
     async fn read(&self, now: Instant, fetched_at: Timestamp) {
-        let Some((previous, etag, retry_copy)) = self.with(|kept| {
+        let Some((previous, etag, unsaved)) = self.with(|kept| {
             kept.due(now).then(|| {
                 (
                     kept.current.snapshot.clone(),
                     kept.etag.clone(),
-                    kept.current.cache_error.is_some(),
+                    kept.unsaved,
                 )
             })
         }) else {
@@ -523,20 +525,22 @@ impl Catalog {
         }
         match answer {
             Ok(None) => {
-                let cache_error = match previous {
-                    Some(snapshot) if retry_copy => self.write(snapshot).await,
-                    _ => None,
+                let saved = match previous {
+                    Some(snapshot) if unsaved => self.write(snapshot).await,
+                    _ => Ok(()),
                 };
                 self.with(|kept| {
                     kept.next = Some(now + FRESH);
+                    kept.unsaved = saved.is_err();
                     kept.current.error = None;
-                    kept.current.cache_error = cache_error;
+                    kept.current.cache_error = saved.err().flatten();
                 });
             }
             Ok(Some((snapshot, etag))) => {
-                let cache_error = self.write(&snapshot).await;
+                let saved = self.write(&snapshot).await;
+                let unsaved = saved.is_err();
                 let current = Current {
-                    cache_error,
+                    cache_error: saved.err().flatten(),
                     ..Current::of(snapshot)
                 };
                 self.with(|kept| {
@@ -544,6 +548,7 @@ impl Catalog {
                         current,
                         etag,
                         next: Some(now + FRESH),
+                        unsaved,
                     };
                 });
             }
@@ -554,14 +559,26 @@ impl Catalog {
         }
     }
 
-    async fn write(&self, snapshot: &Snapshot) -> Option<String> {
+    /// Keeps `snapshot` in the cluster. The error is why it could not, or none when an
+    /// administrator turned the copy off.
+    async fn write(&self, snapshot: &Snapshot) -> Result<(), Option<String>> {
+        use crate::access::OwnAccessError;
         let (cluster, namespace) = match self.copy().await {
-            Ok(copy) => copy?,
-            Err(_) => return Some("Zeabur could not save the catalog copy.".to_owned()),
+            Ok(Some(copy)) => copy,
+            Ok(None) => return Ok(()),
+            Err(OwnAccessError::DisabledByAdmin) => return Err(None),
+            Err(OwnAccessError::Unavailable) => {
+                return Err(Some(
+                    "Zeabur could not check its own permission.".to_owned(),
+                ));
+            }
         };
-        let error = write_cache(cluster, namespace, snapshot).await.err()?;
-        tracing::warn!(%error, "the Zeabur Catalog was not cached");
-        Some(error)
+        write_cache(cluster, namespace, snapshot)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "the Zeabur Catalog was not cached");
+                Some(error)
+            })
     }
 
     /// A new snapshot and the `ETag` of its `catalog.json`; `None` when `previous` is
@@ -710,9 +727,6 @@ pub struct CatalogView {
     /// Why the last read failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// Why the server cannot keep a copy across restarts.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub copy_unavailable: Option<crate::access::OwnAccessError>,
     /// Why the release read is kept in memory only, not in the ConfigMap `zeabur-catalog`, so
     /// a restart reads the catalog again.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -735,12 +749,6 @@ pub(crate) async fn get(
         commit: release.map(|r| r.commit.clone()),
         fetched_at: current.snapshot.as_ref().map(|s| s.fetched_at),
         error: current.error,
-        copy_unavailable: state.catalog.copy().await.err().or_else(|| {
-            current
-                .cache_error
-                .as_ref()
-                .map(|_| crate::access::OwnAccessError::Unavailable)
-        }),
         cache_error: current.cache_error,
     }))
 }

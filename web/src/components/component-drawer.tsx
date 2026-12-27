@@ -19,7 +19,6 @@ import {
   OtherInputs,
 } from "@/components/component-inputs"
 import {
-  CatalogCopy,
   ChangedSettings,
   Conflicts,
   Failures,
@@ -97,7 +96,6 @@ function Unread({ error, loading }: { error: Error | null; loading: boolean }) {
     <Sheet>
       <Entry health="warn" title={t("components.catalogUnreachable")}>
         <p className="text-pretty text-secondary">{t("components.catalogUnaffected")}</p>
-        <CatalogCopy />
       </Entry>
     </Sheet>
   )

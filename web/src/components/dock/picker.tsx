@@ -11,7 +11,6 @@ import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods } from "@/components/dock/tabs"
 import { EmptyPage } from "@/components/empty-page"
 import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
-import { toolsNotice } from "@/model/terminal"
 import { useOpenTerminal, useServerShell } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -72,17 +71,14 @@ export function TerminalPicker({ autoFocus = false }: { autoFocus?: boolean }) {
 }
 
 function useTools(project: string) {
-  const { data, error } = useQuery({
+  const { data } = useQuery({
     ...toolsQuery(project),
     refetchInterval: (query) => {
       const pods = query.state.data?.pods ?? []
       return pods.some((p) => !p.ready) ? 1500 : pods.length > 0 ? 15_000 : false
     },
   })
-  return {
-    pods: data?.available ? data.pods : undefined,
-    notice: toolsNotice(data, error),
-  } as const
+  return data?.available ? data.pods : undefined
 }
 
 type Choice =
@@ -118,9 +114,9 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
   const t = useT()
   const view = useQuery(projectQuery(project))
   const databases = useQuery(databasesQuery(project))
-  const { pods, notice } = useTools(project)
+  const tools = useTools(project)
   const places = terminalPlaces(view.data, databases.data?.items ?? [])
-  const { choice, choose } = useChoice(places, !!pods, servers)
+  const { choice, choose } = useChoice(places, !!tools, servers)
   if (view.isPending)
     return (
       <div className="flex-1 p-4">
@@ -132,37 +128,23 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
       {choice ? (
         <Places
           places={places}
-          kubectl={!!pods}
+          kubectl={!!tools}
           servers={servers}
           choice={choice}
           onChoose={choose}
         />
       ) : null}
       <PlacePanel>
-        <Notices choice={choice} notice={notice} errors={[view, databases].map(unreadWhy)} />
+        {[view, databases]
+          .map(unreadWhy)
+          .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
         {choice || view.data ? (
-          <Chosen project={project} choice={choice} tools={pods} errors={view.data?.errors} />
+          <Chosen project={project} choice={choice} tools={tools} errors={view.data?.errors} />
         ) : null}
       </PlacePanel>
     </>
   )
 }
-
-/** The servers say themselves why none opens. */
-const Notices = ({
-  choice,
-  notice,
-  errors,
-}: {
-  choice: Choice
-  notice: ReturnType<typeof toolsNotice>
-  errors: unknown[]
-}) => (
-  <>
-    {choice?.kind === "servers" ? null : <ToolsOff notice={notice} />}
-    {errors.map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
-  </>
-)
 
 type ToolsPod = { name: string; ready: boolean; stopsAt?: string | null }
 

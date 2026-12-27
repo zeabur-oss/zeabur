@@ -3,12 +3,6 @@ import type { Schemas } from "@/api/client"
 import { needOf } from "@/model/component-state"
 import type { Health } from "@/model/service"
 
-export function catalogCopyNotice(reason: Schemas.CatalogView["copyUnavailable"]) {
-  if (reason === "disabled-by-admin") return "components.copyDisabled"
-  if (reason === "unavailable") return "components.copyUnavailable"
-  return undefined
-}
-
 /** What this tab does to a component, or how that ended. */
 export type Job = { action: Schemas.ComponentAction; state: "running" | "stopped" }
 

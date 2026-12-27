@@ -1437,9 +1437,6 @@ export const zhCN: Messages = {
   "tools.disabled": "管理员已停用 kubectl 终端。你仍可在容器中打开终端。",
   "tools.denied": "你没有在这里使用 kubectl 终端的权限。",
   "tools.unavailable": "现在无法打开 kubectl 终端，请稍后重试。",
-  "components.copyDisabled":
-    "管理员关闭了在集群中保存目录的功能。你仍可以从在线目录获取组件和模板。",
-  "components.copyUnavailable": "目前无法在集群中保存目录。重启后需要重新连接在线目录。",
   "logs.queryRejected": "日志存储服务拒绝了这次查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",

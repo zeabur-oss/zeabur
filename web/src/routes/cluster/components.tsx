@@ -8,7 +8,7 @@ import { isStatus, type Schemas } from "@/api/client"
 import { catalogQuery } from "@/api/queries"
 import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { useOpenComponent } from "@/components/component-installs"
-import { CatalogCopy, LogsLink, NotReady } from "@/components/component-notices"
+import { LogsLink, NotReady } from "@/components/component-notices"
 import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { LoadingRows } from "@/components/page"
@@ -322,7 +322,6 @@ function Offline() {
           }
         >
           <p className="text-secondary">{t("components.catalogUnaffected")}</p>
-          <CatalogCopy />
           <p className="type-mono break-all text-secondary" translate="no">
             {catalog.data.url}
             {catalog.data.error ? `: ${catalog.data.error}` : ""}
@@ -348,8 +347,10 @@ function CatalogVersion() {
           catalog.fetchedAt ? formatAgo(catalog.fetchedAt, locale) : "",
         )}
         {catalog.error ? `${t("common.sep")}${t("components.catalogKept", catalog.error)}` : ""}
+        {catalog.cacheError
+          ? `${t("common.sep")}${t("components.catalogInMemory", catalog.cacheError)}`
+          : ""}
       </p>
-      <CatalogCopy />
       {catalog.error ? (
         <Button
           variant="outline"

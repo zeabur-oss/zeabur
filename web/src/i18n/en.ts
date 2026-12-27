@@ -1583,10 +1583,6 @@ export const en = {
     "An administrator turned off kubectl terminals. You can still open a terminal in a container.",
   "tools.denied": "You don’t have permission to open a kubectl terminal here.",
   "tools.unavailable": "Zeabur can’t open a kubectl terminal right now. Try again later.",
-  "components.copyDisabled":
-    "An administrator turned off the saved copy. Components and templates still load from the online catalog.",
-  "components.copyUnavailable":
-    "Zeabur can’t save a copy right now. After a restart, it needs to reach the catalog again.",
   "logs.queryRejected": "The log store rejected the query",
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",

@@ -10164,11 +10164,6 @@ components:
           - string
           - "null"
           description: The release's commit.
-        copyUnavailable:
-          oneOf:
-          - $ref: "#/components/schemas/OwnAccessError"
-            description: Why the server cannot keep a copy across restarts.
-          - type: "null"
         error:
           type:
           - string

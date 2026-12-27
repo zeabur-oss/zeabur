@@ -326,7 +326,7 @@ mod tests {
             .with_service_account(&server)
             .router();
         let (_, catalog) = send(&app, "GET", "/api/v1/cluster/catalog", None).await;
-        assert_eq!(catalog["copyUnavailable"], "disabled-by-admin", "{catalog}");
+        assert_eq!(catalog["cacheError"], Value::Null, "{catalog}");
         assert!(catalog["version"].is_string());
     }
 
