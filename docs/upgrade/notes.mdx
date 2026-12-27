@@ -59,7 +59,7 @@ kubectl -n kube-system get helmcharts.helm.cattle.io \
 
 If `velero`, `zot` and `builder` show `<none>` or aren't listed, there is nothing to move. You can upgrade straight to v0.4.0, also from v0.3.5. Otherwise:
 
-1. If you run v0.3.5 or earlier, upgrade Zeabur OSS to v0.3.15 first. [Take a snapshot](steps.mdx#before-you-upgrade), then run:
+1. If your version is older than v0.3.15, upgrade Zeabur OSS to v0.3.15 first. [Take a snapshot](steps.mdx#before-you-upgrade), then run:
 
    ```sh
    helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 --untar

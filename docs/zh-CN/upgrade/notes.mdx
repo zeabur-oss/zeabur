@@ -59,7 +59,7 @@ kubectl -n kube-system get helmcharts.helm.cattle.io \
 
 如果 `velero`、`zot` 和 `builder` 都显示 `<none>` 或没有列出来，就不用移，从 v0.3.5 也可以直接升级到 v0.4.0。否则：
 
-1. 如果当前是 v0.3.5 或更早的版本，先把 Zeabur 开源版升级到 v0.3.15。[留一份快照](steps.mdx#升级前)，再运行：
+1. 如果当前的版本低于 v0.3.15，先把 Zeabur 开源版升级到 v0.3.15。[留一份快照](steps.mdx#升级前)，再运行：
 
    ```sh
    helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 --untar
