@@ -71,12 +71,11 @@ export function DatabaseRestore({
       note={(backup) => {
         const gap = database.backups.standing.archiveBreak
         if (backup || !gap) return undefined
-        const resume = gap.completeFrom
-          ? t("sentence.database.restoreFrom", { at: formatTime(gap.completeFrom, locale) })
-          : t("sentence.database.restoreAfterBackup")
-        return [t(`restore.db.${gap.reason}`, formatTime(gap.at, locale)), resume].join(
-          t("common.gap"),
-        )
+        const why = t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
+        // Otherwise the form already offers the times after the gap.
+        return gap.completeFrom
+          ? why
+          : [why, t("sentence.database.restoreAfterBackup")].join(t("common.gap"))
       }}
       source={(backup) =>
         backup?.place ? (

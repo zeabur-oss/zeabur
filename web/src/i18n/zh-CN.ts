@@ -4530,6 +4530,8 @@ export const zhCN: Messages = {
   "restore.byBackup": "选择备份",
   "restore.range": (from, to) =>
     `可以选${latinStart(from)}${from} 到${latinStart(to)}${to} 之间的任何时间`,
+  "restore.otherRange": (from, to) =>
+    `改选${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
   "restore.outside": (from, to) =>
     `选择${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之间的时间。`,
   "restore.thatTime": "那次备份的时间",

@@ -5003,6 +5003,7 @@ export const en = {
   "restore.byTime": "Any time",
   "restore.byBackup": "A backup",
   "restore.range": (from: string, to: string) => `Any time from ${from} to ${to}`,
+  "restore.otherRange": (from: string, to: string) => `Use ${from} to ${to}`,
   "restore.outside": (from: string, to: string) => `Choose a time from ${from} to ${to}.`,
   "restore.thatTime": "the time of that backup",
   "restore.where": "Restore to where",

@@ -298,12 +298,13 @@ function TimeField({
           type="button"
           variant="outline"
           size="sm"
+          className="self-start"
           onClick={() => {
             setText(inputTime(other.to, utc))
             onTime(other.to)
           }}
         >
-          {t("restore.range", day(other.from), day(other.to))}
+          {t("restore.otherRange", day(other.from), day(other.to))}
         </Button>
       ) : null}
     </>

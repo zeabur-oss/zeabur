@@ -4542,6 +4542,8 @@ export const zhTW: Messages = {
   "restore.byBackup": "選擇備份",
   "restore.range": (from, to) =>
     `可以選${latinStart(from)}${from} 到${latinStart(to)}${to} 之間的任何時間`,
+  "restore.otherRange": (from, to) =>
+    `改選${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
   "restore.outside": (from, to) =>
     `選擇${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之間的時間。`,
   "restore.thatTime": "那次備份的時間",
