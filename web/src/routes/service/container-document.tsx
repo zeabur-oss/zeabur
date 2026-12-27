@@ -23,7 +23,15 @@ import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { nameOf } from "@/api/paths"
-import { keyOf, mountOf, sourceOf, type Mount, type Source } from "@/routes/service/file-paths"
+import { SaveFile, type Keeping } from "@/routes/service/kept-file"
+import {
+  canKeep,
+  keyOf,
+  mountOf,
+  sourceOf,
+  type Mount,
+  type Source,
+} from "@/routes/service/file-paths"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 const DataEditor = lazy(() =>
@@ -49,20 +57,42 @@ export function SourceEditor({
 }
 
 /** The container whose files are open. */
-export const ContainerFiles = createContext<{ project: string; mounts: Mount[] }>({
+export const ContainerFiles = createContext<{
+  project: string
+  mounts: Mount[]
+  keeping?: Keeping
+}>({
   project: "",
   mounts: [],
 })
 
 /** A file of a volume or the image, or one made of a ConfigMap's or Secret's key. */
 export function ContainerDocument(props: DocumentProps) {
-  const { project, mounts } = use(ContainerFiles)
+  const { project, mounts, keeping } = use(ContainerFiles)
   const mount = mountOf(mounts, props.path)
   const object = sourceOf(mount)
   return mount && object ? (
     <KeyDocument {...props} project={project} mount={mount} object={object} />
   ) : (
-    <PlainDocument {...props} />
+    <PlainDocument
+      {...props}
+      saveButton={
+        keeping && canKeep(mount)
+          ? (draft, busy, once) => (
+              <SaveFile
+                busy={busy}
+                once={once}
+                keep={(secret) => {
+                  const { original, text } = draft
+                  if (original === undefined || text === undefined) return
+                  const file = withLineEndsOf(original, text)
+                  keeping.keep(props.path, { text: file }, secret, () => draft.saved(text, file))
+                }}
+              />
+            )
+          : undefined
+      }
+    />
   )
 }
 
@@ -102,7 +132,7 @@ function NoValue({
   onEdit,
 }: {
   data: Pick<ReturnType<typeof useDataObject>, "pending" | "error">
-  name: string
+  name?: string
   onEdit: () => void
 }) {
   const t = useT()
@@ -113,9 +143,13 @@ function NoValue({
       </div>
     )
   return (
-    <EmptyPage framed icon={FileIcon} title={t("files.keyElsewhere", name)}>
+    <EmptyPage
+      framed
+      icon={FileIcon}
+      title={name ? t("files.keyElsewhere", name) : t("files.noPreview")}
+    >
       <Button variant="outline" size="sm" onClick={onEdit}>
-        {t("files.edit", name)}
+        {name ? t("files.edit", name) : t("files.replace")}
       </Button>
     </EmptyPage>
   )
@@ -149,8 +183,10 @@ function KeyDocument({
   object,
 }: DocumentProps & { project: string; mount: Mount; object: Source }) {
   const t = useT()
+  const { keeping } = use(ContainerFiles)
   const { kind, name } = object
   const secret = kind === "Secret"
+  const kept = keeping?.files.some((m) => m.mountPath === path && m.object?.name === name)
   const [visible, setVisible] = useState(!secret)
   const [editing, setEditing] = useState(false)
   const key = keyOf(mount, path)
@@ -161,6 +197,10 @@ function KeyDocument({
   const save = (original: string, text: string) => {
     if (key === undefined) return
     const file = withLineEndsOf(original, text)
+    if (kept && keeping) {
+      keeping.keep(path, { text: file }, secret, () => draft.saved(text, file))
+      return
+    }
     void plan(
       {
         title: t("title.data", kindName(t, kind), name),
@@ -173,7 +213,13 @@ function KeyDocument({
     if (!visible) return <Hidden onShow={() => setVisible(true)} />
     if (value !== undefined)
       return <DocumentText path={path} text={value} readOnly={why !== undefined} draft={draft} />
-    return <NoValue data={data} name={name} onEdit={() => setEditing(true)} />
+    return (
+      <NoValue
+        data={data}
+        name={kept ? undefined : name}
+        onEdit={() => (kept ? keeping?.replace(path, secret) : setEditing(true))}
+      />
+    )
   }
   return (
     <>

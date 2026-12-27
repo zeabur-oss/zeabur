@@ -25,14 +25,14 @@ GitHub Actions can build the image for you, so you don't need to buy a server to
 
 Open **Create service** → **Docker image**. Enter the name in **Image**, such as `ghcr.io/acme/web`, and the tag in **Version**, such as `1.4`. If you paste a full reference such as `ghcr.io/acme/web:1.4` into **Image**, the form splits it for you. Use a fixed tag or digest to track deployed versions. If you leave **Version** empty, the registry uses `latest`.
 
-Check the **Name**. It must be at most 40 characters, use lowercase letters, numbers, and hyphens, start with a letter, and not conflict with an existing name in the project.
+Check the **Name**. It must be at most 40 characters, use lowercase letters, numbers, and hyphens, start with a letter, end with a letter or digit, and not conflict with an existing name in the project.
 
 </Step>
 <Step>
 
 ### Check the port and domain
 
-Zeabur OSS reads the port the image declares and shows it as **Port** under **More settings**. If the image declares none, the form asks for it: enter the port the app actually listens on. If the image declares several, choose the one that matches the app's purpose.
+Zeabur OSS suggests the lowest TCP port the image declares as **Port** under **More settings**. If the image declares none, the form asks for it: enter the port the app actually listens on. If the image declares several, choose the one that matches the app's purpose.
 
 For a background service that doesn't accept connections, turn **Open to the internet** off and leave **Port** empty. This creates only a Deployment, with no private address.
 
@@ -47,8 +47,8 @@ To serve an HTTP website, keep **Open to the internet** on. If an administrator 
 
 | Setting | What to enter and what it does |
 | --- | --- |
-| **Environment variables** | Enter one `KEY=value` per line. If the app uses `PORT` to decide where to listen, add `PORT` here. |
-| **Store values in a secret** `<name>-env` | On by default. Stores variable values in this secret. If you don't have permission to create secrets, variables are written directly into the Deployment, and you can't use a private registry. Don't enter passwords here in that case. |
+| **Variables** | Enter one `KEY=value` per line. If the app uses `PORT` to decide where to listen, add `PORT` here. |
+| **Keep the values in secret** `<name>-env` | On by default. Stores variable values in this secret. If you don't have permission to create secrets, variables are written directly into the Deployment, and you can't use a private registry. Don't enter passwords here in that case. |
 | **Disk** | Turn this on and enter a **Mount path**, such as `/data`, and a **Disk size**, such as `5Gi`. This creates a new, empty disk. |
 | **Replicas** | Choose from 1 to 20. Fixed at 1 when a volume is mounted. |
 | **Private image registry** | Turn this on and enter **Image registry address**, **Username**, and **Password**. For example, use `ghcr.io` as the registry host. Zeabur OSS creates a secret for pulling the image. |
@@ -195,7 +195,7 @@ How this maps to the form options:
 - CPU and memory: every new service starts at `20m` / `128Mi` (maximum `256Mi`). Change them later in **Settings** → **Replicas and resources**.
 - Without a certificate issuer, the Ingress has no annotation or `tls`. Replace `letsencrypt` with the cluster's actual ClusterIssuer name. Run `kubectl get clusterissuer` to find it.
 - Multiple ports: The first port in the Kubernetes Service is named `http`; the others are named `port-<number>`.
-- With **Store values in a secret** turned off, variables go in the container's `env`, and `web-env` isn't created.
+- With **Keep the values in secret web-env** turned off, variables go in the container's `env`, and `web-env` isn't created.
 
 Private registry credentials go in a secret of type `kubernetes.io/dockerconfigjson`, named `<service-name>-registry`. The Deployment references it through `imagePullSecrets`:
 

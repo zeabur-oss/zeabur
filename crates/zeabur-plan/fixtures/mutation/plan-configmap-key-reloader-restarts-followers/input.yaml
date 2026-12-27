@@ -59,7 +59,7 @@ spec:
         - name: app
           image: example/proxy:1.0
           volumeMounts:
-            - {name: settings, mountPath: /etc/proxy}
+            - {name: settings, mountPath: /etc/proxy/mode, subPath: MODE}
       volumes:
         - name: settings
           configMap: {name: settings}

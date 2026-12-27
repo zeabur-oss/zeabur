@@ -135,6 +135,64 @@ mod tests {
     }
 
     #[test]
+    fn only_subpath_readers_need_a_restart_for_mounted_files() {
+        let config = json!({"name": "config", "configMap": {"name": "flags"}});
+        let projected = json!({"name": "config", "projected": {"sources": [
+            {"configMap": {"name": "flags"}}]}});
+        let reader = |name: &str, volume: &Value, mount: Value| {
+            deployment(
+                name,
+                &json!({"app": name}),
+                &json!({
+                    "containers": [container(&json!({"volumeMounts": [mount]}))],
+                    "volumes": [volume, {"name": "cache", "emptyDir": {}}]
+                }),
+            )
+        };
+        let snapshot = snapshot(vec![
+            object("ConfigMap", "flags"),
+            reader(
+                "file",
+                &config,
+                json!({"name": "config", "mountPath": "/mode", "subPath": "MODE"}),
+            ),
+            reader(
+                "expr",
+                &projected,
+                json!({"name": "config", "mountPath": "/mode", "subPathExpr": "$(KEY)"}),
+            ),
+            reader(
+                "dir",
+                &config,
+                json!({"name": "config", "mountPath": "/etc/app"}),
+            ),
+            reader(
+                "other",
+                &config,
+                json!({"name": "cache", "mountPath": "/cached", "subPath": "MODE"}),
+            ),
+        ]);
+        let request = PlanRequest {
+            changes: vec![Change::Data {
+                kind: DataKind::ConfigMap,
+                name: "flags".to_owned(),
+                changes: vec![DataEdit {
+                    op: "set".to_owned(),
+                    key: "MODE".to_owned(),
+                    value: Some("off".to_owned()),
+                }],
+            }],
+        };
+        let planned = plan(Input::new(&snapshot, "2026-12-19T00:00:00Z"), &request).unwrap();
+        assert_eq!(
+            planned.warnings,
+            [Warning::RestartNeeded {
+                workloads: vec![deployment_ref("expr"), deployment_ref("file")],
+            }]
+        );
+    }
+
+    #[test]
     fn a_config_map_change_names_each_workload_that_reads_it_once() {
         let snapshot = readers();
         let request = PlanRequest {

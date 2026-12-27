@@ -7,12 +7,13 @@ import UsersThreeIcon from "~icons/ph/users-three"
 import type { Schemas } from "@/api/client"
 import { membersQuery } from "@/api/members"
 import { EmptyPage } from "@/components/empty-page"
+import { PageTabsList } from "@/components/page-tabs"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
-import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 
 const paths = { members: "/members", tokens: "/members/tokens" } as const
 
@@ -43,10 +44,10 @@ export function MembersFrame({
       <header className="pt-6 md:pt-8">
         <PageColumn gap="sm">
           <PageHeader title={t("members.title")} actions={data ? action(data) : undefined} />
-          <TabsList aria-label={t("members.tabs")}>
+          <PageTabsList label={t("members.tabs")} ruled>
             <TabsTrigger value="members">{t("members.title")}</TabsTrigger>
             <TabsTrigger value="tokens">{t("apiTokens.title")}</TabsTrigger>
-          </TabsList>
+          </PageTabsList>
         </PageColumn>
       </header>
       <PageColumn gap="lg" className="mt-6 mb-12">

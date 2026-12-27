@@ -4,14 +4,13 @@ import type { Schemas } from "@/api/client"
 import type { Ref } from "@/lib/objects"
 import {
   alsoUsedBy,
-  GENERATED,
-  mapOf,
+  groupsOf,
+  generatedOf,
   membersOf,
   purposeOf,
   reasonsOf,
   rootsOf,
   unplacedOf,
-  type Box,
   type Placed,
   type Placement,
 } from "@/model/object-map"
@@ -83,11 +82,6 @@ const objectOf = (wanted: Ref) => {
   if (!found) throw new Error(`no ${wanted.name}`)
   return found
 }
-const nameOf = (box: Box | undefined) => {
-  if (box?.type === "object") return box.placed.object.name
-  if (box?.type === "absent") return box.ref.name
-  return box?.id
-}
 
 describe("the objects of a project", () => {
   test("are listed under what the person made", () => {
@@ -113,52 +107,78 @@ describe("the objects of a project", () => {
   })
 })
 
-describe("the map of a service", () => {
-  const map = mapOf(placement, api)
-
-  test("follows a request from the domain to the replicas", () => {
-    expect(map.path.map((column) => column.map(nameOf))).toEqual([
-      ["api"],
-      ["api"],
-      ["api"],
-      [GENERATED],
-    ])
-    expect(map.path.map(([box]) => box?.type === "object" && box.placed.object.kind)).toEqual([
-      "Ingress",
-      "Service",
-      "Deployment",
-      false,
-    ])
-  })
-
-  test("shows an object that is named but does not exist, first under what names it", () => {
-    expect(map.uses.map(nameOf)).toEqual(["api-tls", "shared", "db-app"])
-    expect(map.uses[0]).toMatchObject({ type: "absent", purpose: "certificate", target: "missing" })
-  })
-
-  test("draws only the relations inside it", () => {
-    const ends = map.lines.flatMap(({ from, to }) => [from, to])
-    expect(ends.some((id) => id.includes("web") || id.includes("Cluster"))).toBe(false)
-  })
-
-  test("puts many objects of one kind in one box", () => {
-    const many = Array.from({ length: 6 }, (_, n) => ref("ConfigMap", `c${n}`))
-    const big: Placement = {
+describe("the objects of a service", () => {
+  const disk = ref("PersistentVolumeClaim", "data")
+  const backup = ref("Backup", "last", "velero.io")
+  const unknown = ref("Widget", "useful", "example.com")
+  const groups = groupsOf(
+    {
       ...placement,
       objects: [
         ...placement.objects,
-        ...many.map((object) => placed(object, [rootOf(api, "volume")])),
+        ...[backup, disk, unknown].map((object) => placed(object, [rootOf(api, "declared")])),
       ],
       relations: [
         ...placement.relations,
-        ...many.map((object) => relation(api, object, "volume", "spec.template.spec.volumes[0]")),
+        relation(backup, disk, "owner", "metadata.ownerReferences"),
       ],
-    }
-    const { uses, lines } = mapOf(big, api)
-    const [group] = uses.filter((box) => box.type === "group")
-    expect(group?.members.map((m) => m.object.name)).toEqual(expect.arrayContaining(["c0", "c5"]))
-    expect(lines.filter(({ to }) => to === group?.id)).toEqual([
-      { from: expect.any(String), to: expect.any(String) },
+    },
+    api,
+  )
+
+  test("lists each object once by purpose, including unfamiliar kinds", () => {
+    expect(
+      groups.map(({ section, rows }) => [
+        section,
+        rows.map((row) => row.generated?.kind ?? row.ref),
+      ]),
+    ).toEqual([
+      ["traffic", [route, certificate, address]],
+      ["running", [api, unknown, "Pod"]],
+      ["variablesAndFiles", [shared, login]],
+      ["data", [disk, backup]],
+    ])
+  })
+
+  test("groups routes, scaling, files and backups by what they do", () => {
+    const gateway = ref("HTTPRoute", "shop", "gateway.networking.k8s.io")
+    const scale = ref("HorizontalPodAutoscaler", "extra", "autoscaling")
+    const budget = ref("PodDisruptionBudget", "live", "policy")
+    const files = ref("ConfigMap", "settings")
+    const schedule = ref("ScheduledBackup", "daily", "postgresql.cnpg.io")
+    const restore = ref("Restore", "yesterday", "velero.io")
+    const objects = [gateway, scale, budget, files, schedule, restore].map((object) =>
+      placed(object, [rootOf(api, "declared")]),
+    )
+    const grouped = groupsOf(
+      {
+        ...placement,
+        objects: [placed(api, [rootOf(api)]), ...objects],
+        relations: [relation(api, files, "volume", "spec.template.spec.volumes")],
+      },
+      api,
+    )
+    expect(grouped.map(({ section, rows }) => [section, rows.map((row) => row.ref)])).toEqual([
+      ["traffic", [gateway]],
+      ["running", [api, scale, budget]],
+      ["variablesAndFiles", [files]],
+      ["data", [schedule, restore]],
+    ])
+  })
+
+  test("keeps the missing certificate under the domain", () => {
+    expect(groups[0]?.rows[1]).toMatchObject({
+      ref: certificate,
+      child: true,
+      absent: "missing",
+      purpose: "certificate",
+    })
+  })
+
+  test("puts the child below its owner even when it comes first", () => {
+    expect(groups.at(-1)?.rows).toMatchObject([
+      { ref: disk, child: false },
+      { ref: backup, child: true },
     ])
   })
 })
@@ -168,18 +188,14 @@ describe("what a root runs", () => {
     { group: "", kind: "Pod", count: 2 },
     { group: "batch", kind: "Job", count: 5 },
   ]
-  const boxOf = (root: Ref) =>
-    mapOf(
-      { ...placement, objects: [placed(root, [rootOf(root)], { generated })], relations: [] },
-      root,
-    ).path.at(-1)
+  const runs = (root: Ref) => generatedOf([placed(root, [rootOf(root)], { generated })], root)
 
   test("is the runs of a CronJob, not their pods", () => {
-    expect(boxOf(ref("CronJob", "report", "batch"))).toMatchObject([{ kind: "Job", count: 5 }])
+    expect(runs(ref("CronJob", "report", "batch"))).toMatchObject({ kind: "Job", count: 5 })
   })
 
   test("is the pods of a database, not the jobs that set it up", () => {
-    expect(boxOf(db)).toMatchObject([{ kind: "Pod", count: 2 }])
+    expect(runs(db)).toMatchObject({ kind: "Pod", count: 2 })
   })
 })
 

@@ -89,6 +89,28 @@ pub enum Change {
         /// The keys to set or remove.
         changes: Vec<DataEdit>,
     },
+    /// Keep one file across restarts.
+    KeepFile {
+        /// The service.
+        workload: WorkloadRef,
+        /// The container that reads it.
+        container: String,
+        /// Its absolute path.
+        path: String,
+        /// The file's bytes.
+        content: FileContent,
+        /// Keep it in a Secret.
+        secret: bool,
+    },
+    /// Stop mounting a file kept through Files.
+    StopKeepingFile {
+        /// The service.
+        workload: WorkloadRef,
+        /// The container that reads it.
+        container: String,
+        /// Its absolute path.
+        path: String,
+    },
     /// Route a new hostname to a workload.
     AddDomain(AddDomainChange),
     /// Replace a hostname of a route with another.
@@ -462,6 +484,15 @@ pub enum Change {
     /// runs what the `Build` pushes, updated by Keel; a `Build` that exists takes the new source,
     /// method and paths.
     SetBuild(SetBuildChange),
+    /// Choose the Build for one container without restarting the workload.
+    ChooseBuild {
+        /// The service.
+        workload: WorkloadRef,
+        /// A regular or init container.
+        container: String,
+        /// A Build pushing to the container's repository.
+        build: String,
+    },
     /// Stop building a service (see the `built_service` module): delete the `Build` of its name
     /// and the Secrets of its credentials and variables that only it reads, pin each container that
     /// runs what it built to that image's digest, and stop Keel when no other `Build` makes the
@@ -508,9 +539,8 @@ pub enum Change {
         uid: Option<String>,
         /// For a workload: also delete what only the service uses, its Kubernetes Services,
         /// routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-        /// For any other object, such as a database: also delete what Zeabur made for it and
-        /// nothing else names (see the `made` module). What stays is named in a warning with
-        /// the reason.
+        /// For a database or object store: also delete what Zeabur made for it and nothing
+        /// else names. The plan says what stays and why. Other kinds must leave `owned` off.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owned: bool,
         /// With `owned`, for a workload: the objects to delete with it, from those the plan
@@ -770,6 +800,8 @@ impl Change {
     /// The workload the change edits, when it names one.
     pub(crate) const fn workload(&self) -> Option<&WorkloadRef> {
         if let Self::Env { workload, .. }
+        | Self::KeepFile { workload, .. }
+        | Self::StopKeepingFile { workload, .. }
         | Self::Restart { workload }
         | Self::Rollback { workload, .. }
         | Self::AddVolume { workload, .. }
@@ -787,6 +819,7 @@ impl Change {
         | Self::Scale { workload, .. }
         | Self::Resources { workload, .. }
         | Self::SecurityProfile { workload, .. }
+        | Self::ChooseBuild { workload, .. }
         | Self::RemoveBuild { workload } = self
         {
             Some(workload)
@@ -806,6 +839,8 @@ impl Change {
     pub const fn class(&self) -> PlanClass {
         match self {
             Self::Env { .. }
+            | Self::KeepFile { .. }
+            | Self::StopKeepingFile { .. }
             | Self::Data { .. }
             | Self::AddDomain(_)
             | Self::RenameDomain { .. }
@@ -851,6 +886,7 @@ impl Change {
             | Self::Edit { .. }
             | Self::Create { .. }
             | Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
             | Self::SetBuild(_)
             | Self::RemoveBuild { .. }
             | Self::CreateImageService(_)
@@ -878,6 +914,7 @@ impl Change {
 
     /// The cluster reads the change needs besides the project's objects.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one arm per change kind")]
     pub fn reads(&self) -> ChangeReads {
         let none = ChangeReads::default();
         match self {
@@ -889,7 +926,7 @@ impl Change {
                 gateways: true,
                 ..none
             },
-            Self::Data { .. } => ChangeReads {
+            Self::KeepFile { .. } | Self::Data { .. } => ChangeReads {
                 config_reload: true,
                 ..none
             },
@@ -898,7 +935,10 @@ impl Change {
                     && matches!(resource.resource.as_str(), "configmaps" | "secrets"),
                 ..none
             },
-            Self::SetBuild(_) | Self::RemoveBuild { .. } => ChangeReads {
+            Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
+            | Self::SetBuild(_)
+            | Self::RemoveBuild { .. } => ChangeReads {
                 builds: true,
                 ..none
             },
@@ -921,6 +961,7 @@ impl Change {
                 ..none
             },
             Self::Env { .. }
+            | Self::StopKeepingFile { .. }
             | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
             | Self::Redirect(_)
@@ -960,7 +1001,6 @@ impl Change {
             | Self::Resources { .. }
             | Self::SecurityProfile { .. }
             | Self::Create { .. }
-            | Self::CreateBuiltService(_)
             | Self::CreateImageService(_)
             | Self::Compose(_)
             | Self::CreateObjectStorage(_)
@@ -1421,6 +1461,23 @@ impl ProbeKind {
             Self::Readiness => "readinessProbe",
             Self::Startup => "startupProbe",
         }
+    }
+}
+
+/// Text or base64-encoded file contents.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum FileContent {
+    /// UTF-8 text.
+    Text(String),
+    /// Binary content in standard base64.
+    Base64(String),
+}
+
+impl std::fmt::Debug for FileContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<file contents>")
     }
 }
 
@@ -1921,6 +1978,11 @@ pub enum RandomEncoding {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fill {
+    /// The file contents from a secret keepFile change.
+    KeptFile {
+        /// Index in the request.
+        change: usize,
+    },
     /// The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
     DeployKey,
     /// The keys of an S3 destination, under the names the change gives.
@@ -2083,8 +2145,8 @@ pub struct ContainerCapabilities {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", schema(as = PlanWarning))]
 pub enum Warning {
-    /// These workloads read a changed ConfigMap or Secret into environment variables, which a
-    /// running container reads only when it starts: restart them for the change to take effect.
+    /// Restart these workloads to pick up a changed ConfigMap or Secret in environment
+    /// variables or mounts that use `subPath` or `subPathExpr`.
     #[serde(rename_all = "camelCase")]
     RestartNeeded {
         /// The workloads.
@@ -2515,7 +2577,7 @@ pub struct Plan {
 pub enum KeptReason {
     /// Other workloads, or pods of no workload, use it too.
     Shared,
-    /// It is a route that also leads to a Kubernetes Service that stays.
+    /// The route also sends traffic to a backend that stays.
     RoutesElsewhere,
     /// Another object owns it (`ownerReferences`), such as a database operator's resource its
     /// Secrets.
@@ -2524,6 +2586,8 @@ pub enum KeptReason {
     Managed,
     /// Only the service uses it, and the person did not choose to delete it with the service.
     NotSelected,
+    /// Only the output repository matches.
+    RepositoryOnly,
     /// Another database, or what Zeabur made for one, names it.
     UsedByDatabase,
     /// It is the certificate Secret of an Ingress that stays (`owner`), though the person chose

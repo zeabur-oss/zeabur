@@ -22,7 +22,7 @@ HTTPS 憑證由 Let's Encrypt 用 HTTP-01 驗證，每個網址各簽一張，�
 
 ## 在 Zeabur 開源版看要新增的紀錄
 
-到**叢集** → **設定** → **新服務的網址**按**編輯**，每個應用程式網域都列出要新增的紀錄，包括類型、名稱和值，旁邊有複製按鈕，也寫出目前有沒有解析到叢集。到 DNS 服務商新增紀錄後，回來按**重新檢查**。
+到**叢集** → **設定** → **新服務的網址**，按**編輯**或**使用自己的網域**。新加的網域要先儲存，再打開一次才會檢查。每個應用程式網域都列出要新增的紀錄，包括類型、名稱和值，旁邊有複製按鈕，也寫出目前有沒有解析到叢集。到 DNS 服務商新增紀錄後，回來按**重新檢查**。
 
 剛開始設定時，TTL 用 300 秒，填錯時改正後比較快生效。確認沒問題後可以再拉長。
 
@@ -66,7 +66,7 @@ HTTPS 憑證由 Let's Encrypt 用 HTTP-01 驗證，每個網址各簽一張，�
 
 用灰色雲朵時，Let's Encrypt 驗證 HTTP-01 會直接連到伺服器，Zeabur 開源版檢查時也會查到伺服器的位址。
 
-想開橘色雲朵（**Proxied**）讓流量經過 Cloudflare，就把 Cloudflare 的 SSL/TLS 模式設成 **Full (strict)**。這時 DNS 回傳 Cloudflare 位址，Zeabur 開源版會把網域顯示成**指向別處**。
+想開橘色雲朵（**Proxied**）讓流量經過 Cloudflare，就把 Cloudflare 的 SSL/TLS 模式設成 **Full (strict)**。這時 DNS 回傳 Cloudflare 位址，表單會列出這些位址，並說明用 CDN 或代理時這是正常的。
 
 ### Route 53
 
@@ -143,13 +143,13 @@ kubectl -n zeabur get configmap zeabur-settings -o jsonpath='{.data.domain-suffi
 
 沒有輸出時，用的是安裝時的值。
 
-紀錄要指向的位址：Zeabur 開源版讀 Ingress 的 `status.loadBalancer`，也就是入口對外的位址：
+紀錄要指向的位址：Zeabur 開源版先用**叢集** → **設定** → **叢集的對外位址**裡設定的紀錄；沒有設定時，讀 Ingress 的 `status.loadBalancer`，也就是入口對外的位址：
 
 ```sh
 kubectl get ingress -A
 ```
 
-`ADDRESS` 欄就是 A 或 AAAA 紀錄要填的值。這一欄是空的時，入口還沒拿到對外位址，向叢集管理員確認伺服器的公開 IP。
+`ADDRESS` 欄就是 A 或 AAAA 紀錄要填的值。如果是主機名稱，就用 CNAME 紀錄。這一欄是空的時，入口還沒拿到對外位址，向叢集管理員確認伺服器的公開 IP。
 
 ## 確認結果
 

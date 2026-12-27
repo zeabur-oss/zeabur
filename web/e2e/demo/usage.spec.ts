@@ -82,8 +82,9 @@ test("a database shows how full its disk is, and says when that cannot be read",
 }) => {
   const orders = "/projects/shop/databases/postgresql/orders"
   await page.goto(orders)
-  const main = page.getByRole("main")
-  await expect(main).toContainText("3.1 GiB of 5 GiB used on vps-1")
+  const numbers = page.getByRole("region", { name: "Key numbers" })
+  await expect(numbers).toContainText("3.1 GiB")
+  await expect(numbers).toContainText("of 5 GiB")
   await page.route("**/projects/shop/volumes", async (route) => {
     const response = await route.fetch()
     const body = (await response.json()) as Schemas.VolumeUsageList
@@ -91,8 +92,8 @@ test("a database shows how full its disk is, and says when that cannot be read",
     await route.fulfill({ response, json: { ...body, volumes: { error } } })
   })
   await page.goto(orders)
-  await expect(main).toContainText("the metrics store didn't respond")
-  await expect(main).not.toContainText("of 5 GiB used")
+  await expect(numbers).toContainText("The metrics store didn't respond")
+  await expect(numbers).not.toContainText("5 GiB")
 })
 
 test("each reason for missing usage has its own words and one next step", async ({ page }) => {
@@ -107,9 +108,7 @@ test("each reason for missing usage has its own words and one next step", async 
   }
   const main = page.getByRole("main")
   await answers(404)
-  await page.goto("/projects/shop/services/Deployment/web")
-  await main.getByRole("button", { name: "Metrics Server isn't installed" }).click()
-  await expect(page).toHaveURL(/tab=usage/)
+  await page.goto("/projects/shop/services/Deployment/web?tab=usage")
   await expect(main.getByRole("button", { name: "Install Metrics Server" })).toBeVisible()
   await expect(main).toContainText("256 MiB")
   await expect(card(page, "History")).toHaveCount(0)

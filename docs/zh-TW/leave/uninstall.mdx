@@ -130,7 +130,7 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 
 ### 終端機物件
 
-移除 chart 時，`zeabur-terminals` Namespace 和裡面的 tools Pod 會一起刪除，伺服器終端機 Pod 則會留下。關閉終端機後，列出還在的伺服器終端機 Pod：
+移除 chart 時，`zeabur-terminals` Namespace 和裡面的 tools Pod 會一起刪除，伺服器終端機 Pod 則會留下。關閉終端機後，用 `kubectl get pods -n kube-system` 找出自己複製 `kubectl debug` 指令建立的 Pod。要列出 Zeabur 開源版建立且仍留在叢集裡的伺服器終端機 Pod，請執行：
 
 ```sh
 kubectl get pods --namespace kube-system -l zeabur.com/server-terminal
@@ -142,7 +142,7 @@ kubectl get pods --namespace kube-system -l zeabur.com/server-terminal
 kubectl delete pod <pod-name> --namespace <namespace>
 ```
 
-0.3 版以前，伺服器終端機用的是另一個 Namespace。叢集裡還有的話，把它刪除：
+0.3 系列及更早的版本，伺服器終端機用的是另一個 Namespace。叢集裡還有的話，把它刪除：
 
 ```sh
 kubectl delete namespace zeabur-node-shell --ignore-not-found

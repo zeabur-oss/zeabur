@@ -4,6 +4,7 @@ import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
+import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { Amount, Tile, useProjectsUsage, type Usage } from "@/components/project-card"
 import { ColumnNames, Sheet } from "@/components/section"
@@ -62,7 +63,11 @@ function Namespaces({ namespaces }: { namespaces: Schemas.ProjectSummary[] }) {
         <FilterField value={query} onChange={setQuery} label={t("projects.filterOther")} />
       ) : null}
       {matching.length === 0 ? (
-        <p className="type-body text-secondary">{t("projects.noOtherMatch", query.trim())}</p>
+        <NothingFound
+          title={t("projects.noOtherMatch")}
+          query={query}
+          onClear={() => setQuery("")}
+        />
       ) : (
         <Sheet>
           <ColumnNames className={cn("grid gap-x-2 px-4 @2xl:gap-x-6", columns(usage))}>

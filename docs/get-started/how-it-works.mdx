@@ -17,15 +17,15 @@ Next, you might try to increase the replica count directly in Zeabur OSS. Zeabur
 
 You change the replica count from 2 to 3 and click **Review changes**. Zeabur OSS shows the diff it would write to the cluster. Nothing in the cluster has changed yet.
 
-While you're getting a glass of water, a teammate uses `kubectl` to change the image in the same Deployment. When you return and click Apply, Zeabur OSS rejects the change and asks you to review it again. The new diff uses your teammate's updated version, so you won't accidentally revert the image they changed.
+While you're getting a glass of water, a teammate uses `kubectl` to change the image in the same Deployment. When you return and click **Scale to 3**, Zeabur OSS rejects the change and asks you to review it again. The new diff uses your teammate's updated version, so you won't accidentally revert the image they changed.
 
-Reviewed changes also expire if you leave them too long. When you see **These changes expired**, click **Review again**.
+
 
 ## You can see a service, but can't open its logs
 
-A new teammate has the **Viewer** role in `shop`. They can see services and their status, but opening **Logs** shows a permission error.
+A new teammate has the **Viewer** role in `shop`. They can see services and their status, but there is no **Logs** tab, only **Events**.
 
-Every time Zeabur OSS reads from or writes to the cluster, it uses the signed-in user's identity. Kubernetes RBAC determines what that user can do. The **Viewer** role can't read logs or secrets, so Zeabur OSS can't read them either. Zeabur OSS has no cluster permissions of its own and can't grant anyone extra access.
+Every time Zeabur OSS reads or changes a project, it uses the signed-in user's identity. Kubernetes RBAC determines what that user can do. The **Viewer** role can't read logs or secrets, so Zeabur OSS can't read them either. Its own few permissions, such as for its copy of the Catalog, give nobody extra access.
 
 To give the new teammate access to logs, an administrator can open [Members](../cluster/members.mdx) and change their role to **Developer**. Administrators signed in with an admin account already have access to the entire cluster and don't run into this. See [Permissions](../reference/permissions.mdx) for what each role can do.
 

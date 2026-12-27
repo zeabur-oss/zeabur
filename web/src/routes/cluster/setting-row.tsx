@@ -2,7 +2,7 @@
 import type { UseMutationResult } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { isStatus, unreadWhy, type Schemas } from "@/api/client"
 import { GroupRow } from "@/components/group"
 import { useAnchor } from "@/components/part-nav"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -25,18 +25,18 @@ export function Anchor({ id, children }: { id: string; children: ReactNode }) {
 }
 
 interface Read {
-  isError: boolean
-  error: unknown
+  error: Error | null
   data?: { errors: Schemas.Status[] }
 }
 
 /** Why a setting's value is not known; the server answers with its default then. */
 export function useUnread() {
   const t = useT()
-  return ({ isError, error, data }: Read): string | undefined => {
-    const kept = data?.errors.find((e) => resourceOf(e) === "configmaps")
+  return (query: Read): string | undefined => {
+    const error = unreadWhy(query)
+    const kept = query.data?.errors.find((e) => resourceOf(e) === "configmaps")
     if (isStatus(error, 403) || isRefused(kept)) return t("clusterSettings.unreadRights")
-    return isError || kept ? t("clusterSettings.unread") : undefined
+    return error || kept ? t("clusterSettings.unread") : undefined
   }
 }
 

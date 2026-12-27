@@ -33,7 +33,7 @@ use crate::workload::Stage;
 
 /// Waiting and termination reasons that mean a container keeps failing, as the kubelet reports
 /// them in container statuses.
-const FAILING_REASONS: [&str; 9] = [
+pub(crate) const FAILING_REASONS: [&str; 9] = [
     "CrashLoopBackOff",
     "ImagePullBackOff",
     "ErrImagePull",

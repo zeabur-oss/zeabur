@@ -127,7 +127,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "@zeabur-oss/design-system": "0.1.7",
+    "@zeabur-oss/design-system": "0.1.8",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "oxc-transform-react": "0.163.0",
@@ -727,7 +727,7 @@
 
     "@xterm/xterm": ["@xterm/xterm@6.0.0", "", {}, "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="],
 
-    "@zeabur-oss/design-system": ["@zeabur-oss/design-system@0.1.7", "", { "peerDependencies": { "@base-ui/react": "^1.8.0", "class-variance-authority": "^0.7.1", "cn": "^0.4.0", "react": "^19.3.0", "react-dom": "^19.3.0", "recharts": "^3.8.0", "sonner": "^2.0.8", "tailwindcss": "^4.3.0" }, "optionalPeers": ["recharts", "sonner"] }, "sha512-j2FEFfvgACB0FgJpGL7pN2HnZWF1wP24/xxU++ZoeiX493NfYcISDSYNo9sE4DG8ptJhHaSYOESrI7t2H46oug=="],
+    "@zeabur-oss/design-system": ["@zeabur-oss/design-system@0.1.8", "", { "peerDependencies": { "@base-ui/react": "^1.8.0", "class-variance-authority": "^0.7.1", "cn": "^0.4.0", "react": "^19.3.0", "react-dom": "^19.3.0", "recharts": "^3.8.0", "sonner": "^2.0.8", "tailwindcss": "^4.3.0" }, "optionalPeers": ["recharts", "sonner"] }, "sha512-TcoQwkSIDRxv19A+MHyFXgExbhUDZMz3QVCxkOd0vaDgUW3ITE6yHkYck+APxBkPDR0lnADNJ9PxsVkNS0aOfg=="],
 
     "@zeabur-oss/release": ["@zeabur-oss/release@github:zeabur-oss/.github#04f6352", { "bin": { "zeabur-oss-release": "./release/cli.ts", "zeabur-oss-unsafe-report": "./checks/unsafe-report.ts", "zeabur-oss-levels": "./checks/levels.ts" } }, "zeabur-oss-.github-04f6352", "sha512-EY4VbD07IlZ6vnTElFNaJQNO2HMWFRwPpV1IUjH3v59eD1xYWLwYzNQUNaYE9Xg+qmGoPaj7Hj89vjVADoEFdw=="],
 

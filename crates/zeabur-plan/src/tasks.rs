@@ -3,8 +3,7 @@
 //! - **A new task** is a CronJob whose one container is a copy of the service's: its image,
 //!   variables, mounts and resources, with the person's command. The pod keeps the service's
 //!   account, security context, pull Secrets and placement, and only the volumes the container
-//!   mounts. Ports and probes are dropped. The pod labels are the task's own, so the service's
-//!   Kubernetes Services do not select its pods.
+//!   mounts. The pod leaves out the service's labels, ports and probes.
 //! - **A run now** is a Job made from the CronJob's `jobTemplate`, as `kubectl create job --from=
 //!   cronjob/<name>` makes it [kubectl-from]: annotated `cronjob.kubernetes.io/instantiate: manual`
 //!   and controlled by the CronJob, so its history limits also clean it up. It follows the
@@ -14,8 +13,6 @@
 //!
 //! [kubectl-from]: https://github.com/kubernetes/kubectl/blob/master/pkg/cmd/create/create_job.go
 //! [k8s-concurrency]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
-
-use std::collections::BTreeMap;
 
 use k8s_openapi::api::batch::v1::{CronJob, CronJobSpec, Job, JobSpec, JobTemplateSpec};
 use k8s_openapi::api::core::v1::{Container, PodSpec, PodTemplateSpec, Volume};
@@ -32,7 +29,7 @@ use crate::change::{Target, Warning};
 use crate::checks::ResourceRef;
 use crate::json::{add, remove, replace};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
-use crate::rules::{SERVICE_LABEL, service_labels};
+use crate::rules::service_labels;
 
 /// The longest CronJob name: its Jobs add 11 characters and must fit a 63-character label.
 pub const TASK_NAME_MAX: usize = 52;
@@ -97,8 +94,8 @@ impl<'a> Planner<'a> {
                 "name",
             ));
         }
-        let container = Self::container(found, task.from, task.container)?;
-        let spec = found.pod_spec().cloned().unwrap_or_default();
+        let container = self.container(found, task.from, task.container)?;
+        let spec = self.pod_spec(found)?;
         let pod = task_pod(&spec, &container.spec, task.command, &task.from.name)?;
         let mut labels = service_labels(task.name);
         labels.insert(LABEL_TASK_OF.to_owned(), task.from.name.clone());
@@ -121,13 +118,7 @@ impl<'a> Planner<'a> {
                 job_template: JobTemplateSpec {
                     spec: Some(JobSpec {
                         template: PodTemplateSpec {
-                            metadata: Some(ObjectMeta {
-                                labels: Some(BTreeMap::from([(
-                                    SERVICE_LABEL.to_owned(),
-                                    task.name.to_owned(),
-                                )])),
-                                ..ObjectMeta::default()
-                            }),
+                            metadata: None,
                             spec: Some(pod),
                         },
                         ..JobSpec::default()
@@ -282,7 +273,9 @@ impl<'a> Planner<'a> {
                 kind: WorkloadKind::CronJob,
                 name: name.to_owned(),
             };
-            let found = Self::container(Workload::CronJob(cron_job), &reference, None)?.spec;
+            let found = self
+                .container(Workload::CronJob(cron_job), &reference, None)?
+                .spec;
             let current = StartCommand::of(
                 &found.command.unwrap_or_default(),
                 &found.args.unwrap_or_default(),

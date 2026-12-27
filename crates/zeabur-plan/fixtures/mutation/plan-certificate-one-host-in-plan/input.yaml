@@ -1,0 +1,7 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: web, namespace: demo, uid: web-uid, resourceVersion: "9"}
+spec:
+  rules:
+    - host: a-b.example.test
+    - host: a.b.example.test

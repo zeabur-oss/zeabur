@@ -5,7 +5,12 @@ import { type ComponentProps, createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
-import { isOtherRefused, MainInputs, OtherInputs } from "@/components/component-inputs"
+import {
+  isOtherRefused,
+  MainInputs,
+  OtherInputs,
+  suggestedDraft,
+} from "@/components/component-inputs"
 
 const input = (
   name: string,
@@ -32,6 +37,15 @@ const release = (patch: Partial<Schemas.ComponentRelease>): Schemas.ComponentRel
   write: false,
   problems: [],
   ...patch,
+})
+
+test("a suggestion keeps other choices and never replaces a saved value", () => {
+  const draft = (layer: Schemas.ComponentRelease["layer"]) =>
+    suggestedDraft({ releases: [release({ layer })], secrets: [] }, "longhorn", "replicas", 2)
+  expect(draft({ csi: { replicas: 1 } })).toEqual({})
+  expect(draft({ csi: { enabled: true } })).toEqual({
+    longhorn: { releases: { longhorn: { csi: { enabled: true, replicas: 2 } } } },
+  })
 })
 
 const refusal = (at: string, what: string): Schemas.ReleaseProblem => ({

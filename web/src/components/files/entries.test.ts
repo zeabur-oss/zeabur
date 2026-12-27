@@ -12,6 +12,7 @@ import {
   toLineFeeds,
   withLineEndsOf,
 } from "@/components/files/entries"
+import { canDrop } from "@/components/files/use-dropping"
 import { nameOf } from "@/api/paths"
 
 const entry = (path: string, more: Partial<Listed> = {}): Listed => ({
@@ -133,4 +134,15 @@ describe("where things go in a folder", () => {
   test("what is copied in its own folder gets a free name", async () => {
     expect(await going(["a.txt"], "skip", true)).toEqual([["/c/a-2.txt", false]])
   })
+})
+
+test("a move needs a new parent outside every dragged folder", () => {
+  const folder = entry("/app/src", { folder: true })
+  const local = entry("/app/file")
+  const other = entry("/tmp/other")
+  expect(canDrop([folder, local], "/app")).toBe(false)
+  expect(canDrop([folder, other], "/app/src")).toBe(false)
+  expect(canDrop([folder, other], "/app/src/sub")).toBe(false)
+  expect(canDrop([folder, other], "/app/src2")).toBe(true)
+  expect(canDrop([local, other], "/app")).toBe(true)
 })

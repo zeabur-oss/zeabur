@@ -278,12 +278,18 @@ fn reusable(
     pod: &Pod,
     target: &str,
     mounts: &[VolumeMount],
+    image: &str,
     conventions: &Conventions,
 ) -> Option<DebugContainer> {
     let mounted = |c: &DebugContainer| mounts.iter().all(|m| c.mounts.contains(&m.mount_path));
     debug_containers_with(pod, conventions)
         .into_iter()
-        .find(|c| c.usable() && c.target.as_deref() == Some(target) && mounted(c))
+        .find(|c| {
+            c.usable()
+                && (c.state == ContainerState::Running || c.image == image)
+                && c.target.as_deref() == Some(target)
+                && mounted(c)
+        })
 }
 
 /// The ephemeral container `name` for `target` in `pod`.
@@ -378,7 +384,7 @@ pub fn debug_container_with(
         ));
     }
     let mounts = debug_mounts(pod, &target);
-    if let Some(reused) = reusable(pod, &target, &mounts, conventions) {
+    if let Some(reused) = reusable(pod, &target, &mounts, image, conventions) {
         return Ok(Plan {
             objects: Vec::new(),
             impact: Vec::new(),
@@ -940,6 +946,33 @@ mod tests {
         let name = |made_at| added(&debug_container(&pod(), None, "b", made_at).unwrap()).name;
         assert_eq!(name("t1"), name("t1"));
         assert_ne!(name("t1"), name("t2"));
+    }
+
+    #[test]
+    fn a_starting_debug_container_must_match_the_requested_image() {
+        let mut pod = pod();
+        let first = debug_container(&pod, None, "old", "first").unwrap();
+        let container = added(&first);
+        let name = container.name.clone();
+        pod.spec.as_mut().unwrap().ephemeral_containers = Some(vec![container]);
+        for state in [
+            json!({}),
+            json!({"waiting": {"reason": "ImagePullBackOff"}}),
+        ] {
+            pod.status.as_mut().unwrap().ephemeral_container_statuses = statuses(json!([{
+                "name": name, "image": "old", "imageID": "", "ready": false,
+                "restartCount": 0, "state": state
+            }]));
+            let retry = debug_container(&pod, None, "new", "retry").unwrap();
+            assert_eq!(added(&retry).image.as_deref(), Some("new"));
+        }
+        pod.status.as_mut().unwrap().ephemeral_container_statuses = statuses(json!([{
+            "name": name, "image": "old", "imageID": "", "ready": true,
+            "restartCount": 0, "state": {"running": {}}
+        }]));
+        let running = debug_container(&pod, None, "new", "retry").unwrap();
+        assert!(matches!(running.warnings.as_slice(),
+            [Warning::DebugContainerReused { container, .. }] if *container == name));
     }
 
     #[test]

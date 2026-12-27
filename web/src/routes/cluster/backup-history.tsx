@@ -218,9 +218,11 @@ function EntryMenu({
             <MenuItem render={<a href={backupDownloadUrl(backup)} download />}>
               {t("clusterBackups.download")}
             </MenuItem>
-            <MenuItem disabled={!gate.open} onClick={() => onRestore(backup)}>
-              {t("clusterBackups.history.restore")}
-            </MenuItem>
+            {gate.open ? (
+              <MenuItem onClick={() => onRestore(backup)}>
+                {t("clusterBackups.history.restore")}
+              </MenuItem>
+            ) : null}
           </>
         ) : null}
       </MenuContent>

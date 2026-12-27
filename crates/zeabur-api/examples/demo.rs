@@ -25,8 +25,8 @@
 //! `services/proxy` in `ZEABUR_DEMO_FORBID` refuses the sample metrics store, whose history and
 //! disk use are made up like the live usage. A system-upgrade-controller Plan resolves a newer
 //! patch, so the cluster page shows one; the demo makes no outbound request: domains resolve from a
-//! fixed table (`dns`), and every image is read from a made-up registry (`Registry`) that says it
-//! listens on 8080 as user 101.
+//! fixed table (`dns`), every image is read from a made-up registry (`Registry`) that says it
+//! listens on 8080 as user 101, and the services' sites answer from a table (`FakeSites`).
 //!
 //! Velero runs with a location on R2, a daily schedule and a week of backups, the newest failed:
 //! `ZEABUR_DEMO_VELERO=none` leaves it uninstalled, `location` keeps only the location. Each backup
@@ -118,13 +118,16 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use axum::http::Uri;
 use axum::http::request::Parts;
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::own_terminal::{App, Kubectl, Output, OwnTerminal};
+use zeabur_api::services::response::Sites;
 use zeabur_core::problem::{Problem, Status};
+use zeabur_http::{Answered, Unanswered};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
@@ -443,6 +446,38 @@ fn dns() -> zeabur_api::resolve::Fixed {
         ]
         .map(|(name, address)| (name.to_owned(), vec![address.to_owned()])),
     ))
+}
+
+/// What the services' sites answer, by host: shop is up, blog has nothing at `/`, stats is behind
+/// a server that is down, pay does not answer in time, and shop's API shows its maintenance page.
+struct FakeSites;
+
+impl Sites for FakeSites {
+    fn ask(
+        &self,
+        uri: Uri,
+        _served: Vec<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<Answered, Unanswered>> + Send + '_>> {
+        let (status, millis) = match uri.host() {
+            Some("shop.example.com") => (200, 182),
+            Some("billing.example.com") => (200, 96),
+            Some("blog.example.com") => (404, 74),
+            Some("stats.example.com") => (502, 41),
+            Some("api.shop.example.com") => (503, 38),
+            Some("pay.example.com") => {
+                return Box::pin(async {
+                    tokio::time::sleep(zeabur_http::DEADLINE).await;
+                    Err(Unanswered::Timeout)
+                });
+            }
+            _ => return Box::pin(std::future::ready(Err(Unanswered::Other))),
+        };
+        let after = std::time::Duration::from_millis(millis);
+        Box::pin(async move {
+            tokio::time::sleep(after).await;
+            Ok(Answered { status, after })
+        })
+    }
 }
 
 /// Blog's docs, deployed from Git: its first image is still being built
@@ -827,6 +862,30 @@ fn agent_builder() -> DynamicObject {
             "lastTransitionTime": "2026-10-23T08:00:00Z"}]}
     }))
     .expect("a ClusterBuilder")
+}
+
+/// Two directories of the same branch publish the same image.
+fn geoip_builds() -> impl Iterator<Item = DynamicObject> {
+    ["city","country"].into_iter().flat_map(|dir| {
+        let name = format!("geoip-{dir}");
+        let at = if dir == "city" { "2026-10-26T07:30:00Z" } else { "2026-10-26T08:34:00Z" };
+        [
+            from(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1","kind":"Build",
+                "metadata":{"name":name,"namespace":"analytics","resourceVersion":"3"},
+                "spec":{"builderRef":"dockerfile","source":{"type":"git","contextDir":format!("services/{dir}"),
+                    "git":{"url":"https://github.com/example/geoip.git","ref":"main"}},
+                    "output":{"image":"ghcr.io/example/analytics-geoip"}},
+                "status":{"latestImage": format!("ghcr.io/example/analytics-geoip:{dir}")}
+            })),
+            from(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
+                "metadata":{"name":format!("{name}-1"),"namespace":"analytics","creationTimestamp":at},
+                "spec":{"buildRef":name,"revision":"1ce75d01b6978863647da42557a707a479da3a51"},
+                "status":{"phase":"Succeeded","completionTime":at}
+            }))
+        ]
+    })
 }
 
 /// Lab's storefront, built from its Dockerfile, whose image declares a port the service has no
@@ -1458,6 +1517,13 @@ fn state() -> State {
                 true,
             )
         }])
+        .chain([ServedResource::readable(
+            "autoscaling",
+            "v2",
+            "horizontalpodautoscalers",
+            "HorizontalPodAutoscaler",
+            true,
+        )])
         .chain([ServedResource {
             verbs: ["create", "get", "list", "patch"].map(str::to_owned).to_vec(),
             ..ServedResource::readable(
@@ -1592,6 +1658,8 @@ fn state() -> State {
                     "resources": {"requests": {"cpu": "100m", "memory": "512Mi"},
                         "limits": {"cpu": "1", "memory": "512Mi"}}},
                 "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                    "conditions": [{"type": "Ready", "status": "True", "message": "",
+                        "reason": "ClusterIsReady", "lastTransitionTime": created("orders")}],
                     "currentPrimary": "orders-1", "writeService": "orders-rw"}
             })),
             // Orders' backups: one done, and one the plugin never wrote back, stuck in `started`.
@@ -1837,6 +1905,7 @@ fn state() -> State {
         .chain(demo_components())
         .chain(live)
         .chain(docs_build())
+        .chain(geoip_builds())
         .chain(cdn_key())
         .chain(outside_keys())
         .chain([storefront_build(), agent_builder()])
@@ -1851,6 +1920,7 @@ fn state() -> State {
         .chain(alerting())
         .chain(cluster_issuers())
         .chain(edited_chart())
+        .chain(longhorn_install())
         .chain([helm_chart_config_crd()])
         .collect(),
         // The metrics store where Zeabur's recommendation installs it.
@@ -2273,13 +2343,14 @@ fn autoscalers(state: &mut State) {
     })));
 }
 
-/// KEDA has more webhooks on workdays and while a queue is long, and starts the daily rollup only
-/// at night.
+/// KEDA has more webhooks on workdays and while a queue is long, starts the daily rollup only at
+/// night, and starts the uploader when files wait. 71 deliveries wait now, and no file.
 fn scaling(state: &mut State) {
     let scaled = |namespace: &str, name: &str, spec: Value, active: &str| -> DynamicObject {
         from(json!({
             "apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject",
             "metadata": {"name": name, "namespace": namespace, "resourceVersion": "1",
+                "uid": format!("scaledobject-{name}"),
                 "labels": {"app.kubernetes.io/name": name, "zeabur.com/service": name}},
             "spec": spec,
             "status": {"conditions": [{"type": "Ready", "status": "True"},
@@ -2306,6 +2377,44 @@ fn scaling(state: &mut State) {
             "maxReplicaCount": 1, "triggers": [hours("0 2 * * *", "0 4 * * *", "1")]}),
         "False",
     ));
+    state.dynamic.push(scaled(
+        "analytics",
+        "uploader",
+        json!({"scaleTargetRef": {"name": "uploader"}, "minReplicaCount": 0,
+            "maxReplicaCount": 4, "triggers": [{"type": "redis", "metadata": {
+                "address": "query-cache:6379", "listName": "uploads", "listLength": "20"}}]}),
+        "False",
+    ));
+    let autoscaler = |namespace: &str, name: &str, reads: &str, metrics: Value| -> DynamicObject {
+        from(json!({
+            "apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+            "metadata": {"name": format!("keda-hpa-{name}"), "namespace": namespace,
+                "resourceVersion": "1",
+                "ownerReferences": [{"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject",
+                    "name": name, "uid": format!("scaledobject-{name}"), "controller": true}]},
+            "spec": {"maxReplicas": 8, "scaleTargetRef": {"apiVersion": "apps/v1",
+                "kind": "Deployment", "name": name}},
+            "status": {"desiredReplicas": 2, "currentReplicas": 2, "currentMetrics": metrics,
+                "conditions": [{"type": "AbleToScale", "status": "True"},
+                               {"type": "ScalingActive", "status": reads}]}
+        }))
+    };
+    let metric = |name: &str, average: &str| {
+        json!({"type": "External", "external": {"metric": {"name": name},
+            "current": {"averageValue": average}}})
+    };
+    state.dynamic.push(autoscaler(
+        "payments",
+        "webhooks",
+        "True",
+        json!([
+            metric("s0-cron-Asia-Taipei-09xx1-5-018xx1-5", "2"),
+            metric("s1-rabbitmq-deliveries", "35500m")
+        ]),
+    ));
+    state
+        .dynamic
+        .push(autoscaler("analytics", "uploader", "False", json!([])));
 }
 
 /// The shop's main domain is checked; the exporter runs where Zeabur Catalog installs it.
@@ -3360,7 +3469,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 })
                 .collect();
             let mut values = Vec::new();
-            let mut first_oom = None;
             for t in (start..=end).step_by(usize::try_from(step).unwrap_or(1)) {
                 if t < run.from || t > run.to || (!run.pod.ready && t > end - 40 * 60) {
                     continue;
@@ -3374,9 +3482,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 );
                 let cycle = (t + phase) / period;
                 let killed = leaks && (t - step + phase) / period != cycle;
-                if killed && first_oom.is_none() {
-                    first_oom = Some(t);
-                }
                 let value = if promql.contains("container_cpu_usage_seconds_total") {
                     cpu_request * cpu_share * walk * daily / 1000.0
                 } else if promql.contains("container_memory_working_set_bytes") {
@@ -3389,10 +3494,10 @@ fn store(path: &str) -> Result<Value, Status> {
                             * noise.next().mul_add(0.08, 0.9)
                             * daily.mul_add(0.05, 0.97)
                     }
-                } else if promql.contains("restarts_total") {
-                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
+                } else if promql.contains("OOMKilled") {
+                    f64::from(u8::from(killed))
                 } else {
-                    f64::from(u8::from(first_oom.is_some()))
+                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
                 };
                 values.push(json!([t, value.to_string()]));
             }
@@ -3403,7 +3508,7 @@ fn store(path: &str) -> Result<Value, Status> {
 }
 
 /// The sample store's answers about requests: a daily curve, and a burst of 5xx with slower answers
-/// half an hour ago.
+/// half an hour ago. A service without a ready replica has answered with 5xx for ten minutes.
 #[expect(
     clippy::cast_precision_loss,
     reason = "Unix seconds and indexes are far below 2^52"
@@ -3418,6 +3523,15 @@ fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
     }
     let per_minute = (hash(service) % 240 + 30) as f64;
     let burst = |t: i64| (end - 36 * 60..end - 28 * 60).contains(&t);
+    let namespace = label(promql, "namespace=\"");
+    let mut pods = PODS
+        .get()
+        .into_iter()
+        .flatten()
+        .filter(|p| p.namespace == namespace && p.app == service)
+        .peekable();
+    let down = pods.peek().is_some() && pods.all(|p| !p.ready);
+    let failing = |t: i64| down && t >= end - 10 * 60;
     if start == 0 {
         return instant(json!([
             {"metric": {"quantile": "0.5"}, "value": [end, "0.038"]},
@@ -3443,15 +3557,17 @@ fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
     };
     let all = per_minute * (step as f64 / 60.0);
     let result = if promql.contains("service_requests_counted") {
-        json!([series(
-            "namespace",
-            label(promql, "namespace=\""),
-            &|_, _| 1.0
-        )])
+        json!([series("namespace", namespace, &|_, _| 1.0)])
     } else if promql.contains("service_requests{") {
         json!([
-            series("code", "2xx", &|_, w| (all * w).round()),
-            series("code", "5xx", &|t, w| if burst(t) {
+            series("code", "2xx", &|t, w| if failing(t) {
+                0.0
+            } else {
+                (all * w).round()
+            }),
+            series("code", "5xx", &|t, w| if failing(t) {
+                (all * w).round()
+            } else if burst(t) {
                 (all * w * 0.12).round()
             } else {
                 0.0
@@ -3847,6 +3963,44 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
     series
 }
 
+/// `ZEABUR_DEMO_LONGHORN`: a cluster that can keep more copies.
+fn longhorn_install() -> Vec<DynamicObject> {
+    use zeabur_catalog_engine::steps::{ChartRelease, chart_object, dynamic, label_release};
+
+    if std::env::var_os("ZEABUR_DEMO_LONGHORN").is_none() {
+        return Vec::new();
+    }
+    let catalog = zeabur_catalog::api::fixture().expect("demo catalog");
+    let file = catalog.components.get("longhorn").expect("Longhorn");
+    let release = file
+        .declaration
+        .release("longhorn")
+        .and_then(zeabur_catalog::format::component::Release::helm)
+        .expect("Longhorn chart");
+    let mut chart = chart_object(
+        &ChartRelease {
+            name: release.helm_name(),
+            namespace: &release.namespace,
+            chart: &release.chart,
+            repo: release.repo.as_deref(),
+            version: &release.version,
+        },
+        &release.values,
+    )
+    .expect("Longhorn values");
+    label_release(&mut chart.metadata, &file.id, &release.name);
+    vec![
+        from_typed(dynamic(&chart).expect("HelmChart")),
+        from(json!({
+            "apiVersion":"apps/v1","kind":"DaemonSet",
+            "metadata":{"namespace":release.namespace,"name":"longhorn-manager","labels":{"app":"longhorn-manager","app.kubernetes.io/instance":release.helm_name()}},
+            "spec":{"selector":{"matchLabels":{"app":"longhorn-manager"}},"template":{"spec":{
+                "containers":[{"name":"longhorn-manager"}],"tolerations":[{"operator":"Exists"}]
+            }}}
+        })),
+    ]
+}
+
 /// k3s's own pods in kube-system.
 /// `ZEABUR_DEMO_EDITED`: Trivy Operator's `HelmChart`, whose version kubectl changed.
 fn edited_chart() -> Option<DynamicObject> {
@@ -4083,7 +4237,8 @@ fn rke2(s: &mut State) {
     }
 }
 
-/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked.
+/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked, five of them
+/// after attacks on the shop and its API, and an attack on the shop that it only recorded.
 fn crowdsec(s: &mut State) {
     let namespace = "crowdsec";
     s.dynamic.push(component_workload(
@@ -4196,6 +4351,33 @@ fn crowdsec(s: &mut State) {
         })
     })
     .collect();
+    let on = |mut alert: Value, host: &str| {
+        let events = json!([{"meta": [{"key": "target_fqdn", "value": host}]}]);
+        if let Some(fields) = alert.as_object_mut() {
+            fields.insert("events".to_owned(), events);
+        }
+        alert
+    };
+    let targets = [
+        "shop.example.com",
+        "shop.example.com",
+        "api.shop.example.com",
+        "shop.example.com",
+        "api.shop.example.com",
+    ];
+    let mut attacks: Vec<Value> = alerts
+        .iter()
+        .zip(targets)
+        .map(|(alert, host)| on(alert.clone(), host))
+        .collect();
+    attacks.push(on(
+        json!({
+            "scenario": "crowdsecurity/http-crawl-non_statics",
+            "source": {"scope": "Ip", "value": "198.51.100.42", "cn": "JP"},
+            "created_at": (now - SignedDuration::from_hours(30)).to_string(), "decisions": null
+        }),
+        "shop.example.com",
+    ));
     let lapi = "crowdsec/crowdsec-lapi-0";
     let agent = "crowdsec/crowdsec-agent-0 cscli metrics show acquisition -o json";
     let answers = [
@@ -4209,12 +4391,16 @@ fn crowdsec(s: &mut State) {
             json!(alerts),
         ),
         (
+            format!("{lapi} timeout -s KILL 20 cscli alerts list --since 7d --limit 100 -o json"),
+            json!(attacks),
+        ),
+        (
             format!("{lapi} cscli bouncers list -o json"),
             json!([{"name": "traefik", "type": "Crowdsec-Bouncer-Traefik-Plugin", "revoked": false, "last_pull": now.to_string()}]),
         ),
         (
             agent.to_owned(),
-            json!({"acquisition": {"file:/var/log/containers/traefik.log": {"reads": 48_213}}}),
+            json!({"acquisition": {"file:/var/log/containers/traefik.log": {"reads": 48_213, "parsed": 48_213}}}),
         ),
     ];
     s.stream_output.extend(
@@ -4834,8 +5020,65 @@ fn finish_builds(s: &mut State, now: Timestamp) {
     }
 }
 
+fn mount_web_files(state: &mut State) {
+    let Some(shop) = state.objects.get_mut("shop") else {
+        return;
+    };
+    let Some(template) = shop
+        .deployments
+        .iter()
+        .find(|d| d.metadata.name.as_deref() == Some("web"))
+        .and_then(|d| d.spec.as_ref()?.template.spec.as_ref())
+    else {
+        return;
+    };
+    let Some(web) = template.containers.iter().find(|c| c.name == "web") else {
+        return;
+    };
+    for pod in &mut shop.pods {
+        let Some(name) = pod
+            .metadata
+            .name
+            .as_deref()
+            .filter(|name| name.starts_with("web-7c9d8-"))
+        else {
+            continue;
+        };
+        let Some(spec) = pod.spec.as_mut() else {
+            continue;
+        };
+        let Some(container) = spec.containers.iter_mut().find(|c| c.name == "web") else {
+            continue;
+        };
+        if container.volume_mounts == web.volume_mounts {
+            continue;
+        }
+        container.volume_mounts.clone_from(&web.volume_mounts);
+        spec.volumes.clone_from(&template.volumes);
+        let key = format!("shop/{name}");
+        let Some(mut files) = pod_files().remove(&key) else {
+            continue;
+        };
+        for mount in web
+            .volume_mounts
+            .iter()
+            .flatten()
+            .filter(|m| m.sub_path.as_deref() == Some("file"))
+        {
+            let text = shop
+                .config_maps
+                .iter()
+                .find(|c| c.metadata.name.as_ref() == Some(&mount.name))
+                .and_then(|c| c.data.as_ref()?.get("file"));
+            files.file(&mount.mount_path, text.map_or("hidden", String::as_str));
+        }
+        state.files.insert(key, files);
+    }
+}
+
 fn kubelet(cluster: MemoryCluster) {
     controller(cluster, 700, |s| {
+        mount_web_files(s);
         let now = clock().to_string();
         for objects in s.objects.values_mut() {
             for pod in &mut objects.pods {
@@ -5283,6 +5526,18 @@ async fn main() -> std::io::Result<()> {
             ..zeabur_api::settings::GitHubSettings::default()
         },
     };
+    controller(cluster.clone(), 500, |s| {
+        for db in &mut s.dynamic {
+            if db
+                .types
+                .as_ref()
+                .is_some_and(|t| t.kind == "PerconaServerMongoDB")
+            {
+                let generation = db.metadata.generation.unwrap_or(1);
+                set_status(db, "observedGeneration", json!(generation));
+            }
+        }
+    });
     kubelet(cluster.clone());
     upload_controller(cluster.clone(), fake_registry().await?);
     if !matches!(velero_mode().as_str(), "none" | "location") {
@@ -5321,6 +5576,7 @@ async fn main() -> std::io::Result<()> {
         clock,
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
+        sites: Some(Arc::new(FakeSites)),
         terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
         s3_endpoint: Some(fake_s3().await?),

@@ -47,9 +47,9 @@ Zeabur OSS then takes you to the service page.
 
 ## Open the address
 
-In the service's **Overview** tab, wait for the state to show **Running**. Then open **Networking** and click the domain. The browser displays the Nginx welcome page.
+In the service's **Overview** tab, wait for the state to show **Running**. Then open **Networking**, click the domain, and click **Open site**. The browser displays the Nginx welcome page.
 
-If **This address only supports HTTP** appears below the domain, the cluster isn't configured to issue certificates automatically. Open the address with `http://`. For HTTPS, ask an administrator to configure a cert-manager issuer.
+If **No HTTPS** appears below the domain, the cluster isn't configured to issue certificates automatically. Open the address with `http://`. For HTTPS, ask an administrator to configure a cert-manager issuer.
 
 Go to **Logs** to see the access log from opening the page.
 
@@ -69,7 +69,7 @@ kubectl -n hello get deploy,svc,ingress -l app.kubernetes.io/name=web
 
 The Namespace has `zeabur.com/project=true`, the Deployment's `READY` value is `1/1`, and the Ingress's `HOSTS` value is the domain you entered.
 
-These are standard Kubernetes objects. You can create the same service with `kubectl apply` without Zeabur OSS. For the full YAML, see “Do the same with kubectl” in [Deploy a container image](../deploy/image.mdx).
+These are standard Kubernetes objects. You can create the same service with `kubectl apply` without Zeabur OSS. For a longer YAML with variables and HTTPS, see “Do the same with kubectl” in [Deploy a container image](../deploy/image.mdx).
 
 ## If the page doesn't load
 
@@ -78,11 +78,10 @@ These are standard Kubernetes objects. You can create the same service with `kub
 | The replica never becomes ready, and events say the image can't be pulled | Check the image name and version for typos, and whether the node can reach Docker Hub |
 | The replica count stays at 0, and events mention Pod Security | Check that **Compatible** is selected for an image that needs root. If the project still enforces `restricted`, ask an administrator to change the project's Pod Security level to `baseline` |
 | The service is `1/1` ready, but the address doesn't open | Check that DNS points to the cluster's entry point and **Port** is `8080` |
-| **These changes expired** appears when you apply | Click **Review again**, review the new diff, and apply |
 
 ## Clean up
 
-In the upper-right corner of the `web` service, open **More** and select **Delete service**. Zeabur OSS lists the objects to delete first: the Deployment, Service, and Ingress. Review the list, then apply.
+In the upper-right corner of the `web` service, open **More** and select **Delete service**. Zeabur OSS lists the objects to delete first: the Deployment, Service, and Ingress. Review the list, enter `web`, then click **Delete**.
 
 To delete the project too, open the project's **Settings** and click **Delete** in the **Delete project** row at the bottom. Review what will be deleted, then enter `hello` to confirm. See [Delete a project](../configure/delete-project.mdx). **Remove from Zeabur OSS** in the same section only removes the project label. The Namespace and everything in it remain.
 

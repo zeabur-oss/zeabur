@@ -13,6 +13,7 @@ export const buildOps: OpsOf<
   | "archiveDigest"
   | "buildOptions"
   | "setBuild"
+  | "chooseBuild"
   | "removeBuild"
   | "createBuiltService"
   | "compose"
@@ -39,6 +40,10 @@ export const buildOps: OpsOf<
   setBuild: {
     sentence: (t, c) => t(SET_BUILD[c.build.source.type], c.workload.name),
     action: (t) => t("action.connectGit"),
+  },
+  chooseBuild: {
+    sentence: (t, c) => t("confirm.chooseBuild", c.container, c.build),
+    action: (t) => t("builds.useSource"),
   },
   removeBuild: {
     sentence: (t, c) => t("confirm.removeBuild", c.workload.name),

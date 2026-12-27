@@ -74,3 +74,12 @@ test("a reservation above its limit and an amount without a unit it knows are re
   expect(amountProblem(typed, "memoryRequest")).toBeUndefined()
   expect(amountProblem({ ...typed, memoryLimit: "lots" }, "memoryLimit")).toBe("quantity")
 })
+
+test("a typed memory limit can reach the project maximum but cannot exceed it", () => {
+  const values = computeOf(service)
+  const maximum = 256 * 2 ** 20
+  expect(computeValid(values, maximum)).toBe(true)
+  expect(computeValid(values, maximum - 1)).toBe(false)
+  expect(computeValid(values)).toBe(true)
+  expect(computeValid({ ...values, replicas: "3" }, maximum - 1, values)).toBe(true)
+})

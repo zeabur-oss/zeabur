@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import * as api from "../api.ts"
-import { expect, test } from "../fixtures.ts"
+import { expect, pageBar, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, signInAdmin } from "./members.ts"
 
@@ -73,14 +73,14 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
       await deploy(developer, broken, "no-such-branch-e2e")
       made.push(broken)
       await developer.goto(servicePath(broken))
-      const status = developer.getByRole("region", { name: "Status" })
+      const status = pageBar(developer).getByRole("status")
       await expect(status).toContainText("Build failed", { timeout: 120_000 })
       const main = developer.getByRole("main")
       const message = "no branch or tag `no-such-branch-e2e`"
-      await main.getByRole("button", { name: "Why and what to do" }).click()
-      await expect(developer.getByRole("dialog")).toContainText(message, { timeout: 60_000 })
-      await developer.keyboard.press("Escape")
-      await main.getByRole("link", { name: "See the build" }).click()
+      await main.getByRole("button", { name: "See the diagnosis" }).click()
+      const why = developer.getByRole("dialog")
+      await expect(why).toContainText(message, { timeout: 60_000 })
+      await why.getByRole("link", { name: "See the build" }).click()
       await expect(main).toContainText("Can't get the source")
       await expect(main).toContainText(message)
     })
@@ -93,7 +93,7 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
     const servicePage = servicePath(name)
     await test.step("the service is building, not failing to pull its image", async () => {
       await developer.goto(servicePage)
-      const status = developer.getByRole("region", { name: "Status" })
+      const status = pageBar(developer).getByRole("status")
       await expect(status).toContainText(/Building|Running/, { timeout: 60_000 })
       await expect(status).not.toContainText("Failed")
     })

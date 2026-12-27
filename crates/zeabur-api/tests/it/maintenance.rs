@@ -638,18 +638,19 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(named(&body), "{body}");
 
-        // The project reads, its pods do not.
         cluster.update(|s| {
             s.failing_namespaces.clear();
             s.broken.insert("list pods".to_owned());
         });
         let (_, body) = send(&app(&cluster), "GET", path, None).await;
         let errors = body["errors"].as_array().unwrap();
-        assert!(
-            errors
-                .iter()
-                .any(|e| e["code"] == 503 && e["details"]["kind"] == "pods"),
-            "{body}"
-        );
+        for project in ["shop", "blog"] {
+            assert!(
+                errors.iter().any(|e| e["code"] == 503
+                    && e["details"]["kind"] == "namespaces"
+                    && e["details"]["name"] == project),
+                "{body}"
+            );
+        }
     }
 }

@@ -15,7 +15,7 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作集群，只通过 TCP 6443 �
 - 电脑上已经安装 [kubectl](https://kubernetes.io/docs/tasks/tools/)。要上传文件夹的话，还要安装 [zeaburctl](../reference/zeaburctl.mdx)。
 - 你或令牌在 `shop` 中是**开发者**。**查看者**不能连接，也不能上传。
 - 你的电脑或 CI runner 能访问 kube-apiserver 的 TCP 6443。
-- 如果要上传文件夹，集群中需要已安装 Zeabur Builder。
+- 如果要上传文件夹，集群中要装好 Zeabur Builder。构建完成后要自动部署，还要装好 Keel。
 
 ## 从自己的电脑连接
 
@@ -70,7 +70,7 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作集群，只通过 TCP 6443 �
    )
    ```
 
-   `kubectl` 是 Zeabur 开源版为 kubelogin 在 Zeabur Identity 注册的客户端。要保留 `--oidc-use-access-token`，kube-apiserver 只接受 Zeabur Identity 的访问令牌，不接受 ID 令牌。
+   `kubectl` 是 Zeabur 开源版为 kubelogin 在 Zeabur Identity 注册的客户端。要保留 `--oidc-use-access-token`，kube-apiserver 只接受 Zeabur Identity 的访问令牌，不接受 ID 令牌。如果 Zeabur Identity 的证书由私有 CA 签发，而你的电脑不信任这个 CA，在 `args` 中加上 `--certificate-authority=<ca.crt 的路径>`，下面给 Agent 用的 `args` 也一样。
 
 3. 登录。第一条 kubectl 命令会在浏览器中打开 Zeabur Identity 的登录页。
 
@@ -185,7 +185,7 @@ zeaburctl up --service web
 
 `gh release download` 不指定 tag 时会下载最新版本。要固定版本，就在 `download` 后面加上 tag，例如 `v0.3.3`。如果还要验证签名，见[发行文件与验证](../reference/releases.mdx)。
 
-在 CI 中命令不会提问，所以必须提供 `--service`；kubeconfig 默认不在某个项目时，还要提供 `--project`。`--yes` 让第一次运行时能创建服务；不加的话，服务不存在时命令就会停下。`--port` 只对新服务有效，新服务没有设置的话，就不接受连接。服务已经存在时，命令不改服务的构建设置。
+在 CI 中命令不会提问，所以必须提供 `--service`；kubeconfig 没有指定项目、又有多个项目时，还要提供 `--project`。`--yes` 让第一次运行时能创建服务；不加的话，服务不存在时命令就会停下。`--port` 只对新服务有效，新服务没有设置的话，就不接受连接。服务已经存在时，命令不改服务的构建设置。
 
 ## 连接失败时
 

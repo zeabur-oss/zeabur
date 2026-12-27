@@ -166,7 +166,6 @@ export function describe(
   mountsOf: MountsOf = () => [],
   startOf: StartOf = () => undefined,
 ): Description {
-  if (saysItsYaml(ask)) return describeWritten(t, ask, plan)
   const more: Record<string, string[]> = {}
   const named: Named = (names, sentence) => {
     const { text, rest } = bounded(t, names)
@@ -174,6 +173,9 @@ export function describe(
     if (rest.length > 0) more[line] = names
     return line
   }
+  const consequence = consequenceOf(t, plan.risk, ask)
+  const risk = riskOf(t, plan.risk, ask, named)
+  if (saysItsYaml(ask)) return { ...describeWritten(t, ask, plan), consequence, risk, more }
   const groups = groupsOf(t, ask, plan, podsOf, mountsOf)
   const { edits, outcomes } = groups
   const spoken = [...spokenByChanges(ask, plan, !!edits), ...warnedOf(plan)]
@@ -186,9 +188,8 @@ export function describe(
     ...rolled.map((workload) => rolling(t, workload, plan)),
     ...reach.lines,
   ]
-  const risk = riskOf(t, plan.risk, ask, named)
   return {
-    consequence: consequenceOf(t, plan.risk, ask),
+    consequence,
     risk,
     lines: [...new Set(lines)].filter((line) => !risk?.includes(line)),
     more,
@@ -375,7 +376,7 @@ function writtenCreates(changes: readonly Change[]): boolean {
 }
 
 /** Objects written as YAML, in the order the plan creates them. */
-function describeWritten(t: Translate, ask: Asked, plan: Plan): Description {
+function describeWritten(t: Translate, ask: Asked, plan: Plan) {
   const objects = plan.objects.map((o) => `${kindName(t, o.target.kind)} ${o.target.name}`)
   const [one] = plan.objects
   const lines =
@@ -384,9 +385,11 @@ function describeWritten(t: Translate, ask: Asked, plan: Plan): Description {
       : [t("create.createsMany", objects.length, t("common.list", objects))]
   return {
     lines,
-    more: {},
     commands: {},
-    action: actionOf(t, ask),
+    action:
+      one?.after && plan.objects.length === 1
+        ? actionOf(t, { changes: [{ op: "create", object: one.after }] }, plan.risk)
+        : actionOf(t, ask, plan.risk),
     said: [],
     cost: plan.objects.length > 1 ? t("create.noTransaction") : undefined,
     listsRemovals: false,

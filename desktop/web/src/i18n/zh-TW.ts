@@ -93,6 +93,7 @@ export const zhTW: Messages = {
   "desktop.clusterOpening": (name: string) => `正在開啟${latinStart(name)}${name}…`,
   "desktop.clusterOpeningBody": "正在使用 kubeconfig 連線到叢集。",
   "desktop.clusterFailed": (name: string) => `無法開啟${latinStart(name)}${name}`,
+  "desktop.clusterProxy": "Zeabur 無法使用這個 kubeconfig 設定的代理伺服器（proxy-url）。",
   "desktop.clusterRetry": "再試一次",
   "desktop.clusterBack": "選擇其他叢集",
 }

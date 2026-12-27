@@ -102,6 +102,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn apply_prunes_only_omitted_fields_owned_exclusively() {
+        contract::apply_prunes_only_omitted_fields_owned_exclusively(&cluster(), NAMESPACE).await;
+    }
+
+    #[tokio::test]
+    async fn namespace_reads_report_failures_for_the_requested_kinds() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.broken.insert("list services".to_owned());
+        });
+        assert!(cluster.namespace_workloads(NAMESPACE).await.is_ok());
+        let failed = cluster.namespace_objects(NAMESPACE).await.unwrap_err();
+        assert_eq!(failed.code(), Some(503));
+        cluster.update(|s| {
+            s.broken.clear();
+            s.granted_reads = Some(["list services".to_owned()].into());
+        });
+        assert!(cluster.namespace_objects(NAMESPACE).await.is_ok());
+        assert!(
+            cluster
+                .namespace_workloads(NAMESPACE)
+                .await
+                .unwrap_err()
+                .is_refused()
+        );
+        cluster.update(|s| s.granted_reads = Some(std::collections::BTreeSet::new()));
+        assert!(
+            cluster
+                .namespace_objects(NAMESPACE)
+                .await
+                .unwrap_err()
+                .is_refused()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_watch_requires_list_then_watch() {
+        let cluster = cluster();
+        let resource = zeabur_kube::ResourceRef::new("", "v1", "configmaps", "ConfigMap");
+        let watch =
+            || cluster.watch_object(&resource, Some(NAMESPACE), "web", Duration::from_secs(30));
+        cluster.update(|s| s.granted_reads = Some(["get configmaps".to_owned()].into()));
+        assert!(watch().next().await.unwrap().unwrap_err().is_refused());
+        cluster.update(|s| s.granted_reads = Some(["list configmaps".to_owned()].into()));
+        let mut states = watch();
+        assert!(states.next().await.unwrap().unwrap().is_none());
+        assert!(states.next().await.unwrap().unwrap_err().is_refused());
+        assert!(states.next().await.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn list_and_watch_show_secret_keys_without_get() {
+        let cluster = cluster();
+        let resource = zeabur_kube::ResourceRef::new("", "v1", "secrets", "Secret");
+        cluster.update(|s| {
+            s.granted_reads = Some(["list secrets".to_owned(), "watch secrets".to_owned()].into());
+        });
+        let mut states =
+            cluster.watch_object(&resource, Some(NAMESPACE), "db", Duration::from_secs(30));
+        assert!(states.next().await.unwrap().unwrap().is_none());
+        cluster.update(|s| {
+            s.dynamic.push(serde_json::from_value(json!({
+                "apiVersion": "v1", "kind": "Secret", "metadata": {"name": "db", "namespace": NAMESPACE},
+                "data": {"password": "dGVzdA=="}
+            })).unwrap());
+        });
+        let secret = states.next().await.unwrap().unwrap().unwrap();
+        assert_eq!(secret.data.get("data"), Some(&json!({"password": ""})));
+    }
+
+    #[tokio::test]
     async fn a_watch_follows_an_object_until_it_is_deleted() {
         contract::a_watch_follows_an_object_until_it_is_deleted(&cluster(), NAMESPACE).await;
     }
@@ -182,6 +253,108 @@ mod tests {
                 ..
             })
         )
+    }
+
+    #[tokio::test]
+    async fn a_destination_needs_a_definite_stat_answer() {
+        let to = path("/data/b.txt");
+        let key = format!(
+            "shop/web {}",
+            files::stat_command(std::slice::from_ref(&to), false).join(" ")
+        );
+        for (stdout, stderr) in [
+            ("", None),
+            ("81a4 1 0 /data/b.txt\nextra", None),
+            (
+                "",
+                Some("stat: cannot stat '/data/b.txt': Permission denied"),
+            ),
+            ("", Some("")),
+        ] {
+            let cluster = with_pod(|s| {
+                s.stream_output
+                    .insert(key.clone(), stdout.as_bytes().to_vec());
+                if let Some(message) = stderr {
+                    s.stream_error
+                        .insert(key.clone(), message.as_bytes().to_vec());
+                }
+                s.files
+                    .get_mut("shop/web")
+                    .unwrap()
+                    .file(to.as_str(), "original");
+            });
+            if stderr.is_none() {
+                assert!(matches!(
+                    files::stat(web(&cluster), &to).await,
+                    Err(FileError::Protocol(_))
+                ));
+            }
+            for how in [Transfer::Move, Transfer::Copy] {
+                let result =
+                    files::transfer(web(&cluster), how, &path("/data/a.txt"), &to, false).await;
+                assert!(result.is_err(), "{how:?} {stdout:?} {stderr:?}");
+                assert_eq!(
+                    files::read(web(&cluster), &to, 20).await.unwrap(),
+                    b"original"
+                );
+            }
+        }
+        let cluster = with_pod(|_| {});
+        assert_eq!(files::stat(web(&cluster), &to).await.unwrap(), None);
+        let stats = files::stat_all(web(&cluster), &[to, path("/data/a.txt")], false)
+            .await
+            .unwrap();
+        assert!(matches!(stats.as_slice(), [None, Some(file)] if file.size == 1));
+    }
+
+    #[tokio::test]
+    async fn only_the_temporary_replacement_starts_with_mode_0600() {
+        let cluster = with_pod(|s| {
+            s.files
+                .get_mut("shop/web")
+                .unwrap()
+                .stalled
+                .push("chown".to_owned());
+        });
+        upload(&cluster, 1, vec![Ok(vec![1])]).await.unwrap();
+        let file = path("/data/a.txt");
+        let body = futures_util::stream::iter([Ok::<_, &str>(vec![2])]);
+        let replace = files::replace(web(&cluster), &file, 1, Box::pin(body));
+        let inspect = async {
+            loop {
+                let mut ready = false;
+                cluster.update(|s| {
+                    let files = &s.files["shop/web"];
+                    if let Some(tmp) = files
+                        .nodes
+                        .keys()
+                        .find(|p| p.starts_with("/data/.zeabur-upload-"))
+                    {
+                        assert_eq!(files.rights[tmp].1, "600");
+                        assert_eq!(files.rights["/data/b.bin"].1, "644");
+                        ready = true;
+                    }
+                });
+                if ready {
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            result = replace => panic!("{result:?}"),
+            () = soon(inspect) => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn a_download_stops_at_an_invalid_header() {
+        let cluster = with_pod(|s| {
+            s.stream_output
+                .insert("shop/web".to_owned(), vec![0xFF; 128 * 1024]);
+        });
+        let result = soon(files::download(web(&cluster), &path("/data/a.txt"), 10)).await;
+        assert!(matches!(result, Err(FileError::Protocol(_))));
     }
 
     #[tokio::test]
@@ -364,6 +537,34 @@ mod tests {
     #[tokio::test]
     async fn a_kind_is_described_with_every_schema_it_refers_to() {
         contract::a_kind_is_described_with_every_schema_it_refers_to(&cluster()).await;
+    }
+
+    #[tokio::test]
+    async fn an_unnamed_service_port_reaches_its_named_target() {
+        let cluster = with_pod(|s| {
+            let objects = s.objects.get_mut(NAMESPACE).unwrap();
+            objects.namespace = NAMESPACE.to_owned();
+            objects.services.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "web", "namespace": NAMESPACE},
+                    "spec": {"ports": [{"port": 80, "targetPort": "http"}]}
+                }))
+                .unwrap(),
+            );
+            for name in ["other", "web"] {
+                s.dynamic.push(serde_json::from_value(json!({
+                    "apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
+                    "metadata": {"name": name, "namespace": NAMESPACE,
+                        "labels": {"kubernetes.io/service-name": name}},
+                    "addressType": "IPv4", "ports": [{"name": "", "port": 8080}],
+                    "endpoints": [{"addresses": ["10.0.0.1"], "targetRef": {"kind":"Pod", "name":name}}]
+                })).unwrap());
+            }
+        });
+        let target = zeabur_kube::forward::ready_pod(&cluster, NAMESPACE, "web", 80)
+            .await
+            .unwrap();
+        assert_eq!((target.pod.as_str(), target.port), ("web", 8080));
     }
 
     #[tokio::test]

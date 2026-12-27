@@ -114,3 +114,25 @@ test("without a project, Home offers to create the first one", async ({ page }) 
   await page.getByRole("link", { name: "View services already in the cluster" }).click()
   await expect(page).toHaveURL(/\/projects#other-services$/)
 })
+
+test("a clear problems list cannot vouch for projects whose services didn't load", async ({
+  page,
+}) => {
+  await noProblems(page)
+  await refuse(page, "cluster/backups")
+  await refuse(page, "members")
+  let partial = false
+  await change<Schemas.ProjectList>(page, "projects", (list) => ({
+    ...list,
+    items: list.items.map((item) => {
+      if (item.name !== "shop" || !item.workloads || "error" in item.workloads) return item
+      const error = { code: 500, reason: "InternalError", message: "Couldn't read services" }
+      return { ...item, workloads: partial ? { ...item.workloads, errors: [error] } : { error } }
+    }),
+  }))
+  await page.goto("/")
+  await expect(status(page)).toContainText("Couldn't fully check 1 project.")
+  partial = true
+  await page.reload()
+  await expect(status(page)).toContainText("Couldn't fully check 1 project.")
+})

@@ -17,7 +17,7 @@ import { useAddressState } from "@/components/route-trace"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { formatDuration } from "@/lib/format"
 import { serviceLink } from "@/lib/place"
-import { needsDns } from "@/model/domains"
+import { domainCheckLabel, needsDns } from "@/model/domains"
 import type { Service } from "@/model/service"
 import { waitingWords } from "@/routes/service/addresses"
 import { answeredWords, millisecondsOf, reasonWords } from "@/routes/service/check-words"
@@ -26,6 +26,7 @@ import { DomainWhy } from "@/routes/service/domain-why"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 interface Props {
+  shown: boolean
   project: string
   service: Service
   host?: string
@@ -33,6 +34,7 @@ interface Props {
   url?: string
   owner?: Schemas.Route
   state: DomainState
+  unread: boolean
   suffixes?: string[]
 }
 
@@ -65,12 +67,12 @@ export function DomainStatus(props: Props) {
     down: {
       health: "fail",
       word: t("trace.unreachable"),
-      since: url ? <DownFor project={project} url={url} /> : null,
+      since: props.shown && url ? <DownFor project={project} url={url} /> : null,
       actions: <LogsLink {...props} />,
     },
     address: {
       health,
-      word: said?.text ?? t("domain.checking"),
+      word: said?.text ?? t(domainCheckLabel(state.loading, props.unread)),
       since: <Since {...props} health={health} setup={setup} />,
       actions: setup ? null : <Action {...props} health={health} />,
     },
@@ -81,7 +83,7 @@ export function DomainStatus(props: Props) {
         <OverviewState {...cards[lead]} />
         {check ? <DomainTrouble check={check} /> : null}
         {check && (setup || state.dnsOpen) ? <Dns {...props} check={check} /> : null}
-        {url ? <Measured project={project} url={url} /> : null}
+        {props.shown && url ? <Measured project={project} url={url} /> : null}
       </div>
     </OverviewCard>
   )
@@ -108,7 +110,7 @@ function Dns({ host, check, suffixes, state }: Props & { check: Schemas.DomainCh
 function DownFor({ project, url }: { project: string; url: string }) {
   const t = useT()
   const { locale } = useI18n()
-  const last = useQuery(uptimeHistoryQuery(project, url, "7d")).data?.outages[0]
+  const last = useQuery(uptimeHistoryQuery(project, url, "7d", true)).data?.outages[0]
   if (!last || last.end) return null
   const why = reasonWords(t, last.reason)
   if (!last.start) return t("domainPage.downWeek", why)
@@ -169,7 +171,7 @@ function Action({ project, service, host, state, health }: Props & { health: str
   if (route && problem && fixable(problem, route))
     return <NextFix d={problem} project={project} service={service} route={route} />
   // A certificate being issued ends by itself.
-  if (!route || !host || health === "progress") return null
+  if (state.loading || !host || health === "progress") return null
   return (
     <Button variant="secondary" disabled={checking} onClick={() => onCheck(host)}>
       {checking ? t("domain.checking") : t("domain.checkAgain")}
@@ -193,7 +195,7 @@ function LogsLink({ project, service }: Props) {
 function Measured({ project, url }: { project: string; url: string }) {
   const t = useT()
   const { locale } = useI18n()
-  const domain = useQuery(uptimeQuery(project, [url])).data?.domains[0]
+  const domain = useQuery(uptimeQuery(project, [url], true)).data?.domains[0]
   const measured = domain?.measured
   if (!domain?.check || !measured) return null
   return (

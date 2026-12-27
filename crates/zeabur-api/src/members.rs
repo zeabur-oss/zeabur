@@ -24,18 +24,19 @@
 //! says whether its Deployment has that, where it can be read. An invitation for a user who
 //! already has passkeys adds one more; a reset first deletes the user's invitations, credentials
 //! and grants, in that order (each invitation could enrol a passkey into the recovered account),
-//! as `zeabur-identityctl setup-link --reset` does.
+//! matching by username. This does not clear Identity's separate setup Secret.
 //!
 //! # Removing
 //!
 //! A member is removed as Zeabur Identity's documentation says: their invitations, credentials
 //! and grants first, then the `User`, so no credential outlives the user and signs in as a new
-//! user of the same name. Nobody removes themselves here, nor their own last passkey: admin
-//! accounts sign in with a passkey only, and one lost device must not lock the only admin out.
+//! user of the same name. Nobody removes themselves here or their own last passkey, even
+//! when another sign-in method is available.
 //!
 //! # Labels and last use
 //!
-//! A `Credential`'s `spec` is immutable. Zeabur Identity keeps the name given after enrolment in
+//! Passkey and linked account specs are immutable. Passwords and their second factors change
+//! in place. Zeabur Identity keeps the name given to a passkey after enrolment in
 //! `status.label`, which takes the place of `spec.passkey.label`. It keeps the last passkey
 //! sign-in in `status.lastUsedAt` (Unix seconds). A member's last sign-in is the latest of
 //! those times and of their grants' `authTime`.

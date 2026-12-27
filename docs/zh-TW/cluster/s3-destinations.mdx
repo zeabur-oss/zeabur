@@ -42,7 +42,7 @@ description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用�
 
 ### 填入位置與金鑰
 
-在**叢集** → **備份**的**設定**按**新增存放位置**，填入：
+在**叢集** → **備份**按**新增存放位置**，填入：
 
 | 欄位 | 填寫方式 |
 | --- | --- |
@@ -90,7 +90,7 @@ description: 登錄 S3 儲存位置供資料庫、K8up 與 Velero 備份選用�
 
 更新不到的複本會繼續用舊金鑰，畫面也會列出原因：
 
-- 你無權修改那份複本。等有權限的成員再儲存一次存放位置，就會換成新金鑰。
+- 你無權修改那份複本。等有權限的成員編輯存放位置、重新填入新金鑰並儲存，就會換成新金鑰。
 - 複本沒有標明金鑰欄位。
 - 你無權列出所有 Namespace 的 Secret，所以找不到其他地方的複本。
 
@@ -147,11 +147,11 @@ stringData:
   ACCESS_SECRET_KEY: example-secret-key
 ```
 
-自己更換金鑰時，先改存放位置的 Secret，再找出每份複本，依 annotation 寫的鍵名逐一更新：
+自己更換金鑰時，先改存放位置的 Secret，再找出每份複本，依 annotation 寫的鍵名逐一更新。Velero 的那份把兩個值寫在 `cloud` 這個鍵的檔案裡，改其中的 `aws_access_key_id` 和 `aws_secret_access_key`：
 
 ```sh
 kubectl get secret -A -l zeabur.com/s3-destination=r2-backups \
-  -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,KEYS:.metadata.annotations.zeabur\.com/s3-destination-keys
+  -o 'custom-columns=NS:.metadata.namespace,NAME:.metadata.name,KEYS:.metadata.annotations.zeabur\.com/s3-destination-keys'
 ```
 
 移除存放位置就是刪掉這兩個物件。複本不受影響：
@@ -172,7 +172,7 @@ kubectl -n zeabur-s3-destinations delete configmap,secret r2-backups
 - 備份表單沒有**存放位置**選單：還沒有登錄任何存放位置。有權新增存放位置的人會看到提示，連到這個區塊。
 - 端點欄位不能留白：登錄存放位置時一定要填完整的 S3 位址，AWS S3 也一樣。
 - 存放位置存好了，備份卻失敗：到用這個存放位置的備份頁，看那次備份或存放位置的錯誤訊息。
-- 換了存放位置的金鑰，備份還在用舊的：那份複本當時沒有更新到。請有權限的成員再儲存一次存放位置。
+- 換了存放位置的金鑰，備份還在用舊的：那份複本當時沒有更新到。請有權限的成員編輯存放位置，重新填入新金鑰再儲存。
 
 ## 移除存放位置
 

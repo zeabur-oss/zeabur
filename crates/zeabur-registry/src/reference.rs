@@ -42,12 +42,12 @@ impl Reference {
             }
             _ => (DOCKER_HUB.to_owned(), name.to_owned()),
         };
-        let registry = registry_name(&registry);
-        let repository = if registry == DOCKER_HUB && !path.contains('/') {
-            format!("library/{path}")
-        } else {
-            path
-        };
+        let repository =
+            if matches!(registry.as_str(), DOCKER_HUB | "index.docker.io") && !path.contains('/') {
+                format!("library/{path}")
+            } else {
+                path
+            };
         if !valid_repository(&repository)
             || !valid_host(&registry)
             || tag.is_some_and(|t| !valid_tag(t))
@@ -56,10 +56,25 @@ impl Reference {
             return None;
         }
         Some(Self {
-            registry,
+            registry: registry_name(&registry),
             repository,
             tag: digest.or(tag).unwrap_or("latest").to_owned(),
         })
+    }
+
+    /// The length of the matching credential path, zero for the whole registry.
+    #[must_use]
+    pub fn credential_scope(&self, server: &str) -> Option<usize> {
+        let (host, path) = server_parts(server);
+        if host != self.registry {
+            return None;
+        }
+        if path.is_empty() {
+            return Some(0);
+        }
+        let path = path.strip_suffix('/').unwrap_or(path);
+        let rest = self.repository.strip_prefix(path)?;
+        (rest.is_empty() || rest.starts_with('/')).then_some(path.len())
     }
 
     /// The host the registry API answers on.
@@ -73,22 +88,32 @@ impl Reference {
     }
 }
 
+fn server_parts(server: &str) -> (String, &str) {
+    let server = server.trim();
+    let server = match server.split_once("://") {
+        Some((scheme, rest))
+            if scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http") =>
+        {
+            rest
+        }
+        Some(_) | None => server,
+    };
+    let (host, path) = server.split_once('/').unwrap_or((server, ""));
+    let host = host.to_ascii_lowercase();
+    match host.as_str() {
+        "index.docker.io" if path == "v1/" => (DOCKER_HUB.to_owned(), ""),
+        "index.docker.io" | "registry-1.docker.io" | "registry.hub.docker.com" => {
+            (DOCKER_HUB.to_owned(), path)
+        }
+        _ => (host, path),
+    }
+}
+
 /// A registry named in a reference or a credential (`https://index.docker.io/v1/`,
 /// `ghcr.io/acme`), as [`Reference::registry`] names it.
 #[must_use]
 pub fn registry_name(server: &str) -> String {
-    let server = server.trim().to_ascii_lowercase();
-    let server = server
-        .strip_prefix("https://")
-        .or_else(|| server.strip_prefix("http://"))
-        .unwrap_or(&server);
-    let host = server.split('/').next().unwrap_or_default();
-    match host {
-        "docker.io" | "index.docker.io" | "registry-1.docker.io" | "registry.hub.docker.com" => {
-            DOCKER_HUB.to_owned()
-        }
-        other => other.to_owned(),
-    }
+    server_parts(server).0
 }
 
 fn valid_host(host: &str) -> bool {
@@ -99,17 +124,24 @@ fn valid_host(host: &str) -> bool {
 }
 
 fn valid_repository(repository: &str) -> bool {
-    !repository.is_empty()
-        && repository.split('/').all(|part| {
-            !part.is_empty()
-                && part.bytes().all(|b| {
-                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
-                })
-                && part
-                    .bytes()
-                    .next()
-                    .is_some_and(|b| b.is_ascii_alphanumeric())
-        })
+    repository.split('/').all(|mut part| {
+        loop {
+            let rest =
+                part.trim_start_matches(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
+            if rest == part {
+                return false;
+            }
+            if rest.is_empty() {
+                return true;
+            }
+            part = match rest.as_bytes() {
+                [b'-', ..] => rest.trim_start_matches('-'),
+                [b'_', b'_', ..] => rest.get(2..).unwrap_or_default(),
+                [b'.' | b'_', ..] => rest.get(1..).unwrap_or_default(),
+                _ => return false,
+            };
+        }
+    })
 }
 
 fn valid_tag(tag: &str) -> bool {
@@ -177,6 +209,47 @@ mod tests {
             parts(&format!("quay.io/org/app:1@{digest}")),
             owned("quay.io", "org/app", &digest)
         );
+    }
+
+    #[test]
+    fn hub_credentials_distinguish_the_index_url_from_a_repository_path() {
+        let image = Reference::parse("nginx").unwrap();
+        assert_eq!(
+            image.credential_scope("https://index.docker.io/v1/"),
+            Some(0)
+        );
+        assert_eq!(image.credential_scope("docker.io/v1/"), None);
+        let scoped = Reference::parse("docker.io/v1/app").unwrap();
+        assert_eq!(scoped.credential_scope("docker.io/v1/"), Some(2));
+    }
+
+    #[test]
+    fn only_default_hub_names_gain_the_library_prefix() {
+        for host in ["docker.io", "index.docker.io"] {
+            assert_eq!(
+                parts(&format!("{host}/nginx:1")),
+                owned("docker.io", "library/nginx", "1")
+            );
+        }
+        assert_eq!(
+            parts("registry-1.docker.io/nginx:1"),
+            owned("docker.io", "nginx", "1")
+        );
+    }
+
+    #[test]
+    fn repository_separators_join_alphanumeric_segments() {
+        for image in [
+            "ghcr.io/acme/web-:1",
+            "acme/web..api:1",
+            "acme/web___api:1",
+            "a/b.-c",
+            "acme/_web",
+            "acme/a_/b",
+        ] {
+            assert_eq!(Reference::parse(image), None, "{image}");
+        }
+        assert!(Reference::parse("acme/a__b---c.d_e:RC-1").is_some());
     }
 
     #[test]

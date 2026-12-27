@@ -15,7 +15,7 @@ import { LoadingRows } from "@/components/page"
 import { SealedFooter } from "@/components/plan/sealed-footer"
 import { Problem } from "@/components/problem"
 import { YamlDiff } from "@/components/yaml"
-import { projectsQuery } from "@/api/queries"
+import { projectNamesQuery } from "@/api/queries"
 import { useT } from "@/i18n"
 import { writeCounts } from "@/model/members"
 import { projectMention } from "@/model/project"
@@ -180,7 +180,7 @@ export function MemberPlan({
 /** A project as a plan's sentence names it: "Shop (shop)", or "blog" when it has no other name. */
 export function useProjectMention(): (project: string) => string {
   const t = useT()
-  const projects = useQuery(projectsQuery)
+  const projects = useQuery(projectNamesQuery)
   return (project) => {
     const { title, namespace } = projectMention(
       projects.data?.items.find((item) => item.name === project),

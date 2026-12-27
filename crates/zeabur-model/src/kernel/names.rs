@@ -26,12 +26,30 @@ pub const LABEL_GROUP: &str = "zeabur.com/group";
 
 /// Label on a scheduled task's CronJob that names the service it was made from.
 pub const LABEL_TASK_OF: &str = "zeabur.com/task-of";
+/// A temporary Job that tests a notification channel.
+pub const LABEL_NOTIFICATION_TEST: &str = "zeabur.com/notification-test";
 
 /// Label on every object Zeabur makes for a service, with the service's name.
 ///
 /// Deleting the service selects such an object by default; `app.kubernetes.io/name`, which other
 /// tools write too, does not tell that Zeabur made it.
 pub const LABEL_SERVICE: &str = "zeabur.com/service";
+
+/// Which container and path a file belongs to.
+pub const KEPT_FILE: &str = "zeabur.com/kept-file";
+
+/// Identifies the mount even if two workloads have the same name.
+#[must_use]
+pub fn kept_file(workload: &crate::WorkloadRef, container: &str, path: &str) -> String {
+    format!(
+        "{}/{}/{container}{path}",
+        workload.kind.as_str(),
+        workload.name
+    )
+}
+
+/// Whether a replica had a file at the path before it was kept.
+pub const ORIGINAL_FILE: &str = "zeabur.com/original-file";
 
 /// Label on every object made for a database, with the database's name.
 pub const LABEL_DATABASE: &str = "zeabur.com/database";

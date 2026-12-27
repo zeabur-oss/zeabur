@@ -6,6 +6,7 @@ import {
   serviceTitle,
   canonicalKind,
   domainsOf,
+  sitesOf,
   envSecretsOf,
   failedBefore,
   imageParts,
@@ -69,6 +70,30 @@ describe("a service's domains", () => {
     const api = service("api", { endpointNames: ["api"], routeNames: ["public"] })
     expect(domainsOf(network, api).map((d) => [d.host, d.https])).toStrictEqual([
       ["api.example.com", true],
+    ])
+  })
+})
+
+describe("the domain to open first", () => {
+  test("is one that shows the service, before a redirect and a wildcard", () => {
+    const rules = ["*.example.com", "www.example.com", "example.com"].map((host) =>
+      routeRule({ service: "web", host }),
+    )
+    const network: Network = {
+      endpoints: [],
+      routes: [
+        route({
+          name: "web",
+          rules,
+          redirects: [{ host: "www.example.com", middleware: "to-apex" }],
+        }),
+      ],
+    }
+    const web = service("web", { endpointNames: ["web"], routeNames: ["web"] })
+    expect(sitesOf(network, web).map((d) => d.host)).toStrictEqual([
+      "example.com",
+      "www.example.com",
+      "*.example.com",
     ])
   })
 })

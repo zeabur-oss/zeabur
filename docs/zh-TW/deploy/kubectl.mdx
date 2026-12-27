@@ -33,7 +33,7 @@ Zeabur 開源版本身不儲存狀態。每個專案、服務和建置都是 Kub
 
    如果 `kubectl auth whoami` 印出要打開的網址，表示 kubelogin 正在用裝置碼登入。Agent 要把網址原樣交給使用者，等使用者核准後，指令才會結束。遇到 `401 Unauthorized` 時，再執行一次 `kubectl auth whoami` 重新登入。
 
-3. 任務需要的權限如果顯示 `no`，就停下來，說明缺少哪個資源的哪項操作權限。**檢視者**只能讀取。要改動專案，需要有該專案的**開發者**角色。管理員可以到[成員頁面](../cluster/members.mdx)按**修改權限**授予。不要另找權限更高的 kubeconfig 或認證資訊。
+3. 任務需要的權限如果顯示 `no`，就停下來，說明缺少哪個資源的哪項操作權限。**檢視者**只能讀取。要改動專案，需要有該專案的**開發者**角色。管理員可以到[成員頁面](../cluster/members.mdx)按**編輯**授予。不要另找權限更高的 kubeconfig 或認證資訊。
 
 zeaburctl 的版本必須和叢集上的 Zeabur 開源版相同。用這兩個指令比對：
 
@@ -50,7 +50,7 @@ kubectl get configmap zeabur-info --namespace kube-public --context prod -o json
 |---|---|
 | 專案 | 有 `zeabur.com/project=true` 標籤的 Namespace |
 | 服務 | Deployment 或 StatefulSet，以及為它建立的所有物件，都有 `zeabur.com/service=<service>` 標籤 |
-| 網域 | 專案裡的 `HTTPRoute`。叢集沒有 Gateway 時用 `Ingress` |
+| 網域 | 專案裡的 `Ingress`，選了 Gateway 時是 `HTTPRoute` |
 | 服務的建置設定 | 與服務同名的 `Build`（`builds.builder.zeabur.com`） |
 | 一次建置 | 一個 `BuildRun`（`buildruns.builder.zeabur.com`）。`Build` 的 `.status.lastBuildRunRef` 記錄最新的名稱 |
 
@@ -64,7 +64,7 @@ kubectl get all --selector zeabur.com/service=site --namespace shop --context pr
 
 ## 等待建置完成
 
-追蹤 Git 分支的 `Build` 約每分鐘檢查一次。推送後，先等這次提交（用 `git rev-parse HEAD` 查詢）的建置開始，再等它結束：
+追蹤 Git 分支的 `Build` 約每分鐘檢查一次；由 GitHub App 通知新 commit 時，每 10 分鐘檢查一次。推送後，先等這次提交（用 `git rev-parse HEAD` 查詢）的建置開始，再等它結束：
 
 ```sh
 kubectl wait build/site --for=jsonpath='{.status.lastRunRevision}'=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b --namespace shop --context prod --timeout=5m
@@ -73,7 +73,7 @@ kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --nam
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`zeaburctl up --output json` 會印出用來建置已上傳資料夾的 `BuildRun`。上傳後，從第三個指令開始執行。
+`zeaburctl up --output json` 會印出用來建置已上傳資料夾的 `BuildRun`。上傳後，從第三個指令開始執行。`buildRun` 是 `null`，表示指令在 60 秒內找不到對應的建置。從第一個指令開始，把提交的 SHA 換成 JSON 輸出裡的 `digest`。
 
 `.status.phase` 會是 `Succeeded`、`Failed` 或 `Cancelled`。如果建置失敗，先查哪個步驟出錯，再趁建置副本還在時查看日誌。副本約保留十分鐘：
 

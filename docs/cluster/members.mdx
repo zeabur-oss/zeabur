@@ -86,7 +86,7 @@ The link expires in 7 days and works once. The full link is shown only now. If y
 
 ### Check that they can sign in
 
-The person opens the link and adds a passkey or a password. Until they do, their row on **Members** says **Sign-in not set up** and when the link expires. Afterwards it shows their last sign-in, and says so when they have only one way to sign in. Then ask them to sign in and open a project you gave them.
+The person opens the link and chooses **Create passkey**, sets a password or links an account if a provider is available. Until they do, their row on **Members** says **Sign-in not set up** and when the link expires. Afterwards it shows their last sign-in, and says so when they have only one way to sign in. Then ask them to sign in and open a project you gave them.
 
 ![Members page listing each member's access and last sign-in](../images/shots/members-list.avif)
 
@@ -111,6 +111,10 @@ To add a backup device for a member, click the member, then click **Create link*
 
 If a device is lost or stolen, click **Reset sign-in** next to **Device lost or stolen**. This removes their passkeys, linked accounts, password, and sessions, then gives you a new link to send them. No one can sign in to the account until someone opens that link. A device that is already signed in can keep working for up to 10 minutes.
 
+Removing a passkey or linked account ends the sessions that last used it. Apps can still use an access token for up to 10 minutes.
+
+**Reset sign-in** cancels invitations from **Members**. If the person also has an unused link from `zeabur-identityctl setup-link`, use `zeabur-identityctl setup-link --username <name> --reset` instead to cancel both kinds of link and issue a new one.
+
 ![Reset sign-in dialog, listing what is removed](../images/shots/members-reset.avif)
 
 ## Remove a member
@@ -123,13 +127,13 @@ This deletes their passkeys, linked accounts, password, sessions, setup links, a
 
 | What you see | What to do |
 | --- | --- |
-| **Zeabur Identity isn't installed** | Ask a cluster administrator to install Zeabur Identity, or start Zeabur OSS with the namespace where Zeabur Identity runs. |
+| **Zeabur Identity isn't installed** | Ask a cluster administrator to check that Zeabur Identity is installed in the `zeabur-identity` namespace. |
 | Zeabur OSS doesn't know the Zeabur Identity URL | Start Zeabur OSS with `--issuer-url`. |
 | Zeabur Identity isn't accepting setup links | Run Zeabur Identity with `--invitations`. |
-| **Zeabur OSS was installed without the member roles** | Upgrade the chart with `memberRoles.enabled=true`, or make the member an admin. [Permissions](../reference/permissions.mdx) has the full table. |
+| **Member roles weren't enabled at installation** | Upgrade the chart with `memberRoles.enabled=true`, or make the member an admin. [Permissions](../reference/permissions.mdx) has the full table. |
 | You can't change your own permissions, reset your account, or remove yourself | Ask another admin. You can add a backup passkey yourself from the account page. |
 | The changes have expired | Click **Review changes** again. |
-| The person signs in but sees no projects | On **Members**, check that their row lists projects and roles. If not, click the member and choose a role in the project. |
+| The person signs in but sees no projects | On **Members**, open the member and check their role in the project under **Access**. If there is none, choose one and save. |
 
 ## Do the same with kubectl
 

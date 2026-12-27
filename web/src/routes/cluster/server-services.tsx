@@ -15,7 +15,7 @@ import type { Translate } from "@/i18n"
 import { memoryOf } from "@/lib/amount"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
-import { unusable } from "@/lib/status"
+import { resourceOf, unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { Section } from "@/routes/cluster/section"
 import { NotMeasured } from "@/routes/cluster/server-parts"
@@ -32,42 +32,44 @@ function scanNote(t: Translate, scan: Schemas.NodeServices["podScan"]) {
   if (scan === "partial") return t("server.services.partial")
 }
 
-export function RunningServices({ server }: { server: string }) {
+export function RunningServices({ server, stopped }: { server: string; stopped: boolean }) {
   const t = useT()
   const read = useQuery(nodeServicesQuery(server))
+  const unknown = read.data?.errors.some((e) => resourceOf(e) === "namespaces") ?? false
   return (
     <Section
       id="server-services"
-      title={t("server.services")}
-      description={read.data ? scanNote(t, read.data.podScan) : undefined}
+      title={t(stopped ? "server.placed" : "server.services")}
+      description={!unknown && read.data ? scanNote(t, read.data.podScan) : undefined}
     >
       {read.isPending ? (
         <LoadingRows label={t("common.loading")} rows={3} />
       ) : isUnread(read) ? (
         <Problem error={read.error} />
       ) : (
-        <Services data={read.data} />
+        <Services data={read.data} unknown={unknown} />
       )}
     </Section>
   )
 }
 
-function Services({ data }: { data: Schemas.NodeServices }) {
+function Services({ data, unknown }: { data: Schemas.NodeServices; unknown: boolean }) {
   const t = useT()
-  const projects = data.items.filter((item) => item.project)
-  const others = data.items.filter((item) => !item.project)
+  if (unknown && !data.items.length) return <UnreadKinds errors={data.errors} />
+  const visible = unknown ? data.items : data.items.filter((item) => item.project)
+  const others = unknown ? [] : data.items.filter((item) => !item.project)
   return (
     <div className="@container flex flex-col gap-3">
       <Sheet>
-        {projects.length > 0 ? (
+        {visible.length > 0 ? (
           <>
             <ColumnNames className={cn("hidden @lg:grid", COLUMNS)}>
               <span>{t("projectChanges.service")}</span>
-              <span>{t("projects.adopted")}</span>
+              <span>{t(unknown ? "clusterUsage.namespaces" : "projects.adopted")}</span>
               <span>{t("cluster.pods")}</span>
               <span className="text-right">{t("resources.memory")}</span>
             </ColumnNames>
-            <FoldedRows items={projects} limit={ROWS_SHOWN} keyOf={keyOf}>
+            <FoldedRows items={visible} limit={ROWS_SHOWN} keyOf={keyOf}>
               {(item) => <ServiceRow item={item} />}
             </FoldedRows>
           </>

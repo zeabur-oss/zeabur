@@ -2,11 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
+import type { Schemas } from "@/api/client"
 import { clusterQuery, upgradesQuery } from "@/api/queries"
 import { OpenClusterKubectl } from "@/components/dock/open-in-terminal"
+import { PageTabsList } from "@/components/page-tabs"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
-import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 import { useT } from "@/i18n"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
@@ -40,7 +42,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
       <header className="pt-6 md:pt-8">
         <PageColumn gap="sm">
           <Heading />
-          <TabsList aria-label={t("cluster.tabs")} className="max-w-full">
+          <PageTabsList label={t("cluster.tabs")} ruled>
             <TabsTrigger value="overview">{t("cluster.overview")}</TabsTrigger>
             <TabsTrigger value="events">{t("clusterEvents.title")}</TabsTrigger>
             <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
@@ -48,7 +50,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
             <TabsTrigger value="security">{t("findings.title")}</TabsTrigger>
             <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
             <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>
-          </TabsList>
+          </PageTabsList>
         </PageColumn>
       </header>
       <PageColumn gap="lg" className="mt-6 mb-12">
@@ -56,6 +58,18 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
         {children}
       </PageColumn>
     </Tabs>
+  )
+}
+
+function KubernetesVersion({
+  kubernetesVersion: version,
+  distribution,
+}: Partial<Pick<Schemas.Cluster, "kubernetesVersion" | "distribution">>) {
+  if (!version) return null
+  return (
+    <span className="type-mono" translate="no">
+      {distribution && !version.includes(distribution) ? `${distribution} ${version}` : version}
+    </span>
   )
 }
 
@@ -68,7 +82,6 @@ function Heading() {
   // Without readable Plans newer versions are unknown.
   const plansRefused = data?.errors?.some((e) => resourceOf(e) === "plans.upgrade.cattle.io")
   const name = useReachability().name
-  const version = cluster.data?.kubernetesVersion
   return (
     <PageHeader title={t("cluster.title")} actions={<OpenClusterKubectl />}>
       <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 type-meta text-secondary">
@@ -77,13 +90,7 @@ function Heading() {
             {name}
           </span>
         ) : null}
-        {version ? (
-          <span className="type-mono" translate="no">
-            {cluster.data?.distribution && !version.includes(cluster.data.distribution)
-              ? `${cluster.data.distribution} ${version}`
-              : version}
-          </span>
-        ) : null}
+        <KubernetesVersion {...cluster.data} />
         {badge ? <StatusPill health={badge.health}>{badge.text}</StatusPill> : null}
         <ZeaburVersionBadges />
         {data?.patch ? <span>{t("cluster.patch", data.patch)}</span> : null}

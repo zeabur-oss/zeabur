@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { backupStanding } from "@/model/backup-standing"
+import { backupStanding, backupTrouble } from "@/model/backup-standing"
 import { database, echoT as t } from "@/test/fixtures"
 
 const words = (standing: Schemas.DatabaseBackupStanding, ready = true) =>
@@ -33,5 +33,35 @@ describe("how backups stand", () => {
       headline: "backups.none",
       outlook: "dbBackups.offNone",
     })
+  })
+})
+
+describe("the trouble with the last backup", () => {
+  const run = (over: Partial<Schemas.BackupRun>): Schemas.BackupRun => ({
+    name: "nightly",
+    provider: "S3",
+    targets: [],
+    outcome: "succeeded",
+    startedAt: "monday",
+    finishedAt: "tuesday",
+    ...over,
+  })
+  const of = (runs: Schemas.BackupRun[], stalled: string[] = []) =>
+    backupTrouble(
+      database({
+        backups: { ready: true, runs, schedules: [], standing: { state: "ok", stalled } },
+      }),
+    )
+
+  test("is one that did not finish, since its start", () => {
+    const going = run({ outcome: "running", finishedAt: undefined })
+    expect(of([going], ["nightly"])).toEqual({ as: "unfinished", at: "monday" })
+    expect(of([going])).toBeUndefined()
+  })
+
+  test("is one that failed, but not one before a good one", () => {
+    const failed = run({ name: "failed", outcome: "failed" })
+    expect(of([failed, run({})])).toEqual({ as: "failed", at: "tuesday" })
+    expect(of([run({}), failed])).toBeUndefined()
   })
 })

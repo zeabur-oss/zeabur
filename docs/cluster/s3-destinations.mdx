@@ -42,7 +42,7 @@ Everyone who's signed in can see the names and addresses of storage locations, b
 
 ### Enter the location and keys
 
-Under **Cluster** → **Backups** → **Settings**, click **Add storage location** and fill in:
+Under **Cluster** → **Backups**, click **Add storage location** and fill in:
 
 | Field | What to enter |
 | --- | --- |
@@ -90,7 +90,7 @@ The review lists each key copy that Zeabur OSS also updates, for example **Updat
 
 The review also lists copies that can't be updated and explains why. These copies keep using the old keys:
 
-- You don't have permission to edit the copy. A member with permission can save the storage location again to update it with the new keys.
+- You don't have permission to edit the copy. A member with permission can edit the storage location, enter the new keys again, and save. The copy is then updated.
 - The copy doesn't identify its key fields.
 - You don't have permission to list secrets across all namespaces, so Zeabur OSS can't find copies elsewhere.
 
@@ -147,11 +147,11 @@ stringData:
   ACCESS_SECRET_KEY: example-secret-key
 ```
 
-To change keys manually, update the storage location's Secret first. Then find each copy and update the keys named in its annotation:
+To change keys manually, update the storage location's Secret first. Then find each copy and update the keys named in its annotation. Velero's copy holds both in one file under `cloud`; change `aws_access_key_id` and `aws_secret_access_key` in it:
 
 ```sh
 kubectl get secret -A -l zeabur.com/s3-destination=r2-backups \
-  -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,KEYS:.metadata.annotations.zeabur\.com/s3-destination-keys
+  -o 'custom-columns=NS:.metadata.namespace,NAME:.metadata.name,KEYS:.metadata.annotations.zeabur\.com/s3-destination-keys'
 ```
 
 To remove the storage location, delete these two objects. Copies aren't affected:
@@ -172,7 +172,7 @@ kubectl -n zeabur-s3-destinations delete configmap,secret r2-backups
 - The backup form has no **Storage location** menu: No one has registered a storage location yet. Anyone with permission to add a storage location sees a prompt linking to this section.
 - The endpoint field can't be blank: Registering a storage location requires a full S3 address, including for AWS S3.
 - The storage location saved, but the backup failed: Open the backup page that uses it and check the error message for that backup or storage location.
-- You changed the storage location's keys, but backups still use the old ones: That copy wasn't updated. Ask a member with permission to save the storage location again.
+- You changed the storage location's keys, but backups still use the old ones: That copy wasn't updated. Ask a member with permission to edit the storage location, enter the new keys again, and save.
 
 ## Remove a storage location
 

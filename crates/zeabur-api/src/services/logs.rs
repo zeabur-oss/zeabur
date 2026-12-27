@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::Cluster;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_model::Listed;
 use zeabur_modules::prometheus_api::{PrometheusRange, pod_pattern};
 
@@ -85,7 +85,7 @@ pub(crate) struct LogHistoryParams {
     range: Option<String>,
     /// Lines from this time, with `to`, instead of `range`.
     from: Option<Timestamp>,
-    /// Lines before this time.
+    /// Lines before this time, up to seven days after `from`.
     to: Option<Timestamp>,
     /// Only this container's lines.
     container: Option<String>,
@@ -131,6 +131,13 @@ impl Span {
                 let (from, to) = (time(from)?, time(to)?);
                 if from >= to {
                     return Err(bad("`from` must be before `to`.".to_owned()));
+                }
+                if to.duration_since(from)
+                    > SignedDuration::from_secs(PrometheusRange::Week.seconds())
+                {
+                    let mut error = bad("Choose a time range of seven days or less.".to_owned());
+                    error.0.why = Some(zeabur_core::message::Message::new("problem.why.log-range"));
+                    return Err(error);
                 }
                 Ok(Self::Between(from, to))
             }

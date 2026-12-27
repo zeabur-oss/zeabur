@@ -47,9 +47,9 @@ Zeabur 開源版讀出 `nginx-unprivileged` 以使用者 101 執行，**更多�
 
 ## 打開網址
 
-在服務的**概覽**等狀態變成**運作中**。接著到**網路**點開網域，瀏覽器會出現 Nginx 的歡迎頁。
+在服務的**概覽**等狀態變成**運作中**。接著到**網路**點開網域，再按**開啟網站**，瀏覽器會出現 Nginx 的歡迎頁。
 
-如果網域下方寫著**這個網址只有 HTTP**，表示叢集還沒有設定自動簽發憑證，改用 `http://` 開啟。要 HTTPS，請管理員設定 cert-manager 簽發者。
+如果網域下方寫著**沒有 HTTPS**，表示叢集還沒有設定自動簽發憑證，改用 `http://` 開啟。要 HTTPS，請管理員設定 cert-manager 簽發者。
 
 回到**日誌**，可以看到剛才那次開啟網頁留下的存取紀錄。
 
@@ -69,7 +69,7 @@ kubectl -n hello get deploy,svc,ingress -l app.kubernetes.io/name=web
 
 Namespace 帶 `zeabur.com/project=true`，Deployment 的 `READY` 是 `1/1`，Ingress 的 `HOSTS` 是你的網域。
 
-這些都是一般的 Kubernetes 物件，不用 Zeabur 開源版也能用 `kubectl apply` 建出一模一樣的服務，完整的 YAML 見[部署容器映像檔](../deploy/image.mdx)的「用 kubectl 做同樣的事」。
+這些都是一般的 Kubernetes 物件，不用 Zeabur 開源版也能用 `kubectl apply` 建出一模一樣的服務，更完整的 YAML（含變數和 HTTPS）見[部署容器映像檔](../deploy/image.mdx)的「用 kubectl 做同樣的事」。
 
 ## 網頁沒有出來
 
@@ -78,11 +78,10 @@ Namespace 帶 `zeabur.com/project=true`，Deployment 的 `READY` 是 `1/1`，Ing
 | 副本一直沒有就緒，事件寫著拉不到映像檔 | 映像檔名稱和版本有沒有打錯，節點能不能連到 Docker Hub |
 | 副本一直是 0，事件提到 Pod Security | 需要 root 的映像檔是否選了**相容**？專案仍強制 `restricted` 時，請管理員把專案的 Pod Security 等級改為 `baseline` |
 | `1/1` 就緒，網址卻打不開 | DNS 有沒有指向叢集的入口，**連接埠**是不是 `8080` |
-| 按套用時出現**這份變更已過期** | 按**重新檢查**，看過新的差異再套用 |
 
 ## 練習完清掉
 
-在 `web` 服務右上角的**更多**選**刪除服務**。刪除也會先列出要刪的物件，這次是 Deployment、Service 和 Ingress，確認後套用。
+在 `web` 服務右上角的**更多**選**刪除服務**。刪除也會先列出要刪的物件，這次是 Deployment、Service 和 Ingress，看過清單後輸入 `web`，再按**刪除**。
 
 要連專案一起清掉，到專案**設定**最下面的**刪除專案**按**刪除**，檢查要刪的東西後輸入 `hello` 確認，見[刪除專案](../configure/delete-project.mdx)。同一處的**從 Zeabur 開源版移除**只會拿掉專案標籤，Namespace 和裡面的東西都會留著。
 

@@ -165,7 +165,7 @@ impl Planner<'_> {
             ));
         }
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let path = format!("{container_pointer}/image");
         let before = self.current(index).pointer(&path).cloned();
@@ -338,11 +338,8 @@ impl Planner<'_> {
                     "The hour of the update window must be 0 to 23.",
                 ));
             }
-            let images = found
-                .pod_spec()
-                .into_iter()
-                .flat_map(|spec| &spec.containers)
-                .filter_map(|c| c.image.as_deref());
+            let spec = self.pod_spec(found)?;
+            let images = spec.containers.iter().filter_map(|c| c.image.as_deref());
             if !ImagePolicy::allowed(images).contains(policy) {
                 return Err(error(
                     ErrorKind::BadRequest,

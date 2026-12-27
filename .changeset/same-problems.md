@@ -4,9 +4,7 @@ default: minor
 
 # `zeaburctl lint` and the web interface name the same problems
 
-`zeaburctl lint` now lists the problems that the web interface lists, each cause once, in sentences instead of keys such as `diagnosis.crashLoop.cause.exitCode`. It also finds domains that don't work, and servers and components that are down.
-
-Two things change for scripts. `lint` exits with `5` when it found nothing worse than advice but couldn't check everything. Before, that was `0` for a read the cluster refused and `3` for one that failed. In the JSON output, `problem` replaces `diagnosis`; the old fields are in `problem.diagnosis`.
+`zeaburctl lint` lists the problems that the web interface lists, each cause once and in the same sentences. That includes domains that don't work, and servers and components that are down. `lint` exits with `5` when it found nothing worse than advice but couldn't check everything.
 
 Problems are also judged better:
 

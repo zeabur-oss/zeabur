@@ -1,7 +1,7 @@
 // What the Objects pages call an object, and in a sentence what it is for.
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import type { Ref } from "@/lib/objects"
+import { sameRef, type Ref } from "@/lib/objects"
 import {
   alsoUsedBy,
   loginOf,
@@ -12,6 +12,7 @@ import {
   type Reason,
 } from "@/model/object-map"
 import type { ValueType } from "@/model/kind-schema"
+import type { Route } from "@/model/service"
 import type { YamlProblem } from "@/model/yaml-check"
 
 export const label = ({ kind, name }: Pick<Ref, "kind" | "name">) => `${kind}/${name}`
@@ -20,6 +21,7 @@ export interface ObjectWords {
   title: string
   /** What it is for. */
   why: string
+  hosts?: string
 }
 
 /** `root` is the name of the service, database or object store whose objects are shown. */
@@ -28,8 +30,10 @@ export function objectWords(
   placement: Placement,
   placed: Placed,
   root?: string,
+  routes?: Route[],
 ): ObjectWords {
   const purpose = purposeOf(placement, placed)
+  if (purpose === "domain" && routes) return domainWords(t, placement, placed.object, routes)
   const login = loginOf(placed)
   if (login) {
     const own = placed.roots.length === 1 || login.name === root
@@ -42,6 +46,32 @@ export function objectWords(
   if (purpose === "other" || purpose === "login")
     return { title: placed.object.kind, why: otherWhy(t, placed, root) }
   return purposeWords(t, purpose, root ?? alsoUsedBy(placed, undefined)[0])
+}
+
+function domainOf(placement: Placement, ref: Ref, routes: Route[]) {
+  const routeFor = (object: Ref) =>
+    routes.find((r) => r.origin.kind === object.kind && r.name === object.name)
+  const route = routeFor(ref)
+  if (route)
+    return { hosts: route.hostnames, page: ref.kind === "HTTPRoute" && route.maintenance?.length }
+  const owner = placement.relations.find(
+    (r) => r.kind === "owner" && sameRef(r.from, ref) && r.to.kind === "Ingress",
+  )
+  const maintenance = owner ? routeFor(owner.to)?.maintenance : undefined
+  return {
+    // The owner combines hosts from all its maintenance Ingresses.
+    hosts: maintenance?.length === 1 ? maintenance : undefined,
+    page: !!maintenance,
+  }
+}
+
+function domainWords(t: Translate, placement: Placement, ref: Ref, routes: Route[]) {
+  const { hosts, page } = domainOf(placement, ref, routes)
+  return {
+    title: t(page ? "objects.maintenance" : "objects.is.domain"),
+    why: t(page ? "objects.maintenanceWhy" : "objects.why.domain"),
+    hosts: hosts && (hosts.length ? t("common.list", hosts) : t("objects.allHosts")),
+  }
 }
 
 function runsWhy(t: Translate, { object }: Placed) {
@@ -101,8 +131,20 @@ export function unplacedWords(t: Translate, { reason }: Schemas.Unplaced): strin
   }
 }
 
-export const reasonWords = (t: Translate, { holder, field, other, own }: Reason) =>
-  own ? t("objects.pointsTo", field, label(other)) : t("objects.namedIn", label(holder), field)
+/** The object as the list names it. */
+function called(t: Translate, placement: Placement, ref: Ref) {
+  const placed = placement.objects.find((o) => sameRef(o.object, ref))
+  return placed ? `${objectWords(t, placement, placed).title} ${ref.name}` : label(ref)
+}
+
+export const reasonWords = (
+  t: Translate,
+  placement: Placement,
+  { holder, field, other, own }: Reason,
+) =>
+  own
+    ? t("objects.pointsTo", field, called(t, placement, other))
+    : t("objects.namedIn", called(t, placement, holder), field)
 
 export const typeName = (t: Translate, type: ValueType) => t(`yaml.type.${type}`)
 
