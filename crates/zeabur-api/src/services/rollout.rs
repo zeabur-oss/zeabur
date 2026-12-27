@@ -19,7 +19,7 @@
 //! that failed. The reason is the service's diagnosis of those pods. A failing readiness probe is
 //! reported but does not make it stuck: a pod that starts slowly passes in the end.
 //!
-//! A stuck rollout carries the plan that returns to the release before it.
+//! A stuck rollout can return to the last older release without a placeholder image.
 //!
 //! [k8s-deployment-failed]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment
 
@@ -326,9 +326,8 @@ pub(crate) async fn rollout(
     );
     let older = releases.iter().filter(|r| !r.current);
     let desired = zeabur_graph::replicas(workload).map_or(0, |replicas| replicas.desired);
-    let rollback = releases
-        .iter()
-        .find(|r| !r.current && current.is_some_and(|c| r.revision < c.revision))
+    let rollback = current
+        .and_then(|release| release.rollback_target(&releases))
         .filter(|_| matches!(status, RolloutStatus::Stuck | RolloutStatus::Progressing))
         .map(|before| PlanRequest {
             changes: vec![Change::Rollback {
@@ -455,6 +454,7 @@ mod tests {
         let release = |pods: i32| Release {
             revision: 2,
             name: "db-new".to_owned(),
+            placeholder: false,
             images: Vec::new(),
             created_at: None,
             change_cause: None,

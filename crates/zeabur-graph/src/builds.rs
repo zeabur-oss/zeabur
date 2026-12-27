@@ -14,6 +14,12 @@ pub const CHOICES: &str = "zeabur.com/builds";
 /// The tag a service uses until its first build.
 pub const PENDING_TAG: &str = "pending";
 
+/// The temporary tag has no digest.
+#[must_use]
+pub fn is_placeholder(image: &str) -> bool {
+    !image.contains('@') && images::tag(image) == Some(PENDING_TAG)
+}
+
 /// Decode the single workload annotation.
 #[must_use]
 pub fn choices(value: Option<&str>) -> BTreeMap<String, String> {
@@ -185,6 +191,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_digest_identifies_a_real_image_even_with_the_pending_tag() {
+        assert!(is_placeholder("registry:5000/web:pending"));
+        assert!(!is_placeholder("registry:5000/web:pending@sha256:abcd"));
+    }
 
     fn deployment(saved: Option<&str>) -> Snapshot {
         let mut deployment: k8s_openapi::api::apps::v1::Deployment =

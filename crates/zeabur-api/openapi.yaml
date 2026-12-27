@@ -32701,6 +32701,11 @@ components:
         name:
           type: string
           description: The ReplicaSet or ControllerRevision that holds it.
+        placeholder:
+          type: boolean
+          description: |-
+            It ran the placeholder image of a service that was not built yet, so there is nothing to go
+            back to.
         pods:
           $ref: "#/components/schemas/WorkloadReleasePods"
           description: Its pods.

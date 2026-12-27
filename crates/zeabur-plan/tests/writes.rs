@@ -529,6 +529,7 @@ mod tests {
             vec![Release {
                 revision: 1,
                 name: "app-1".to_owned(),
+                placeholder: false,
                 images: vec!["example/app:1".to_owned()],
                 created_at: None,
                 change_cause: None,

@@ -16911,6 +16911,11 @@ export type WorkloadRelease = {
   images: string[]
   /** The ReplicaSet or ControllerRevision that holds it. */
   name: string
+  /**
+   * It ran the placeholder image of a service that was not built yet, so there is nothing to go
+   * back to.
+   */
+  placeholder?: boolean
   /** Its pods. */
   pods: WorkloadReleasePods
   /** Its number; higher is newer. */

@@ -118,6 +118,10 @@ pub struct Release {
     pub name: String,
     /// The images of its containers, in order.
     pub images: Vec<String>,
+    /// It ran the placeholder image of a service that was not built yet, so there is nothing to go
+    /// back to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placeholder: bool,
     /// When its template was first used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,
@@ -147,6 +151,19 @@ pub struct Release {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub template_yaml: String,
+}
+
+impl Release {
+    /// Only the current release can roll back. Skip placeholders in the newest-first history.
+    #[must_use]
+    pub fn rollback_target<'a>(&self, releases: &'a [Self]) -> Option<&'a Self> {
+        if !self.current {
+            return None;
+        }
+        releases
+            .iter()
+            .find(|r| r.revision < self.revision && !r.current && !r.placeholder)
+    }
 }
 
 fn is_controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
@@ -250,6 +267,16 @@ fn describe(releases: &mut [Release]) -> Result<(), ReadError> {
         })
         .collect();
     for (release, template) in releases.iter_mut().zip(&templates) {
+        release.placeholder = template
+            .spec
+            .iter()
+            .flat_map(|spec| {
+                spec.containers
+                    .iter()
+                    .chain(spec.init_containers.iter().flatten())
+            })
+            .filter_map(|container| container.image.as_deref())
+            .any(zeabur_graph::builds::is_placeholder);
         release.changed = if release.revision == 1 {
             Some(release_changes::first())
         } else {
@@ -295,6 +322,7 @@ fn deployment_releases(
             Some(Ok(Release {
                 revision,
                 name: rs.metadata.name.clone().unwrap_or_default(),
+                placeholder: false,
                 images,
                 created_at: created(&rs.metadata),
                 change_cause: annotation(&rs.metadata, CHANGE_CAUSE),
@@ -376,6 +404,7 @@ fn revision_releases(
             };
             Some(Ok(Release {
                 revision: r.revision,
+                placeholder: false,
                 images,
                 created_at: created(&r.metadata),
                 change_cause: annotation(&r.metadata, CHANGE_CAUSE),
@@ -431,6 +460,27 @@ mod tests {
 
     fn owner(kind: &str, name: &str) -> Value {
         json!([{"apiVersion": "apps/v1", "kind": kind, "name": name, "uid": "u", "controller": true}])
+    }
+
+    #[test]
+    fn rollback_skips_a_release_with_a_placeholder_in_another_container() {
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let rs = |revision: i64, sidecar: &str| -> ReplicaSet {
+            from_value(json!({
+                "metadata": {"name": format!("web-{revision}"), "ownerReferences": owner("Deployment", "web"),
+                    "annotations": {REVISION: revision.to_string()}},
+                "spec": {"selector": {}, "template": {"spec": {"containers": [
+                    {"name": "app", "image": format!("web:{revision}")},
+                    {"name": "proxy", "image": sidecar}]}}}
+            })).unwrap()
+        };
+        let deployment = json!({"metadata": {"name": "web", "annotations": {REVISION: "3"}}});
+        let sets = [rs(1, "proxy:1"), rs(2, "proxy:pending"), rs(3, "proxy:3")];
+        let history = releases(&web, &deployment, &sets, &[], &[]).unwrap();
+        assert_eq!(history[0].rollback_target(&history).unwrap().revision, 1);
     }
 
     #[test]

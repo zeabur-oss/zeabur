@@ -1,6 +1,6 @@
 //! The whole namespace as a project.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PodSpec, Probe, ResourceRequirements, Secret,
@@ -154,6 +154,7 @@ struct Index<'a> {
     objects: ByName<'a>,
     newest: BTreeMap<&'a str, Workload<'a>>,
     pods: WorkloadPods<'a>,
+    replaced: BTreeSet<&'a str>,
     endpoints: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
     routes: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
 }
@@ -201,6 +202,7 @@ impl<'a> Index<'a> {
             objects: ByName::new(snapshot),
             newest: newest_runs(snapshot),
             pods: WorkloadPods::new(snapshot),
+            replaced: crate::replaced_pods(snapshot),
             endpoints,
             routes,
         }
@@ -234,7 +236,10 @@ impl<'a> Index<'a> {
             };
             return crate::health::status(summary, stage, &current, snapshot.now);
         }
-        crate::health::status(summary, stage, pods, snapshot.now)
+        let current = pods
+            .iter()
+            .filter(|pod| !self.replaced.contains(pod.name.as_str()));
+        crate::health::status(summary, stage, current, snapshot.now)
     }
 
     /// The names of the Services or Ingresses in `by_owner` that `owner` is an owner of, sorted,
