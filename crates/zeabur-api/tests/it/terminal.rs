@@ -595,7 +595,7 @@ mod tests {
                 "alice@example.com",
                 "shop",
                 "Running",
-            ))
+            ));
         });
         let gate = Arc::new(tokio::sync::Semaphore::new(0));
         let held = Recording::new(zeabur.clone()).holding_writes_of(name, &gate);
