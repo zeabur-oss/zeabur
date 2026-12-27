@@ -138,16 +138,8 @@ export function MainInputs(props: InputsProps) {
 const secretOf = (fields: Fields, component: string, input: TemplateInput) =>
   fields.secrets.find((s) => s.component === component && s.input === input.name)
 
-function ComponentField({
-  focus,
-  fields,
-  values,
-  checked,
-  onChange,
-  component,
-  input,
-}: InputsProps & { component: string; input: TemplateInput }) {
-  const t = useT()
+function ComponentField(props: InputsProps & { component: string; input: TemplateInput }) {
+  const { fields, values, checked, onChange, component, input } = props
   const secret = secretOf(fields, component, input)
   if (secret) {
     const value = givenSecret(values, secret) ?? ""
@@ -171,6 +163,19 @@ function ComponentField({
   const releases = fields.releases.filter((r) => r.component === component && r.patches[input.name])
   if (!releases.length || releases.some((r) => !isLayer(givenLayer(values, r) ?? r.layer)))
     return null
+  return <ReleaseField {...props} releases={releases} />
+}
+
+/** An input that `releases` take in their values. */
+function ReleaseField({
+  focus,
+  values,
+  checked,
+  onChange,
+  input,
+  releases,
+}: InputsProps & { input: TemplateInput; releases: Schemas.ComponentRelease[] }) {
+  const t = useT()
   const { text, fallback, refused } = fieldOf(releases, values, input)
   const set = (next: string) =>
     onChange(

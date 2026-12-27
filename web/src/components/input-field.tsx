@@ -85,6 +85,40 @@ export function InputField({
         onChange={onChange}
       />
     )
+  return (
+    <ValueField
+      input={input}
+      value={value}
+      fallback={fallback}
+      offered={offered}
+      errors={errors}
+      focus={focus}
+      onChange={onChange}
+    />
+  )
+}
+
+/** An input with one value: a select when it has choices, else a text field. */
+function ValueField({
+  focus,
+  input,
+  value,
+  fallback,
+  offered,
+  errors,
+  onChange,
+}: {
+  input: TemplateInput
+  value: string
+  fallback: string
+  offered?: string[]
+  errors: string[]
+  focus?: boolean
+  onChange: (value: string) => void
+}) {
+  const t = useT()
+  const { locale } = useI18n()
+  const words = inputWords(input, locale)
   const choices =
     offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
     inputChoices(input, fallback, t)
@@ -116,7 +150,7 @@ export function InputField({
           ref={focus ? focusSetting : undefined}
           value={value}
           type={input.secret ? "password" : "text"}
-          inputMode={type === "integer" ? "numeric" : undefined}
+          inputMode={input.schema.type === "integer" ? "numeric" : undefined}
           placeholder={fallback}
           autoComplete="off"
           spellCheck={false}

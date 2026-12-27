@@ -18,31 +18,45 @@ const child = (node: unknown, key: string): unknown =>
 
 export const valueIn = (values: Layer, path: string[]) => path.reduce<unknown>(child, values)
 
-// Helm replaces the outermost list. Start from its full contents and restore defaults inside it.
-function placed(
-  node: unknown,
-  base: unknown,
-  path: string[],
-  value: unknown,
-  inList = false,
-): unknown {
+// Helm replaces the outermost list, so a change inside one starts from its full contents.
+const startOf = (node: unknown, base: unknown) =>
+  node === undefined && Array.isArray(base) ? base : node
+
+function placed(node: unknown, base: unknown, path: string[], value: unknown): unknown {
   const [key, ...rest] = path
-  if (key === undefined) return value === undefined && inList ? base : value
+  if (key === undefined) return value
   if (value === undefined && node === undefined) return undefined
-  const current = node === undefined && Array.isArray(base) ? base : node
-  const list = Array.isArray(current)
-  const next = placed(child(current, key), child(base, key), rest, value, inList || list)
-  if (list) {
-    const items = current.slice()
-    items[Number(key)] = next
-    return !inList && value === undefined && JSON.stringify(items) === JSON.stringify(base)
-      ? undefined
-      : items
+  const current = startOf(node, base)
+  if (Array.isArray(current)) {
+    const items = placedInList(current, base, path, value)
+    return value === undefined && sameJson(items, base) ? undefined : items
   }
-  const map = isLayer(current) ? current : {}
-  if (next !== undefined) return { ...map, [key]: next }
+  const map = withKey(current, key, placed(child(current, key), child(base, key), rest, value))
+  return Object.keys(map).length ? map : undefined
+}
+
+// Inside a list, a cleared value gets its default back.
+function placedInList(node: unknown, base: unknown, path: string[], value: unknown): unknown {
+  const [key, ...rest] = path
+  if (key === undefined) return value === undefined ? base : value
+  if (value === undefined && node === undefined) return undefined
+  const current = startOf(node, base)
+  const next = placedInList(child(current, key), child(base, key), rest, value)
+  return Array.isArray(current) ? withItem(current, Number(key), next) : withKey(current, key, next)
+}
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+function withItem(list: unknown[], index: number, value: unknown): unknown[] {
+  const items = list.slice()
+  items[index] = value
+  return items
+}
+
+function withKey(node: unknown, key: string, value: unknown): Layer {
+  const map = isLayer(node) ? node : {}
   const { [key]: _, ...others } = map
-  return inList || Object.keys(others).length ? others : undefined
+  return value === undefined ? others : { ...map, [key]: value }
 }
 
 export function setInput(
