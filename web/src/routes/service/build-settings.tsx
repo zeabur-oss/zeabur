@@ -154,7 +154,7 @@ function BuildOptionsRow({
         <>
           {facts.join(t("common.sep"))}
           {build.problem ? (
-            <span className="block wrap-anywhere text-fail-strong">
+            <span className="line-clamp-3 wrap-anywhere text-fail-strong">
               {build.problem.reason === "ModelKeyMissing" ||
               build.problem.reason === "NamespaceNotAllowed"
                 ? t(reasonKey(build.problem.reason))
