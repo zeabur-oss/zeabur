@@ -51,6 +51,7 @@ md-5.workspace = true
 pastey.workspace = true
 rusty-s3.workspace = true
 rustls.workspace = true
+webpki.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
@@ -80,6 +81,7 @@ name = "demo"
 test = true
 
 [dev-dependencies]
+rcgen.workspace = true
 # Zeabur Catalog's API as files, for the tests and the demo.
 zeabur-api = { workspace = true, features = ["fixture"] }
 zeabur-catalog = { workspace = true, features = ["fixture"] }

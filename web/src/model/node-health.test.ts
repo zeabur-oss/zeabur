@@ -58,6 +58,7 @@ describe("a volume's fill", () => {
 
   test("a StatefulSet's replicas: the fullest claim counts, others' claims do not", () => {
     const items = [
+      volume("data", 10, 0),
       volume("data-db-0", 10, 8),
       volume("data-db-1", 10, 0.5, "fail"),
       volume("data-db-2", 10, 6),
