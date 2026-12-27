@@ -103,6 +103,6 @@ export function useServerShell() {
   const admin = useClusterAdmin()
   const local = useOwnTerminal()
   const { data, error } = useQuery({ ...clusterToolsQuery, enabled: admin && !local })
-  if (local) return { ready: admin, notice: undefined }
-  return { ready: admin && !!data?.available, notice: toolsNotice(data, error) }
+  if (local) return { ready: admin, notice: undefined } as const
+  return { ready: admin && !!data?.available, notice: toolsNotice(data, error) } as const
 }

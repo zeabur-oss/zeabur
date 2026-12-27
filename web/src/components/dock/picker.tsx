@@ -80,7 +80,7 @@ function useTools(project: string) {
     },
   })
   return {
-    tools: !error && data?.available ? data : undefined,
+    pods: data?.available ? data.pods : undefined,
     notice: toolsNotice(data, error),
   } as const
 }
@@ -118,9 +118,9 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
   const t = useT()
   const view = useQuery(projectQuery(project))
   const databases = useQuery(databasesQuery(project))
-  const { tools, notice } = useTools(project)
+  const { pods, notice } = useTools(project)
   const places = terminalPlaces(view.data, databases.data?.items ?? [])
-  const { choice, choose } = useChoice(places, !!tools, servers)
+  const { choice, choose } = useChoice(places, !!pods, servers)
   if (view.isPending)
     return (
       <div className="flex-1 p-4">
@@ -132,29 +132,37 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
       {choice ? (
         <Places
           places={places}
-          kubectl={!!tools}
+          kubectl={!!pods}
           servers={servers}
           choice={choice}
           onChoose={choose}
         />
       ) : null}
       <PlacePanel>
-        {choice?.kind === "servers" ? null : <ToolsOff notice={notice} />}
-        {[view, databases]
-          .map(unreadWhy)
-          .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
+        <Notices choice={choice} notice={notice} errors={[view, databases].map(unreadWhy)} />
         {choice || view.data ? (
-          <Chosen
-            project={project}
-            choice={choice}
-            tools={tools?.pods}
-            errors={view.data?.errors}
-          />
+          <Chosen project={project} choice={choice} tools={pods} errors={view.data?.errors} />
         ) : null}
       </PlacePanel>
     </>
   )
 }
+
+/** The servers say themselves why none opens. */
+const Notices = ({
+  choice,
+  notice,
+  errors,
+}: {
+  choice: Choice
+  notice: ReturnType<typeof toolsNotice>
+  errors: unknown[]
+}) => (
+  <>
+    {choice?.kind === "servers" ? null : <ToolsOff notice={notice} />}
+    {errors.map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
+  </>
+)
 
 type ToolsPod = { name: string; ready: boolean; stopsAt?: string | null }
 
