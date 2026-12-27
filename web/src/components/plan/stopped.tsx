@@ -69,7 +69,19 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
         <DialogBody>
           <div className="flex flex-col gap-3">
             {unknown ? <Said>{t("effects.unknown")}</Said> : <Problem problem={problem} />}
-            <NotSent targets={notSent} />
+            {problem.failed && !problem.unknown && ask.changes.every((c) => c.op === "restart") ? (
+              <Said>
+                {t(
+                  "serviceMenu.failed",
+                  t(
+                    "common.list",
+                    [problem.failed.object, ...notSent].map((o) => o.name),
+                  ),
+                )}
+              </Said>
+            ) : (
+              <NotSent targets={notSent} />
+            )}
           </div>
         </DialogBody>
         <DialogFooter>

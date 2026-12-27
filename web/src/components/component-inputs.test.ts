@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import type { Schemas } from "@/api/client"
 import {
   isOtherRefused,
+  keepEdits,
   MainInputs,
   OtherInputs,
   suggestedDraft,
@@ -25,6 +26,7 @@ const input = (
 const release = (patch: Partial<Schemas.ComponentRelease>): Schemas.ComponentRelease => ({
   component: "longhorn",
   release: "longhorn",
+  settingsVersion: null,
   inline: false,
   schema: {},
   catalog: { persistence: { defaultClass: false }, csi: { replicas: 1 } },
@@ -46,6 +48,29 @@ test("a suggestion keeps other choices and never replaces a saved value", () => 
   expect(draft({ csi: { enabled: true } })).toEqual({
     longhorn: { releases: { longhorn: { csi: { enabled: true, replicas: 2 } } } },
   })
+})
+
+test("only edits survive a refresh, including a cleared value and a list", () => {
+  const fields = (layer: Schemas.ComponentRelease["layer"]) => ({
+    releases: [release({ layer })],
+    secrets: [],
+  })
+  const base = fields({ csi: { replicas: 1, old: true }, labels: ["a"], untouched: 1 })
+  const current = fields({ csi: { replicas: 3, old: true, added: 4 }, labels: ["c"], untouched: 3 })
+  const secrets = { key: "typed" }
+  const draft = {
+    longhorn: {
+      secrets,
+      releases: { longhorn: { csi: { replicas: 2 }, labels: ["b"], untouched: 1 } },
+    },
+  }
+  expect(keepEdits(base, draft, current)).toEqual({
+    longhorn: {
+      secrets,
+      releases: { longhorn: { csi: { replicas: 2, added: 4 }, labels: ["b"], untouched: 3 } },
+    },
+  })
+  expect(draft.longhorn.releases.longhorn.untouched).toBe(1)
 })
 
 const refusal = (at: string, what: string): Schemas.ReleaseProblem => ({

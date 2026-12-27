@@ -30,7 +30,7 @@ import type { PlanAsk } from "@/components/plan/planner"
 import type { Open } from "@/components/plan/shell"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
-import { DataLosses, PlanPreview } from "@/components/plan/preview"
+import { DataLosses, losesData, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { deletesService } from "@/model/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
@@ -38,7 +38,6 @@ import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Card } from "@zeabur-oss/design-system/components/card"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
@@ -67,9 +66,10 @@ import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
 import { portName } from "@/model/public-ports"
 import { projectDeletionOf } from "@/model/project-deletion"
+import { scratchRows } from "@/model/replace-effects"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
-import { GroupRow } from "@/components/group"
+import { SummaryRows } from "@/components/plan/summary-rows"
 
 /** A sentence, and the full names behind its "and N more". */
 interface Said {
@@ -93,15 +93,15 @@ interface PlanProps {
 function sayPlan(
   t: Translate,
   ask: PlanAsk,
-  plan: Schemas.Plan,
+  plan: Schemas.PlanResponse,
   { podsOf, mountsOf, startOf }: ReturnType<typeof useServicesNow>,
 ) {
   const description = describe(t, ask, plan, podsOf, mountsOf, startOf)
   const deletion = projectDeletionOf(plan.warnings)
   const intro = ask.summary?.rows
-    ? ask.summary.lines.join(t("common.gap"))
+    ? (ask.summary.intro?.(plan.preview) ?? ask.summary.lines.join(t("common.gap")))
     : deletion && t("deletion.intro")
-  if (!intro) return { description }
+  if (intro === undefined) return { description }
   const { action } = ask.summary ?? description
   const brief: Description = {
     lines: [],
@@ -147,16 +147,10 @@ const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
 
 /** The rows of the ask's own summary. */
 function AskedRows({ ask, plan }: { ask: PlanAsk; plan: Schemas.PlanResponse }) {
+  const t = useT()
   const asked = ask.summary?.rows ?? []
   const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
-  if (rows.length === 0) return null
-  return (
-    <Card variant="list">
-      {rows.map(({ title, hint }) => (
-        <GroupRow key={title} title={title} sub={hint} />
-      ))}
-    </Card>
-  )
+  return <SummaryRows rows={[...rows, ...scratchRows(t, plan.preview?.dataLoss ?? [])]} />
 }
 
 function PlanSays({
@@ -186,13 +180,10 @@ function PlanSays({
         alerted={!grouped && !description.risk && plan.risk.level === "high"}
       />
     )
-  const losses = <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
-  const first = losesData(plan)
   return (
     <div className="flex flex-col gap-4 empty:hidden">
-      {first ? losses : null}
+      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} scratch={false} />
       <AskedRows ask={ask} plan={plan} />
-      {first ? null : losses}
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )
@@ -245,21 +236,15 @@ function useServicesNow(project: string) {
   return { podsOf, mountsOf, startOf }
 }
 
-/** The plan of an ask: what it says, and its buttons. */
-function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, bare = false) {
-  const { project, ask: given, reviewed, uncertain, onApplied, hooks } = open
+function useConfirm(
+  { open, onClose, onConfirmed, reopen }: PlanProps,
+  { ask, plan, finished }: ReturnType<typeof useAskedPlan>,
+) {
+  const { project, onApplied, hooks } = open
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
-  const { ask, plan, title, finished, offered, choose } = useAskedPlan(project, given)
-  const now = useServicesNow(project)
-  const level = plan.data?.risk.level
-  const { intro, deletion, description } = plan.data ? sayPlan(t, ask, plan.data, now) : {}
-  const grouped = !!description?.facts
-  const light = level === "low" && !grouped
-  const confirmation = useConfirmation(project, ask, plan.data)
-
-  const confirm = () => {
+  return () => {
     const reviewed = plan.data
     if (!reviewed) return
     if (finished) {
@@ -283,13 +268,28 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
     hooks?.onConfirmed?.()
     ;(onConfirmed ?? onClose)()
   }
-  const refusedAt = plan.isError ? toProblem(plan.error).at : undefined
-  const where = refusedAt && hooks?.where ? hooks.where(refusedAt) : undefined
+}
+
+/** The plan of an ask: what it says, and its buttons. */
+function usePlan(props: PlanProps, bare = false) {
+  const { open, onClose, onRefused } = props
+  const { project, ask: given, reviewed, uncertain } = open
+  const t = useT()
+  const asked = useAskedPlan(project, given)
+  const { ask, plan, title } = asked
+  const confirm = useConfirm(props, asked)
+  const now = useServicesNow(project)
+  const level = plan.data?.risk.level
+  const { intro, deletion, description } = plan.data ? sayPlan(t, ask, plan.data, now) : {}
+  const grouped = !!description?.facts
+  const light = level === "low" && !grouped
+  const confirmation = useConfirmation(project, ask, plan.data)
+
   const cancel = () => {
     if (plan.isError) onRefused?.(toProblem(plan.error))
     onClose()
   }
-  const ready = !plan.isPending && !plan.isFetching && plan.data && description
+  const ready = plan.isSuccess && !plan.isFetching && description
 
   const conclusion = ready ? (
     <Conclusion
@@ -302,22 +302,56 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
   ) : null
   const content = (
     <>
-      {plan.isPending || plan.isFetching ? (
-        <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
-      ) : plan.isError ? (
-        <RefusedPlan where={where} onShow={cancel}>
-          <RefusedAgain uncertain={uncertain} error={plan.error} ask={ask} reopen={reopen} />
-        </RefusedPlan>
-      ) : description ? (
-        <PlanSays
-          project={project}
-          ask={ask}
-          plan={plan.data}
-          description={description}
-          brief={!!intro}
-          grouped={grouped}
-        />
-      ) : null}
+      <ReviewBody
+        asked={asked}
+        props={props}
+        cancel={cancel}
+        light={light}
+        description={description}
+        brief={intro !== undefined}
+      />
+      <PlanOptions asked={asked} props={props} deletion={deletion} />
+      {plan.data ? confirmation.field(plan.data) : null}
+    </>
+  )
+  const action = (
+    <ApplyButton
+      plan={plan}
+      high={confirmation.high}
+      unconfirmed={confirmation.missing}
+      label={description?.action ?? actionOf(t, ask)}
+      onClick={confirm}
+    />
+  )
+  return {
+    compact: light || intro !== undefined,
+    title,
+    intro,
+    cancel,
+    conclusion,
+    content,
+    action,
+  }
+}
+
+function PlanOptions({
+  asked,
+  props,
+  deletion,
+}: {
+  asked: ReturnType<typeof useAskedPlan>
+  props: PlanProps
+  deletion: ReturnType<typeof projectDeletionOf>
+}) {
+  const { ask, plan, offered, choose } = asked
+  const {
+    open: { project },
+    reopen,
+    onClose,
+  } = props
+  const navigate = useNavigate()
+  return (
+    <>
       <OwnedChoice
         service={deletesService(ask.changes)}
         offered={offered}
@@ -342,24 +376,54 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
           ) : null}
         </>
       ) : null}
-      {plan.data ? confirmation.field(plan.data) : null}
     </>
   )
-  const action = (
-    <ApplyButton
-      plan={plan}
-      high={confirmation.high}
-      unconfirmed={confirmation.missing}
-      label={description?.action ?? actionOf(t, ask)}
-      onClick={confirm}
-    />
-  )
-  return { compact: light || !!intro, title, intro, cancel, conclusion, content, action }
 }
 
-/** Whether the plan loses data that is more than scratch space. */
-const losesData = ({ preview }: Schemas.PlanResponse) =>
-  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
+function ReviewBody({
+  asked,
+  props,
+  cancel,
+  light,
+  description,
+  brief,
+}: {
+  asked: ReturnType<typeof useAskedPlan>
+  props: PlanProps
+  cancel: () => void
+  light: boolean
+  description?: Description
+  brief: boolean
+}) {
+  const t = useT()
+  const { ask, plan } = asked
+  const {
+    open: { project, uncertain },
+    reopen,
+  } = props
+  if (plan.isPending || plan.isFetching)
+    return <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
+  if (plan.isError) {
+    const at = toProblem(plan.error).at
+    const where = at ? props.open.hooks?.where?.(at) : undefined
+    return (
+      <RefusedPlan where={where} onShow={cancel}>
+        <RefusedAgain uncertain={uncertain} error={plan.error} ask={ask} reopen={reopen} />
+      </RefusedPlan>
+    )
+  }
+  if (!description) return null
+  return (
+    <PlanSays
+      project={project}
+      ask={ask}
+      plan={plan.data}
+      description={description}
+      brief={brief}
+      grouped={!!description.facts}
+    />
+  )
+}
 
 /** Whether it loses data and the ask, with a summary of its own, has no tick for it. */
 const losesUnsaid = (ask: PlanAsk, plan?: Schemas.PlanResponse) =>

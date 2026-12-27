@@ -37,7 +37,9 @@
 //! another tool or Zeabur installed needs this one, while objects of its custom resources exist
 //! outside its namespaces, or while volumes use its CSI drivers [installers].
 //!
-//! What a person sets travels in `values`, the same in `plan` and every `apply`. The person's
+//! A request sends `settingsVersions` with `values`. The UID and the settings must still match.
+//! A controller may have written status since the review, so the apply uses the resource version
+//! read with the settings during this request. A missing object must still be missing. The person's
 //! layer of a chart release goes into the `spec.values` of the release's `HelmChartConfig`, which
 //! helm-controller merges over the `HelmChart`'s values (the catalog's layer) [helm-controller].
 //! Zeabur applies the layer with its own field manager, `zeabur-settings`, and the `HelmChart`
@@ -80,7 +82,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
-use zeabur_catalog::cluster::{PersonCluster, request, resource_ref, target, to_zeabur};
+use zeabur_catalog::cluster::{
+    PersonCluster, Reads, SettingsVersion, request, resource_ref, target, to_zeabur,
+};
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{InlineRelease, Release};
 use zeabur_catalog::templates::{InputLocale, TemplateInput};
@@ -137,6 +141,8 @@ use crate::writes::after;
 )]
 type ChartValue = Value;
 
+mod settings;
+
 const WHAT: &str = "installing components";
 
 const WHY: &str = "installing a chart runs Helm as a cluster administrator.";
@@ -151,6 +157,10 @@ pub enum ComponentAction {
     Remove,
 }
 
+/// The version of the settings, null when no object holds them yet.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ReleaseVersion(pub Option<SettingsVersion>);
+
 /// What to plan.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -162,6 +172,10 @@ pub struct ComponentRequest {
     #[serde(default)]
     #[schema(value_type = BTreeMap<String, SettingsSchema>)]
     pub values: Values,
+    /// By `component/release`, null when absent. Required for each layer sent to plan and
+    /// every release reviewed for an install step.
+    #[serde(default)]
+    pub settings_versions: BTreeMap<String, ReleaseVersion>,
     /// The fields Zeabur takes over from other field managers, by object: a write whose
     /// `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -561,6 +575,8 @@ pub struct ComponentRelease {
     pub component: String,
     /// The release, the key in `values.<component>.releases`.
     pub release: String,
+    /// The object holding the current settings, or null if it does not exist.
+    pub settings_version: ReleaseVersion,
     /// The JSON Schema of the values a person may set: the catalog's `settings`, or for an
     /// inline release one property per input.
     #[schema(value_type = ValuesSchema)]
@@ -739,14 +755,15 @@ enum InputStateSchema {
 struct Planned {
     view: ComponentPlan,
     plan: Plan,
+    reads: settings::Versions,
 }
 
 /// What installing or removing component `id` writes, and how far each step has come; writes
 /// nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
-/// read the catalog; `409` when the component was installed by someone else, or another
-/// component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
-/// without a value is `missing` in the plan, and values that fail a release's schema are its
-/// `problems`.
+/// read the catalog; `409` when settings changed, the component was installed by someone else, or
+/// another component needs it; `422` when Zeabur cannot install it on this cluster. A required
+/// Secret key without a value is `missing` in the plan, and values that fail a release's schema are
+/// its `problems`.
 #[utoipa::path(post, path = "/api/v1/cluster/components/{id}/plan", tag = "cluster",
     operation_id = "planComponent", request_body = ComponentRequest,
     params(("id" = String, Path)),
@@ -763,7 +780,7 @@ pub(crate) async fn plan(
 ) -> Result<Json<ComponentPlan>, ApiError> {
     require_admin(cluster.as_ref(), WHAT, WHY).await?;
     let world = World::read(&state, cluster.as_ref()).await?;
-    let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
+    let Planned { view, plan, .. } = world.plan(cluster.as_ref(), &id, &request, None).await?;
     // Nothing Zeabur wrote is left once a removal ends, so what is still installed counts, read
     // after the plan: helm-controller deletes the release before the `HelmChart`.
     if request.action == ComponentAction::Remove
@@ -782,7 +799,7 @@ pub(crate) async fn plan(
 
 /// Writes the step the request names, dry run first, and answers with each object written and the
 /// plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
-/// read another catalog release than the plan's, or the step has a write the review did not list;
+/// read another catalog release, settings changed, or the step has a write the review did not list;
 /// `422` while a required Secret key has no value or a release's values fail its schema.
 #[utoipa::path(post, path = "/api/v1/cluster/components/{id}/apply", tag = "cluster",
     operation_id = "applyComponent", request_body = ComponentStepRequest,
@@ -815,7 +832,13 @@ pub(crate) async fn apply(
             format!("Zeabur now reads Zeabur Catalog {version}. Review the plan again."),
         )));
     }
-    let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
+    let Planned {
+        view,
+        mut plan,
+        reads,
+    } = world
+        .plan(cluster.as_ref(), &id, &request, Some(&reviewed))
+        .await?;
     if let Some(missing) = &plan.missing {
         return Err(refusal(missing));
     }
@@ -848,7 +871,8 @@ pub(crate) async fn apply(
     let installs = completes_install(&request, &view, step);
     let shared = Arc::clone(&cluster);
     let written = zeabur_apply::to_end(async move {
-        let written = apply_step(shared.as_ref(), &plan).await;
+        settings::guard(&mut plan, &reads);
+        let written = apply_step(shared.as_ref(), &plan, &reads).await;
         drop(one_at_a_time);
         written
     })
@@ -860,7 +884,10 @@ pub(crate) async fn apply(
         let installed = zeabur_telemetry::Feature::ComponentInstalled(listed.clone());
         crate::used::tell(&state, installed);
     }
-    match world.plan(cluster.as_ref(), &id, &request).await {
+    match world
+        .plan(cluster.as_ref(), &id, &request, Some(&reviewed))
+        .await
+    {
         Ok(Planned { view: plan, .. }) => Ok(Json(ComponentApplied { plan, written })),
         Err(error) => Err(after(error, written)),
     }
@@ -1115,6 +1142,7 @@ impl World {
         cluster: &dyn Cluster,
         id: &str,
         request: &ComponentRequest,
+        reviewed: Option<&ReviewedStep>,
     ) -> Result<Planned, ApiError> {
         let world = engine::plan::World::new(
             &self.snapshot,
@@ -1130,7 +1158,8 @@ impl World {
         };
         let downloads = world.downloads(action, id).map_err(plan_problem)?;
         let manifests = self.catalog.manifests(downloads).await?;
-        let person = PersonCluster::new(cluster);
+        let reads = Reads::default();
+        let person = PersonCluster::new(cluster).recording(&reads);
         let mut asked = Request {
             action,
             component: id,
@@ -1139,10 +1168,11 @@ impl World {
             take_over: &[],
         };
         let mut random = zeabur::fill_random;
+        let failed = |error| settings::plan_error(self, request, &reads, error);
         let mut plan = world
             .plan(&person, &asked, &mut random)
             .await
-            .map_err(plan_problem)?;
+            .map_err(failed)?;
         let conflicts = conflicts_of(cluster, &plan).await?;
         let taken: Vec<Place> = conflicts
             .iter()
@@ -1154,20 +1184,36 @@ impl World {
             plan = world
                 .plan(&person, &asked, &mut random)
                 .await
-                .map_err(plan_problem)?;
+                .map_err(failed)?;
         }
+        let reads = reads
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let releases = settings::checked(self, &plan, &reads, request, reviewed)?;
+        let view = self
+            .view(cluster, request.action, &plan, releases, &conflicts, &taken)
+            .await?;
+        Ok(Planned { view, plan, reads })
+    }
+
+    async fn view(
+        &self,
+        cluster: &dyn Cluster,
+        action: ComponentAction,
+        plan: &Plan,
+        mut releases: Vec<ComponentRelease>,
+        conflicts: &Conflicts,
+        taken: &[Place],
+    ) -> Result<ComponentPlan, ApiError> {
         let mut warnings: Vec<ComponentWarning> = plan
             .warnings
             .iter()
             .cloned()
             .map(ComponentWarning::from)
             .collect();
-        if action == Action::Install {
-            warnings.extend(restarts(cluster, &plan).await?);
-        }
-        let mut releases: Vec<_> = plan.settings.iter().map(release_view).collect();
-        if action == Action::Install {
-            for (component, release, problem) in store_disks::refused(cluster, &plan).await? {
+        if action == ComponentAction::Install {
+            warnings.extend(restarts(cluster, plan).await?);
+            for (component, release, problem) in store_disks::refused(cluster, plan).await? {
                 if let Some(shown) =
                     (releases.iter_mut()).find(|r| r.component == component && r.release == release)
                 {
@@ -1176,13 +1222,13 @@ impl World {
             }
         }
         let mut view = ComponentPlan {
-            action: request.action,
+            action,
             catalog_version: self.snapshot.index.catalog.version.clone(),
             components: plan.components.clone(),
             steps: (plan.steps.iter().enumerate())
                 .map(|(i, step)| {
                     let earlier = plan.steps.get(..i).unwrap_or_default();
-                    step_view(step_id(step, earlier), step, &conflicts, &taken)
+                    step_view(step_id(step, earlier), step, conflicts, taken)
                 })
                 .collect(),
             checks: plan.checks.iter().map(check_view).collect(),
@@ -1205,7 +1251,7 @@ impl World {
                 shown.chart = chart_of(cluster, step).await?;
             }
         }
-        Ok(Planned { view, plan })
+        Ok(view)
     }
 }
 
@@ -1654,10 +1700,14 @@ fn check_view(check: &Check) -> ComponentCheck {
 }
 
 /// A chart release as the plan shows it.
-fn release_view(r: &ReleaseSettings) -> ComponentRelease {
+fn release_view(
+    r: &ReleaseSettings,
+    settings_version: Option<SettingsVersion>,
+) -> ComponentRelease {
     ComponentRelease {
         component: r.component.clone(),
         release: r.release.clone(),
+        settings_version: ReleaseVersion(settings_version),
         schema: r.schema.clone(),
         inputs: (r.inputs.iter())
             .map(|i| ReleaseInput {
@@ -1729,7 +1779,11 @@ fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
 ///
 /// The refusal of a missing value; else the write the step stopped at, as
 /// [`zeabur_apply::run()`] answers one.
-async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObject>, ApiError> {
+async fn apply_step(
+    cluster: &dyn Cluster,
+    plan: &Plan,
+    reads: &settings::Versions,
+) -> Result<Vec<AppliedObject>, ApiError> {
     let stopped = match apply_next(&PersonCluster::new(cluster), plan).await {
         Ok(applied) => return Ok(written(writes_of(plan, applied.step), &applied.written)),
         Err(ApplyError::Missing(missing)) => return Err(refusal(&missing)),
@@ -1778,8 +1832,11 @@ async fn apply_step(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<AppliedObj
         },
     )
     .await;
-    if let Some(write) = &mut problem.failed {
-        write.step = writes.iter().position(failed).unwrap_or(at);
+    if let Some((index, write)) = writes.iter().enumerate().find(|(_, w)| failed(w)) {
+        if let Some(failure) = &mut problem.failed {
+            failure.step = index;
+        }
+        problem = settings::refusal(cluster, write, reads, problem).await;
     }
     Err(ApiError::from(problem))
 }

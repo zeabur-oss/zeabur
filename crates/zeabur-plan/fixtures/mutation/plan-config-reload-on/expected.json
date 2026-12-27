@@ -28,6 +28,11 @@
             "value": "41"
           },
           {
+            "op": "test",
+            "path": "/metadata/resourceVersion",
+            "value": "41"
+          },
+          {
             "op": "add",
             "path": "/metadata/annotations",
             "value": {

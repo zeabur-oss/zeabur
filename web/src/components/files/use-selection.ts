@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react"
 
+import { rangeOf, toggled } from "@/components/row-selection"
 import type { Listed } from "@/api/file-pages"
 import { idOf } from "@/components/files/entries"
 import type { Pane } from "@/components/files/use-pane"
@@ -12,10 +13,7 @@ export function useSelection(pane: Pane, rows: Listed[], rowId: (index: number) 
     const row = rows[index]
     if (!row) return
     if (extend) {
-      const start = rows.findIndex((r) => idOf(r) === anchor)
-      const ends = start < 0 ? [index, index] : [start, index].toSorted((a, b) => a - b)
-      const range = rows.slice(ends[0], (ends[1] ?? index) + 1).map(idOf)
-      set({ selected: [...range.filter((id) => id !== idOf(row)), idOf(row)] })
+      set({ selected: rangeOf(rows.map(idOf), anchor, idOf(row)) })
     } else set({ selected: [idOf(row)], anchor: idOf(row) })
     document.getElementById(rowId(index))?.scrollIntoView({ block: "nearest" })
   }
@@ -24,7 +22,7 @@ export function useSelection(pane: Pane, rows: Listed[], rowId: (index: number) 
     const id = idOf(entry)
     set({
       anchor: id,
-      selected: selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id],
+      selected: toggled(selected, id),
     })
   }
 

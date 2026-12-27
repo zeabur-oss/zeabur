@@ -78,6 +78,7 @@ describe("installs", () => {
     expect(applied).toEqual([
       {
         action: "install",
+        settingsVersions: {},
         catalogVersion: "v1",
         step: { id: "velero/velero", writes: [chart] },
         values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
@@ -135,7 +136,9 @@ describe("installs", () => {
     startInstall(job, plan(false, "waiting"))
     await settled()
     expect(applied).toEqual([])
-    expect(read).toEqual([{ action: "install", values: job.values, takeOver: job.takeOver }])
+    expect(read).toEqual([
+      { action: "install", values: job.values, takeOver: job.takeOver, settingsVersions: {} },
+    ])
     expect(installOf(installs.get(), "velero")?.plan?.done).toBe(true)
   })
 

@@ -6741,6 +6741,20 @@ export type ValuesSchema = {
 }
 
 /**
+ * The object holding a release's settings, as read by the engine.
+ */
+export type SettingsVersion = {
+  /** Only the settings, independent of status and other metadata. */
+  digest: string
+  /** The precondition for the write. */
+  resourceVersion: string
+  /** Identifies this object even if another takes its name. */
+  uid: string
+}
+
+export type ReleaseVersion = SettingsVersion | null
+
+/**
  * The catalog's values, which the layer goes over.
  */
 export type ComponentReleaseCatalog = { [key: string]: unknown }
@@ -6782,6 +6796,8 @@ export type ComponentRelease = {
    * inline release one property per input.
    */
   schema: ValuesSchema
+  /** The object holding the current settings, or null if it does not exist. */
+  settingsVersion: ReleaseVersion
   /** The plan writes the layer. */
   write: boolean
 }
@@ -7057,6 +7073,12 @@ export type ComponentHealthList = {
 }
 
 /**
+ * By `component/release`, null when absent. Required for each layer sent to plan and
+ * every release reviewed for an install step.
+ */
+export type ComponentRequestSettingsVersions = { [key: string]: ReleaseVersion }
+
+/**
  * The person's layer of each release, by release name: for a chart release, Helm values
  * that helm-controller merges over the catalog's; for an inline release, the value of each
  * input by name. A release given here replaces the layer on the cluster; a release left out
@@ -7097,6 +7119,11 @@ export type ComponentRequestValues = { [key: string]: Settings }
 export type ComponentRequest = {
   /** Install or remove. */
   action: ComponentAction
+  /**
+   * By `component/release`, null when absent. Required for each layer sent to plan and
+   * every release reviewed for an install step.
+   */
+  settingsVersions?: ComponentRequestSettingsVersions
   /**
    * The fields Zeabur takes over from other field managers, by object: a write whose
    * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
@@ -12026,34 +12053,6 @@ export type MembersView = {
 }
 
 /**
- * A node's memory by who uses it (see `cluster::memory_split`). The parts add up to the
- * node's capacity.
- */
-export type MemorySplit = {
-  /**
-   * Pods outside projects: Zeabur, its components and Kubernetes' own.
-   * @minimum 0
-   */
-  componentsBytes: number
-  /**
-   * Capacity less what the node uses.
-   * @minimum 0
-   */
-  freeBytes: number
-  /**
-   * Pods in projects.
-   * @minimum 0
-   */
-  servicesBytes: number
-  /**
-   * The operating system, the kubelet and the container runtime: what the node uses less
-   * what its pods use.
-   * @minimum 0
-   */
-  systemBytes: number
-}
-
-/**
  * A change of the metrics store.
  */
 export type MetricsStoreChange = {
@@ -12407,7 +12406,6 @@ export type NodeView = {
    */
   leavingPods?: number | null
   limits?: ResourceList | null
-  memory?: MemorySplit | null
   /**
    * The pods placed here that `kubectl drain` moves (all but a DaemonSet's, static pods'
    * mirrors and finished pods); absent when the pods cannot be listed, or not all of them were
@@ -12525,9 +12523,69 @@ export type NodeManifest = {
 }
 
 /**
+ * Ready and desired replicas (per node for a DaemonSet, completions for a Job).
+ */
+export type Replicas = {
+  /** Desired pods. */
+  desired: number
+  /** Ready (or, for a Job, succeeded) pods. */
+  ready: number
+}
+
+/**
+ * What a service does for its project, for how a client groups and draws it.
+ */
+export type ServiceRole = (typeof ServiceRole)[keyof typeof ServiceRole]
+
+export const ServiceRole = {
+  web: "web",
+  internal: "internal",
+  worker: "worker",
+  job: "job",
+  data: "data",
+} as const
+
+/**
+ * What the service menu needs from its project.
+ */
+export type NodeServiceActions = {
+  /** The person may change services. */
+  canChange: boolean
+  /** The person may read logs. */
+  canReadLogs: boolean
+  /**
+   * When the workload was created.
+   * @nullable
+   */
+  createdAt?: string | null
+  dataStore?: DataStore | null
+  /**
+   * A replica runs on another node. Unknown for an incomplete scan.
+   * @nullable
+   */
+  elsewhere?: boolean | null
+  /** The service's resource name. */
+  id: string
+  /** Its kind. */
+  kind: WorkloadKind
+  /** Its name. */
+  name: string
+  /** Its project. */
+  namespace: string
+  replicas?: Replicas | null
+  /** The service icon. */
+  role: ServiceRole
+}
+
+/**
  * A service with a replica on the node.
  */
 export type NodeService = {
+  actions?: NodeServiceActions | null
+  /** Part of the cluster rather than a project. */
+  component: boolean
+  /** A replica here is near its memory limit. */
+  nearLimit: boolean
   /** Its namespace is a project. `false` for what the cluster itself needs. */
   project: boolean
   /**
@@ -12556,6 +12614,12 @@ export type NodeServices = {
   id: string
   /** Projects first, then what uses the most memory. */
   items: NodeService[]
+  /**
+   * Percentage of a replica's memory limit at which to warn.
+   * @minimum 0
+   */
+  nearLimitPercent: number
+  nodeUsage?: ResourceList | null
   /**
    * `unreadable` when the person may not list pods in all namespaces: `items` then has only
    * the projects they may open.
@@ -13611,16 +13675,6 @@ export type Route = {
 }
 
 /**
- * Ready and desired replicas (per node for a DaemonSet, completions for a Job).
- */
-export type Replicas = {
-  /** Desired pods. */
-  desired: number
-  /** Ready (or, for a Job, succeeded) pods. */
-  ready: number
-}
-
-/**
  * When a CronJob runs [k8s-cronjob].
  *
  * [k8s-cronjob]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
@@ -13688,19 +13742,6 @@ export type WorkloadSummary = Classification & {
   replicas?: Replicas | null
   schedule?: TaskSchedule | null
 }
-
-/**
- * What a service does for its project, for how a client groups and draws it.
- */
-export type ServiceRole = (typeof ServiceRole)[keyof typeof ServiceRole]
-
-export const ServiceRole = {
-  web: "web",
-  internal: "internal",
-  worker: "worker",
-  job: "job",
-  data: "data",
-} as const
 
 /**
  * The user and groups a workload's pods run as, and whether the kubelet checks that the user is
@@ -17512,7 +17553,7 @@ export const getApplyComponentUrl = (id: string) => {
 /**
  * @summary Writes the step the request names, dry run first, and answers with each object written and the
 plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
-read another catalog release than the plan's, or the step has a write the review did not list;
+read another catalog release, settings changed, or the step has a write the review did not list;
 `422` while a required Secret key has no value or a release's values fail its schema.
  */
 export const applyComponent = async (
@@ -17533,10 +17574,10 @@ export const getPlanComponentUrl = (id: string) => {
 /**
  * @summary What installing or removing component `id` writes, and how far each step has come; writes
 nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
-read the catalog; `409` when the component was installed by someone else, or another
-component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
-without a value is `missing` in the plan, and values that fail a release's schema are its
-`problems`.
+read the catalog; `409` when settings changed, the component was installed by someone else, or
+another component needs it; `422` when Zeabur cannot install it on this cluster. A required
+Secret key without a value is `missing` in the plan, and values that fail a release's schema are
+its `problems`.
  */
 export const planComponent = async (
   id: string,
@@ -17849,8 +17890,7 @@ export const getListNodesUrl = () => {
  * Requests and limits are summed per node from every unfinished pod, the way `kubectl describe
  * node` sums them (see `capacity`); usage is added only when metrics-server is installed and
  * readable, and is approximate ("meant only for autoscaling purposes"
- * [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
- * into the system, Zeabur's components, the services and what is free (see `memory_split`). Each
+ * [metrics-server]). Each
  * node's disk comes from the metrics store (see `disks`), and `disk` says when it could not. `403`
  * when nodes cannot be listed; a refusal of pods, metrics or the store leaves those parts out and
  * says so.
@@ -18054,7 +18094,7 @@ export const getListNodeServicesUrl = (node: string) => {
  * Reads at most 5,000 pods. Without `list` on pods in all namespaces, only the projects the
  * person may open are here and `podScan` is `unreadable`.
  * @summary The services with a replica on this node, with how many of their replicas are here and the
-memory those use.
+CPU and memory those use.
  */
 export const listNodeServices = async (
   node: string,
