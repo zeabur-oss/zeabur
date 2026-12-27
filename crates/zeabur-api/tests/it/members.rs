@@ -2,6 +2,8 @@
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -11,6 +13,7 @@ mod tests {
     use zeabur_core::problem::{AppliedObject, Status};
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::recording::Recording;
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
     use zeabur_plan::FILLED_AT_APPLY;
     use zeabur_telemetry::Feature;
@@ -327,6 +330,33 @@ mod tests {
             ]
         );
         assert!(made[4].starts_with("create Invitation/inv-"));
+    }
+
+    /// Given a link that is opened while a reset runs, then the passkey and the session it added go
+    /// too.
+    #[tokio::test]
+    async fn a_reset_removes_what_a_link_added_until_it_was_deleted() {
+        let cluster = signed_in("zeabur:ada");
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let held = Recording::new(cluster.clone()).holding_writes_of("inv-bob", &gate);
+        let app = TestApi::new(&held).with_settings(settings()).router();
+        let reset = tokio::spawn(async move {
+            let uri = "/api/v1/members/bob/setup-links";
+            send(&app, "POST", uri, Some(&json!({"reset": true}))).await
+        });
+        let waiting = async {
+            while !held.calls().iter().any(|call| call.contains("inv-bob")) {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+            .await
+            .unwrap();
+        cluster.update(|s| s.dynamic.push(passkey("bob-3", "bob")));
+        gate.add_permits(1);
+        let (status, body) = reset.await.unwrap();
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert!(writes(&cluster).contains(&"delete Credential/bob-3".to_owned()));
     }
 
     #[tokio::test]
@@ -753,6 +783,24 @@ mod tests {
         assert_eq!(writes(&cluster).len(), 3);
         let (status, ..) = change(&cluster, json!({"op": "invite", "username": "Bob Smith"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn a_username_that_another_member_has_is_refused_whatever_their_object_is_called() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.dynamic.push(object(
+                "User",
+                "cy-old",
+                json!({"username": "cy", "groups": [], "accountType": "Regular"}),
+                json!({}),
+            ));
+        });
+        let (status, body, _) = change(&cluster, json!({"op": "invite", "username": "cy"})).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["summary"]["key"], "members.usernameTaken");
+        assert_eq!(body["summary"]["params"]["object"], "cy-old", "{body}");
+        assert_eq!(writes(&cluster).len(), 0);
     }
 
     #[tokio::test]

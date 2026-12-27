@@ -77,6 +77,8 @@ pub struct Reads<'a> {
     pub objects: &'a [Fetched],
     /// The project's `BuildRun` objects, when the list was read.
     pub build_runs: Option<&'a [Fetched]>,
+    /// The person could not list Builds or `BuildRuns` when deleting a service.
+    pub builds_refused: bool,
     /// Secrets read for YAML edits or to check that a new key is free, by name.
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// The releases of the workloads the request rolls back.
@@ -115,6 +117,7 @@ static NOTHING_READ: Reads<'static> = Reads {
     file_modes: &NO_MODES,
     objects: &[],
     build_runs: None,
+    builds_refused: false,
     secret_values: &NO_SECRET_VALUES,
     releases: &NO_RELEASES,
     reclaim_policies: &NO_TEXTS,

@@ -109,7 +109,9 @@ test.describe("with Longhorn", () => {
       route.fulfill({ json: { items: [], errors: [] } }),
     )
     await page.goto("/cluster/components?component=longhorn&input=defaultReplicaCount&value=3")
-    await expect(page.getByRole("textbox", { name: "Copies of each volume" })).toHaveValue("1")
+    const copies = page.getByRole("textbox", { name: "Copies of each volume" })
+    await expect(copies).toHaveAttribute("placeholder", "1")
+    await expect(copies).toHaveValue("")
   })
 
   test("readers see who can change the setting", async ({ page }) => {
@@ -126,7 +128,7 @@ test.describe("with Longhorn", () => {
   test("a finished install leaves the suggestion open to review", async ({ page }) => {
     await page.goto("/cluster/components?component=longhorn")
     const copies = page.getByRole("textbox", { name: "Copies of each volume" })
-    await expect(copies).toHaveValue("1")
+    await expect(copies).toHaveAttribute("placeholder", "1")
     const plan = await page.request
       .post("/api/v1/cluster/components/longhorn/plan", {
         data: { action: "install" },

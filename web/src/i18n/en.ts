@@ -954,8 +954,6 @@ export const en = {
   "events.clearPod": "Show every replica",
   "domains.https": "HTTPS configured",
   "domains.gatewayHttps": "HTTPS decided by the Gateway",
-  "resource.unused": "Unused",
-  "resource.unusedCount": (n: number) => `${n} unused`,
 
   // Services table
   "table.status": "Status",
@@ -1583,7 +1581,6 @@ export const en = {
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
-  "logs.around": (time: string) => `Around ${time}`,
   "logs.duringRequest": (start: string, end: string) =>
     `From ${start} to ${end}. Log lines from that time are highlighted.`,
   "logs.backToRequests": "Back to requests",
@@ -2031,6 +2028,8 @@ export const en = {
   "components.notHere": "Not supported on this cluster",
   "components.detail.version": "Version",
   "components.detail.from": "Installed by",
+  "components.detail.permissions": "Permissions",
+  "components.permissionsDetail": "View permissions",
   "components.detail.license": "License",
   "components.detail.evidence": "Detected by",
   "components.detail.homepage": "Project home page",
@@ -2072,6 +2071,7 @@ export const en = {
     "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
   "components.keepChanges": "Review with my changes",
   "components.notSaved": "Nothing was saved. Your changes are still here.",
+  "components.notSet": "Default",
   "components.yourValue": "Your value",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
@@ -2129,13 +2129,13 @@ export const en = {
   "components.memoryWork": (total: string, idle: string) =>
     `Uses about ${total} of memory while it works, ${idle} when idle.`,
   "components.packagedAnchor": "change-settings-of-built-in-components",
-  "components.required": "Required",
-  "components.needsValue": "Fill this in.",
-  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
-  "components.generatedSecret": "If you leave it blank, a random value is generated.",
+  "components.registryAddress": "Registry address",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
-  "components.notSet": "Default",
+  "components.generatedSecret": "If you leave it blank, a random value is generated.",
+  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
+  "components.moveLocation": "Move the storage location",
+  "components.keepAgent": "Keep the AI builder",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” isn't in the right format.`,
   "components.noNamespaces": "No namespaces to choose from.",
@@ -2556,7 +2556,7 @@ export const en = {
   "pauseAll.stops": (n: number) => `${plural(n, "service", "services")} will stop.`,
   "pauseAll.stopsDomains": (n: number) =>
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
-  "pauseAll.keeps": "Data and settings stay",
+  "pauseAll.settingsStay": "Settings stay",
   "pauseAll.keepsHint": "Resume each service on its own page later.",
   "pauseAll.scheduled": (s: string, n: number) =>
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
@@ -2953,6 +2953,9 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
+  "warn.buildsUnknown": "Couldn't check this service's build settings",
+  "warn.buildsUnknownHint":
+    "You don't have permission to view all builds in this project, so this service's build settings may stay. Ask a cluster administrator to delete any that are left.",
   "warn.gatewaysUnknown":
     "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
   "warn.builderRoleUnknown":
@@ -4497,7 +4500,6 @@ export const en = {
           : "Enter a whole number.",
   "add.templateInputLength": (n: number) => `Use at most ${n} characters.`,
   "add.templateInputUnset": "Not set",
-  "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateInputPick": "Choose one",
   "add.templateOptional": "Optional",
   "add.createTemplateSecrets": "Create template secrets",
@@ -5826,6 +5828,8 @@ export const en = {
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
+  "sentence.members.usernameTaken": (p: P) => `${p.object} already has the username ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p: P) => `Choose another username, or invite ${p.object}.`,
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur OSS with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own administrator access",
@@ -5965,6 +5969,10 @@ export const en = {
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.replaced": (p: P) =>
     `${p.name} is another object with the same name. The one you reviewed is gone.`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero's storage location still uses the old settings, and this update would stop your backups. Follow the steps to move it, then update.",
+  "sentence.problem.summary.builderAgent": () =>
+    "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep it, then update.",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>

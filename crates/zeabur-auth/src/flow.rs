@@ -24,6 +24,7 @@ use std::fmt;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use secrecy::zeroize::Zeroizing;
 use serde::{Deserialize, Serialize};
 use zeabur_core::crypto::{RandomError, equal, open, random, random_token, seal, sha256};
 
@@ -130,7 +131,7 @@ impl Pending {
     ///
     /// When the system random number generator fails.
     pub fn seal(&self, key: &FlowKey) -> Result<String, RandomError> {
-        let json = serde_json::to_vec(self).map_err(|_serialize| RandomError)?;
+        let json = Zeroizing::new(serde_json::to_vec(self).map_err(|_serialize| RandomError)?);
         Ok(URL_SAFE_NO_PAD.encode(seal(&key.0, AAD, &json)?))
     }
 
@@ -140,7 +141,7 @@ impl Pending {
     pub fn open(key: &FlowKey, sealed: &str, now: i64) -> Option<Self> {
         let bytes = URL_SAFE_NO_PAD.decode(sealed).ok()?;
         let json = open(&key.0, AAD, &bytes)?;
-        let pending: Self = serde_json::from_slice(&json).ok()?;
+        let pending: Self = serde_json::from_slice(json.as_slice()).ok()?;
         (now < pending.expires_at).then_some(pending)
     }
 }

@@ -123,6 +123,7 @@ pub async fn start(
         kubeconfig.current_context
     });
     let cluster = UserClient::from_kubeconfig(context.as_deref()).await?;
+    let settings = with_build_registry(settings, &cluster).await;
     let terminal = OwnTerminal {
         kubectl: Kubectl {
             kubeconfig: None,
@@ -154,6 +155,7 @@ pub async fn start_from(
 ) -> Result<Running, ServiceError> {
     let server = server_of(&kubeconfig, context);
     let cluster = UserClient::from_kubeconfig_with(kubeconfig, context).await?;
+    let settings = with_build_registry(settings, &cluster).await;
     let terminal = OwnTerminal {
         kubectl: Kubectl {
             kubeconfig: Some(file),
@@ -163,6 +165,13 @@ pub async fn start_from(
         app: Some(app),
     };
     start_with(Arc::new(cluster), settings, Some(terminal), telemetry).await
+}
+
+/// `settings` with the build registry that Zeabur in the cluster publishes.
+async fn with_build_registry(mut settings: Settings, cluster: &UserClient) -> Settings {
+    // A cluster without Zeabur has no zeabur-info.
+    settings.builds.registry = cluster.zeabur_info().await.unwrap_or_default().registry;
+    settings
 }
 
 /// The address of the cluster of `context`.
@@ -225,7 +234,6 @@ fn app(
         zeabur_api::Options {
             settings,
             used: telemetry.used(),
-            gateway_route: zeabur_api::cluster::s3::Route::PortForward,
             own_terminal,
             ..zeabur_api::Options::default()
         },

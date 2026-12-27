@@ -74,6 +74,7 @@ import { SummaryRows } from "@/components/plan/summary-rows"
 /** A sentence, and the full names behind its "and N more". */
 interface Said {
   text: string
+  hint?: string
   names?: string[]
   /** A plan line's dot; warn when left out. */
   health?: Health
@@ -683,7 +684,13 @@ function Replanned({ reviewed, plan }: { reviewed: Reviewed; plan: Reviewed }) {
 /** A sentence; when it names only some, Show all lists the rest. */
 function Line({ said, className }: { said: Said; className?: string }) {
   const t = useT()
-  if (!said.names) return <p className={className}>{said.text}</p>
+  if (!said.names)
+    return (
+      <p className={className}>
+        {said.text}
+        {said.hint ? <span className="block type-meta text-secondary">{said.hint}</span> : null}
+      </p>
+    )
   return (
     <div className={className}>
       <Collapsible>
@@ -958,7 +965,7 @@ function names(t: Translate, workloads: Schemas.WorkloadRef[]): string {
 }
 
 /** The warnings the plain sentences do not say; a project's deletion has its own section. */
-function warningsSaid(t: Translate, warnings: Schemas.PlanWarning[]): Said[] {
+export function warningsSaid(t: Translate, warnings: Schemas.PlanWarning[]): Said[] {
   return warnings.flatMap((w): Said[] => {
     if (sentenced.has(w.type) || w.type === "deletesProject") return []
     if (w.type === "removesFinalizers")
@@ -983,6 +990,8 @@ function warningsSaid(t: Translate, warnings: Schemas.PlanWarning[]): Said[] {
           (list) => t("warn.recreated", list, w.tool),
         ),
       ]
+    if (w.type === "buildsUnknown")
+      return [{ text: t("warn.buildsUnknown"), hint: t("warn.buildsUnknownHint"), health: "idle" }]
     return [warningText(t, w)]
   })
 }
@@ -1024,7 +1033,7 @@ function warningText(
   t: Translate,
   warning: Exclude<
     Schemas.PlanWarning,
-    { type: "recreated" | "deletesProject" | "removesFinalizers" }
+    { type: "recreated" | "deletesProject" | "removesFinalizers" | "buildsUnknown" }
   >,
 ): Said {
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
@@ -1106,6 +1115,7 @@ function warningSentence(
         | "deletesDependents"
         | "deletesOwned"
         | "stays"
+        | "buildsUnknown"
         | "rightsMissing"
         | "claimDataMayBeLost"
         | "recreated"

@@ -707,10 +707,12 @@ async fn workload(
     }
 }
 
-fn release_input(file: &ComponentFile, rule: ServerSetting) -> Option<(&HelmRelease, &ChartInput)> {
-    file.declaration.releases.iter().find_map(|release| {
+fn release_input(file: &ComponentFile, rule: ServerSetting) -> Option<(&HelmRelease, ChartInput)> {
+    let component = &file.declaration;
+    component.releases.iter().find_map(|release| {
         let chart = release.helm()?;
-        let input = chart.inputs.iter().find(|i| i.name == rule.input)?;
+        let input = (component.release_inputs(release.name()?).into_iter())
+            .find(|i| i.name == rule.input)?;
         Some((chart, input))
     })
 }
@@ -792,18 +794,6 @@ async fn current_setting(
         || chart.spec.version.as_deref() != Some(release.version.as_str())
         || chart.spec.set.is_some()
         || chart.spec.values_secrets.is_some()
-    {
-        return None;
-    }
-    if let Some(old) = chart
-        .metadata
-        .annotations
-        .as_ref()
-        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
-        && serde_json::from_str::<Values>(old)
-            .inspect_err(|_error| errors.push(invalid_chart(name, "metadata.annotations")))
-            .ok()?
-            .contains_key(&input.name)
     {
         return None;
     }
@@ -907,7 +897,7 @@ async fn server_settings(
         if meta.name.as_deref() != Some(release.helm_name()) {
             continue;
         }
-        let Some(current) = current_setting(cluster, rule, release, input, errors).await else {
+        let Some(current) = current_setting(cluster, rule, release, &input, errors).await else {
             continue;
         };
         candidates.push((rule, current, input, file, release));
@@ -934,7 +924,7 @@ async fn server_settings(
                 .filter(|node| eligible(node, &pod, replicas.is_none()))
                 .count();
             let value = rule.target(current, servers)?;
-            (replicas.is_none_or(|n| i64::from(n) < value) && accepts(input, value))
+            (replicas.is_none_or(|n| i64::from(n) < value) && accepts(&input, value))
                 .then_some((rule, current, servers))
         })
         .collect()

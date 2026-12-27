@@ -16,10 +16,12 @@
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use aws_lc_rs::constant_time::verify_slices_are_equal;
+use aws_lc_rs::hkdf;
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use secrecy::zeroize::Zeroizing;
 pub use zeabur_model::kernel::digest::hex;
 
 /// The system random number generator failed. aws-lc-rs reports no detail.
@@ -73,11 +75,13 @@ pub fn random_token<const N: usize>() -> Result<String, RandomError> {
 pub fn seal(key: &[u8; 32], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, RandomError> {
     let nonce = random::<NONCE_LEN>()?;
     let key = aead_key(key).ok_or(RandomError)?;
-    let mut in_out = plaintext.to_vec();
+    // Room for the tag: a Vec that grows moves, and leaves the plaintext in the freed memory.
+    let mut in_out = Zeroizing::new(Vec::with_capacity(plaintext.len() + AES_256_GCM.tag_len()));
+    in_out.extend_from_slice(plaintext);
     key.seal_in_place_append_tag(
         Nonce::assume_unique_for_key(nonce),
         Aad::from(aad),
-        &mut in_out,
+        &mut *in_out,
     )
     .map_err(|_unspecified| RandomError)?;
     let mut out = Vec::with_capacity(NONCE_LEN + in_out.len());
@@ -89,13 +93,17 @@ pub fn seal(key: &[u8; 32], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, Ran
 /// The plaintext of a [`seal`]ed value, or `None` when it was altered, was sealed under another
 /// key or with other associated data, or is not a sealed value at all.
 #[must_use]
-pub fn open(key: &[u8; 32], aad: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
+pub fn open(key: &[u8; 32], aad: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     let (nonce, ciphertext) = sealed.split_at_checked(NONCE_LEN)?;
     let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
     let key = aead_key(key)?;
-    let mut in_out = ciphertext.to_vec();
-    let plaintext = key.open_in_place(nonce, Aad::from(aad), &mut in_out).ok()?;
-    Some(plaintext.to_vec())
+    let mut in_out = Zeroizing::new(ciphertext.to_vec());
+    let len = key
+        .open_in_place(nonce, Aad::from(aad), &mut in_out)
+        .ok()?
+        .len();
+    in_out.truncate(len);
+    Some(in_out)
 }
 
 fn aead_key(key: &[u8; 32]) -> Option<LessSafeKey> {
@@ -111,6 +119,21 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     let mut out = [0_u8; 32];
     out.copy_from_slice(digest.as_ref());
     out
+}
+
+/// Derives a 32-byte key for `info` with HKDF-SHA-256, or returns `None` if expansion fails.
+/// Extract uses no salt. Expand binds the key to its use ([RFC 5869] §§2.2–2.3, 3.2).
+///
+/// [RFC 5869]: https://www.rfc-editor.org/rfc/rfc5869#section-2.2
+#[must_use]
+pub fn hkdf_sha256(secret: &[u8], info: &[u8]) -> Option<Zeroizing<[u8; 32]>> {
+    let prk = hkdf::Salt::none(hkdf::HKDF_SHA256).extract(secret);
+    let mut key = Zeroizing::new([0; 32]);
+    prk.expand(&[info], hkdf::HKDF_SHA256)
+        .ok()?
+        .fill(key.as_mut())
+        .ok()?;
+    Some(key)
 }
 
 /// HMAC-SHA-256 of `data` under `key`.
@@ -226,6 +249,16 @@ mod tests {
     }
 
     #[test]
+    fn hkdf_sha256_matches_rfc_5869() {
+        // Appendix A.3, the first 32 bytes of the 42-byte output.
+        let key = hkdf_sha256(&[0x0B; 22], b"").unwrap();
+        assert_eq!(
+            hex(&*key),
+            "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d"
+        );
+    }
+
+    #[test]
     fn hmac_sha256_matches_rfc_4231() {
         // RFC 4231 test case 2.
         assert_eq!(
@@ -239,8 +272,8 @@ mod tests {
         let key = random::<32>().unwrap();
         let sealed = seal(&key, b"context", b"a secret value").unwrap();
         assert_eq!(
-            open(&key, b"context", &sealed).as_deref(),
-            Some(&b"a secret value"[..])
+            open(&key, b"context", &sealed).unwrap().as_slice(),
+            b"a secret value"
         );
         // The plaintext is not visible in the sealed bytes.
         assert!(!sealed.windows(14).any(|w| w == b"a secret value"));

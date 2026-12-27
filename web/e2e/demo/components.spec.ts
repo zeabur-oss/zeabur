@@ -105,7 +105,11 @@ test("install starts at once with the chosen values and goes on when the drawer 
     request.url().endsWith("/apply") ? withLast(plan, { state: "waiting" }) : plan,
   )
   await expect(drawer).toContainText("Needs more permissions")
-  await drawer.getByRole("combobox").click()
+  const permissions = drawer.getByRole("button", { name: "View permissions" })
+  await expect(permissions).toHaveAttribute("aria-expanded", "false")
+  await permissions.click()
+  await expect(permissions).toHaveAttribute("aria-expanded", "true")
+  await drawer.getByRole("combobox", { name: "Keep logs for" }).click()
   await page.getByRole("option", { name: "30 days" }).click()
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
   await expect(drawer.getByRole("status")).toContainText("You can close this")
@@ -113,6 +117,45 @@ test("install starts at once with the chosen values and goes on when the drawer 
 
   await drawer.getByRole("button", { name: "Close" }).click()
   await expect(installed(page).filter({ hasText: "VictoriaLogs" })).toContainText("Installing")
+})
+
+test("leaving a stored Secret blank sends no replacement", async ({ page }) => {
+  const component = "victoria-logs"
+  const key = "logs/auth/token"
+  const { drawer, applied } = await openLogs(page, (plan, request) => {
+    if (request.url().endsWith("/apply"))
+      return { ...withLast(plan, { state: "ready" }), done: true }
+    return {
+      ...plan,
+      secrets: [{ component, key, input: "token", state: "kept" }],
+      forms: {
+        [component]: {
+          groups: [],
+          inputs: [
+            {
+              name: "token",
+              label: "Access token",
+              description: "Lets the logs in.",
+              required: true,
+              schema: { type: "string" },
+              secret: { name: "auth", key: "token" },
+            },
+          ],
+        },
+      },
+    }
+  })
+  const token = drawer.getByLabel("Access token")
+  await expect(token).toHaveValue("")
+  await expect(token).toHaveAccessibleDescription(
+    "Lets the logs in. Set at the last install. Paste a new value to replace it.",
+  )
+  await token.fill("replacement")
+  await token.clear()
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect.poll(() => applied.length).toBeGreaterThan(0)
+  const request = applied[0]?.postDataJSON() as Schemas.ComponentRequest
+  expect(request.values?.[component]?.secrets).toBeUndefined()
 })
 
 test("a failed install says why and what to check, and tries again from the same place", async ({
@@ -296,31 +339,28 @@ test("a security component leads to the page with what it found", async ({ page 
   await expect(page.getByRole("dialog")).toHaveCount(0)
 })
 
-test("a chart's own setting has a field, and the field and the YAML edit one value", async ({
+test("a component field and the YAML edit the same value and keep other settings", async ({
   page,
 }) => {
   await page.goto("/cluster/components")
   await page.getByRole("searchbox", { name: "Search components" }).fill("Longhorn")
   await page.getByRole("button", { name: "Longhorn" }).click()
   const drawer = page.getByRole("dialog", { name: "Longhorn" })
-  await drawer.getByRole("button", { name: "Other settings and YAML" }).click()
-  const attacher = drawer.getByRole("textbox", { name: "csi.attacherReplicaCount" })
+  const copies = drawer.getByRole("textbox", { name: /Copies of each volume/ })
+  const other = drawer.getByRole("button", { name: "Other settings and YAML" })
   const yaml = drawer.locator(".cm-content")
-  await attacher.fill("3")
-  await expect(yaml).toContainText("attacherReplicaCount: 3")
-
+  await copies.fill("3")
+  await other.click()
+  await expect(yaml).toContainText("defaultReplicaCount: 3")
   await yaml.click()
   await page.keyboard.press("ControlOrMeta+a")
-  await page.keyboard.insertText("csi: {attacherReplicaCount: 2}\nkeep: me\n")
-  await expect(attacher).toHaveValue("2")
-  await attacher.fill("0")
+  await page.keyboard.insertText("defaultSettings: {defaultReplicaCount: 2}\nkeep: me\n")
+  await drawer.getByRole("button", { name: "Apply", exact: true }).click()
+  await expect(copies).toHaveValue("2")
+  await copies.clear()
+  await other.click()
   await expect(yaml).toContainText("keep: me")
-  await drawer.getByRole("button", { name: "Apply", exact: true }).click()
-  await expect(drawer).toContainText("Enter a whole number")
-
-  await attacher.fill("2")
-  await drawer.getByRole("button", { name: "Apply", exact: true }).click()
-  await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled()
+  await expect(yaml).not.toContainText("defaultReplicaCount")
 })
 
 test("a stale drawer shows both copy counts and keeps the typed one for review", async ({
@@ -330,7 +370,7 @@ test("a stale drawer shows both copy counts and keeps the typed one for review",
   await page.goto("/cluster/components?component=longhorn")
   const drawer = page.getByRole("dialog", { name: "Longhorn" })
   const copies = drawer.getByRole("textbox", { name: "Copies of each volume" })
-  await expect(copies).toHaveValue("1")
+  await expect(copies).toHaveAttribute("placeholder", "1")
   await copies.fill("2")
 
   const first = await installPlan(page, "longhorn")
