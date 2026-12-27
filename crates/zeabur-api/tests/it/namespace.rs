@@ -896,9 +896,12 @@ mod tests {
             });
             let (_, plan) = send(&app(&cluster), "POST", path, Some(&request)).await;
             assert!(!policy(&plan), "{plan}");
-            assert_eq!(
-                plan["warnings"],
-                json!([{"type": "networkPolicyUnknown"}]),
+            assert!(
+                plan["warnings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w["type"] == "networkPolicyUnknown"),
                 "{plan}"
             );
             let (status, applied) = plan_and_apply(&app(&cluster), "my-app", changes.clone()).await;

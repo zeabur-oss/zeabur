@@ -36,6 +36,9 @@ description: 建立專案，把叢集裡已有的應用程式加進 Zeabur 開�
 - Namespace 有專案標籤，安全等級是 `baseline`：服務可以用 root 執行，但不能存取主機。
 - 沒有另外設定的服務，拿不到連 Kubernetes API 用的權杖。
 - 叢集裡有標了 `zeabur.com/platform: "true"` 的 Namespace 時，還會[隔離這個專案](#隔離其他專案)，其他專案的服務連不進來。
+- 裝了 Zeabur Builder 時，它可以在這個專案建置。這項權限是名為 `zeabur-builder` 的 RoleBinding。
+
+如果你不能授予這項權限，專案照樣會建立，只是還不能建置。之後可以請管理員到**叢集**頁的**建議**按**允許建置**。
 
 ## 把既有的 Namespace 加進 Zeabur 開源版
 
@@ -47,9 +50,9 @@ description: 建立專案，把叢集裡已有的應用程式加進 Zeabur 開�
 
 2. 按頁面最上面的**加入 Zeabur 開源版**，檢查後套用。
 
-Zeabur 開源版只替 Namespace 加上專案標籤 `zeabur.com/project: "true"`。裡面的服務、資料和安全性設定都保持原樣。
+Zeabur 開源版會替 Namespace 加上專案標籤 `zeabur.com/project: "true"`，並和新專案一樣允許 Zeabur Builder 在這裡建置。裡面的服務、資料和安全性設定都保持原樣。如果裡面已經有同名但用途不同的 RoleBinding `zeabur-builder`，請先用別的名稱重建那一個，再刪掉舊的。
 
-不想再把這個 Namespace 顯示為專案時，到專案**設定**，在**從 Zeabur 開源版移除**這一列按**移除**。這只會拿掉專案標籤，Namespace 和裡面的一切都會保留。要連同內容一起刪掉，見[刪除專案](./delete-project.mdx)。
+不想再把這個 Namespace 顯示為專案時，到專案**設定**，在**從 Zeabur 開源版移除**這一列按**移除**。這會拿掉專案標籤和 RoleBinding `zeabur-builder`，其他內容都會保留。要連同內容一起刪掉，見[刪除專案](./delete-project.mdx)。
 
 ## 修改名稱、描述和圖示
 
@@ -107,7 +110,7 @@ Zeabur 開源版只替 Namespace 加上專案標籤 `zeabur.com/project: "true"`
 
 ## 用 kubectl 做同樣的事
 
-專案的一切都是 Namespace 上的標籤、annotation 和一般的 NetworkPolicy。移除 Zeabur 開源版之後，這些設定照樣由 Kubernetes 執行。
+專案的一切都是 Namespace 上的標籤、annotation，以及一般的 NetworkPolicy 和 RoleBinding。移除 Zeabur 開源版之後，這些設定照樣由 Kubernetes 執行。
 
 ### 建立專案
 
@@ -139,6 +142,14 @@ automountServiceAccountToken: false
 `zeabur.com/icon` 可以是 `folder`、`globe`、`storefront`、`rocket`、`cube`、`database`、`cloud`、`code`、`terminal`、`chart`、`chat`、`book`、`flask`、`game`、`heart` 或 `briefcase`。
 
 只要叢集裡有 namespace 帶 `zeabur.com/platform: "true"` 標籤，Zeabur 開源版還會建立 `zeabur-project` NetworkPolicy。請和 Namespace 一起套用，見[隔離和允許其他專案](#隔離和允許其他專案)。
+
+要讓 Zeabur Builder 在這個專案建置，就綁定它的 ClusterRole。標籤的值是 Zeabur Builder 所在的 Namespace：
+
+```sh
+kubectl get clusterroles -L builder.zeabur.com/controller-namespace -l builder.zeabur.com/controller-namespace
+kubectl create rolebinding zeabur-builder -n my-app \
+  --clusterrole=<name> --serviceaccount=<controller-namespace>:zeabur-builder
+```
 
 ### 加入、移出專案和修改詳細資料
 

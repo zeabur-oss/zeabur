@@ -313,6 +313,14 @@ export const serverEn = {
     `Longhorn keeps ${p.current ?? ""} ${p.current === "1" ? "copy" : "copies"} of each new volume. ${p.servers ?? ""} servers can run it.`,
   "sentence.gap.traefik-replicas": (p: P) =>
     `Traefik is set to ${p.current ?? ""} replica. ${p.servers ?? ""} servers can run it.`,
+  "sentence.gap.buildsEverywhere": (p: P) =>
+    p.count === "1"
+      ? "Zeabur Builder may work in every namespace. Allow it in your project, and you can limit it to that one."
+      : `Zeabur Builder may work in every namespace. Allow it in your ${p.count ?? ""} projects, and you can limit it to them.`,
+  "sentence.gap.buildsPermission": (p: P) =>
+    p.count === "1"
+      ? `Zeabur Builder can't build in ${p.projects ?? ""}.`
+      : `Zeabur Builder can't build in ${p.count ?? ""} projects.`,
   "sentence.gap.storeOpen": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
   "sentence.gap.storePolicy": (p: P) =>

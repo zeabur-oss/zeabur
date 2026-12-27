@@ -9,6 +9,7 @@ import {
   focusPhase,
   foldCached,
   sourceTrouble,
+  uploadBlocked,
   phaseWeights,
   reasonKey,
   runsLatest,
@@ -113,6 +114,13 @@ describe("sourceTrouble", () => {
     ).toMatchObject({ as: "notReady", message: "current failure" })
   })
 
+  test("a project without build permission says so, also before the first upload", () => {
+    const problem = { condition: "SourceReady", lasting: true, reason: "NamespaceNotAllowed" }
+    expect(sourceTrouble(build({ problem }))?.as).toBe("notAllowed")
+    expect(uploadBlocked(build({ problem, awaitingUpload: true }))).toBe(true)
+    expect(uploadBlocked(build({ awaitingUpload: true }))).toBe(false)
+  })
+
   test("a missing builder is not the source's fault", () => {
     const problem = { condition: "BuilderReady", lasting: true, message: "no builder" }
     expect(sourceTrouble(build({ problem }))?.as).toBe("builderMissing")
@@ -121,6 +129,8 @@ describe("sourceTrouble", () => {
 
 describe("reasonKey", () => {
   test("a reason the builder reports gets its own sentence", () => {
+    expect(reasonKey("NamespaceNotAllowed")).toBe("builds.reason.NamespaceNotAllowed")
+    expect(reasonKey("InfraError")).toBe("builds.reason.InfraError")
     expect(reasonKey("PlanFailed")).toBe("builds.reason.PlanFailed")
     expect(reasonKey("BuildkitdNotStarted")).toBe("builds.reason.BuildkitdNotStarted")
   })

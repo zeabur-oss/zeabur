@@ -125,8 +125,9 @@ fn problem_of(
     build: &ZeaburBuilderBuild,
     newest: Option<&ZeaburBuilderRun>,
 ) -> Option<ZeaburBuilderProblem> {
+    // Earlier runs built another source. The Build's own problem still stops the upload.
     if build.awaiting_upload {
-        return None;
+        return build.problem.clone();
     }
     if let Some(run) = newest {
         if finished(run)
@@ -870,6 +871,25 @@ mod tests {
         let selected = judged(build(&json!({})), Some(&runs));
         assert_eq!(selected.current_run.as_deref(), Some("web-2"));
         assert!(!handing_over(selected.run(&runs).unwrap(), now));
+    }
+
+    #[test]
+    fn a_build_that_waits_for_a_folder_keeps_its_own_problem() {
+        let failed = run(Some("Failed"), Some("OutOfMemory"), None).run;
+        let waiting = json!({"archive": true, "awaitingUpload": true});
+        assert_eq!(
+            judged(build(&waiting), Some(std::slice::from_ref(&failed)))
+                .build
+                .problem,
+            None
+        );
+        let mut blocked = waiting;
+        blocked["problem"] = problem("NamespaceNotAllowed");
+        let kept = judged(build(&blocked), Some(&[failed])).build.problem;
+        assert_eq!(
+            kept.and_then(|p| p.reason).as_deref(),
+            Some("NamespaceNotAllowed")
+        );
     }
 
     #[test]

@@ -564,10 +564,7 @@ impl FixtureOp for Plan {
                     storage_classes: storage_classes.as_deref(),
                     reloader: params.reloader,
                     kinds: &kinds,
-                    platform_namespaces: Some(false),
-                    users_unread: false,
-                    node_capacity: None,
-                    servers: None,
+                    ..ClusterInputs::default()
                 },
                 settings: PlanSettings {
                     cluster_issuer: params.cluster_issuer.as_deref(),

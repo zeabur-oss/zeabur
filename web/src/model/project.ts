@@ -91,6 +91,10 @@ export const namespaceOps = new Set<Schemas.Change["op"]>([
   "createProject",
 ])
 
+/** A project plan can also grant or revoke the controller's role. */
+export const changesBuilds = (plan?: Pick<Schemas.PlanResponse, "objects">) =>
+  plan?.objects.some((object) => object.target.kind === "RoleBinding")
+
 export type BuildLimit = "buildMemory" | "buildCpu"
 
 type BuildRoom = Pick<Schemas.ProjectNamespace, "maxBuildMemoryBytes" | "maxBuildCpuMillicores">
