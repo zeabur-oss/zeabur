@@ -374,8 +374,7 @@ impl Reader<'_> {
         self.check.findings.extend(missed.findings);
     }
 
-    /// Names each TLS Secret of a project whose certificate is for a domain of the system. Traefik
-    /// can serve it there: all certificates are in one store.
+    /// Names each TLS Secret of a project whose certificate is for a domain of the system.
     async fn certificates(&mut self, system: &BTreeSet<String>) {
         let secrets = ResourceRef::of::<Secret>();
         let projects = &self.projects;
