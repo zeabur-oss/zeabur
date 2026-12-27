@@ -151,7 +151,7 @@ export function builtProblems(
 ) {
   return {
     name: serviceNameProblem(form.name, taken),
-    port: servedPortProblem(form.port, form.publicUrl),
+    port: servedPortProblem(form.port, form.publicUrl, form.variables),
     host: form.publicUrl ? hostProblem(form.host) : undefined,
     directory: pathProblem(form.directory),
     dockerfile: pathProblem(form.dockerfile),

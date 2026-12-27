@@ -12,17 +12,17 @@
     # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
     # the catalog only from its API.
     catalog = {
-      url = "github:zeabur-oss/catalog/v0.7.22";
+      url = "github:zeabur-oss/catalog/v0.8.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
     # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
     catalog-api = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/api-v3.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.8.0/api-v4.tar.gz";
       flake = false;
     };
     catalog-bundle = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/bundle.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.8.0/bundle.tar.gz";
       flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
@@ -165,7 +165,16 @@
             nativeBuildInputs =
               old.nativeBuildInputs
               ++ [ pkgs.cargo-tauri ]
-              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (
+                with pkgs;
+                [
+                  pkg-config
+                  # scripts/ci/desktop-launch.sh starts the app on a display and a bus of its own.
+                  dbus
+                  xdotool
+                  xvfb-run
+                ]
+              );
             buildInputs =
               old.buildInputs
               ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (

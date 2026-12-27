@@ -21,7 +21,6 @@ use zeabur_catalog_format::template;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::WorkloadRef;
-use zeabur_model::adapters::documentation as documentation_of;
 use zeabur_model::adapters::operators::{Engine, database_engine};
 use zeabur_model::kernel::dns::is_dns_label;
 
@@ -73,10 +72,8 @@ pub struct Template {
     pub license: String,
     /// The application's home page.
     pub homepage: String,
-    /// The template's documentation: the first `org.opencontainers.image.documentation`
-    /// annotation of its objects that is an https URL.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub documentation: Option<String>,
+    /// The documentation from the template's metadata.
+    pub documentation: String,
     /// The components it needs.
     pub requires: Vec<Reference>,
     /// Its services, with what each one requests.
@@ -165,8 +162,8 @@ pub struct TemplateInput {
     pub required: bool,
     /// What a value is.
     pub schema: InputSchema,
-    /// For a generated input: how to make the value. The value goes into `secret`, and a deploy
-    /// never gives it.
+    /// For a generated input: how to make the value. The value goes into `secret`. A template's
+    /// deploy never gives it; a component's install may, and one it leaves out is generated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub generate: Option<Generated>,
     /// The Secret key that holds a generated value.
@@ -184,7 +181,7 @@ pub struct TemplateInput {
 }
 
 impl From<Input> for TemplateInput {
-    /// The input as a form shows it: not generated, and not naming a Secret.
+    /// The input as a form shows it, not naming a Secret.
     fn from(input: Input) -> Self {
         Self {
             name: input.name,
@@ -198,7 +195,16 @@ impl From<Input> for TemplateInput {
             group: input.group,
             required: input.required,
             schema: input.schema.into(),
-            generate: None,
+            generate: match input.generate {
+                Some(Generate::Random { bytes, encoding }) => Some(Generated {
+                    bytes,
+                    encoding: match encoding {
+                        format::Encoding::Base64url => Encoding::Base64url,
+                        format::Encoding::Hex => Encoding::Hex,
+                    },
+                }),
+                None | Some(Generate::ClusterIp | Generate::Unknown) => None,
+            },
             secret: input.secret_ref.map(|s| SecretKey {
                 name: s.name,
                 key: s.key,
@@ -370,7 +376,7 @@ impl From<input::ValueSchema> for InputSchema {
 }
 
 /// A block of a template's deploy form: the inputs whose `group` names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct TemplateGroup {
     /// Its name (`email`).
     pub name: String,
@@ -379,8 +385,23 @@ pub struct TemplateGroup {
     /// What its inputs set, in English.
     pub description: String,
     /// The label and description in other languages (`zh-TW`, `zh-CN`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub locales: BTreeMap<String, InputLocale>,
+}
+
+impl From<input::Group> for TemplateGroup {
+    fn from(group: input::Group) -> Self {
+        Self {
+            name: group.name,
+            label: group.label,
+            description: group.description.trim().to_owned(),
+            locales: group
+                .locales
+                .into_iter()
+                .map(|(lang, l)| (lang, l.into()))
+                .collect(),
+        }
+    }
 }
 
 /// An input's words in one language.
@@ -790,7 +811,6 @@ fn read(
         services,
     } = file.as_ref().map_err(|e| broken(e.clone()))?.clone();
     let manifest_objects = objects(manifests).map_err(broken)?;
-    let documentation = documentation(&manifest_objects);
     let needs = |name: &str| file.inputs.iter().any(|i| i.name == name);
     let (needs_domain, needs_cluster_issuer) = (needs(DOMAIN_INPUT), needs(CLUSTER_ISSUER_INPUT));
     let mut names = BTreeSet::new();
@@ -814,24 +834,13 @@ fn read(
         .into_iter()
         .filter(|i| i.name != DOMAIN_INPUT && i.name != CLUSTER_ISSUER_INPUT)
         .map(|input| {
-            let generate = match input.generate {
-                None => None,
-                Some(Generate::Random { bytes, encoding }) => Some(Generated {
-                    bytes,
-                    encoding: match encoding {
-                        format::Encoding::Base64url => Encoding::Base64url,
-                        format::Encoding::Hex => Encoding::Hex,
-                    },
-                }),
-                Some(Generate::ClusterIp | Generate::Unknown) => {
-                    return Err(RenderError::UnknownTemplate(id.to_owned()));
-                }
-            };
+            if let Some(Generate::ClusterIp | Generate::Unknown) = input.generate {
+                return Err(RenderError::UnknownTemplate(id.to_owned()));
+            }
             let secret_keys = secret_keys(&input, &manifest_objects);
             Ok(TemplateInput {
                 names_secret: secret_keys.is_some(),
                 secret_keys: secret_keys.unwrap_or_default(),
-                generate,
                 ..TemplateInput::from(input)
             })
         })
@@ -852,7 +861,7 @@ fn read(
             .collect(),
         license: file.metadata.license,
         homepage: file.metadata.homepage,
-        documentation,
+        documentation: file.metadata.docs,
         requires: file
             .requires
             .into_iter()
@@ -873,20 +882,7 @@ fn read(
             })
             .collect(),
         inputs,
-        groups: file
-            .groups
-            .into_iter()
-            .map(|g| TemplateGroup {
-                name: g.name,
-                label: g.label,
-                description: g.description.trim().to_owned(),
-                locales: g
-                    .locales
-                    .into_iter()
-                    .map(|(lang, l)| (lang, l.into()))
-                    .collect(),
-            })
-            .collect(),
+        groups: file.groups.into_iter().map(Into::into).collect(),
         summary: file.security.summary.trim().to_owned(),
         summary_locales: file
             .security
@@ -994,27 +990,6 @@ fn engine(objects: &[Value], name: &str) -> Option<Engine> {
         .filter_map(|o| Head::deserialize(o).ok())
         .filter(|o| o.metadata.name.as_deref() == Some(name))
         .find_map(|o| database_engine(o.api_version.split_once('/')?.0, &o.kind))
-}
-
-/// The first documentation URL among `objects`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "templates render objects of any kind"
-)]
-fn documentation(objects: &[Value]) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Object {
-        #[serde(default)]
-        metadata: Metadata,
-    }
-    #[derive(Default, Deserialize)]
-    struct Metadata {
-        annotations: Option<BTreeMap<String, String>>,
-    }
-    objects
-        .iter()
-        .filter_map(|o| Object::deserialize(o).ok())
-        .find_map(|o| documentation_of(o.metadata.annotations.as_ref()).map(str::to_owned))
 }
 
 /// The objects of `manifests`, as the file writes them.
@@ -1273,7 +1248,7 @@ mod tests {
         fill(
             &mut file,
             &json!({
-                "apiVersion": "catalog.zeabur.com/v3",
+                "apiVersion": "catalog.zeabur.com/v4",
                 "kind": "Template",
                 "metadata": {
                     "name": "A",
@@ -1290,7 +1265,6 @@ mod tests {
         );
         let quantities = json!({"cpu": "10m", "memory": "16Mi"});
         let service = json!({
-            "podSecurity": "restricted",
             "resources": {"requests": quantities, "limits": quantities},
         });
         for service_file in file["services"].as_array_mut().into_iter().flatten() {
@@ -1632,38 +1606,10 @@ mod tests {
     }
 
     #[test]
-    fn a_template_links_the_first_https_documentation_of_its_objects() {
-        let read = |manifests: &'static str| {
-            Source {
-                file: Ok(miniflux_files()),
-                manifests: manifests.to_owned(),
-                revision: String::new(),
-                measurements: Vec::new(),
-            }
-            .read("miniflux")
-            .unwrap()
-            .documentation
-        };
-        let documented = "apiVersion: v1
-kind: Service
-metadata:
-  name: plain
-  annotations: {org.opencontainers.image.documentation: 'http://example.test/'}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: miniflux
-  annotations:
-    org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/miniflux/
-";
+    fn a_template_links_its_catalog_documentation() {
         assert_eq!(
-            read(documented).as_deref(),
-            Some("https://oss.zeabur.com/catalog/templates/miniflux/")
-        );
-        assert_eq!(
-            read("apiVersion: v1\nkind: Service\nmetadata: {name: plain}\n"),
-            None
+            template("miniflux").unwrap().documentation,
+            "https://miniflux.app/docs/configuration.html"
         );
     }
 

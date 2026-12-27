@@ -44,13 +44,16 @@ use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PodSpec};
 use zeabur_kube::k8s_openapi::api::networking::v1::{IngressClass, NetworkPolicy};
+use zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRole;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
+use zeabur_model::kernel::builder::{BuilderRole, ClusterRoleBinding, RoleBinding};
 use zeabur_model::node_match::selector_matches;
 use zeabur_model::tolerations::tolerated;
 use zeabur_model::{Gap, GapGroup, GapRule, SkippedSuggestions};
 
-use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
+use crate::cluster::build_permissions;
+use crate::error::{ApiError, Problems, get_read, list_of, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -420,9 +423,7 @@ async fn namespace_facts(
         .find(|meta| meta.name.as_deref() == Some("kube-system"));
     let unenforced = declares_no_enforcement(system.and_then(|meta| meta.annotations.as_ref()))
         || distribution_ignores_policies(cluster).await;
-    if !unenforced && isolated.is_none() {
-        return Ok((Vec::new(), every));
-    }
+    let policies_read = isolated.is_some();
     let isolated: BTreeSet<&str> = isolated
         .iter()
         .flatten()
@@ -440,6 +441,8 @@ async fn namespace_facts(
                     .is_some_and(|l| l.get(PLATFORM_LABEL).map(String::as_str) == Some("true")),
                 project_policy: if unenforced {
                     ProjectPolicy::Unenforced
+                } else if !policies_read {
+                    ProjectPolicy::Unknown
                 } else if isolated.contains(name.as_str()) {
                     ProjectPolicy::Present
                 } else {
@@ -450,6 +453,46 @@ async fn namespace_facts(
         })
         .collect();
     Ok((facts, every))
+}
+
+async fn builds_permission(
+    cluster: &dyn Cluster,
+    namespaces: &[NamespaceFact],
+    errors: &mut Vec<Status>,
+) -> Option<Gap> {
+    if !namespaces.iter().any(|n| n.project) {
+        return None;
+    }
+    let BuilderRole::Known(controller) = suggestion_read(
+        build_permissions::builder_role(cluster).await,
+        list_of::<ClusterRole>(None),
+        errors,
+    )?
+    else {
+        return None;
+    };
+    let bindings = suggestion_read(
+        cluster.list::<RoleBinding>(None).await,
+        list_of::<RoleBinding>(None),
+        errors,
+    )?;
+    let projects = namespaces
+        .iter()
+        .filter(|n| n.project)
+        .map(|n| n.name.as_str())
+        .collect();
+    let missing = build_permissions::missing(&controller, projects, &bindings);
+    if missing.is_empty() {
+        return None;
+    }
+    let everywhere = suggestion_read(
+        cluster.list::<ClusterRoleBinding>(None).await,
+        list_of::<ClusterRoleBinding>(None),
+        errors,
+    )?
+    .iter()
+    .any(|b| controller.allowed_everywhere_by(b));
+    zeabur_gaps::builds_permission(&controller.role, &missing, everywhere)
 }
 
 /// Whether the policy of `fence` says what Zeabur, in the namespace `zeabur`, writes; also when it
@@ -578,7 +621,7 @@ fn eligible(node: &Node, pod: &PodSpec, daemon: bool) -> bool {
             })
 }
 
-fn setting_read<T>(
+fn suggestion_read<T>(
     result: Result<T, ClusterError>,
     request: Denied,
     errors: &mut Vec<Status>,
@@ -588,7 +631,7 @@ fn setting_read<T>(
         Err(error) => {
             if !error.is_not_found() {
                 let status = error.into_unreadable(request).map_or_else(
-                    |other| other.into_problem("component settings").to_status(),
+                    |other| other.into_problem("cluster suggestions").to_status(),
                     Into::into,
                 );
                 errors.push(status);
@@ -636,7 +679,7 @@ async fn workload(
     match detector.kind {
         WorkloadKind::Deployment => {
             let spec = unique(
-                setting_read(
+                suggestion_read(
                     cluster.list::<Deployment>(ns).await,
                     ResourceRef::of::<Deployment>().listed_in(ns),
                     errors,
@@ -649,7 +692,7 @@ async fn workload(
         }
         WorkloadKind::DaemonSet => {
             let spec = unique(
-                setting_read(
+                suggestion_read(
                     cluster.list::<DaemonSet>(ns).await,
                     ResourceRef::of::<DaemonSet>().listed_in(ns),
                     errors,
@@ -664,10 +707,12 @@ async fn workload(
     }
 }
 
-fn release_input(file: &ComponentFile, rule: ServerSetting) -> Option<(&HelmRelease, &ChartInput)> {
-    file.declaration.releases.iter().find_map(|release| {
+fn release_input(file: &ComponentFile, rule: ServerSetting) -> Option<(&HelmRelease, ChartInput)> {
+    let component = &file.declaration;
+    component.releases.iter().find_map(|release| {
         let chart = release.helm()?;
-        let input = chart.inputs.iter().find(|i| i.name == rule.input)?;
+        let input = (component.release_inputs(release.name()?).into_iter())
+            .find(|i| i.name == rule.input)?;
         Some((chart, input))
     })
 }
@@ -740,7 +785,7 @@ async fn current_setting(
 ) -> Option<i64> {
     let ns = Some(CHART_NAMESPACE);
     let name = release.helm_name();
-    let chart = setting_read(
+    let chart = suggestion_read(
         cluster.find::<HelmChart>(ns, name).await,
         ResourceRef::of::<HelmChart>().got(ns, name),
         errors,
@@ -749,18 +794,6 @@ async fn current_setting(
         || chart.spec.version.as_deref() != Some(release.version.as_str())
         || chart.spec.set.is_some()
         || chart.spec.values_secrets.is_some()
-    {
-        return None;
-    }
-    if let Some(old) = chart
-        .metadata
-        .annotations
-        .as_ref()
-        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
-        && serde_json::from_str::<Values>(old)
-            .inspect_err(|_error| errors.push(invalid_chart(name, "metadata.annotations")))
-            .ok()?
-            .contains_key(&input.name)
     {
         return None;
     }
@@ -778,7 +811,7 @@ async fn current_setting(
     {
         return None;
     }
-    let config = setting_read(
+    let config = suggestion_read(
         cluster.find::<HelmChartConfig>(ns, name).await,
         ResourceRef::of::<HelmChartConfig>().got(ns, name),
         errors,
@@ -822,7 +855,7 @@ async fn server_settings(
 ) -> Vec<(ServerSetting, i64, usize)> {
     let resource = ResourceRef::of::<HelmChart>();
     let ns = Some(CHART_NAMESPACE);
-    let charts = setting_read(
+    let charts = suggestion_read(
         cluster
             .list_labelled(&resource, ns, MANAGED_BY, MANAGED_BY_ZEABUR)
             .await,
@@ -864,7 +897,7 @@ async fn server_settings(
         if meta.name.as_deref() != Some(release.helm_name()) {
             continue;
         }
-        let Some(current) = current_setting(cluster, rule, release, input, errors).await else {
+        let Some(current) = current_setting(cluster, rule, release, &input, errors).await else {
             continue;
         };
         candidates.push((rule, current, input, file, release));
@@ -878,7 +911,7 @@ async fn server_settings(
     if pods.is_empty() {
         return Vec::new();
     }
-    let nodes = setting_read(
+    let nodes = suggestion_read(
         cluster.list::<Node>(None).await,
         ResourceRef::of::<Node>().listed_in(None),
         errors,
@@ -891,7 +924,7 @@ async fn server_settings(
                 .filter(|node| eligible(node, &pod, replicas.is_none()))
                 .count();
             let value = rule.target(current, servers)?;
-            (replicas.is_none_or(|n| i64::from(n) < value) && accepts(input, value))
+            (replicas.is_none_or(|n| i64::from(n) < value) && accepts(&input, value))
                 .then_some((rule, current, servers))
         })
         .collect()
@@ -913,8 +946,11 @@ pub(crate) async fn cluster(
     let (namespaces, policies) = namespace_facts(cluster, &mut unreadable).await?;
     let stores = open_stores(cluster, &state, policies.as_ref(), &mut unreadable).await;
     let settings = server_settings(cluster, &state, &mut unreadable).await;
+    let mut gaps = cluster_gaps(&classes, &namespaces, &stores, &settings);
+    gaps.extend(builds_permission(cluster, &namespaces, &mut unreadable).await);
+    gaps.sort_by_key(|gap| gap.severity);
     Ok(Json(GapList {
-        items: cluster_gaps(&classes, &namespaces, &stores, &settings)
+        items: gaps
             .into_iter()
             .map(|gap| ListedGap::new(gap, &SkippedSuggestions::default()))
             .collect(),

@@ -27,7 +27,7 @@ import { ContextMenu } from "@/components/shell/user-menu"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { SearchRow } from "@/components/shell/search-row"
 import { ProjectSwitcher } from "@/components/shell/switchers"
-import { StatusDot, StatusPill, useStatusWord } from "@/components/status"
+import { StatusDot, useStatusWord } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { formatAgo } from "@/lib/format"
@@ -691,22 +691,11 @@ function StoreItem({
 
 function OtherObjects({ project, data }: { project: string; data: Project }) {
   const t = useT()
-  const unused = data.resources.filter((r) => r.attribution.ownership === "orphan").length
   return (
     <SidebarMenu
       icon={<StackIcon aria-hidden="true" />}
       label={t("column.other")}
-      badge={
-        <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">
-          {data.resources.length}
-          {unused > 0 ? (
-            <span title={t("resource.unusedCount", unused)} className="flex">
-              <StatusDot health="warn" />
-              <span className="sr-only">{t("resource.unusedCount", unused)}</span>
-            </span>
-          ) : null}
-        </span>
-      }
+      badge={<span className="shrink-0 type-nano text-tertiary">{data.resources.length}</span>}
     >
       {data.resources.map((r) => (
         <SidebarItem
@@ -721,15 +710,7 @@ function OtherObjects({ project, data }: { project: string; data: Project }) {
               activeOptions={{ exact: false }}
             />
           }
-          trailing={
-            r.attribution.ownership === "orphan" ? (
-              <StatusPill health="warn" size="sm" dot={false}>
-                {t("resource.unused")}
-              </StatusPill>
-            ) : (
-              <span>{kindName(t, r.kind)}</span>
-            )
-          }
+          trailing={<span>{kindName(t, r.kind)}</span>}
         >
           <span translate="no">{r.name}</span>
         </SidebarItem>

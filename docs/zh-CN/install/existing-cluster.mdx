@@ -117,7 +117,7 @@ Zeabur 开源版用 helm-controller 安装组件，K3s 和 RKE2 都已内置。�
 
 ## 让新服务有公开网址
 
-使用 sslip.io 域名时，新服务已经有 HTTPS 的公开网址。部署 `shop` 项目的 `web` 时，表单会建议使用 `web-shop.203.0.113.10.sslip.io`。
+使用 sslip.io 域名时，新服务已经有 HTTPS 的公开网址。部署 `shop` 项目的 `web` 时，表单会建议使用 `web-shop.203-0-113-10.sslip.io`。
 
 使用自己的域名时，准备一个应用域名，例如 `apps.example.com`，将 `*.apps.example.com` 的 DNS 指向 Ingress controller 的入口，再更新同一个 release：
 
@@ -215,7 +215,7 @@ zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s
 </Step>
 </Steps>
 
-最后打开 `helm install` 输出的链接，[创建管理员账号](#创建管理员账号)。
+最后打开 `helm install` 输出的链接，[创建管理员账号](#创建管理员账号)。如果第一次登录被拒绝，可能是 kube-apiserver 还没连上 Zeabur Identity，等半分钟再试一次。
 
 ## 遇到问题
 

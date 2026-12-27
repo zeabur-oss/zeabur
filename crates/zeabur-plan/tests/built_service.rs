@@ -428,6 +428,26 @@ mod tests {
         assert!(created(&plan, "Ingress").is_none());
     }
 
+    #[test]
+    fn the_runtime_port_matches_the_service() {
+        let mut change = service();
+        change.variables.push(NameValue {
+            name: "PORT".into(),
+            value: "3000".into(),
+        });
+        planned(change.clone(), Some("zot:5000"), None).unwrap();
+        change.port = Some(3000);
+        planned(change.clone(), Some("zot:5000"), None).unwrap();
+        change.port = Some(8080);
+        let error = planned(change, Some("zot:5000"), None).unwrap_err();
+        assert_eq!(error.code, "port_mismatch");
+        assert!(
+            error.detail.contains("PORT")
+                && error.detail.contains("8080")
+                && error.detail.contains("3000")
+        );
+    }
+
     /// A port gets a Service and `PORT`; a host gets an Ingress that asks for HTTPS where the
     /// cluster has an issuer.
     #[test]
@@ -933,6 +953,63 @@ mod tests {
                 changes: vec![change],
             },
         )
+    }
+
+    #[test]
+    fn only_deleting_with_owned_objects_warns_about_unread_builds() {
+        let object = running("example.com/site:v1", false);
+        let snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            deployments: vec![serde_json::from_value(object.clone()).unwrap()],
+            ..Snapshot::default()
+        };
+        let resource = zeabur_plan::ResourceRef {
+            group: "apps".to_owned(),
+            version: "v1".to_owned(),
+            resource: "deployments".to_owned(),
+        };
+        let objects = [Fetched {
+            resource: resource.clone(),
+            name: "site".to_owned(),
+            object,
+        }];
+        for owned in [false, true] {
+            let planned = plan(
+                Input {
+                    reads: &Reads {
+                        objects: &objects,
+                        builds_refused: true,
+                        ..Reads::default()
+                    },
+                    cluster: ClusterInputs {
+                        kinds: &[kind("apps", "Deployment", "deployments")],
+                        ..ClusterInputs::default()
+                    },
+                    ..Input::new(&snapshot, "2026-11-26T00:00:00Z")
+                },
+                &PlanRequest {
+                    changes: vec![Change::Delete {
+                        resource: resource.clone(),
+                        name: "site".to_owned(),
+                        resource_version: None,
+                        uid: None,
+                        owned,
+                        with: None,
+                    }],
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                write(&planned, "Deployment", "site"),
+                Some(Write::Delete { .. })
+            ));
+            assert_eq!(
+                planned
+                    .warnings
+                    .contains(&zeabur_plan::Warning::BuildsUnknown),
+                owned
+            );
+        }
     }
 
     fn deployment() -> WorkloadRef {

@@ -872,8 +872,6 @@ export const zhCN: Messages = {
   "events.clearPod": "显示所有副本",
   "domains.https": "已配置 HTTPS",
   "domains.gatewayHttps": "HTTPS 由 Gateway 决定",
-  "resource.unused": "未使用",
-  "resource.unusedCount": (n) => `${n} 个未使用`,
 
   "table.status": "状态",
   "table.domain": "域名",
@@ -986,6 +984,7 @@ export const zhCN: Messages = {
   "builds.word.cancelled": "构建已取消",
   "builds.word.none": "尚未构建",
   "builds.word.sourceFailed": "无法获取源代码",
+  "builds.word.notAllowed": "还不能构建",
   "builds.word.builderMissing": "找不到构建器",
   "builds.word.retrying": "重试中",
   "builds.rejected.deployKey":
@@ -1150,6 +1149,8 @@ export const zhCN: Messages = {
     "构建器无法登录镜像仓库。请集群管理员补上仓库的凭证。",
   "builds.reason.Timeout": "构建超时，已中止。可以重新构建，如果仍然超时，就减少构建的内容。",
   "builds.reason.BuildFailed": "构建过程中出错。展开详细信息，查看出错的步骤。",
+  "builds.reason.NamespaceNotAllowed":
+    "需要管理员先在集群页的“建议”中允许这个项目构建，再重新构建。",
   "builds.reason.InfraError": "构建中途中断，可以重新构建。",
   "builds.reason.BuildkitdNotStarted":
     "构建引擎未能启动，现在重新构建也不会成功。原因见下方详细信息。",
@@ -1436,7 +1437,6 @@ export const zhCN: Messages = {
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
   "logs.source.app": "应用程序",
-  "logs.around": (time) => `${time} 前后`,
   "logs.duringRequest": (start, end) => `${start} 开始，${end} 结束。底色标出这段时间写的日志。`,
   "logs.backToRequests": "返回请求",
   "requests.time": "时间",
@@ -1527,6 +1527,8 @@ export const zhCN: Messages = {
   "clusterTools.about":
     "终端内含 kubectl 和 helm，会以你的身份操作整个集群。kubectl 默认使用 default Namespace。终端在临时容器中运行，用完后容器会被删除。",
   "clusterTools.tab": "集群",
+  "buildPermissions.lead": "允许 Zeabur Builder 在以下项目中构建。集群级权限保持不变。",
+  "buildPermissions.done": "没有需要补充构建权限的项目。",
   "storeFence.title": "只让存储服务自己的组件、Zeabur 开源版和 Zeabur Proxy 连接",
   "storeFence.what": "规划存储服务的连接规则（NetworkPolicy）",
   "storeFence.lead":
@@ -1633,7 +1635,7 @@ export const zhCN: Messages = {
   "storage.problem.badSize": "输入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能扩容，不能缩小。",
   "storage.problem.badName": "只能用小写字母、数字和 -。",
-  "storage.problem.nameTaken": "另一个新磁盘已使用这个名称。",
+  "storage.problem.nameTaken": "这个名称已被使用，请换一个。",
   "storage.problem.badClaimName": "只能用小写字母、数字、- 和 .，最多 253 个字符。",
   "storage.problem.noClass": "选择一个，否则磁盘会一直等待创建。",
   "storage.class": "存储类",
@@ -1849,6 +1851,8 @@ export const zhCN: Messages = {
   "components.notHere": "这个集群不支持",
   "components.detail.version": "版本",
   "components.detail.from": "安装来源",
+  "components.detail.permissions": "权限",
+  "components.permissionsDetail": "查看权限",
   "components.detail.license": "许可证",
   "components.detail.evidence": "检测依据",
   "components.detail.homepage": "项目主页",
@@ -1885,6 +1889,7 @@ export const zhCN: Messages = {
   "components.conflictOptional": "更新会应用 Zeabur 开源版的设置。不更新也能继续使用。",
   "components.keepChanges": "保留我的修改并重新检查",
   "components.notSaved": "还没保存，你的修改都还在。",
+  "components.notSet": "使用默认值",
   "components.yourValue": "你改的值",
   "components.conflictNow": "当前的值",
   "components.conflictZeabur": "变更后的值",
@@ -1932,13 +1937,13 @@ export const zhCN: Messages = {
   "components.memoryLoad": (total, idle) => `有负载时约用 ${total} 内存，空闲时约 ${idle}。`,
   "components.memoryWork": (total, idle) => `工作时约用 ${total} 内存，空闲时约 ${idle}。`,
   "components.packagedAnchor": "修改内置组件的设置",
-  "components.required": "必填",
-  "components.needsValue": "填写这一项。",
-  "components.keptSecret": "上次安装时已设置。粘贴新的值就会替换。",
-  "components.generatedSecret": "留空就会生成随机值。",
+  "components.registryAddress": "镜像仓库地址",
   "components.yaml": "其他设置（YAML）",
   "components.useDefault": "恢复默认值",
-  "components.notSet": "使用默认值",
+  "components.generatedSecret": "留空就会生成随机值。",
+  "components.keptSecret": "上次安装时已设置。粘贴新的值就会替换。",
+  "components.moveLocation": "移动存放位置",
+  "components.keepAgent": "保留 AI 构建器",
   "components.onePerLine": "每行一个。",
   "components.badItem": (item) => `“${item}”的格式不对。`,
   "components.noNamespaces": "没有可以选择的 Namespace。",
@@ -2088,6 +2093,10 @@ export const zhCN: Messages = {
   "confirm.createProject": "创建项目的 Namespace。其中的服务可以用 root 身份运行，但无法访问主机。",
   "confirm.adopt": "为 Namespace 加上项目标签，其中的对象都不会改变。",
   "confirm.unadopt": "这个 Namespace 不再显示为项目，其中的对象都不会删除。",
+  "confirm.allowBuilds": "允许 Zeabur Builder 在这个项目中构建。",
+  "confirm.adoptWithBuilds": "为 Namespace 添加项目标签，并允许 Zeabur Builder 在这个项目中构建。",
+  "confirm.unadoptWithBuilds":
+    "移除项目标签和 zeabur-builder RoleBinding。Namespace 中的服务和数据都会保留。",
   "confirm.deleteProject":
     "删除项目的 Namespace 及其中的所有内容，效果与 kubectl delete namespace 相同。删除后无法恢复。",
   "confirm.forceDeleteProject":
@@ -2263,6 +2272,7 @@ export const zhCN: Messages = {
   "projectSettings.unreadServices": "服务",
   "projectSettings.unreadDatabases": "数据库",
   "projectSettings.unreadStores": "对象存储",
+  "projectSettings.unreadScaling": "自动扩缩规则",
   "projectSettings.nothingToPause": "目前没有可以暂停的服务",
   "projectSettings.pause": "暂停",
   "project.menu": "项目的其他操作",
@@ -2313,11 +2323,13 @@ export const zhCN: Messages = {
   "projectSettings.deleteHint": "永久删除所有服务、磁盘和设置。",
   "pauseAll.stops": (n) => `${n} 个服务会停止。`,
   "pauseAll.stopsDomains": (n) => `${n} 个服务会停止，这些服务的域名也无法打开。`,
-  "pauseAll.keeps": "数据和设置会保留",
+  "pauseAll.settingsStay": "设置会保留",
   "pauseAll.keepsHint": "之后可以到各个服务恢复运行。",
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会定时运行`,
   "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停定时。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不会暂停`,
+  "pauseAll.scaled": (names) =>
+    `${names}${latinEnd(names)}的副本数由自动扩缩规则控制，无法在这里暂停。`,
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暂停后会自动恢复。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}会继续运行`,
   "pauseAll.othersHint": "这类服务无法从这里暂停。",
@@ -2679,6 +2691,13 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取服务器，所以没有和最大的服务器比对构建上限。",
+  "warn.buildsUnknown": "无法确认这个服务有没有构建设置",
+  "warn.buildsUnknownHint":
+    "你没有权限查看这个项目的所有构建，所以这个服务的构建设置可能会留下。如果有留下，请集群管理员删除。",
+  "warn.gatewaysUnknown":
+    "无法读取 Gateway，请确认这个域名使用的 Gateway 有监听器（listener）可以接收它的流量。",
+  "warn.builderRoleUnknown": "无法确认 Zeabur Builder 的权限，这次会保持原样。",
+  "warn.buildsPermissionDenied": "需要管理员允许这个项目构建。",
   "warn.networkPolicyUnknown":
     "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3062,7 +3081,7 @@ export const zhCN: Messages = {
   "vars.moveToSecret": "移到机密变量",
   "vars.moveBack": "移回服务",
   "vars.moveLead":
-    "值会存入机密变量，服务再从那里读取，只有能读取机密变量的人看得到。变量的位置不变，所以服务整份读取的配置文件或机密变量里有同名的键时，仍然以这个变量为准。",
+    "服务会改从机密变量中读取这个值。与导入的变量同名时，仍以这个变量为准。服务的旧版本里还保留着原来的值，如果是密码，移动后请换成新密码。",
   "vars.moveSecret": "机密变量",
   "vars.moveNew": "新的机密变量",
   "vars.moveNewName": "新机密变量的名称",
@@ -3163,6 +3182,7 @@ export const zhCN: Messages = {
   "net.routeKind": "路由",
   "net.viaIngress": "Ingress（默认）",
   "net.viaGateway": (gateway, listener) => `Gateway ${gateway}，监听器（listener）${listener}`,
+  "net.gatewayMismatch": "这个域名无法通过所选的 Gateway 访问。请选择其他 Gateway 或改用 Ingress。",
   "net.gatewayHttps": "HTTPS 证书由 Gateway 的 listener 提供。",
   "diagnosis.evidence": "依据",
   "diagnosis.replica": "副本",
@@ -3184,6 +3204,7 @@ export const zhCN: Messages = {
       ? `${names.length} 个${{ service: "服务", project: "项目", object: "对象" }[noun]}`
       : names.join("、"),
   "gap.names": (names, why) => `${names}：${why}`,
+  "gap.allowBuilds": "允许构建",
   "gap.limitConnections": "限制连接",
   "gap.turnOn": "开启检查",
   "gap.look": "查看",
@@ -3932,6 +3953,9 @@ export const zhCN: Messages = {
   "add.problem.name.long": "最多 40 个字符。",
   "add.problem.name.taken": "这个项目中已有对象使用这个名称。",
   "add.problem.port.missing": "填写程序监听的端口，或关闭“公开到互联网”。",
+  "add.problem.port.mismatch": "PORT 和服务端口不一致，请把两处的端口号改成一样。",
+  "add.problem.zeroReplicas":
+    "副本数为 0 的服务无法导入。请从文件中去掉这个服务，或把副本数设为 1，导入后再暂停。",
   "add.problem.port.invalid": "1 到 65535 之间的端口。",
   "add.problem.host.empty": "填写域名。",
   "add.problem.host.invalid": "域名，例如 web.example.com。",
@@ -4051,7 +4075,6 @@ export const zhCN: Messages = {
           : "填整数。",
   "add.templateInputLength": (n) => `最多 ${n} 个字符。`,
   "add.templateInputUnset": "不指定",
-  "add.templateInputDefault": (value) => `留空时使用 ${value}。`,
   "add.templateInputPick": "选一项",
   "add.templateOptional": "选填",
   "add.createTemplateSecrets": "创建模板机密变量",
@@ -4102,6 +4125,8 @@ export const zhCN: Messages = {
     `跳过 cap_add（${capabilities}）：服务不能获得更多 Linux capability。`,
   "add.composeFinding.dockerSocket": (source) =>
     `不会挂载 ${source}：Docker socket 能控制整台服务器，而且服务器不一定运行 Docker。`,
+  "add.composeFinding.tmpfs": (target) =>
+    `服务启动时不会在 ${target} 挂载独立的临时文件夹。写到这里的文件会保存在容器自己的文件系统中。`,
   "add.composeFinding.hostPath": (source, target) =>
     `${source} 在 Docker 主机上，无法挂载到 ${target}。导入后，请在服务的“文件”中按路径 ${target} 新建配置文件。其他数据请放在磁盘上。`,
   "add.composeFinding.healthcheck":
@@ -4335,6 +4360,10 @@ export const zhCN: Messages = {
   "connect.note.url": (secret, url, password) =>
     `密码保留在机密变量 ${secret} 中。服务启动时，${url} 会从 ${password} 代入密码。`,
   "connect.taken": (name, service) => `${service} 已有 ${name}。`,
+  "connect.override": (service, name, kind, source) =>
+    `${name} 来自${kind} ${source}。关联后，${service} 会使用新值。`,
+  "connect.unknown": (service, kind, source) =>
+    `无法读取${kind} ${source} 的变量名，不确定 ${service} 导入了哪些变量。`,
   "connect.disconnect": "取消关联",
   "connect.actionsFor": (name) => `${name} 的操作`,
   "connect.disconnectTitle": (service, database) => `取消 ${service} 与 ${database} 的关联`,
@@ -5245,6 +5274,8 @@ export const zhCN: Messages = {
     `无法读取 ${p.name} 所有的登录方式和登录状态，所以没有移除任何东西`,
   "sentence.members.olderLink": (p) => `已生成给 ${p.name} 的新链接，但旧链接可能还能用`,
   "sentence.members.olderLink.fix": () => "再生成一次新链接，旧链接就会失效。",
+  "sentence.members.usernameTaken": (p) => `成员 ${p.object} 的用户名已经是 ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p) => `换一个用户名，或改成邀请 ${p.object}。`,
   "sentence.members.noIssuer": () => "未设置 Zeabur Identity 的地址",
   "sentence.members.noIssuer.fix": () => "启动 Zeabur 开源版时加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能移除自己的管理员权限",
@@ -5269,7 +5300,8 @@ export const zhCN: Messages = {
     "请先把这些对象转换成新 CRD 仍支持的版本，从 CRD 的 status.storedVersions 移除旧版本，再检查一次变更。",
   "sentence.problem.conflict.fix.inUse": () => "先删除这些对象，再重新移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "先移除这些对象，再重新移除。",
-  "sentence.problem.conflict.fix.alreadyExists": () => "先删除这些对象，或部署到其他项目。",
+  "sentence.problem.conflict.fix.alreadyExists": () =>
+    "改用其他项目。如果名称可以修改，也可以换一个名称。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器开始运行。如果一直没有运行，容器的日志和事件会说明原因。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍后重试。",
@@ -5315,6 +5347,9 @@ export const zhCN: Messages = {
     `无法确认 ${p.hostname} 的维护页面使用哪个 Service 和端口。`,
   "sentence.problem.maintenance.fix.backend": () =>
     "请重新部署 Error pages 模板，再关闭维护模式。也可以用 kubectl 编辑 HTTPRoute。",
+  "sentence.problem.summary.port.shared": (p) =>
+    `Service ${p.service} 还会将流量发送到副本 ${p.replica}，因此无法更改目标端口。`,
+  "sentence.problem.port.fix.shared": () => "请先检查 Service 的选择条件和副本的标签，再更改端口。",
   "sentence.problem.summary.publicPort.mismatch": (p) =>
     `Service ${p.service} 没有选中 ${p.name} 的任何副本。`,
   "sentence.problem.summary.servers.mismatch": () => "无法完全按照你的选择设置服务器。",
@@ -5355,6 +5390,10 @@ export const zhCN: Messages = {
     p.name ? `${p.name} 在你检查之后又有变更。` : "这个对象在你检查之后又有变更。",
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一个同名的对象，你检查的那个已经不在了。`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero 的备份存放位置还在用旧的设置，直接更新会让备份停止。请先按步骤迁移存放位置，再更新。",
+  "sentence.problem.summary.builderAgent": () =>
+    "从这个版本起，AI 构建器改由你自己管理，直接更新会失败，或把它删除。请先按步骤保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁盘已经是 ${readableSize(p.size)}，不能缩小。填这个大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
@@ -5695,6 +5734,7 @@ export const zhCN: Messages = {
     `${service}${latinEnd(service)}会优先在${latinStart(servers)}${servers}${latinEnd(servers)}运行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}标签的服务器`,
+  "scaling.automatic": "副本数由自动扩缩规则控制，服务之后可能会再次启动。",
   "scaling.unread": "无法读取自动扩缩规则，目前不能修改副本数。",
   "scaling.title": "按时段调整",
   "scaling.none": "例如上班时间多开几个副本",
@@ -6547,6 +6587,9 @@ export const zhCN: Messages = {
   "sentence.files.secretReadOnly.fix": () => "在机密变量的编辑器里修改。",
   "sentence.crowdsec.failed": (p) => `无法运行 CrowdSec 的命令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "确认 crowdsec 项目里的 Pod 都在运行，然后重试。",
+  "sentence.databases.restoreSourceUnknown": () => "无法确定这个数据库是从哪份备份恢复的。",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "请在原数据库中选择备份，再恢复到新的数据库。",
   "sentence.databases.exportFailed": (p) => `无法开始导出数据库：${p.detail}`,
   "sentence.databases.exportFailed.fix": () => "确认数据库正在运行，然后重试。",
   "sentence.files.readOnly": (p) => `${p.path} 以只读挂载。`,

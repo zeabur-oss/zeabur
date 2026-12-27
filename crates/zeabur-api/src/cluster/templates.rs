@@ -43,10 +43,8 @@ pub struct TemplateView {
     pub license: String,
     /// The application's home page.
     pub homepage: String,
-    /// The template's documentation, from the `org.opencontainers.image.documentation`
-    /// annotation of its objects, when that is an https URL.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub documentation: Option<String>,
+    /// The documentation from the template's metadata.
+    pub documentation: String,
     /// The application's version (`2.2.0`).
     pub version: String,
     /// The template's revision, which a `template` change made from this view names.
@@ -350,6 +348,7 @@ mod tests {
             homepage: String::new(),
             license: String::new(),
             summary: BTreeMap::new(),
+            security: BTreeMap::new(),
             distributions: Vec::new(),
             kube_version: String::new(),
             detection: Detection {

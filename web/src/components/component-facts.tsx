@@ -1,10 +1,12 @@
 // The product behind a component: who installed it, its version, memory and licence.
 import type { Schemas } from "@/api/client"
+import { Permissions } from "@/components/component-notices"
 import { DocsLink } from "@/components/docs-link"
 import { Entry, Fact, Facts, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { type ComponentEntry, notHere } from "@/model/component-list"
+import { valueIn } from "@/model/component-settings"
 import { updateOf } from "@/model/component-state"
 
 const sources = {
@@ -16,7 +18,15 @@ const sources = {
   other: "cluster.sourceOther",
 } as const
 
-export function ComponentFacts({ entry }: { entry: ComponentEntry }) {
+export function ComponentFacts({
+  entry,
+  plan,
+  warnings,
+}: {
+  entry: ComponentEntry
+  plan: Schemas.ComponentPlan | undefined
+  warnings: Schemas.ComponentWarning[]
+}) {
   const t = useT()
   const { component, installed } = entry
   const installation = installed?.installation
@@ -29,6 +39,27 @@ export function ComponentFacts({ entry }: { entry: ComponentEntry }) {
             <Memory memory={component.memory} />
           </Fact>
         ) : null}
+        {plan?.releases.flatMap((r) =>
+          r.generated.map((path) => {
+            const address = valueIn(r.layer, path.split("."))
+            if (typeof address !== "string" || !address) return null
+            return (
+              <Fact
+                key={`${r.component}/${r.release}/${path}`}
+                label={t("components.registryAddress")}
+              >
+                <span className="type-mono break-words" translate="no">
+                  {address}
+                </span>
+              </Fact>
+            )
+          }),
+        )}
+        {warnings.some((w) => w.type === "privileged" && w.component === component.id) ? null : (
+          <Fact label={t("components.detail.permissions")} tall>
+            <Permissions component={component} />
+          </Fact>
+        )}
         <Fact label={t("components.detail.license")}>
           <span translate="no">{component.license}</span>
         </Fact>

@@ -224,6 +224,8 @@ macro_rules! handlers {
             cluster::reservation::plan,
             cluster::reservation::apply,
             cluster::node_services::list,
+            cluster::build_permissions::plan,
+            cluster::build_permissions::apply,
             cluster::store_fences::plan,
             cluster::store_fences::apply,
             cluster::nodes,
@@ -542,12 +544,6 @@ pub struct Options {
     pub changes: Option<measure::Changes>,
     /// Reads Zeabur Catalog's API; `None` reads it over HTTPS at `settings.catalog_url`.
     pub catalog: Option<Arc<dyn cluster::catalog::Fetch>>,
-    /// Where every object store's S3 gateway is reached instead of its Service; for tests and the
-    /// demo.
-    pub s3_endpoint: Option<String>,
-    /// How object stores' S3 gateways are connected to: [`cluster::s3::Route::PortForward`] where
-    /// the API runs on the person's computer.
-    pub gateway_route: cluster::s3::Route,
     /// The person's own terminal, where the API runs on their computer (see [`own_terminal`]).
     pub own_terminal: Option<own_terminal::OwnTerminal>,
 }
@@ -570,8 +566,6 @@ impl Default for Options {
             used: None,
             changes: None,
             catalog: None,
-            s3_endpoint: None,
-            gateway_route: cluster::s3::Route::Direct,
             own_terminal: None,
         }
     }
@@ -608,8 +602,6 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         used,
         changes,
         catalog,
-        s3_endpoint,
-        gateway_route,
         own_terminal,
     } = options;
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
@@ -664,12 +656,6 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         store_http,
         pusher: Arc::new(projects::oci_push::Pusher::new(reach, &tls, trusted_ca)),
         store: Arc::new(cluster::object_store::Fetcher::new(images.reach(), &tls)),
-        gateways: Arc::new(cluster::s3::Gateways::new(
-            images.reach(),
-            &tls,
-            s3_endpoint,
-            gateway_route,
-        )),
         images,
         github,
         sites,

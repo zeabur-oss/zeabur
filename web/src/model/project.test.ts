@@ -100,6 +100,28 @@ describe("adopting and letting go, as a plan", () => {
     expect(actionOf(english, { changes: [{ op: "details" }] })).toBe("Save details")
   })
 
+  test("the review names the Builder grant only when the plan writes it", () => {
+    const target = {
+      kind: "RoleBinding",
+      name: "zeabur-builder",
+      apiVersion: "rbac.authorization.k8s.io/v1",
+      plural: "rolebindings",
+    }
+    for (const op of ["createProject", "adopt", "unadopt"] as const) {
+      const object = fx.plannedObject({
+        target,
+        ...(op === "unadopt" ? { write: { type: "delete" as const, uid: "grant" } } : {}),
+      })
+      const plan = describePlan(
+        english,
+        { changes: [{ op }] },
+        { ...empty, objects: [object] },
+        () => undefined,
+      )
+      expect(plan.lines.join(" ")).toContain(op === "unadopt" ? "zeabur-builder" : "Zeabur Builder")
+    }
+  })
+
   test("after the change, View goes to the project, the list or the settings", () => {
     expect(destinationOf("shop", [{ op: "adopt" }], undefined)).toBe("/projects/shop")
     expect(destinationOf("shop", [{ op: "unadopt" }], undefined)).toBe("/projects")
@@ -379,6 +401,34 @@ describe("the order of projects", () => {
 describe("Pausing a project", () => {
   const service = (kind: Service["kind"], name: string, rest: Partial<Service> = {}) =>
     fx.service({ kind, name, replicas: { ready: 1, desired: 1 }, ...rest })
+  test("scaling rules still control their services", () => {
+    const rules: Schemas.ProjectScaling = {
+      id: "shop",
+      canCreate: { allowed: true },
+      errors: [],
+      items: [
+        {
+          name: "hours",
+          workload: { kind: "Deployment", name: "web" },
+          minimum: 0,
+          maximum: 4,
+          triggers: [],
+          queue: false,
+          state: "active",
+        },
+      ],
+      horizontal: [{ kind: "StatefulSet", name: "queue" }],
+    }
+    const services = [
+      service("Deployment", "web"),
+      service("StatefulSet", "queue"),
+      service("Deployment", "queue"),
+    ]
+    const result = pausingOf(services, rules)
+    expect(result.pausable).toEqual([services[2]])
+    expect(result.scaled).toEqual(["web", "queue"])
+  })
+
   test("stops what can be scaled, and names what still runs and why", () => {
     const argo = { provenance: { tool: "Argo CD" as const } }
     const schedule = {

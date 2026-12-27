@@ -1,6 +1,6 @@
 //! The whole namespace as a project.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PodSpec, Probe, ResourceRequirements, Secret,
@@ -15,7 +15,7 @@ use zeabur_model::adapters::{Conventions, error_pages, label, traefik};
 use zeabur_model::http_route::{
     HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType, maintenance_backend,
 };
-use zeabur_model::kernel::names::public_port_of;
+use zeabur_model::kernel::names::{LABEL_SERVICE, public_port_of};
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
     OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
@@ -154,6 +154,7 @@ struct Index<'a> {
     objects: ByName<'a>,
     newest: BTreeMap<&'a str, Workload<'a>>,
     pods: WorkloadPods<'a>,
+    replaced: BTreeSet<&'a str>,
     endpoints: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
     routes: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
 }
@@ -201,6 +202,7 @@ impl<'a> Index<'a> {
             objects: ByName::new(snapshot),
             newest: newest_runs(snapshot),
             pods: WorkloadPods::new(snapshot),
+            replaced: crate::replaced_pods(snapshot),
             endpoints,
             routes,
         }
@@ -234,7 +236,10 @@ impl<'a> Index<'a> {
             };
             return crate::health::status(summary, stage, &current, snapshot.now);
         }
-        crate::health::status(summary, stage, pods, snapshot.now)
+        let current = pods
+            .iter()
+            .filter(|pod| !self.replaced.contains(pod.name.as_str()));
+        crate::health::status(summary, stage, current, snapshot.now)
     }
 
     /// The names of the Services or Ingresses in `by_owner` that `owner` is an owner of, sorted,
@@ -312,10 +317,12 @@ fn lets_root_run(spec: &PodSpec) -> bool {
 
 /// The Service port that `object` opens to the internet, when it is a public port.
 ///
-/// A public port is a `LoadBalancer` Service with a [public name][public_port_of] and one port.
+/// A public port is a `LoadBalancer` Service with a [public name][public_port_of], one port
+/// and the workload label [`LABEL_SERVICE`].
 #[must_use]
 pub fn opened_port(object: &KubeService) -> Option<OpenedPort> {
     let (service, port) = public_port_of(name_of(&object.metadata))?;
+    label(object.metadata.labels.as_ref(), LABEL_SERVICE)?;
     let spec = object.spec.as_ref()?;
     let [only] = spec.ports.as_deref()? else {
         return None;
@@ -889,7 +896,8 @@ mod tests {
     fn a_public_port_opens_one_protocol_of_its_number() {
         let opens = |name: &str, ports: serde_json::Value| {
             let service = serde_json::from_value(json!({
-                "metadata": {"name": name},
+                "metadata": {"name": name,
+                    "labels": {"app.kubernetes.io/name": "web", "zeabur.com/service": "web"}},
                 "spec": {"type": "LoadBalancer", "ports": ports},
             }))
             .unwrap();

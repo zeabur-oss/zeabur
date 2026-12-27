@@ -19,7 +19,7 @@ cargo xtask dev-cluster snapshot   # cluster-scoped objects and namespace metada
 # ZEABUR_PROXY_E2E_KEEP=1.
 cargo xtask e2e-proxy
 
-# crates/zeabur-api/openapi.yaml from the handlers, then web/src/api/zeabur.ts from it.
+# crates/zeabur-api/openapi.yaml from the handlers, then the local web client and field rules.
 cargo xtask openapi
 
 # A checkout of a pinned commit or release tag (vX.Y.Z) from <url> in <dir>, kept between runs

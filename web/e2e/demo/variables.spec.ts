@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { change } from "../api"
 import { expect, test } from "../fixtures"
 
 async function open(page: Page, service: string) {
@@ -40,6 +41,24 @@ test("a removed variable comes back with Undo, and Discard drops every edit", as
   )
 })
 
+test("an open quote keeps the text until it is closed", async ({ page }) => {
+  const panel = await open(page, "web")
+  await panel.getByText(".env", { exact: true }).click()
+  const text = panel.getByRole("textbox", { name: "Variables as .env" })
+  const unfinished = 'NODE_ENV="staging\nPORT="3000"'
+  await text.fill(unfinished)
+  const list = panel.getByText("List", { exact: true })
+  for (const button of [list, panel.getByRole("button", { name: "Add variable" })]) {
+    await button.click()
+    await expect(text).toHaveValue(unfinished)
+    await expect(text).toBeFocused()
+    await expect(page.getByText("Line 1 is not NAME=value.")).toBeVisible()
+  }
+  await text.fill('NODE_ENV="staging"\nPORT=3000')
+  await list.click()
+  await expect(panel.getByRole("listitem").filter({ hasText: "PORT" })).toContainText("3000")
+})
+
 test("a secret's values show in the list and as .env only once they are asked for", async ({
   page,
 }) => {
@@ -55,12 +74,68 @@ test("a secret's values show in the list and as .env only once they are asked fo
 test("a new value for a secret's key is covered until it is shown", async ({ page }) => {
   const panel = await open(page, "worker")
   await panel.getByRole("button", { name: "Edit DATABASE_PASSWORD" }).click()
-  const value = page.getByRole("dialog").getByRole("textbox", { name: "password" })
-  await value.fill("typed-in-a-meeting")
-  await expect(value).toHaveCSS("-webkit-text-security", "disc")
-  await page.getByRole("button", { name: "Show the value of password" }).click()
-  await expect(value).toHaveValue("typed-in-a-meeting")
-  await expect(value).toHaveCSS("-webkit-text-security", "none")
+  const dialog = page.getByRole("dialog")
+  const value = dialog.getByLabel("password", { exact: true })
+  const show = dialog.getByRole("button", { name: "Show the value of password" })
+  const hide = dialog.getByRole("button", { name: "Hide the value of password" })
+  await expect(value).toHaveAttribute("type", "password")
+  await expect(value).toHaveAttribute("autocomplete", "new-password")
+  await expect(value).toHaveValue("")
+  await expect(value).toHaveAttribute("placeholder", "••••••••")
+  const typed = "typed-in-a-meeting"
+  await value.pressSequentially(typed)
+  await expect(value).toBeFocused()
+  await expect(value).toHaveValue(typed)
+  await show.click()
+  const plain = dialog.getByRole("textbox", { name: "password", exact: true })
+  await expect(plain).toHaveValue(typed)
+  for (const edit of [typed, "first-secret-line\nsecond-secret-line"]) {
+    await plain.fill(edit)
+    await hide.click()
+    await expect(value).toHaveAttribute("type", "password")
+    await expect(value).toHaveValue(edit.includes("\n") ? "" : edit)
+    for (const line of edit.split("\n")) {
+      await expect(page.locator("body")).not.toContainText(line)
+      const readable = page.locator('textarea, input:not([type="password"])')
+      expect(
+        await readable.evaluateAll(
+          (fields, text) =>
+            fields.some((field) => (field as HTMLInputElement).value.includes(text)),
+          line,
+        ),
+      ).toBe(false)
+    }
+    await show.click()
+    await expect(plain).toHaveValue(edit)
+  }
+})
+
+test("pasting lines replaces the selection and keeps the whole edit until typing starts again", async ({
+  page,
+}) => {
+  const panel = await open(page, "worker")
+  await panel.getByRole("button", { name: "Edit DATABASE_PASSWORD" }).click()
+  const dialog = page.getByRole("dialog")
+  const value = dialog.getByLabel("password", { exact: true })
+  await value.fill("before-after")
+  await value.evaluate((field) => {
+    ;(field as HTMLInputElement).setSelectionRange(6, 7)
+    const clipboardData = new DataTransfer()
+    clipboardData.setData("text/plain", "first\nsecond\n")
+    field.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    )
+  })
+  await expect(value).toBeFocused()
+  await expect(value).toHaveValue("")
+  await expect(value).toHaveAttribute("placeholder", "••••••••")
+  const show = dialog.getByRole("button", { name: "Show the value of password" })
+  await show.click()
+  await expect(value).toHaveValue("beforefirst\nsecond\nafter")
+  await dialog.getByRole("button", { name: "Hide the value of password" }).click()
+  await value.pressSequentially("replacement")
+  await show.click()
+  await expect(value).toHaveValue("replacement")
 })
 
 /** The page's requests that answer with a Secret's values. */
@@ -110,6 +185,38 @@ test("one key of a secret is picked by its name alone", async ({ page }) => {
     "username",
   )
   expect(reads).toEqual([])
+})
+
+test("Disconnect keeps a password the draft reads", async ({ page }) => {
+  await change(page, "getProject", ["shop"], (project) => {
+    const container = project.services.find((s) => s.name === "api")?.containers[0]
+    if (!container) return project
+    const { origin } = container
+    container.env.push(
+      {
+        origin,
+        name: "PGPASSWORD",
+        source: { kind: "Secret", name: "orders-app", key: "password" },
+      },
+      {
+        origin,
+        name: "PG_URL",
+        source: { kind: "Literal" },
+        value: "postgres://app:$(PGPASSWORD)@orders-rw",
+      },
+    )
+    return project
+  })
+  const panel = await open(page, "api")
+  await panel.getByRole("button", { name: "Add variable" }).click()
+  await panel.getByRole("textbox", { name: "Name", exact: true }).fill("COPY")
+  const value = panel.getByRole("textbox", { name: "Value of COPY" })
+  await value.fill("$(PGPASSWORD)")
+  await value.press("Enter")
+  await panel.getByRole("button", { name: "Actions for PG_URL" }).click()
+  const plan = page.waitForRequest("**/projects/shop/plan")
+  await page.getByRole("menuitem", { name: "Disconnect" }).click()
+  expect((await plan).postDataJSON().changes[0].changes).toEqual([{ op: "remove", name: "PG_URL" }])
 })
 
 test("an unrevealed import distinguishes unknown keys from an empty secret", async ({ page }) => {

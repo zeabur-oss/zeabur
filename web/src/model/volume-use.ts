@@ -1,6 +1,4 @@
-// How full a service's volumes are, from the kubelets' volume metrics in the metrics store. A
-// StatefulSet's mount names a claim template (`data`); each replica has its own claim
-// (`data-db-0`), and the fullest one counts.
+// How full a service's volumes are. For a claim template the fullest replica counts.
 import type { Schemas } from "@/api/client"
 import { providerState, unreadError, type ProviderState } from "@/lib/status"
 import { diskShare } from "@/model/node-health"
@@ -50,22 +48,19 @@ export function missingReason(
   return state === "installed" ? "not-collected" : state
 }
 
-/** Whether `claim` is `template` itself, or the claim a replica of `workload` made from it. */
-function belongs(claim: string, template: string, workload: string): boolean {
-  if (claim === template) return true
-  const made = `${template}-${workload}-`
-  return claim.startsWith(made) && /^\d+$/.test(claim.slice(made.length))
-}
-
-/** What a mount is measured by: a StatefulSet's claim template, else the claim itself. */
-const measuredBy = (mount: Mount) => mount.claimName ?? claimOf(mount)
-
-/** Whether `claim` holds data of `mount`: one claim, or one for each replica of a StatefulSet. */
-export const claimBehind = (
+/** A plain claim always has its own object reference. A template points at the first
+ * replica's claim, or has no object yet. */
+export function claimBehind(
   { kind, name }: Pick<Service, "kind" | "name">,
   mount: Mount,
   claim: string,
-) => (kind === "StatefulSet" ? belongs(claim, measuredBy(mount), name) : claim === claimOf(mount))
+): boolean {
+  const template = mount.claimName
+  if (kind !== "StatefulSet" || !template || mount.object?.name === template)
+    return claim === claimOf(mount)
+  const prefix = `${template}-${name}-`
+  return claim.startsWith(prefix) && /^(0|[1-9]\d*)$/.test(claim.slice(prefix.length))
+}
 
 /** The fullest claim behind one mount, or nothing when none was measured. */
 export const volumeFill = (

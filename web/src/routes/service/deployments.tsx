@@ -202,6 +202,7 @@ function ReleaseItem({
   const t = useT()
   const [compared, setCompared] = useState(false)
   const { release } = entry.row
+  const canRestore = !release.current && !release.placeholder
   return (
     <Row
       health={release.current ? podsHealth(release) : "idle"}
@@ -209,7 +210,7 @@ function ReleaseItem({
       facts={useReleaseFacts(entry)}
       aside={<Versions release={release} />}
       actions={
-        release.current ? undefined : (
+        !canRestore ? undefined : (
           <>
             {current ? (
               <Button
@@ -229,7 +230,7 @@ function ReleaseItem({
       {entry.builds.map(({ run, build }) => (
         <ReleaseBuild key={run.name} project={project} run={run} build={build} />
       ))}
-      {compared && current && !release.current ? (
+      {compared && current && canRestore ? (
         <Comparison release={release} current={current} />
       ) : null}
     </Row>

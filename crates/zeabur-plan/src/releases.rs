@@ -118,6 +118,10 @@ pub struct Release {
     pub name: String,
     /// The images of its containers, in order.
     pub images: Vec<String>,
+    /// It ran the placeholder image of a service that was not built yet, so there is nothing to go
+    /// back to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placeholder: bool,
     /// When its template was first used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,
@@ -149,8 +153,23 @@ pub struct Release {
     pub template_yaml: String,
 }
 
-fn is_controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
-    zeabur_graph::controller_of(meta).is_some_and(|o| o.kind == kind && o.name == name)
+impl Release {
+    /// Only the current release can roll back. Skip placeholders in the newest-first history.
+    #[must_use]
+    pub fn rollback_target<'a>(&self, releases: &'a [Self]) -> Option<&'a Self> {
+        if !self.current {
+            return None;
+        }
+        releases
+            .iter()
+            .find(|r| r.revision < self.revision && !r.current && !r.placeholder)
+    }
+}
+
+fn is_controlled_by(meta: &ObjectMeta, workload: &WorkloadRef, uid: Option<&str>) -> bool {
+    zeabur_graph::controller_of(meta).is_some_and(|o| {
+        o.kind == workload.kind.as_str() && o.name == workload.name && Some(o.uid.as_str()) == uid
+    })
 }
 
 #[expect(
@@ -219,7 +238,7 @@ pub fn releases(
     pods: &[Pod],
 ) -> Result<Vec<Release>, ReadError> {
     let mut out = match workload.kind {
-        WorkloadKind::Deployment => deployment_releases(&workload.name, object, replica_sets)?,
+        WorkloadKind::Deployment => deployment_releases(workload, object, replica_sets)?,
         WorkloadKind::StatefulSet | WorkloadKind::DaemonSet => {
             revision_releases(workload, object, revisions, pods)?
         }
@@ -250,6 +269,16 @@ fn describe(releases: &mut [Release]) -> Result<(), ReadError> {
         })
         .collect();
     for (release, template) in releases.iter_mut().zip(&templates) {
+        release.placeholder = template
+            .spec
+            .iter()
+            .flat_map(|spec| {
+                spec.containers
+                    .iter()
+                    .chain(spec.init_containers.iter().flatten())
+            })
+            .filter_map(|container| container.image.as_deref())
+            .any(zeabur_graph::builds::is_placeholder);
         release.changed = if release.revision == 1 {
             Some(release_changes::first())
         } else {
@@ -270,14 +299,15 @@ fn describe(releases: &mut [Release]) -> Result<(), ReadError> {
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 fn deployment_releases(
-    name: &str,
+    workload: &WorkloadRef,
     object: &Value,
     replica_sets: &[ReplicaSet],
 ) -> Result<Vec<Release>, ReadError> {
-    let current = annotation(&meta_of(object)?, REVISION).and_then(|r| r.parse::<i64>().ok());
+    let meta = meta_of(object)?;
+    let current = annotation(&meta, REVISION).and_then(|r| r.parse::<i64>().ok());
     replica_sets
         .iter()
-        .filter(|rs| is_controlled_by(&rs.metadata, "Deployment", name))
+        .filter(|rs| is_controlled_by(&rs.metadata, workload, meta.uid.as_deref()))
         .filter_map(|rs| {
             let revision = annotation(&rs.metadata, REVISION)?.parse::<i64>().ok()?;
             let mut template = serde_json::to_value(rs.spec.as_ref()?.template.as_ref()?).ok()?;
@@ -295,6 +325,7 @@ fn deployment_releases(
             Some(Ok(Release {
                 revision,
                 name: rs.metadata.name.clone().unwrap_or_default(),
+                placeholder: false,
                 images,
                 created_at: created(&rs.metadata),
                 change_cause: annotation(&rs.metadata, CHANGE_CAUSE),
@@ -328,10 +359,10 @@ fn revision_releases(
     revisions: &[ControllerRevision],
     pods: &[Pod],
 ) -> Result<Vec<Release>, ReadError> {
-    let kind = workload.kind.as_str();
+    let uid = meta_of(object)?.uid;
     let owned: Vec<&ControllerRevision> = revisions
         .iter()
-        .filter(|r| is_controlled_by(&r.metadata, kind, &workload.name))
+        .filter(|r| is_controlled_by(&r.metadata, workload, uid.as_deref()))
         .collect();
     let newest = owned.iter().map(|r| r.revision).max();
     let update = read_at::<String>(object, "/status/updateRevision")?;
@@ -346,7 +377,7 @@ fn revision_releases(
             }
             let mine: Vec<&Pod> = pods
                 .iter()
-                .filter(|p| is_controlled_by(&p.metadata, kind, &workload.name))
+                .filter(|p| is_controlled_by(&p.metadata, workload, uid.as_deref()))
                 .filter(|p| {
                     p.metadata
                         .labels
@@ -376,6 +407,7 @@ fn revision_releases(
             };
             Some(Ok(Release {
                 revision: r.revision,
+                placeholder: false,
                 images,
                 created_at: created(&r.metadata),
                 change_cause: annotation(&r.metadata, CHANGE_CAUSE),
@@ -418,7 +450,8 @@ mod tests {
             kind: WorkloadKind::Deployment,
             name: "web".to_owned(),
         };
-        let object = json!({"metadata": {"name": "web", "annotations": {REVISION: "5"}}});
+        let object =
+            json!({"metadata": {"name": "web", "uid": "u", "annotations": {REVISION: "5"}}});
         let list = releases(&web, &object, &sets, &[], &[]).unwrap();
         let changed = |r: &Release| r.changed.as_ref().map(|m| m[0].key.clone());
         assert_eq!(changed(&list[0]).as_deref(), Some("release.changed.image"));
@@ -434,8 +467,31 @@ mod tests {
     }
 
     #[test]
+    fn rollback_skips_a_release_with_a_placeholder_in_another_container() {
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let rs = |revision: i64, sidecar: &str| -> ReplicaSet {
+            from_value(json!({
+                "metadata": {"name": format!("web-{revision}"), "ownerReferences": owner("Deployment", "web"),
+                    "annotations": {REVISION: revision.to_string()}},
+                "spec": {"selector": {}, "template": {"spec": {"containers": [
+                    {"name": "app", "image": format!("web:{revision}")},
+                    {"name": "proxy", "image": sidecar}]}}}
+            })).unwrap()
+        };
+        let deployment =
+            json!({"metadata": {"name": "web", "uid": "u", "annotations": {REVISION: "3"}}});
+        let sets = [rs(1, "proxy:1"), rs(2, "proxy:pending"), rs(3, "proxy:3")];
+        let history = releases(&web, &deployment, &sets, &[], &[]).unwrap();
+        assert_eq!(history[0].rollback_target(&history).unwrap().revision, 1);
+    }
+
+    #[test]
     fn a_deployment_numbers_its_replica_sets_and_names_the_current_one() {
-        let deployment = json!({"metadata": {"name": "web", "annotations": {REVISION: "3"}}});
+        let deployment =
+            json!({"metadata": {"name": "web", "uid": "u", "annotations": {REVISION: "3"}}});
         let rs = |n: i64, image: &str, ready: i32| -> ReplicaSet {
             from_value(json!({
                 "metadata": {"name": format!("web-{n}"), "ownerReferences": owner("Deployment", "web"),
@@ -475,8 +531,31 @@ mod tests {
     }
 
     #[test]
+    fn a_recreated_deployment_cannot_roll_back_to_its_predecessors_replica_set() {
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let sets = [from_value(json!({
+            "metadata": {"name": "web-old", "annotations": {REVISION: "1"}, "ownerReferences": [
+                {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "uid": "old", "controller": true},
+                {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "uid": "new"}
+            ]},
+            "spec": {"selector": {}, "template": {}}
+        })).unwrap()];
+        for meta in [json!({"name": "web", "uid": "new"}), json!({"name": "web"})] {
+            let object = json!({"metadata": meta});
+            assert_eq!(
+                releases(&web, &object, &sets, &[], &[]).unwrap(),
+                Vec::new()
+            );
+        }
+    }
+
+    #[test]
     fn a_stateful_set_reads_controller_revisions_and_counts_their_pods() {
-        let set = json!({"metadata": {"name": "db"}, "status": {"updateRevision": "db-bbb"}});
+        let set =
+            json!({"metadata": {"name": "db", "uid": "u"}, "status": {"updateRevision": "db-bbb"}});
         let revision = |name: &str, n: i64, image: &str| -> ControllerRevision {
             from_value(json!({
                 "metadata": {"name": name, "ownerReferences": owner("StatefulSet", "db")},
@@ -494,6 +573,12 @@ mod tests {
             }))
             .unwrap()
         };
+        let of_another = json!([{"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "db",
+            "uid": "old", "controller": true}]);
+        let mut old = revision("db-old", 3, "pg:14");
+        old.metadata.owner_references = from_value(of_another.clone()).unwrap();
+        let mut stale = pod("db-2", "db-bbb", "False");
+        stale.metadata.owner_references = from_value(of_another).unwrap();
         let list = releases(
             &WorkloadRef {
                 kind: WorkloadKind::StatefulSet,
@@ -504,10 +589,12 @@ mod tests {
             &[
                 revision("db-aaa", 1, "pg:15"),
                 revision("db-bbb", 2, "pg:16"),
+                old,
             ],
             &[
                 pod("db-0", "db-bbb", "True"),
                 pod("db-1", "db-aaa", "False"),
+                stale,
             ],
         )
         .unwrap();

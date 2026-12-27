@@ -32,10 +32,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_catalog_engine::objects::CHART_NAMESPACE;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
-use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
-use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -1994,14 +1991,7 @@ async fn compute(
     Ok(computed)
 }
 
-/// The catalog's Velero component can render just one location, named default. Both
-/// explicit settings and migrated inputs live in the same layer. An empty list hands
-/// the retained location to Backups. Recheck on apply before writing even the keys.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "the component layer holds arbitrary Helm values"
-)]
+/// An empty list hands the retained location to Backups.
 async fn check_location_owner(
     cluster: &dyn Cluster,
     writes: &[ClusterWrite],
@@ -2014,50 +2004,32 @@ async fn check_location_owner(
     if !writes.iter().any(|w| w.target == location) {
         return Ok(());
     }
-    let namespace = Some(CHART_NAMESPACE);
-    let name = velero::server::DEFAULT;
-    let config = cluster
-        .find::<HelmChartConfig>(namespace, name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                "HelmChartConfig velero",
-                get_read("helm.cattle.io", "helmchartconfigs", namespace, name),
-            )
-        })?;
-    let configured = config
-        .as_ref()
-        .and_then(|c| c.spec.values.as_ref())
-        .and_then(|values| values.pointer("/configuration/backupStorageLocation"))
-        .and_then(Value::as_array)
-        .is_some_and(|locations| {
-            locations.iter().any(|l| {
-                l.get("name").and_then(Value::as_str).unwrap_or(v::LOCATION) == v::LOCATION
-            })
-        });
-    let chart = cluster
-        .find::<HelmChart>(namespace, name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                "HelmChart velero",
-                get_read("helm.cattle.io", "helmcharts", namespace, name),
-            )
-        })?;
-    let legacy = chart
-        .as_ref()
-        .and_then(|c| c.metadata.annotations.as_ref())
-        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
-        .is_some_and(|inputs| zeabur_catalog::migrate::has_velero_location(inputs));
-    if configured || legacy {
+    if location_in_settings(cluster).await? {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
-            "The Velero component manages the default backup location. Change the destination in its settings, or set configuration.backupStorageLocation to [] there, wait for Helm to finish, then try again in Backups.",
+            "Velero's settings hold the backup location. Move it out of the settings first, then try again. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero",
         )));
     }
     Ok(())
+}
+
+pub(super) async fn location_in_settings(cluster: &dyn Cluster) -> Result<bool, ApiError> {
+    let path = "configuration.backupStorageLocation";
+    let set = super::components::helm_value(cluster, velero::server::DEFAULT, path).await?;
+    Ok(set.is_some_and(|locations| locations.as_array().is_some_and(|l| !l.is_empty())))
+}
+
+/// Whether the location that Catalog v3 made still signs in with the keys the chart mounts, which
+/// Catalog v4 no longer does. It stays when the settings give it up and when Velero is removed.
+/// Catalog v3 fixed its `caCertRef` to the Secret `velero-ca`.
+pub(super) async fn location_reads_chart_keys(cluster: &dyn Cluster) -> Result<bool, ApiError> {
+    let found = locations(cluster, velero::server::DEFAULT).await?;
+    let made =
+        (found.into_iter().flatten()).find(|l| l.metadata.name.as_deref() == Some(v::LOCATION));
+    Ok(made.is_some_and(|l| {
+        let ca = l.spec.object_storage.ca_cert_ref;
+        l.spec.credential.is_none() && ca.is_some_and(|ca| ca.name == "velero-ca")
+    }))
 }
 
 /// Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,

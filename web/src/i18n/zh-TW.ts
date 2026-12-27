@@ -872,8 +872,6 @@ export const zhTW: Messages = {
   "events.clearPod": "顯示所有副本",
   "domains.https": "已設定 HTTPS",
   "domains.gatewayHttps": "HTTPS 由 Gateway 決定",
-  "resource.unused": "未使用",
-  "resource.unusedCount": (n) => `${n} 個未使用`,
 
   "table.status": "狀態",
   "table.domain": "網域",
@@ -986,6 +984,7 @@ export const zhTW: Messages = {
   "builds.word.cancelled": "建置已取消",
   "builds.word.none": "尚未建置",
   "builds.word.sourceFailed": "無法取得程式碼",
+  "builds.word.notAllowed": "還不能建置",
   "builds.word.builderMissing": "找不到建置器",
   "builds.word.retrying": "重試中",
   "builds.rejected.deployKey":
@@ -1151,6 +1150,8 @@ export const zhTW: Messages = {
     "建置器無法登入映像檔倉庫。請叢集管理員補上倉庫的認證資訊。",
   "builds.reason.Timeout": "建置逾時，已中止。可以重新建置，如果仍然逾時，就減少建置的內容。",
   "builds.reason.BuildFailed": "建置過程中發生錯誤。展開詳細資料，檢視出錯的步驟。",
+  "builds.reason.NamespaceNotAllowed":
+    "要先由管理員在叢集頁的「建議」允許這個專案建置，再重新建置。",
   "builds.reason.InfraError": "建置中途中斷，可以重新建置。",
   "builds.reason.BuildkitdNotStarted":
     "建置引擎未能啟動，現在重新建置也不會成功。原因請見下方詳細資料。",
@@ -1438,7 +1439,6 @@ export const zhTW: Messages = {
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
   "logs.source.app": "應用程式",
-  "logs.around": (time) => `${time} 前後`,
   "logs.duringRequest": (start, end) => `${start} 開始，${end} 結束。底色標出這段時間寫的日誌。`,
   "logs.backToRequests": "返回請求",
   "requests.time": "時間",
@@ -1529,6 +1529,8 @@ export const zhTW: Messages = {
   "clusterTools.about":
     "終端機內含 kubectl 和 helm，會以你的身分操作整個叢集。kubectl 預設使用 default Namespace。終端機在暫時的容器中執行，用完後容器會被刪除。",
   "clusterTools.tab": "叢集",
+  "buildPermissions.lead": "允許 Zeabur Builder 在下列專案建置。叢集層級的權限會維持原樣。",
+  "buildPermissions.done": "沒有需要補上建置權限的專案。",
   "storeFence.title": "只讓儲存服務自己的元件、Zeabur 開源版和 Zeabur Proxy 連線",
   "storeFence.what": "規劃儲存服務的連線規則（NetworkPolicy）",
   "storeFence.lead":
@@ -1635,7 +1637,7 @@ export const zhTW: Messages = {
   "storage.problem.badSize": "輸入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能擴充，不能縮小。",
   "storage.problem.badName": "只能用小寫字母、數字和 -。",
-  "storage.problem.nameTaken": "另一個新磁碟已使用這個名稱。",
+  "storage.problem.nameTaken": "這個名稱已經用過了，請換一個。",
   "storage.problem.badClaimName": "只能用小寫字母、數字、- 和 .，最多 253 個字元。",
   "storage.problem.noClass": "選擇一個，否則磁碟會一直等待建立。",
   "storage.class": "儲存類別",
@@ -1851,6 +1853,8 @@ export const zhTW: Messages = {
   "components.notHere": "這個叢集不支援",
   "components.detail.version": "版本",
   "components.detail.from": "安裝來源",
+  "components.detail.permissions": "權限",
+  "components.permissionsDetail": "檢視權限",
   "components.detail.license": "授權",
   "components.detail.evidence": "偵測依據",
   "components.detail.homepage": "專案首頁",
@@ -1888,6 +1892,7 @@ export const zhTW: Messages = {
   "components.conflictOptional": "更新會套用 Zeabur 開源版的設定。不更新也能繼續使用。",
   "components.keepChanges": "保留我的修改並重新檢查",
   "components.notSaved": "還沒儲存，你的修改都還在。",
+  "components.notSet": "使用預設值",
   "components.yourValue": "你改的值",
   "components.conflictNow": "目前的值",
   "components.conflictZeabur": "變更後的值",
@@ -1936,13 +1941,13 @@ export const zhTW: Messages = {
   "components.memoryLoad": (total, idle) => `有負載時約用 ${total} 記憶體，閒置時約 ${idle}。`,
   "components.memoryWork": (total, idle) => `工作時約用 ${total} 記憶體，閒置時約 ${idle}。`,
   "components.packagedAnchor": "修改內建元件的設定",
-  "components.required": "必填",
-  "components.needsValue": "填寫這一項。",
-  "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
-  "components.generatedSecret": "留空就會產生隨機值。",
+  "components.registryAddress": "映像檔倉庫位址",
   "components.yaml": "其他設定（YAML）",
   "components.useDefault": "恢復預設值",
-  "components.notSet": "使用預設值",
+  "components.generatedSecret": "留空就會產生隨機值。",
+  "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
+  "components.moveLocation": "移動存放位置",
+  "components.keepAgent": "保留 AI 建置器",
   "components.onePerLine": "每行一個。",
   "components.badItem": (item) => `「${item}」的格式不對。`,
   "components.noNamespaces": "沒有可以選擇的 Namespace。",
@@ -2093,6 +2098,10 @@ export const zhTW: Messages = {
   "confirm.createProject": "建立專案的 Namespace。其中的服務可以用 root 身分執行，但無法存取主機。",
   "confirm.adopt": "為 Namespace 加上專案標籤，其中的物件都不會改變。",
   "confirm.unadopt": "這個 Namespace 不再顯示為專案，其中的物件都不會刪除。",
+  "confirm.allowBuilds": "允許 Zeabur Builder 在這個專案建置。",
+  "confirm.adoptWithBuilds": "為 Namespace 加上專案標籤，並允許 Zeabur Builder 在這個專案建置。",
+  "confirm.unadoptWithBuilds":
+    "移除專案標籤和 zeabur-builder RoleBinding。Namespace 裡的服務和資料都會保留。",
   "confirm.deleteProject":
     "刪除專案的 Namespace 及其中所有內容，效果與 kubectl delete namespace 相同。刪除後無法復原。",
   "confirm.forceDeleteProject":
@@ -2269,6 +2278,7 @@ export const zhTW: Messages = {
   "projectSettings.unreadServices": "服務",
   "projectSettings.unreadDatabases": "資料庫",
   "projectSettings.unreadStores": "物件儲存",
+  "projectSettings.unreadScaling": "自動擴縮規則",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
   "project.menu": "專案的其他操作",
@@ -2319,11 +2329,13 @@ export const zhTW: Messages = {
   "projectSettings.deleteHint": "永久刪除所有服務、磁碟和設定。",
   "pauseAll.stops": (n) => `${n} 個服務會停止。`,
   "pauseAll.stopsDomains": (n) => `${n} 個服務會停止，這些服務的網域也無法開啟。`,
-  "pauseAll.keeps": "資料和設定會保留",
+  "pauseAll.settingsStay": "設定會保留",
   "pauseAll.keepsHint": "之後可以到各個服務恢復執行。",
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍會照排程執行`,
   "pauseAll.scheduledHint": "要停止服務，到服務的「設定」暫停排程。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不會暫停`,
+  "pauseAll.scaled": (names) =>
+    `${names}${latinEnd(names)}的副本數由自動擴縮規則決定，無法在這裡暫停。`,
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暫停後會自動恢復。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}會繼續執行`,
   "pauseAll.othersHint": "這類服務無法從這裡暫停。",
@@ -2687,6 +2699,13 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取伺服器，所以沒有和最大的伺服器比對建置上限。",
+  "warn.buildsUnknown": "無法確認這個服務有沒有建置設定",
+  "warn.buildsUnknownHint":
+    "你沒有權限檢視這個專案的所有建置，所以這個服務的建置設定可能會留下。如果有留下，請叢集管理員刪除。",
+  "warn.gatewaysUnknown":
+    "無法讀取 Gateway，請確認這個網域使用的 Gateway 有接聽程式（listener）可以接收它的流量。",
+  "warn.builderRoleUnknown": "無法確認 Zeabur Builder 的權限，這次會維持原樣。",
+  "warn.buildsPermissionDenied": "需要管理員允許這個專案建置。",
   "warn.networkPolicyUnknown":
     "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3070,7 +3089,7 @@ export const zhTW: Messages = {
   "vars.moveToSecret": "移到機密變數",
   "vars.moveBack": "移回服務",
   "vars.moveLead":
-    "值會存進機密變數，服務再從那裡讀取，只有能讀取機密變數的人看得到。變數的位置不變，所以服務整份讀取的設定檔或機密變數裡有同名的鍵時，仍然以這個變數為準。",
+    "服務會改從機密變數讀取這個值。和匯入的變數同名時，仍以這個變數為準。服務的舊版本還留著原本的值，如果是密碼，移動後請換成新密碼。",
   "vars.moveSecret": "機密變數",
   "vars.moveNew": "新的機密變數",
   "vars.moveNewName": "新機密變數的名稱",
@@ -3171,6 +3190,7 @@ export const zhTW: Messages = {
   "net.routeKind": "路由",
   "net.viaIngress": "Ingress（預設）",
   "net.viaGateway": (gateway, listener) => `Gateway ${gateway}，接聽程式（listener）${listener}`,
+  "net.gatewayMismatch": "選取的 Gateway 不支援這個網域。請改選其他 Gateway 或 Ingress。",
   "net.gatewayHttps": "HTTPS 憑證由 Gateway 的 listener 提供。",
   "diagnosis.evidence": "依據",
   "diagnosis.replica": "副本",
@@ -3192,6 +3212,7 @@ export const zhTW: Messages = {
       ? `${names.length} 個${{ service: "服務", project: "專案", object: "物件" }[noun]}`
       : names.join("、"),
   "gap.names": (names, why) => `${names}：${why}`,
+  "gap.allowBuilds": "允許建置",
   "gap.limitConnections": "限制連線",
   "gap.turnOn": "開啟檢查",
   "gap.look": "檢視",
@@ -3940,6 +3961,9 @@ export const zhTW: Messages = {
   "add.problem.name.long": "最多 40 個字元。",
   "add.problem.name.taken": "這個專案已有物件使用這個名稱。",
   "add.problem.port.missing": "填入程式監聽的連接埠，或關閉「公開到網際網路」。",
+  "add.problem.port.mismatch": "PORT 和服務的連接埠不同，請把兩邊設成相同的數字。",
+  "add.problem.zeroReplicas":
+    "無法匯入副本數為 0 的服務。請先從檔案移除這個服務，或把副本數改成 1，匯入後再暫停。",
   "add.problem.port.invalid": "1 到 65535 之間的連接埠。",
   "add.problem.host.empty": "填入網域。",
   "add.problem.host.invalid": "網域名稱，例如 web.example.com。",
@@ -4059,7 +4083,6 @@ export const zhTW: Messages = {
           : "填整數。",
   "add.templateInputLength": (n) => `最多 ${n} 個字元。`,
   "add.templateInputUnset": "不指定",
-  "add.templateInputDefault": (value) => `留空時使用 ${value}。`,
   "add.templateInputPick": "選一項",
   "add.templateOptional": "選填",
   "add.createTemplateSecrets": "建立範本機密變數",
@@ -4110,6 +4133,8 @@ export const zhTW: Messages = {
     `略過 cap_add（${capabilities}）：服務不能取得更多 Linux capability。`,
   "add.composeFinding.dockerSocket": (source) =>
     `不會掛載 ${source}：Docker socket 能控制整台伺服器，而且伺服器不一定執行 Docker。`,
+  "add.composeFinding.tmpfs": (target) =>
+    `服務啟動時不會在 ${target} 掛載獨立的暫存資料夾。寫到這裡的檔案會存放在容器自己的檔案系統中。`,
   "add.composeFinding.hostPath": (source, target) =>
     `不會把 Docker 主機的 ${source} 掛到 ${target}。匯入後，請到服務的「檔案」新增設定檔，路徑填 ${target}。其他資料請放在磁碟。`,
   "add.composeFinding.healthcheck":
@@ -4346,6 +4371,10 @@ export const zhTW: Messages = {
   "connect.note.url": (secret, url, password) =>
     `密碼留在機密變數 ${secret}。服務啟動時，${url} 會從 ${password} 帶入密碼。`,
   "connect.taken": (name, service) => `${service} 已經有 ${name}。`,
+  "connect.override": (service, name, kind, source) =>
+    `${kind} ${source} 已設定 ${name}。連結後，${service} 會改用新值。`,
+  "connect.unknown": (service, kind, source) =>
+    `無法確認 ${service} 從${kind} ${source} 匯入了哪些變數。`,
   "connect.disconnect": "取消連結",
   "connect.actionsFor": (name) => `${name} 的動作`,
   "connect.disconnectTitle": (service, database) => `取消 ${service} 和 ${database} 的連結`,
@@ -5260,6 +5289,8 @@ export const zhTW: Messages = {
     `無法讀取 ${p.name} 所有的登入方式和登入狀態，所以沒有移除任何東西`,
   "sentence.members.olderLink": (p) => `已產生給 ${p.name} 的新連結，但舊連結可能還能用`,
   "sentence.members.olderLink.fix": () => "再產生一次新連結，舊連結就會失效。",
+  "sentence.members.usernameTaken": (p) => `成員 ${p.object} 的使用者名稱已經是 ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p) => `換一個使用者名稱，或改成邀請 ${p.object}。`,
   "sentence.members.noIssuer": () => "未設定 Zeabur Identity 的網址",
   "sentence.members.noIssuer.fix": () => "啟動 Zeabur 開源版時加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能拿掉自己的管理員權限",
@@ -5284,7 +5315,8 @@ export const zhTW: Messages = {
     "請先把這些物件轉換成新 CRD 仍支援的版本，從 CRD 的 status.storedVersions 移除舊版本，再檢查一次變更。",
   "sentence.problem.conflict.fix.inUse": () => "先刪除這些物件，再移除一次。",
   "sentence.problem.conflict.fix.removeFirst": () => "先移除這些物件，再重新移除。",
-  "sentence.problem.conflict.fix.alreadyExists": () => "先刪除這些物件，或部署到別的專案。",
+  "sentence.problem.conflict.fix.alreadyExists": () =>
+    "改用別的專案。名稱可以改的話，也可以換一個。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器開始執行。如果一直沒有執行，容器的日誌和事件會說明原因。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍後再試一次。",
@@ -5330,6 +5362,10 @@ export const zhTW: Messages = {
     `無法確認 ${p.hostname} 的維護頁面使用哪個 Service 和連接埠。`,
   "sentence.problem.maintenance.fix.backend": () =>
     "請重新部署 Error pages 範本，再關閉維護模式。也可以用 kubectl 編輯 HTTPRoute。",
+  "sentence.problem.summary.port.shared": (p) =>
+    `Service ${p.service} 也會將流量送到副本 ${p.replica}，因此無法變更目標連接埠。`,
+  "sentence.problem.port.fix.shared": () =>
+    "請先檢查 Service 的選取條件和副本的標籤，再變更連接埠。",
   "sentence.problem.summary.publicPort.mismatch": (p) =>
     `Service ${p.service} 沒有選取 ${p.name} 的任何副本。`,
   "sentence.problem.summary.servers.mismatch": () => "無法完全按照你的選擇設定伺服器。",
@@ -5370,6 +5406,10 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 在你檢查之後又有變更。` : "這個物件在你檢查之後又有變更。",
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟搬移存放位置，再更新。",
+  "sentence.problem.summary.builderAgent": () =>
+    "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
@@ -5711,6 +5751,7 @@ export const zhTW: Messages = {
     `${service}${latinEnd(service)}會優先在${latinStart(servers)}${servers}${latinEnd(servers)}執行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}標籤的伺服器`,
+  "scaling.automatic": "副本數由自動擴縮規則控制，服務之後可能會再次啟動。",
   "scaling.unread": "無法讀取自動擴縮規則，目前不能修改副本數。",
   "scaling.title": "依時段調整",
   "scaling.none": "例如上班時間多開幾個副本",
@@ -6565,6 +6606,9 @@ export const zhTW: Messages = {
   "sentence.files.secretReadOnly.fix": () => "在機密變數的編輯器裡修改。",
   "sentence.crowdsec.failed": (p) => `無法執行 CrowdSec 的指令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "確認 crowdsec 專案裡的 Pod 都在執行，再試一次。",
+  "sentence.databases.restoreSourceUnknown": () => "無法確認這個資料庫是從哪一份備份還原的。",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "請到原本的資料庫選擇備份，再還原到新的資料庫。",
   "sentence.databases.exportFailed": (p) => `無法開始匯出資料庫：${p.detail}`,
   "sentence.databases.exportFailed.fix": () => "確認資料庫在運作，再試一次。",
   "sentence.files.readOnly": (p) => `${p.path} 以唯讀掛載。`,

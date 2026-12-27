@@ -45,9 +45,9 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 在元件旁按**安裝**，會打開元件的面板，說明它負責什麼，以及比較常改的設定，例如日誌保留多久。多數叢集用預設值就可以。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
 
-其餘的設定在**其他設定和 YAML**，例如記憶體上限；**安裝步驟**會列出每個步驟要寫入的物件，按物件可以看 YAML。元件的每個 chart 也有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 開源版會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，再次安裝元件時會保留。如果編輯期間有人改了設定，按**保留我的修改並重新檢查**，沒改過的欄位就會帶入最新的值。確認後再儲存。必填的 Secret 值在面板上各有一欄，選填的收在這裡。
+**其他設定和 YAML** 用 YAML 列出你為每個 chart 設定的值。表單裡沒有的設定，例如 Longhorn 的 `csi.attacherReplicaCount`，就在這裡填。**安裝步驟**會列出要寫入的物件，按物件可以看 YAML。如果編輯期間有人改了設定，按**保留我的修改並重新檢查**，沒改過的欄位就會帶入最新的值。確認後再儲存。
 
-表單裡的設定，改的是和 YAML 欄位同一份設定值。很少人會改的設定，例如 Longhorn 的 `csi.attacherReplicaCount`，放在**其他設定和 YAML**，名稱和 chart 裡的一樣。是非設定是開關；只有幾種選擇的設定是下拉選單；Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選；其他清單（例如 CrowdSec 永不封鎖的位址）是文字欄位，每行填一個。按**恢復預設值**會改回 Zeabur Catalog 的值。
+表單和 YAML 改的是同一份設定值，也就是同名 `HelmChartConfig` 的 `spec.values`。清空欄位或按**恢復預設值**，就會改回 Zeabur Catalog 的值。你在 YAML 裡或用 `kubectl` 加入的值會保留。已經設定過的金鑰，欄位會是空的。留空會沿用原本的金鑰，貼上新的就會取代。
 
 元件的命名空間會設成 Zeabur Catalog 為元件宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
 
@@ -209,7 +209,7 @@ Zeabur OSS 會用你的帳號，在 CrowdSec 的 Pod 裡執行它的 `cscli` 指
 
 ## 目錄從哪裡下載
 
-Zeabur 開源版從 `https://oss-catalog.zeabur.com/v3/` 下載 Zeabur Catalog，手上的版本超過 10 分鐘就重新下載。最後下載到的版本會存在 Zeabur 開源版所在 Namespace 的 ConfigMap `zeabur-catalog`，重新啟動或目錄暫時連不上時都還在。元件頁會顯示目前用的版本和下載時間。
+Zeabur 開源版從 `https://oss-catalog.zeabur.com/v4/` 下載 Zeabur Catalog，手上的版本超過 10 分鐘就重新下載。最後下載到的版本會存在 Zeabur 開源版所在 Namespace 的 ConfigMap `zeabur-catalog`，重新啟動或目錄暫時連不上時都還在。元件頁會顯示目前用的版本和下載時間。
 
 Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面會說明原因，並提供**重試**。已安裝的元件和所有服務照常運作，只有安裝元件時才需要目錄。
 
@@ -217,15 +217,15 @@ Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面�
 
 叢集連不上網際網路時，自己用 HTTPS 提供一份目錄：
 
-1. 從 [Zeabur Catalog 的發行版本](https://github.com/zeabur-oss/catalog/releases)下載 `api-v3.tar.gz` 並解開，裡面是 `v3` 資料夾。
-2. 用任何網頁伺服器提供裝著 `v3` 的資料夾，走 HTTPS，憑證要是叢集信任的。用私有 CA 時，見[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
+1. 從 [Zeabur Catalog 的發行版本](https://github.com/zeabur-oss/catalog/releases)下載 `api-v4.tar.gz` 並解開，裡面是 `v4` 資料夾。
+2. 用任何網頁伺服器提供裝著 `v4` 的資料夾，走 HTTPS，憑證要是叢集信任的。用私有 CA 時，見[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
 3. 讓 Zeabur 開源版改從鏡像下載：
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <版本> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v3/
+     --set catalog.url=https://catalog.example.internal/v4/
    ```
 
 網址必須以 `https://` 開頭。目錄只寫了要裝哪些 Chart 和映像檔，helm-controller 和節點還是會從原本的 Registry 拉，所以這些也要準備鏡像。

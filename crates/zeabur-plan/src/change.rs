@@ -551,12 +551,9 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<Vec<ObjectName>>,
     },
-    /// Make the namespace a project: add the label `zeabur.com/project: "true"` to the
-    /// Namespace, and nothing else. Refused for the namespaces Kubernetes keeps for itself
-    /// (`kube-` prefix). Planned on its own or with the project's details only.
+    /// Add the project label and grant Zeabur Builder its role if needed.
     Adopt,
-    /// Stop showing the namespace as a project: remove that label, and nothing else. Nothing in
-    /// the namespace is deleted.
+    /// Remove the project label and the matching Zeabur Builder RoleBinding.
     Unadopt,
     /// Delete the project: its database objects, then its Namespace and everything in it, as
     /// `kubectl delete namespace` does (see the `project_deletion` module). Planned on its own.
@@ -716,8 +713,7 @@ pub enum Change {
 pub enum PlanClass {
     /// Changes to the objects in the project.
     Objects,
-    /// Changes to the project's Namespace only: adopting it, letting it go, its details. The
-    /// objects in it are not read.
+    /// Project details, adoption and removal, including the Builder RoleBinding.
     Namespace,
     /// A new project's Namespace. Planned alone.
     CreateProject,
@@ -926,6 +922,10 @@ impl Change {
                 gateways: true,
                 ..none
             },
+            Self::RenameDomain { route, .. } => ChangeReads {
+                gateways: route.kind == RouteKind::HttpRoute,
+                ..none
+            },
             Self::KeepFile { .. } | Self::Data { .. } => ChangeReads {
                 config_reload: true,
                 ..none
@@ -962,7 +962,6 @@ impl Change {
             },
             Self::Env { .. }
             | Self::StopKeepingFile { .. }
-            | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
             | Self::Redirect(_)
             | Self::BasicAuth(_)
@@ -1496,11 +1495,11 @@ pub enum DataKind {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DataEdit {
-    /// `set` or `remove`.
+    /// `set`, `remove`, or `add` for a new Secret key.
     pub op: String,
     /// The key.
     pub key: String,
-    /// The value, for `set`; for a Secret, the plain text (Zeabur encodes it).
+    /// The value for `set` or `add`; for a Secret, the plain text (Zeabur encodes it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
 }
@@ -1519,9 +1518,11 @@ pub struct AddDomainChange {
     /// module).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certificate: Option<CertificateSource>,
-    /// The Gateway the hostname attaches to through an `HTTPRoute`. Absent: the hostname joins
-    /// the workload's route, else a new Ingress. Not together with `certificate`: the Gateway's
-    /// listener holds the certificate.
+    /// Use Ingress even if an existing HTTPRoute could serve the hostname.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ingress: bool,
+    /// The Gateway for an `HTTPRoute`. Incompatible with `ingress` or `certificate`.
+    /// Omit all three to join a compatible route or create an Ingress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<GatewayParent>,
 }
@@ -2223,9 +2224,17 @@ pub enum Warning {
     },
     /// The nodes could not be read, so a build limit was not checked against the largest node.
     NodeCapacityUnknown,
+    /// The Gateways could not be read to check the route's hostname.
+    GatewaysUnknown,
+    /// Listing Builds or `BuildRuns` was refused, so a Build of the deleted service may stay.
+    BuildsUnknown,
     /// The namespaces could not be read, so whether the cluster's own ones are marked is not
     /// known. The new project gets no `NetworkPolicy`.
     NetworkPolicyUnknown,
+    /// Zeabur could not identify the controller or read its bindings.
+    BuilderRoleUnknown,
+    /// The person cannot grant the role to Builder.
+    BuildsPermissionDenied,
     /// A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads
     /// keep their current contents.
     #[serde(rename_all = "camelCase")]

@@ -292,11 +292,7 @@ async fn compute_changes(
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
     let gateways = if wanted.gateways {
-        match super::gateways::attachable(cluster, project).await {
-            Ok(gateways) => Some(gateways),
-            Err(error) if error.is_refused() => None,
-            Err(error) => return Err(ApiError::from(error.into_problem("the Gateways"))),
-        }
+        super::gateways::attachable(cluster, project).await.ok()
     } else {
         Some(Vec::new())
     };
@@ -310,7 +306,7 @@ async fn compute_changes(
     };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let (mut objects, runs) =
+    let (mut objects, runs, builds_refused) =
         edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
@@ -332,6 +328,7 @@ async fn compute_changes(
                 releases: &releases,
                 objects: &objects,
                 build_runs: runs.as_deref(),
+                builds_refused,
                 reclaim_policies: &reclaim_policies,
                 issuers: &issuers,
                 certificates: &certificates,
@@ -344,10 +341,9 @@ async fn compute_changes(
                 storage_classes: storage_classes.as_deref(),
                 reloader,
                 kinds: &kinds,
-                platform_namespaces: Some(false),
                 users_unread: !unread_users(&unreadable).is_empty(),
-                node_capacity: None,
                 servers: servers.as_deref(),
+                ..ClusterInputs::default()
             },
             settings: PlanSettings {
                 cluster_issuer,

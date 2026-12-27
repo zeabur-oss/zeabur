@@ -1,3 +1,4 @@
+pub mod builder;
 pub mod data_store;
 pub mod denied;
 pub mod digest;

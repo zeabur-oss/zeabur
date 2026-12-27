@@ -126,7 +126,7 @@ export interface SummaryRow {
 }
 
 export interface Summary {
-  intro?: (preview: Schemas.Preview) => string
+  intro?: (plan: Schemas.PlanResponse) => string
   lines: string[]
   action: string
   /** What happens, in rows that take the place of the plan's own list. */

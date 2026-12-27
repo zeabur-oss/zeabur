@@ -954,8 +954,6 @@ export const en = {
   "events.clearPod": "Show every replica",
   "domains.https": "HTTPS configured",
   "domains.gatewayHttps": "HTTPS decided by the Gateway",
-  "resource.unused": "Unused",
-  "resource.unusedCount": (n: number) => `${n} unused`,
 
   // Services table
   "table.status": "Status",
@@ -1071,6 +1069,7 @@ export const en = {
   "builds.word.cancelled": "Build cancelled",
   "builds.word.none": "Not built yet",
   "builds.word.sourceFailed": "Can't get the source",
+  "builds.word.notAllowed": "Builds aren't allowed yet",
   "builds.word.builderMissing": "Builder not found",
   "builds.word.retrying": "Retrying",
   "builds.rejected.deployKey":
@@ -1257,6 +1256,8 @@ export const en = {
     "The build ran out of time. Build again, and if it keeps running out of time, make the build smaller.",
   "builds.reason.BuildFailed":
     "The build stopped with an error. Open the details to see which step.",
+  "builds.reason.NamespaceNotAllowed":
+    "An administrator must allow builds in this project first, under Suggestions on the cluster page. Then build again.",
   "builds.reason.InfraError": "The build was interrupted partway. Build again.",
   "builds.reason.BuildkitdNotStarted":
     "The build engine didn't start, so building again won't help yet. The details below give the cause.",
@@ -1580,7 +1581,6 @@ export const en = {
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
-  "logs.around": (time: string) => `Around ${time}`,
   "logs.duringRequest": (start: string, end: string) =>
     `From ${start} to ${end}. Log lines from that time are highlighted.`,
   "logs.backToRequests": "Back to requests",
@@ -1675,6 +1675,9 @@ export const en = {
   "clusterTools.about":
     "This terminal includes kubectl and helm and acts as you across the cluster. kubectl starts in the default namespace. The terminal runs in a temporary container that gets deleted when you're done.",
   "clusterTools.tab": "cluster",
+  "buildPermissions.lead":
+    "Zeabur Builder will be able to build in these projects. This won't change its cluster-wide permissions.",
+  "buildPermissions.done": "No projects need build permissions.",
   "storeFence.title": "Let only the store's own components, Zeabur OSS, and Zeabur Proxy connect",
   "storeFence.what": "Planning connection rules for the store (NetworkPolicy)",
   "storeFence.lead":
@@ -1792,7 +1795,7 @@ export const en = {
   "storage.problem.badSize": "Enter a size such as 1 GiB.",
   "storage.problem.shrinks": "A disk can grow but never shrink.",
   "storage.problem.badName": "Use lowercase letters, digits and -.",
-  "storage.problem.nameTaken": "Another new disk has this name.",
+  "storage.problem.nameTaken": "This name is already in use. Choose another one.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
   "storage.problem.noClass": "Choose one, or the disk stays pending.",
   "storage.class": "Storage class",
@@ -2025,6 +2028,8 @@ export const en = {
   "components.notHere": "Not supported on this cluster",
   "components.detail.version": "Version",
   "components.detail.from": "Installed by",
+  "components.detail.permissions": "Permissions",
+  "components.permissionsDetail": "View permissions",
   "components.detail.license": "License",
   "components.detail.evidence": "Detected by",
   "components.detail.homepage": "Project home page",
@@ -2066,6 +2071,7 @@ export const en = {
     "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
   "components.keepChanges": "Review with my changes",
   "components.notSaved": "Nothing was saved. Your changes are still here.",
+  "components.notSet": "Default",
   "components.yourValue": "Your value",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
@@ -2123,13 +2129,13 @@ export const en = {
   "components.memoryWork": (total: string, idle: string) =>
     `Uses about ${total} of memory while it works, ${idle} when idle.`,
   "components.packagedAnchor": "change-settings-of-built-in-components",
-  "components.required": "Required",
-  "components.needsValue": "Fill this in.",
-  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
-  "components.generatedSecret": "If you leave it blank, a random value is generated.",
+  "components.registryAddress": "Registry address",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
-  "components.notSet": "Default",
+  "components.generatedSecret": "If you leave it blank, a random value is generated.",
+  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
+  "components.moveLocation": "Move the storage location",
+  "components.keepAgent": "Keep the AI builder",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” isn't in the right format.`,
   "components.noNamespaces": "No namespaces to choose from.",
@@ -2296,6 +2302,11 @@ export const en = {
     "Creates the project's namespace. Services in it may run as root but can't reach the host.",
   "confirm.adopt": "Adds the project label to the namespace. Nothing in it changes.",
   "confirm.unadopt": "The namespace stops showing as a project. Nothing in it is deleted.",
+  "confirm.allowBuilds": "Allows Zeabur Builder to build in this project.",
+  "confirm.adoptWithBuilds":
+    "Adds the project label and allows Zeabur Builder to build in this project.",
+  "confirm.unadoptWithBuilds":
+    "Removes the project label and the zeabur-builder RoleBinding. Services and data stay in the namespace.",
   "confirm.deleteProject":
     "Deletes the project's namespace and everything in it, as kubectl delete namespace does. This can't be undone.",
   "confirm.forceDeleteProject":
@@ -2489,6 +2500,7 @@ export const en = {
   "projectSettings.unreadServices": "services",
   "projectSettings.unreadDatabases": "databases",
   "projectSettings.unreadStores": "object storage",
+  "projectSettings.unreadScaling": "scaling rules",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -2544,12 +2556,14 @@ export const en = {
   "pauseAll.stops": (n: number) => `${plural(n, "service", "services")} will stop.`,
   "pauseAll.stopsDomains": (n: number) =>
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
-  "pauseAll.keeps": "Data and settings stay",
+  "pauseAll.settingsStay": "Settings stay",
   "pauseAll.keepsHint": "Resume each service on its own page later.",
   "pauseAll.scheduled": (s: string, n: number) =>
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
   "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings.",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
+  "pauseAll.scaled": (names: string) =>
+    `Can't pause ${names} here because scaling rules control the replica count.`,
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again.`,
   "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here.",
@@ -2939,6 +2953,14 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
+  "warn.buildsUnknown": "Couldn't check this service's build settings",
+  "warn.buildsUnknownHint":
+    "You don't have permission to view all builds in this project, so this service's build settings may stay. Ask a cluster administrator to delete any that are left.",
+  "warn.gatewaysUnknown":
+    "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
+  "warn.builderRoleUnknown":
+    "Zeabur couldn't verify Zeabur Builder's permissions. This plan leaves them unchanged.",
+  "warn.buildsPermissionDenied": "An administrator must allow builds in this project.",
   "warn.networkPolicyUnknown":
     "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3389,7 +3411,7 @@ export const en = {
   "vars.moveToSecret": "Move to a secret",
   "vars.moveBack": "Move back to the service",
   "vars.moveLead":
-    "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
+    "The service will read the value from the secret. This variable still takes priority over an imported one with the same name. Earlier versions of the service keep the old value. If it's a password, set a new password after the move.",
   "vars.moveSecret": "Secret",
   "vars.moveNew": "New secret",
   "vars.moveNewName": "Name of the new secret",
@@ -3497,6 +3519,8 @@ export const en = {
   "net.viaIngress": "Ingress (default)",
   "net.viaGateway": (gateway: string, listener: string) =>
     `Gateway ${gateway}, listener ${listener}`,
+  "net.gatewayMismatch":
+    "This Gateway doesn't serve this domain. Choose another Gateway or Ingress.",
   "net.gatewayHttps": "HTTPS comes from the Gateway's listener.",
   "diagnosis.evidence": "Evidence",
   "diagnosis.replica": "Replica",
@@ -3518,6 +3542,7 @@ export const en = {
       ? plural(names.length, noun, `${noun}s`)
       : new Intl.ListFormat("en").format(names),
   "gap.names": (names: string, why: string) => `${names}. ${why}`,
+  "gap.allowBuilds": "Allow builds",
   "gap.limitConnections": "Limit connections",
   "gap.turnOn": "Turn on",
   "gap.look": "View",
@@ -4342,6 +4367,9 @@ export const en = {
   "add.problem.name.taken": "Something in this project already has this name.",
   "add.problem.port.missing":
     "Enter the port the app listens on, or turn off access from the internet.",
+  "add.problem.port.mismatch": "PORT and the service port differ. Use the same number for both.",
+  "add.problem.zeroReplicas":
+    "Can't import a service with 0 replicas. Leave it out of the file, or set it to 1 and pause it after import.",
   "add.problem.port.invalid": "A port from 1 to 65535.",
   "add.problem.host.empty": "Enter the domain.",
   "add.problem.host.invalid": "A domain name, like web.example.com.",
@@ -4472,7 +4500,6 @@ export const en = {
           : "Enter a whole number.",
   "add.templateInputLength": (n: number) => `Use at most ${n} characters.`,
   "add.templateInputUnset": "Not set",
-  "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateInputPick": "Choose one",
   "add.templateOptional": "Optional",
   "add.createTemplateSecrets": "Create template secrets",
@@ -4536,6 +4563,8 @@ export const en = {
     `cap_add (${capabilities}) is left out: a service can't get more Linux capabilities.`,
   "add.composeFinding.dockerSocket": (source: string) =>
     `${source} isn't mounted: the Docker socket controls the whole server, and servers may not run Docker.`,
+  "add.composeFinding.tmpfs": (target: string) =>
+    `The service starts without a separate temporary folder at ${target}. Files written there go into the container's own file system.`,
   "add.composeFinding.hostPath": (source: string, target: string) =>
     `${source} is on the Docker host. After import, open Files on the service to add a config file at ${target}. Use a disk for other data.`,
   "add.composeFinding.healthcheck":
@@ -4795,6 +4824,10 @@ export const en = {
   "connect.note.url": (secret: string, url: string, password: string) =>
     `The password stays in secret ${secret}; ${url} takes it from ${password} when the service starts.`,
   "connect.taken": (name: string, service: string) => `${service} already has ${name}.`,
+  "connect.override": (service: string, name: string, kind: string, source: string) =>
+    `${kind} ${source} sets ${name}. ${service} will use the new value instead.`,
+  "connect.unknown": (service: string, kind: string, source: string) =>
+    `Can't tell which variable names ${service} imports from ${kind} ${source}.`,
   "connect.disconnect": "Disconnect",
   "connect.actionsFor": (name: string) => `Actions for ${name}`,
   "connect.disconnectTitle": (service: string, database: string) =>
@@ -5808,6 +5841,8 @@ export const en = {
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
+  "sentence.members.usernameTaken": (p: P) => `${p.object} already has the username ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p: P) => `Choose another username, or invite ${p.object}.`,
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur OSS with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own administrator access",
@@ -5836,7 +5871,7 @@ export const en = {
   "sentence.problem.conflict.fix.inUse": () => "Delete them first, then remove it again.",
   "sentence.problem.conflict.fix.removeFirst": () => "Remove them first, then remove it again.",
   "sentence.problem.conflict.fix.alreadyExists": () =>
-    "Delete them first, or deploy into another project.",
+    "Use another project, or change the name if you can.",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "Wait until it runs; its logs and events say why it doesn't.",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "Try again in a moment.",
@@ -5892,6 +5927,10 @@ export const en = {
     `Can't identify the maintenance Service and port for ${p.hostname}.`,
   "sentence.problem.maintenance.fix.backend": () =>
     "Deploy the Error pages template again, then turn maintenance off. You can also edit the HTTPRoute with kubectl.",
+  "sentence.problem.summary.port.shared": (p: P) =>
+    `Service ${p.service} also sends traffic to replica ${p.replica}, so its target port can't change.`,
+  "sentence.problem.port.fix.shared": () =>
+    "Check the Service selector and the replica's labels before changing the port.",
   "sentence.problem.summary.publicPort.mismatch": (p: P) =>
     `Service ${p.service} doesn't select any replicas of ${p.name}.`,
   "sentence.problem.summary.servers.mismatch": () => "Can't apply this exact server choice.",
@@ -5943,6 +5982,10 @@ export const en = {
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.replaced": (p: P) =>
     `${p.name} is another object with the same name. The one you reviewed is gone.`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero's storage location still uses the old settings, and this update would stop your backups. Follow the steps to move it, then update.",
+  "sentence.problem.summary.builderAgent": () =>
+    "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep it, then update.",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>
@@ -6313,6 +6356,7 @@ export const en = {
   "confirm.servers.useAnother": (service: string, servers: string) =>
     `${service} will run on ${servers} when possible.`,
   "confirm.servers.labels": (labels: string) => `servers labeled ${labels}`,
+  "scaling.automatic": "Scaling rules control the replica count and can start the service again.",
   "scaling.unread":
     "Couldn't read the scaling rules, so the number of replicas can't be changed now.",
   "scaling.title": "By time of day",
@@ -7258,6 +7302,10 @@ export const en = {
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
     "Check that all Pods in the crowdsec project are running, then try again.",
+  "sentence.databases.restoreSourceUnknown": () =>
+    "Can't tell which backup this database was restored from.",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "On the original database, choose a backup and restore it into a new database.",
   "sentence.databases.exportFailed": (p: P) => `Couldn't start the database export: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",

@@ -142,7 +142,8 @@ pub struct Endpoint {
     /// The ports.
     pub ports: Vec<Port>,
     /// For a `LoadBalancer` Service with the name Zeabur gives a public port
-    /// (`kernel::names::public_service_name`) and one port: the Service port it opens.
+    /// (`kernel::names::public_service_name`), the label `zeabur.com/service` and one port: the
+    /// Service port it opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opens: Option<OpenedPort>,
     /// The tool that manages the Service, if any.

@@ -30,7 +30,7 @@ import { importedKeys } from "@/model/imported-keys"
 import { isLongList } from "@/model/lists"
 import { envSecretsOf, variableSourcesOf, type Service } from "@/model/service"
 import { MoveDialog } from "@/routes/service/move-to-secret"
-import { useEnvEditor, type EnvEditor } from "@/routes/service/use-env-editor"
+import { useEnvEditor } from "@/routes/service/use-env-editor"
 import { useSecretValues } from "@/routes/service/use-secret-values"
 import { ConnectButton } from "@/routes/service/variable-connections"
 import { useVariables, VariablesContext, type Variables } from "@/routes/service/variable-context"
@@ -100,7 +100,8 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
   const disconnector = usePlanner(project, undefined, true)
   const disconnect = (container: string, name: string) => {
     const env = service.containers.find((c) => c.name === container)?.env ?? []
-    const found = disconnection(name, env, databases)
+    const pending = editor.edits.find((edit) => edit.container === container)
+    const found = disconnection(name, env, databases, pending?.changes)
     if (!found) return
     disconnector.plan({
       title: t("connect.disconnectTitle", service.name, found.database.name),
@@ -222,7 +223,6 @@ export function VariablesTab(props: TabProps) {
   const { variables, dialogs, listRefused, configMapsFailure, query, setQuery } =
     useVariablesOf(props)
   const { editor, secrets } = variables
-  const [asText, setAsText] = useState(false)
   const planner = usePlanner(project)
   const groups = groupVariables(service, editor.rows)
   const count = editor.rows.length + groups.system.length
@@ -230,14 +230,7 @@ export function VariablesTab(props: TabProps) {
   return (
     <VariablesContext value={variables}>
       <div className="flex flex-col gap-5">
-        <Toolbar
-          asText={asText}
-          onAsText={(next) => {
-            if (next) editor.close()
-            else editor.leaveText()
-            setAsText(next)
-          }}
-        />
+        <Toolbar />
         <RefusedKinds errors={refused} line />
         <RestartAlert planner={planner} />
         {secrets.refusal && !listRefused ? (
@@ -249,7 +242,7 @@ export function VariablesTab(props: TabProps) {
         {secrets.failures.map((problem, at) => (
           <Problem key={at} problem={problem} what={t("refused.reveal")} />
         ))}
-        {asText ? (
+        {editor.asText ? (
           <VariableText others={textOf(t, variables)} />
         ) : (
           <>
@@ -271,7 +264,7 @@ export function VariablesTab(props: TabProps) {
 }
 
 /** The view on the left, what adds variables on the right. */
-function Toolbar({ asText, onAsText }: { asText: boolean; onAsText: (asText: boolean) => void }) {
+function Toolbar() {
   const t = useT()
   const { project, service, databases, databasesUnread, editor, change } = useVariables()
   const tool = service.provenance.tool ?? undefined
@@ -285,8 +278,8 @@ function Toolbar({ asText, onAsText }: { asText: boolean; onAsText: (asText: boo
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Segmented
         label={t("vars.view")}
-        value={asText ? "text" : "list"}
-        onChange={(view) => onAsText(view === "text")}
+        value={editor.asText ? "text" : "list"}
+        onChange={(view) => editor.view(view)}
         options={[
           { value: "list", label: t("vars.list") },
           { value: "text", label: ".env" },
@@ -296,7 +289,7 @@ function Toolbar({ asText, onAsText }: { asText: boolean; onAsText: (asText: boo
         <OptionsMenu />
         {mayConnect ? <ConnectButton gate={change} onClick={() => setConnecting(true)} /> : null}
         <ManagedTip tool={tool} gate={change}>
-          <Button size="sm" disabled={tool !== undefined} onClick={() => addRow(editor, onAsText)}>
+          <Button size="sm" disabled={tool !== undefined} onClick={() => editor.view("add")}>
             <PlusIcon aria-hidden="true" data-icon="inline-start" />
             {t("vars.add")}
           </Button>
@@ -307,11 +300,6 @@ function Toolbar({ asText, onAsText }: { asText: boolean; onAsText: (asText: boo
       ) : null}
     </div>
   )
-}
-
-function addRow(editor: EnvEditor, onAsText: (asText: boolean) => void) {
-  onAsText(false)
-  editor.add()
 }
 
 function OptionsMenu() {

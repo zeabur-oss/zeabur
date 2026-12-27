@@ -11,6 +11,7 @@ import * as zeabur from "@/api/zeabur"
 import { CopyField } from "@/components/copy-field"
 import { useGitRepository } from "@/components/add/git-repository"
 import { CopyButton } from "@/components/bits"
+import { BuildsNotAllowed } from "@/components/builds-not-allowed"
 import { FormField } from "@/components/form-field"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -26,6 +27,7 @@ import {
   runsLatest,
   runsOf,
   sourceTrouble,
+  uploadBlocked,
   shortSha,
   takesNewBuilds,
   type Build,
@@ -77,7 +79,7 @@ export function SourceSection({
   // Not part of the service draft, so its changes plan at once.
   const { plan, dialog } = usePlanner(project, undefined, true)
   const { build, container } = built
-  const waiting = build.awaitingUpload && !build.latestImage
+  const waiting = build.awaitingUpload && !build.latestImage && !uploadBlocked(build)
   const rebuild = () =>
     plan({ title: t("title.rebuild", build.name), changes: [{ op: "rebuild", build: build.name }] })
   const { branch, title, digest } = sourceOf(t, build)
@@ -273,6 +275,7 @@ function NotBuildable({
   return (
     <Entry health={troubleTone[as]} title={t(troubleWord[as])}>
       {refused ? <Refused project={project} build={build} kind={refused} /> : null}
+      {as === "notAllowed" ? <BuildsNotAllowed /> : null}
       {message ? (
         <p className="wrap-anywhere text-secondary" lang="en" translate="no">
           {message}
@@ -285,6 +288,7 @@ function NotBuildable({
 const troubleTone = {
   retrying: "progress",
   builderMissing: "fail",
+  notAllowed: "fail",
   sourceFailed: "fail",
   notReady: "progress",
 } as const
@@ -292,6 +296,7 @@ const troubleTone = {
 const troubleWord = {
   retrying: "builds.word.retrying",
   builderMissing: "builds.word.builderMissing",
+  notAllowed: "builds.word.notAllowed",
   sourceFailed: "builds.word.sourceFailed",
   notReady: "builds.notReady",
 } as const

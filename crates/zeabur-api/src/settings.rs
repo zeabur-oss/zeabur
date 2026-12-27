@@ -99,9 +99,8 @@ pub struct Settings {
     pub trusted_ca: Option<Vec<u8>>,
     /// The GitHub the cluster's GitHub App is made on (see [`crate::cluster::github_app`]).
     pub github: GitHubSettings,
-    /// Where Zeabur reaches the registry to push an uploaded folder, as `host:port` or a URL,
-    /// when that is not the host the upload Secret names: the port-forward of `zeaburctl up` in
-    /// local mode.
+    /// Where Zeabur reaches the registry of `builds` to push an uploaded folder, as `host:port` or
+    /// a URL, when that is not its own address: the port-forward of `zeaburctl up` in local mode.
     pub upload_address: Option<String>,
     /// Zeabur's own Deployment in `namespace` (`ZEABUR_DEPLOYMENT`), read to tell how Zeabur was
     /// installed; `None`: not known.
@@ -115,6 +114,10 @@ pub struct Settings {
     /// Whether Zeabur reads the templates of `catalog_url` (see [`crate::cluster::catalog`]):
     /// the chart's `templateFetch.enabled`. `false`: Zeabur offers no templates.
     pub template_fetch: bool,
+    /// Whether a component's install is done only after its ACME issuers have registered their
+    /// accounts. `false`: it is done once they are written, also on a server that can't reach
+    /// the ACME server.
+    pub acme_registration: bool,
 }
 
 /// The GitHub the cluster's GitHub App is made on: github.com by default.
@@ -238,6 +241,7 @@ impl Default for Settings {
             update_check: false,
             catalog_url: zeabur_catalog::api::DEFAULT_URL.to_owned(),
             template_fetch: true,
+            acme_registration: true,
         }
     }
 }

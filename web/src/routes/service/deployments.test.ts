@@ -1,6 +1,12 @@
 import { describe, test, expect } from "bun:test"
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRouter,
+  createRootRoute,
+  RouterProvider,
+} from "@tanstack/react-router"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
@@ -10,49 +16,53 @@ import { releasesOf } from "@/model/changes"
 import { projectBuilds, service } from "@/test/fixtures"
 import { DeploymentsTab } from "@/routes/service/deployments"
 
-function emptyTab(
+async function deploymentsTab(
   kind: Schemas.WorkloadKind,
   name: string,
-  timeline: Schemas.TimelineEntry[] = [],
+  items: Schemas.WorkloadRelease[] = [],
   builds?: Schemas.ProjectBuilds,
-): string {
+): Promise<string> {
   const client = new QueryClient()
   if (builds) client.setQueryData(buildsQuery("shop").queryKey, builds)
-  client.setQueryData(releasesQuery("shop", kind, name).queryKey, { items: [] })
+  client.setQueryData(releasesQuery("shop", kind, name).queryKey, { items })
   client.setQueryData(serviceTimelineQuery("shop", kind, name).queryKey, {
     id: name,
-    items: timeline,
+    items: [],
     truncated: false,
     errors: [],
   })
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () =>
+        createElement(DeploymentsTab, {
+          project: "shop",
+          service: service({ kind, name }),
+          onTab: () => {},
+        }),
+    }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  await router.load()
   return renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client },
-      createElement(DeploymentsTab, {
-        project: "shop",
-        service: service({ kind, name }),
-        onTab: () => {},
-      }),
-    ),
+    createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router })),
   )
 }
 
 describe("An empty Deployments tab", () => {
-  test("says where a Deployment's deployments will show, never that it has none", () => {
-    const html = emptyTab("Deployment", "worker")
+  test("says where a Deployment's deployments will show, never that it has none", async () => {
+    const html = await deploymentsTab("Deployment", "worker")
     expect(html).toMatch(/a new deployment shows up here\./)
     expect(html).not.toMatch(/No deployments/)
     expect(html).not.toMatch(/Jobs and CronJobs/)
   })
 
-  test("says Jobs and CronJobs keep no deployment history", () => {
-    expect(emptyTab("CronJob", "nightly")).toMatch(
+  test("says Jobs and CronJobs keep no deployment history", async () => {
+    expect(await deploymentsTab("CronJob", "nightly")).toMatch(
       /Jobs and CronJobs don&#x27;t keep deployment history\./,
     )
   })
 
-  test("warns when the run list could not be read even without any rows", () => {
+  test("warns when the run list could not be read even without any rows", async () => {
     const builds = projectBuilds({
       error: undefined,
       runs: {
@@ -64,7 +74,7 @@ describe("An empty Deployments tab", () => {
         },
       },
     })
-    const html = emptyTab("Deployment", "worker", [], builds)
+    const html = await deploymentsTab("Deployment", "worker", [], builds)
     expect(html).toContain("Couldn&#x27;t read some objects")
     expect(html).not.toContain("a new deployment shows up here")
   })
@@ -90,6 +100,21 @@ const entry = (kind: Schemas.EntryKind, at: string, revision?: number): Schemas.
 })
 
 describe("A service's releases", () => {
+  test("only real versions offer comparison and rollback", async () => {
+    const tab = (placeholder: boolean) =>
+      deploymentsTab("Deployment", "api", [
+        { ...release(2, "2026-10-03T00:00:00Z"), current: true },
+        { ...release(1, "2026-10-01T00:00:00Z"), changeCause: "First template", placeholder },
+      ])
+    const previous = await tab(false)
+    const pending = await tab(true)
+    expect(pending).toContain("First template")
+    for (const action of ["Compare", "Roll back to this version"]) {
+      expect(previous).toContain(action)
+      expect(pending).not.toContain(action)
+    }
+  })
+
   test("are one row per release, the running one first, joined to the timeline by revision", () => {
     const rows = releasesOf(
       [

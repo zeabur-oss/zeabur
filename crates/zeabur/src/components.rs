@@ -89,6 +89,8 @@ pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), String> {
         catalog_url: crate::config::catalog_url(&args.catalog_url)?,
         trusted_ca: crate::config::bundle(&[(&args.extra_ca_file, "--extra-ca-file")])?,
         template_fetch: false,
+        // A cluster without public access uses its own CA and may never reach Let's Encrypt.
+        acme_registration: false,
         ..zeabur_api::Settings::default()
     };
     let endpoint = ClusterEndpoint::in_cluster().map_err(|e| e.to_string())?;
@@ -214,6 +216,9 @@ enum Progress {
 }
 
 fn progress(plan: &ComponentPlan) -> Progress {
+    if let Some(problem) = plan.releases.iter().find_map(|r| r.problems.first()) {
+        return Progress::Failed(problem.detail.clone());
+    }
     if plan.done {
         return Progress::Ready;
     }
@@ -337,7 +342,7 @@ mod tests {
             .collect();
         serde_json::from_value(json!({
             "action": "install", "catalogVersion": "0.6.1", "components": ["cert-manager"],
-            "steps": steps, "checks": checks, "warnings": [], "releases": [], "secrets": [], "leftovers": [], "done": done,
+            "steps": steps, "checks": checks, "warnings": [], "forms": {}, "releases": [], "secrets": [], "leftovers": [], "done": done,
         }))
         .unwrap()
     }
@@ -354,6 +359,20 @@ mod tests {
             }],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_blocked_upgrade_reports_the_reason_instead_of_waiting() {
+        let mut blocked = plan(false, &[("velero", "pending")], &[]);
+        blocked.releases.push(serde_json::from_value(json!({
+            "component":"velero","settingsVersion": null, "release":"velero","patches":{},"inline":false,
+            "catalog":{},"layer":{},"generated":[],"write":false,
+            "problems":[{"at":"configuration.backupStorageLocation","detail":"Move the location."}]
+        })).unwrap());
+        assert_eq!(
+            progress(&blocked),
+            Progress::Failed("Move the location.".into())
+        );
     }
 
     #[test]

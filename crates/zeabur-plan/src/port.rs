@@ -15,16 +15,25 @@
 //!
 //! [k8s-env]: https://kubernetes.io/docs/tasks/inject-data-application/define-environment-variable-container/#using-environment-variables-inside-of-your-config
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use k8s_openapi::api::core::v1::{Container, Probe, Service as KubeService};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde_json::json;
-use zeabur_graph::Workload;
-use zeabur_model::WorkloadRef;
+use zeabur_graph::{Workload, WorkloadPods};
+use zeabur_model::{Message, WorkloadRef};
 
 use crate::json::{add, replace, test};
-use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
+use crate::plan::{ErrorKind, PlanError, Planner, error, refusal, to_json};
 use crate::public_port::service_target;
 use crate::rules::EnvEdit;
+
+fn selects(selector: &BTreeMap<String, String>, meta: &ObjectMeta) -> bool {
+    selector
+        .iter()
+        .all(|(key, value)| meta.labels.as_ref().and_then(|l| l.get(key)) == Some(value))
+}
 
 /// Whether a port entry is TCP, which is the protocol when it names none. The port that moves is a
 /// TCP one: a UDP or SCTP port with the same number is another port.
@@ -202,22 +211,19 @@ impl Planner<'_> {
         services
     }
 
-    /// The workloads whose pods `service` selects. A Service without a selector selects none.
-    fn selected_by(&self, service: &KubeService) -> Vec<WorkloadRef> {
-        let selector = service.spec.as_ref().and_then(|s| s.selector.as_ref());
-        let Some(selector) = selector.filter(|s| !s.is_empty()) else {
-            return Vec::new();
-        };
+    /// The workloads whose pod templates match a Service's selector.
+    fn selected_by(&self, selector: &BTreeMap<String, String>) -> Vec<WorkloadRef> {
         self.workloads()
             .iter()
             .copied()
+            .filter(
+                |workload| !matches!(workload, Workload::Job(job) if crate::tasks::finished(job)),
+            )
             .filter(|workload| {
-                let labels = workload
+                workload
                     .pod_template()
-                    .and_then(|t| t.metadata.as_ref()?.labels.as_ref());
-                selector
-                    .iter()
-                    .all(|(key, value)| labels.and_then(|l| l.get(key)) == Some(value))
+                    .and_then(|t| t.metadata.as_ref())
+                    .is_some_and(|meta| selects(selector, meta))
             })
             .map(Workload::reference)
             .collect()
@@ -225,7 +231,7 @@ impl Planner<'_> {
 
     /// Sends the traffic of each Service that selects `reference` and checks `from` to `to`. A
     /// target number is the same for every pod a Service selects, so a Service that selects another
-    /// workload too is refused.
+    /// workload or a replica without a known workload is refused.
     fn move_target_ports(
         &mut self,
         reference: &WorkloadRef,
@@ -233,7 +239,29 @@ impl Planner<'_> {
         to: i32,
         port_names: &[String],
     ) -> Result<(), PlanError> {
+        let snapshot = self.input.snapshot;
+        let pods = WorkloadPods::new(snapshot);
+        let owned: BTreeSet<_> = self
+            .workloads()
+            .iter()
+            .flat_map(|&workload| pods.of(workload))
+            .filter_map(|pod| pod.metadata.name.as_deref())
+            .collect();
+        let standalone: Vec<_> = snapshot
+            .pods
+            .iter()
+            .filter_map(|pod| {
+                let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
+                let name = pod.metadata.name.as_deref()?;
+                (!matches!(phase, Some("Succeeded" | "Failed")) && !owned.contains(name))
+                    .then_some((name, &pod.metadata))
+            })
+            .collect();
         for service in self.planned_services() {
+            let selector = service.spec.as_ref().and_then(|s| s.selector.as_ref());
+            let Some(selector) = selector.filter(|s| !s.is_empty()) else {
+                continue;
+            };
             let name = service.metadata.name.clone().unwrap_or_default();
             let mut operations = Vec::new();
             let ports = service.spec.iter().flat_map(|s| s.ports.iter().flatten());
@@ -254,7 +282,7 @@ impl Planner<'_> {
             if operations.is_empty() {
                 continue;
             }
-            let selected = self.selected_by(&service);
+            let selected = self.selected_by(selector);
             if !selected.contains(reference) {
                 continue;
             }
@@ -265,6 +293,20 @@ impl Planner<'_> {
                     format!(
                         "Service {name} also sends traffic to other workloads, so its target port cannot follow this one."
                     ),
+                ));
+            }
+            if let Some(&(replica, _)) = standalone.iter().find(|(_, meta)| selects(selector, meta))
+            {
+                return Err(refusal(
+                    ErrorKind::Conflict,
+                    "shared_service",
+                    format!(
+                        "Service {name} also sends traffic to replica {replica}, so its target port cannot change."
+                    ),
+                    Message::new("problem.summary.port.shared")
+                        .with("service", name)
+                        .with("replica", replica),
+                    Message::new("problem.port.fix.shared"),
                 ));
             }
             Self::refuse_managed(&service.metadata, "Service", &name)?;
