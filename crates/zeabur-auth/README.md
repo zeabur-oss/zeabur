@@ -16,9 +16,9 @@ own page's requests from other sites'.
   for a while. Zeabur OSS holds no credentials of its own.
 - **The sign-in in progress** ([`flow`]): `state`, the PKCE verifier and where to go afterwards,
   sealed into a short-lived cookie, so nothing is stored for a visitor who has not signed in.
-- **Sessions** ([`session`]): an opaque random identifier in a cookie; the tokens stay in this
-  process's memory. Renewal shortly before expiry, one at a time per session; idle and absolute
-  limits; administrator rights held for a few minutes.
+- **Sessions** ([`session`]): the browser holds a random identifier in a cookie. The server
+  keeps its hash and the encrypted tokens in memory. Each request derives the key from the
+  cookie. Only one request at a time renews the tokens. Idle and absolute limits apply.
 
 ## Place in the workspace
 

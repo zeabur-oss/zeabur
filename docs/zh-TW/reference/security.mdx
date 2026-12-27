@@ -18,6 +18,8 @@ description: 了解登入、機密、變更套用、終端機與主機的權限�
 
 登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。
 
+工作階段裡的存取權杖（access token）和更新權杖（refresh token）都經過加密，金鑰來自你瀏覽器裡的工作階段 cookie，伺服器不會保留。就算有人複製了伺服器的記憶體，也無法從沒有人在使用的工作階段取得能用的權杖。伺服器只有在需要時才持有解密後的權杖：處理請求和請求啟動的工作時，以及終端機或日誌串流開著時。結束後，記憶體裡可能還會殘留一些痕跡。
+
 Zeabur 開源版自己持有的機密只有 OAuth client secret 和 plan key。用內建的 Zeabur Identity 時，client secret 由 chart 建立；用外部簽發者時，要先自己建立成 Secret。Chart 不接受把 client secret 寫成 Helm value。能讀 Zeabur 開源版 Namespace 的 Secret，或能 exec 進 Zeabur 開源版副本的權限，只給管理員。
 
 管理員帳號預設用通行密鑰登入，或用密碼加上驗證器 App 的驗證碼登入，可以在[登入設定](./permissions.mdx#登入設定)調整。登入後就有整個叢集的完整權限，中間沒有再確認的步驟。工作階段預設閒置 1 小時後結束，管理員帳號可改成 15 分鐘，開啟 AAL3 時也是 15 分鐘；預設最長 12 小時。在這之前權杖會自動更新。帳號類型、時間和 AAL3 見[權限](./permissions.mdx#管理員帳號和一般帳號)。
