@@ -202,6 +202,7 @@ export const en = {
   "refused.membership": "the projects that services belong to",
   "refused.servers": "servers",
   "refused.setupLinks": "setup links",
+  "refused.componentSettings": "cluster component settings",
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -446,9 +447,13 @@ export const en = {
   "server.services.ownProjects": "Only services from projects you can open are shown.",
   "server.services.partial":
     "The cluster has more replicas than Zeabur OSS reads at once, so some services can be missing.",
-  "server.services.none": "No project services are assigned to this server.",
-  "server.services.others": (n: number) =>
-    n === 1 ? "1 service outside projects" : `${n} services outside projects`,
+  "server.services.components": "Cluster components",
+  "server.services.close": "Close to the limit",
+  "server.services.limits": "Change resource limits",
+  "server.services.mayRestart": "Replicas on other servers may restart too.",
+  "server.services.elsewhere": (names: string) =>
+    `This also restarts replicas of ${names} on other servers.`,
+  "server.services.unknown": (names: string) => `Couldn't tell whether ${names} restarted.`,
   "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
   "server.replicasHere": (here: number, total: number) =>
     `${here} of ${plural(total, "replica", "replicas")} on this server`,
@@ -586,12 +591,6 @@ export const en = {
   "cluster.filterNodes": "Filter servers",
   "cluster.noNodeMatch": (query: string) => `No servers match “${query}”`,
   "node.word.notReady": "Not ready",
-  "node.memory.parts": "Memory by part",
-  "node.memory.system": (bytes: string) => `System ${bytes}`,
-  "node.memory.components": (bytes: string) => `Zeabur OSS components ${bytes}`,
-  "node.memory.services": (bytes: string) => `Services ${bytes}`,
-  "node.memory.free": (bytes: string) => `Not in use ${bytes}`,
-  "node.memory.reserve": (bytes: string) => `${bytes} is kept for the system`,
   "node.memory.pressure": "Out of memory: the kubelet is stopping replicas to free memory.",
   "node.word.memoryPressure": "Out of memory",
   "node.word.diskPressure": "Out of disk",
@@ -1821,7 +1820,7 @@ export const en = {
   "storage.problem.badSize": "Enter a size such as 1 GiB.",
   "storage.problem.shrinks": "A disk can grow but never shrink.",
   "storage.problem.badName": "Use lowercase letters, digits and -.",
-  "storage.problem.nameTaken": "Another new disk has this name.",
+  "storage.problem.nameTaken": "This name is already in use. Choose another one.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
   "storage.problem.noClass": "Choose one, or the disk stays pending.",
   "storage.class": "Storage class",
@@ -2093,6 +2092,9 @@ export const en = {
     `Changed by ${manager}, in ${object}`,
   "components.conflictOptional":
     "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
+  "components.keepChanges": "Review with my changes",
+  "components.notSaved": "Nothing was saved. Your changes are still here.",
+  "components.yourValue": "Your value",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
   "components.conflictController": (managers: string) =>
@@ -2515,6 +2517,7 @@ export const en = {
   "projectSettings.unreadServices": "services",
   "projectSettings.unreadDatabases": "databases",
   "projectSettings.unreadStores": "object storage",
+  "projectSettings.unreadScaling": "scaling rules",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -2527,10 +2530,39 @@ export const en = {
   "project.andWholeProject": "the whole project",
   "project.lastRun": (time: string) => `last backup attempt: ${time}`,
   "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
-  "restartAll.count": (n: number) => (n === 1 ? "Restarts 1 service" : `Restarts ${n} services`),
+  "restartAll.warning": "Some services may be down briefly.",
+  "restartAll.recreate": "All replicas stop before the new ones start.",
+  "restartAll.one": "There's only one replica. Connections may fail while it's replaced.",
+  "restartAll.node": "A server may briefly have no replica while it's replaced.",
+  "restartAll.gap": "The last old replica may stop before the new one is ready.",
+  "restartAll.scratch": (names: string) => `Temporary files of ${names} will be deleted`,
+  "restartAll.scratchPaths": (paths: string) => `Files in ${paths} aren't kept.`,
   "restartAll.interrupts": (names: string) => `${names} may be down for a short time`,
-  "restartAll.others": "The other services replace their replicas one at a time",
-  "restartAll.rolling": "Every service replaces its replicas one at a time",
+  "serviceMenu.usage": "View usage",
+  "serviceMenu.moveHint": "This only changes the group. The services keep running.",
+  "serviceMenu.move": "Move to group",
+  "serviceMenu.moveTitle": (n: number) =>
+    n === 1 ? "Move 1 service to a group" : `Move ${n} services to a group`,
+  "serviceMenu.current": "Current group",
+  "serviceMenu.rename": "Rename group",
+  "serviceMenu.tab": "Open in a new tab",
+  "serviceMenu.select": "Select",
+  "serviceMenu.clear": "Clear selection",
+  "serviceMenu.restart": (n: number) => (n === 1 ? "Restart 1 service" : `Restart ${n} services`),
+  "serviceMenu.taken": "This name is already in use. Choose another one.",
+  "serviceMenu.scheduled": "It still runs on schedule.",
+  "serviceMenu.job": "Runs once.",
+  "serviceMenu.paused": "Paused. Resume it first.",
+  "serviceMenu.noReplicas": "Set to 0 replicas.",
+  "serviceMenu.nothing": "No services to restart",
+  "serviceMenu.stays": (names: string, group: string) =>
+    `Databases can't change groups. ${names} will stay in the group ${group}.`,
+  "serviceMenu.selected": (n: number) =>
+    n === 1 ? "1 service selected" : `${n} services selected`,
+  "serviceMenu.hidden": (n: number) => `(${n} hidden)`,
+  "serviceMenu.skipped": (name: string) => `${name} won't restart`,
+  "serviceMenu.failed": (name: string) => `Couldn't restart ${name}.`,
+  "restartAll.rolling": (name: string) => `${name} will replace replicas step by step`,
   "projectSettings.restartAll": "Restart all services",
   "projectSettings.shown": "Shown as a project",
   "projectSettings.remove": "Remove from Zeabur OSS",
@@ -2547,6 +2579,8 @@ export const en = {
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
   "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings.",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
+  "pauseAll.scaled": (names: string) =>
+    `Can't pause ${names} here because scaling rules control the replica count.`,
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again.`,
   "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here.",
@@ -2936,6 +2970,8 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
+  "warn.gatewaysUnknown":
+    "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
   "warn.networkPolicyUnknown":
     "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3386,7 +3422,7 @@ export const en = {
   "vars.moveToSecret": "Move to a secret",
   "vars.moveBack": "Move back to the service",
   "vars.moveLead":
-    "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
+    "The service will read the value from the secret. This variable still takes priority over an imported one with the same name. Earlier versions of the service keep the old value. If it's a password, set a new password after the move.",
   "vars.moveSecret": "Secret",
   "vars.moveNew": "New secret",
   "vars.moveNewName": "Name of the new secret",
@@ -3494,6 +3530,8 @@ export const en = {
   "net.viaIngress": "Ingress (default)",
   "net.viaGateway": (gateway: string, listener: string) =>
     `Gateway ${gateway}, listener ${listener}`,
+  "net.gatewayMismatch":
+    "This Gateway doesn't serve this domain. Choose another Gateway or Ingress.",
   "net.gatewayHttps": "HTTPS comes from the Gateway's listener.",
   "diagnosis.evidence": "Evidence",
   "diagnosis.replica": "Replica",
@@ -3586,6 +3624,13 @@ export const en = {
   "gap.why.volume-without-backup":
     "If the disk fails or data is deleted by mistake, it can't be restored",
   "gap.nodeWarnings": (n: number) => `View ${plural(n, "warning", "warnings")}`,
+  "gap.why.longhorn-copies":
+    "If the server with the copy goes down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.why.traefik-replicas":
+    "If its server goes down, websites can't be reached until Traefik starts on another one.",
+  "gap.twoCopies":
+    "If both servers with a copy go down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.reviewSetting": "Review setting",
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",
@@ -3611,6 +3656,8 @@ export const en = {
   "reach.others": (n: number, s: string) =>
     `${n === 1 ? "Another network rule stays" : `${n} other network rules stay`} as written: ${s}. ${n === 1 ? "It" : "They"} can still decide who reaches a service.`,
   "reach.noRestart": "Nothing restarts",
+  "reach.noLabels": (name: string) =>
+    `Can't add a rule: the Pods of ${name} have no labels, and rules find Pods by label. Add one in the YAML first.`,
   "projectSettings.gib": "GiB",
   "projectSettings.cores": "cores",
   "reach.limited": "Partly",
@@ -3950,11 +3997,12 @@ export const en = {
   "clusterBackups.chosenProjects": "Chosen projects",
   "clusterBackups.chosenProjectsHint": "Only the projects you select.",
   "clusterBackups.volumes": "Disks",
-  "clusterBackups.fsOn": "Files on disks are copied",
-  "clusterBackups.fsOff": "Objects only; files on disks aren't copied",
+  "clusterBackups.fsOn": "File backup is on for mounted disks",
+  "clusterBackups.fsOff": "File backup isn't on for every disk",
   "clusterBackups.time": "Time",
   "clusterBackups.pickTime": "Choose a time",
   "clusterBackups.asSet": (words: string) => `As set: ${words}`,
+  "clusterBackups.keepCustom": "Leave empty to keep the current retention.",
   "clusterBackups.keep": "Keep, in days",
   "clusterBackups.pause": "Pause",
   "clusterBackups.resume": "Resume",
@@ -3971,8 +4019,6 @@ export const en = {
   "clusterBackups.keptUntil": (date: string) => `kept until ${date}`,
   "clusterBackups.errors": (n: number) => plural(n, "error", "errors"),
   "clusterBackups.warnings": (n: number) => plural(n, "warning", "warnings"),
-  "clusterBackups.failure.locationUnavailable":
-    "Velero couldn't reach the backup location. Check the bucket, endpoint, and keys.",
   "clusterBackups.failure.invalid": "Velero refused the backup's settings.",
   "clusterBackups.failure.itemsFailed":
     "Some objects or files on disks weren't copied. The rest is saved. Velero's logs for this backup name each one.",
@@ -4097,7 +4143,7 @@ export const en = {
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,
   "clusterBackups.form.recreate": (source: string) => `Make ${source} again under its own name`,
-  "clusterBackups.form.copy": "Restore its services, settings, and the files on its disks",
+  "clusterBackups.form.copy": "Restore its services, settings, and any files the backup contains",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
   "clusterBackups.form.domains": "Domains stay on the original project",
@@ -4106,6 +4152,7 @@ export const en = {
   "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
   "clusterBackups.form.missingBody": "It has no backup, so it is empty in the restored project.",
   "clusterBackups.form.noFiles": "The files on disks may not come back",
+  "clusterBackups.form.checkFiles": "Can't tell which disks' files are in this backup.",
   "clusterBackups.form.noFilesBody": "This backup wasn't set to copy the files on every disk.",
   "clusterBackups.form.partial": "This backup left some items out",
   "clusterBackups.done.running": (name: string) => `Restoring ${name}`,
@@ -4182,7 +4229,10 @@ export const en = {
   "notify.edit": "Edit",
   "notify.kept": "Unchanged",
   "notify.keptHint": "Leave empty to keep the saved value.",
-  "notify.topicWithServer": "Enter the topic too; it is saved with the server.",
+  "notify.tokenForDestination":
+    "Leave empty to keep the saved token. If you change where it sends, enter the token too.",
+  "notify.topicWithServer":
+    "To change where it sends, enter both the server and the topic, even for https://ntfy.sh. Leave both empty to keep them.",
   "notify.remove": "Remove",
   "notify.unmanaged": "Created outside Zeabur OSS. Change it where it was created.",
   "notify.events": "When to notify",
@@ -4327,6 +4377,9 @@ export const en = {
   "add.problem.name.taken": "Something in this project already has this name.",
   "add.problem.port.missing":
     "Enter the port the app listens on, or turn off access from the internet.",
+  "add.problem.port.mismatch": "PORT and the service port differ. Use the same number for both.",
+  "add.problem.zeroReplicas":
+    "Can't import a service with 0 replicas. Leave it out of the file, or set it to 1 and pause it after import.",
   "add.problem.port.invalid": "A port from 1 to 65535.",
   "add.problem.host.empty": "Enter the domain.",
   "add.problem.host.invalid": "A domain name, like web.example.com.",
@@ -4778,6 +4831,10 @@ export const en = {
   "connect.note.url": (secret: string, url: string, password: string) =>
     `The password stays in secret ${secret}; ${url} takes it from ${password} when the service starts.`,
   "connect.taken": (name: string, service: string) => `${service} already has ${name}.`,
+  "connect.override": (service: string, name: string, kind: string, source: string) =>
+    `${kind} ${source} sets ${name}. ${service} will use the new value instead.`,
+  "connect.unknown": (service: string, kind: string, source: string) =>
+    `Can't tell which variable names ${service} imports from ${kind} ${source}.`,
   "connect.disconnect": "Disconnect",
   "connect.actionsFor": (name: string) => `Actions for ${name}`,
   "connect.disconnectTitle": (service: string, database: string) =>
@@ -6032,6 +6089,8 @@ export const en = {
     p.name
       ? `The request about ${p.name} conflicts with how things are now.`
       : "This conflicts with how things are now.",
+  "sentence.problem.summary.componentSettingsChanged": () =>
+    "The settings changed while you were editing.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.replaced": (p: P) =>
@@ -6398,6 +6457,7 @@ export const en = {
   "confirm.servers.useAnother": (service: string, servers: string) =>
     `${service} will run on ${servers} when possible.`,
   "confirm.servers.labels": (labels: string) => `servers labeled ${labels}`,
+  "scaling.automatic": "Scaling rules control the replica count and can start the service again.",
   "scaling.unread":
     "Couldn't read the scaling rules, so the number of replicas can't be changed now.",
   "scaling.title": "By time of day",
@@ -7269,6 +7329,10 @@ export const en = {
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
+  "bucketFiles.httpsOnly": "Files can't be opened here yet",
+  "bucketFiles.httpsOnlyText": "This object storage accepts only HTTPS, which isn't supported yet.",
+  "bucketFiles.httpsOnlyConnection":
+    "Can't show connection details yet. This object storage accepts only HTTPS, which isn't supported yet.",
   "bucketFiles.gone": (bucket: string) => `The bucket ${bucket} is gone`,
   "bucketFiles.goneText": "Choose another bucket to see its files.",
   "bucketFiles.choose": "Choose a bucket",
@@ -7339,6 +7403,10 @@ export const en = {
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
     "Check that all Pods in the crowdsec project are running, then try again.",
+  "sentence.databases.restoreSourceUnknown": () =>
+    "Can't tell which backup this database was restored from.",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "On the original database, choose a backup and restore it into a new database.",
   "sentence.databases.exportFailed": (p: P) => `Couldn't start the database export: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",

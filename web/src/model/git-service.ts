@@ -147,7 +147,7 @@ export function builtProblems(
 ) {
   return {
     name: serviceNameProblem(form.name, taken),
-    port: servedPortProblem(form.port, form.publicUrl),
+    port: servedPortProblem(form.port, form.publicUrl, form.variables),
     host: form.publicUrl ? hostProblem(form.host) : undefined,
     directory: pathProblem(form.directory),
     dockerfile: pathProblem(form.dockerfile),
@@ -296,6 +296,10 @@ export const methodOf = (build: Build): BuildMethod =>
 const branchField = (ref: string | null | undefined) =>
   !ref || ref === "HEAD" ? "" : ref.replace(/^refs\/(heads|tags)\//, "")
 
+export function gitInstallation(current: GitSource | undefined, url: string, listed?: number) {
+  return current?.access === "githubApp" && url === current.url ? current.installationId : listed
+}
+
 /** The form for a Build as it is: its repository, branch, paths and method. Credentials stay in
  * their Secret: an SSH address reads with its deploy key, credentials over HTTPS with a token typed
  * again; a repository the GitHub App reads resolves to the App as in "Deploy from Git". */
@@ -310,6 +314,7 @@ export function gitSourceOf(build: Build | undefined): GitSource {
     directory: build.contextDir ?? "",
     dockerfile: build.dockerfile ?? "",
     access,
+    installationId: build.installationId ?? undefined,
   }
 }
 

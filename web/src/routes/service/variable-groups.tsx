@@ -115,7 +115,7 @@ function NoVariables() {
       framed
     >
       {mayAdd ? (
-        <Button variant="outline" size="sm" onClick={() => editor.add()}>
+        <Button variant="outline" size="sm" onClick={() => editor.view("add")}>
           {t("vars.add")}
         </Button>
       ) : null}

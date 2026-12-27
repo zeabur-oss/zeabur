@@ -10,7 +10,7 @@ import {
   nodeDrainQuery,
   nodeMaintenancePlanQuery,
   nodesQuery,
-  refresh,
+  refreshNodes,
 } from "@/api/queries"
 import { Command } from "@/components/bits"
 import { useClusterAdmin } from "@/components/gate"
@@ -98,7 +98,7 @@ export function MaintainDrawer({
         writes: planned.writes,
       }),
     onSuccess: onClose,
-    onSettled: () => void refresh(nodesQuery),
+    onSettled: () => void refreshNodes(),
   })
   const dryRun = () => {
     tried.set({ node: node.name, options })

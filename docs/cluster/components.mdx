@@ -45,7 +45,7 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 
 Click **Install** next to a component. Its panel shows what the component does and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
-**Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Required Secret values have their own fields in the panel, and the optional ones are here.
+**Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving. Required Secret values have their own fields in the panel, and the optional ones are here.
 
 The form's settings change the same values as the YAML field. A setting that few people change, such as `csi.attacherReplicaCount` of Longhorn, shows under **Other settings and YAML** by the name the chart gives it. A yes-or-no setting has a switch, a setting with fixed choices has a list, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
 
@@ -66,6 +66,8 @@ An install that stopped shows **Install not finished** on the components page. A
 If the panel says the component wasn't installed by Zeabur OSS, Zeabur OSS leaves it alone. Upgrade or remove it with the tool that installed it.
 
 ## Change a component's values
+
+When you add servers, **Cluster** → **Overview** → **Suggestions** can suggest more copies for new Longhorn volumes and a second Traefik replica, so that they keep working when one server is down. For Longhorn, it suggests 2 copies with two servers that can run it and 3 with three or more. For Traefik, it suggests 2 replicas. Cluster administrators can select **Review setting** to open the setting with the suggested value. Nothing changes until you save. Volumes you already have keep their number of copies. Once you set a value yourself, there are no more suggestions for it.
 
 To change the values of a component Zeabur OSS installed, click it, change them and click **Save changes**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
 

@@ -18,6 +18,14 @@ use crate::json::{add, meta_of, pointer};
 use crate::route_backend::{Feature, NewHost, NewRoute, backend, unsupported};
 use crate::rules::{route_name, validate_hostname};
 
+fn listener_mismatch(gateways: &str, hostname: &str) -> PlanError {
+    error(
+        ErrorKind::Invalid,
+        "listener_hostname_mismatch",
+        format!("No listener of Gateway {gateways} serves {hostname}."),
+    )
+}
+
 #[expect(
     clippy::multiple_inherent_impl,
     reason = "the planner's change kinds are split across modules by area"
@@ -130,6 +138,13 @@ impl<'a> Planner<'a> {
             )
         })?;
         let gateway = backend(RouteKind::HttpRoute);
+        if change.ingress && change.parent.is_some() {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "conflicting_routes",
+                "Choose either Ingress or a Gateway.",
+            ));
+        }
         if change.parent.is_some()
             && certificate.is_some()
             && !gateway.supports(Feature::ChosenCertificate)
@@ -241,7 +256,8 @@ impl<'a> Planner<'a> {
             return backend(RouteKind::Ingress).join(self, &name, to_json(&object)?, &host);
         }
         // An HTTPRoute that already routes to the workload, when it can take the certificate.
-        if certificate.is_none_or(|_| gateway.supports(Feature::ChosenCertificate))
+        if !change.ingress
+            && certificate.is_none_or(|_| gateway.supports(Feature::ChosenCertificate))
             && let Some(route) = self.joinable_http_route(&names, &hostname, None)
         {
             return gateway.join(self, route.route_name(), route_json(route), &host);
@@ -258,8 +274,9 @@ impl<'a> Planner<'a> {
 
     /// Refuses `parent` when the Gateways could be read and none of its listeners accepts a
     /// route from the project for `hostname`.
-    fn check_parent(&self, parent: &GatewayParent, hostname: &str) -> Result<(), PlanError> {
+    fn check_parent(&mut self, parent: &GatewayParent, hostname: &str) -> Result<(), PlanError> {
         let Some(gateways) = self.input.cluster.gateways else {
+            self.warn_gateways_unknown();
             return Ok(());
         };
         let shown = format!("{}/{}", parent.namespace, parent.name);
@@ -279,12 +296,8 @@ impl<'a> Planner<'a> {
                 format!("Gateway {shown} does not accept routes from this project."),
             ));
         };
-        if !gateway.serves(parent.section_name.as_deref(), hostname) {
-            return Err(error(
-                ErrorKind::Invalid,
-                "listener_hostname_mismatch",
-                format!("No listener of Gateway {shown} serves {hostname}."),
-            ));
+        if !gateway.serves(parent.section_name.as_deref(), None, hostname) {
+            return Err(listener_mismatch(&shown, hostname));
         }
         Ok(())
     }
@@ -294,64 +307,80 @@ impl<'a> Planner<'a> {
     /// hostname would do the same. A route whose Gateway listeners cannot serve the hostname is
     /// left out, as Gateway API ignores such a hostname.
     fn joinable_http_route(
-        &self,
+        &mut self,
         names: &BTreeSet<String>,
         hostname: &str,
         parent: Option<&GatewayParent>,
     ) -> Option<&'a httproutes::HttpRoute> {
         let namespace = self.input.snapshot.namespace.as_str();
         let server = self.page_server().ok();
-        self.input
-            .http_routes
-            .iter()
-            .filter(|route| {
-                !self.deletes(
-                    "HTTPRoute",
-                    route.metadata.name.as_deref().unwrap_or_default(),
-                ) && route.routes_to(|name| names.contains(name))
-            })
-            .filter(|route| {
-                redirect_rule(route).is_none() && !shows_maintenance(route, server.as_ref())
-            })
-            .filter(|route| {
-                parent.is_none_or(|p| {
-                    route.spec.parent_refs.iter().flatten().any(|r| {
-                        ParentKey::from(r).gateway(namespace)
-                            == Some((p.namespace.as_str(), p.name.as_str()))
-                            && r.section_name == p.section_name
-                    })
-                })
-            })
-            .find(|route| self.listeners_serve(route, hostname))
+        for route in self.input.http_routes {
+            if self.deletes("HTTPRoute", route.route_name())
+                || !route.routes_to(|name| names.contains(name))
+                || redirect_rule(route).is_some()
+                || shows_maintenance(route, server.as_ref())
+            {
+                continue;
+            }
+            if let Some(p) = parent {
+                let matches = route.spec.parent_refs.iter().flatten().any(|r| {
+                    ParentKey::from(r).gateway(namespace)
+                        == Some((p.namespace.as_str(), p.name.as_str()))
+                        && r.section_name == p.section_name
+                        && self.input.cluster.gateways.is_none_or(|gateways| {
+                            gateways.iter().any(|g| {
+                                g.namespace == p.namespace
+                                    && g.name == p.name
+                                    && g.serves(r.section_name.as_deref(), r.port, hostname)
+                            })
+                        })
+                });
+                if matches {
+                    return Some(route);
+                }
+            } else if self.listeners_serve(route, hostname).is_ok() {
+                return Some(route);
+            }
+        }
+        None
     }
 
-    /// Whether a Gateway listener of `route` may serve `hostname`: false only when every Gateway
-    /// parent is known and none of its listeners serves it.
-    fn listeners_serve(&self, route: &httproutes::HttpRoute, hostname: &str) -> bool {
-        let Some(gateways) = self.input.cluster.gateways else {
-            return true;
-        };
-        let namespace = self.input.snapshot.namespace.as_str();
-        let mut parents = route
-            .spec
-            .parent_refs
-            .iter()
-            .flatten()
-            .filter_map(|r| {
-                ParentKey::from(r)
-                    .gateway(namespace)
-                    .map(|g| (g, r.section_name.as_deref()))
-            })
-            .peekable();
-        if parents.peek().is_none() {
-            return true;
+    /// One warning, however many routes were looked at.
+    fn warn_gateways_unknown(&mut self) {
+        if !self.warnings.contains(&Warning::GatewaysUnknown) {
+            self.warnings.push(Warning::GatewaysUnknown);
         }
-        parents.any(|((ns, name), section)| {
-            gateways
-                .iter()
-                .find(|g| g.namespace == ns && g.name == name)
-                .is_none_or(|g| g.serves(section, hostname))
-        })
+    }
+
+    /// Refuse only when the Gateways were read and no listener serves the name.
+    fn listeners_serve(
+        &mut self,
+        route: &httproutes::HttpRoute,
+        hostname: &str,
+    ) -> Result<(), PlanError> {
+        let namespace = self.input.snapshot.namespace.as_str();
+        let mut refused = Vec::new();
+        for parent in route.spec.parent_refs.iter().flatten() {
+            let Some((ns, name)) = ParentKey::from(parent).gateway(namespace) else {
+                continue;
+            };
+            let Some(gateways) = self.input.cluster.gateways else {
+                self.warn_gateways_unknown();
+                return Ok(());
+            };
+            if gateways.iter().any(|g| {
+                g.namespace == ns
+                    && g.name == name
+                    && g.serves(parent.section_name.as_deref(), parent.port, hostname)
+            }) {
+                return Ok(());
+            }
+            refused.push(format!("{ns}/{name}"));
+        }
+        if refused.is_empty() {
+            return Ok(());
+        }
+        Err(listener_mismatch(&refused.join(", "), hostname))
     }
 
     /// Lists `hostname` for HTTPS on Ingress `index`, with the certificate the person chose.
@@ -550,6 +579,9 @@ impl<'a> Planner<'a> {
                 "unknown_host",
                 format!("{} does not route {from}.", route.name),
             ));
+        }
+        if route.kind == RouteKind::HttpRoute {
+            self.listeners_serve(&crate::json::read(self.current(index))?, &to)?;
         }
         if tls_changed {
             self.warnings.push(Warning::TlsHostChanged {

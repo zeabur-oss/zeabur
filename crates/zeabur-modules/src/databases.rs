@@ -569,7 +569,7 @@ pub struct RestoreFailure {
     /// The object that restores the same backup again. Not sent.
     #[serde(skip)]
     // Edge: a new object with the failed one's spec, whatever it holds.
-    pub again: StoredJson,
+    pub again: Option<StoredJson>,
 }
 
 /// The backup a database was made from, as Zeabur noted it on the object when it planned the

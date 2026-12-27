@@ -100,11 +100,7 @@ pub(crate) async fn project(
     let cluster = cluster.as_ref();
     let mut unreadable = read.document.errors.clone();
     let history = history(cluster, &project, &mut unreadable).await?;
-    let sources = Sources {
-        snapshot: &read.snapshot,
-        events: &read.events,
-        history: &history,
-    };
+    let sources = Sources::new(&read.snapshot, &read.events, &history);
     let shown = Shown::parse(query.as_deref());
     let mut items = Vec::new();
     for workload in zeabur_graph::workloads(&read.snapshot) {
@@ -151,11 +147,7 @@ pub(crate) async fn service(
         .ok_or_else(|| not_found(&project, workload_kind.as_str(), &name))?;
     let mut unreadable = read.document.errors.clone();
     let history = history(cluster, &project, &mut unreadable).await?;
-    let sources = Sources {
-        snapshot: &read.snapshot,
-        events: &read.events,
-        history: &history,
-    };
+    let sources = Sources::new(&read.snapshot, &read.events, &history);
     let (items, truncated) = newest(of_workload(&sources, workload, &mut unreadable)?);
     Ok(Json(Timeline {
         id: format!("{}/timeline", id::service(&project, workload_kind, &name)),

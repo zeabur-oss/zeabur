@@ -128,6 +128,7 @@ export function InputField({
 /** An input as a row of a settings sheet: its words, and a control that shows the value that holds.
  * A changed one offers the default again. */
 export function InputRow({
+  focus,
   input,
   value,
   fallback,
@@ -142,6 +143,7 @@ export function InputRow({
   /** The values to choose from, for an input that takes any value. */
   choices?: string[]
   problem?: InputProblem
+  focus?: boolean
   /** Why the server refuses a value that fits the input. */
   refused?: string
   onChange: (value: string) => void
@@ -149,13 +151,7 @@ export function InputRow({
   const t = useT()
   const { locale } = useI18n()
   const words = inputWords(input, locale)
-  const label = input.label ? (
-    words.label
-  ) : (
-    <span className="type-mono break-all" translate="no">
-      {input.name}
-    </span>
-  )
+  const label = rowLabel(input, words.label)
   const errors = refused ? [refused] : inputErrors(input, value || fallback, problem, t)
   if (input.schema.items?.format === "namespace")
     return (
@@ -191,6 +187,7 @@ export function InputRow({
       onReset={value !== "" && value !== fallback ? () => onChange("") : undefined}
     >
       <RowControl
+        focus={focus}
         input={input}
         value={value}
         fallback={fallback}
@@ -244,7 +241,23 @@ function Row({
   )
 }
 
+function rowLabel(input: TemplateInput, label: string) {
+  return input.label ? (
+    label
+  ) : (
+    <span className="type-mono break-all" translate="no">
+      {input.name}
+    </span>
+  )
+}
+
+function focusSetting(field: HTMLInputElement | null) {
+  field?.focus()
+  field?.scrollIntoView({ block: "center" })
+}
+
 function RowControl({
+  focus,
   input,
   value,
   fallback,
@@ -254,6 +267,7 @@ function RowControl({
   input: TemplateInput
   value: string
   fallback: string
+  focus?: boolean
   offered?: string[]
   onChange: (value: string) => void
 }) {
@@ -274,6 +288,7 @@ function RowControl({
     <Input
       size="sm"
       className={integer ? "w-20" : "w-52 max-sm:w-full"}
+      ref={focus ? focusSetting : undefined}
       inputMode={integer ? "numeric" : undefined}
       placeholder={t("components.notSet")}
       autoComplete="off"

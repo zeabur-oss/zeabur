@@ -546,6 +546,9 @@ impl Facts<'_> {
 
     /// Where `phase` of a finished run ended.
     fn ended(&self, phase: PhaseName, failed: Option<PhaseName>) -> PhaseState {
+        if self.status.reason == Some(Reason::BuildkitdNotStarted) {
+            return PhaseState::Waiting;
+        }
         if phase == PhaseName::Plan && self.no_plan {
             return PhaseState::Skipped;
         }
@@ -728,6 +731,15 @@ mod tests {
             .map(Value::to_string)
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn phases_wait_until_buildkitd_starts() {
+        let run = run(&json!({"phase":"Failed","reason":"BuildkitdNotStarted"}));
+        let read = phases(&run, None, Logs::default());
+        assert_eq!(get(&read, PhaseName::Fetch).state, PhaseState::Waiting);
+        assert_eq!(get(&read, PhaseName::Plan).state, PhaseState::Waiting);
+        assert_eq!(get(&read, PhaseName::Build).state, PhaseState::Waiting);
     }
 
     #[test]

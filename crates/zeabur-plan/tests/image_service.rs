@@ -76,6 +76,28 @@ mod tests {
         )
     }
 
+    #[test]
+    fn only_literal_ports_are_compared() {
+        let mut change = service();
+        change.port = Some(8080);
+        change
+            .variables
+            .push(serde_json::from_value(json!({"name":"PORT","value":"3000"})).unwrap());
+        assert_eq!(
+            planned(change.clone(), None).unwrap_err().code,
+            "port_mismatch"
+        );
+        change.variables[0] =
+            serde_json::from_value(json!({"name":"PORT","value":"$(HTTP_PORT)","expands":true}))
+                .unwrap();
+        planned(change.clone(), None).unwrap();
+        change.variables[0] = serde_json::from_value(
+            json!({"name":"PORT","valueFrom":{"secretName":"web","key":"port"}}),
+        )
+        .unwrap();
+        planned(change, None).unwrap();
+    }
+
     fn created(plan: &Plan, kind: &str) -> Option<Value> {
         plan.objects
             .iter()

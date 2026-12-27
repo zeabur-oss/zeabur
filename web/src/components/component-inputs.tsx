@@ -17,7 +17,7 @@ import {
   otherRows,
   type Values,
 } from "@/model/component-plan"
-import { isLayer, type Layer, valueIn, withValue } from "@/model/component-settings"
+import { differences, isLayer, type Layer, valueIn, withValue } from "@/model/component-settings"
 import { choicesOf, inputProblem, textOf, valueOf } from "@/model/inputs"
 import { classNamed } from "@/model/storage"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -27,6 +27,7 @@ const MapInput = lazy(() => import("@/components/map-input").then((m) => ({ defa
 
 type InputsProps = {
   fields: Fields
+  focus?: string
   values: Values
   /** Say what is wrong at each field. */
   checked: boolean
@@ -45,6 +46,45 @@ const withLayer = (values: Values, release: Schemas.ComponentRelease, layer: unk
   },
 })
 
+/** Carry only edits made since the drawer opened onto the latest settings. */
+export function keepEdits(base: Fields, draft: Values, current: Fields): Values {
+  let kept = draft
+  for (const release of base.releases) {
+    const given = givenLayer(draft, release)
+    const now = current.releases.find(
+      (r) => r.component === release.component && r.release === release.release,
+    )
+    if (!now || !isLayer(given)) continue
+    const layer = differences(release.layer, given).reduce(
+      (next, path) => withValue(next, path, valueIn(given, path)),
+      now.layer,
+    )
+    kept = withLayer(kept, release, layer)
+  }
+  return kept
+}
+
+export function suggestedDraft(
+  plan: Fields | undefined,
+  component: string,
+  name: string | undefined,
+  value: number | undefined,
+): Values {
+  if (!plan || !name || value === undefined) return {}
+  for (const release of plan.releases) {
+    if (release.component !== component) continue
+    const row = mainRows(release).find(({ input }) => input.name === name)
+    if (!row || row.input.schema.type !== "integer" || inputProblem(row.input, String(value)))
+      continue
+    if (row.paths.some((path) => valueIn(release.layer, path) !== undefined)) return {}
+    const { fallback } = fieldOf(release, release.layer, row)
+    if (Number(fallback || row.input.schema.default) >= value) return {}
+    const layer = row.paths.reduce((next, path) => withValue(next, path, value), release.layer)
+    return withLayer({}, release, layer)
+  }
+  return {}
+}
+
 const withSecret = (values: Values, secret: Schemas.ComponentSecret, value: string): Values => ({
   ...values,
   [secret.component]: {
@@ -54,7 +94,7 @@ const withSecret = (values: Values, secret: Schemas.ComponentSecret, value: stri
 })
 
 /** The required keys and the settings of each component. */
-export function MainInputs({ fields, values, checked, onChange }: InputsProps) {
+export function MainInputs({ fields, values, checked, onChange, focus }: InputsProps) {
   const required = fields.secrets.filter((s) => s.required)
   const releases = fields.releases.filter(hasMainFields)
   const components = [...new Set([...releases, ...required].map((f) => f.component))]
@@ -79,6 +119,7 @@ export function MainInputs({ fields, values, checked, onChange }: InputsProps) {
               key={release.release}
               release={release}
               rows={mainRows(release)}
+              focus={focus}
               values={values}
               checked={checked}
               onChange={onChange}
@@ -223,6 +264,7 @@ function SecretRow({
 
 /** A field for each of `rows`, editing the layer of the release. */
 function ReleaseFields({
+  focus,
   release,
   rows,
   values,
@@ -252,6 +294,7 @@ function ReleaseFields({
     return (
       <Row
         key={input.name}
+        focus={focus === input.name}
         input={input}
         value={text}
         fallback={fallback}

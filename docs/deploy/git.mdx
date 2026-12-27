@@ -56,7 +56,7 @@ Under **More settings**, set **Root directory** to the folder to build, such as 
 
 ### Configure how the service runs
 
-Check the **Name**. The port is usually filled in for you: `8080` with Railpack, or the one the Dockerfile declares with `EXPOSE`. When Zeabur OSS can't tell, the form asks for the **Port** the app listens on. Zeabur OSS also adds `PORT` with the same number. If you've already set `PORT`, Zeabur OSS uses your value.
+Check the **Name**. The port is usually filled in for you: `8080` with Railpack, or the one the Dockerfile declares with `EXPOSE`. When Zeabur OSS can't tell, the form asks for the **Port** the app listens on. Zeabur OSS also adds `PORT` with the same number. If you set `PORT` in **Variables**, use the same number as **Port** or remove `PORT` to let Zeabur OSS set it.
 
 **Open to the internet** is on when the cluster has a domain for apps. Use the suggested domain or enter your own. For DNS and HTTPS settings, see [Add a public domain](../configure/domains.mdx). For a background service that doesn't accept connections, turn it off and leave **Port** empty under **More settings**.
 

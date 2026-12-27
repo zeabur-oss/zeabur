@@ -112,8 +112,22 @@ export function portProblem(port: string): "invalid" | undefined {
 export const servedPortProblem = (
   port: string,
   publicUrl: boolean,
-): "missing" | "invalid" | undefined =>
-  publicUrl && port.trim() === "" ? "missing" : portProblem(port)
+  variables: readonly ServiceVariable[] = [],
+): "missing" | "invalid" | "mismatch" | undefined => {
+  if (!port.trim()) return publicUrl ? "missing" : undefined
+  if (portProblem(port)) return "invalid"
+  if (
+    variables.some(
+      (v) =>
+        v.name === "PORT" &&
+        !v.valueFrom &&
+        !v.expands &&
+        (!/^\+?\d+$/.test(v.value ?? "") || Number(v.value) !== Number(port)),
+    )
+  )
+    return "mismatch"
+  return undefined
+}
 
 export function hostProblem(host: string): "empty" | "invalid" | undefined {
   const value = host.trim()

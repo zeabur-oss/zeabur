@@ -167,6 +167,9 @@ fn building(builds: &[&ZeaburBuilderBuild], runs: &[&ZeaburBuilderRun], now: Tim
         return true;
     }
     builds.iter().any(|build| {
+        if build.suspended {
+            return false;
+        }
         let newest = runs.iter().find(|r| r.build == build.name);
         if build.latest_image.is_none() && build.problem.is_none() && newest.is_none() {
             return true;
@@ -656,6 +659,10 @@ mod tests {
         assert!(!building(&built(&image), std::slice::from_ref(&done)));
         assert!(building(&built(&image), &[run(None, None, None)]));
         assert!(building(&built(&json!({})), &[]));
+        let suspended = built(&json!({"suspended":true,"rebuildRequested":"2026-10-23T08:00:30Z"}));
+        assert!(!building(&suspended, &[]));
+        assert!(!building(&suspended, std::slice::from_ref(&done)));
+        assert!(building(&suspended, &[run(None, None, None)]));
         let failing = json!({"problem": problem("RefNotFound")});
         assert!(!building(&built(&failing), &[]));
         let asked = |at: &str| {

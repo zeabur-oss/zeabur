@@ -43,6 +43,7 @@ mod tests {
         "cloudnative-pg",
         "dragonfly-operator",
         "falco",
+        "longhorn",
         "system-upgrade-controller",
         "traefik",
         "velero",
@@ -370,6 +371,237 @@ mod tests {
         );
     }
 
+    const GAPS: &str = "/api/v1/cluster/gaps";
+
+    #[tokio::test]
+    async fn cluster_gaps_stop_after_the_chart_list_for_packaged_traefik() {
+        let recorded = Recording::new(cluster());
+        let router = TestApi::new(&recorded).signed_in(TOKEN).router();
+        let (status, _) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let calls = recorded.calls();
+        let mut reads = calls.iter().skip_while(|call| !call.contains("helmcharts"));
+        assert_eq!(
+            reads.next().map(String::as_str),
+            Some("list_labelled helmcharts.helm.cattle.io kube-system")
+        );
+        assert_eq!(reads.next(), None, "{calls:?}");
+    }
+
+    fn proxy_cluster() -> MemoryCluster {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.nodes = ["one", "two", "three"]
+                .map(|name| {
+                    serde_json::from_value(json!({
+                        "metadata": {"name": name},
+                        "status": {"conditions": [{"type": "Ready", "status": "True"}]}
+                    }))
+                    .unwrap()
+                })
+                .into();
+        });
+        let catalog = zeabur_catalog::api::fixture().unwrap();
+        let file = catalog.components.get("traefik").expect("Traefik");
+        let release = file.declaration.release("traefik").unwrap().helm().unwrap();
+        put(
+            &cluster,
+            json!({
+                "apiVersion":"helm.cattle.io/v1","kind":"HelmChart",
+                "metadata":{"name":"traefik","namespace":"kube-system","labels":{
+                    MANAGED_BY: MANAGED_BY_ZEABUR, COMPONENT:"traefik"
+                }},
+                "spec":{"version":release.version,"chart":release.chart,"valuesContent":"deployment: {replicas: 1}"}
+            }),
+        );
+        cluster
+    }
+
+    fn proxy_deployment(cluster: &MemoryCluster) {
+        deployment(cluster, "traefik", "traefik-traefik", 1);
+    }
+
+    fn deployment(cluster: &MemoryCluster, name: &str, instance: &str, replicas: i32) {
+        put(
+            cluster,
+            json!({
+                "apiVersion":"apps/v1","kind":"Deployment",
+                "metadata":{"namespace":"traefik","name":name,"labels":{
+                    "app.kubernetes.io/name":"traefik","app.kubernetes.io/instance":instance
+                }},
+                "spec":{"replicas":replicas,"selector":{},"template":{"spec":{"containers":[]}}}
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_report_a_refused_server_list_once() {
+        let cluster = proxy_cluster();
+        proxy_deployment(&cluster);
+        cluster.update(|state| {
+            state.granted_reads = Some(
+                [
+                    "list ingressclasses.networking.k8s.io",
+                    "list namespaces",
+                    "list networkpolicies.networking.k8s.io",
+                    "list helmcharts.helm.cattle.io",
+                    "get helmcharts.helm.cattle.io",
+                    "get helmchartconfigs.helm.cattle.io",
+                    "list deployments.apps",
+                ]
+                .map(str::to_owned)
+                .into(),
+            );
+        });
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(gaps.get("items"), Some(&json!([])), "{gaps}");
+        let [error] = gaps
+            .get("errors")
+            .and_then(Value::as_array)
+            .expect("read errors")
+            .as_slice()
+        else {
+            panic!("{gaps}")
+        };
+        assert_eq!(
+            error.pointer("/denied/resource"),
+            Some(&json!("nodes")),
+            "{gaps}"
+        );
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_leave_legacy_choices_alone() {
+        let cluster = proxy_cluster();
+        proxy_deployment(&cluster);
+        cluster.update(|state| {
+            let chart = state
+                .dynamic
+                .iter_mut()
+                .find(|o| {
+                    o.metadata.name.as_deref() == Some("traefik")
+                        && o.metadata.namespace.as_deref() == Some("kube-system")
+                })
+                .unwrap();
+            chart.metadata.annotations = Some(BTreeMap::from([(
+                INPUTS.to_owned(),
+                json!({"replicas":1}).to_string(),
+            )]));
+        });
+        let recorded = Recording::new(cluster);
+        let router = TestApi::new(&recorded).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(gaps.get("items"), Some(&json!([])), "{gaps}");
+        assert!(
+            !recorded
+                .calls()
+                .iter()
+                .any(|c| c.contains("deployments.apps") || c.starts_with("list nodes"))
+        );
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_need_one_matching_deployment_below_target() {
+        let cluster = proxy_cluster();
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        deployment(&cluster, "canary", "canary-traefik", 1);
+        let (_, other) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(other.get("items"), Some(&json!([])));
+        deployment(&cluster, "traefik", "traefik-traefik", 2);
+        let (_, scaled) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(scaled.get("items"), Some(&json!([])));
+        proxy_deployment(&cluster);
+        let (_, matching) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(matching.pointer("/items/0/fix/value"), Some(&json!(2)));
+        deployment(&cluster, "second", "traefik-traefik", 1);
+        let (_, ambiguous) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(ambiguous.get("items"), Some(&json!([])));
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_report_an_invalid_replica_count() {
+        let cluster = proxy_cluster();
+        cluster.update(|state| {
+            let chart = state
+                .dynamic
+                .iter_mut()
+                .find(|o| {
+                    o.metadata.name.as_deref() == Some("traefik")
+                        && o.metadata.namespace.as_deref() == Some("kube-system")
+                })
+                .unwrap();
+            *chart.data.pointer_mut("/spec/valuesContent").unwrap() =
+                json!("deployment: {replicas: invalid-number}");
+        });
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(
+            gaps.pointer("/errors/0/reason"),
+            Some(&json!("Invalid")),
+            "{gaps}"
+        );
+        assert!(!gaps.to_string().contains("invalid-number"));
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_skip_a_traefik_daemon_set() {
+        let cluster = proxy_cluster();
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "apps/v1", "kind": "DaemonSet",
+                "metadata": {"namespace":"traefik","name":"traefik","labels":{"app.kubernetes.io/name":"traefik"}},
+                "spec": {"selector":{},"template":{"spec":{"containers":[]}}}
+            }),
+        );
+        deployment(&cluster, "canary", "traefik-traefik", 1);
+        put(
+            &cluster,
+            json!({
+                "apiVersion":"helm.cattle.io/v1","kind":"HelmChartConfig",
+                "metadata":{"name":"traefik","namespace":"kube-system"},
+                "spec":{"values":{"deployment":{"kind":"DaemonSet"}}}
+            }),
+        );
+        let recorded = Recording::new(cluster);
+        let router = TestApi::new(&recorded).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(gaps.get("items"), Some(&json!([])), "{gaps}");
+        assert!(!recorded.calls().iter().any(|c| c.starts_with("list nodes")));
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_respect_the_persons_replica_count() {
+        let cluster = proxy_cluster();
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        let (_, installing) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(installing.get("items"), Some(&json!([])), "{installing}");
+        proxy_deployment(&cluster);
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(
+            gaps.pointer("/items/0/fix"),
+            Some(&json!({
+                "type":"reviewSetting","component":"traefik","input":"replicas","value":2
+            })),
+            "{gaps}"
+        );
+        assert_eq!(
+            gaps.pointer("/items/0/message/params/servers"),
+            Some(&json!("3"))
+        );
+        put(
+            &cluster,
+            json!({
+                "apiVersion":"helm.cattle.io/v1","kind":"HelmChartConfig",
+                "metadata":{"name":"traefik","namespace":"kube-system"},
+                "spec":{"values":{"deployment":{"replicas":1}}}
+            }),
+        );
+        let (_, chosen) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(chosen.get("items"), Some(&json!([])), "{chosen}");
+    }
+
     fn app(cluster: &MemoryCluster, down: bool) -> Router {
         TestApi::new(cluster)
             .signed_in(TOKEN)
@@ -401,9 +633,22 @@ mod tests {
         id: &str,
         verb: &str,
         version: &str,
-        request: Value,
+        mut request: Value,
     ) -> (StatusCode, Value) {
         let path = |verb| format!("/api/v1/cluster/components/{id}/{verb}");
+        if request.get("values").is_some() && request.get("settingsVersions").is_none() {
+            let (_, first) = send(
+                app,
+                "POST",
+                &path("plan"),
+                Some(&json!({"action":"install"})),
+            )
+            .await;
+            request
+                .as_object_mut()
+                .unwrap()
+                .insert("settingsVersions".to_owned(), versions(&first));
+        }
         if verb != "apply" {
             return send(app, "POST", &path(verb), Some(&request)).await;
         }
@@ -412,7 +657,29 @@ mod tests {
             return (status, plan);
         }
         let step = reviewed(&plan, plan["next"].as_str().unwrap_or("none"));
+        request
+            .as_object_mut()
+            .unwrap()
+            .insert("settingsVersions".to_owned(), versions(&plan));
         apply_step(app, id, version, &request, &step).await
+    }
+
+    fn versions(plan: &Value) -> Value {
+        let versions: BTreeMap<_, _> = plan
+            .get("releases")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let component = r.get("component").and_then(Value::as_str).unwrap();
+                let release = r.get("release").and_then(Value::as_str).unwrap();
+                (
+                    format!("{component}/{release}"),
+                    r.get("settingsVersion").unwrap(),
+                )
+            })
+            .collect();
+        json!(versions)
     }
 
     /// The step `id` of `plan`, as someone who read the plan names it.
@@ -975,21 +1242,19 @@ mod tests {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         for write in &writes {
             match &write.body {
-                WriteBody::ApplyAs {
+                WriteBody::CreateAs {
                     field_manager,
                     object,
-                    force,
                 } => {
                     assert_eq!(write.target.kind, "HelmChartConfig");
                     assert_eq!(*field_manager, "zeabur-settings");
-                    assert!(*force, "the person's layer wins");
-                    assert_eq!(object["spec"]["values"], layer);
+                    assert_eq!(object.pointer("/spec/values"), Some(&layer));
                 }
                 WriteBody::Apply(object) => {
                     assert!(object["spec"].get("values").is_none(), "{object}");
                 }
                 other @ (WriteBody::Create(_)
-                | WriteBody::CreateAs { .. }
+                | WriteBody::ApplyAs { .. }
                 | WriteBody::JsonPatch(_)
                 | WriteBody::MergePatch(_)
                 | WriteBody::EphemeralContainers(_)
@@ -1026,6 +1291,208 @@ mod tests {
         );
         let config = dynamic(&cluster, "HelmChartConfig", "velero").unwrap();
         assert_eq!(config["spec"]["values"]["podLabels"]["team"], "ops");
+    }
+
+    async fn settings(app: &Router, id: &str, values: &Value) -> Value {
+        let (status, plan) = call_for(app, id, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        json!({"action":"install", "settingsVersions":versions(&plan), "values":values})
+    }
+
+    async fn review(app: &Router, id: &str, request: &Value) -> Value {
+        let (status, plan) = component(app, id, "plan", "", request.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        reviewed(&plan, plan.get("next").and_then(Value::as_str).unwrap())
+    }
+
+    fn changed((status, problem): (StatusCode, Value)) {
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem.get("kind"), Some(&json!("changed")), "{problem}");
+        assert_eq!(
+            problem.pointer("/summary/key"),
+            Some(&json!("problem.summary.componentSettingsChanged")),
+            "{problem}"
+        );
+    }
+
+    fn longhorn(copies: u32, default: bool) -> Value {
+        json!({"longhorn":{"releases":{"longhorn":{
+            "defaultSettings":{"defaultReplicaCount":copies}, "persistence":{"defaultClass":default}
+        }}}})
+    }
+
+    async fn save_copies(app: &Router, copies: u32) {
+        let request = settings(app, "longhorn", &longhorn(copies, false)).await;
+        let (status, applied) =
+            component(app, "longhorn", "apply", &catalog_version(), request).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+    }
+
+    #[tokio::test]
+    async fn saving_another_setting_cannot_undo_the_new_copy_count() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        save_copies(&app, 1).await;
+        let request = settings(&app, "longhorn", &longhorn(1, true)).await;
+        let step = review(&app, "longhorn", &request).await;
+        save_copies(&app, 3).await;
+        let before = written_kinds(&cluster);
+        changed(component(&app, "longhorn", "plan", "", request.clone()).await);
+        changed(apply_step(&app, "longhorn", &catalog_version(), &request, &step).await);
+        assert_eq!(written_kinds(&cluster), before);
+        let config = dynamic(&cluster, "HelmChartConfig", "longhorn").unwrap();
+        assert_eq!(
+            config.pointer("/spec/values/defaultSettings/defaultReplicaCount"),
+            Some(&json!(3))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_first_save_needs_an_explicit_absence_and_fails_after_another_save() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let values = longhorn(1, true);
+        let path = "/api/v1/cluster/components/longhorn/plan";
+        changed(
+            send(
+                &app,
+                "POST",
+                path,
+                Some(&json!({"action":"install", "values":values})),
+            )
+            .await,
+        );
+        let request = settings(&app, "longhorn", &values).await;
+        assert_eq!(
+            request.pointer("/settingsVersions/longhorn~1longhorn"),
+            Some(&Value::Null)
+        );
+        let step = review(&app, "longhorn", &request).await;
+        let missing = json!({"action":"install","values":values});
+        changed(apply_step(&app, "longhorn", &catalog_version(), &missing, &step).await);
+        assert_eq!(written_kinds(&cluster), Vec::<String>::new());
+        save_copies(&app, 3).await;
+        let before = written_kinds(&cluster);
+        changed(send(&app, "POST", path, Some(&request)).await);
+        changed(apply_step(&app, "longhorn", &catalog_version(), &request, &step).await);
+        assert_eq!(written_kinds(&cluster), before);
+    }
+
+    #[tokio::test]
+    async fn a_replacement_with_the_same_values_needs_another_review() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        save_copies(&app, 1).await;
+        let request = settings(&app, "longhorn", &longhorn(1, true)).await;
+        let mut config = dynamic(&cluster, "HelmChartConfig", "longhorn").unwrap();
+        *config.pointer_mut("/metadata/uid").unwrap() = json!("replaced");
+        put(&cluster, config);
+        changed(component(&app, "longhorn", "plan", "", request).await);
+    }
+
+    #[tokio::test]
+    async fn a_config_created_outside_zeabur_stops_a_first_save() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let request = settings(&app, "longhorn", &longhorn(1, true)).await;
+        put(
+            &cluster,
+            json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChartConfig",
+            "metadata":{"name":"longhorn","namespace":"kube-system","resourceVersion":"8"},
+            "spec":{"values":{"defaultSettings":{"defaultReplicaCount":3}}}}),
+        );
+        changed(component(&app, "longhorn", "plan", "", request).await);
+        assert_eq!(written_kinds(&cluster), Vec::<String>::new());
+    }
+
+    fn kubectl_config(cluster: &MemoryCluster) -> Value {
+        let mut config = dynamic(cluster, "HelmChartConfig", "longhorn").unwrap();
+        *config.pointer_mut("/metadata/resourceVersion").unwrap() = json!("9");
+        *config
+            .pointer_mut("/spec/values/defaultSettings/defaultReplicaCount")
+            .unwrap() = json!(3);
+        config
+    }
+
+    #[tokio::test]
+    async fn a_kubectl_edit_is_safe_even_after_the_dry_run() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        save_copies(&app, 1).await;
+        let request = settings(&app, "longhorn", &longhorn(1, true)).await;
+        let step = review(&app, "longhorn", &request).await;
+        let other = kubectl_config(&cluster);
+        cluster.update(|s| {
+            s.before_writes
+                .insert("HelmChartConfig/longhorn".to_owned(), other.clone());
+        });
+        changed(apply_step(&app, "longhorn", &catalog_version(), &request, &step).await);
+        assert_eq!(
+            dynamic(&cluster, "HelmChartConfig", "longhorn"),
+            Some(other)
+        );
+        changed(component(&app, "longhorn", "plan", "", request).await);
+    }
+
+    #[tokio::test]
+    async fn a_first_save_cannot_replace_a_config_created_after_the_dry_run() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let request = settings(&app, "longhorn", &longhorn(1, true)).await;
+        let step = review(&app, "longhorn", &request).await;
+        let other = json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChartConfig",
+            "metadata":{"name":"longhorn","namespace":"kube-system","uid":"new","resourceVersion":"4"},
+            "spec":{"values":{"defaultSettings":{"defaultReplicaCount":3}}}});
+        cluster.update(|s| {
+            s.before_writes
+                .insert("HelmChartConfig/longhorn".to_owned(), other.clone());
+        });
+        changed(apply_step(&app, "longhorn", &catalog_version(), &request, &step).await);
+        assert_eq!(
+            dynamic(&cluster, "HelmChartConfig", "longhorn"),
+            Some(other)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_retry_and_the_next_step_accept_the_settings_just_written() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let values = json!({"cert-manager":{"releases":{"cert-manager":{"replicaCount":2}}}});
+        let request = settings(&app, "cert-manager", &values).await;
+        let step = review(&app, "cert-manager", &request).await;
+        let version = catalog_version();
+        let apply = || apply_step(&app, "cert-manager", &version, &request, &step);
+        let (status, first) = apply().await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let (status, retry) = apply().await;
+        assert_eq!(status, StatusCode::OK, "{retry}");
+        assert_eq!(retry.get("written"), Some(&json!([])));
+        chart_installed(&cluster);
+        let next = review(&app, "cert-manager", &request).await;
+        let (status, applied) = apply_step(&app, "cert-manager", &version, &request, &next).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert!(dynamic(&cluster, "ClusterIssuer", "letsencrypt").is_some());
+    }
+
+    #[tokio::test]
+    async fn a_change_to_the_second_release_stops_the_first_too() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let values = json!({"cloudnative-pg":{"releases":{
+            "cloudnative-pg":{"replicaCount":2}, "plugin-barman-cloud":{"replicaCount":2}
+        }}});
+        let request = settings(&app, "cloudnative-pg", &values).await;
+        let step = review(&app, "cloudnative-pg", &request).await;
+        put(
+            &cluster,
+            json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChartConfig",
+            "metadata":{"name":"plugin-barman-cloud","namespace":"kube-system","uid":"other","resourceVersion":"2",
+                "labels":{(MANAGED_BY):MANAGED_BY_ZEABUR,(COMPONENT):"cloudnative-pg"}},
+            "spec":{"values":{"replicaCount":3}}}),
+        );
+        changed(apply_step(&app, "cloudnative-pg", &catalog_version(), &request, &step).await);
+        assert_eq!(written_kinds(&cluster), Vec::<String>::new());
     }
 
     /// The cert-manager chart after `manager` changed `spec.version`, which it now owns.
@@ -1471,8 +1938,8 @@ mod tests {
     async fn a_step_two_tabs_ask_for_is_written_once() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        let request = json!({"action": "install"});
         let (_, plan) = call(&app, "plan", "install", "").await;
+        let request = json!({"action": "install", "settingsVersions":versions(&plan)});
         let step = reviewed(&plan, "cert-manager/cert-manager");
         let version = catalog_version();
         let tab = || apply_step(&app, "cert-manager", &version, &request, &step);
@@ -1552,7 +2019,7 @@ mod tests {
         let (_, plan) = call(&app, "plan", "install", "").await;
         let mut step = reviewed(&plan, "cert-manager/cert-manager");
         (step["writes"].as_array_mut().unwrap()).retain(|w| w["kind"] != "HelmChart");
-        let request = json!({"action": "install"});
+        let request = json!({"action": "install", "settingsVersions":versions(&plan)});
 
         let (status, problem) =
             apply_step(&app, "cert-manager", &catalog_version(), &request, &step).await;
@@ -3038,7 +3505,7 @@ mod tests {
         assert!(plan.get("next").is_none(), "{plan}");
 
         let step = json!({
-            "action": "install", "catalogVersion": catalog_version(), "step": plan["steps"][0],
+            "action": "install", "catalogVersion": catalog_version(), "step": plan.pointer("/steps/0"), "settingsVersions":versions(&plan),
         });
         let path = "/api/v1/cluster/components/victoria-logs/apply";
         let (status, refused) = send(&app, "POST", path, Some(&step)).await;
@@ -3090,6 +3557,38 @@ mod tests {
             "{release}"
         );
         assert_eq!(release["write"], false);
+        let request = json!({"action":"install","settingsVersions":versions(&plan),
+            "values":{"victoria-logs":{"releases":{"logs":{"storageClass":"slow"}}}}});
+        let mut object = dynamic(&cluster, "VLSingle", "victoria-logs").unwrap();
+        object
+            .get_mut("metadata")
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert("resourceVersion".to_owned(), json!("12"));
+        object
+            .as_object_mut()
+            .unwrap()
+            .insert("status".to_owned(), json!({"ready":true}));
+        put(&cluster, object.clone());
+        let check = || component(&app, "victoria-logs", "plan", "", request.clone());
+        let (status, refreshed) = check().await;
+        assert_eq!(status, StatusCode::OK, "{refreshed}");
+        assert_eq!(
+            release_of(&refreshed, "logs").pointer("/settingsVersion/resourceVersion"),
+            Some(&json!("12"))
+        );
+        let upgrade = json!({"action":"install","settingsVersions":versions(&refreshed)});
+        *object
+            .pointer_mut("/metadata/annotations/catalog.zeabur.com~1inputs")
+            .unwrap() = json!(json!({"storageClass":"other"}).to_string());
+        put(&cluster, object.clone());
+        changed(check().await);
+        *object
+            .pointer_mut("/metadata/annotations/catalog.zeabur.com~1inputs")
+            .unwrap() = json!("{}");
+        put(&cluster, object);
+        changed(component(&app, "victoria-logs", "plan", "", upgrade).await);
     }
 
     #[tokio::test]

@@ -70,6 +70,33 @@ fn field(text: &str, bounds: RangeInclusive<i8>, names: &[&str]) -> Option<Field
     Some(out)
 }
 
+fn fields(text: &str) -> Option<[Field; 5]> {
+    let [minute, hour, day, month, weekday] = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .try_into()
+        .ok()?;
+    Some([
+        field(minute, 0..=59, &[])?,
+        field(hour, 0..=23, &[])?,
+        field(day, 1..=31, &[])?,
+        field(month, 1..=12, &MONTHS)?,
+        field(weekday, 0..=6, &WEEKDAYS)?,
+    ])
+}
+
+/// Five numeric fields, without aliases or named months and days.
+pub(crate) fn numeric(schedule: &str) -> bool {
+    schedule.split_whitespace().all(|part| {
+        part.split(',').all(|item| {
+            !item.is_empty()
+                && item
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b"-*/".contains(&b))
+        })
+    }) && fields(schedule).is_some()
+}
+
 /// The first time after `now` that `schedule` names in `zone`; none when it names none, or is not
 /// a time of day (`@every`).
 pub(crate) fn next(schedule: &str, zone: &TimeZone, now: Timestamp) -> Option<Timestamp> {
@@ -81,18 +108,11 @@ pub(crate) fn next(schedule: &str, zone: &TimeZone, now: Timestamp) -> Option<Ti
         "@hourly" => "0 * * * *",
         other => other,
     };
-    let [minute, hour, day, month, weekday] = text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .try_into()
-        .ok()?;
-    let mut minutes = field(minute, 0..=59, &[])?.values;
-    let mut hours = field(hour, 0..=23, &[])?.values;
+    let [minute, hour, days, months, weekdays] = fields(text)?;
+    let mut minutes = minute.values;
+    let mut hours = hour.values;
     minutes.sort_unstable();
     hours.sort_unstable();
-    let days = field(day, 1..=31, &[])?;
-    let months = field(month, 1..=12, &MONTHS)?;
-    let weekdays = field(weekday, 0..=6, &WEEKDAYS)?;
     let runs_on = |date: &Date| {
         let day = days.has(date.day());
         let weekday = weekdays.has(date.weekday().to_sunday_zero_offset());

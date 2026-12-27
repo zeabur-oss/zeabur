@@ -265,22 +265,26 @@ function NotBack({ row, point }: { row: ProjectRow; point: Schemas.ProjectRestor
       : undefined,
     point.fsBackup
       ? undefined
-      : {
-          title: t("clusterBackups.form.noFiles"),
-          body: t("clusterBackups.form.noFilesBody"),
-        },
+      : { title: t("clusterBackups.form.noFiles"), body: t("clusterBackups.form.noFilesBody") },
     point.partial ? { title: t("clusterBackups.form.partial"), body: undefined } : undefined,
   ].filter((note) => note !== undefined)
-  return notes.map((note) => (
-    <div
-      key={note.title}
-      className="flex flex-col gap-1 rounded-md border border-main px-3 py-2.5 type-body"
-    >
-      <span className="flex items-center gap-2 font-medium text-main">
-        <StatusDot health="warn" />
-        {note.title}
-      </span>
-      {note.body ? <span className="text-secondary">{note.body}</span> : null}
-    </div>
-  ))
+  return (
+    <>
+      {notes.map((note) => (
+        <div
+          key={note.title}
+          className="flex flex-col gap-1 rounded-md border border-main px-3 py-2.5 type-body"
+        >
+          <span className="flex items-center gap-2 font-medium text-main">
+            <StatusDot health="warn" />
+            {note.title}
+          </span>
+          {note.body ? <span className="text-secondary">{note.body}</span> : null}
+        </div>
+      ))}
+      {point.fsBackup ? (
+        <p className="type-body text-secondary">{t("clusterBackups.form.checkFiles")}</p>
+      ) : null}
+    </>
+  )
 }
