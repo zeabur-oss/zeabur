@@ -19,7 +19,8 @@
 //! PersistentVolumeClaim is named after the instance (`status.instanceNames`).
 //!
 //! The kstatus generic rule over the `Cluster`'s conditions decides its state [kstatus-generic],
-//! `Ready` among them [cnpg-cluster-phases]; the phase and `phaseReason` are only shown. A
+//! `Ready` among them, and so does the phase of a `Cluster` that can't recover by itself, which
+//! `Ready` doesn't tell from one that starts [cnpg-cluster-phases]. `phaseReason` is only shown. A
 //! hibernated `Cluster` has the condition `cnpg.io/hibernation` `True` [cnpg-hibernation].
 //!
 //! Backups go through the Barman Cloud plugin: the `Cluster` names the plugin
@@ -75,7 +76,7 @@
 //!
 //! [cnpg-api]: https://cloudnative-pg.io/docs/devel/cloudnative-pg.v1
 //! [cnpg-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/backup_types.go
-//! [cnpg-cluster-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/api/v1/cluster_types.go
+//! [cnpg-cluster-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.31.0/api/v1/cluster_types.go
 //! [cnpg-app-secret]: https://cloudnative-pg.io/documentation/current/applications/#secrets
 //! [cnpg-services]: https://cloudnative-pg.io/documentation/current/service_management/
 //! [barman-cloud-usage]: https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/
@@ -91,6 +92,8 @@
 
 pub mod crd;
 pub mod writes;
+
+use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
@@ -232,15 +235,30 @@ fn generic_status(conditions: &[crd::Condition]) -> GenericStatus {
     }
 }
 
+/// `PhaseUnrecoverable`: a Job of an instance failed, a container of its bootstrap keeps failing,
+/// or no Pod is active. CloudNativePG takes it back when that ends [cnpg-unrecoverable].
+///
+/// [cnpg-unrecoverable]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.31.0/internal/controller/cluster_controller.go
+const UNRECOVERABLE: &str = "Cluster is unrecoverable and needs manual intervention";
+
 /// The state of a `Cluster` by the kstatus generic rule and its ready instances. A hibernated
 /// `Cluster` is paused. CloudNativePG sets `Ready`, so a `Cluster` without it, or with no status
-/// at all, is not reconciled yet: it is progressing.
-fn state(metadata: &ObjectMeta, conditions: &[crd::Condition], members: i64, ready: i64) -> State {
+/// at all, is not reconciled yet: it is progressing. In the phase [`UNRECOVERABLE`] it has failed.
+fn state(
+    metadata: &ObjectMeta,
+    conditions: &[crd::Condition],
+    phase: Option<&str>,
+    members: i64,
+    ready: i64,
+) -> State {
     if conditions
         .iter()
         .any(|c| c.kind == HIBERNATION && c.status == ConditionStatus::True)
     {
         return State::Paused;
+    }
+    if phase == Some(UNRECOVERABLE) {
+        return State::Failed;
     }
     let readiness = readiness::generic(metadata, &generic_status(conditions)).readiness;
     match readiness.status {
@@ -320,23 +338,6 @@ impl StoreRead<'_> {
     }
 }
 
-/// When `object` was last written, without the status writes of its operator: the newest
-/// `managedFields` time.
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
-)]
-fn written(object: &DynamicObject) -> Option<Timestamp> {
-    object
-        .metadata
-        .managed_fields
-        .iter()
-        .flatten()
-        .filter(|entry| entry.subresource.is_none())
-        .filter_map(|entry| entry.time.as_ref().map(|t| t.0))
-        .max()
-}
-
 /// When `object` was last written after it was made.
 #[expect(
     clippy::disallowed_types,
@@ -344,7 +345,7 @@ fn written(object: &DynamicObject) -> Option<Timestamp> {
 )]
 fn changed(object: &DynamicObject) -> Option<Timestamp> {
     let made = object.metadata.creation_timestamp.as_ref().map(|t| t.0);
-    written(object).filter(|time| made.is_none_or(|made| *time > made))
+    databases::last_write(&object.metadata).filter(|time| made.is_none_or(|made| *time > made))
 }
 
 /// When the `ScheduledBackup`s of the cluster `name` were last written after they were made.
@@ -681,7 +682,9 @@ pub fn database(
     let mut found = all_findings(namespace, scheduled, backups, Some(&name));
     let kept_at = store.as_ref().and_then(Store::location);
     // A backup that began after the store was last written went where the store still points.
-    let store_written = read_store.as_ref().and_then(|s| written(s.object));
+    let store_written = read_store
+        .as_ref()
+        .and_then(|s| databases::last_write(&s.object.metadata));
     let since_written = |time: Option<Timestamp>| {
         time.zip(store_written)
             .is_some_and(|(time, written)| time > written)
@@ -735,7 +738,7 @@ pub fn database(
         {
             keep_here(run);
         }
-        run.check_place(kept_at.as_ref());
+        run.check_kept_at(kept_at.as_ref());
     }
     let recovery_window = recovery_window(
         &Archive {
@@ -752,7 +755,13 @@ pub fn database(
     );
     newest(&mut found.runs, 20);
     let storage = spec.storage.as_ref();
-    let state = state(&object.metadata, conditions, members, ready);
+    let state = state(
+        &object.metadata,
+        conditions,
+        phase.as_deref(),
+        members,
+        ready,
+    );
     let store_created = in_use_store
         .and_then(|s| s.object.metadata.creation_timestamp.as_ref())
         .map(|t| t.0);
@@ -813,7 +822,7 @@ pub fn database(
                 .filter(|s| s.destination.is_some())
                 .map(|s| s.endpoint.clone())
                 .collect(),
-            mariadb_s3: None,
+            mariadb: BTreeMap::new(),
             store,
             schedules: found.schedules,
             runs: found.runs,
@@ -890,6 +899,33 @@ const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
     }
 }
 
+/// A backup that does not read, for the cluster it names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
+)]
+fn unreadable_run(namespace: &str, object: &DynamicObject, error: &crate::NotReadable) -> Run {
+    let name = object.metadata.name.clone().unwrap_or_default();
+    Run {
+        object: Some(BACKUPS.object(namespace, &name)),
+        name,
+        provider: MODULE.id.to_owned(),
+        targets: cluster_of(object)
+            .and_then(target_named)
+            .into_iter()
+            .collect(),
+        outcome: Outcome::Unknown,
+        started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        finished_at: None,
+        message: None,
+        restore_from: None,
+        location: None,
+        location_unknown: false,
+        recorded: None,
+        error: Some(error.status()),
+    }
+}
+
 /// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that does
 /// not read stays, marked unreadable, for the cluster it names, or for each when it names none.
 ///
@@ -954,23 +990,7 @@ fn all_findings(
         let backup = match try_parsed::<Backup>(object) {
             Ok(backup) => backup,
             Err(error) => {
-                out.runs.push(Run {
-                    name: object_name,
-                    provider: MODULE.id.to_owned(),
-                    targets: cluster_of(object)
-                        .and_then(target_named)
-                        .into_iter()
-                        .collect(),
-                    outcome: Outcome::Unknown,
-                    started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
-                    finished_at: None,
-                    message: None,
-                    restore_from: None,
-                    location: None,
-                    location_unknown: false,
-                    object: link,
-                    error: Some(error.status()),
-                });
+                out.runs.push(unreadable_run(namespace, object, &error));
                 continue;
             }
         };
@@ -999,6 +1019,7 @@ fn all_findings(
                 .then(|| filled(status.backup_id.as_ref()))
                 .flatten(),
             location_unknown: false,
+            recorded: None,
             location,
             object: link,
             error: None,
@@ -1552,11 +1573,11 @@ mod tests {
                 "phase": "Cluster is unrecoverable and needs manual intervention",
                 "conditions": [ready("False")]
             })),
-            State::Progressing
+            State::Failed
         );
         assert_eq!(
             state(serde_json::json!({
-                "phase": "Cluster in healthy state",
+                "phase": "Cluster is unrecoverable and needs manual intervention",
                 "conditions": [ready("False"), condition("cnpg.io/hibernation", "True")]
             })),
             State::Paused
@@ -1566,6 +1587,28 @@ mod tests {
             State::Progressing
         );
         assert_eq!(state(serde_json::json!({})), State::Progressing);
+    }
+
+    #[test]
+    fn a_copy_whose_recovery_failed_says_so_with_the_operators_reason() {
+        let copy = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "copy", "namespace": "shop",
+                         "annotations": {"zeabur.com/restored-from": "pg"}},
+            "spec": {"instances": 1},
+            "status": {"phase": UNRECOVERABLE, "phaseReason": "One or more instance Jobs failed",
+                "conditions": [{"type": "Ready", "status": "False", "reason": "ClusterIsNotReady",
+                    "message": "", "lastTransitionTime": "2026-12-26T18:00:00Z"}]}
+        }));
+        let copy = database("shop", &copy, &[], &[], &[]);
+        assert_eq!(
+            copy.restored.unwrap().stage,
+            databases::RestoreStage::Failed
+        );
+        assert_eq!(
+            copy.message.as_deref(),
+            Some("One or more instance Jobs failed")
+        );
     }
 
     #[test]

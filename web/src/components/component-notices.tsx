@@ -3,12 +3,16 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
+import { Problem } from "@/components/problem"
 import { DocsLink } from "@/components/docs-link"
 import { Entry, Sheet } from "@/components/section"
 import { YamlBlock } from "@/components/yaml"
-import { useT, type Translate } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
-import { failuresOf } from "@/model/component-plan"
+import { differences, valueIn } from "@/model/component-settings"
+import { inputWords } from "@/model/inputs"
+import { failuresOf, givenLayer, mainRows, otherRows, type Values } from "@/model/component-plan"
+import { cn } from "@/lib/utils"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 /** The logs of a component's workload, or of the Job that installs it. */
@@ -94,6 +98,110 @@ function causeOf(t: Translate, { component, chart, message }: Schemas.ComponentS
         body: t(`components.chart.check.${failure}`),
       }
     : { title: t("components.stepFailed", component), body: message }
+}
+
+/** The settings that somebody else changed meanwhile. */
+export function ChangedSettings({
+  base,
+  current: { data, error },
+  draft,
+  saved,
+}: {
+  base: Schemas.ComponentPlan
+  /** The plan without the draft, so that it shows what the cluster holds. */
+  current: { data?: Schemas.ComponentPlan; error: Error | null }
+  draft: Values
+  /** A step was written before the refusal. */
+  saved: boolean
+}) {
+  const t = useT()
+  return (
+    <Sheet>
+      <Entry health="warn" title={t("sentence.problem.summary.componentSettingsChanged")}>
+        {saved ? null : <p className="text-pretty text-secondary">{t("components.notSaved")}</p>}
+        {error ? <Problem error={error} /> : null}
+      </Entry>
+      {data?.releases.map((release) => {
+        const old = base.releases.find(
+          (r) => r.component === release.component && r.release === release.release,
+        )
+        if (!old) return null
+        return (
+          <SettingValues
+            key={`${release.component}/${release.release}`}
+            release={release}
+            multiple={data.releases.length > 1}
+            before={old.layer}
+            draft={givenLayer(draft, old) ?? old.layer}
+          />
+        )
+      })}
+    </Sheet>
+  )
+}
+
+/** What changed on the cluster since `before`, next to the person's own value where they set one. */
+function SettingValues({
+  release,
+  multiple,
+  before,
+  draft,
+}: {
+  release: Schemas.ComponentRelease
+  multiple: boolean
+  before: Schemas.ComponentRelease["layer"]
+  draft: Schemas.ComponentRelease["layer"]
+}) {
+  const t = useT()
+  const { locale } = useI18n()
+  const rows = [...mainRows(release), ...otherRows(release)]
+  return differences(before, release.layer).map((path) => {
+    const key = JSON.stringify(path)
+    const row = rows.find((r) => r.paths.some((p) => JSON.stringify(p) === key))
+    const label = row ? inputWords(row.input, locale).label : path.join(".")
+    const show = (layer: typeof draft) => {
+      const set = valueIn(layer, path)
+      const fallback = release.inline ? row?.input.schema.default : valueIn(release.catalog, path)
+      return set === undefined ? fallback : set
+    }
+    const now = show(release.layer)
+    const own = show(draft)
+    const single = typeof now !== "object" && typeof own !== "object"
+    const edited = differences(valueIn(before, path), valueIn(draft, path)).length > 0
+    return (
+      <div key={key} className="flex flex-col gap-2 px-5 py-4 type-body">
+        <p className="break-words text-main">
+          {multiple ? `${release.release}${t("common.sep")}${label}` : label}
+        </p>
+        <dl className={cn("grid gap-2", single ? "grid-cols-2" : "sm:grid-cols-2")}>
+          <SettingValue label={t("components.conflictNow")} value={now} />
+          {edited ? <SettingValue label={t("components.yourValue")} value={own} /> : null}
+        </dl>
+      </div>
+    )
+  })
+}
+
+function SettingValue({ label, value }: { label: string; value: unknown }) {
+  const t = useT()
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="type-meta text-secondary">{label}</dt>
+      <dd className="wrap-anywhere text-main">
+        {typeof value === "object" ? (
+          <YamlBlock yaml={JSON.stringify(value)} label={label} />
+        ) : (
+          plainValue(t, value)
+        )}
+      </dd>
+    </div>
+  )
+}
+
+function plainValue(t: Translate, value: unknown) {
+  if (value === undefined) return t("components.notSet")
+  if (typeof value === "boolean") return t(value ? "common.on" : "common.off")
+  return value === "" ? '""' : String(value)
 }
 
 /** The fields that other tools set to other values. A controller sets its own again. */

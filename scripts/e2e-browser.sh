@@ -107,4 +107,4 @@ NODE_EXTRA_CA_CERTS="$tls/ca.crt" \
   ZEABUR_E2E_MYSQL="$mysql" ZEABUR_E2E_MARIADB="$mariadb" \
   ZEABUR_E2E_DB_KEEP="${ZEABUR_E2E_DB_KEEP:-}" ZEABUR_E2E_PG_VERSION="${ZEABUR_E2E_PG_VERSION:-}" \
   ZEABUR_E2E_NAMESPACE="$first" ZEABUR_E2E_SECOND_NAMESPACE="$second" ZEABUR_E2E_SERVICE=talker \
-  bunx playwright test -c playwright.full.config.ts --reporter=line --output="$out/results" "$@"
+  bun run e2e -c playwright.full.config.ts --reporter=line --output="$out/results" "$@"

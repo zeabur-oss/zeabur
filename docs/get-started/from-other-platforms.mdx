@@ -80,7 +80,7 @@ Read this page again each time you start work; it changes between versions. Talk
 
   When a platform gives no way in, tell the user before the final copy, so they can pick a quiet time or put the app in its own maintenance mode.
 - **SQLite.** Never copy a SQLite file the app has open. Make a logical copy with `sqlite3 app.db .dump > app.sql`, and restore it with `sqlite3 new.db < app.sql`.
-- **Memory.** A service created from an image starts at the Small size, with a 256 MiB memory limit. A service that used more on the old platform is stopped as `OOMKilled`. Base the limit on the old plan's memory, add some room, and write it into `resources.limits.memory` in each service's YAML.
+- **Memory.** A service created from an image has a default memory limit of 256 MiB. A service that used more on the old platform is stopped as `OOMKilled`. Base the limit on the old plan's memory, add some room, and write it into `resources.limits.memory` in each service's YAML.
 
 ### 1. Take stock of the old platform
 
@@ -114,11 +114,11 @@ Services from your old platform need these components:
 | PostgreSQL | `cloudnative-pg` |
 | MySQL | `moco` |
 | Redis or Key Value | `dragonfly-operator`. Check first that the app works with Dragonfly; if not, run Redis from an image |
-| Disks | `velero`, `k8up` |
+| Backups | `k8up` for individual disks, `velero` for whole projects |
 
 ### 3. Recreate projects and services
 
-Each environment of a project, or each app on Heroku and Fly.io, becomes one Zeabur OSS project. Production keeps the project's name; other environments are `<project>-<environment>`. Internal addresses point at services in the same project. Write each service as YAML using the table below; each linked page shows how to write the object in its "Do the same with kubectl" section:
+Each environment of a project, or each app on Heroku and Fly.io, becomes one Zeabur OSS project. Production keeps the project's name; other environments are `<project>-<environment>`. A name can have at most 63 characters and must be unique in the cluster. Internal addresses point at services in the same project. Write each service as YAML using the table below; each linked page shows how to write the object in its "Do the same with kubectl" section:
 
 | Old platform | Zeabur OSS |
 | --- | --- |
@@ -163,7 +163,7 @@ Copy disk files to the server first. Start a temporary Pod named `copy-data` fro
 tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data
 ```
 
-tar only adds and overwrites files; it never deletes files that are missing from the archive. So for the final copy at switch-over, download into a new, empty local folder, and empty the disk before you send the files in:
+tar only adds and overwrites files; it never deletes files that are missing from the archive. So for the final copy at switch-over, download into a new, empty local folder, start `copy-data` again, and empty the disk before you send the files in:
 
 ```sh
 sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
@@ -190,7 +190,7 @@ Test each service: open web services on their `sslip.io` address and walk throug
    - Railway: remove the cron schedule from the service's settings.
    - Fly.io: a stopped machine still starts on its schedule, and Fly.io documents no way to pause a schedule. Save each scheduled machine's config with `fly machine status <machine-id> --display-config -a <app> > <machine-id>.json`, then, after the user agrees, remove it with `fly machine destroy <machine-id> -a <app>`. To switch back, create it again with `fly machine run <image> --schedule <interval> -a <app>`, using the image and settings from the saved file.
 
-3. Stop the Zeabur OSS services and their scheduled jobs too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again.
+3. Stop the Zeabur OSS services and their scheduled jobs too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again. For each scheduled job you paused, select **Resume schedule**, review the change, and click **Resume**.
 4. Add the custom domains to the services in Zeabur OSS.
 5. Ask the user to point the domain's DNS records at the new server's IP and delete the records that point at the old platform. On Render, delete the AAAA records too.
 6. Wait for the certificates with `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <project> --timeout=10m`, then open the domain to check it.

@@ -1,22 +1,23 @@
-import type { UseQueryResult } from "@tanstack/react-query"
+import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CubeIcon from "~icons/ph/cube"
 import PlusIcon from "~icons/ph/plus"
 
-import { isUnread } from "@/api/client"
+import { isUnread, reading } from "@/api/client"
+import { creatableQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
-import { EmptyPage, NothingFound } from "@/components/empty-page"
+import { EmptyLine, EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedSome } from "@/components/refused"
+import { RefusedSome, Unusable } from "@/components/refused"
 import { useT } from "@/i18n"
 import { refId, type Ref } from "@/lib/objects"
 import { objectLink, objectsLink } from "@/lib/place"
+import { resourceOf } from "@/lib/status"
 import {
   keyOf,
-  listedOf,
-  mapOf,
+  generatedOf,
   matches,
   membersOf,
   rootsOf,
@@ -26,12 +27,33 @@ import {
 } from "@/model/object-map"
 import { FilterBox } from "@/routes/project/filter-box"
 import { ProjectHeader } from "@/routes/project/header"
-import type { Roots } from "@/routes/objects/roots"
+import { refusedPlaces } from "@/routes/project/data"
+import { rootUnread, type Roots } from "@/routes/objects/roots"
 import { unplacedWords } from "@/routes/objects/words"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 const route = getRouteApi("/projects/$project/objects")
+
+export function CreateObject({ project }: { project: string }) {
+  const t = useT()
+  const kinds = reading(useQuery(creatableQuery(project)))
+  if (
+    kinds.state === "loading" ||
+    (kinds.state === "known" && kinds.data.items.every((k) => k.access.denied))
+  )
+    return null
+  return (
+    <Link
+      to="/projects/$project/create/yaml"
+      params={{ project }}
+      className={buttonVariants({ size: "sm" })}
+    >
+      <PlusIcon aria-hidden="true" data-icon="inline-start" />
+      {t("create.button")}
+    </Link>
+  )
+}
 
 /** The services of a project with the kinds each is made of, then what belongs to none. */
 export function ServicesPage({
@@ -60,16 +82,7 @@ export function ServicesPage({
       <ProjectHeader
         entry="objects"
         description={t("objects.pick")}
-        actions={
-          <Link
-            to="/projects/$project/create/yaml"
-            params={{ project }}
-            className={buttonVariants({ size: "sm" })}
-          >
-            <PlusIcon aria-hidden="true" data-icon="inline-start" />
-            {t("create.button")}
-          </Link>
-        }
+        actions={<CreateObject project={project} />}
       />
       <PageColumn gap="md" className="mb-16">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -127,37 +140,45 @@ function Services({
 }) {
   const t = useT()
   const services = rootsOf(placement)
-    .map(({ object }) => {
+    .map((placed) => {
+      const { object } = placed
       const known = roots.get(refId(object))
-      const boxes = listedOf(mapOf(placement, object))
-      const generated = boxes.flatMap((b) => (b.type === "generated" ? [b] : []))
       const members = membersOf(placement, object)
+      const generated = generatedOf(members, object)
       return {
         object,
+        key: keyOf(placed),
         title: known?.title ?? object.name,
         icon: known?.icon,
         kinds: [
-          ...new Set(
-            boxes.flatMap((b) =>
-              b.type === "object" ? [b.placed.object.kind] : b.type === "absent" ? [] : [b.kind],
-            ),
-          ),
+          ...new Set([
+            ...members.map((m) => m.object.kind),
+            ...(generated ? [generated.kind] : []),
+          ]),
         ],
-        count: members.length + generated.reduce((sum, g) => sum + g.count, 0),
+        count: members.length + (generated?.count ?? 0),
       }
     })
     .toSorted(byTitle)
   const unplaced = unplacedOf(placement)
+  const unread = placement.errors.filter((error) => {
+    if (error.code === 404) return false
+    const resource = resourceOf(error)
+    if (!resource || refusedPlaces.services.some((r) => r !== "pods" && r === resource)) return true
+    return [...roots.values()].some((root) => rootUnread(error, root.ref, root))
+  })
+  if (!services.length && !unplaced.length && !unread.length)
+    return <EmptyPage icon={CubeIcon} title={t("objects.noObjects")} />
   return (
     <>
-      {services.length === 0 ? (
-        <EmptyPage icon={CubeIcon} title={t("objects.noObjects")} />
-      ) : (
+      <Unusable errors={unread} />
+      {services.length === 0 && unread.length > 0 ? null : (
         <Rows id="objects-services" title={t("objects.services")}>
-          {services.map(({ object, title, icon, kinds, count }) => (
+          {services.length === 0 ? <EmptyLine>{t("objects.noObjects")}</EmptyLine> : null}
+          {services.map(({ object, key, title, icon, kinds, count }) => (
             <Row
               key={refId(object)}
-              link={objectsLink(project, object)}
+              link={key ? objectLink(project, key, object) : objectsLink(project, object)}
               lead={
                 icon ?? <CubeIcon aria-hidden="true" className="size-4 text-muted-foreground" />
               }

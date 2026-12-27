@@ -118,11 +118,13 @@ impl Planner<'_> {
                     format!("{:?} is not a valid key.", edit.key),
                 ));
             }
-            if !matches!(edit.op.as_str(), "set" | "remove") {
+            if !(matches!(edit.op.as_str(), "set" | "remove")
+                || kind == DataKind::Secret && edit.op == "add")
+            {
                 return Err(error(
                     ErrorKind::BadRequest,
                     "invalid_data_op",
-                    "A key change is set or remove.",
+                    "Use set or remove, or add for a new secret key.",
                 ));
             }
             if current
@@ -185,7 +187,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// A Secret's key changes, as [`KeyChanges`](super::KeyChanges): the plan reads none of its values.
+    /// A Secret's key changes. Only an addition needs the existing keys.
     fn secret_keys(
         &mut self,
         index: usize,
@@ -197,10 +199,29 @@ impl Planner<'_> {
         self.detach_s3_keys(index, keys.into_iter())?;
         let changes = self.keys.entry(index).or_default();
         for edit in edits {
-            if edit.op == "set" {
-                changes.set(&edit.key, edit.value.as_deref().unwrap_or_default());
-            } else {
+            if edit.op == "add" {
+                let keys = self.input.reads.secret_values.get(name).ok_or_else(|| {
+                    error(
+                        ErrorKind::BadRequest,
+                        "secret_not_read",
+                        format!("Couldn't check the keys in {name}."),
+                    )
+                })?;
+                if keys.contains_key(&edit.key) || changes.set.contains_key(&edit.key) {
+                    return Err(error(
+                        ErrorKind::Conflict,
+                        "key_exists",
+                        format!(
+                            "{name} already has a key named {}. Choose another name.",
+                            edit.key
+                        ),
+                    ));
+                }
+            }
+            if edit.op == "remove" {
                 changes.remove(&edit.key);
+            } else {
+                changes.set(&edit.key, edit.value.as_deref().unwrap_or_default());
             }
         }
         Ok(())
@@ -230,7 +251,7 @@ impl Planner<'_> {
             };
             *readers.entry(relation.workload.clone()).or_default() |= environment;
         }
-        let mut env_readers = BTreeSet::new();
+        let mut needs_restart = BTreeSet::new();
         let mut reloaded = BTreeSet::new();
         for (reference, reads_env) in readers {
             self.impact.insert(reference.clone());
@@ -251,8 +272,14 @@ impl Planner<'_> {
                     .is_some_and(|r| r.follows(kind == DataKind::Secret, name));
             if follows {
                 reloaded.insert(reference);
-            } else if reads_env {
-                env_readers.insert(reference);
+            } else if reads_env
+                || self
+                    .workload(&reference)
+                    .ok()
+                    .and_then(zeabur_graph::Workload::pod_spec)
+                    .is_some_and(|spec| zeabur_graph::mounts_subpath(spec, &object))
+            {
+                needs_restart.insert(reference);
             }
         }
         if !reloaded.is_empty() {
@@ -261,9 +288,9 @@ impl Planner<'_> {
                 confirmed: self.input.cluster.reloader == Some(true),
             });
         }
-        if !env_readers.is_empty() {
+        if !needs_restart.is_empty() {
             self.warnings.push(Warning::RestartNeeded {
-                workloads: env_readers.into_iter().collect(),
+                workloads: needs_restart.into_iter().collect(),
             });
         }
     }

@@ -3,6 +3,7 @@
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret, Volume, VolumeMount,
 };
+use zeabur_model::kernel::names::{KEPT_FILE, ORIGINAL_FILE, kept_file};
 use zeabur_model::{Mount, MountCategory, NamespaceAttribution, ObjectRef, ObjectReference};
 
 use crate::snapshot::{ByName, Snapshot, name_of};
@@ -46,10 +47,34 @@ pub(crate) fn mounts_in(
                     mount.mount_path
                 ));
                 let mut out = new_mount(mount, origin);
-                if let Some(volume) = volumes.iter().find(|volume| volume.name == mount.name) {
-                    describe_volume(&mut out, volume, objects, attribution);
-                } else if let Some(template) = claim_template(workload, &mount.name) {
+                if let Some(template) = claim_template(workload, &mount.name) {
                     describe_claim_template(&mut out, template, workload, objects, attribution);
+                } else if let Some(volume) = volumes.iter().find(|volume| volume.name == mount.name)
+                {
+                    describe_volume(&mut out, volume, objects, attribution);
+                    if out.sub_path.as_deref() == Some("file") {
+                        let meta = volume
+                            .config_map
+                            .as_ref()
+                            .and_then(|s| objects.config_map(&s.name))
+                            .map(|c| &c.metadata)
+                            .or_else(|| {
+                                objects
+                                    .secret(volume.secret.as_ref()?.secret_name.as_deref()?)
+                                    .map(|s| &s.metadata)
+                            });
+                        if let Some(marks) = meta.and_then(|m| m.annotations.as_ref())
+                            && marks.get(KEPT_FILE)
+                                == Some(&kept_file(
+                                    &workload.reference(),
+                                    container,
+                                    &mount.mount_path,
+                                ))
+                        {
+                            out.kept_original =
+                                Some(marks.get(ORIGINAL_FILE).is_some_and(|v| v == "true"));
+                        }
+                    }
                 }
                 out
             })
@@ -60,6 +85,7 @@ pub(crate) fn mounts_in(
 /// A mount of unknown kind, until its volume is found.
 fn new_mount(mount: &VolumeMount, origin: ObjectReference) -> Mount {
     Mount {
+        kept_original: None,
         name: mount.name.clone(),
         mount_path: mount.mount_path.clone(),
         sub_path: mount.sub_path.clone().filter(|path| !path.is_empty()),
@@ -80,7 +106,10 @@ fn new_mount(mount: &VolumeMount, origin: ObjectReference) -> Mount {
 }
 
 /// The StatefulSet claim template called `name`.
-fn claim_template<'a>(workload: Workload<'a>, name: &str) -> Option<&'a PersistentVolumeClaim> {
+pub(crate) fn claim_template<'a>(
+    workload: Workload<'a>,
+    name: &str,
+) -> Option<&'a PersistentVolumeClaim> {
     let Workload::StatefulSet(set) = workload else {
         return None;
     };
@@ -165,7 +194,15 @@ fn describe_claim_template(
     mount.category = MountCategory::Persistent;
     let template_name = name_of(&template.metadata);
     mount.claim_name = Some(template_name.to_owned());
-    let first = format!("{template_name}-{}-0", workload.name());
+    let Workload::StatefulSet(set) = workload else {
+        return;
+    };
+    let start = set
+        .spec
+        .as_ref()
+        .and_then(|s| s.ordinals.as_ref()?.start)
+        .unwrap_or_default();
+    let first = format!("{template_name}-{}-{start}", workload.name());
     if objects.persistent_volume_claim(&first).is_some() {
         describe_claim(mount, &first, objects, attribution);
     } else if let Some(spec) = &template.spec {
@@ -204,4 +241,32 @@ fn describe_claim_spec(mount: &mut Mount, spec: &PersistentVolumeClaimSpec) {
     );
     mount.access_modes = spec.access_modes.clone().unwrap_or_default();
     mount.storage_class.clone_from(&spec.storage_class_name);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn claim_templates_take_precedence_and_use_the_start_ordinal() {
+        let mut snapshot = Snapshot::default();
+        snapshot.insert(json!({"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"name":"db"},
+            "spec":{"serviceName":"db","selector":{},"ordinals":{"start":5},
+            "volumeClaimTemplates":[{"metadata":{"name":"data"},"spec":{"resources":{"requests":{"storage":"1Gi"}}}}],
+            "template":{"spec":{"containers":[{"name":"db","volumeMounts":[{"name":"data","mountPath":"/db"}]}],
+              "volumes":[{"name":"data","secret":{"secretName":"other"}}]}}}})).unwrap();
+        snapshot.insert(json!({"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data-db-5"},
+            "spec":{"resources":{"requests":{"storage":"20Gi"}}}})).unwrap();
+        let project = crate::project(&snapshot);
+        let mount = &project.services[0].containers[0].mounts[0];
+        assert_eq!(mount.category, MountCategory::Persistent);
+        assert_eq!(mount.size.as_deref(), Some("20Gi"));
+        assert!(
+            !crate::relations(&snapshot)
+                .iter()
+                .any(|r| r.object.name == "other")
+        );
+    }
 }

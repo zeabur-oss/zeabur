@@ -14,7 +14,7 @@ import { Freshness } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
-import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
+import { BuildWarning, refusedAmong, RefusedKinds, UnreadKinds } from "@/components/refused"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
@@ -91,7 +91,11 @@ function useShown(project: string, data: Project, unreadable: Schemas.Status[]) 
   const bare = data.services.length === 0 && refused.length === 0
   const none = databases.state === "known" && databases.data.items.length === 0
   const hidden = bare && (none || databases.state !== "known")
-  return { databases, bare, empty: bare && none, view: hidden ? undefined : view }
+  return {
+    databases,
+    empty: bare && none && databases.data.errors.length === 0,
+    view: hidden ? undefined : view,
+  }
 }
 
 function ProjectBody({
@@ -103,7 +107,7 @@ function ProjectBody({
   data: Project
   unreadable: Schemas.Status[]
 }) {
-  const { databases, bare, empty, view } = useShown(project, data, unreadable)
+  const { databases, empty, view } = useShown(project, data, unreadable)
   const outside = useOutside(project)
   return (
     <>
@@ -114,7 +118,7 @@ function ProjectBody({
         </PageColumn>
       ) : null}
       <BuildWarning errors={unreadable} />
-      <DatabasesUnread read={databases} bare={bare} />
+      <DatabasesUnread read={databases} bare={!view} />
       {empty ? <NoServices project={project} /> : null}
       <PodAlerts project={project}>
         {view === "map" ? (
@@ -128,7 +132,13 @@ function ProjectBody({
 }
 
 /** That the databases are not known: `bare` when the page has nothing else to show meanwhile. */
-function DatabasesUnread({ read, bare }: { read: Reading<unknown>; bare: boolean }) {
+function DatabasesUnread({
+  read,
+  bare,
+}: {
+  read: Reading<Schemas.ProjectDatabases>
+  bare: boolean
+}) {
   const t = useT()
   if (read.state === "failed")
     return (
@@ -136,10 +146,14 @@ function DatabasesUnread({ read, bare }: { read: Reading<unknown>; bare: boolean
         <Problem error={read.error} />
       </PageColumn>
     )
-  if (read.state === "known" || !bare) return null
+  if (!bare || (read.state === "known" && !read.data.errors.length)) return null
   return (
     <PageColumn>
-      <LoadingRows label={t("common.loading")} rows={4} />
+      {read.state === "known" ? (
+        <UnreadKinds errors={read.data.errors} />
+      ) : (
+        <LoadingRows label={t("common.loading")} rows={4} />
+      )}
     </PageColumn>
   )
 }

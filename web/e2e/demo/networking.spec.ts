@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { answer as answerGateways } from "../api"
 import { expect, test } from "../fixtures"
 
 const url = "/projects/shop/services/Deployment/web?tab=networking"
@@ -19,6 +20,7 @@ async function answer(page: Page, dns: () => Partial<Schemas.DomainCheck>) {
 }
 
 test("a domain without a record is finished from its block", async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 900 })
   let dns: Partial<Schemas.DomainCheck> = {}
   await answer(page, () => dns)
   await page.goto(url)
@@ -28,6 +30,17 @@ test("a domain without a record is finished from its block", async ({ page }) =>
   await expect(block).toContainText("Add this record at your DNS provider")
   for (const name of ["Copy name", "Copy value"])
     await expect(block.getByRole("button", { name })).toBeVisible()
+
+  const name = block.getByText(host, { exact: true })
+  await expect(name).toBeVisible()
+  expect(
+    await name.evaluate((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const rect = range.getBoundingClientRect()
+      return rect.height <= parseFloat(getComputedStyle(node).lineHeight)
+    }),
+  ).toBe(true)
 
   dns = { dns: "elsewhere", setup: "elsewhere", resolved: ["198.51.100.7"] }
   await block.getByRole("button", { name: "Check again" }).click()
@@ -121,4 +134,56 @@ test("Overview and Networking say the same about a domain", async ({ page }) => 
   await expect(page.getByRole("main").getByText("No DNS record found")).toBeVisible()
   await page.goto(url)
   await expect(page.getByRole("main").getByText("No DNS record found")).toBeVisible()
+})
+
+test("a chosen Gateway stays when the new domain does not fit", async ({ page }) => {
+  await answerGateways(page, "listProjectGateways", ["shop"], {
+    gateways: {
+      items: [
+        { namespace: "edge", name: "public", listeners: [{ name: "web", hostname: "*.a.test" }] },
+      ],
+    },
+  })
+  await page.goto(url)
+  await page.getByRole("button", { name: "Add domain" }).click()
+  const dialog = page.getByRole("dialog", { name: "Add domain" })
+  const field = dialog.getByRole("textbox", { name: "Domain" })
+  const route = dialog.getByRole("combobox", { name: "Route" })
+  await field.fill("shop.a.test")
+  await route.click()
+  await page.getByRole("option", { name: /edge\/public/ }).click()
+  await field.fill("shop.b.test")
+  await expect(route).toContainText("edge/public")
+  await expect(dialog).toContainText("Choose another Gateway or Ingress")
+  await expect(dialog.getByRole("button", { name: "Add to changes" })).toBeDisabled()
+  await field.press("Enter")
+  await route.click()
+  await page.getByRole("option", { name: /Ingress/ }).click()
+  await dialog.getByRole("button", { name: "Add to changes" }).click()
+  await expect(dialog).toBeHidden()
+})
+
+test("a rule for Pods without labels says why it can't be added", async ({ page }) => {
+  await page.route("**/network-policy/presets?*", (route) => route.fulfill({ json: { items: [] } }))
+  await page.goto(url)
+  await page.getByTestId("reach-add").click()
+  await page.getByRole("menuitem", { name: "Isolate this service" }).click()
+  await expect(page.getByRole("main")).toContainText("the Pods of web have no labels")
+})
+
+test("a failed domain check can be retried and a missing result is inconclusive", async ({
+  page,
+}) => {
+  let failed = true
+  await page.route("**/services/deployment/web/trace", async (route) => {
+    if (failed) return route.fulfill({ status: 500, json: {} })
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), routes: [] } })
+  })
+  await page.goto(`${url}&domain=shop.example.com`)
+  const state = page.getByRole("region", { name: "Status" })
+  await expect(state).toContainText("Couldn't read the connection check", { timeout: 15000 })
+  failed = false
+  await state.getByRole("button", { name: "Check again" }).click()
+  await expect(state).toContainText("Not confirmed")
 })

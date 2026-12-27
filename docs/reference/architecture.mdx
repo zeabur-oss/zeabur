@@ -35,9 +35,9 @@ Zeabur OSS has no database of its own. Databases are operator CRs, deployments f
 ## How changes reach Kubernetes
 
 1. **Review changes** reads the current state, calculates which objects to create, update, or delete, and determines the impact.
-2. The API returns the writes exactly as it will send them, with each object before and after as YAML. A value you never see, such as a GitHub App's private key, travels encrypted with AES-256-GCM and is valid for 10 minutes.
-3. When you confirm the changes, the browser sends the same writes back. The API checks that each one is a write this kind of change makes and refuses any other. A value copied from another object, such as S3 keys, is read again as you and filled in at this step. The cluster's kubectl terminal is the exception: Zeabur OSS's own ServiceAccount creates its replica, so the API first checks that you're a cluster administrator, then works the replica out again from the request.
-4. Each write first goes through a kube-apiserver dry run. Only after all dry runs pass does the API apply the writes in order. Each change includes the object's version, and each deletion includes preconditions, so neither goes through if someone else has changed the object since you reviewed it.
+2. The API returns the writes exactly as it will send them, with each object before and after as YAML. The API omits the YAML for deleted invitations, credentials, and grants. A value you never see, such as a GitHub App's private key, travels encrypted with AES-256-GCM and is valid for 10 minutes.
+3. When you confirm the changes, the browser sends the same writes back. For a project, the API checks the kind, the object and the project of each write. A value copied from another object, such as S3 keys, is read again as you and filled in at this step. The cluster's kubectl terminal is the exception: Zeabur OSS's own ServiceAccount creates its replica, so the API first checks that you're a cluster administrator, then works the replica out again from the request.
+4. The API processes writes in groups. For each group, it asks kube-apiserver to dry-run the first write to each object. If all dry runs pass, it applies every write in order, then moves on to the next group. Each change includes the object's version, and each deletion includes preconditions, so neither goes through if someone else has changed the object since you reviewed it.
 
 A set of changes can affect multiple objects, and Kubernetes has no cross-object transactions. If a later write fails, objects written successfully remain in the cluster. The error message lists the changes already applied. Reload the current state, then review the next set of changes.
 
@@ -59,11 +59,11 @@ These components don't depend on Zeabur OSS. When you remove Zeabur OSS, keep th
 
 ## Where status and history come from
 
-Live CPU and memory usage come from metrics-server. Usage history, node disk usage, and volume usage come from a metrics store that supports the Prometheus HTTP API. Zeabur OSS queries it through the Kubernetes Service proxy with the user's permissions. When Zeabur Proxy is enabled, the Proxy queries usage history from the default metrics store based on project permissions instead.
+Live CPU and memory usage come from metrics-server. Usage history, node disk usage, and volume usage come from a metrics store that supports the Prometheus HTTP API. Inside the cluster, Zeabur OSS queries the default store directly after checking the user's `get` permission on `services/proxy`. When running on your computer or querying a store selected in Settings, it uses the Kubernetes Service proxy with the user's permissions. When available, Zeabur Proxy can query project usage history from the default store using project permissions.
 
 **Deployments** come from the revisions workloads retain. Timestamps and who made each change come from events, container statuses, and `managedFields`. Zeabur OSS can't read revisions the cluster has deleted or events past their retention period.
 
-Container logs come from kubelet by default and cover only the replica's current and previous runs. With Zeabur Proxy enabled, users can read historical logs from VictoriaLogs based on project permissions. Removing the chart also removes the Proxy, but doesn't affect logs in VictoriaLogs. The log collector's `includePodLabels: false` setting has no effect in operator v0.75.0; logs still include `kubernetes.pod_labels.*`.
+Container logs come from kubelet by default and cover only the replica's current and previous runs. With Zeabur Proxy enabled, users can read historical logs from VictoriaLogs based on project permissions. Removing the chart also removes the Proxy, but doesn't affect logs in VictoriaLogs. Operator v0.75.0 ignores `k8sCollector.includePodLabels: false`, so the Catalog sets `kubernetesCollector.includePodLabels` to `"false"` under `extraArgs` to disable pod labels.
 
 ## What Zeabur OSS stores
 
@@ -71,7 +71,7 @@ Container logs come from kubelet by default and cover only the replica's current
 - Cluster name and metrics store settings: the `zeabur-settings` config file in Zeabur OSS's namespace.
 - Member permissions: Kubernetes RoleBindings and ClusterRoleBindings.
 - Registered storage locations: config files and secrets in the `zeabur-s3-destinations` namespace.
-- Tools replicas for the kubectl terminal: the `zeabur-terminals` namespace. Only Zeabur OSS's ServiceAccount can create and use replicas there.
+- Tools replicas for the kubectl terminal: the `zeabur-terminals` namespace. Zeabur OSS's ServiceAccount and cluster administrators can create and use replicas there.
 - Sign-in settings: the `zeabur-identity-settings` config file in Zeabur Identity's namespace. **Cluster** → **Settings** writes it, and Zeabur Identity reads it. See [Sign-in settings](./permissions.mdx#sign-in-settings).
 - Sign-in sessions: held only in the server process's memory. By default, a session ends after an idle timeout of at most 1 hour, or 12 hours after sign-in. See [How long does a sign-in last](./permissions.mdx#how-long-sign-in-lasts). The chart uses a single replica and the `Recreate` strategy, so everyone must sign in again after Zeabur OSS restarts.
 

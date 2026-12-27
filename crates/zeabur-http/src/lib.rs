@@ -5,8 +5,10 @@
 //!
 //! In the cluster, Zeabur's pod reaches addresses a person may not, so the server's client
 //! ([`Reach::Public`]) refuses loopback, link-local (the cloud metadata service), unspecified,
-//! multicast and broadcast addresses, whether a name resolves to them or the URL names them.
-//! Addresses on private networks stay reachable, since registries and stores live there.
+//! multicast and broadcast addresses, whether a name resolves to them or the URL names them, and
+//! also as the IPv6 address that stands for such an IPv4 address.
+//! Addresses on private networks stay reachable, since registries and stores live there; the
+//! client that asks a web site ([`Sites`]) reaches them only where the site is served.
 //!
 //! # Through a proxy
 //!
@@ -26,7 +28,7 @@
     )
 )]
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,8 +42,10 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 
 mod connect;
+mod site;
 
-pub use connect::{Connector, Proxies, connector, connector_with};
+pub use connect::{Connector, Proxies, Resolver, connector, connector_with};
+pub use site::{Answered, Sites, Unanswered};
 
 /// How long one exchange may take, connection included.
 pub const DEADLINE: Duration = Duration::from_secs(5);
@@ -338,31 +342,43 @@ pub fn describe(error: &(dyn std::error::Error + 'static)) -> String {
 pub const fn allowed(reach: Reach, ip: IpAddr) -> bool {
     match reach {
         Reach::Any => true,
-        Reach::Public => {
-            let ip = match ip {
-                IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-                    Some(v4) => IpAddr::V4(v4),
-                    None => IpAddr::V6(v6),
-                },
-                IpAddr::V4(_) => ip,
-            };
-            match ip {
-                IpAddr::V4(v4) => {
-                    !(v4.is_loopback()
-                        || v4.is_link_local()
-                        || v4.is_unspecified()
-                        || v4.is_multicast()
-                        || v4.is_broadcast())
-                }
-                IpAddr::V6(v6) => {
-                    !(v6.is_loopback()
-                        || v6.is_unicast_link_local()
-                        || v6.is_unspecified()
-                        || v6.is_multicast())
-                }
+        Reach::Public => match counted(ip) {
+            IpAddr::V4(v4) => {
+                !(v4.is_loopback()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+                    || v4.is_broadcast())
             }
-        }
+            IpAddr::V6(v6) => {
+                !(v6.is_loopback()
+                    || v6.is_unicast_link_local()
+                    || v6.is_unspecified()
+                    || v6.is_multicast())
+            }
+        },
     }
+}
+
+/// The address that a check of `ip` looks at, which the connection leads to.
+///
+/// This is the IPv4 address in an IPv4-mapped address and in one with the well-known prefix
+/// `64:ff9b::/96` of NAT64 (RFC 6052, sections 2.1 to 2.3 [rfc6052]). A network's own prefix looks
+/// like any other address.
+///
+/// Section 3.1 forbids that prefix for a private address, and has translators drop it. The check
+/// does not rest on the translator.
+///
+/// [rfc6052]: https://www.rfc-editor.org/rfc/rfc6052
+#[must_use]
+pub const fn counted(ip: IpAddr) -> IpAddr {
+    let ip = ip.to_canonical();
+    if let IpAddr::V6(v6) = ip
+        && let [0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, a, b, c, d] = v6.octets()
+    {
+        return IpAddr::V4(Ipv4Addr::new(a, b, c, d));
+    }
+    ip
 }
 
 #[cfg(test)]

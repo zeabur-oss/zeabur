@@ -47,13 +47,13 @@ Zeabur 开源版检测到 `nginx-unprivileged` 以用户 101 运行，**更多�
 
 ## 打开网址
 
-在服务的**概览**中等待状态变为**运行中**。然后到**网络**中点击域名，浏览器会显示 Nginx 欢迎页。
+在服务的**概览**中等待状态变为**运行中**。然后在**网络**中点击域名，再点击**打开网站**，浏览器会显示 Nginx 欢迎页。
 
-如果域名下方显示**这个网址只有 HTTP**，说明集群尚未配置自动签发证书，改用 `http://` 打开。要使用 HTTPS，请管理员配置 cert-manager 签发者。
+如果域名下方显示**没有 HTTPS**，说明集群尚未配置自动签发证书，改用 `http://` 打开。要使用 HTTPS，请管理员配置 cert-manager 签发者。
 
 返回**日志**，可以看到刚才打开网页时留下的访问记录。
 
-下图以另一个服务 `talker` 的**概览**为例，顶部标签页可切换到**日志**、**网络**、**环境变量**和**设置**：
+下图以另一个服务 `talker` 的**概览**为例，顶部标签页可切换到**日志**、**网络**、**变量**和**设置**：
 
 ![以 talker 为例，服务概览显示一个副本已就绪，私有地址可连接](../images/shots/service-connectivity.avif)
 
@@ -69,7 +69,7 @@ kubectl -n hello get deploy,svc,ingress -l app.kubernetes.io/name=web
 
 Namespace 带有 `zeabur.com/project=true`，Deployment 的 `READY` 为 `1/1`，Ingress 的 `HOSTS` 为你的域名。
 
-这些都是普通的 Kubernetes 对象，不使用 Zeabur 开源版也能通过 `kubectl apply` 创建完全相同的服务。完整 YAML 见[部署容器镜像](../deploy/image.mdx)中的“用 kubectl 完成相同操作”。
+这些都是普通的 Kubernetes 对象，不使用 Zeabur 开源版也能通过 `kubectl apply` 创建完全相同的服务。更完整的 YAML（含变量和 HTTPS）见[部署容器镜像](../deploy/image.mdx)中的“用 kubectl 完成相同操作”。
 
 ## 网页没有显示
 
@@ -78,11 +78,10 @@ Namespace 带有 `zeabur.com/project=true`，Deployment 的 `READY` 为 `1/1`，
 | 副本一直未就绪，事件提示无法拉取镜像 | 镜像名称和版本是否填写正确，节点能否连接 Docker Hub |
 | 副本一直为 0，事件提到 Pod Security | 需要 root 的镜像是否选择了**兼容**？如果项目仍强制使用 `restricted`，请管理员将项目的 Pod Security 级别改为 `baseline` |
 | `1/1` 就绪，但网址无法打开 | DNS 是否指向集群入口，**端口**是否为 `8080` |
-| 点击应用时提示**这份变更已过期** | 点击**重新检查**，查看新的差异后再应用 |
 
 ## 练习后清理
 
-在 `web` 服务右上角的**更多**中选择**删除服务**。删除时也会先列出要删除的对象，这次是 Deployment、Service 和 Ingress，确认后应用。
+在 `web` 服务右上角的**更多**中选择**删除服务**。删除时也会先列出要删除的对象，这次是 Deployment、Service 和 Ingress，看过清单后输入 `web`，再点击**删除**。
 
 要同时删除项目，到项目**设置**最下方的**删除项目**点击**删除**，检查要删除的内容后，输入 `hello` 确认，见[删除项目](../configure/delete-project.mdx)。同一位置的**从 Zeabur 开源版移除**只会移除项目标签，Namespace 及其中的内容都会保留。
 

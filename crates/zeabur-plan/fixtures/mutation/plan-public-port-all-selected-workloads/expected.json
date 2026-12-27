@@ -1,0 +1,7 @@
+{
+  "impact": [{"kind": "Deployment", "name": "web"}, {"kind": "StatefulSet", "name": "db"}],
+  "warnings": [
+    {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "health": "warn"},
+    {"type": "publicPort", "workload": {"kind": "StatefulSet", "name": "db"}, "dataStore": "postgres", "health": "fail"}
+  ]
+}

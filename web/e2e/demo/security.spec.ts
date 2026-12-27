@@ -33,7 +33,9 @@ test("the project, the service and the cluster name the same worst finding", asy
   const main = page.getByRole("main")
   await expect(main).toContainText("Check whether you or a teammate did this.")
   await main.getByRole("button", { name: "Overview" }).click()
-  await main.getByRole("button", { name: "2 suspicious actions" }).click()
+  const found = page.getByRole("region", { name: "Security" })
+  await expect(found).toContainText("Read a system password file")
+  await expect(found).toContainText("1 other suspicious action")
 
   await page.goto("/cluster/security")
   const services = page.getByRole("region", { name: "Services" })
@@ -171,8 +173,7 @@ test("a container without a scan is named, and the rest is not called clean", as
     await route.fulfill({ response, json })
   })
   const main = page.getByRole("main")
-  await page.goto("/projects/shop/services/Deployment/api")
-  await main.getByRole("button", { name: "Not scanned: proxy" }).click()
+  await page.goto("/projects/shop/services/Deployment/api?mode=findings")
   await expect(main).toContainText("Some images not scanned")
   await expect(main).toContainText("Not scanned: proxy")
   await expect(main).not.toContainText("Nothing found")
@@ -182,8 +183,10 @@ test("the overview has no line for a service whose images are clean", async ({ p
   const answered = page.waitForResponse("**/services/*/api/vulnerabilities")
   await page.goto("/projects/shop/services/Deployment/api")
   await answered
-  await expect(page.getByRole("main")).toContainText("Recent history")
-  await expect(page.getByText("Security", { exact: true })).toHaveCount(0)
+  await expect(page.getByRole("main")).toContainText("Service details")
+  await expect(page.getByRole("main")).not.toContainText(
+    /vulnerabilit(y|ies) with a fix|secrets? in the image/,
+  )
 })
 
 test("a check that stopped is said, and the cluster is not called clean", async ({ page }) => {

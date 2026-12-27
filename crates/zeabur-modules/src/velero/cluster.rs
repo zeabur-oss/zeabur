@@ -301,7 +301,7 @@ pub struct ScheduleView {
     pub namespaces: Vec<String>,
     /// The namespaces it leaves out.
     pub excluded: Vec<String>,
-    /// It copies the files on every volume (file-system backup).
+    /// File-system backup is enabled for mounted volumes.
     pub fs_backup: bool,
     /// When it last made a backup, whatever became of it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -339,8 +339,6 @@ pub struct ScheduleView {
 #[serde(rename_all = "camelCase")]
 #[schema(as = VeleroFailure)]
 pub enum Failure {
-    /// The location could not be reached or does not exist.
-    LocationUnavailable,
     /// Velero refused the backup's settings before it started.
     Invalid,
     /// It finished, but some objects or volumes were not copied.
@@ -366,7 +364,7 @@ pub struct BackupView {
     pub namespaces: Vec<String>,
     /// The namespaces it leaves out.
     pub excluded: Vec<String>,
-    /// It copied the files on every volume (file-system backup).
+    /// File-system backup is enabled for mounted volumes.
     pub fs_backup: bool,
     /// Velero's phase.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -781,18 +779,9 @@ pub fn volume_bytes(pod_volume_backups: &[PodVolumeBackup]) -> BTreeMap<String, 
     out
 }
 
-/// What went wrong, from the phase and the phase of the location the backup goes to. Velero's
-/// own words are only shown, as `reason`.
-const fn failure(
-    phase: Option<&BackupPhase>,
-    location: Option<LocationPhase>,
-    errors: u64,
-) -> Option<Failure> {
-    let unreachable = matches!(location, Some(LocationPhase::Unavailable));
+/// The recorded outcome. Velero's own words are shown as `reason`.
+const fn failure(phase: Option<&BackupPhase>, errors: u64) -> Option<Failure> {
     match phase {
-        Some(BackupPhase::FailedValidation | BackupPhase::Failed) if unreachable => {
-            Some(Failure::LocationUnavailable)
-        }
         Some(BackupPhase::FailedValidation) => Some(Failure::Invalid),
         Some(BackupPhase::Failed) => Some(Failure::Other),
         Some(
@@ -882,8 +871,7 @@ pub fn backup(
     let status = read.status.unwrap_or_default();
     let phase = status.phase.as_ref();
     let errors = count(status.errors).unwrap_or(0);
-    let (destination, written_to) = destination(read.spec.storage_location.as_ref(), locations);
-    let location = written_to.map(|l| l.phase);
+    let (destination, _) = destination(read.spec.storage_location.as_ref(), locations);
     let progress = status.progress.unwrap_or_default();
     let name = name(&object.metadata);
     BackupView {
@@ -897,7 +885,7 @@ pub fn backup(
         namespaces: covered(read.spec.included_namespaces.clone()),
         excluded: read.spec.excluded_namespaces.clone().unwrap_or_default(),
         fs_backup: read.spec.copies_files() == Holds::Yes,
-        failure: failure(phase, location, errors),
+        failure: failure(phase, errors),
         phase: phase.and_then(wire_name),
         outcome: super::outcome(phase),
         started_at: crate::backups::started_at(
@@ -999,7 +987,7 @@ pub struct ScheduleRequest {
     /// Five cron fields, in the Velero server's clock.
     pub cron: String,
     /// How many days each backup is kept, 1 to 365.
-    pub keep_days: u32,
+    pub keep_days: Option<u32>,
     /// The namespaces to back up; empty for every namespace.
     #[serde(default)]
     pub namespaces: Vec<String>,
@@ -1028,34 +1016,22 @@ pub fn location_problem(request: &LocationRequest) -> Option<String> {
     None
 }
 
-fn cron_ok(cron: &str) -> bool {
-    let fields: Vec<&str> = cron.split_whitespace().collect();
-    fields.len() == 5
-        && fields.iter().all(|f| {
-            f.bytes()
-                .all(|b| b.is_ascii_digit() || b",-*/".contains(&b))
-        })
-}
-
 /// How many days a schedule may keep each backup.
 pub const KEEP_DAYS: std::ops::RangeInclusive<u32> = 1..=365;
 
 /// The schedule a request without one gets: every day at 03:00 in the Velero server's clock.
 pub const DEFAULT_CRON: &str = "0 3 * * *";
 
-/// How many days a request without them keeps each backup.
+/// How many days a new schedule keeps each backup by default.
 pub const DEFAULT_KEEP_DAYS: u32 = 7;
 
-/// The longest namespace name.
-pub const NAMESPACE_MAX: usize = 63;
-
-/// Why a schedule request cannot be written, in a sentence; `None` when it can.
+/// Check retention and namespaces. The API checks the cron fields.
 #[must_use]
 pub fn schedule_problem(request: &ScheduleRequest) -> Option<String> {
-    if !cron_ok(&request.cron) {
-        return Some("Enter the schedule as five cron fields, such as 0 3 * * *.".into());
-    }
-    if !KEEP_DAYS.contains(&request.keep_days) {
+    if request
+        .keep_days
+        .is_some_and(|days| !KEEP_DAYS.contains(&days))
+    {
         return Some("Keep backups from 1 to 365 days.".into());
     }
     if let Some(bad) = request.namespaces.iter().find(|n| !is_dns_label(n)) {
@@ -1225,7 +1201,12 @@ pub fn schedule_object(
     };
     let template = &mut object.spec.template;
     template.included_namespaces = Some(namespaces);
-    template.ttl = Some(ttl(request.keep_days));
+    if let Some(days) = request
+        .keep_days
+        .or_else(|| current.is_none().then_some(DEFAULT_KEEP_DAYS))
+    {
+        template.ttl = Some(ttl(days));
+    }
     if let Some(files) = node_agent.or_else(|| current.is_none().then_some(false)) {
         template.default_volumes_to_fs_backup = Some(files);
     }
@@ -1272,17 +1253,6 @@ pub fn backup_now(schedule: &Schedule, name: &str, node_agent: Option<bool>) -> 
     }
 }
 
-/// What is wrong with restoring `namespace` from a backup of `covered` (empty for every
-/// namespace); `None` when nothing is.
-#[must_use]
-pub fn restore_problem(covered: &[String], namespace: &str) -> Option<String> {
-    if namespace.is_empty() {
-        return Some("Choose the namespace to restore.".to_owned());
-    }
-    (!covered.is_empty() && !covered.iter().any(|n| n == namespace))
-        .then(|| format!("The backup does not hold the namespace {namespace}."))
-}
-
 /// What is wrong with `into` as the name of a new namespace; `None` when nothing is.
 #[must_use]
 pub fn new_namespace_problem(source: &str, into: &str) -> Option<String> {
@@ -1291,10 +1261,8 @@ pub fn new_namespace_problem(source: &str, into: &str) -> Option<String> {
             "{source} still exists; choose another name for the new project."
         ));
     }
-    if into.starts_with("kube-") {
-        return Some(format!(
-            "Names starting with kube- are kept for Kubernetes; {into} cannot be a project."
-        ));
+    if zeabur_model::kernel::names::never_a_project(into) {
+        return Some(format!("{into} is reserved. Choose another project name."));
     }
     (!is_dns_label(into)).then(|| {
         format!(
@@ -1351,14 +1319,16 @@ pub fn restore_object(
     into: Option<&str>,
 ) -> Restore {
     let mut spec = restore_spec(backup, source, into.unwrap_or(source));
-    spec.excluded_resources = Some(kinds(&HELD_BACK));
+    let mut excluded = kinds(&HELD_BACK);
     if into.is_some() {
+        excluded.push("schedules.k8up.io".into());
         spec.resource_modifier = Some(TypedLocalObjectReference {
             api_group: None,
             kind: "ConfigMap".to_owned(),
             name: name.to_owned(),
         });
     }
+    spec.excluded_resources = Some(excluded);
     Restore {
         metadata: meta(namespace, name),
         spec,
@@ -1700,7 +1670,7 @@ mod tests {
                 "2026-12-03T03:05:00Z",
             ),
         ];
-        assert_eq!(backups[2].failure, Some(Failure::LocationUnavailable));
+        assert_eq!(backups[2].failure, Some(Failure::Invalid));
         assert_eq!(locations[1].problem, Some(LocationProblem::AccessDenied));
         let named = schedule(
             &sched("named", json!({"storageLocation": "healthy"})),
@@ -1880,7 +1850,7 @@ mod tests {
             None,
             &ScheduleRequest {
                 cron: "0  3 * * *".into(),
-                keep_days: 7,
+                keep_days: None,
                 namespaces: vec![],
             },
             Some(true),
@@ -1906,7 +1876,7 @@ mod tests {
             Some(&current),
             &ScheduleRequest {
                 cron: "0 1 * * *".into(),
-                keep_days: 30,
+                keep_days: Some(30),
                 namespaces: vec!["shop".into(), "blog".into()],
             },
             None,
@@ -1924,7 +1894,7 @@ mod tests {
     fn a_schedule_asks_for_file_backup_only_where_the_node_agent_runs() {
         let request = ScheduleRequest {
             cron: "0 3 * * *".into(),
-            keep_days: 7,
+            keep_days: Some(7),
             namespaces: vec![],
         };
         let files = |object: &Value| object["spec"]["template"]["defaultVolumesToFsBackup"].clone();
@@ -1978,10 +1948,9 @@ mod tests {
         assert!(location_problem(&location("backups", "http://minio:9000")).is_none());
         let schedule = |cron: &str, keep_days: u32, namespaces: &[&str]| ScheduleRequest {
             cron: cron.into(),
-            keep_days,
+            keep_days: Some(keep_days),
             namespaces: namespaces.iter().map(|n| (*n).to_owned()).collect(),
         };
-        assert!(schedule_problem(&schedule("@daily", 7, &[])).is_some());
         assert!(schedule_problem(&schedule("0 3 * * *", 0, &[])).is_some());
         assert!(schedule_problem(&schedule("0 3 * * *", 7, &["Shop"])).is_some());
         assert!(schedule_problem(&schedule("0 */6 * * 1-5", 365, &["shop"])).is_none());
@@ -2053,7 +2022,7 @@ mod tests {
         let said = "found a backup with status \"InProgress\" during the server starting";
         let failed = run("Failed", json!({"failureReason": said}));
         let unreachable = backup(&failed, &bytes, &[bsl("Unavailable")]);
-        assert_eq!(unreachable.failure, Some(Failure::LocationUnavailable));
+        assert_eq!(unreachable.failure, Some(Failure::Other));
         let other = backup(&failed, &bytes, &[bsl("Available")]);
         assert_eq!(
             (other.failure, other.reason.as_deref()),
@@ -2092,7 +2061,10 @@ mod tests {
         assert_eq!(view.into.as_deref(), Some("shop-2"));
         assert_eq!(view.outcome, Outcome::PartiallyFailed);
         assert_eq!((view.errors, view.warnings), (1, 3));
-        assert_eq!(copy["spec"]["excludedResources"], json!(HELD_BACK));
+        let excluded = copy["spec"]["excludedResources"].as_array().unwrap();
+        for kind in HELD_BACK.into_iter().chain(["schedules.k8up.io"]) {
+            assert!(excluded.contains(&json!(kind)));
+        }
         assert_eq!(
             copy["spec"]["resourceModifier"],
             json!({"kind": "ConfigMap", "name": "zeabur-1-2"})
@@ -2112,12 +2084,15 @@ mod tests {
         );
         assert_eq!(restore(&object(same)).into, None);
 
-        assert!(restore_problem(&[], "shop").is_none());
-        assert!(restore_problem(&["shop".to_owned()], "shop").is_none());
-        assert!(restore_problem(&["shop".to_owned()], "").is_some());
-        assert!(restore_problem(&["shop".to_owned()], "blog").is_some());
         assert!(new_namespace_problem("shop", "shop-2").is_none());
-        for bad in ["shop", "Shop-2", "-x", ""] {
+        for bad in [
+            "shop",
+            "Shop-2",
+            "-x",
+            "",
+            "zeabur-s3-destinations",
+            "zeabur-api-tokens",
+        ] {
             assert!(new_namespace_problem("shop", bad).is_some(), "{bad}");
         }
     }
@@ -2192,6 +2167,26 @@ mod tests {
             "apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"}
         }));
         assert!(other.is_err());
+    }
+
+    #[test]
+    fn changing_the_time_keeps_custom_retention() {
+        let mut request = ScheduleRequest {
+            cron: "0 4 * * *".into(),
+            keep_days: None,
+            namespaces: vec![],
+        };
+        let mut current = schedule_object("velero", None, &request, None);
+        current.spec.template.ttl = Some("43200m".into());
+        let save = |req: &ScheduleRequest| {
+            schedule_object("velero", Some(&current), req, None)
+                .spec
+                .template
+                .ttl
+        };
+        assert_eq!(save(&request).as_deref(), Some("43200m"));
+        request.keep_days = Some(14);
+        assert_eq!(save(&request).as_deref(), Some("336h0m0s"));
     }
 
     #[test]

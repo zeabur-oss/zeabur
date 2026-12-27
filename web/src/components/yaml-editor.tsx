@@ -158,10 +158,9 @@ const heights = {
   field: [framed, EditorView.theme({ ".cm-scroller": { minHeight: "6rem" } })],
   card: [
     EditorView.theme({
-      "&": { borderRadius: "0 0 0.75rem 0.75rem" },
+      "&": { height: "100%" },
       // The card shows the focus.
       "&.cm-focused": { outline: "none" },
-      ".cm-scroller": { minHeight: "12rem" },
     }),
   ],
 }
@@ -406,5 +405,11 @@ export function YamlEditor({
   useEffect(() => {
     view.current?.dispatch({ effects: setMarks.of(marks ?? []) })
   }, [marks])
-  return <div ref={mount} translate="no" className="min-w-0" />
+  return (
+    <div
+      ref={mount}
+      translate="no"
+      className={size === "card" ? "min-h-0 min-w-0 flex-1" : "min-w-0"}
+    />
+  )
 }

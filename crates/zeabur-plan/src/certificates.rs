@@ -12,7 +12,7 @@
 //!   domain" names one. The new Ingress keeps the hostname's rules, class, labels and annotations,
 //!   and gets its own error pages when the old one showed them. A password, a redirect or
 //!   maintenance belongs to the old Ingress, so the move is refused until they stop. The
-//!   `Certificate` that cert-manager made for the hostname's previous Secret is deleted.
+//!   `Certificate` stays while any Ingress still names the previous Secret.
 //! - Only an Ingress names its certificates. The certificates of an `HTTPRoute` come from the
 //!   listener of its Gateway, which is the cluster's, not the project's: such a change is refused.
 //!
@@ -25,15 +25,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::api::networking::v1::{Ingress, IngressRule, IngressSpec, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
+use k8s_openapi::{ByteString, Resource as _};
 use serde_json::{Value, json};
 use zeabur_graph::Controller;
-use zeabur_model::LocalObjectRef;
 use zeabur_model::adapters::{label, traefik};
+use zeabur_model::{LocalObjectRef, Message};
 
 use crate::access::owner_of;
 use crate::change::{CertificateSource, KeptReason, ObjectName, RouteRef, Target, Warning};
@@ -532,6 +532,7 @@ impl Planner<'_> {
         }
         let tls = tls_of(current)?;
         let secret = own_secret_name(ingress, hostname);
+        self.check_certificate_name(&secret, hostname)?;
         let previous = listed(&tls, hostname).and_then(|t| t.secret_name.clone());
         let mut operations = Self::annotate(annotations.as_ref(), None);
         if previous.as_deref() != Some(secret.as_str()) {
@@ -551,6 +552,56 @@ impl Planner<'_> {
             not_after: checked.not_after,
         });
         Ok(())
+    }
+
+    fn check_certificate_name(&self, name: &str, hostname: &str) -> Result<(), PlanError> {
+        if self.any_tls(|entry| {
+            entry.secret_name.as_deref() == Some(name)
+                && entry
+                    .hosts
+                    .as_deref()
+                    .is_none_or(|hosts| hosts.is_empty() || hosts.iter().any(|h| h != hostname))
+        })? {
+            return Err(crate::plan::refusal(
+                ErrorKind::Conflict,
+                "certificate_name_taken",
+                format!(
+                    "Secret {name} already serves another hostname. Use a separate Ingress for {hostname}."
+                ),
+                Message::new("problem.summary.certificate.nameTaken").with("name", name),
+                Message::new("problem.certificate.fix.nameTaken").with("hostname", hostname),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks the project's TLS entries after the edits so far.
+    fn any_tls(&self, matches: impl Fn(&IngressTLS) -> bool) -> Result<bool, ReadError> {
+        let mut edited = BTreeSet::new();
+        for w in &self.objects {
+            if w.target.kind == "Ingress" && w.target.api_version == Ingress::API_VERSION {
+                edited.insert(&w.target.name);
+                if !w.deleted && tls_of(&w.current)?.iter().any(&matches) {
+                    return Ok(true);
+                }
+            }
+        }
+        for ingress in &self.input.snapshot.ingresses {
+            if ingress
+                .metadata
+                .name
+                .as_ref()
+                .is_some_and(|n| edited.contains(n))
+            {
+                continue;
+            }
+            if let Some(spec) = &ingress.spec
+                && spec.tls.iter().flatten().any(&matches)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The operations that make the Ingress name `issuer` only, or no issuer for `None`.
@@ -709,9 +760,7 @@ impl Planner<'_> {
         self.patch(index, vec![add("/data", to_json(&data)?)])
     }
 
-    /// Deletes the `Certificate` cert-manager made for Secret `secret` of the Ingress with `uid`,
-    /// if it was read and the Ingress owns it. The generic delete refuses it, as the Ingress owns
-    /// it; the Ingress no longer names an issuer, so nothing makes it again.
+    /// Deletes the Ingress's issued certificate once no Ingress names its Secret.
     fn delete_issued(&mut self, secret: &str, uid: Option<&str>) -> Result<(), ReadError> {
         let resource = certificates();
         let mut issued = None;
@@ -727,6 +776,9 @@ impl Planner<'_> {
         let Some(issued) = issued else {
             return Ok(());
         };
+        if self.any_tls(|entry| entry.secret_name.as_deref() == Some(secret))? {
+            return Ok(());
+        }
         let target = Target {
             api_version: resource.api_version(),
             kind: "Certificate".to_owned(),

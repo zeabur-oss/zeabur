@@ -9,6 +9,7 @@ export interface Peer {
   name: string
   /** The rules that decide its access, by name. */
   via: string[]
+  canAllow: boolean
 }
 
 export interface PeerGroup {
@@ -39,7 +40,12 @@ export function reachSummary(reach: Reach, nameOf: (id: string) => string): Reac
       access,
       peers: peers
         .filter((p) => p.access === access)
-        .map((p) => ({ id: p.service, name: p.name, via: p.via }))
+        .map((p) => ({
+          id: p.service,
+          name: p.name,
+          via: p.via,
+          canAllow: p.blockedAt.includes("ingress") && !p.blockedAt.includes("egress"),
+        }))
         .toSorted((a, b) => a.name.localeCompare(b.name)),
     }))
     .filter((g) => g.peers.length > 0)

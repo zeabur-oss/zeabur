@@ -35,8 +35,6 @@ pub mod writes;
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use kube::api::TypeMeta;
 use zeabur_kube::{DynamicObject, Listed};
 use zeabur_model::kernel::names::LABEL_DATABASE;
 
@@ -45,7 +43,7 @@ use self::crd::{
     PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, S3, Storage,
     User,
 };
-use crate::backups::{Location, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreFailure,
@@ -91,8 +89,15 @@ pub const RESTORES: Read = Read {
 pub const STORAGE: &str = "backups";
 
 /// A cluster with no status yet has not been seen by the operator: it is starting.
-const fn state(word: Option<&ClusterState>, members: i64, ready: i64) -> State {
-    match word {
+fn state(cluster: &PerconaServerMongoDB, members: i64, ready: i64) -> State {
+    let status = cluster.status.as_ref();
+    // Until the operator sees this spec, "ready" can refer to pods without backup agents.
+    if cluster.metadata.generation.is_some()
+        && status.and_then(|s| s.observed_generation) != cluster.metadata.generation
+    {
+        return State::Progressing;
+    }
+    match status.and_then(|s| s.state.as_ref()) {
         None | Some(ClusterState::Initializing) => State::Progressing,
         Some(ClusterState::Ready) => databases::by_members(members, ready),
         Some(ClusterState::Error) => State::Failed,
@@ -169,6 +174,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         restore_from: None,
         location: None,
         location_unknown: false,
+        recorded: None,
         object: None,
     };
     match try_parsed::<PerconaServerMongoDBBackup>(object) {
@@ -186,6 +192,12 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
                     endpoint: filled(s3.endpoint_url.as_ref()),
                 })
             });
+            // As written, so a restore has every setting of the storage.
+            run.recorded = object
+                .data
+                .pointer("/status/s3")
+                .cloned()
+                .map(Recorded::Storage);
             run.restore_from = (run.outcome == Outcome::Succeeded)
                 .then(|| filled(status.destination.as_ref()))
                 .flatten();
@@ -204,7 +216,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
 )]
 fn backups_of(
     namespace: &str,
-    cluster: &DynamicObject,
+    state: State,
     parsed: &PerconaServerMongoDB,
     name: &str,
     backups: &[DynamicObject],
@@ -251,28 +263,24 @@ fn backups_of(
         .iter()
         .filter_map(|b| run(b, name, &target))
         .collect();
-    let kept_at = store.as_ref().and_then(Store::location);
     for run in &mut runs {
-        run.check_place(kept_at.as_ref());
+        run.check_place();
     }
     let stored = runs.iter().any(Run::stored);
     let unreadable = runs.iter().any(|r| r.error.is_some());
     newest(&mut runs, 20);
     let status = parsed.status.as_ref();
-    // The operator has seen this spec, restarted the members with the backup agents and given
-    // them the storage: `PBMReady` is "PBMConfigurationIsUpToDate".
-    let seen = cluster.metadata.generation.is_some()
-        && status.and_then(|s| s.observed_generation) == cluster.metadata.generation;
+    // `PBMReady` means "PBMConfigurationIsUpToDate".
     let pbm = status.is_some_and(|s| {
         s.conditions
             .iter()
             .any(|c| c.kind == ConditionType::PbmReady && c.status == ConditionStatus::True)
     });
     let ready = *enabled
-        && seen
+        && state == State::Ready
+        && parsed.metadata.generation.is_some()
         && pbm
-        && !unreadable
-        && status.and_then(|s| s.state.as_ref()) == Some(&ClusterState::Ready);
+        && !unreadable;
     Backups {
         endpoints: storages
             .values()
@@ -281,7 +289,7 @@ fn backups_of(
                     .and_then(|s3| filled(s3.endpoint_url.as_ref()))
             })
             .collect(),
-        mariadb_s3: None,
+        mariadb: BTreeMap::new(),
         store,
         schedules,
         runs,
@@ -328,6 +336,7 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
 fn restored(
     cluster: &DynamicObject,
     state: State,
+    backups: &[DynamicObject],
     restores: &[DynamicObject],
 ) -> Option<databases::Restored> {
     let mut found = databases::restored(&cluster.metadata, state)?;
@@ -339,19 +348,19 @@ fn restored(
     let tries: Vec<_> = read
         .into_iter()
         .filter(|(_, r)| r.spec.cluster_name == cluster.metadata.name)
-        .map(|(object, r)| (object, r.status.unwrap_or_default()))
+        .map(|(object, r)| (object, r.spec, r.status.unwrap_or_default()))
         .collect();
     if tries
         .iter()
-        .any(|(_, status)| status.state == Some(BackupState::Ready))
+        .any(|(_, _, status)| status.state == Some(BackupState::Ready))
     {
         return Some(found);
     }
     let newest = tries
         .iter()
-        .max_by_key(|(object, _)| object.metadata.creation_timestamp.as_ref().map(|t| t.0))
+        .max_by_key(|(object, ..)| object.metadata.creation_timestamp.as_ref().map(|t| t.0))
         .filter(|_| unread.is_empty());
-    let Some((failed, status)) = newest else {
+    let Some((_, spec, status)) = newest else {
         if found.stage == RestoreStage::Restored {
             found.stage = RestoreStage::Unknown;
         }
@@ -359,12 +368,16 @@ fn restored(
     };
     let all_failed = tries
         .iter()
-        .all(|(_, status)| outcome(status.state) == Outcome::Failed);
+        .all(|(_, _, status)| outcome(status.state) == Outcome::Failed);
     if all_failed {
         found.stage = RestoreStage::Failed;
         found.failure = Some(RestoreFailure {
             message: filled(status.error.as_ref()),
-            again: again(failed, cluster.metadata.name.as_deref()?, restores),
+            again: if tries.iter().all(|(_, other, _)| other == spec) {
+                again(&found, spec, backups, restores)
+            } else {
+                None
+            },
         });
     } else {
         found.stage = RestoreStage::Restoring;
@@ -372,13 +385,34 @@ fn restored(
     Some(found)
 }
 
-/// A restore into `cluster` with the spec of the `failed` one, under a name that none of the
-/// project's `restores` has. The operator never runs a failed restore again.
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`)"
-)]
-fn again(failed: &DynamicObject, cluster: &str, restores: &[DynamicObject]) -> Json {
+/// Retry only the backup named on the copy, in the same bucket and at the same address.
+#[expect(clippy::disallowed_types, reason = "reads the operator's objects")]
+fn again(
+    copy: &databases::Restored,
+    spec: &crd::RestoreSpec,
+    backups: &[DynamicObject],
+    restores: &[DynamicObject],
+) -> Option<Json> {
+    let name = copy.backup.as_ref()?;
+    let object = backups
+        .iter()
+        .find(|b| b.metadata.name.as_ref() == Some(name))?;
+    let backup = try_parsed::<PerconaServerMongoDBBackup>(object).ok()?;
+    let status = backup.status?;
+    let start = crate::backups::started_at(status.start.map(|t| t.0), &object.metadata);
+    let source = spec.backup_source.as_ref()?;
+    let from: S3 = serde_json::from_value(source.s3.clone()?).ok()?;
+    let store = status.s3?;
+    if backup.spec.cluster_name != copy.from
+        || status.state != Some(BackupState::Ready)
+        || copy.taken_at.is_some_and(|time| Some(time) != start)
+        || source.destination.as_deref()? != filled(status.destination.as_ref())?
+        || from.bucket? != store.bucket?
+        || filled(from.endpoint_url.as_ref()) != filled(store.endpoint_url.as_ref())
+    {
+        return None;
+    }
+    let cluster = spec.cluster_name.as_deref()?;
     let first = writes::restore_name(cluster);
     let mut name = first.clone();
     let mut number = 1_u32;
@@ -389,18 +423,12 @@ fn again(failed: &DynamicObject, cluster: &str, restores: &[DynamicObject]) -> J
         number += 1;
         name = format!("{first}-{number}");
     }
-    databases::written(&DynamicObject {
-        types: Some(TypeMeta::resource::<PerconaServerMongoDBRestore>()),
-        metadata: ObjectMeta {
-            name: Some(name),
-            labels: Some(BTreeMap::from([(
-                LABEL_DATABASE.to_owned(),
-                cluster.to_owned(),
-            )])),
-            ..ObjectMeta::default()
-        },
-        data: failed.data.clone(),
-    })
+    let mut retry = PerconaServerMongoDBRestore::new(&name, spec.clone());
+    retry.metadata.labels = Some(BTreeMap::from([(
+        LABEL_DATABASE.to_owned(),
+        cluster.to_owned(),
+    )]));
+    serde_json::to_value(retry).ok()
 }
 
 /// Whether each replica set has the per-thread caches a MongoDB 8 needs; none for an earlier one.
@@ -465,7 +493,9 @@ pub fn database(
     let claim = replset
         .and_then(|r| r.volume_spec.as_ref())
         .and_then(|v| v.persistent_volume_claim.as_ref());
-    let backups = backups_of(namespace, cluster, &parsed, &name, backups);
+    let state = state(&parsed, members, ready);
+    let source = restored(cluster, state, backups, restores);
+    let backups = backups_of(namespace, state, &parsed, &name, backups);
     let caches = per_thread_caches(spec, version.as_deref().or(image.as_deref()));
     Ok(Database {
         display_name: databases::display_name(&cluster.metadata),
@@ -484,7 +514,7 @@ pub fn database(
         api_group_version: CLUSTERS.version.to_owned(),
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
-        state: state(word, members, ready),
+        state,
         readiness: None,
         conditions: crate::conditions(cluster)?,
         phase: word.and_then(wire_name),
@@ -526,7 +556,7 @@ pub fn database(
         per_thread_caches: caches,
         object: databases::written(cluster),
         pods: Vec::new(),
-        restored: restored(cluster, state(word, members, ready), restores),
+        restored: source,
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -596,7 +626,9 @@ mod tests {
     fn a_ready_copy_is_restored_once_its_restore_is_done() {
         let mut copy = cluster(
             json!({"replsets": [{"name": "rs0", "size": 1}]}),
-            Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}})),
+            Some(
+                json!({"state": "ready", "observedGeneration": 2, "replsets": {"rs0": {"ready": 1, "size": 1}}}),
+            ),
         );
         copy.metadata.annotations = Some(BTreeMap::from([(
             "zeabur.com/restored-from".to_owned(),
@@ -654,12 +686,21 @@ mod tests {
     fn a_failed_restore_says_why_and_can_be_made_again_under_a_free_name() {
         let mut copy = cluster(
             json!({"replsets": [{"name": "rs0", "size": 1}]}),
-            Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}})),
+            Some(
+                json!({"state": "ready", "observedGeneration": 2, "replsets": {"rs0": {"ready": 1, "size": 1}}}),
+            ),
         );
-        copy.metadata.annotations = Some(BTreeMap::from([(
-            "zeabur.com/restored-from".to_owned(),
-            "shop".to_owned(),
-        )]));
+        copy.metadata.annotations = Some(BTreeMap::from([
+            ("zeabur.com/restored-from".to_owned(), "shop".to_owned()),
+            ("zeabur.com/restored-backup".to_owned(), "daily".to_owned()),
+        ]));
+        let daily = backup(
+            "daily",
+            json!({"clusterName":"shop"}),
+            Some(json!({
+                "state":"ready", "destination":"s3://b/mongo-restore", "s3":{"bucket":"b"}
+            })),
+        );
         let restore = |name: &str, hour: u8, state: &str, error: &str| {
             object(json!({
                 "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
@@ -672,7 +713,7 @@ mod tests {
             }))
         };
         let failure = |restores: &[DynamicObject]| {
-            super::database("shop", &copy, &[], restores)
+            super::database("shop", &copy, std::slice::from_ref(&daily), restores)
                 .unwrap()
                 .restored
                 .unwrap()
@@ -682,7 +723,7 @@ mod tests {
         let failed = failure(std::slice::from_ref(&first)).unwrap();
         assert_eq!(failed.message.as_deref(), Some("no agent"));
         assert_eq!(
-            failed.again,
+            failed.again.unwrap(),
             json!({
                 "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
                 "metadata": {"name": "mongo-restore-2", "labels": {"zeabur.com/database": "mongo"}},
@@ -695,10 +736,12 @@ mod tests {
         let second = restore("mongo-restore-2", 2, "rejected", "no bucket");
         let failed = failure(&[second.clone(), first.clone()]).unwrap();
         assert_eq!(failed.message.as_deref(), Some("no bucket"));
-        assert_eq!(failed.again["metadata"]["name"], "mongo-restore-3");
-        assert_eq!(
-            failed.again["spec"]["backupSource"]["destination"],
-            "s3://b/mongo-restore-2"
+        assert!(failed.again.is_none());
+        assert!(
+            failure(std::slice::from_ref(&second))
+                .unwrap()
+                .again
+                .is_none()
         );
 
         for other in ["running", "waiting", "ready"] {
@@ -772,7 +815,11 @@ mod tests {
         // Backups just set up: the operator has not seen the spec yet.
         let mut changed = cluster;
         changed.metadata.generation = Some(3);
-        assert!(!database("shop", &changed, &[]).backups.ready);
+        let db = database("shop", &changed, &[]);
+        assert!(!db.backups.ready);
+        assert_eq!(db.state, State::Progressing);
+        changed.data["status"]["observedGeneration"] = Value::Null;
+        assert_eq!(database("shop", &changed, &[]).state, State::Progressing);
     }
 
     #[test]
@@ -859,7 +906,7 @@ mod tests {
         for word in ["paused", "stopping"] {
             let cluster = cluster(
                 json!({"replsets": [{"name": "rs0", "size": 1}]}),
-                Some(json!({"state": word})),
+                Some(json!({"state": word, "observedGeneration": 2})),
             );
             let db = database("shop", &cluster, &[]);
             assert_eq!(db.state, State::Paused);
@@ -874,7 +921,7 @@ mod tests {
     fn an_unknown_state_is_unknown_not_a_guess() {
         let cluster = cluster(
             json!({"replsets": [{"name": "rs0", "size": 1}]}),
-            Some(json!({"state": "hibernating"})),
+            Some(json!({"observedGeneration": 2, "state": "hibernating"})),
         );
         let db = database("shop", &cluster, &[]);
         assert_eq!(db.state, State::Unknown);
@@ -907,7 +954,9 @@ mod tests {
     fn a_backup_without_status_runs_and_one_that_does_not_read_is_a_run_that_says_so() {
         let cluster = cluster(
             json!({"replsets": [{"name": "rs0", "size": 1}]}),
-            Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1}}})),
+            Some(
+                json!({"state": "ready", "observedGeneration": 2, "replsets": {"rs0": {"ready": 1}}}),
+            ),
         );
         let db = database(
             "shop",
@@ -965,7 +1014,7 @@ mod tests {
         let cluster = cluster(
             json!({"image": "x:1", "futureSpec": {"a": 1},
                    "replsets": [{"name": "rs0", "size": 1, "futureReplset": true}]}),
-            Some(json!({"state": "hibernating", "futureStatus": 1})),
+            Some(json!({"observedGeneration": 2, "state": "hibernating", "futureStatus": 1})),
         );
         let backup = backup(
             "now-1",

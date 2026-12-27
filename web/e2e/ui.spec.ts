@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { ObjectList, PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { comeBack, expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
+import { comeBack, expect, openReplicas, openTerminalFromLogs, pageBar, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -274,6 +274,8 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   // The menu holds actions and the YAML; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
     /^Refresh/,
+    "Update image",
+    "Rename",
     "Copy diagnosis",
     "Copy name for kubectl",
     "YAML",
@@ -282,7 +284,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("term").filter({ hasText: "Last deployment" })).toBeVisible()
+  await expect(overview.getByRole("region", { name: "Service details" })).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -468,17 +470,14 @@ test("a service with no traffic check reads Running in the list and on its page"
   await expect(row.first()).not.toContainText("traffic check")
 
   await page.goto(`${project}/services/${unchecked}`)
-  const status = page.getByRole("region", { name: "Status" })
-  await expect(status.getByRole("heading", { name: "Running" })).toBeVisible()
+  await expect(pageBar(page).getByRole("status")).toHaveText("Running")
 })
 
 // The writes touch only `editor` and its ConfigMap, so the tests above see the same project.
 // They expect a fresh namespace: scripts/e2e-ui.sh recreates it before a run.
 const editor = "editor"
 
-test("a service's objects are drawn with what connects them, and open as YAML", async ({
-  page,
-}) => {
+test("a service opens its YAML beside its other objects", async ({ page }) => {
   await page.goto(`${project}/objects`)
   const heading = page.getByRole("heading", { level: 1, name: "Kubernetes objects" })
   await expect(heading).toBeVisible()
@@ -487,16 +486,13 @@ test("a service's objects are drawn with what connects them, and open as YAML", 
     .getByRole("link", { name: new RegExp(`^${editor}\\b`) })
     .click()
   await expect(page).toHaveURL((url) => url.searchParams.get("of") === `apps/Deployment/${editor}`)
-  await page
-    .getByRole("link", { name: /ConfigMap/ })
-    .first()
-    .click()
+  await page.getByRole("link", { name: /editor-config/ }).click()
   await expect(
     page.getByRole("textbox", { name: "YAML of ConfigMap/editor-config" }),
   ).toContainText(/mode: (blue|green)/)
-  await expect(page.locator("main")).toContainText(`of Deployment/${editor}`)
-  await page.getByRole("link", { name: "Kubernetes objects" }).last().click()
-  await expect(heading).toBeVisible()
+  await expect(page.locator("main")).toContainText(`Run settings ${editor}, linked through its`)
+  await page.goBack()
+  await expect(page.getByRole("textbox", { name: `YAML of Deployment/${editor}` })).toBeVisible()
 })
 
 test("every object of the project is listed by kind", async ({ page }) => {
@@ -945,7 +941,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   const status = page
     .getByRole("tabpanel", { name: "Overview" })
     .getByRole("region", { name: "Status" })
-  await expect(status).toContainText("No cause found yet.", {
+  await expect(status.getByRole("button", { name: "See the diagnosis" })).toBeVisible({
     timeout: 60_000,
   })
   await status.getByRole("button", { name: "See the diagnosis" }).click()

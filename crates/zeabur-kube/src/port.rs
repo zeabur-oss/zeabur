@@ -129,6 +129,19 @@ impl std::fmt::Debug for ExecStream {
     }
 }
 
+/// The process owns the other end of stdin. Stop writing as soon as it exits.
+pub(crate) async fn write_until_exit<E>(
+    exit: impl Future<Output = ExitStatus>,
+    write: impl Future<Output = Result<(), E>>,
+) -> (ExitStatus, Result<(), E>) {
+    tokio::pin!(exit);
+    tokio::select! {
+        biased;
+        written = write => (exit.await, written),
+        status = &mut exit => (status, Ok(())),
+    }
+}
+
 /// What is kept of a process's standard error, for the message.
 pub(crate) const MAX_ERROR: usize = 4096;
 
@@ -370,6 +383,15 @@ pub trait Cluster: Send + Sync {
         namespace: Option<&'a str>,
     ) -> Answer<'a, RawList>;
 
+    /// As [`Self::list_raw`], with a server-side selector for `key=value`.
+    fn list_raw_labelled<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        key: &'a str,
+        value: &'a str,
+    ) -> Answer<'a, RawList>;
+
     /// Only the metadata of the objects of a built-in kind in `namespace` (every namespace when
     /// `None`) that carry the label `key` with `value`: one list with a label selector, no
     /// discovery check first, and a refusal is an error.
@@ -380,6 +402,9 @@ pub trait Cluster: Send + Sync {
         key: &'a str,
         value: &'a str,
     ) -> Answer<'a, Vec<ObjectMeta>>;
+
+    /// Events in the namespace matching a server-side field selector.
+    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>>;
 
     /// One object of `resource`; `None` when its API is not installed, a `404` error when the
     /// object does not exist ([`ClusterExt::find_object`] makes that `None` too). A Secret's
@@ -773,6 +798,8 @@ pub struct PodWorkload {
 /// The requests and limits of one container, as Kubernetes quantities (`250m`, `512Mi`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ContainerResources {
+    /// Empty for pod-level resources.
+    pub name: String,
     /// `resources.requests`.
     pub requests: BTreeMap<String, String>,
     /// `resources.limits`.
@@ -798,6 +825,18 @@ impl<K> Default for Reduced<K> {
             truncated: false,
         }
     }
+}
+
+/// When an event last happened. Events written through the core/v1 API have no `series` or
+/// `eventTime`; their times are in the deprecated fields.
+#[must_use]
+pub fn last_seen(event: &Event) -> Option<k8s_openapi::jiff::Timestamp> {
+    event
+        .series
+        .as_ref()
+        .map(|s| s.last_observed_time.0)
+        .or_else(|| event.deprecated_last_timestamp.as_ref().map(|t| t.0))
+        .or_else(|| event.event_time.as_ref().map(|t| t.0))
 }
 
 /// Events of the whole cluster, as far as they were read.

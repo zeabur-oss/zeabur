@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import {
+  rulesUnread,
+  scalingFor,
   hoursOf,
   mostDuring,
   scalingChanges,
   scalingOf,
+  scalingRule,
   scalingValid,
   triggerOf,
   type Hours,
@@ -31,11 +34,30 @@ const rule = (more: Partial<Schemas.ScalingRule> = {}): Schemas.ScalingRule => (
   minimum: 1,
   maximum: 8,
   triggers: [triggerOf(nine), queue],
+  queue: true,
   state: "active",
   ...more,
 })
 const specOf = (change?: Schemas.Change) =>
   change?.op === "edit" ? JSON.parse(change.yaml).spec : undefined
+
+test("missing KEDA and unreadable rules are different", () => {
+  const data: Schemas.ProjectScaling = {
+    id: "shop",
+    canCreate: { allowed: false },
+    items: [],
+    horizontal: [workload],
+    errors: [],
+  }
+  const read = { state: "known" as const, stale: false, data }
+  const missing = { code: 404, reason: "NotFound", message: "" }
+  expect(rulesUnread({ ...read, data: { ...data, error: missing } })).toBe(false)
+  expect(rulesUnread({ ...read, data: { ...data, error: { ...missing, code: 403 } } })).toBe(true)
+  expect(rulesUnread({ ...read, data: { ...data, errors: [missing] } })).toBe(true)
+  expect(rulesUnread({ state: "failed", error: new Error() })).toBe(true)
+  expect(scalingFor(data, workload).horizontal).toBe(true)
+  expect(scalingFor(data, { ...workload, kind: "StatefulSet" }).horizontal).toBe(false)
+})
 
 describe("hours", () => {
   test("are cron times in their zone", () => {
@@ -174,4 +196,30 @@ test("the most replicas cover what the hours ask for", () => {
   expect(scalingValid({ ...scaling, maximum: "3" })).toBe(false)
   expect(scalingValid({ ...scaling, hours: [{ ...nine, zone: "Mars/Base" }] })).toBe(false)
   expect(scalingValid({ ...scaling, hours: [{ ...nine, to: nine.from }] })).toBe(false)
+})
+
+test("manual replicas require a readable list unless KEDA is absent", () => {
+  const refused = { code: 403, reason: "Forbidden", message: "no list" }
+  const malformed = { code: 422, reason: "Invalid", message: "bad trigger" }
+  const empty: Schemas.ProjectScaling = {
+    id: "shop",
+    items: [],
+    horizontal: [],
+    errors: [],
+    canCreate: { allowed: true },
+  }
+  const of = (more: Partial<Schemas.ProjectScaling>, stale = false) =>
+    scalingRule({ state: "known", stale, data: { ...empty, ...more } }, workload)
+  expect(of({ error: refused }).unread).toBe(true)
+  expect(of({ errors: [malformed] }).unread).toBe(true)
+  expect(of({}, true).unread).toBe(true)
+  expect(of({ error: { ...refused, code: 404 } }).unread).toBe(false)
+  expect(of({ horizontal: [workload], errors: [malformed] })).toMatchObject({
+    horizontal: true,
+    unread: false,
+  })
+  expect(of({ items: [rule()], errors: [malformed] })).toMatchObject({
+    rule: rule(),
+    unread: false,
+  })
 })

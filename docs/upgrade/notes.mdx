@@ -233,6 +233,22 @@ Some objects from v0.3 stay in the cluster. Delete the ones you have:
   kubectl -n <project> delete secret <secret>
   ```
 
+#### Close ports you opened before v0.3.14
+
+Only if you opened a port to the outside before v0.3.14. It stays open and you can still see its address, but there's no **Close** button.
+
+- **You don't need the port:** delete its Service:
+
+  ```sh
+  kubectl -n <project> delete service <service>-public-<port>
+  ```
+
+- **You want to keep it:** label its Service to bring back **Close**. If the workload's name isn't `<service>`, use the workload's name as the label value:
+
+  ```sh
+  kubectl -n <project> label service <service>-public-<port> zeabur.com/service=<service>
+  ```
+
 ### Restoring backups from v0.3
 
 - **PostgreSQL:** if the backup settings were changed after a backup was taken, such as **Keep, in days**, that backup can be restored once the next one has finished, as long as the storage location is still the same. To restore it sooner, open the database's **Backups** and select **Back up now**.

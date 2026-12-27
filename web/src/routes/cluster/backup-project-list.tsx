@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import FolderIcon from "~icons/ph/folder-simple"
 
-import { GateTip, type Gate } from "@/components/gate"
+import type { Gate } from "@/components/gate"
 import { ListRow } from "@/components/list-row"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
@@ -97,18 +97,16 @@ function Restore({
   onRestore,
 }: Pick<Props, "gate" | "onRestore"> & { row: ProjectRow }) {
   const t = useT()
-  if (row.points.length === 0) return null
+  if (!gate.open || row.points.length === 0) return null
   return (
-    <GateTip gate={gate}>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={t("restore.title", row.project)}
-        onClick={() => onRestore(row)}
-      >
-        {t("restore.action")}
-      </Button>
-    </GateTip>
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={t("restore.title", row.project)}
+      onClick={() => onRestore(row)}
+    >
+      {t("restore.action")}
+    </Button>
   )
 }
 
@@ -182,6 +180,9 @@ export function ProjectList({
                       </span>
                       {row.missing.length > 0 ? (
                         <span>{t("clusterBackups.table.without", words.missing(row) ?? "")}</span>
+                      ) : null}
+                      {row.unread && (row.restorableTo || row.points.length > 0) ? (
+                        <span>{t("clusterBackups.table.coverageUnknown")}</span>
                       ) : null}
                       <span className="text-warn-strong">{words.failing(row)}</span>
                     </span>

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { resolveBuilt, type Choices, type FoundFiles } from "@/components/add/built-service"
-import { newGitService, type GitService } from "@/model/git-service"
+import { builtProblems, newGitService, type GitService } from "@/model/git-service"
 import { envVariables } from "@/model/image-service"
 
 const untouched: Choices = {
@@ -41,6 +41,14 @@ const resolve = ({
   )
 
 describe("how Zeabur builds what it found", () => {
+  test("only runtime variables have to match the service port", () => {
+    const { resolved } = resolve()
+    const options = { taken: [], badEnv: false, badBuildEnv: false }
+    const { variables } = envVariables("PORT=3000")
+    expect(builtProblems({ ...resolved, variables }, options).port).toBe("mismatch")
+    expect(builtProblems({ ...resolved, buildVariables: variables }, options).port).toBeUndefined()
+  })
+
   test("a Dockerfile is built, on the first port it declares", () => {
     const built = resolve({ found: { dockerfile: true, ports: [3000, 9090] } })
     expect(built).toMatchObject({

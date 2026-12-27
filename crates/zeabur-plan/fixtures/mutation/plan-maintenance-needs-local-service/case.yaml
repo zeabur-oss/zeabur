@@ -1,0 +1,9 @@
+description: "The maintenance Service must belong to the project."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: maintenance
+        route: {kind: HTTPRoute, name: web-www}
+        hostname: www.shop.example.test
+        enabled: false

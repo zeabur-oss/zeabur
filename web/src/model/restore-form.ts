@@ -5,6 +5,8 @@ export interface Moment {
   id: string
   /** When it was taken; absent when its operator does not say. */
   at?: string
+  /** The earlier place it is in; absent for the one backups go to now. */
+  place?: string
 }
 
 /** Backups in another place than the ones that can be restored. */

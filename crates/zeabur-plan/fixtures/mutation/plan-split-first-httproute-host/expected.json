@@ -1,0 +1,6 @@
+{
+  "objects": [
+    {"target": {"name": "web-www-shop-example-test"}, "write": {"type": "patch"}},
+    {"target": {"name": "web-www-shop-example-test-2"}, "write": {"type": "create"}}
+  ]
+}

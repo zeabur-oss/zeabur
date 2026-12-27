@@ -35,9 +35,9 @@ Zeabur 开源版没有自己的数据库。数据库是 operator 的 CR，从 Gi
 ## 变更如何进入 Kubernetes
 
 1. **检查变更**读取当前状态，计算需要创建、修改或删除哪些对象，以及会产生什么影响。
-2. API 原样返回之后要发送的每次写入，并附上每个对象修改前后的 YAML。你看不到的值，例如 GitHub App 的私钥，会用 AES-256-GCM 加密后一起带上，10 分钟内有效。
-3. 确认应用时，浏览器把同一批写入发回。API 逐条确认是这种变更会做的写入，其他一律拒绝。从其他对象复制的值，例如 S3 密钥，会在这一步以你的身份重新读取后填入。集群的 kubectl 终端是例外：它的副本由 Zeabur 开源版自己的 ServiceAccount 创建，所以 API 先确认你是集群管理员，再根据请求重新算出这个副本。
-4. 每次写入都先提交给 kube-apiserver 执行 dry run，全部通过后才依次实际写入。每次修改都带有版本，删除则带有前置条件。如果你检查之后其他人修改了对象，就不会写入。
+2. API 原样返回之后要发送的每次写入，并附上每个对象修改前后的 YAML。删除邀请、凭证和授权记录时，API 不会返回这些对象的 YAML。你看不到的值，例如 GitHub App 的私钥，会用 AES-256-GCM 加密后一起带上，10 分钟内有效。
+3. 确认应用时，浏览器把同一批写入发回。应用项目变更时，API 会逐条检查资源类型、对象和所属的项目。从其他对象复制的值，例如 S3 密钥，会在这一步以你的身份重新读取后填入。集群的 kubectl 终端是例外：它的副本由 Zeabur 开源版自己的 ServiceAccount 创建，所以 API 先确认你是集群管理员，再根据请求重新算出这个副本。
+4. API 分组处理写入。每组只把各对象的第一次写入提交给 kube-apiserver 执行 dry run。全部通过后，才依次应用这一组的所有写入，再处理下一组。每次修改都带有版本，删除则带有前置条件。如果你检查之后其他人修改了对象，就不会写入。
 
 一份变更可能修改多个对象，而 Kubernetes 不支持跨对象事务。如果后续写入失败，之前写入成功的对象会保留在集群中，错误信息会列出已应用的项目。重新加载当前状态，再检查下一份变更。
 
@@ -59,11 +59,11 @@ Zeabur 开源版没有自己的数据库。数据库是 operator 的 CR，从 Gi
 
 ## 状态与历史记录从哪里来
 
-实时 CPU 和内存用量来自 metrics-server。历史用量、节点磁盘和卷用量来自支持 Prometheus HTTP API 的 metrics store，Zeabur 开源版以用户权限通过 Kubernetes Service proxy 查询。启用 Zeabur Proxy 后，历史用量改由 Proxy 根据项目权限查询默认的 metrics store。
+实时 CPU 和内存用量来自 metrics-server。历史用量、节点磁盘和卷用量来自支持 Prometheus HTTP API 的 metrics store。在集群内，Zeabur 开源版确认用户拥有 `services/proxy` 的 `get` 权限后，会直接查询默认的 metrics store。在自己的电脑上运行，或查询在**设置**中选择的 metrics store 时，则会以用户权限通过 Kubernetes Service proxy 查询。Zeabur Proxy 可用时，可以根据项目权限从默认的 metrics store 查询项目历史用量。
 
 **部署记录**来自工作负载保留的修订版本，时间和修改者来自事件、容器状态和 `managedFields`。集群已清理的修订版本、超过保留期的事件，Zeabur 开源版也无法读取。
 
-容器日志默认来自 kubelet，只包含副本本次和上次运行的内容。启用 Zeabur Proxy 后，可以根据项目权限读取 VictoriaLogs 中的历史日志。移除 chart 时会一并移除 Proxy，VictoriaLogs 中的日志不受影响。日志收集器的 `includePodLabels: false` 在 operator v0.75.0 中不起作用，日志仍会带有 `kubernetes.pod_labels.*`。
+容器日志默认来自 kubelet，只包含副本本次和上次运行的内容。启用 Zeabur Proxy 后，可以根据项目权限读取 VictoriaLogs 中的历史日志。移除 chart 时会一并移除 Proxy，VictoriaLogs 中的日志不受影响。operator v0.75.0 会忽略 `k8sCollector.includePodLabels: false`，因此 Catalog 在 `extraArgs` 中将 `kubernetesCollector.includePodLabels` 设为 `"false"`，关闭 Pod 标签采集。
 
 ## Zeabur 开源版自己存储什么
 
@@ -71,7 +71,7 @@ Zeabur 开源版没有自己的数据库。数据库是 operator 的 CR，从 Gi
 - 集群名称和 metrics store 配置：Zeabur 开源版所在 Namespace 中的 `zeabur-settings` ConfigMap。
 - 成员权限：Kubernetes 的 RoleBinding 和 ClusterRoleBinding。
 - 已添加的存放位置：`zeabur-s3-destinations` Namespace 中的 ConfigMap 和 Secret。
-- kubectl 终端的 tools Pod：位于 `zeabur-terminals` Namespace，只有 Zeabur 开源版的 ServiceAccount 能在其中创建和使用 Pod。
+- kubectl 终端的 tools Pod：位于 `zeabur-terminals` Namespace，Zeabur 开源版的 ServiceAccount 和集群管理员都能在其中创建和使用 Pod。
 - 登录设置：Zeabur Identity 所在 Namespace 中的 `zeabur-identity-settings` ConfigMap。**集群** → **设置**写入，Zeabur Identity 读取，见[登录设置](./permissions.mdx#登录设置)。
 - 登录会话：只保存在服务器进程的内存中，默认在空闲过久（最多 1 小时）或登录满 12 小时后结束，见[登录能维持多久](./permissions.mdx#登录有效期)。chart 使用单副本和 `Recreate` 策略，Zeabur 开源版重启后，所有人都需要重新登录。
 

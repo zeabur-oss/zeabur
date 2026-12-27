@@ -6,7 +6,7 @@ import { cloneElement, type ReactElement, type ReactNode } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
 import { unreadWhy, type Schemas } from "@/api/client"
-import { accountQuery } from "@/api/members"
+import { clusterAdminQuery } from "@/api/members"
 import { pageQuery } from "@/api/pages"
 import { clusterQuery, namespaceQuery } from "@/api/queries"
 import { useT } from "@/i18n"
@@ -105,7 +105,7 @@ export function useClusterGate(action: keyof Schemas.ClusterRights): Gate {
 }
 
 export function useClusterAdmin(): boolean {
-  return useQuery(accountQuery).data?.clusterAdmin === true
+  return useQuery(clusterAdminQuery).data?.allowed === true
 }
 
 /** Why an action is closed, in a sentence; nothing when it is open. */
@@ -147,26 +147,55 @@ export function GateTip({
 /** A menu item the person may not use: disabled, with the missing action under its label. */
 export function GatedMenuItem({
   gate: g,
+  blocked,
+  disabled,
   testid,
+  className,
   onClick,
   render,
   children,
 }: {
   gate: Gate
+  /** Why it can't be used now, although the person may. */
+  blocked?: string
+  disabled?: boolean
   testid?: string
+  className?: string
   onClick?: () => void
   render?: ReactElement
   children: ReactNode
 }) {
-  const reason = useGateReason()(g)
+  const reason = useGateReason()(g) ?? blocked
   if (!reason)
     return (
-      <MenuItem data-testid={testid} onClick={onClick} render={render}>
+      <MenuItem
+        data-testid={testid}
+        disabled={disabled}
+        className={className}
+        onClick={onClick}
+        render={render}
+      >
         {children}
       </MenuItem>
     )
   return (
-    <MenuItem disabled>
+    <DisabledMenuItem reason={reason} className={className}>
+      {children}
+    </DisabledMenuItem>
+  )
+}
+
+export function DisabledMenuItem({
+  reason,
+  className,
+  children,
+}: {
+  reason: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <MenuItem disabled className={className}>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex items-center gap-2.5">{children}</span>
         <span className="type-meta">{reason}</span>

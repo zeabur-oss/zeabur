@@ -262,6 +262,14 @@ test("someone who may only view the project sees why it is closed", async ({ pag
   await page.goto(create)
   await expect(page.getByRole("main")).toContainText("You can't add services to shop")
   await expect(search(page)).toHaveCount(0)
+  await page.goto("/projects/shop/objects")
+  const add = main(page).getByRole("link", { name: "Create", exact: true })
+  const kinds = main(page).getByRole("link", { name: "See all objects by kind" })
+  await expect(kinds).toBeVisible()
+  await expect(add).toBeHidden()
+  await kinds.click()
+  await expect(main(page).getByRole("heading", { name: "All objects" })).toBeVisible()
+  await expect(add).toBeHidden()
 })
 
 test("a new database is used by the services picked, and opens its own page", async ({ page }) => {
@@ -344,4 +352,18 @@ test("without a default storage class, an object store asks for one before it is
   await expect(storageClass).toContainText("local-path")
   await deploy(page, "Create")
   await expect(page.getByRole("heading", { level: 1, name: "media" })).toBeVisible()
+})
+
+test("Compose drops a domain when its port goes away", async ({ page }) => {
+  await page.goto(create + "/compose")
+  const file = main(page).getByRole("textbox", { name: "Compose file" })
+  const yaml = "services:\n  front:\n    image: nginx:1.29\n"
+  await file.fill(yaml + '    ports: ["8080:80"]\n')
+  await main(page).getByText("Open to the internet", { exact: true }).click()
+  const domain = main(page).getByRole("textbox", { name: "Open to the internet" })
+  await domain.fill("front.example.org")
+  await expect(created(page)).toContainText("front.example.org")
+  await file.fill(yaml)
+  await expect(domain).toBeHidden()
+  await expect(created(page)).not.toContainText("front.example.org")
 })

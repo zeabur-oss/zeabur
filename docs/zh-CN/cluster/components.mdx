@@ -45,7 +45,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 在组件旁点击**安装**，会打开组件的面板，说明它负责什么，以及比较常改的设置，例如日志保留多久。多数集群用默认值就可以。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
-其余的设置在**其他设置和 YAML**，例如内存上限；**安装步骤**会列出每个步骤要写入的对象，点击对象可以查看 YAML。组件的每个 chart 也有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 开源版会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，再次安装组件时会保留。如果你在表单中保存了同一个键，会以表单的值为准。必填的 Secret 值在面板上各有一个字段，选填的收在这里。
+其余的设置在**其他设置和 YAML**，例如内存上限；**安装步骤**会列出每个步骤要写入的对象，点击对象可以查看 YAML。组件的每个 chart 也有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 开源版会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，再次安装组件时会保留。如果编辑时有人改了设置，点击**保留我的修改并重新检查**。你改过的值会保留，其他设置会更新。核对后再保存。必填的 Secret 值在面板上各有一个字段，选填的收在这里。
 
 表单中的设置，修改的是和 YAML 字段同一份设置值。很少有人会改的设置，例如 Longhorn 的 `csi.attacherReplicaCount`，放在**其他设置和 YAML**，名称和 chart 中的一样。是非设置是开关；只有几种选择的设置是下拉菜单；Namespace 列表（例如 SeaweedFS Operator 的 `watchNamespaces`）会列出各个 Namespace 供你勾选；其他列表（例如 CrowdSec 永不封禁的地址）是文本框，每行填一个。点击**恢复默认值**会改回 Zeabur Catalog 的值。
 
@@ -66,6 +66,8 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 如果面板显示组件不是通过 Zeabur 开源版安装的，Zeabur 开源版不会改动它。升级或移除请用当初安装的工具。
 
 ## 修改组件的设置值
+
+增加服务器后，**集群** → **概览**的**建议**可能会提醒你让 Longhorn 把新卷的数据多保存几份，或让 Traefik 多运行一个副本，这样有一台服务器停机时也能继续运行。有两台服务器可以运行 Longhorn 时，建议保存 2 份，三台或更多时建议保存 3 份；Traefik 建议 2 个副本。集群管理员点击**查看设置**会打开设置并填好建议值，保存后才会生效。已经创建的卷，份数不变。自己设置过的值，之后不会再出现建议。
 
 要修改 Zeabur 开源版安装的组件的设置值，请点击组件，改好后点击**保存变更**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
 
@@ -183,6 +185,10 @@ spec:
 
 要复原这项设置，从文件的 `valuesContent` 中移除这几行再保存。集群会重新应用这个文件，helm-controller 随后升级 Chart，不再带这项设置。文件里的其他设置都会保留。
 
+## 查看服务受到的攻击
+
+服务**概览**的**安全**会写出最近 7 天有几个地址攻击它的域名，以及最近一次攻击做了什么。CrowdSec 从 Traefik 的访问日志得知被攻击的是哪个域名，所以访问日志必须是 JSON 格式。Zeabur 开源版安装的 Traefik 已经设为 JSON；用其他方式安装时，把访问日志的格式设为 `format: json`。不是 JSON 的话就不会有这一行，但封禁中的地址仍然列在**集群** → **安全**。
+
 ## 解除封禁
 
 如果有访客打不开你的网站，可能是被 CrowdSec 封禁了。请到**集群** → **安全**，**拦截攻击**会列出封禁中的地址、封禁原因和解除时间，封禁功能不正常时也会说明。
@@ -229,6 +235,10 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v3/` 下载 Zeabur Catalog�
 ## 常见失败
 
 - 组件页显示权限不足：将页面列出的缺失权限交给集群管理员。
+
+### 让 CrowdSec 能解析访问日志
+
+CrowdSec 从 Traefik 的访问日志中发现攻击，日志必须是 JSON 格式。请把 Traefik chart 的 `accessLog.format` 设为 `json`；v41 之前的 chart，这个设置叫 `logs.access.format`。如果 Traefik 是用 Zeabur 开源版安装的，请看[修改组件的设置值](#修改组件的设置值)；如果是 K3s 或 RKE2 内置的，请看[修改内置组件的设置](#修改内置组件的设置)。
 
 ### 排查安装问题
 

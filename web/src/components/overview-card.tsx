@@ -20,6 +20,41 @@ export function OverviewCard({ children }: { children: ReactNode }) {
   )
 }
 
+/** One of the cards under the numbers: its name, what stands beside it, and its rows. */
+export function OverviewPart({
+  id,
+  title,
+  aside,
+  className,
+  children,
+}: {
+  id: string
+  title: string
+  /** When it was, or the link to the rest. */
+  aside?: ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className={cn(
+        "flex min-w-0 scroll-mt-4 flex-col overflow-hidden rounded-lg border border-main bg-card",
+        className,
+      )}
+    >
+      <header className="flex min-h-11 items-center justify-between gap-4 px-5 pt-2">
+        <h3 id={`${id}-title`} className="min-w-0 truncate text-sm font-medium text-main">
+          {title}
+        </h3>
+        {aside ? <div className="flex shrink-0 text-xs text-secondary">{aside}</div> : null}
+      </header>
+      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+    </section>
+  )
+}
+
 export function OverviewState({
   health,
   word,
@@ -27,8 +62,9 @@ export function OverviewState({
   actions,
   children,
 }: {
-  health: Health
-  word: string
+  /** With `word`, where the page's bar does not say the state. */
+  health?: Health
+  word?: string
   /** One line: since when, or why. */
   since?: ReactNode
   /** Two buttons at most. */
@@ -44,11 +80,13 @@ export function OverviewState({
       className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 px-5 py-5"
     >
       <div className="min-w-0 flex-1 basis-60">
-        <SummaryCardStatus tone={health}>
-          <SummaryCardWord>
-            <SwapText>{word}</SwapText>
-          </SummaryCardWord>
-        </SummaryCardStatus>
+        {health && word ? (
+          <SummaryCardStatus tone={health}>
+            <SummaryCardWord>
+              <SwapText>{word}</SwapText>
+            </SummaryCardWord>
+          </SummaryCardStatus>
+        ) : null}
         {since ? <SummaryCardSince>{since}</SummaryCardSince> : null}
         {children}
       </div>
@@ -58,31 +96,37 @@ export function OverviewState({
 }
 
 export function OverviewFacts({ children }: { children: ReactNode }) {
-  return <dl className="divide-y divide-main border-t border-main empty:hidden">{children}</dl>
+  const { locale } = useI18n()
+  return (
+    <dl
+      className={cn(
+        "divide-y divide-main border-t border-main first:border-t-0 empty:hidden",
+        labelled[locale].list,
+      )}
+    >
+      {children}
+    </dl>
+  )
 }
 
 /** English names a fact in more letters than Chinese does, so on a phone the name goes above. */
+const inColumns = {
+  list: "fact-columns",
+  row: "col-span-2 grid grid-cols-subgrid",
+  label: "min-w-16",
+}
 const labelled = {
-  en: { row: "flex-col @md:flex-row @md:gap-4", label: "@md:w-fact-label" },
-  "zh-TW": { row: "gap-4", label: "w-16" },
-  "zh-CN": { row: "gap-4", label: "w-16" },
+  en: { list: "", row: "flex flex-col @md:flex-row @md:gap-4", label: "@md:w-fact-label" },
+  "zh-TW": inColumns,
+  "zh-CN": inColumns,
 }
 
-export function OverviewFact({
-  label,
-  wide = false,
-  children,
-}: {
-  label: ReactNode
-  /** Room for a longer name, as in a list of its own. */
-  wide?: boolean
-  children: ReactNode
-}) {
+export function OverviewFact({ label, children }: { label: ReactNode; children: ReactNode }) {
   const { locale } = useI18n()
   const { row, label: width } = labelled[locale]
   return (
-    <div className={cn("flex min-w-0 px-5 py-2", row)}>
-      <dt className={cn("shrink-0 py-1 text-sm text-secondary", wide ? "w-24" : width)}>{label}</dt>
+    <div className={cn("min-w-0 px-5 py-2", row)}>
+      <dt className={cn("shrink-0 py-1 text-sm text-secondary", width)}>{label}</dt>
       <dd className="flex max-w-full min-w-0 flex-1 flex-col items-start gap-0.5">{children}</dd>
     </div>
   )

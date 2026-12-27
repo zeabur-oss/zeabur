@@ -168,6 +168,9 @@ pub struct BackupSpec {
     /// When it runs; once when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<Schedule>,
+    /// The time zone of the backup CronJob.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// How long backups stay, such as `720h`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_retention: Option<String>,

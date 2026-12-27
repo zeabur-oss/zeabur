@@ -4,6 +4,8 @@
 //! [`ServiceStatus`] and each pod's health, and the project list counts the same values, so the
 //! web interface and every count agree.
 //!
+//! Ignore pods from a different Deployment revision. If either revision is unknown, keep the pod.
+//!
 //! 1. A pod that keeps failing makes the service fail: phase `Failed`; or not ready and not
 //!    succeeded, with a waiting or termination reason that means the container keeps failing
 //!    (`CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`, … as `kubectl get pods` shows them);
@@ -33,7 +35,7 @@ use crate::workload::Stage;
 
 /// Waiting and termination reasons that mean a container keeps failing, as the kubelet reports
 /// them in container statuses.
-const FAILING_REASONS: [&str; 9] = [
+pub(crate) const FAILING_REASONS: [&str; 9] = [
     "CrashLoopBackOff",
     "ImagePullBackOff",
     "ErrImagePull",
@@ -126,10 +128,10 @@ pub fn pod_health(pod: &PodSummary, now: Option<Timestamp>) -> Health {
 /// The status of a service made of `workload` at `stage` and its `pods`, read at `now` (see
 /// [`failing`]).
 #[must_use]
-pub fn status(
+pub fn status<'a>(
     workload: &WorkloadSummary,
     stage: Stage,
-    pods: &[PodSummary],
+    pods: impl IntoIterator<Item = &'a PodSummary>,
     now: Option<Timestamp>,
 ) -> ServiceStatus {
     let of = |health, word| ServiceStatus {
@@ -143,7 +145,7 @@ pub fn status(
         && matches!(stage, Stage::Progressing | Stage::Failed)
         && workload.replicas.is_some_and(|r| r.ready > 0);
     if let Some(pod) = pods
-        .iter()
+        .into_iter()
         .find(|pod| stage != Stage::Completed && !pod.terminating && failing(pod, now))
     {
         let word = if serving {

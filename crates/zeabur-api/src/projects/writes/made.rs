@@ -1,5 +1,5 @@
 //! What a plan reads before it deletes a database with what Zeabur made for it (`Delete { owned:
-//! true }` on an object that is not a workload): the objects of the kinds Zeabur makes for a
+//! true }` on a database or an object store): the objects of the kinds Zeabur makes for a
 //! database (`zeabur_modules::databases::MADE`) that carry
 //! one of [`LABELS`], and the project's databases and object stores, which may still name one of
 //! them. A refused list is named in the plan; a resource the cluster does not serve has nothing to
@@ -109,6 +109,28 @@ fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option
 /// name one that is neither a database nor an object store.
 pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError> {
     for (at, change) in request.changes.iter().enumerate() {
+        if let Change::Delete {
+            resource,
+            name,
+            owned: true,
+            ..
+        } = change
+            && zeabur_plan::workload_of(resource, name).is_none()
+            && !titled(resource)
+        {
+            return Err(ApiError::from(Problem {
+                at: Some(ProblemAt {
+                    change: at,
+                    line: None,
+                    field: Some("owned".to_owned()),
+                }),
+                summary: zeabur_model::Message::new("problem.summary.ownedUnsupported"),
+                ..Problem::new(
+                    Kind::Refused,
+                    "Only workloads, databases and object stores support `owned`. Leave it out to delete this object.",
+                )
+            }));
+        }
         let refusal = if let Change::RestartRoot { resource, name } = change
             && !restarts(resource)
         {

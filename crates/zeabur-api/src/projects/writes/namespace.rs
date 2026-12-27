@@ -52,7 +52,7 @@ pub(super) async fn compute_namespace(
     };
     zeabur_plan::plan(
         Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: namespace.as_ref(),
                 ..Reads::default()
             },

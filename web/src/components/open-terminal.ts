@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { toProblem, type Schemas } from "@/api/client"
-import { accountQuery } from "@/api/members"
+import { sessionQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { failureOf } from "@/components/plan/failure"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
@@ -13,7 +13,7 @@ import { openingKey, openingTerminals, terminalCommand } from "@/lib/terminal-co
 import type { Database } from "@/model/databases"
 import { podRuns, type Service } from "@/model/service"
 
-export const useOwnTerminal = () => useQuery(accountQuery).data?.ownTerminal ?? undefined
+export const useOwnTerminal = () => useQuery(sessionQuery).data?.ownTerminal ?? undefined
 
 /** Whether a terminal in this container's pod or on this server is being opened outside the page. */
 export const useOpening = (kind: "container" | "server", name: string) =>

@@ -23,7 +23,7 @@ mod tests {
         .unwrap();
         let web = json!({
             "apiVersion": "apps/v1", "kind": "Deployment",
-            "metadata": {"name": "web", "namespace": "shop", "resourceVersion": "41",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "u", "resourceVersion": "41",
                          "annotations": {"deployment.kubernetes.io/revision": "2"}},
             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
                 "template": {"metadata": {"labels": {"app": "web"}},
@@ -236,6 +236,24 @@ mod tests {
             "{changes}"
         );
         assert!(!planned.to_string().contains("aHVudGVyMg=="), "{planned}");
+    }
+
+    #[tokio::test]
+    async fn adding_a_secret_key_requires_a_free_name() {
+        let cluster = cluster();
+        let add = |key: &str| {
+            json!([{"op":"data","kind":"Secret","name":"web-secret",
+            "changes":[{"op":"add","key":key,"value":"new"}]}])
+        };
+        let (status, body) = send(
+            &app(&cluster),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes":add("user")})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        plan_and_apply(&cluster, add("mode")).await;
     }
 
     /// A Secret's key changes are one JSON patch that sets `stringData` and removes keys of

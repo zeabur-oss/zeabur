@@ -15,7 +15,7 @@ import {
   missingRights,
   UnreadList,
 } from "@/components/refused"
-import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
+import { inServiceTabs, pauseKinds, refusedPlaces, restartKinds } from "@/routes/project/data"
 import { resourceOf } from "@/lib/status"
 
 const kubernetes = { code: 403, reason: "Forbidden", message: "nodes is forbidden" }
@@ -57,6 +57,15 @@ test("an incomplete build read warns even without a service or run", () => {
   expect(render(createElement(BuildWarning, { errors: [] }))).toBe("")
 })
 
+test("Pause needs schedules too, and neither bulk action needs pods or jobs", () => {
+  const errors = ["pods", "statefulsets.apps", "cronjobs.batch", "jobs.batch"].map(unreadable)
+  expect(refusedAmong(errors, restartKinds).map(resourceOf)).toEqual(["statefulsets.apps"])
+  expect(refusedAmong(errors, pauseKinds).map(resourceOf)).toEqual([
+    "statefulsets.apps",
+    "cronjobs.batch",
+  ])
+})
+
 describe("A refusal", () => {
   test("is a quiet line, while every other problem is an alert", () => {
     const html = render(createElement(Problem, { problem: problem("forbidden", true) }))
@@ -96,8 +105,19 @@ describe("A refusal", () => {
         errors: [unreadable("secrets"), unreadable("configmaps")],
       }),
     )
-    expect(html).toMatch(/Viewing Secrets and ConfigMaps needs more permissions\./)
+    expect(html).toMatch(/Viewing secrets and config files needs more permissions\./)
     expect(render(createElement(RefusedKinds, { errors: [] }))).toBe("")
+  })
+
+  test("keeps technical names out of the explanation even for an unfamiliar kind", () => {
+    const errors = [
+      "ingresses.networking.k8s.io",
+      "httproutes.gateway.networking.k8s.io",
+      "widgets.example.org",
+    ].map(unreadable)
+    const html = render(createElement(RefusedKinds, { errors }))
+    expect(html).toContain("Viewing public domains and other data needs more permissions.")
+    expect(html).not.toContain("widgets.example.org")
   })
 
   test("names the right that the refused request needs", () => {
@@ -109,7 +129,7 @@ describe("A refusal", () => {
 
 test("in the place of a list, says why it was not read, whatever the reason", () => {
   const refused = render(createElement(UnreadList, { error: unreadable("backups.velero.io") }))
-  expect(refused).toMatch(/Viewing backups\.velero\.io needs more permissions\./)
+  expect(refused).toMatch(/Viewing backups needs more permissions\./)
   const failed = { code: 503, reason: "ServiceUnavailable", message: "etcd is away" }
   expect(render(createElement(UnreadList, { error: failed }))).toContain("data-unusable")
 })

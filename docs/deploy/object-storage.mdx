@@ -23,10 +23,10 @@ Open **Create service** → **Object storage** and fill in:
 
 | Field | What to enter |
 | --- | --- |
-| **Name** | For example, `files`. Use up to 30 characters, starting with a lowercase letter. Use lowercase letters, numbers, and hyphens. |
-| **Storage** | The volume size for file data. Defaults to `10Gi`. |
-| **Bucket** | For example, `uploads`. Leave it blank to add a bucket later. Use 3 to 63 lowercase letters, numbers, or hyphens, starting and ending with a letter or number. |
-| Storage class | Choose where to store the files. Whether you can expand the capacity depends on the storage class. |
+| **Name** | For example, `files`. Use up to 30 characters, starting with a lowercase letter. Use lowercase letters, numbers, and hyphens, and end with a letter or number. |
+| **Disk size** | The volume size for file data. Defaults to `10Gi`. |
+| **Bucket** | For example, `uploads`. Leave it blank to add a bucket later. Use 3 to 63 lowercase letters, numbers, dots, or hyphens, starting and ending with a letter or number. |
+| **More settings** → **Storage class** | Choose where to store the files. Whether you can expand the capacity depends on the storage class. |
 
 The capacity field sets the volume server's data storage. The master and filer each also have 1 GiB of persistent storage.
 
@@ -122,7 +122,7 @@ Deleting a bucket with the `Delete` policy deletes its files. First, use an S3 c
 Open the object storage's **Files** tab, or click **Browse files** in a bucket's row under **Buckets**. Choose another bucket at the top of the sidebar. Zeabur OSS reads and writes the files through the storage's S3 gateway with the storage's keys. The keys stay on the server.
 
 - Files open, move, copy and rename as in the [Files tab of a service](../configure/logs-terminal.mdx#browse-files), with the same keys and menus. S3 has no folders of its own, so a folder can be created and deleted, but not renamed, moved, copied or downloaded.
-- Text up to 1 MB can be viewed and edited, and PNG, JPEG, GIF, WebP and AVIF images can be viewed. Download other files.
+- Text up to 1 MB can be viewed and edited, and PNG, JPEG, GIF, WebP and AVIF images up to 1 MB can be viewed. Download other files.
 - Drop files on the list to upload them. Files larger than 16 MiB are sent in parts. When a name is already in use, you choose to skip the file, keep both, or replace the existing one.
 - Renaming or moving a file copies it to the new key, then deletes the old one. A large file takes a while, and the page shows that it's still running until the storage answers.
 - A folder shows 1,000 files at a time. Click **Load more** to read the rest. The search looks only at the files already loaded.
@@ -348,7 +348,7 @@ spec:
 - S3Identity, S3Credentials, S3Policy, and S3PolicyBinding create the application account `files-app` and give it access to all buckets.
 - Each bucket is a Bucket object named `<object-storage-name>-<bucket-name>`. `spec.name` is the name S3 sees. To add a bucket, create another Bucket object.
 - To specify a storage class, add `storageClassName` to `master.persistence`, `filer.persistence`, and `volume`.
-- To expand capacity, change `spec.volume.requests.storage`, for example, `kubectl -n shop patch seaweed files --type=merge -p '{"spec":{"volume":{"requests":{"storage":"20Gi"}}}}'`.
+- To expand capacity, update the storage request and SeaweedFS volume limits. For `20Gi`, run `kubectl -n shop patch seaweed files --type=merge -p '{"spec":{"master":{"volumeSizeLimitMB":204},"volume":{"maxVolumeCounts":100,"requests":{"storage":"20Gi"}}}}'`.
 
 A key limited to some buckets is another S3Identity and S3Credentials, with an S3Policy that names only those buckets and its S3PolicyBinding. This is `files-cdn`, which can only read `uploads`:
 

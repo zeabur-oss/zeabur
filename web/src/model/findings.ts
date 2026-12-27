@@ -25,6 +25,14 @@ export function findingsOf(
   }
 }
 
+/** The most serious of `alerts`, and the newest of those. */
+export const worstAlert = (alerts: Alert[]): Alert | undefined =>
+  alerts.toSorted(
+    (a, b) =>
+      severities.indexOf(a.severity) - severities.indexOf(b.severity) ||
+      (b.happenedAt ?? "").localeCompare(a.happenedAt ?? ""),
+  )[0]
+
 /** Something it did is at least a warning, whatever Falco's severity: it happened. */
 export const behaviorHealth = (severity: Schemas.FalcoSeverity): Health =>
   alertHealth[severity] === "fail" ? "fail" : "warn"

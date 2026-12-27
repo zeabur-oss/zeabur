@@ -450,10 +450,15 @@ expect identity "$out" '[select(.kind == "Ingress") | .metadata.annotations["cer
   "letsencrypt identity.example.test,letsencrypt zeabur.example.test"
 expect full "$(render_all -f "$chart/ci/full-values.yaml")" '[select(.kind == "OAuthClient" or .metadata.namespace == "zeabur-identity")] | length' 0
 
+# Helm renders the CRD Job on install too, but runs it only before an upgrade.
+crd_job='select(.kind == "Job" and .metadata.name == "zeabur-identity-crds") | .metadata.annotations."helm.sh/hook"'
+expect identity "$out" "$crd_job" pre-upgrade
+expect identity "$(render_all -f "$chart/ci/minimal-values.yaml" --is-upgrade)" "$crd_job" pre-upgrade
+
 # The components are installed once, after `helm install`, in order, by a Job that is not a Helm
 # hook, so its failure does not fail the release. Its cluster-admin binding is gone when it
 # succeeds, and an upgrade renders none of it.
-hook='select(.metadata.annotations."helm.sh/hook")'
+hook='select(.metadata.annotations."helm.sh/hook" and .metadata.name != "zeabur-identity-crds")'
 expect components "$out" "[$hook | .kind + \"/\" + .metadata.name] | sort | join(\",\")" \
   "Job/zeabur-identity-setup,Role/zeabur-identity-setup,RoleBinding/zeabur-identity-setup,ServiceAccount/zeabur-identity-setup"
 # In Argo CD the binding also goes when the Job failed; the Job stays, for its log.

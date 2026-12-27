@@ -200,7 +200,7 @@ mod tests {
             .collect();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     secret_values: &secrets,
                     objects: &objects,
                     ..Reads::default()
@@ -387,7 +387,7 @@ mod tests {
             prop_assume!(specs.iter().all(|s| !s.hosts.contains(&new)));
             let snapshot = build(&specs);
             let before = project(&snapshot);
-            let plan = planned(&snapshot, vec![Change::AddDomain(zeabur_plan::AddDomainChange { workload: deployment(&target), hostname: new.clone(), certificate: None, parent: None })]);
+            let plan = planned(&snapshot, vec![Change::AddDomain(zeabur_plan::AddDomainChange { workload: deployment(&target), hostname: new.clone(), certificate: None, ingress: false, parent: None })]);
             prop_assert_eq!(plan.objects.len(), 1, "one write for one object");
             let projected = project(&after(&snapshot, &plan));
             let mut expected = specs[0].hosts.clone();
@@ -652,7 +652,7 @@ mod tests {
             let secrets = BTreeMap::new();
             let result = plan(
                 Input {
-                    reads: Reads { secret_values: &secrets, ..Reads::default() },
+                    reads: &Reads { secret_values: &secrets, ..Reads::default() },
                     ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
                 },
                 &request,

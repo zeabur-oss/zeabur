@@ -492,7 +492,7 @@ fn graph(case: &Case) -> Result<Prediction, String> {
         })
         .collect::<Result<_, _>>()?;
     let mut projected = project(&snapshot);
-    with_http_routes(&mut projected, &routes);
+    with_http_routes(&mut projected, &routes, &snapshot.services);
     for service in &projected.services {
         let workload = format!(
             "{}/{}",

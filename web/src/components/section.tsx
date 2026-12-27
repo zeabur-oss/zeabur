@@ -91,24 +91,26 @@ export function Entry({
 }: {
   health: Health
   title: ReactNode
-  /** The next step, at the right edge; under the text on a phone. */
+  /** The next step, at the right edge; under the text where both don't fit. */
   action?: ReactNode
   children?: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-x-6 gap-y-3 px-5 py-4 sm:flex-row sm:items-center">
-      <div className="relative flex min-w-0 flex-1 flex-col gap-1.5 pl-4.75 type-body">
-        <span className="absolute left-0 flex h-5 items-center">
+    <div className="px-5 py-4">
+      <div className="relative flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3 pl-4.75">
+        <span className="absolute top-0 left-0 flex h-5 items-center">
           <StatusDot health={health} />
         </span>
-        <p className="text-sm font-medium break-words text-main">{title}</p>
-        {children}
-      </div>
-      {action ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:flex-row-reverse max-sm:justify-end max-sm:pl-4.75">
-          {action}
+        <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1.5 type-body">
+          <p className="text-sm font-medium break-words text-main">{title}</p>
+          {children}
         </div>
-      ) : null}
+        {action ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:w-full max-sm:flex-row-reverse max-sm:justify-end">
+            {action}
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }

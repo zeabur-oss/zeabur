@@ -30,6 +30,7 @@ pub(crate) mod certificates;
 mod creations;
 mod deletions;
 mod edits;
+mod files;
 mod made;
 mod namespace;
 mod pods;
@@ -291,11 +292,7 @@ async fn compute_changes(
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
     let gateways = if wanted.gateways {
-        match super::gateways::attachable(cluster, project).await {
-            Ok(gateways) => Some(gateways),
-            Err(error) if error.is_refused() => None,
-            Err(error) => return Err(ApiError::from(error.into_problem("the Gateways"))),
-        }
+        super::gateways::attachable(cluster, project).await.ok()
     } else {
         Some(Vec::new())
     };
@@ -309,7 +306,8 @@ async fn compute_changes(
     };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let mut objects = edited_objects(cluster, project, request, resume, wanted.builds).await?;
+    let (mut objects, runs) =
+        edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
     let reclaim_policies =
@@ -324,17 +322,18 @@ async fn compute_changes(
             snapshot: &snapshot,
             http_routes: &routes,
             now,
-            reads: Reads {
+            reads: &Reads {
+                file_modes: &files::modes(cluster, &snapshot, request).await?,
                 secret_values: &secret_values,
                 releases: &releases,
                 objects: &objects,
+                build_runs: runs.as_deref(),
                 reclaim_policies: &reclaim_policies,
-                namespace: None,
-                deletion: None,
                 issuers: &issuers,
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
                 made: made.as_ref(),
+                ..Reads::default()
             },
             cluster: ClusterInputs {
                 gateways: gateways.as_deref(),
@@ -566,7 +565,7 @@ async fn build_plan(
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
     let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
     plan.warnings.extend(unproven);
-    let risk = risk::weigh_plan(&request.changes, &plan.objects, &preview);
+    let risk = risk::weigh_plan(&opened.changes, &plan.objects, &preview);
     let gaps = if from_yaml {
         creations::gaps(project, &plan)
     } else {
@@ -693,7 +692,7 @@ async fn apply_writes(
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
     check_takes(cluster.as_ref(), project, &mut writes).await?;
-    fill(cluster.as_ref(), project, &mut writes).await?;
+    fill(cluster.as_ref(), project, &changes, &mut writes).await?;
     let applied = write_plan(&cluster, project, &writes).await?;
     if class == PlanClass::DeleteProject {
         project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
@@ -919,12 +918,20 @@ async fn check_takes(
 async fn fill(
     cluster: &dyn Cluster,
     project: &str,
+    changes: &PlanRequest,
     writes: &mut [ReviewedWrite],
 ) -> Result<(), ApiError> {
     for reviewed in writes {
         let mut values = Vec::new();
         for fill in &reviewed.fills {
             match fill {
+                Fill::KeptFile { change } => {
+                    files::fill(
+                        &reviewed.target,
+                        &mut reviewed.write,
+                        changes.changes.get(*change),
+                    )?;
+                }
                 Fill::DeployKey => values.push((
                     zeabur_plan::SSH_PRIVATE_KEY.to_owned(),
                     deploy_keys::private_key(project)?,

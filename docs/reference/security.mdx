@@ -18,7 +18,7 @@ Zeabur OSS's own account is the ServiceAccount the chart creates, and its replic
 
 Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
 
-The only secrets Zeabur OSS itself holds are the OAuth client secret and the plan key. The chart only accepts a client secret created in advance as a Kubernetes Secret. It doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
+The only secrets Zeabur OSS itself holds are the OAuth client secret and the plan key. With bundled Zeabur Identity, the chart creates the client secret. With an external issuer, create it as a Kubernetes Secret first. The chart doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
 
 By default, admin accounts sign in with a passkey, or with a password and a code from an authenticator app. You can change this in [Sign-in settings](./permissions.mdx#sign-in-settings). Once signed in, they have full access to the entire cluster, with no further confirmation step. By default, sessions end after 1 hour of inactivity, or 15 minutes for admin accounts when set that way or when AAL3 is on. The default maximum session duration is 12 hours. Tokens refresh automatically until then. For account types, timeouts, and AAL3, see [Permissions](./permissions.mdx#admin-accounts-and-regular-accounts).
 
@@ -58,7 +58,7 @@ From the time you delete `zeabur-identity-internal-tls` until the API server tru
 
 To limit dashboard access to team members, put Tailscale or Cloudflare Zero Trust in front of it. Sign-in and Kubernetes permission checks stay the same. The VPN only controls who can reach the sign-in page.
 
-Sign-in requires two domains: the values of `access.zeabur` and `access.identity` in the config file, such as `zeabur.example.com` and `login.example.com`. Members' browsers must be able to reach both.
+Sign-in requires two domains: the hostnames of `publicUrl` and `identity.issuer`, such as `zeabur.example.com` and `login.example.com`. Members' browsers must be able to reach both.
 
 **Tailscale**
 
@@ -79,12 +79,12 @@ TCP 443 stays open, so services' public domains keep working.
 
 Some connections must stay open:
 
-- With `access.mode: domain`, Let's Encrypt uses HTTP-01 validation, so TCP 80 must be open to the internet. You can close it if you switch to DNS-01 for certificate issuance. See [Create an issuer for wildcard domains](../configure/domains.mdx#create-an-issuer-for-wildcard-domains).
+- If Let's Encrypt uses HTTP-01 validation, TCP 80 must be open to the internet. You can close it if you switch to DNS-01 for certificate issuance. See [Create an issuer for wildcard domains](../configure/domains.mdx#create-an-issuer-for-wildcard-domains).
 - On RKE2, nodes join through TCP 9345. Like the Kubernetes API, it doesn't go through the dashboard, so open it only to nodes.
 
 ## Kubernetes API
 
-Zeabur OSS keeps kube-apiserver directly reachable (TCP 6443). It authenticates every request itself, accepting Zeabur Identity tokens and ServiceAccount tokens, and anonymous access is off.
+Zeabur OSS puts nothing in front of kube-apiserver, which usually listens on TCP 6443. kube-apiserver authenticates every request itself and accepts Zeabur Identity tokens and ServiceAccount tokens.
 
 Open 6443 only to what needs the API:
 
@@ -127,7 +127,7 @@ When you add a Docker image service, Zeabur OSS reads the image's `User`. It sel
 
 Switching an existing service between **Strict** and **Compatible** affects only that service. It doesn't change namespace labels or require admin rights. Applying the change replaces the service's replicas. The chart's `zeabur-project-namespace` policy still prevents developers from changing namespace labels, including any Pod Security labels.
 
-Projects that an administrator has explicitly set to `restricted` still reject root containers. Service settings display: “This project allows only Strict services, so a Compatible one won't start. Ask an admin to set the project's Pod Security level to baseline.” An administrator must run this once for each affected project's namespace:
+Projects that an administrator has explicitly set to `restricted` still reject root containers. When **Compatible** is selected, service settings display: “This project allows only Strict services, so a Compatible one won't start. Ask an admin to set the project's Pod Security level to baseline.” An administrator must run this once for each affected project's namespace:
 
 ```sh
 kubectl label namespace <ns> \
@@ -187,7 +187,7 @@ Connection rules take effect only if the cluster's network plugin (CNI) supports
 
 ### Allow connections from another project
 
-In the project's **Settings** → **Networking**, select **Let a project in**, or add a NetworkPolicy with kubectl. This example lets all replicas in `blog` connect to all services in `shop`:
+In the project's **Settings** → **Advanced**, click **Edit** next to **Connections from other projects**, choose **Only allowed projects**, select the project, and save. You can also add a NetworkPolicy with kubectl. This example lets all replicas in `blog` connect to all services in `shop`:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -214,7 +214,7 @@ Existing connections can stay open until they end or the service restarts.
 
 ### Existing projects
 
-Projects created before this feature don't have `zeabur-project`. The `cluster-gaps` check in `zeaburctl doctor` lists these projects, and **Limit connections** in the project's suggestions adds it. You can also apply the YAML above directly with kubectl.
+Projects created before this feature don't have `zeabur-project`. The `cluster-gaps` check in `zeaburctl doctor` lists these projects. In the same settings, choose **Only allowed projects**, leave all projects unchecked, and save. You can also use kubectl to apply the `zeabur-project` YAML under **What a new project includes**.
 
 **Developer** users can modify or delete connection rules in their own projects. Deleting `zeabur-project` only opens their own project to other projects. `zeaburctl doctor` keeps flagging it.
 
@@ -228,7 +228,7 @@ Projects in the same cluster don't protect domains from each other. Two projects
 
 The container terminal uses your own `pods/exec` permission. It can read the volumes, secrets, and ServiceAccount tokens mounted in that container.
 
-For containers without a shell, Zeabur OSS adds a debug container. If the replica or container specifies a user, the debug container runs as that user. It drops all capabilities, shares the target container's process namespace through `targetContainerName`, and mounts the target container's volumes at the same paths. Kubernetes doesn't remove ephemeral containers. After you close the terminal, the debug container stays in the replica until the replica is replaced.
+For containers without a shell, Zeabur OSS adds a debug container. If the replica or container specifies a user, the debug container runs as that user. It drops all capabilities, shares the target container's process namespace through `targetContainerName`, and mounts the target container's volumes at the same paths, except those mounted with `subPath` or `subPathExpr`. Kubernetes doesn't remove ephemeral containers. After you close the terminal, the debug container stays in the replica until the replica is replaced.
 
 ### kubectl terminal
 
@@ -256,7 +256,7 @@ Any replica can connect to the VictoriaMetrics store from Zeabur Catalog until y
 
 When Zeabur Proxy is enabled, it reads usage history from the default metrics store. Users must have `get metrics.proxy.zeabur.com` in the namespace. Each query also includes VictoriaMetrics' `extra_label=namespace=<Namespace>`, so it only returns series from that namespace. The Proxy exposes only the query, range query, series, label names, and label values APIs. It rejects export, federate, and TSDB status requests.
 
-When Zeabur Proxy is enabled, users must have `get logs.proxy.zeabur.com` in a namespace to read its historical logs, and queries are limited to that namespace. The chart disables the Proxy by default. Turn it on with `proxy.enabled` when VictoriaLogs or VictoriaMetrics is installed. Without VictoriaLogs, set `proxy.logs.enabled` to false, and the Proxy only provides usage history. The same permission covers the list of requests to the services in that namespace. The Proxy writes that query itself and treats a search as plain text. Direct access to VictoriaLogs bypasses these checks. The VictoriaLogs store from Zeabur Catalog gets the same suggestion under **Suggestions** as the metrics store: its NetworkPolicy lets in only the store's own collector and vmagent, Zeabur OSS, and Zeabur Proxy. Without Zeabur Proxy, Zeabur OSS in the cluster checks `get services/proxy` on the store's Service for each user, then reads the store at its Service address.
+When Zeabur Proxy is enabled, users must have `get logs.proxy.zeabur.com` in a namespace to read its historical logs, and queries are limited to that namespace. The chart disables the Proxy by default. Turn it on with `proxy.enabled` when VictoriaLogs or VictoriaMetrics is installed. Without VictoriaLogs, set `proxy.logs.enabled` to false, and the Proxy only provides usage history. The same permission covers the list of requests to the services in that namespace. The Proxy writes that query itself and treats a search as plain text. Direct access to VictoriaLogs bypasses these checks. The VictoriaLogs store from Zeabur Catalog gets the same suggestion under **Suggestions** as the metrics store: its NetworkPolicy lets in only the store's own collector, vmagent, vmalert, Zeabur OSS, and Zeabur Proxy. Without Zeabur Proxy, Zeabur OSS in the cluster checks `get services/proxy` on the store's Service for each user, then reads the store at its Service address.
 
 ## Secret encryption and access logs
 
@@ -337,7 +337,7 @@ sudo grep '"resource":"secrets"' /var/lib/rancher/k3s/server/logs/audit.log \
 
 On RKE2, replace `k3s` with `rke2` in the path. A `watch` records `ResponseStarted` when it begins and `ResponseComplete` only when it ends. A `list` or `watch` of all secrets in a namespace doesn't record a name. Remove the name-filtering line and filter by namespace instead.
 
-With the audit policy below, K3s or RKE2 records audit logs on each server. Only root can read the logs.
+After you enable auditing with an audit policy, K3s and RKE2 keep a separate audit log on each control-plane server. This page assumes the paths and the policy below, and only root can read the log.
 
 | | K3s | RKE2 |
 |---|---|---|

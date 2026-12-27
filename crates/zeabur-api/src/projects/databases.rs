@@ -33,10 +33,10 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::group_with;
-use zeabur_modules::Read;
 use zeabur_modules::database_backups::Current;
 use zeabur_modules::database_standing::{Abilities, standing};
 use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS};
+use zeabur_modules::{Read, mariadb_operator};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -250,6 +250,19 @@ pub(crate) async fn read_found(
             unmanaged: provider.unmanaged,
             restart: provider.restart,
         });
+    }
+    let copies: Vec<_> = items
+        .iter_mut()
+        .filter(|db| mariadb_operator::needs_restore_events(db))
+        .collect();
+    if !copies.is_empty()
+        && let Ok(events) = cluster
+            .list_events(project, mariadb_operator::RESTORE_FAILURES)
+            .await
+    {
+        for copy in copies {
+            mariadb_operator::check_restore(copy, &events);
+        }
     }
     Ok(Found {
         operators,

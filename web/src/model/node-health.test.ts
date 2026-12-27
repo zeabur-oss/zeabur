@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { diskShare, memoryParts, memoryPressure, memoryUsed } from "@/model/node-health"
+import { diskShare, fillHealth, memoryPressure, memoryUsed, nodeFill } from "@/model/node-health"
 import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
@@ -58,6 +58,7 @@ describe("a volume's fill", () => {
 
   test("a StatefulSet's replicas: the fullest claim counts, others' claims do not", () => {
     const items = [
+      volume("data", 10, 0),
       volume("data-db-0", 10, 8),
       volume("data-db-1", 10, 0.5, "fail"),
       volume("data-db-2", 10, 6),
@@ -96,22 +97,8 @@ describe("a volume's fill", () => {
   })
 })
 
-describe("memory split", () => {
-  const node = {
-    memory: {
-      systemBytes: GiB,
-      componentsBytes: 2 * GiB,
-      servicesBytes: 3 * GiB,
-      freeBytes: 2 * GiB,
-    },
-    conditions: [{ type: "MemoryPressure", status: "True" }],
-  } as Schemas.NodeView
-
-  test("is system, components, services and free, in that order", () => {
-    expect(memoryParts(node)).toEqual([GiB, 2 * GiB, 3 * GiB, 2 * GiB])
-    expect(memoryParts({ ...node, memory: undefined })).toBeUndefined()
-  })
-
+describe("memory pressure", () => {
+  const node = { conditions: [{ type: "MemoryPressure", status: "True" }] } as Schemas.NodeView
   test("pressure is the kubelet's condition when it is True", () => {
     expect(memoryPressure(node)).toBe(true)
     expect(
@@ -140,4 +127,26 @@ describe("a node with a system reserve (#1854)", () => {
     expect(memoryPressure(node(3600, "True"))).toBe(true)
     expect(memoryUsed(node(3600, "True"))).toBeCloseTo(0.606)
   })
+})
+
+test("measured usage warns and becomes critical at the server's thresholds", () => {
+  for (const [room, percent, expected] of [
+    ["memory", 82, "ok"],
+    ["memory", 85, "warn"],
+    ["memory", 91, "warn"],
+    ["memory", 95, "fail"],
+    ["disk", 82, "ok"],
+    ["disk", 85, "warn"],
+    ["disk", 89, "warn"],
+    ["disk", 90, "fail"],
+  ] as const) {
+    const node = {
+      capacity: { memory: "100Mi" },
+      usage: { memory: percent + "Mi" },
+      disk: disk(100, 100 - percent),
+    } as Partial<Schemas.NodeView> as Schemas.NodeView
+    const fill = nodeFill(node, room)
+    if (!fill) throw new Error("Expected a measurement")
+    expect(fillHealth(room, fill)).toBe(expected)
+  }
 })

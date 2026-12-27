@@ -11,7 +11,7 @@ import { useEdit } from "@/components/plan/use-edit"
 import { usePlanner } from "@/components/plan/planner"
 import { NameRow } from "@/components/rename"
 import { useI18n, useT, type Translate } from "@/i18n"
-import { memoryOf, millicoresOf, type Dimension } from "@/lib/amount"
+import { exactBytes, memoryOf, millicoresOf, type Dimension } from "@/lib/amount"
 import { formatAgo } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
@@ -21,6 +21,7 @@ import {
   computeOf,
   computeValid,
   dimensionOf,
+  exceededMemoryMax,
   replicasProblem,
   type AmountKey,
   type Compute as ComputeValues,
@@ -56,26 +57,29 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const { rule, loading, unread } = useScaling(project, service)
+  const { rule, horizontal, loading, unread, manual } = useScaling(project, service)
+  const maximum = useQuery(usageQuery(project)).data?.maxMemoryLimitBytes ?? undefined
   const now = computeOf(service)
   // Two edits, so that a change of an amount does not hold the number of replicas.
   const replicas = useEdit(rule ? String(lowest(rule)) : now.replicas)
   const containers = useEdit(now.containers)
   const before = { replicas: replicas.before, containers: containers.before }
   const values = { replicas: replicas.value, containers: containers.value }
-  // With hours, the number is part of the rule that keeps them.
-  const fixed = (compute: ComputeValues) => (rule ? { ...compute, replicas: undefined } : compute)
+  const fixed = (compute: ComputeValues) => (manual ? compute : { ...compute, replicas: undefined })
   const changes = readOnly ? [] : computeChanges(workload, fixed(before), fixed(values))
+  const blocked = computeValid(fixed(values), maximum, before)
+    ? undefined
+    : t("form.computeBlocked")
   useHold(
     "compute",
     changes.length > 0
       ? {
           changes,
           said: computeSaid(t, amount, fixed(before), fixed(values)),
-          blocked: computeValid(values) ? undefined : t("form.computeBlocked"),
+          blocked,
           scope: { ops: ["scale", "resources"], workload },
           applied: () => {
-            replicas.applied()
+            if (manual) replicas.applied()
             containers.applied()
           },
         }
@@ -89,6 +93,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
         <>
           <ReplicasRow
             rule={rule}
+            horizontal={horizontal}
             loading={loading}
             unread={unread}
             replicas={values.replicas}
@@ -108,6 +113,11 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           project={project}
           service={service}
           container={container}
+          exceeded={exceededMemoryMax(
+            container.memoryLimit,
+            before.containers[index]?.memoryLimit,
+            maximum,
+          )}
           name={several ? container.name : undefined}
           onChange={(patch) =>
             containers.set(values.containers.map((c, i) => (i === index ? { ...c, ...patch } : c)))
@@ -120,12 +130,14 @@ export function ComputeRows({ project, service }: { project: string; service: Se
 }
 
 function ReplicasRow({
+  horizontal,
   rule,
   loading,
   unread,
   replicas,
   onChange,
 }: {
+  horizontal: boolean
   rule?: Schemas.ScalingRule
   /** Whether a rule sets the replicas is not known yet, so neither is what an edit changes. */
   loading: boolean
@@ -135,13 +147,17 @@ function ReplicasRow({
   onChange: (replicas: string) => void
 }) {
   const t = useT()
-  const problem = replicasProblem(replicas)
+  const automatic = horizontal && !rule
+  const disabled = loading || unread || automatic
+  const problem = disabled ? undefined : replicasProblem(replicas)
   return (
     <SettingRow
       label={t("form.replicas")}
       hint={
         unread ? (
           t("scaling.unread")
+        ) : automatic ? (
+          t("scaling.automatic")
         ) : rule ? (
           <OtherwiseHint rule={rule} replicas={replicas} />
         ) : undefined
@@ -154,7 +170,7 @@ function ReplicasRow({
         mono
         inputMode="numeric"
         aria-label={t("form.replicas")}
-        disabled={loading || unread}
+        disabled={disabled}
         aria-invalid={problem !== undefined}
         className="w-full sm:w-28"
         value={replicas}
@@ -201,12 +217,14 @@ function ContainerRows({
   service,
   container,
   name,
+  exceeded,
   onChange,
 }: {
   project: string
   service: Service
   container: Container
   name?: string
+  exceeded?: number
   onChange: (patch: Partial<TypedAmounts>) => void
 }) {
   const t = useT()
@@ -218,6 +236,7 @@ function ContainerRows({
       <LimitRow
         amounts={container}
         limit="memoryLimit"
+        exceeded={exceeded}
         name={name}
         hint={
           stopped ? (
@@ -254,12 +273,14 @@ function LimitRow({
   amounts,
   limit,
   name,
+  exceeded,
   hint,
   onChange,
 }: {
   amounts: TypedAmounts
   limit: "cpuLimit" | "memoryLimit"
   name?: string
+  exceeded?: number
   hint: ReactNode
   onChange: (patch: Partial<TypedAmounts>) => void
 }) {
@@ -268,18 +289,20 @@ function LimitRow({
   const { amount } = useQuantityFormat()
   const problem = amountProblem(amounts, limit)
   const label = t(`form.${limit}`)
+  const error =
+    exceeded !== undefined ? t("form.memoryMaximum", exactBytes(exceeded).join(" ")) : word(problem)
   return (
     <SettingRow
       label={label}
       container={name}
       hint={hint}
-      error={word(problem)}
+      error={error}
       value={amounts[limit] ? amount(amounts[limit], dimensionOf(limit)) : t("form.unlimited")}
     >
       <AmountInput
         dimension={dimensionOf(limit)}
         aria-label={name ? `${label} ${name}` : label}
-        aria-invalid={problem !== undefined}
+        aria-invalid={error !== undefined}
         className="w-full sm:w-28"
         value={amounts[limit]}
         placeholder={t("form.unlimited")}

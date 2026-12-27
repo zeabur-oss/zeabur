@@ -424,6 +424,7 @@ pub fn findings(
         };
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
+            time_zone: None,
             error: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
             name: format!("{namespace}/{object_name}"),
@@ -535,6 +536,7 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         restore_from: None,
         location: None,
         location_unknown: false,
+        recorded: None,
         error: None,
     };
     let backup = match try_parsed::<Backup>(object) {

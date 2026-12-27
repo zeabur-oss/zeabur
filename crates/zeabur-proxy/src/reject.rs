@@ -39,6 +39,9 @@ pub enum Reject {
     /// `limit` is not a positive integer.
     #[error("limit must be a positive integer")]
     InvalidLimit,
+    /// The requested page exceeds the configured limit.
+    #[error("The proxy accepts a limit of at most {0}.")]
+    LimitExceeded(u32),
     /// `step` is not a whole number of seconds from 1, or makes too many points.
     #[error("step must be whole seconds from 1, with at most 11000 points in the range")]
     InvalidStep,
@@ -57,6 +60,9 @@ pub enum Reject {
     /// kube-apiserver could not answer the access review in time.
     #[error("kube-apiserver did not answer the access review")]
     Unavailable,
+    /// The name of the backend's Service does not resolve, so there is no such Service.
+    #[error("the backend is not installed")]
+    NoBackend,
     /// The backend failed or did not answer in time.
     #[error("the backend did not answer")]
     Backend,
@@ -68,7 +74,7 @@ impl Reject {
     pub const fn status(self) -> StatusCode {
         match self {
             Self::NoToken | Self::Unauthenticated => StatusCode::UNAUTHORIZED,
-            Self::UnknownBackend => StatusCode::NOT_FOUND,
+            Self::UnknownBackend | Self::NoBackend => StatusCode::NOT_FOUND,
             Self::Method
             | Self::Path
             | Self::UnknownParameter
@@ -77,6 +83,7 @@ impl Reject {
             | Self::InvalidNamespace
             | Self::InvalidTime
             | Self::InvalidLimit
+            | Self::LimitExceeded(_)
             | Self::InvalidStep
             | Self::InvalidQuery
             | Self::InvalidFilter => StatusCode::BAD_REQUEST,
@@ -100,12 +107,13 @@ impl Reject {
             Self::MissingNamespace => "missing_namespace",
             Self::InvalidNamespace => "invalid_namespace",
             Self::InvalidTime => "invalid_time",
-            Self::InvalidLimit => "invalid_limit",
+            Self::InvalidLimit | Self::LimitExceeded(_) => "invalid_limit",
             Self::InvalidStep => "invalid_step",
             Self::InvalidQuery => "invalid_query",
             Self::InvalidFilter => "invalid_filter",
             Self::Forbidden => "forbidden",
             Self::Unavailable => "unavailable",
+            Self::NoBackend => "no_backend",
             Self::Backend => "backend",
         }
     }

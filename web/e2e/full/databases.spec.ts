@@ -4,7 +4,7 @@ import { promisify } from "node:util"
 import type { Page } from "@playwright/test"
 
 import type { ObjectList, ProjectDatabases, ProjectDocument } from "../../src/api/zeabur.ts"
-import { expect, test } from "../fixtures.ts"
+import { expect, openMore, pageBar, test } from "../fixtures.ts"
 import { deployForm, invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
 // Databases by role: a Developer creates a database, backs it up to S3 and restores the backup into
@@ -248,20 +248,40 @@ async function run(page: Page, db: Engine, name: string, script: string): Promis
  * the page offers. The Percona operator may start the first one before the new database's backup
  * agent listens, and gives up: https://github.com/zeabur-oss/zeabur/issues/2293 */
 async function restoreAgainIfFailed(page: Page, copy: string) {
-  let stage: string | undefined
-  await expect(async () => {
-    const answer = await page.request.get(
-      `/api/v1/projects/${encodeURIComponent(project)}/databases`,
-    )
-    const { items } = (await answer.json()) as ProjectDatabases
-    stage = items.find((d) => d.name === copy)?.restored?.stage
-    expect(["restored", "failed"]).toContain(stage)
-  }).toPass({ timeout: 300_000 })
-  if (stage !== "failed") return
-  await page.reload()
-  const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
-  await note.getByRole("button", { name: "Try again" }).click()
-  await apply(page, `Restore the backup into ${copy} again`)
+  type Attempt = {
+    metadata: { uid: string }
+    spec: { clusterName: string }
+    status?: { state?: string }
+  }
+  const seen = new Set<string>()
+  for (let tries = 0; tries <= 3; tries++) {
+    let state: string | undefined
+    await expect
+      .poll(
+        async () => {
+          const raw = await kubectl([
+            "get",
+            "perconaservermongodbrestores.psmdb.percona.com",
+            "-o",
+            "json",
+          ])
+          const { items } = JSON.parse(raw) as { items: Attempt[] }
+          const next = items.find((r) => r.spec.clusterName === copy && !seen.has(r.metadata.uid))
+          state = next?.status?.state
+          if (!next || !state || !["ready", "error", "rejected"].includes(state)) return false
+          seen.add(next.metadata.uid)
+          return true
+        },
+        { timeout: 300_000 },
+      )
+      .toBe(true)
+    if (state === "ready") return
+    if (tries === 3) throw new Error("MongoDB restore ended with " + state)
+    await page.reload()
+    const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
+    await note.getByRole("button", { name: "Try again" }).click()
+    await apply(page, `Restore the backup into ${copy} again`)
+  }
 }
 
 /** Confirms the plan dialog titled `title` with its last button, which names the change. A
@@ -310,13 +330,13 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(databasePage(db.path, db.name))
       await expect(developer.getByRole("heading", { level: 1, name: db.name })).toBeVisible()
       // The first run pulls the database image.
-      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
+      await expect(pageBar(developer).getByRole("status")).toContainText("Running", {
         timeout: 600_000,
       })
     })
 
     await test.step(`the Developer connects ${db.name} to ${service}`, async () => {
-      await developer.getByRole("button", { name: "See connection details" }).click()
+      await developer.getByRole("tab", { name: "Connection" }).click()
       const connect = developer.getByRole("region", { name: "Services that use it" })
       await connect.getByRole("button", { name: "Connect to a service" }).click()
       const drawer = developer.getByRole("dialog", { name: `Connect ${db.name} to services` })
@@ -355,19 +375,14 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     })
 
     await test.step(`the Developer reads ${db.name} as YAML and has a terminal`, async () => {
-      await developer.locator("main header").first().getByRole("button", { name: "More" }).click()
-      await expect(developer.getByRole("menuitem", { name: "Terminal", exact: true })).toBeEnabled()
-      await developer.keyboard.press("Escape")
       await developer.getByRole("tab", { name: "Logs" }).click()
-      await expect(developer.getByRole("tabpanel", { name: "Logs" })).toBeVisible()
+      const logs = developer.getByRole("tabpanel", { name: "Logs" })
+      await logs.getByRole("button", { name: "Log options" }).click()
+      await expect(developer.getByRole("menuitem", { name: "Open terminal" })).toBeEnabled()
+      await developer.keyboard.press("Escape")
       await developer.getByRole("tab", { name: "Settings" }).click()
       await expect(developer.locator("main")).toContainText("kubectl exec")
       await developer.getByRole("link", { name: "Open YAML" }).click()
-      await developer
-        .locator("main")
-        .getByRole("link", { name: new RegExp(`\\b${db.kind}\\b`) })
-        .first()
-        .click()
       const yaml = developer.getByRole("textbox", { name: `YAML of ${db.kind}/${db.name}` })
       await expect(yaml).toContainText(`kind: ${db.kind}`)
       await developer.goto(databasePage(db.path, db.name))
@@ -399,7 +414,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
 
       if (!db.scheduleOnly) {
         // The operator restarts the members with backups first.
-        const now = developer.getByRole("button", { name: "Back up now" })
+        const now = backups.getByRole("button", { name: "Back up now" })
         await expect(now).toBeEnabled({ timeout: 600_000 })
         await now.click()
         await apply(developer, `Back up ${db.name} now`)
@@ -424,7 +439,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await drawer.getByRole("button", { name: "Start restore" }).click()
       await apply(developer, `Restore ${db.name} to a new database named ${copy}`)
       await developer.goto(databasePage(db.path, copy))
-      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
+      await expect(pageBar(developer).getByRole("status")).toContainText("Running", {
         timeout: 600_000,
       })
       if (db.engine === "MongoDB") await restoreAgainIfFailed(developer, copy)
@@ -438,7 +453,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     const viewer = await member(browser, viewerLink, "e2e-db-viewer", zeabur)
     for (const db of engines) {
       await viewer.goto(databasePage(db.path, db.name))
-      await expect(viewer.getByRole("region", { name: "Status" })).toContainText("Running", {
+      await expect(pageBar(viewer).getByRole("status")).toContainText("Running", {
         timeout: 60_000,
       })
       const connect = viewer.getByRole("tabpanel", { name: "Overview" })
@@ -454,16 +469,14 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(viewer.getByRole("tabpanel", { name: "Connection" })).toContainText(
         "Only the Developer role and above can see it.",
       )
-      await viewer.locator("main header").first().getByRole("button", { name: "More" }).click()
-      // A closed item has the reason in its name.
-      await expect(
-        viewer.getByRole("menuitem", { name: /^Terminal.*don't have permission/ }),
-      ).toBeDisabled()
+      await openMore(viewer)
+      await expect(viewer.getByRole("menuitem", { name: "YAML" })).toBeVisible()
+      await expect(viewer.getByRole("menuitem", { name: /Terminal|Delete|Rename/ })).toHaveCount(0)
       await viewer.keyboard.press("Escape")
       await viewer.getByRole("tab", { name: "Backups" }).click()
       const backups = viewer.getByRole("region", { name: "Backups" })
       await expect(backups).toContainText("Restorable to")
-      const now = viewer.getByRole("button", { name: "Back up now" })
+      const now = backups.getByRole("button", { name: "Back up now" })
       if (db.scheduleOnly) await expect(now).toHaveCount(0)
       else await expect(now).toBeDisabled()
 

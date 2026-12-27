@@ -22,6 +22,44 @@ mod tests {
     use crate::support::{TestApi, grant_offered_role, refused_requests};
     use crate::velero::run_velero;
 
+    #[tokio::test]
+    async fn coverage_reads_velero_once_for_all_projects() {
+        let cluster = velero(vec![
+            schedule(),
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": "now", "namespace": "velero"},
+                "spec": {"includedNamespaces": ["shop"]},
+                "status": {"phase": "InProgress"}
+            })),
+        ]);
+        cluster.update(|s| {
+            for name in ["blog", "shop"] {
+                s.namespaces.push(namespace(
+                    name,
+                    &json!({zeabur_core::names::LABEL_PROJECT: name}),
+                ));
+            }
+        });
+        let recorded = zeabur_kube::recording::Recording::new(cluster);
+        let (status, body) = send(
+            &TestApi::new(&recorded).router(),
+            "GET",
+            "/api/v1/cluster/backups/projects",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["running"], true, "{body}");
+        for call in [
+            "serves velero.io/v1",
+            "list_objects schedules.velero.io velero",
+            "list_objects backups.velero.io velero",
+        ] {
+            assert_eq!(recorded.tally().get(call), Some(&1), "{call}");
+        }
+    }
+
     const SECRET_KEY: &str = "very-secret-access-key";
 
     fn served() -> Vec<ServedResource> {
@@ -965,6 +1003,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn schedule_requires_five_valid_numeric_fields() {
+        let app = app(&with_shop());
+        for cron in ["99 3 * * *", "@daily", "0 */0 * * *", "0 3 * * 1,,2"] {
+            let (status, problem) = plan(&app, &json!({"op":"schedule","cron":cron})).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_checks_exclusions_and_resolves_patterns_from_inventory() {
+        let cluster = with_shop();
+        let _velero = backup_store(&cluster).await;
+        let request = json!({"op":"restore","backup":"zeabur-1","namespace":"shop","into":"copy"});
+        let filters = |spec| {
+            cluster.update(|s| {
+                s.dynamic
+                    .iter_mut()
+                    .find(|obj| obj.metadata.name.as_deref() == Some("zeabur-1"))
+                    .unwrap()
+                    .data["spec"] = spec;
+            });
+        };
+        filters(json!({"includedNamespaces":["*"],"excludedNamespaces":["shop"]}));
+        assert_eq!(
+            plan(&app(&cluster), &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        filters(json!({"includedResources":["configmaps"]}));
+        assert_eq!(
+            plan(&app(&cluster), &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        filters(json!({"includedNamespaces":["sh*"]}));
+        let (status, body) = plan(&app(&cluster), &request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["copy"]["inventory"].is_object());
+        for name in ["", "shop-absent"] {
+            let mut missing = request.clone();
+            missing["namespace"] = json!(name);
+            assert_eq!(
+                plan(&app(&cluster), &missing).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_backup_goes_into_a_new_project_while_the_original_runs() {
         let cluster = with_shop();
         let _velero = backup_store(&cluster).await;
@@ -1818,6 +1903,10 @@ mod tests {
         );
         let (status, gaps) = send(&app, "GET", "/api/v1/projects/shop/gaps", None).await;
         assert_eq!(status, StatusCode::OK, "{gaps}");
+        let (status, live) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{live}");
+        assert_eq!(live["items"][0]["scheduled"], true, "{live}");
+        assert_eq!(live["items"][0]["errors"][0]["code"], 409, "{live}");
     }
 
     /// Velero's resources without its server: Velero is not installed.

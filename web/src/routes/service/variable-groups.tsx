@@ -115,7 +115,7 @@ function NoVariables() {
       framed
     >
       {mayAdd ? (
-        <Button variant="outline" size="sm" onClick={() => editor.add()}>
+        <Button variant="outline" size="sm" onClick={() => editor.view("add")}>
           {t("vars.add")}
         </Button>
       ) : null}
@@ -299,7 +299,11 @@ function ImportedRows({
   if (!keys)
     return (
       <Line
-        name={<span className="type-body">{t("vars.keys", imported.keyCount ?? 0)}</span>}
+        name={
+          <span className="type-body">
+            {imported.keyCount == null ? t("vars.keysUnknown") : t("vars.keys", imported.keyCount)}
+          </span>
+        }
         value={null}
         actions={pending}
       />

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { fieldAt, valuesOf, type KindSchema } from "@/model/kind-schema"
-import { checkYaml, correctionOf, isWarning } from "@/model/yaml-check"
+import { checkYaml, correctionOf, isYamlWarning } from "@/model/yaml-check"
 import { present } from "@/test/present"
 
 const ref = (name: string, description?: string) => ({
@@ -151,7 +151,7 @@ describe("checking an object's YAML", () => {
       nearest: "orders-app",
       line: 7,
     })
-    expect(isWarning(present(problem))).toBe(true)
+    expect(isYamlWarning(present(problem))).toBe(true)
     expect(checkYaml(container(...lines, "      optional: true"), schema, names)).toEqual([])
     expect(checkYaml(container(...lines), schema)).toEqual([])
   })

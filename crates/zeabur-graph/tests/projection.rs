@@ -63,6 +63,22 @@ mod tests {
     }
 
     #[test]
+    fn explicitly_local_route_backends_reach_their_service() {
+        let route = from_value(json!({
+            "apiVersion":"gateway.networking.k8s.io/v1","kind":"HTTPRoute",
+            "metadata":{"name":"entry","namespace":"demo"},
+            "spec":{"hostnames":["site.example"],"rules":[{"backendRefs":[
+               {"name":"web","namespace":"demo","port":80},
+               {"name":"other","namespace":"away","port":80}
+            ]}]}
+        }))
+        .unwrap();
+        let mut project = project(&snapshot(deployment(&json!([])), &json!({})));
+        with_http_routes(&mut project, &[route], &[]);
+        assert_eq!(project.route("entry").unwrap().backends, ["web"]);
+    }
+
+    #[test]
     fn an_http_route_in_maintenance_or_redirecting_still_names_its_service() {
         let mut snapshot = snapshot(deployment(&json!([])), &json!({}));
         snapshot.services = vec![
@@ -85,6 +101,13 @@ mod tests {
             }),
             json!({
                 "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+                "metadata": {"name": "pages", "namespace": "demo"},
+                "spec": {"hostnames": ["pages.example.test"], "rules": [{"backendRefs": [
+                    {"name": "error-pages", "port": 8080}
+                ]}]}
+            }),
+            json!({
+                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
                 "metadata": {"name": "moved", "namespace": "demo"},
                 "spec": {"hostnames": ["moved.example.test"], "rules": [
                     {
@@ -101,13 +124,27 @@ mod tests {
         .into_iter()
         .map(|route| from_value(route).unwrap())
         .collect();
+        let mut without_server = project(&snapshot);
+        with_http_routes(&mut without_server, &routes, &snapshot.services);
+        let ordinary = without_server.route("down").unwrap();
+        assert_eq!(ordinary.maintenance, Vec::<String>::new());
+        assert!(ordinary.backends.iter().any(|b| b == "error-pages"));
+
+        snapshot.services.push(from_value(json!({
+            "metadata": {"name": "error-pages", "namespace": "demo",
+                         "labels": {"zeabur.com/page-server": "true"}},
+            "spec": {"ports": [{"name": "pages", "port": 8080}, {"name": "maintenance", "port": 8081}]}
+        })).unwrap());
         let mut project = project(&snapshot);
-        with_http_routes(&mut project, &routes);
+        with_http_routes(&mut project, &routes, &snapshot.services);
+        let pages = project.route("pages").unwrap();
+        assert_eq!(pages.maintenance, Vec::<String>::new());
+        assert_eq!(pages.backends, ["error-pages"]);
         assert_eq!(project.services[0].route_names, ["down", "moved"]);
         let down = project.route("down").unwrap();
         assert_eq!(down.origin.kind, "HTTPRoute");
         assert_eq!(down.maintenance, ["down.example.test"]);
-        assert_eq!(down.rules.len(), 1);
+        assert_eq!(down.backends, ["web"]);
         assert_eq!(down.rules[0].service, "web");
         let moved = project.route("moved").unwrap();
         assert_eq!(moved.rules[0].service, "web");
@@ -124,7 +161,7 @@ mod tests {
         }))
         .unwrap();
         let mut project = project(&snapshot(deployment(&json!([])), &json!({})));
-        with_http_routes(&mut project, &[route]);
+        with_http_routes(&mut project, &[route], &[]);
         let odd = project.route("odd").unwrap();
         let fields: Vec<_> = odd
             .errors

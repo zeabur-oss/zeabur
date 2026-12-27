@@ -14,7 +14,7 @@ import { useT } from "@/i18n"
 import { useCopied } from "@/lib/copy"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import { BAR_LIMITS, nodeFill, type Fill } from "@/model/node-health"
+import { barLimits, fillHealth, nodeFill, type Fill } from "@/model/node-health"
 import {
   MaintainButton,
   NodeDialog,
@@ -139,12 +139,10 @@ export function useFillText() {
 }
 
 /** The colour of a share in text. */
-export const fullTone = ({ share }: Fill) =>
-  share >= BAR_LIMITS.severe
-    ? "text-fail-strong"
-    : share >= BAR_LIMITS.warning
-      ? "text-warn-strong"
-      : undefined
+export function fullTone(room: Room, fill: Fill) {
+  const health = fillHealth(room, fill)
+  return health === "fail" ? "text-fail-strong" : health === "warn" ? "text-warn-strong" : undefined
+}
 
 /** CPU, memory and disk as bars. A figure nobody measured is a dash, never zero. */
 export function ServerMeters({ node }: { node: NodeView }) {
@@ -158,12 +156,7 @@ export function ServerMeters({ node }: { node: NodeView }) {
           <div key={room} className="contents">
             <dt className="text-secondary">{t(`cluster.${room}`)}</dt>
             <dd>
-              <SegmentedBar
-                value={fill?.share ?? 0}
-                segments={32}
-                warning={BAR_LIMITS.warning}
-                severe={BAR_LIMITS.severe}
-              />
+              <SegmentedBar value={fill?.share ?? 0} segments={32} {...barLimits(room, fill)} />
             </dd>
             <dd className="text-right text-main tabular-nums">
               {fill ? (

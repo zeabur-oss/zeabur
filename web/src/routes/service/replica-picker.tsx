@@ -30,7 +30,7 @@ export function ReplicaPicker({
   const t = useT()
   return (
     <div className="flex max-w-full min-w-0 items-center gap-1 @2xl:flex-col @2xl:items-stretch">
-      {pods.length > 1 || !pod ? (
+      {pods.length > 1 || (!pod && pods.length > 0) ? (
         <Menu>
           <MenuTrigger
             render={

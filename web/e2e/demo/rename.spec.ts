@@ -1,11 +1,12 @@
 import type { Page } from "@playwright/test"
 
-import { expect, test } from "../fixtures"
+import { expect, openMore, test } from "../fixtures"
 
 async function rename(page: Page, from: string, to: string) {
   const main = page.getByRole("main")
-  await main.getByRole("button", { name: `Rename ${from}`, exact: true }).click()
+  await (await openMore(page)).getByRole("menuitem", { name: "Rename" }).click()
   const field = main.getByRole("textbox", { name: "Display name" })
+  await expect(field).toBeFocused()
   await expect(field).toHaveValue(from)
   await field.fill(to)
   await field.press("Enter")
@@ -17,7 +18,7 @@ for (const { what, path, name, title } of [
   { what: "a service", path: "services/Deployment/worker", name: "worker", title: "Night shift" },
   { what: "a database", path: "databases/postgresql/orders", name: "orders", title: "Order book" },
 ])
-  test(`${what} is renamed from its header, and a cleared name returns to the default`, async ({
+  test(`${what} is renamed from its menu, and a cleared name returns to the default`, async ({
     page,
   }) => {
     await page.goto(`/projects/shop/${path}`)
@@ -43,7 +44,7 @@ test("a name being typed in the settings stays while the database gets another o
     .getByRole("region", { name: "Name and deletion" })
     .getByRole("textbox", { name: "Display name" })
   await field.fill("Half typed")
-  await page.getByRole("button", { name: "Rename orders", exact: true }).click()
+  await (await openMore(page)).getByRole("menuitem", { name: "Rename" }).click()
   const title = page.getByRole("textbox", { name: "Display name" }).first()
   await title.fill("Order book")
   await title.press("Enter")
@@ -65,7 +66,7 @@ test("a name being typed in the settings stays while the database gets another o
   await expect(field).toHaveValue("")
 })
 
-test("what Argo CD manages has no pencil, and its settings say where to change it", async ({
+test("what Argo CD manages has no Rename, and its settings say where to change it", async ({
   page,
 }) => {
   await page.route("**/api/v1/projects/shop/databases", async (route) => {
@@ -77,7 +78,10 @@ test("what Argo CD manages has no pencil, and its settings say where to change i
   await page.goto("/projects/shop/databases/postgresql/orders?tab=settings")
   await expect(page.getByText("Managed by Argo CD: change it at its source")).toBeVisible()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("orders")
-  await expect(page.getByRole("button", { name: /^Rename/ })).toHaveCount(0)
+  const menu = await openMore(page)
+  await expect(menu.getByRole("menuitem", { name: /^Refresh/ })).toBeVisible()
+  await expect(menu.getByRole("menuitem", { name: "Rename" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
   await expect(page.getByRole("region", { name: "Name" })).toContainText("orders")
   await expect(page.getByRole("textbox", { name: "Display name" })).toHaveCount(0)
 })

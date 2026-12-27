@@ -60,7 +60,7 @@ export function OwnedChoice({
         {t(service ? "plan.ownedChoiceHint" : "plan.namedDisksHint")}
       </p>
       <ul className="flex flex-col gap-1.5">
-        {offered.map(({ object, selected }) => {
+        {offered.map(({ object, selected, repositoryOnly }) => {
           const id = `owned-${object.kind}-${object.name}`
           return (
             <li key={`${object.kind}/${object.name}`} className="flex items-center gap-2">
@@ -70,11 +70,14 @@ export function OwnedChoice({
                 disabled={disabled}
                 onCheckedChange={(on) => onChoose(toggled(offered, object, on === true))}
               />
-              <Label htmlFor={id} className="min-w-0 flex-1">
+              <Label htmlFor={id} className="min-w-0 flex-1 flex-wrap">
                 <span className="text-muted-foreground">{kindName(t, object.kind)}</span>{" "}
                 <span className="font-mono break-all" translate="no">
                   {object.name}
                 </span>
+                {repositoryOnly ? (
+                  <span className="type-meta text-muted-foreground">{t("builds.alsoPushes")}</span>
+                ) : null}
                 {object.kind === "PersistentVolumeClaim" ? (
                   <span className="type-meta text-muted-foreground">
                     {t("plan.ownedChoiceData")}

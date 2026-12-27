@@ -152,7 +152,7 @@ export function DnsBlock({
       id={id}
       role="group"
       aria-label={t("domain.dnsOf", host)}
-      className="divide-y divide-main overflow-hidden rounded-lg border border-main"
+      className="@container divide-y divide-main overflow-hidden rounded-lg border border-main"
     >
       <div className="flex flex-col gap-1 px-4 py-3">
         <p className="text-sm font-medium text-main">{title}</p>
@@ -189,8 +189,8 @@ export function DnsBlock({
 function RecordCells({ record, was }: { record: DnsRecord; was?: string[] }) {
   const t = useT()
   return (
-    <dl className="grid divide-y divide-main sm:grid-cols-dns-record sm:divide-x sm:divide-y-0">
-      <div className="flex gap-3 px-4 py-3 sm:flex-col sm:gap-1">
+    <dl className="grid divide-y divide-main @2xl:grid-cols-dns-record @2xl:divide-x @2xl:divide-y-0">
+      <div className="flex gap-3 px-4 py-3 @2xl:flex-col @2xl:gap-1">
         <dt className={cellLabel}>{t("domain.record.type")}</dt>
         <dd className="type-mono leading-5 text-main" translate="no">
           {record.type}
@@ -202,14 +202,14 @@ function RecordCells({ record, was }: { record: DnsRecord; was?: string[] }) {
   )
 }
 
-const cellLabel = "w-10 shrink-0 text-xs leading-5 text-secondary sm:w-auto"
+const cellLabel = "w-10 shrink-0 text-xs leading-5 text-secondary @2xl:w-auto"
 
 function CopyCell({ label, value, was }: { label: string; value: string; was?: string[] }) {
   const t = useT()
   const { copied, copy } = useCopied()
   return (
     <div className="group relative flex min-w-0 items-start gap-3 px-4 py-3 transition-colors hover:bg-v2-surface-hover">
-      <div className="flex min-w-0 flex-1 gap-3 sm:flex-col sm:gap-1">
+      <div className="flex min-w-0 flex-1 gap-3 @2xl:flex-col @2xl:gap-1">
         <dt className={cellLabel}>{label}</dt>
         <dd className="min-w-0 leading-5 wrap-anywhere">
           <span className="type-mono text-main" translate="no">

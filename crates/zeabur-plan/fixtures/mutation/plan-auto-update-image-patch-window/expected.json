@@ -101,8 +101,15 @@
         "operations": [
           {
             "op": "test",
-            "path": "/metadata/generation",
-            "value": 4
+            "path": "/metadata/resourceVersion",
+            "value": "52"
+          },
+          {
+            "op": "test",
+            "path": "/metadata/annotations",
+            "value": {
+              "zeabur.com/icon": "redis"
+            }
           },
           {
             "op": "add",
@@ -110,9 +117,26 @@
             "value": "patch"
           },
           {
+            "op": "test",
+            "path": "/metadata/annotations",
+            "value": {
+              "keel.sh/policy": "patch",
+              "zeabur.com/icon": "redis"
+            }
+          },
+          {
             "op": "add",
             "path": "/metadata/annotations/keel.sh~1trigger",
             "value": "poll"
+          },
+          {
+            "op": "test",
+            "path": "/metadata/annotations",
+            "value": {
+              "keel.sh/policy": "patch",
+              "keel.sh/trigger": "poll",
+              "zeabur.com/icon": "redis"
+            }
           },
           {
             "op": "add",

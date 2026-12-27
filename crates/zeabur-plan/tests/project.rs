@@ -47,7 +47,7 @@ mod tests {
         let snapshot = Snapshot::default();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     namespace,
                     ..Reads::default()
                 },
@@ -113,6 +113,7 @@ mod tests {
         assert_eq!(
             operations[1..],
             [
+                json!({"op":"test", "path":"/metadata/labels", "value":stored.pointer("/metadata/labels")}),
                 json!({"op": "add", "path": "/metadata/labels/zeabur.com~1project",
                     "value": "true"})
             ]
@@ -448,7 +449,7 @@ mod tests {
         let snapshot = Snapshot::default();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     namespace: Some(namespace),
                     ..Reads::default()
                 },
@@ -527,7 +528,7 @@ mod tests {
             changes: vec![change],
         };
         let input = Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: Some(&stored),
                 ..Reads::default()
             },
@@ -543,9 +544,9 @@ mod tests {
         assert!(after["metadata"]["labels"].get(LABEL).is_none());
 
         let named = Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: Some(&after),
-                ..input.reads
+                ..*input.reads
             },
             ..input
         };
@@ -566,9 +567,9 @@ mod tests {
         );
         let zeaburs = shop(true);
         let theirs = Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: Some(&zeaburs),
-                ..input.reads
+                ..*input.reads
             },
             ..input
         };
@@ -595,7 +596,7 @@ mod tests {
         };
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     namespace: existing,
                     ..Reads::default()
                 },
@@ -670,7 +671,7 @@ mod tests {
             }];
             plan(
                 Input {
-                    reads: Reads {
+                    reads: &Reads {
                         objects: &reads,
                         ..Reads::default()
                     },

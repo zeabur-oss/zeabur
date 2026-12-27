@@ -40,11 +40,6 @@ const verdict = {
 /** Whether its certificate is one of the checks, so that people reach it over HTTPS. */
 export const hasTls = (route: Route) => route.hops.some((h) => h.step === "certificate")
 
-const secureOf = (route: Route) =>
-  route.hops.some((h) => h.step === "certificate" && h.status === "ok")
-
-export const routeUrl = (route: Route) => `${secureOf(route) ? "https" : "http"}://${route.address}`
-
 /** Each check on the way from the address to a ready replica, folded. */
 export function RouteChecks({ route }: { route: Route }) {
   const t = useT()
@@ -62,26 +57,35 @@ export function RouteChecks({ route }: { route: Route }) {
   )
 }
 
-/** The state of an address for a row of its own: the dot and the words Overview gives it. `ref`
- * goes on the row, whose domain the browser checks once it is on screen. */
-export function useAddressState(route: Route | undefined, waiting: string | undefined) {
+/** The state of an address as the cluster knows it, as a dot and its words; undefined where only a
+ * browser can tell. */
+export function useAddressWords() {
   const t = useT()
   const words = useDomainWords()
+  return (route: Route, waiting: string | undefined) => {
+    const lead = conclusion(route, waiting)
+    if (lead.kind === "browser") return undefined
+    if (lead.kind === "setup") return words(lead.check)
+    if (waiting) return { health: "idle" as const, text: waiting }
+    return { health: verdict[route.status].health, text: t(verdict[route.status].key) }
+  }
+}
+
+/** The same for a row of its own. `ref` goes on the row, whose domain the browser checks once it is
+ * on screen where the cluster can't tell. */
+export function useAddressState(route: Route | undefined, waiting: string | undefined) {
+  const t = useT()
+  const words = useAddressWords()
   const lead = route && conclusion(route, waiting)
   const browser = useBrowserCheck(
     route?.address ?? "",
     lead?.kind === "browser" && lead.tls,
     lead?.kind === "browser",
   )
-  const said = () => {
-    if (!route || !lead) return undefined
-    if (lead.kind === "browser")
-      return { health: browser.health, text: t(`browserCheck.${browser.state}`) }
-    if (lead.kind === "setup") return words(lead.check)
-    if (waiting) return { health: "idle" as const, text: waiting }
-    return { health: verdict[route.status].health, text: t(verdict[route.status].key) }
-  }
-  return { ref: browser.ref, said: said() }
+  const said =
+    route &&
+    (words(route, waiting) ?? { health: browser.health, text: t(`browserCheck.${browser.state}`) })
+  return { ref: browser.ref, said }
 }
 
 type Lead =

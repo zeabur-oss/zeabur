@@ -12,4 +12,4 @@ export ZEABUR_DEMO_SCENES=crashloop ZEABUR_DEMO_NOW="${ZEABUR_DEMO_NOW:-2026-10-
 ZEABUR_E2E_DEMO="$(realpath "${CARGO_TARGET_DIR:-$root/target}")/debug/examples/demo"
 export ZEABUR_E2E_DEMO
 cd "$root/web"
-bunx playwright test -c playwright.demo.config.ts "$@"
+bun run e2e -c playwright.demo.config.ts "$@"

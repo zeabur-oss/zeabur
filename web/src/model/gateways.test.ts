@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { listenerServes, offered, parentOf } from "@/model/gateways"
+import { listenerServes, offered, routeChoice } from "@/model/gateways"
 
 describe("gateways", () => {
   const gateways: Schemas.GatewayView[] = [
@@ -25,11 +25,17 @@ describe("gateways", () => {
       "gateway/public/https",
       "gateway/public/any",
     ])
-    expect(parentOf("gateway/public/https")).toEqual({
-      namespace: "gateway",
-      name: "public",
-      sectionName: "https",
+    expect(routeChoice("gateway/public/https", "issuer")).toEqual({
+      parent: {
+        namespace: "gateway",
+        name: "public",
+        sectionName: "https",
+      },
     })
-    expect(parentOf("")).toBe(undefined)
+    expect(routeChoice("", "")).toEqual({ ingress: true })
+    expect(routeChoice("", "public")).toEqual({
+      ingress: true,
+      certificate: { type: "issuer", name: "public" },
+    })
   })
 })

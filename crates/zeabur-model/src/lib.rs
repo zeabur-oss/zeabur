@@ -68,8 +68,9 @@ pub use network::{
 };
 pub use pod_security::{PodSecurityLevel, PodSecuritySetting, RunAs};
 pub use project::{
-    Connection, ConnectionEvidence, DataStore, Owner, PageServer, Project, Relation, RelationKind,
-    Resource, ResourceKind, Service, ServiceRole, WorkloadSelector,
+    BuildMatchReason, BuildSourceMatch, Connection, ConnectionEvidence, DataStore, Owner,
+    PageServer, Project, Relation, RelationKind, Resource, ResourceKind, Service, ServiceRole,
+    WorkloadSelector,
 };
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;

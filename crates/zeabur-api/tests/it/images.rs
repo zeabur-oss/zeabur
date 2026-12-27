@@ -163,6 +163,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn inspection_uses_the_most_specific_repository_credential() {
+        let registry = Arc::new(Private::new());
+        let cluster = cluster(false);
+        let config = json!({"auths": {
+            "registry.test/acme/api": {"username":"me","password":"pw"},
+            "https://registry.test/acme/": {"username":"team","password":"other"},
+            "registry.test": {"username":"all","password":"other"},
+        }});
+        cluster.update(|s| {
+            s.secret_values.insert(
+                "shop/scoped".to_owned(),
+                BTreeMap::from([(
+                    ".dockerconfigjson".to_owned(),
+                    serde_json::to_vec(&config).unwrap(),
+                )]),
+            );
+        });
+        let app = app(&cluster, &registry);
+        let (_, body) = send(
+            &app,
+            "POST",
+            PATH,
+            Some(&json!({"image":"registry.test/acme/api:1","pullSecret":"scoped"})),
+        )
+        .await;
+        assert_eq!(body["exposedPorts"][0]["port"], 3000, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_repository_credential_matches_whole_path_segments() {
+        let registry = Arc::new(Private::new());
+        let cluster = cluster(false);
+        cluster.update(|s| {
+            s.secret_values.insert(
+                "shop/scoped".to_owned(),
+                BTreeMap::from([(
+                    ".dockercfg".to_owned(),
+                    serde_json::to_vec(&json!({
+                        "registry.test/ac": {"username":"me","password":"pw"}
+                    }))
+                    .unwrap(),
+                )]),
+            );
+        });
+        let app = app(&cluster, &registry);
+        let (_, body) = send(
+            &app,
+            "POST",
+            PATH,
+            Some(&json!({"image":"registry.test/acme/api:1","pullSecret":"scoped"})),
+        )
+        .await;
+        assert_eq!(body["unreadable"], "credentials", "{body}");
+    }
+
+    #[tokio::test]
     async fn a_secret_the_person_may_not_read_lends_nothing() {
         let registry = Arc::new(Private::new());
         let app = app(&cluster(true), &registry);
@@ -206,6 +262,15 @@ mod tests {
             "POST",
             PATH,
             Some(&json!({"image": "registry.test/acme/api:1",
+                         "registry": {"server": "registry.test/other", "username": "me", "password": "pw"}})),
+        )
+        .await;
+        assert_eq!(body["unreadable"], "unauthorized");
+        let (_, body) = send(
+            &app,
+            "POST",
+            PATH,
+            Some(&json!({"image": "registry.test/acme/api:1",
                          "registry": {"server": "https://registry.test", "username": "me", "password": "pw"}})),
         )
         .await;
@@ -240,9 +305,15 @@ mod tests {
     #[tokio::test]
     async fn what_is_not_an_image_reference_is_a_bad_request() {
         let app = app(&cluster(false), &Arc::new(Private::new()));
-        let (status, body) =
-            send(&app, "POST", PATH, Some(&json!({"image": "Not An Image"}))).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        for image in [
+            "Not An Image",
+            "registry.test/acme/api-:1",
+            "acme/web..api:1",
+            "acme/web___api:1",
+        ] {
+            let (status, body) = send(&app, "POST", PATH, Some(&json!({"image": image}))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        }
     }
 
     /// An HTTPS registry whose certificate CA A signed, holding `<address>/shop/web:1`.

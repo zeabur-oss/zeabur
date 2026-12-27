@@ -19,7 +19,7 @@ import UploadIcon from "~icons/ph/upload-simple"
 
 import type { Listed } from "@/api/file-pages"
 import { topmost } from "@/components/files/entries"
-import { keys, type Item } from "@/components/files/menus"
+import { type Item } from "@/components/point-menu"
 import type { FileAction, FileSource } from "@/components/files/source"
 import type { Writes } from "@/components/files/use-writes"
 import { useT } from "@/i18n"
@@ -130,9 +130,32 @@ export function useItems({
     }
   }
 
+  const removalItems = (can: ReturnType<typeof actionsOf>, count: number): Item[] => {
+    const stop = can.only && source.stopKeeping?.(can.only.path)
+    return stop
+      ? [
+          {
+            icon: stop.restore ? UndoIcon : TrashIcon,
+            label: stop.label,
+            run: stop.run,
+            destructive: !stop.restore,
+          },
+        ]
+      : item(
+          TrashIcon,
+          count > 1 ? t("files.deleteMany", count) : t("files.delete"),
+          can.remove,
+          keys.delete,
+        ).map((remove) => ({ ...remove, destructive: true }))
+  }
+
   const making: Item[] = takes(folder)
     ? [
-        { icon: FilePlusIcon, label: t("files.newFile"), run: () => void onMake("file") },
+        {
+          icon: FilePlusIcon,
+          label: t("files.newFile"),
+          run: () => (source.newFile ? source.newFile(folder) : void onMake("file")),
+        },
         { icon: FolderPlusIcon, label: t("files.newFolder"), run: () => void onMake("folder") },
         { icon: UploadIcon, label: t("files.uploadFiles"), run: onUpload },
       ]
@@ -175,12 +198,7 @@ export function useItems({
           ...(can.only ? [copyPath(can.only.path)] : []),
           ...item(TerminalIcon, t("files.terminal"), terminalIn(can.only)),
         ],
-        item(
-          TrashIcon,
-          several ? t("files.deleteMany", entries.length) : t("files.delete"),
-          can.remove,
-          keys.delete,
-        ).map((remove) => ({ ...remove, destructive: true })),
+        removalItems(can, entries.length),
       ]
     },
     forFolder: [
@@ -219,4 +237,19 @@ export function useItems({
       }
     },
   }
+}
+
+const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+const cmd = mac ? "⌘" : "Ctrl+"
+
+/** As the keys show them. */
+const keys = {
+  open: "↵",
+  cut: `${cmd}X`,
+  copy: `${cmd}C`,
+  paste: `${cmd}V`,
+  all: `${cmd}A`,
+  undo: `${cmd}Z`,
+  rename: "F2",
+  delete: mac ? "⌘⌫" : "Delete",
 }

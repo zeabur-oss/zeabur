@@ -14,7 +14,7 @@ mod tests {
     use zeabur_graph::Snapshot;
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::servers::Server;
-    use zeabur_plan::{Change, Fetched, Input, PlanRequest, Write, plan};
+    use zeabur_plan::{Change, Fetched, Input, PlanRequest, Reads, Write, plan};
 
     const ALL: &[&str] = &["Deployment", "StatefulSet", "DaemonSet", "CronJob"];
     const LONG_RUNNING: &[&str] = &["Deployment", "StatefulSet", "DaemonSet"];
@@ -204,8 +204,11 @@ mod tests {
         | Change::BuildLimits { .. }
         | Change::BuildOptions(_)
         | Change::SetBuild(_)
+        | Change::ChooseBuild { .. }
         | Change::RemoveBuild { .. }
         // Creates, deletes, actions, and changes that replace what they name as a whole.
+        | Change::KeepFile { .. }
+        | Change::StopKeepingFile { .. }
         | Change::AddDomain(_)
         | Change::RemoveDomain { .. }
         | Change::PageServer(_)
@@ -427,7 +430,11 @@ mod tests {
         } else {
             Vec::new()
         };
-        input.reads.objects = &fetched;
+        let reads = Reads {
+            objects: &fetched,
+            ..Reads::default()
+        };
+        input.reads = &reads;
         let plan = plan(input, &request).map_err(|e| format!("{}: {}", e.code, e.detail))?;
         let operations = plan
             .objects
@@ -446,6 +453,73 @@ mod tests {
         let mut found = BTreeSet::new();
         differences("", Some(&before), Some(&after), &mut found);
         Ok(found)
+    }
+
+    #[test]
+    fn adding_a_display_name_checks_the_reviewed_metadata() {
+        for empty in [false, true] {
+            let mut snapshot = snapshot("StatefulSet");
+            let meta = &mut snapshot.stateful_sets[0].metadata;
+            meta.generation = Some(1);
+            if empty {
+                meta.annotations = None;
+            }
+            let request = requested(
+                "StatefulSet",
+                &json!({"op": "setServiceDisplayName", "displayName": "Shop"}),
+            );
+            let planned = plan(Input::new(&snapshot, "now"), &request).unwrap();
+            let Write::Patch { operations, .. } = &planned.objects[0].write else {
+                panic!("expected a patch")
+            };
+            let mut live = serde_json::to_value(&snapshot.stateful_sets[0]).unwrap();
+            apply_patch(&live, operations).unwrap();
+            live["metadata"]["resourceVersion"] = json!("4");
+            let key = if empty {
+                "example.com/note"
+            } else {
+                "zeabur.com/display-name"
+            };
+            live["metadata"]["annotations"][key] = json!("Store");
+            assert!(apply_patch(&live, operations).is_err());
+        }
+    }
+
+    #[test]
+    fn updates_use_the_final_images() {
+        let pinned = format!("example/web@sha256:{}", "a".repeat(64));
+        for (before, after, allowed) in [
+            ("example/web:1", pinned.as_str(), false),
+            (pinned.as_str(), "example/web:2", true),
+        ] {
+            let mut snapshot = snapshot("Deployment");
+            snapshot.deployments[0]
+                .spec
+                .as_mut()
+                .unwrap()
+                .template
+                .spec
+                .as_mut()
+                .unwrap()
+                .containers[0]
+                .image = Some(before.to_owned());
+            let mut request = requested(
+                "Deployment",
+                &json!({"op": "autoUpdate", "update": {"type": "image", "policy": "patch"}}),
+            );
+            request
+                .changes
+                .extend(requested("Deployment", &json!({"op": "image", "image": after})).changes);
+            for _ in 0..2 {
+                let result = plan(Input::new(&snapshot, "now"), &request);
+                if allowed {
+                    result.unwrap();
+                } else {
+                    assert_eq!(result.unwrap_err().code, "policy_not_allowed");
+                }
+                request.changes.reverse();
+            }
+        }
     }
 
     #[test]

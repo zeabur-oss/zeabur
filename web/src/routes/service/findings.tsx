@@ -12,10 +12,9 @@ import { projectAlertsQuery, serviceVulnerabilitiesQuery } from "@/api/queries"
 import { AlertDrawer, alertKey } from "@/components/alert-details"
 import { Ago } from "@/components/bits"
 import { EmptyPage } from "@/components/empty-page"
-import { Behavior, FindingsLine } from "@/components/findings"
+import { Behavior } from "@/components/findings"
 import {
   FactValue,
-  LineButton,
   OverviewCard,
   OverviewFact,
   OverviewFacts,
@@ -42,7 +41,7 @@ type Runtime = UseQueryResult<Schemas.RuntimeAlerts>
 
 const stateOf = ({ data, isError }: Scan | Runtime) => sourceState(data, isError)
 
-function useFindings(project: string, service: Service) {
+export function useFindings(project: string, service: Service) {
   const scan = useQuery(serviceVulnerabilitiesQuery(project, service.kind, service.name))
   const runtime = useQuery(projectAlertsQuery(project))
   const alerts = alertsOf(runtime.data?.items ?? [], service)
@@ -55,39 +54,6 @@ function useUnscanned({ data }: Scan) {
   const missed = data && missedIn(data)
   if (missed === "unscanned") return t("vuln.unscanned", t("common.list", data?.unscanned ?? []))
   return missed === "notScanned" ? t("findings.waiting") : undefined
-}
-
-/** The worst of what was found, and what was not checked; nothing when all was and nothing is wrong. */
-export function SecurityFact({
-  project,
-  service,
-  onTab,
-}: {
-  project: string
-  service: Service
-  onTab: OnTab
-}) {
-  const t = useT()
-  const { scan, runtime, findings } = useFindings(project, service)
-  const unread = [stateOf(scan), stateOf(runtime)].some(
-    (state) => state === "unread" || state === "partial",
-  )
-  const unscanned = useUnscanned(scan)
-  const found = healthOf(findings) !== undefined
-  if (!found && !unread && !unscanned) return null
-  return (
-    <OverviewFact label={t("findings.title")}>
-      <LineButton onClick={() => onTab("findings")}>
-        {found ? (
-          <FindingsLine findings={findings} note={unscanned} />
-        ) : unread ? (
-          t("findings.unread")
-        ) : (
-          unscanned
-        )}
-      </LineButton>
-    </OverviewFact>
-  )
 }
 
 export function FindingsView({

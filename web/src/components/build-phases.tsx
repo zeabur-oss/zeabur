@@ -492,9 +492,8 @@ export function RunPhases({
   const finished = runFinished(run)
   const [open, setOpen] = useState(newest && (!finished || run.phase === "Failed"))
   const detail = useQuery({
-    ...buildPhasesQuery(project, run.name, run.phase),
+    ...buildPhasesQuery(project, run.name, run.phase, finished),
     enabled: open,
-    refetchInterval: finished ? false : 3_000,
   })
   // Closed details stop polling, so the list's summary is the newer one then.
   return (

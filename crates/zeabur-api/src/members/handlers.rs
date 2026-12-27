@@ -284,8 +284,8 @@ pub(crate) fn credential<'a>(
         })
 }
 
-/// Removes a member's passkey or linked account. Sessions it started keep renewing until they
-/// end or are signed out; your own last passkey is refused.
+/// Removes a member's passkey or linked account. Sessions last authenticated with it end at
+/// once. Issued access tokens work until expiry. Your own last passkey is refused.
 #[utoipa::path(delete, path = "/api/v1/members/{username}/credentials/{id}", tag = "members",
     operation_id = "removeMemberCredential",
     params(("username" = String, Path, description = "The member's user name"),

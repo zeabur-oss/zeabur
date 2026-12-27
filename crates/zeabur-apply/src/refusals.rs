@@ -128,7 +128,8 @@ fn moved_on(what: &str) -> Problem {
 
 /// The `409` for an object that was deleted after its plan was made, and made again under the same
 /// name.
-fn replaced(what: &str) -> Problem {
+#[must_use]
+pub fn replaced(what: &str) -> Problem {
     let mut problem = Problem::new(
         Kind::Changed,
         format!("{what} is another object with the same name as the one in the plan."),
@@ -240,7 +241,7 @@ pub fn already_exist(objects: &str, project: &str) -> Problem {
         .with("objects", objects)
         .with("namespace", project);
     problem.fix_for_occasion(
-        "Delete them first, or deploy into another project.",
+        "Use another project, or change the name if you can.",
         Message::new("problem.conflict.fix.alreadyExists"),
     );
     problem

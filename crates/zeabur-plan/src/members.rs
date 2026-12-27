@@ -17,7 +17,7 @@
 //! A holder who is a Developer in at least one project also gets a `RoleBinding` named
 //! `zeabur-registry-<binding>` in the build registry's namespace to [`REGISTRY_ROLE`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -294,17 +294,18 @@ pub fn bindings_of(objects: Vec<RoleBinding>) -> Vec<Binding> {
 
 /// Each member's projects, from `bindings`; a binding to another role is left out.
 #[must_use]
-pub fn grants_by_member(bindings: &[Binding]) -> BTreeMap<String, Vec<ProjectGrant>> {
-    let members: BTreeSet<&Holder> = bindings.iter().map(|binding| &binding.holder).collect();
+pub fn grants_by_member<'a>(
+    bindings: impl IntoIterator<Item = &'a Binding>,
+) -> BTreeMap<String, Vec<ProjectGrant>> {
+    let mut members: BTreeMap<&str, BTreeMap<&str, ProjectRole>> = BTreeMap::new();
+    for binding in bindings {
+        if let (Holder::Member(username), Some(role)) = (&binding.holder, binding.role) {
+            record_role(members.entry(username).or_default(), &binding.project, role);
+        }
+    }
     members
         .into_iter()
-        .filter_map(|holder| {
-            let Holder::Member(username) = holder else {
-                return None;
-            };
-            let grants = grants_of(bindings, holder);
-            (!grants.is_empty()).then(|| (username.clone(), grants))
-        })
+        .map(|(name, roles)| (name.to_owned(), project_grants(roles)))
         .collect()
 }
 
@@ -315,12 +316,24 @@ pub fn grants_of(bindings: &[Binding], holder: &Holder) -> Vec<ProjectGrant> {
     let mut roles: BTreeMap<&str, ProjectRole> = BTreeMap::new();
     for binding in bindings.iter().filter(|b| b.holder == *holder) {
         if let Some(role) = binding.role {
-            let held = roles.entry(&binding.project).or_insert(role);
-            if role == ProjectRole::Developer {
-                *held = role;
-            }
+            record_role(&mut roles, &binding.project, role);
         }
     }
+    project_grants(roles)
+}
+
+fn record_role<'a>(
+    roles: &mut BTreeMap<&'a str, ProjectRole>,
+    project: &'a str,
+    role: ProjectRole,
+) {
+    let held = roles.entry(project).or_insert(role);
+    if role == ProjectRole::Developer {
+        *held = role;
+    }
+}
+
+fn project_grants(roles: BTreeMap<&str, ProjectRole>) -> Vec<ProjectGrant> {
     roles
         .into_iter()
         .map(|(project, role)| ProjectGrant {
@@ -691,6 +704,34 @@ mod tests {
                 "ada".to_owned(),
                 vec![grant("shop", ProjectRole::Developer)]
             )])
+        );
+    }
+
+    #[test]
+    fn member_grants_from_one_pass_keep_the_strongest_role_per_project() {
+        use ProjectRole::{Developer, Viewer};
+        let first = [
+            binding("ada", "shop", Some(Viewer)),
+            binding("bob", "shop", Some(Viewer)),
+            binding("cy", "shop", None),
+        ];
+        let second = [
+            binding("ada", "api", Some(Viewer)),
+            binding("ada", "shop", Some(Developer)),
+            Binding {
+                holder: Holder::token("ada"),
+                ..binding("ada", "api", Some(Developer))
+            },
+        ];
+        assert_eq!(
+            grants_by_member(first.iter().chain(&second)),
+            BTreeMap::from([
+                (
+                    "ada".to_owned(),
+                    vec![grant("api", Viewer), grant("shop", Developer)]
+                ),
+                ("bob".to_owned(), vec![grant("shop", Viewer)]),
+            ])
         );
     }
 

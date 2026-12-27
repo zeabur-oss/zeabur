@@ -150,7 +150,7 @@ mod tests {
         let kinds = [kind("builder.zeabur.com", "Build", "builds")];
         let planned = plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     objects: &objects,
                     ..Reads::default()
                 },
@@ -335,7 +335,7 @@ mod tests {
         let known_hosts = github_host_keys();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     known_hosts: &known_hosts,
                     ..Reads::default()
                 },
@@ -426,6 +426,26 @@ mod tests {
         assert!(created(&plan, "Service").is_none());
         assert!(created(&plan, "Secret").is_none());
         assert!(created(&plan, "Ingress").is_none());
+    }
+
+    #[test]
+    fn the_runtime_port_matches_the_service() {
+        let mut change = service();
+        change.variables.push(NameValue {
+            name: "PORT".into(),
+            value: "3000".into(),
+        });
+        planned(change.clone(), Some("zot:5000"), None).unwrap();
+        change.port = Some(3000);
+        planned(change.clone(), Some("zot:5000"), None).unwrap();
+        change.port = Some(8080);
+        let error = planned(change, Some("zot:5000"), None).unwrap_err();
+        assert_eq!(error.code, "port_mismatch");
+        assert!(
+            error.detail.contains("PORT")
+                && error.detail.contains("8080")
+                && error.detail.contains("3000")
+        );
     }
 
     /// A port gets a Service and `PORT`; a host gets an Ingress that asks for HTTPS where the
@@ -913,7 +933,7 @@ mod tests {
         let known_hosts = github_host_keys();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     objects: &objects,
                     known_hosts: &known_hosts,
                     ..Reads::default()
@@ -1126,6 +1146,39 @@ mod tests {
         )
         .unwrap();
         assert!(write(&plan, "Secret", "site-git").is_none());
+    }
+
+    #[test]
+    fn switching_to_upload_keeps_credentials_used_by_build_variables() {
+        for reader in ["site", "worker"] {
+            let mut site = served(
+                build_of(repository("https://github.com/acme/site", token("ghp_1"))),
+                "site",
+                Some(LATEST),
+            );
+            let mut worker = served(build_of(upload("up-1")), "worker", None);
+            let build = if reader == "site" {
+                &mut site
+            } else {
+                &mut worker
+            };
+            build["spec"]["env"] = json!([{
+                "name": "TOKEN",
+                "valueFrom": {"secretKeyRef": {"name": "site-git", "key": "password"}}
+            }]);
+            let plan = on_cluster(
+                set_build(upload("up-2")),
+                running(LATEST, true),
+                vec![site, worker],
+                &[secret("site-git", "kubernetes.io/basic-auth")],
+            )
+            .unwrap();
+            assert!(matches!(
+                write(&plan, "Build", "site"),
+                Some(Write::Patch { .. })
+            ));
+            assert!(write(&plan, "Secret", "site-git").is_none(), "{reader}");
+        }
     }
 
     /// Another repository or branch keeps the kind of credentials the Secret holds and sets the

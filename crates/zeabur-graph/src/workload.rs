@@ -143,7 +143,17 @@ pub fn workloads(snapshot: &Snapshot) -> Vec<Workload<'_>> {
         .map(Workload::CronJob)
         .chain(snapshot.daemon_sets.iter().map(Workload::DaemonSet))
         .chain(snapshot.deployments.iter().map(Workload::Deployment))
-        .chain(snapshot.jobs.iter().map(Workload::Job))
+        .chain(
+            snapshot
+                .jobs
+                .iter()
+                .filter(|job| {
+                    !job.metadata.labels.as_ref().is_some_and(|labels| {
+                        labels.contains_key(zeabur_model::kernel::names::LABEL_NOTIFICATION_TEST)
+                    })
+                })
+                .map(Workload::Job),
+        )
         .chain(snapshot.stateful_sets.iter().map(Workload::StatefulSet))
         .collect();
     out.sort_by(|a, b| (a.kind(), a.name()).cmp(&(b.kind(), b.name())));
@@ -270,7 +280,7 @@ pub enum Stage {
     Progressing,
     /// Nothing is ready although no rollout is pending.
     Degraded,
-    /// Paused, or scaled to zero.
+    /// An explicitly paused rollout.
     Paused,
     /// A suspended Job or CronJob.
     Suspended,
@@ -298,7 +308,7 @@ pub fn deployment_stage(deployment: &Deployment) -> Stage {
         return Stage::Failed;
     }
     if desired_replicas(spec.and_then(|spec| spec.replicas)) == 0 {
-        return Stage::Paused;
+        return Stage::Running;
     }
     if readiness.is_current() {
         return Stage::Running;
@@ -420,7 +430,7 @@ pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
 ///
 /// A StatefulSet or DaemonSet fails once [`stalled`], and runs once [`rolled_out`]; with
 /// `OnDelete`, once every pod is ready, whichever template it runs. One that does not run is
-/// degraded with no pod ready, and progresses otherwise. A StatefulSet scaled to zero is paused.
+/// degraded with no pod ready, and progresses otherwise.
 #[must_use]
 pub fn stage(snapshot: &Snapshot, workload: Workload<'_>) -> Stage {
     match workload {
@@ -431,7 +441,7 @@ pub fn stage(snapshot: &Snapshot, workload: Workload<'_>) -> Stage {
             };
             if desired == 0 {
                 return if matches!(workload, Workload::StatefulSet(_)) {
-                    Stage::Paused
+                    Stage::Running
                 } else {
                     Stage::Unknown
                 };
@@ -712,6 +722,24 @@ mod tests {
     }
 
     #[test]
+    fn zero_replicas_are_distinct_from_a_paused_rollout() {
+        use zeabur_model::StatusWord;
+        let mut deploy = deployment(&json!([]));
+        deploy.spec.as_mut().unwrap().replicas = Some(0);
+        let mut set = stateful_set(0, &json!([]));
+        set.spec.as_mut().unwrap().replicas = Some(0);
+        let snapshot = Snapshot::default();
+        let word = |w| crate::health::status(&summary(w), stage(&snapshot, w), &[], None).word;
+        assert_eq!(word(Workload::StatefulSet(&set)), StatusWord::ScaledToZero);
+        assert_eq!(
+            word(Workload::Deployment(&deploy)),
+            StatusWord::ScaledToZero
+        );
+        deploy.spec.as_mut().unwrap().paused = Some(true);
+        assert_eq!(deployment_stage(&deploy), Stage::Paused);
+    }
+
+    #[test]
     fn a_deployment_sends_its_readiness_and_conditions_as_written() {
         let stuck = deployment(&json!([
             {"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded",
@@ -831,6 +859,28 @@ mod tests {
             &json!({}),
             &json!({"startTime": "2026-12-01T00:00:00Z", "conditions": conditions}),
         ))
+    }
+
+    #[test]
+    fn only_regular_jobs_appear_as_services() {
+        let mut check = job(&json!([]));
+        check.metadata.name = Some("check".into());
+        check.metadata.labels = Some(std::collections::BTreeMap::from([(
+            "zeabur.com/notification-test".into(),
+            "ops".into(),
+        )]));
+        let snapshot = Snapshot {
+            jobs: vec![check, job(&json!([]))],
+            ..Snapshot::default()
+        };
+        let project = crate::project(&snapshot);
+        assert!(
+            project
+                .services
+                .iter()
+                .any(|s| s.workload.kind == WorkloadKind::Job)
+        );
+        assert!(!project.services.iter().any(|s| s.workload.name == "check"));
     }
 
     #[test]

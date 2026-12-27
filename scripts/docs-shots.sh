@@ -41,7 +41,7 @@ fi
 (
   cd "$root/scripts/shots"
   bun ci
-  ZEABUR_SHOTS_OUT="$work/png" bunx playwright test \
+  ZEABUR_SHOTS_OUT="$work/png" bun run e2e \
     --project "$set/*" --output="$root/target/docs-shots-results" "$@"
 )
 

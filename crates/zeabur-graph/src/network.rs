@@ -320,8 +320,9 @@ mod tests {
                 {"ip": "203.0.113.7"}, {"ip": "2001:db8::7"}, {"hostname": "lb.example.com"},
             ]}},
         }));
-        let ports = ports(&api);
-        let addresses = kinds(&ports[0]);
+        let endpoint = endpoint(&api);
+        assert!(endpoint.opens.is_none());
+        let addresses = kinds(&endpoint.ports[0]);
         assert_eq!(
             addresses[2..],
             [
@@ -390,7 +391,8 @@ mod tests {
     #[test]
     fn with_a_local_traffic_policy_only_the_nodes_of_ready_pods_are_listed() {
         let api = service(json!({
-            "metadata": {"name": "api-public-8080", "namespace": "shop"},
+            "metadata": {"name": "api-public-8080", "namespace": "shop",
+                "labels": {"app.kubernetes.io/name": "api", "zeabur.com/service": "api"}},
             "spec": {
                 "type": "LoadBalancer",
                 "externalTrafficPolicy": "Local",

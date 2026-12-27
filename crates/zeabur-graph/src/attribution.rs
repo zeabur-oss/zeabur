@@ -192,7 +192,7 @@ fn pod_template_relations(
     };
     let owner = workload.reference();
     out.extend(
-        spec_references(spec, &workload.pod_spec_path())
+        spec_references(spec, &workload.pod_spec_path(), Some(workload))
             .into_iter()
             .map(|(object, how, path)| relation(&owner, object, how, workload.origin(path))),
     );
@@ -201,15 +201,20 @@ fn pod_template_relations(
 /// The objects pod spec `spec` at field path `base` names, each with how and the field path: the
 /// `env` and `envFrom` of every container, volumes (also as projected volume sources) and
 /// `imagePullSecrets`.
-pub(crate) fn spec_references(
+#[must_use]
+pub fn spec_references(
     spec: &PodSpec,
     base: &str,
+    template: Option<Workload<'_>>,
 ) -> Vec<(LocalObjectRef, RelationKind, String)> {
     let mut out = Vec::new();
     for container in containers(spec) {
         container_references(&container.path_in(base), container, &mut out);
     }
     for volume in spec.volumes.iter().flatten() {
+        if template.is_some_and(|w| crate::mounts::claim_template(w, &volume.name).is_some()) {
+            continue;
+        }
         volume_references(
             &format!("{base}.volumes[name={}]", volume.name),
             volume,
@@ -272,6 +277,22 @@ fn container_references(
     }
 }
 
+/// Whether a container mounts a single path from a volume that names `object`.
+#[must_use]
+pub fn mounts_subpath(spec: &PodSpec, object: &LocalObjectRef) -> bool {
+    let mounts = containers(spec).flat_map(|c| c.volume_mounts).filter(|m| {
+        m.sub_path.as_deref().is_some_and(|p| !p.is_empty())
+            || m.sub_path_expr.as_deref().is_some_and(|p| !p.is_empty())
+    });
+    let mut references = Vec::new();
+    for mount in mounts {
+        if let Some(volume) = spec.volumes.iter().flatten().find(|v| v.name == mount.name) {
+            volume_references("", volume, &mut references);
+        }
+    }
+    references.iter().any(|(source, ..)| source == object)
+}
+
 /// The references of one pod volume at field path `path`, also as projected volume sources.
 fn volume_references(
     path: &str,
@@ -287,6 +308,16 @@ fn volume_references(
         .and_then(|s| s.secret_name.as_deref())
     {
         add(LocalObjectRef::of::<Secret>(name), "secret");
+    }
+    if let Some(secret) = volume
+        .csi
+        .as_ref()
+        .and_then(|csi| csi.node_publish_secret_ref.as_ref())
+    {
+        add(
+            LocalObjectRef::of::<Secret>(&secret.name),
+            "csi.nodePublishSecretRef",
+        );
     }
     if let Some(source) = &volume.config_map {
         add(LocalObjectRef::of::<ConfigMap>(&source.name), "configMap");
@@ -368,9 +399,16 @@ pub fn created_by_claim_template(claim: &str, template: &str, set: &str) -> bool
         .and_then(|rest| rest.strip_prefix('-'))
         .and_then(|rest| rest.strip_prefix(set))
         .and_then(|rest| rest.strip_prefix('-'))
-        .is_some_and(|ordinal| {
-            !ordinal.is_empty() && ordinal.bytes().all(|byte| byte.is_ascii_digit())
-        })
+        .is_some_and(is_ordinal)
+}
+
+/// Whether a StatefulSet can use this decimal spelling of a replica ordinal.
+#[must_use]
+pub fn is_ordinal(value: &str) -> bool {
+    value == "0"
+        || (!value.is_empty()
+            && !value.starts_with('0')
+            && value.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The workloads whose pod labels a Service's selector matches. A Service without a selector
@@ -621,6 +659,26 @@ fn local(key: &ObjectKey) -> LocalObjectRef {
     LocalObjectRef::new(&key.group, &key.kind, &key.name)
 }
 
+/// Whether every backend, including the default, is a Service accepted by name.
+pub fn ingress_routes_only_to<'a>(
+    ingress: &'a Ingress,
+    mut accepts: impl FnMut(&'a str) -> bool,
+) -> bool {
+    let Some(spec) = &ingress.spec else {
+        return false;
+    };
+    let paths = spec
+        .rules
+        .iter()
+        .flatten()
+        .filter_map(|rule| rule.http.as_ref())
+        .flat_map(|http| &http.paths)
+        .map(|path| &path.backend);
+    spec.default_backend.iter().chain(paths).all(|backend| {
+        backend.resource.is_none() && backend.service.as_ref().is_some_and(|s| accepts(&s.name))
+    })
+}
+
 /// The Services an Ingress routes to, with the field path naming each.
 #[must_use]
 pub fn ingress_backends(ingress: &Ingress) -> Vec<(&str, String)> {
@@ -741,4 +799,24 @@ fn objects(snapshot: &Snapshot) -> impl Iterator<Item = LocalObjectRef> + '_ {
         .chain(named(&snapshot.pod_disruption_budgets))
         .chain(others)
         .chain(owners)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csi_publish_secrets_are_volume_dependencies() {
+        let spec = serde_json::from_value(serde_json::json!({
+            "containers": [], "volumes": [{"name":"data","csi":{
+                "driver":"storage.example","nodePublishSecretRef":{"name":"publish"}
+            }}]
+        }))
+        .unwrap();
+        assert!(spec_references(&spec, "spec", None).contains(&(
+            LocalObjectRef::of::<Secret>("publish"),
+            RelationKind::Volume,
+            "spec.volumes[name=data].csi.nodePublishSecretRef".into()
+        )));
+    }
 }

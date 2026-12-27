@@ -5,7 +5,7 @@ description: 删除项目的 Namespace 和里面的所有内容，先看清楚�
 
 项目就是一个 Kubernetes Namespace。在项目**设置**最下方的**删除项目**点击**删除**，Zeabur 开源版会删掉这个 Namespace 和里面的服务、数据库、卷、配置与机密变量，效果和 `kubectl delete namespace` 一样。删除后无法恢复，只能从备份重建。
 
-只想让 Namespace 不再出现在 Zeabur 开源版，改用同一处的**从 Zeabur 开源版移除**：只去掉项目标签，什么都不删除。
+只想让 Namespace 不再显示为项目，改用同一处的**从 Zeabur 开源版移除**：只去掉项目标签，什么都不删除。
 
 ## 开始前
 
@@ -73,7 +73,7 @@ Zeabur 开源版用你的身份删除 Namespace，Kubernetes 接着删掉里面�
 
 Namespace 会等里面每个对象的 finalizer 都移除后才消失。每个 finalizer 由当初加上的控制器在清理完成后移除。控制器没有在运行，对象就会一直留着。
 
-开始删除五分钟后，项目页会列出还带着 finalizer 的对象。想知道各对象在等什么，可以查看 Namespace 和对象。以项目 `shop` 为例：
+删除在等 finalizer 时，项目页会列出还带着 finalizer 的对象。想知道各对象在等什么，可以查看 Namespace 和对象。以项目 `shop` 为例：
 
 ```sh
 kubectl get namespace shop -o yaml
@@ -120,7 +120,7 @@ Zeabur Builder 推送镜像用的 registry 令牌，认的是仓库名称，也�
 
 到**集群** → **备份**，**项目**表会列出还有备份的已删除项目，点击那一行的**还原**，步骤见[备份集群并从备份还原](../cluster/backups.mdx#从备份还原)。
 
-数据库和卷自己的 S3 备份也还在，可以在新项目里[还原成新数据库](../deploy/databases.mdx#还原为新数据库并切换服务)或[从备份还原文件](./volumes.mdx#从备份还原文件)。
+数据库和卷自己的 S3 备份也还在。原来的数据库或卷还在项目里时，可以[还原成新数据库](../deploy/databases.mdx#还原为新数据库并切换服务)或[从备份还原文件](./volumes.mdx#从备份还原文件)。
 
 ## 用 kubectl 做同样的事
 

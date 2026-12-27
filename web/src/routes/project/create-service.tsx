@@ -4,7 +4,7 @@ import { getRouteApi, Link, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { unreadWhy } from "@/api/client"
+import { shownData, unreadWhy } from "@/api/client"
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
@@ -161,7 +161,11 @@ function Found({
   const services = found.filter((entry) => entry.group === "service")
   const data = found.filter((entry) => entry.group !== "service")
   const nothing =
-    found.length === 0 && !unread && templates.items.length === 0 && !templates.waiting
+    found.length === 0 &&
+    !unread &&
+    !templates.error &&
+    templates.items.length === 0 &&
+    !templates.waiting
   return (
     <>
       {services.length > 0 ? (
@@ -175,16 +179,36 @@ function Found({
         </Group>
       ) : null}
       <DataGroup project={project} entries={data} unread={unread} />
-      {templates.items.length > 0 || templates.error ? (
-        <Group id="create-apps" title={t("createService.apps")} count={templates.items.length}>
-          {templates.error ? <Problem error={templates.error} /> : null}
-          <Apps project={project} items={templates.items} open={mayDeploy} />
-        </Group>
-      ) : null}
+      <TemplateGroup project={project} templates={templates} query={query} mayDeploy={mayDeploy} />
       <p role="status" className="type-body text-secondary empty:hidden">
         {nothing ? t("createService.nothing", query) : null}
       </p>
     </>
+  )
+}
+
+function TemplateGroup({
+  project,
+  templates,
+  query,
+  mayDeploy,
+}: {
+  project: string
+  templates: ReturnType<typeof useFoundTemplates>
+  query: string
+  mayDeploy: boolean
+}) {
+  const t = useT()
+  if (!templates.items.length && !templates.error && (query || templates.waiting)) return null
+  return (
+    <Group
+      id="create-apps"
+      title={t("createService.apps")}
+      count={templates.error ? undefined : templates.items.length}
+    >
+      {templates.error ? <Problem error={templates.error} /> : null}
+      <Apps project={project} items={templates.items} open={mayDeploy} />
+    </Group>
   )
 }
 
@@ -227,7 +251,7 @@ function useFoundTemplates(query: string) {
   const t = useT()
   const { locale } = useI18n()
   const read = useQuery(templatesQuery)
-  const items = listed(read.data?.items ?? [])
+  const items = listed(shownData(read)?.items ?? [])
   const found = filterTemplates(items, query, locale)
   const all = t("add.template").toLowerCase().includes(query.toLowerCase())
   return {

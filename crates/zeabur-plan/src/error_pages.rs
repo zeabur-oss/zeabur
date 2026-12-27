@@ -37,11 +37,12 @@ use k8s_openapi::api::networking::v1::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use zeabur_model::Message;
 use zeabur_model::adapters::error_pages::{
     MAINTENANCE_PORT, PAGE_SERVER_LABEL, PAGES_PORT, PageServer, is_page_server, page_server,
 };
 use zeabur_model::adapters::traefik;
-use zeabur_model::http_route::{HttpRoute, HttpRouteRulesBackendRefs};
+use zeabur_model::http_route::{HttpRoute, maintenance_backend};
 
 use crate::access::{middleware_resource, owner_of};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
@@ -299,6 +300,15 @@ impl Planner<'_> {
                 "in_maintenance",
                 format!("{hostname} already shows the maintenance page."),
             )),
+            (false, false) if route.kind == RouteKind::HttpRoute => Err(crate::plan::refusal(
+                ErrorKind::Invalid,
+                "maintenance_backend_unknown",
+                format!(
+                    "Can't identify the maintenance Service and port for {hostname}. Deploy the error-pages template again, or edit the HTTPRoute with kubectl."
+                ),
+                Message::new("problem.summary.maintenance.backend").with("hostname", hostname),
+                Message::new("problem.maintenance.fix.backend"),
+            )),
             (false, false) => Err(error(
                 ErrorKind::NotFound,
                 "not_in_maintenance",
@@ -525,30 +535,28 @@ impl Planner<'_> {
         &mut self,
         name: &str,
         object: &Value,
-        server: Option<&PageServer>,
+        server: &PageServer,
     ) -> Result<(), PlanError> {
         let mut operations = Vec::new();
         let mut removals = Vec::new();
         // Edge: the rules as read, which a `test` operation pins.
         let raw_rules = list_at::<Value>(object, "/spec/rules")?;
-        for (r, rule) in read_http_route(object)?
-            .spec
-            .rules
-            .iter()
-            .flatten()
-            .enumerate()
-        {
+        let route = read_http_route(object)?;
+        let is_page = |b| maintenance_backend(b, route.metadata.namespace.as_deref(), Some(server));
+        for (r, rule) in route.spec.rules.iter().flatten().enumerate() {
             let refs = rule.backend_refs.as_deref().unwrap_or_default();
+            if !refs.iter().any(is_page) {
+                continue;
+            }
             let raw_refs = match raw_rules.get(r) {
                 Some(rule) => list_at::<Value>(rule, "/backendRefs")?,
                 None => Vec::new(),
             };
-            let page = page_refs(refs, server);
             for (b, backend) in refs.iter().enumerate() {
                 let path = format!("/spec/rules/{r}/backendRefs/{b}");
-                if page.contains(&b) {
+                if is_page(backend) {
                     removals.push((path, raw_refs.get(b).cloned().unwrap_or_default()));
-                } else if !page.is_empty() && backend.weight == Some(0) {
+                } else if backend.weight == Some(0) {
                     let path = format!("{path}/weight");
                     operations.extend([test(&path, json!(0)), replace(&path, json!(1))]);
                 }
@@ -598,31 +606,6 @@ pub(crate) fn shows_maintenance(route: &HttpRoute, server: Option<&PageServer>) 
         .rules
         .iter()
         .flatten()
-        .any(|rule| !page_refs(rule.backend_refs.as_deref().unwrap_or_default(), server).is_empty())
-}
-
-/// The indexes of the `backendRefs` among `refs` that send to the maintenance port of `server`.
-/// Without a page server, it is the one of weight 1 next to others of weight 0.
-fn page_refs(refs: &[HttpRouteRulesBackendRefs], server: Option<&PageServer>) -> Vec<usize> {
-    let weight = |b: &HttpRouteRulesBackendRefs| b.weight.unwrap_or(1);
-    refs.iter()
-        .enumerate()
-        .filter(|(b, backend)| {
-            server.map_or_else(
-                || {
-                    refs.len() > 1
-                        && weight(backend) == 1
-                        && refs
-                            .iter()
-                            .enumerate()
-                            .all(|(o, other)| o == *b || weight(other) == 0)
-                },
-                |server| {
-                    backend.name.as_deref() == Some(server.name.as_str())
-                        && backend.port == Some(server.maintenance)
-                },
-            )
-        })
-        .map(|(b, _)| b)
-        .collect()
+        .flat_map(|rule| rule.backend_refs.iter().flatten())
+        .any(|b| maintenance_backend(b, route.metadata.namespace.as_deref(), server))
 }
