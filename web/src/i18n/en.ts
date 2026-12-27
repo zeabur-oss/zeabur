@@ -5091,8 +5091,8 @@ export const en = {
   "restore.volume.stoppedKeys":
     "Automatic backups are stopped. The restore uses the keys they had.",
   "restore.volume.sourceKept": (claim: string) => `The files on ${claim} don't change`,
-  "restore.volume.keepsOwn": (service: string) =>
-    `${service} keeps running and keeps its original disk`,
+  "restore.volume.stopFirst": (service: string) =>
+    `${service} can only use its own disk. To restore to that disk, stop ${service} first`,
   "restore.volume.thenSwitch": (service: string) =>
     `When it's done, you decide whether ${service} switches to the new disk`,
   "restore.volume.thenStart": (service: string) => `When it's done, you start ${service}`,
@@ -7267,6 +7267,7 @@ export const en = {
   "files.uploading": (n: number) => (n === 1 ? "Uploading 1 file" : `Uploading ${n} files`),
   "files.uploaded": "Uploaded",
   "files.waiting": "Waiting",
+  "files.unknown": "Unknown",
   "files.failed": "Failed",
   "files.of": (done: string, total: string) => `${done} of ${total}`,
   "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
@@ -7340,6 +7341,21 @@ export const en = {
   "sentence.files.changed": (p: P) => `${p.path} changed during the move.`,
   "sentence.files.changed.fix": (p: P) =>
     `What is there now was left alone. The version that was moved is at ${p.to}.`,
+  "sentence.files.copyUnknown": (p: P) => `It’s unclear whether the copy reached ${p.to}.`,
+  "sentence.files.copyUnknown.fix": () =>
+    "The original was kept. Refresh and check the destination before trying again.",
+  "sentence.files.copyRefused": () => "The store refused the copy.",
+  "sentence.files.copyRefused.fix": () =>
+    "The original was kept. Check the error details before trying again.",
+  "sentence.files.uploadUnknown": () => "The upload result is unknown.",
+  "sentence.files.uploadUnknown.fix": (p: P) =>
+    `Keep the original. Refresh and compare the files. Ask an administrator to check upload ID ${p.id}.`,
+  "sentence.files.uploadRefused": (p: P) => `The store refused to finish uploading ${p.path}.`,
+  "sentence.files.uploadRefused.fix": () => "Check the error details before uploading again.",
+  "sentence.files.reviewRestore": (p: P) =>
+    `Zeabur could not confirm that ${p.claim} is still safe to restore.`,
+  "sentence.files.reviewRestore.fix": () =>
+    "Check what uses the disk and confirm the StatefulSet has zero replicas. Review the restore again.",
   // files:end
 }
 

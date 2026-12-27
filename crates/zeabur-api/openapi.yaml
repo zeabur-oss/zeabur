@@ -26775,12 +26775,6 @@ components:
         required:
         - type
         properties:
-          replicas:
-            type:
-            - integer
-            - "null"
-            format: int32
-            description: The replicas to start the claim's service again with. The `Restore` notes them.
           type:
             type: string
             enum:
@@ -32020,10 +32014,7 @@ components:
           - type: "null"
         overClaim:
           type: boolean
-          description: |-
-            The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-            it, so its service cannot use a new one. Every claim can be restored into a new claim, and
-            the others only so.
+          description: For a StatefulSet's own disk, whether the set is scaled to zero.
         restoredFrom:
           type:
           - string

@@ -4611,7 +4611,8 @@ export const zhCN: Messages = {
   "restore.volume.over": "还原到目前的磁盘",
   "restore.volume.stoppedKeys": "自动备份已经停止，会用当时留下的密钥读取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的文件不会变动`,
-  "restore.volume.keepsOwn": (service) => `${service} 照常运行，继续使用原来的磁盘`,
+  "restore.volume.stopFirst": (service) =>
+    `${service} 只能使用自己的磁盘。要还原到这个磁盘，请先停止 ${service}`,
   "restore.volume.thenSwitch": (service) => `完成后，由你决定要不要让 ${service} 改用新的磁盘`,
   "restore.volume.thenStart": (service) => `还原完成后，由你启动 ${service}`,
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}时的文件`,
@@ -6560,6 +6561,7 @@ export const zhCN: Messages = {
   "files.uploading": (n) => `正在上传 ${n} 个文件`,
   "files.uploaded": "已上传",
   "files.waiting": "等待中",
+  "files.unknown": "结果未知",
   "files.failed": "失败",
   "files.of": (done, total) => `${done}／${total}`,
   "bucketFiles.noBuckets": "先在“概览”创建一个，再到这里上传文件。",
@@ -6626,5 +6628,18 @@ export const zhCN: Messages = {
   "sentence.files.left.fix": (p) => `部分文件还在 ${p.left}。错误信息：${p.message}`,
   "sentence.files.changed": (p) => `${p.path} 在移动时有变动。`,
   "sentence.files.changed.fix": (p) => `现在的内容保留在原处，移动的版本在 ${p.to}。`,
+  "sentence.files.copyUnknown": (p) => `无法确定文件是否已复制到 ${p.to}。`,
+  "sentence.files.copyUnknown.fix": () =>
+    "已保留原文件。请刷新列表，检查目标位置的文件后再决定是否重试。",
+  "sentence.files.copyRefused": () => "对象存储拒绝了复制请求。",
+  "sentence.files.copyRefused.fix": () => "原文件仍在原处。请先查看错误详情，再试一次。",
+  "sentence.files.uploadUnknown": () => "无法确定上传是否成功。",
+  "sentence.files.uploadUnknown.fix": (p) =>
+    `请保留原文件，刷新列表后核对文件内容。请管理员检查编号为 ${p.id} 的上传任务。`,
+  "sentence.files.uploadRefused": (p) => `对象存储未能完成 ${p.path} 的上传。`,
+  "sentence.files.uploadRefused.fix": () => "请查看错误详情，解决问题后重新上传。",
+  "sentence.files.reviewRestore": (p) => `无法确认磁盘 ${p.claim} 现在能否还原。`,
+  "sentence.files.reviewRestore.fix": () =>
+    "请重新检查磁盘和占用它的服务，确认 StatefulSet 的副本数为 0 后，再核对还原计划。",
   // files:end
 }

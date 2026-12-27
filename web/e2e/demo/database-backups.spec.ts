@@ -6,27 +6,31 @@ import { change } from "../api"
 
 const backups = (page: Page) => page.getByRole("region", { name: "Backups" })
 
-test("a restore over a volume waits until its service has stopped, then for the person's word", async ({
+test("a running service gets its files in a new disk and is told to stop for its own", async ({
   page,
 }) => {
-  const users = "**/api/v1/projects/shop/volumes/*/users"
+  await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings")
+  await page.getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore redis" })
+  await expect(form).toContainText("To restore to that disk, stop redis first")
+  await expect(form.getByRole("radio")).toHaveCount(0)
+})
+
+test("a restore over a disk waits until the last pod is gone, then for the person's word", async ({
+  page,
+}) => {
+  const claim = "data-redis-0"
+  await change(page, "getVolumeRestores", ["shop", claim], (read) => ({ ...read, overClaim: true }))
+  const items = [{ kind: "StatefulSet", name: "redis", replicas: 0 }]
+  await page.route("**/api/v1/projects/shop/volumes/*/users", (route) =>
+    route.fulfill({ json: { items, errors: [] } }),
+  )
   await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings")
   await page.getByRole("button", { name: "Restore", exact: true }).click()
   const form = page.getByRole("dialog", { name: "Restore redis" })
   await expect(form.getByRole("radio", { name: /A new disk/ })).toBeChecked()
-  await expect(form).toContainText("redis can't switch to this disk")
   await form.getByRole("radio", { name: /The current disk/ }).click()
   const start = form.getByRole("button", { name: "Clear and restore" })
-  await expect(form).toContainText("redis uses this disk. Stop it before you restore.")
-  await expect(form.getByRole("checkbox")).toHaveCount(0)
-  await expect(start).toBeDisabled()
-
-  await form.getByRole("button", { name: "Stop redis" }).click()
-  const plan = page.getByRole("dialog", { name: "Stop redis" })
-  await plan.getByRole("button", { name: "Pause" }).click()
-  await expect(form.getByRole("button", { name: "Stop redis" })).toHaveCount(0)
-  const items = [{ kind: "StatefulSet", name: "redis", replicas: 0 }]
-  await page.route(users, (route) => route.fulfill({ json: { items, errors: [] } }))
   await expect(form).toContainText("redis is stopping")
   await expect(start).toBeDisabled()
 

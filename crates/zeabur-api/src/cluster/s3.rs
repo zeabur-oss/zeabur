@@ -271,6 +271,9 @@ pub(crate) enum Failed {
     /// The answer was longer than [`MAX_ANSWER`] bytes.
     #[error("the answer was longer than {MAX_ANSWER} bytes")]
     TooLong,
+    /// The gateway may have assembled the parts.
+    #[error("unknown result for upload {0}")]
+    UploadUnknown(String),
     /// The gateway refused the request.
     #[error("{said}")]
     Refused { status: StatusCode, said: Said },
@@ -288,33 +291,95 @@ pub(crate) struct Said {
     pub(crate) message: String,
 }
 
-#[derive(FromXml)]
-#[xml(rename = "Error")]
-struct ErrorAnswer {
-    #[xml(rename = "Code")]
-    code: Option<String>,
-    #[xml(rename = "Message")]
-    message: Option<String>,
+/// A 200 response can carry an S3 error.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WriteResult {
+    Copied,
+    Completed,
+    Error(Said),
+}
+
+const S3: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
+
+// FromXml needs the root name and namespace at compile time.
+macro_rules! success {
+    ($text:expr, $name:tt) => {
+        success!($text, $name, "") || success!($text, $name, S3)
+    };
+    ($text:expr, $name:tt, $ns:tt) => {{
+        #[derive(FromXml)]
+        #[xml(rename = $name, ns($ns))]
+        struct Success {
+            #[xml(rename = "ETag")]
+            etag: String,
+            #[xml(rename = "Error")]
+            error: Option<String>,
+        }
+        instant_xml::from_str::<Success>($text)
+            .is_ok_and(|r| r.error.is_none() && !r.etag.trim().trim_matches('"').trim().is_empty())
+    }};
+}
+
+impl WriteResult {
+    pub(crate) fn read(body: &[u8]) -> Option<Self> {
+        use xmlparser::{ElementEnd, Token, Tokenizer};
+
+        let text = std::str::from_utf8(body).ok()?.trim_ascii();
+        // instant-xml stops at the first root. Reject extra elements and trailing text.
+        let Token::ElementEnd {
+            end: ElementEnd::Close(_, root),
+            ..
+        } = Tokenizer::from(text).last()?.ok()?
+        else {
+            return None;
+        };
+        match root.as_str() {
+            "CopyObjectResult" => success!(text, "CopyObjectResult").then_some(Self::Copied),
+            "CompleteMultipartUploadResult" => {
+                success!(text, "CompleteMultipartUploadResult").then_some(Self::Completed)
+            }
+            "Error" => Said::in_error(text)
+                .filter(|e| !e.code.trim().is_empty())
+                .map(Self::Error),
+            _ => None,
+        }
+    }
 }
 
 impl Said {
     /// What the gateway said in the answer `body`; a body that is not S3's `<Error>` is the
     /// message.
     pub(crate) fn of(body: &[u8]) -> Self {
-        Self::in_error(body).unwrap_or_else(|| Self {
-            code: String::new(),
-            message: String::from_utf8_lossy(body).trim().to_owned(),
-        })
+        std::str::from_utf8(body)
+            .ok()
+            .and_then(Self::in_error)
+            .unwrap_or_else(|| Self {
+                code: String::new(),
+                message: String::from_utf8_lossy(body).trim().to_owned(),
+            })
     }
 
-    /// What the gateway said, when `body` is S3's `<Error>`.
-    pub(crate) fn in_error(body: &[u8]) -> Option<Self> {
-        let text = std::str::from_utf8(body).ok()?;
-        let error: ErrorAnswer = instant_xml::from_str(text).ok()?;
-        Some(Self {
-            code: error.code.unwrap_or_default(),
-            message: error.message.unwrap_or_default(),
-        })
+    /// What the gateway said, when `text` is S3's `<Error>`.
+    fn in_error(text: &str) -> Option<Self> {
+        macro_rules! error {
+            ($text:expr, $ns:tt) => {{
+                #[derive(FromXml)]
+                #[xml(rename = "Error", ns($ns), rename_all = "PascalCase")]
+                struct ErrorAnswer {
+                    code: Option<String>,
+                    message: Option<String>,
+                }
+                instant_xml::from_str::<ErrorAnswer>($text)
+                    .ok()
+                    .map(|e| Said {
+                        code: e.code.unwrap_or_default(),
+                        message: e.message.unwrap_or_default(),
+                    })
+            }};
+        }
+
+        let text = text.trim_ascii();
+        error!(text, "").or_else(|| error!(text, S3))
     }
 }
 
@@ -458,6 +523,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_write_needs_the_result_of_its_operation_and_an_etag() {
+        assert!(matches!(
+            WriteResult::read(b"<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"),
+            Some(WriteResult::Copied)
+        ));
+        assert!(matches!(
+            WriteResult::read(
+                b"<CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>"
+            ),
+            Some(WriteResult::Completed)
+        ));
+        assert_eq!(
+            WriteResult::read(b"<CopyObjectResult><ETag>x</Wrong></CopyObjectResult>"),
+            None
+        );
+    }
+
+    #[test]
     fn reads_what_the_gateway_said_from_its_error() {
         let body = b"<Error><Code>NoSuchKey</Code><Message>a &quot;b&quot; c</Message>\
                      <Resource>/x</Resource><RequestId>1</RequestId></Error>";
@@ -470,7 +553,7 @@ mod tests {
         );
         assert_eq!(Said::of(b"<html>busy</html>").message, "<html>busy</html>");
         assert_eq!(
-            Said::in_error(b"<CopyObjectResult></CopyObjectResult>"),
+            Said::in_error("<CopyObjectResult></CopyObjectResult>"),
             None
         );
     }

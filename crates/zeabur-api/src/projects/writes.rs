@@ -694,6 +694,8 @@ async fn apply_writes(
     in_scope(cluster.as_ref(), project, &writes).await?;
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &changes, &mut writes).await?;
+    super::volume_restores::check_restores(cluster.as_ref(), project, &writes, (state.clock)())
+        .await?;
     let applied = write_plan(&cluster, project, &writes).await?;
     if class == PlanClass::DeleteProject {
         project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;

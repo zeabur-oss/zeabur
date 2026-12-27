@@ -48,6 +48,7 @@ use serde_json::{Map, Value, json};
 use zeabur_graph::{ObjectKey, OwnerGraph, Workload};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
+use zeabur_model::kernel::names::REPLICAS;
 use zeabur_model::kernel::quantity;
 use zeabur_model::{Message, RelationKind, StartCommand, WorkloadKind, WorkloadRef};
 
@@ -934,15 +935,29 @@ impl<'a> Planner<'a> {
             ));
         }
         Self::refuse_managed(found.meta(), reference.kind.as_str(), &reference.name)?;
+        let before = zeabur_graph::replicas(found).map_or(0, |r| r.desired);
         let object = workload_json(found)?;
         let index = self.working(workload_target(found), object);
         self.impact.insert(reference.clone());
-        let operation = if self.current(index).pointer("/spec/replicas").is_some() {
+        let current = self.current(index);
+        let mut operations = vec![if current.pointer("/spec/replicas").is_some() {
             replace("/spec/replicas", json!(replicas))
         } else {
             add("/spec/replicas", json!(replicas))
-        };
-        self.patch(index, vec![operation])
+        }];
+        // A stop notes how many replicas to start again with.
+        let noted = pointer(&["metadata", "annotations", REPLICAS]);
+        if replicas > 0 {
+            operations.extend(current.pointer(&noted).map(|_| remove(&noted)));
+        } else if before > 0 {
+            let before = before.to_string();
+            if current.pointer("/metadata/annotations").is_some() {
+                operations.push(add(&noted, json!(before)));
+            } else {
+                operations.extend(set_key(current, "annotations", REPLICAS, &before));
+            }
+        }
+        self.patch(index, operations)
     }
 
     pub(crate) fn resources(
