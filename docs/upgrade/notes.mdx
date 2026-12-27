@@ -92,6 +92,8 @@ kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
 
 Either way, take the snapshot first, and finish with the checks in [After you upgrade](steps.mdx#after-you-upgrade).
 
+After the upgrade, everyone signs in again once: in Zeabur OSS, in every other app that uses Zeabur Identity, and for `kubectl`. The next `kubectl` command opens the sign-in page in the browser. If your kubeconfig uses a device code, the command prints the address to open instead.
+
 ### After you upgrade
 
 The upgrade doesn't update the components you installed, such as Velero, SeaweedFS and Zeabur Builder. Do the steps below that are for your cluster, then update the components in **Cluster** → **Components**.

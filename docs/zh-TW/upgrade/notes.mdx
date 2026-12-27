@@ -92,6 +92,8 @@ kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
 
 兩種做法都要先留快照，最後照[升級後](steps.mdx#升級後)檢查一遍。
 
+升級之後，每個人都要重新登入一次，包括 Zeabur 開源版、其他用 Zeabur Identity 登入的應用程式，以及 `kubectl`。下次執行 `kubectl` 指令時，瀏覽器會打開登入頁面。如果 kubeconfig 設定成用裝置碼登入，指令會印出要打開的網址。
+
 ### 升級之後
 
 升級 Zeabur 開源版時，不會一起更新你裝過的元件，例如 Velero、SeaweedFS 和 Zeabur Builder。先做完下面和你的叢集有關的步驟，再到**叢集** → **元件**更新。
