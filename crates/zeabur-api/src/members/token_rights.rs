@@ -155,7 +155,7 @@ pub(crate) async fn get(
 
     let token = Account::new(&name);
     let mut found = BTreeMap::<Option<String>, Found>::from([(None, Found::default())]);
-    // The roles the list of tokens shows, also where the binding no longer names the token.
+    // The roles the list of tokens shows.
     for grant in grants_of(&bindings_of(namespaced.clone()), &token.holder) {
         found.entry(Some(grant.project)).or_default().role = Some(grant.role);
     }

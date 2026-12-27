@@ -185,6 +185,14 @@ impl Holder {
         }
     }
 
+    /// Whether a binding with `subjects` gives its role to the holder.
+    #[must_use]
+    pub fn named_in(&self, subjects: Option<&[Subject]>) -> bool {
+        self.subjects()
+            .iter()
+            .all(|own| subjects.is_some_and(|subjects| subjects.contains(own)))
+    }
+
     /// The subject a binding names: the user, or the token's ServiceAccount.
     #[must_use]
     pub fn subjects(&self) -> Vec<Subject> {
@@ -261,7 +269,8 @@ pub struct Binding {
     pub name: String,
     /// The project (its namespace).
     pub project: String,
-    /// `None`: it names another role (edited by hand), so it is replaced like a changed one.
+    /// `None`: it names another role or not the holder (edited by hand), so it is replaced like a
+    /// changed one.
     pub role: Option<ProjectRole>,
     /// Its `uid`, for a deletion that holds only while it is the same object.
     pub uid: Option<String>,
@@ -280,7 +289,8 @@ pub fn bindings_of(objects: Vec<RoleBinding>) -> Vec<Binding> {
             }
             Some(Binding {
                 project: object.metadata.namespace?,
-                role: ProjectRole::of(&object.role_ref),
+                role: ProjectRole::of(&object.role_ref)
+                    .filter(|_| holder.named_in(object.subjects.as_deref())),
                 uid: object.metadata.uid,
                 holder,
                 name,
@@ -353,22 +363,34 @@ pub enum Step {
 }
 
 /// The writes that take `holder`'s `current` bindings to `wanted`. Creates come first, so a
-/// refused one leaves the member what they had.
+/// refused one leaves the member what they had. Only a binding that has the name of a new one goes
+/// before it.
 #[must_use]
 pub fn steps(holder: &Holder, current: &[Binding], wanted: &[ProjectGrant]) -> Vec<Step> {
     let mine: Vec<&Binding> = current.iter().filter(|b| b.holder == *holder).collect();
     let gives = |binding: &Binding, grant: &ProjectGrant| {
         binding.project == grant.project && binding.role == Some(grant.role)
     };
-    let creates = wanted
+    let missing: Vec<&ProjectGrant> = wanted
         .iter()
         .filter(|grant| !mine.iter().any(|binding| gives(binding, grant)))
-        .map(|grant| Step::Create(grant.clone()));
-    let deletes = mine
-        .iter()
+        .collect();
+    let (first, last): (Vec<&Binding>, Vec<&Binding>) = mine
+        .into_iter()
         .filter(|binding| !wanted.iter().any(|grant| gives(binding, grant)))
-        .map(|binding| Step::Delete((*binding).clone()));
-    creates.chain(deletes).collect()
+        .partition(|binding| {
+            missing.iter().any(|grant| {
+                binding.project == grant.project
+                    && binding.name == holder.project_binding_name(grant.role)
+            })
+        });
+    let delete = |binding: &Binding| Step::Delete(binding.clone());
+    first
+        .into_iter()
+        .map(delete)
+        .chain(missing.into_iter().map(|grant| Step::Create(grant.clone())))
+        .chain(last.into_iter().map(delete))
+        .collect()
 }
 
 /// The wanted projects, checked: each a namespace name, each once.
@@ -654,7 +676,7 @@ mod tests {
                 "metadata": {"name": name, "namespace": "shop",
                              "labels": {MANAGED_BY: by, MEMBER_LABEL: label}},
                 "roleRef": {"apiGroup": RBAC_GROUP, "kind": "ClusterRole", "name": role},
-                "subjects": [],
+                "subjects": Holder::member(label).subjects(),
             }))
             .unwrap()
         };
@@ -705,6 +727,30 @@ mod tests {
                 vec![grant("shop", ProjectRole::Developer)]
             )])
         );
+    }
+
+    /// A `RoleBinding` gives its role to its subjects alone, whatever its labels say.
+    #[test]
+    fn a_binding_that_does_not_name_its_holder_gives_them_no_role_and_is_replaced() {
+        let ada = Holder::member("ada");
+        let developer = [grant("shop", ProjectRole::Developer)];
+        for subjects in [
+            None,
+            Some(Vec::new()),
+            Some(Holder::member("cy").subjects()),
+        ] {
+            let mut object = role_binding("shop", &ada, ProjectRole::Developer);
+            object.subjects = subjects;
+            let read = bindings_of(vec![object]);
+            assert_eq!(grants_of(&read, &ada), []);
+            assert_eq!(
+                steps(&ada, &read, &developer),
+                [
+                    Step::Delete(read[0].clone()),
+                    Step::Create(developer[0].clone())
+                ]
+            );
+        }
     }
 
     #[test]
