@@ -69,6 +69,8 @@ pub struct GatewaySpec {
 pub struct GatewayListener {
     /// Its name, which a route's `sectionName` names.
     pub name: String,
+    /// The port it listens on.
+    pub port: i32,
     /// The hostname it serves; absent serves every hostname.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostname: Option<String>,

@@ -68,7 +68,9 @@ The hint below names the variable the services get. To change the **Variable nam
 | MySQL, MariaDB | `DATABASE_URL` | Password variable `MYSQLPASSWORD`. |
 | Dragonfly | `REDIS_URL` | Password variable `REDIS_PASSWORD`. |
 
-Passwords stay in secrets, and services read them through secret references. If a variable with the same name already exists, the form flags a conflict or suggests prefixing the variable name with the database name. Check that the names match the app's configuration.
+Passwords stay in secrets. Suggested names avoid the variables the service already has, including imported ones with their prefixes. If you type the name of an imported variable, the form shows where the old value comes from, and the service will use the new value. If Zeabur OSS can't read the imported names, check the source for the same name before connecting.
+
+When you rename the variable that holds the connection URL, Zeabur OSS keeps `MYSQLPASSWORD` as long as the new URL or another variable still reads it with `$(MYSQLPASSWORD)`.
 
 </Step>
 <Step>

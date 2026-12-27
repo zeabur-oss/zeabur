@@ -235,12 +235,15 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<Vec<PatchOperatio
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 pub fn guarded_edit(current: &Value, edited: &Value) -> Option<Vec<PatchOperation>> {
-    let operations = edit_operations(current, edited);
+    let mut operations: Vec<_> = edit_operations(current, edited)
+        .into_iter()
+        .flatten()
+        .collect();
     (!operations.is_empty()).then(|| {
-        crate::plan::precondition(Some(current))
-            .into_iter()
-            .chain(operations.into_iter().flatten())
-            .collect()
+        if let Some(test) = crate::plan::precondition(Some(current), &operations) {
+            operations.insert(0, test);
+        }
+        operations
     })
 }
 
