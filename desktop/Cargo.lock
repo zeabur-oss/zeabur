@@ -6744,6 +6744,7 @@ dependencies = [
  "base64 0.23.1",
  "http",
  "rustix",
+ "secrecy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
