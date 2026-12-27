@@ -3,6 +3,7 @@ import { describe as group, test, expect } from "bun:test"
 import type { Schemas } from "@/api/client"
 import { actionOf, claimDataSaid, describe, replaced } from "@/components/plan/describe"
 import { failureOf } from "@/components/plan/failure"
+import { warningsSaid } from "@/components/plan/plan-dialog"
 import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhTW } from "@/i18n/zh-TW"
@@ -16,6 +17,17 @@ const t: Translate = (key, ...args: unknown[]) =>
   args.length > 0 ? `${key}(${args.map(show).join(", ")})` : key
 
 const english = translator(en)
+
+test("when builds cannot be read the review explains what might stay", () => {
+  const warnings: Schemas.PlanWarning[] = [{ type: "buildsUnknown" }]
+  expect(warningsSaid(english, warnings)).toEqual([
+    {
+      text: "Couldn't check for a build of this service",
+      hint: "You can't view all build details in this project. A build of this service may stay.",
+      health: "idle",
+    },
+  ])
+})
 
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
   risk?: Schemas.Risk

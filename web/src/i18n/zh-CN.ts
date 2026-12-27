@@ -872,8 +872,6 @@ export const zhCN: Messages = {
   "events.clearPod": "显示所有副本",
   "domains.https": "已配置 HTTPS",
   "domains.gatewayHttps": "HTTPS 由 Gateway 决定",
-  "resource.unused": "未使用",
-  "resource.unusedCount": (n) => `${n} 个未使用`,
 
   "table.status": "状态",
   "table.domain": "域名",
@@ -2314,7 +2312,7 @@ export const zhCN: Messages = {
   "projectSettings.deleteHint": "永久删除所有服务、磁盘和设置。",
   "pauseAll.stops": (n) => `${n} 个服务会停止。`,
   "pauseAll.stopsDomains": (n) => `${n} 个服务会停止，这些服务的域名也无法打开。`,
-  "pauseAll.keeps": "数据和设置会保留",
+  "pauseAll.settingsStay": "设置会保留",
   "pauseAll.keepsHint": "之后可以到各个服务恢复运行。",
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会定时运行`,
   "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停定时。",
@@ -2682,6 +2680,8 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取服务器，所以没有和最大的服务器比对构建上限。",
+  "warn.buildsUnknown": "无法确认这个服务有没有构建设置",
+  "warn.buildsUnknownHint": "你没有查看完整构建信息的权限。这个服务的构建设置可能会保留下来。",
   "warn.gatewaysUnknown":
     "无法读取 Gateway，请确认这个域名使用的 Gateway 有监听器（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":

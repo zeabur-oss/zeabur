@@ -22756,6 +22756,17 @@ components:
             enum:
             - gatewaysUnknown
       - type: object
+        description: >-
+          Listing Builds or BuildRuns was refused, so a Build of the deleted service may
+          stay.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - buildsUnknown
+      - type: object
         description: |-
           The namespaces could not be read, so whether the cluster's own ones are marked is not
           known. The new project gets no `NetworkPolicy`.

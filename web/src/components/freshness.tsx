@@ -15,6 +15,18 @@ import { useNow } from "@/lib/page-visible"
 import { usePlace } from "@/lib/place"
 import { cn } from "@/lib/utils"
 
+/** The time of a value that could not be read again. */
+export function useAsOf() {
+  const { t, locale, timeZone } = useI18n()
+  const clock = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  })
+  return (since: number) => t("numbers.asOf", clock.format(since))
+}
+
 const spinAtLeast = 400
 
 /** "Updated 3m ago", kept current, with the exact time in its tooltip. */
@@ -47,10 +59,12 @@ export function Freshness({ project, updatedAt }: { project: string; updatedAt: 
  * what it read before. The first read of a part says for itself why it failed (`isUnread`). */
 export function StaleNotice() {
   const t = useT()
+  const asOf = useAsOf()
   const since = useStaleSince()
   // Home and the cluster pages name the cluster that does not answer in their own banner.
   const { route } = usePlace()
-  const bannered = route === "/" || route.startsWith("/cluster")
+  const cluster = route.startsWith("/cluster")
+  const bannered = route === "/" || cluster
   const down = isUnreachable(useQuery(clusterQuery).error)
   const shown = since > 0 && !(bannered && down)
   return (
@@ -59,7 +73,11 @@ export function StaleNotice() {
         <div className="flex flex-wrap items-center gap-x-2 border-b border-main px-4 py-1.5 type-meta text-secondary md:px-6">
           <StatusDot health="warn" />
           <span className="text-main">{t("freshness.failed")}</span>
-          <UpdatedAt at={since} />
+          {cluster ? (
+            <time dateTime={new Date(since).toISOString()}>{asOf(since)}</time>
+          ) : (
+            <UpdatedAt at={since} />
+          )}
           <RefreshButton refresh={refetchStale} />
         </div>
       ) : null}

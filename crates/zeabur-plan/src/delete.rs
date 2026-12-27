@@ -664,6 +664,9 @@ impl Planner<'_> {
             workload,
         );
         crate::ip_limits::offer_policy(self, name, &mut owned)?;
+        if self.input.reads.builds_refused && !self.warnings.contains(&Warning::BuildsUnknown) {
+            self.warnings.push(Warning::BuildsUnknown);
+        }
         self.offer_builds(workload, &mut owned)?;
         let (chosen, stays) = owned.choose(with);
         let at = self.warnings.len();

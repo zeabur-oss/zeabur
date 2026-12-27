@@ -7,9 +7,12 @@ import PlugsIcon from "~icons/ph/plugs"
 
 import { isUnreachable, toProblem } from "@/api/client"
 import { clusterQuery, errorOf, isEventOf } from "@/api/queries"
+import { useStaleSince } from "@/api/stale"
 import { Ago } from "@/components/bits"
+import { useAsOf } from "@/components/freshness"
 import { useI18n, useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
+import { usePlace } from "@/lib/place"
 import { problemText } from "@/model/problem"
 import {
   Alert,
@@ -83,6 +86,9 @@ export function UnreachableBanner() {
   const t = useT()
   const { locale } = useI18n()
   const state = useReachability()
+  const since = useStaleSince()
+  const asOf = useAsOf()
+  const cluster = usePlace().route.startsWith("/cluster")
   if (!state.down) return null
   const problem = toProblem(state.error)
   const local = problem.type === "about:blank"
@@ -105,7 +111,12 @@ export function UnreachableBanner() {
           </p>
         ) : null}
         <p>
-          {state.lastHeard ? (
+          {cluster && since ? (
+            <>
+              {asOf(since)}
+              {t("common.sep")}
+            </>
+          ) : state.lastHeard ? (
             <>
               {t("unreachable.lastHeard")} <Ago iso={new Date(state.lastHeard).toISOString()} />
               {t("common.sep")}
