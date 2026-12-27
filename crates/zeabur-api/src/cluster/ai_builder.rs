@@ -436,24 +436,21 @@ async fn last_asked(cluster: &dyn Cluster) -> BTreeMap<String, Asked> {
         .collect()
 }
 
-/// When the provider last said it does not have `model`. The builder has one model for every
-/// project, so the newest answer counts, and one that names another model is about earlier
-/// settings.
-fn unknown_since(asked: &BTreeMap<String, Asked>, model: &str) -> Option<Timestamp> {
-    let Asked {
-        plan, answered_at, ..
-    } = asked.values().max_by_key(|asked| asked.answered_at)?;
-    let named = plan.detail.as_deref().is_some_and(|d| names(d, model));
-    (plan.model_unknown && named).then_some(*answered_at)
+/// When the provider last said it does not have the model. The builder has one model for every
+/// project, so the newest answer counts.
+fn unknown_since(asked: &BTreeMap<String, Asked>) -> Option<Timestamp> {
+    let newest = asked.values().max_by_key(|asked| asked.answered_at)?;
+    newest.plan.model_unknown.then_some(newest.answered_at)
 }
 
-/// Whether the provider's `answer` has the whole name `model`. Gemini writes it after `models/`,
-/// and a sentence can end with it.
-fn names(answer: &str, model: &str) -> bool {
-    answer
-        .split(|c: char| !c.is_ascii_alphanumeric() && !"-_./:@".contains(c))
-        .map(|word| word.trim_end_matches(['.', ':']))
-        .any(|word| word == model || word.strip_prefix("models/") == Some(model))
+/// When somebody last changed the object of `meta`.
+fn last_changed(meta: &ObjectMeta) -> Option<Timestamp> {
+    meta.managed_fields
+        .iter()
+        .flatten()
+        .filter(|entry| entry.subresource.is_none())
+        .filter_map(|entry| Some(entry.time.as_ref()?.0))
+        .max()
 }
 
 #[utoipa::path(get, path = "/api/v1/cluster/ai-builder", tag = "cluster",
@@ -466,15 +463,15 @@ pub(crate) async fn get(
     require_access(cluster, Lang::of(&headers)).await?;
     let Current {
         mut settings,
+        builder,
         other_keys,
-        ..
     } = read(cluster).await?;
     if settings.installed == Some(true) && settings.error.is_none() {
-        let asked = last_asked(cluster).await;
-        settings.model_unknown_at = settings
-            .agent
-            .as_ref()
-            .and_then(|agent| unknown_since(&asked, agent.model.as_deref()?));
+        // A build made before the last change can have asked with the settings it replaced.
+        let changed = builder.as_ref().and_then(|b| last_changed(&b.metadata));
+        let mut asked = last_asked(cluster).await;
+        asked.retain(|_, asked| changed.is_none_or(|changed| changed <= asked.created_at));
+        settings.model_unknown_at = (settings.agent.as_ref()).and_then(|_| unknown_since(&asked));
         let removed = settings.exists == Some(false);
         for (project, credential) in projects(cluster, &settings, removed).await? {
             if credential.keys.keys().any(|key| !other_keys.contains(key)) {

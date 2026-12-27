@@ -1321,24 +1321,40 @@ mod tests {
                 );
             });
         };
-        let unknown = |model: &str| {
-            json!({"stopped":"ModelFailed","modelCalled":true,"detail":format!(
-                "ProviderResponseError: status 404 Not Found: The model `{model}` does not exist")})
+        let unknown = json!({"stopped":"ModelFailed","modelCalled":true,"detail":
+            "ProviderResponseError: status 404 Not Found: The model `model-a` does not exist"});
+        // Such as another address of the provider, with the same model and key.
+        let changed = |at: &str| {
+            cluster.update(|s| {
+                let builder = s.dynamic.iter_mut().find(|o| {
+                    o.types.as_ref().is_some_and(|t| t.kind == "ClusterBuilder")
+                        && o.metadata.name.as_deref() == Some("agent")
+                });
+                builder.unwrap().metadata.managed_fields = Some(vec![
+                    serde_json::from_value(
+                        json!({"manager":"zeabur","operation":"Apply","time":at}),
+                    )
+                    .unwrap(),
+                ]);
+            });
         };
         let since = |settings: Value| settings.get("modelUnknownAt").cloned();
 
-        for (day, corrected) in [(1, "model-before"), (2, "model-a-invalid")] {
-            ran("blog", day, "agent", unknown(corrected));
-            assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
-        }
-        ran("blog", 3, "agent", unknown("model-a"));
+        ran("blog", 3, "agent", unknown.clone());
         let answered = json!({"dockerfile":"agent","modelCalled":true});
         ran("shop", 4, "agent-of-a-team", answered.clone());
         assert_eq!(
             since(get(&api, PATH).await),
             Some(json!("2099-01-03T00:01:00Z"))
         );
-        ran("shop", 5, "agent", answered);
+        changed("2099-01-04T00:00:00Z");
+        assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
+        ran("blog", 5, "agent", unknown);
+        assert_eq!(
+            since(get(&api, PATH).await),
+            Some(json!("2099-01-05T00:01:00Z"))
+        );
+        ran("shop", 6, "agent", answered);
         assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
     }
 }
