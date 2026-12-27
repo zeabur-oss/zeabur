@@ -391,7 +391,7 @@ export type AgentBuilder = {
   /** What its status dot shows; the controller always writes `Ready`. */
   health: Health
   /**
-   * The model, such as `claude-opus-5-5`.
+   * The model, such as `claude-opus-5-6`.
    * @nullable
    */
   model?: string | null

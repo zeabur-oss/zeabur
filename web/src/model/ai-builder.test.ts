@@ -26,7 +26,7 @@ const settings = (over: Partial<AiSettings> = {}): AiSettings => ({
   agent: {
     health: "ok",
     provider: "anthropic",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     credential: {
       type: "secret",
       name: "zeabur-ai-builder-0123456789abcdef0123456789abcdef",
@@ -44,12 +44,12 @@ if (federated.agent) federated.agent.credential = { type: "serviceAccount", name
 describe("when the key is needed", () => {
   test("another model or one project less needs none", () => {
     const now = settings()
-    const form = { ...aiForm(now), model: "claude-opus-5-5", projects: [] }
+    const form = { ...aiForm(now), model: "claude-opus-5-6", projects: [] }
     expect(keyNeed(now, form)).toBeUndefined()
     expect(aiRequest(now, form)).toEqual({
       op: "set",
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       projects: [],
     })
   })
@@ -73,7 +73,7 @@ test("another provider starts without the model and the address of the last one"
 
 describe("a sign-in set in YAML", () => {
   test("stays with its projects when only the model changes", () => {
-    const form = { ...aiForm(federated), model: "claude-opus-5-5" }
+    const form = { ...aiForm(federated), model: "claude-opus-5-6" }
     expect(aiRequest(federated, form)).toMatchObject({ projects: ["blog"] })
   })
 
@@ -123,7 +123,7 @@ describe("what an apply left", () => {
   const request = {
     op: "set",
     provider: "anthropic",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     projects: ["blog"],
   } as const
 

@@ -310,7 +310,7 @@ pub struct AgentBuilder {
     pub conditions: Vec<SentCondition>,
     /// The model provider, such as `anthropic`.
     pub provider: Option<String>,
-    /// The model, such as `claude-opus-5-5`.
+    /// The model, such as `claude-opus-5-6`.
     pub model: Option<String>,
     /// What each project whose services build with it needs, to sign in to the model.
     pub credential: Option<AgentCredential>,
@@ -741,7 +741,7 @@ mod tests {
                 "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
                 "metadata": {"name": "agent"},
                 "spec": {"type": "agent", "agent": {"image": "planner:1", "model": {
-                    "provider": "anthropic", "model": "claude-opus-5-5",
+                    "provider": "anthropic", "model": "claude-opus-5-6",
                     "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "anthropic"}}}},
                     "frontend": {"type": "dockerfile.v0"}},
                 "status": status
@@ -1005,7 +1005,7 @@ mod tests {
             "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
             "metadata": {"name": name},
             "spec": {"type": "agent", "agent": {"image": "planner:1", "model": {
-                "provider": "anthropic", "model": "claude-opus-5-5", "auth": auth}},
+                "provider": "anthropic", "model": "claude-opus-5-6", "auth": auth}},
                 "frontend": {"type": "dockerfile.v0"}},
             "status": {"conditions": [{"type": "Ready", "status": ready, "reason": "Checked",
                 "lastTransitionTime": "2026-10-23T08:00:00Z"}]},
@@ -1027,7 +1027,7 @@ mod tests {
         assert_eq!(found.health, Health::Ok);
         assert_eq!(
             (found.provider.as_deref(), found.model.as_deref()),
-            (Some("anthropic"), Some("claude-opus-5-5"))
+            (Some("anthropic"), Some("claude-opus-5-6"))
         );
         assert_eq!(
             found.credential,

@@ -906,7 +906,7 @@ fn agent_builder() -> DynamicObject {
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
         "metadata": {"name": "agent", "resourceVersion": "1"},
         "spec": {"type": "agent", "agent": {
-            "model": {"provider": "anthropic", "model": "claude-sonnet-5-5",
+            "model": {"provider": "anthropic", "model": "claude-sonnet-5-6",
             "auth": {"type": "apiKey", "apiKey": {"name": AI_SECRET, "key": "api-key"}}}},
             "frontend": {"type": "dockerfile.v0"}},
         "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready",
