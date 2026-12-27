@@ -166,8 +166,10 @@ impl Release {
     }
 }
 
-fn is_controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
-    zeabur_graph::controller_of(meta).is_some_and(|o| o.kind == kind && o.name == name)
+fn is_controlled_by(meta: &ObjectMeta, workload: &WorkloadRef, uid: Option<&str>) -> bool {
+    zeabur_graph::controller_of(meta).is_some_and(|o| {
+        o.kind == workload.kind.as_str() && o.name == workload.name && Some(o.uid.as_str()) == uid
+    })
 }
 
 #[expect(
@@ -236,7 +238,7 @@ pub fn releases(
     pods: &[Pod],
 ) -> Result<Vec<Release>, ReadError> {
     let mut out = match workload.kind {
-        WorkloadKind::Deployment => deployment_releases(&workload.name, object, replica_sets)?,
+        WorkloadKind::Deployment => deployment_releases(workload, object, replica_sets)?,
         WorkloadKind::StatefulSet | WorkloadKind::DaemonSet => {
             revision_releases(workload, object, revisions, pods)?
         }
@@ -297,14 +299,15 @@ fn describe(releases: &mut [Release]) -> Result<(), ReadError> {
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 fn deployment_releases(
-    name: &str,
+    workload: &WorkloadRef,
     object: &Value,
     replica_sets: &[ReplicaSet],
 ) -> Result<Vec<Release>, ReadError> {
-    let current = annotation(&meta_of(object)?, REVISION).and_then(|r| r.parse::<i64>().ok());
+    let meta = meta_of(object)?;
+    let current = annotation(&meta, REVISION).and_then(|r| r.parse::<i64>().ok());
     replica_sets
         .iter()
-        .filter(|rs| is_controlled_by(&rs.metadata, "Deployment", name))
+        .filter(|rs| is_controlled_by(&rs.metadata, workload, meta.uid.as_deref()))
         .filter_map(|rs| {
             let revision = annotation(&rs.metadata, REVISION)?.parse::<i64>().ok()?;
             let mut template = serde_json::to_value(rs.spec.as_ref()?.template.as_ref()?).ok()?;
@@ -356,10 +359,10 @@ fn revision_releases(
     revisions: &[ControllerRevision],
     pods: &[Pod],
 ) -> Result<Vec<Release>, ReadError> {
-    let kind = workload.kind.as_str();
+    let uid = meta_of(object)?.uid;
     let owned: Vec<&ControllerRevision> = revisions
         .iter()
-        .filter(|r| is_controlled_by(&r.metadata, kind, &workload.name))
+        .filter(|r| is_controlled_by(&r.metadata, workload, uid.as_deref()))
         .collect();
     let newest = owned.iter().map(|r| r.revision).max();
     let update = read_at::<String>(object, "/status/updateRevision")?;
@@ -374,7 +377,7 @@ fn revision_releases(
             }
             let mine: Vec<&Pod> = pods
                 .iter()
-                .filter(|p| is_controlled_by(&p.metadata, kind, &workload.name))
+                .filter(|p| is_controlled_by(&p.metadata, workload, uid.as_deref()))
                 .filter(|p| {
                     p.metadata
                         .labels
