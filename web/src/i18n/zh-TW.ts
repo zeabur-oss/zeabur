@@ -4495,8 +4495,8 @@ export const zhTW: Messages = {
   "dbBackups.nothing": "沒有可以還原的備份",
   "dbBackups.next": (at) => `下次備份在${latinStart(at)}${at}`,
   "dbBackups.scheduled": "會依排程繼續備份",
-  "dbBackups.missedSince": (at) =>
-    `有一個備份排程從${latinStart(at)}${at}${latinEnd(at)}起就沒再執行`,
+  "dbBackups.missedSince": (name, at) =>
+    `備份排程 ${name} 從${latinStart(at)}${at}${latinEnd(at)}起就沒再執行`,
   "dbBackups.failing": "備份失敗，之後的資料還沒有備份",
   "dbBackups.failingNone": "備份失敗，目前的資料沒有備份",
   "dbBackups.stalled": "有一筆備份卡住了，這筆備份結束或移除前，不會開始新的備份",

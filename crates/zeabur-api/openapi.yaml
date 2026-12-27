@@ -14570,6 +14570,11 @@ components:
           - string
           - "null"
           description: Why, in the provider's words.
+        missedSchedule:
+          type:
+          - string
+          - "null"
+          description: The schedule that has missed every run from `failing_since` on.
         nextAt:
           type:
           - string

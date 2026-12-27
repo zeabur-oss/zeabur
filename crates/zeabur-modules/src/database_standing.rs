@@ -70,6 +70,9 @@ pub struct Standing {
     /// Since when it is not backed up, while `state` is `failing`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failing_since: Option<Timestamp>,
+    /// The schedule that has missed every run from `failing_since` on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missed_schedule: Option<String>,
     /// Why, in the provider's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -233,7 +236,8 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .iter()
         .filter_map(|s| {
             let time = Time::of_cron(&s.cron)?;
-            missed(s.last_run?, now, |after| time.next_after(after))
+            let since = missed(s.last_run?, now, |after| time.next_after(after))?;
+            Some((since, s.name.rsplit('/').next()?))
         })
         .min();
     let in_use = backups.store.as_ref().is_some_and(|s| s.in_use);
@@ -258,12 +262,11 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
             Some(_) => BackupState::Ok,
         }
     };
-    let (failing_since, message) = match (state, archive, broken) {
-        (BackupState::Failing, Some(archive), _) => (archive.since, archive.message.clone()),
-        (BackupState::Failing, None, Some(run)) if missed.is_none() => {
-            (run.time(), run.message.clone())
-        }
-        (BackupState::Failing, None, _) => (missed, None),
+    let missed = missed.filter(|_| state == BackupState::Failing && archive.is_none());
+    let (failing_since, message) = match (state, archive, missed, broken) {
+        (BackupState::Failing, Some(archive), ..) => (archive.since, archive.message.clone()),
+        (BackupState::Failing, None, Some((since, _)), _) => (Some(since), None),
+        (BackupState::Failing, None, None, Some(run)) => (run.time(), run.message.clone()),
         _ => (None, None),
     };
     Standing {
@@ -278,6 +281,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
             .filter_map(|s| Time::of_cron(&s.cron)?.next_after(now))
             .min(),
         failing_since,
+        missed_schedule: missed.map(|(_, name)| name.to_owned()),
         message,
         stalled,
         errors,

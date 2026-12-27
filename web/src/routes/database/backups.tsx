@@ -346,6 +346,7 @@ function Schedules({ database }: { database: Database }) {
   if (schedules.length === 0) return <span>{t("db.backup.unscheduled")}</span>
   return schedules.map((s) => (
     <span key={s.name}>
+      {schedules.length > 1 ? `${s.name.split("/").at(-1)}${t("common.sep")}` : null}
       <ScheduleWords cron={s.cron} />
       {s.paused ? `${t("common.sep")}${t("backups.paused")}` : null}
       {retention ? `${t("common.sep")}${retention}` : null}

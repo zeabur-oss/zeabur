@@ -4483,8 +4483,8 @@ export const zhCN: Messages = {
   "dbBackups.nothing": "没有可以还原的备份",
   "dbBackups.next": (at) => `下次备份在${latinStart(at)}${at}`,
   "dbBackups.scheduled": "会继续定时备份",
-  "dbBackups.missedSince": (at) =>
-    `有一项定时备份从${latinStart(at)}${at}${latinEnd(at)}起就没再运行`,
+  "dbBackups.missedSince": (name, at) =>
+    `定时备份 ${name} 从${latinStart(at)}${at}${latinEnd(at)}起就没再运行`,
   "dbBackups.failing": "备份失败，之后的数据还没有备份",
   "dbBackups.failingNone": "备份失败，目前的数据没有备份",
   "dbBackups.stalled": "有一条备份卡住了，这条备份结束或移除前，不会开始新的备份",

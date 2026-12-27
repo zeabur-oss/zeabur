@@ -1264,6 +1264,7 @@ mod tests {
         };
         let stopped = check(old, &[daily.clone(), weekly.clone()]);
         assert_eq!(stopped.state, BackupState::Failing);
+        assert_eq!(stopped.missed_schedule.as_deref(), Some("daily"));
         assert_eq!(
             stopped.failing_since,
             Some("2026-10-24T03:00:00Z".parse().unwrap())

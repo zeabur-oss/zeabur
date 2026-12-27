@@ -4954,7 +4954,8 @@ export const en = {
   "dbBackups.nothing": "No backup to restore",
   "dbBackups.next": (at: string) => `Next backup ${at}`,
   "dbBackups.scheduled": "Backups run on schedule",
-  "dbBackups.missedSince": (at: string) => `A scheduled backup has missed every run since ${at}`,
+  "dbBackups.missedSince": (name: string, at: string) =>
+    `Schedule ${name} has missed every run since ${at}`,
   "dbBackups.failing": "Backups are failing. Data written since then isn't backed up",
   "dbBackups.failingNone": "Backups are failing. The data isn't backed up",
   "dbBackups.stalled": "A backup is stuck, and no new backup can start until it ends or is removed",

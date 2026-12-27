@@ -38,19 +38,11 @@ const OUTLOOK = {
   unknown: ["dbBackups.partlyRead", "dbBackups.unread"],
 } as const
 
-/** The time of the backup that never ran, when that is why backups fail. */
-function missedSince({ standing, archiveFailure, runs }: Database["backups"]) {
-  if (standing.state !== "failing" || archiveFailure) return undefined
-  const last = runs.find((run) => run.outcome !== "running")
-  const failed = last?.outcome === "failed" || last?.outcome === "partiallyFailed"
-  return failed && last.startedAt === standing.failingSince ? undefined : standing.failingSince
-}
-
 /** The line under the headline. */
 function outlook(t: Translate, { backups }: Database, day: (iso: string) => string) {
-  const { state, restorableTo, nextAt } = backups.standing
-  const missed = missedSince(backups)
-  if (missed) return t("dbBackups.missedSince", day(missed))
+  const { state, restorableTo, nextAt, missedSchedule, failingSince } = backups.standing
+  if (missedSchedule && failingSince)
+    return t("dbBackups.missedSince", missedSchedule, day(failingSince))
   if (state !== "ok" && state !== "waiting") return t(OUTLOOK[state][restorableTo ? 0 : 1])
   if (!backups.ready) return t("db.backup.starting")
   return nextAt ? t("dbBackups.next", day(nextAt)) : t("dbBackups.scheduled")
