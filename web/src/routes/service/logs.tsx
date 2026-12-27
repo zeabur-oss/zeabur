@@ -268,6 +268,9 @@ function ReplicaLogs({
   )
 }
 
+const savedTime = (range: Schemas.PrometheusRange, request?: AroundRequest) =>
+  request ? around(request) : { range }
+
 /** What the log store kept of every replica, also of those that are gone: a range up to now, or
  * the time around a request. */
 function SavedLogs({
@@ -287,7 +290,7 @@ function SavedLogs({
 }) {
   const t = useT()
   const runs = useRuns(true)
-  const time = request ? around(request) : { range }
+  const time = savedTime(range, request)
   const history = useQuery(
     logHistoryQuery(project, service.kind, service.name, time, toolbar.asked),
   )

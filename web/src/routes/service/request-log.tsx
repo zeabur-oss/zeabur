@@ -73,6 +73,26 @@ function useRequestList(project: string, service: Service, search: RequestSearch
   return { log, more, newest }
 }
 
+/** What stands in for the list when there is none to show. */
+function insteadOfList(log: ReturnType<typeof useRequestList>["log"]): ReactNode {
+  if (log.data?.historyUnavailable)
+    return (
+      <div className="p-4">
+        <HistoryOff />
+      </div>
+    )
+  if (isUnread(log))
+    return (
+      <div className="flex-1 p-4">
+        <Problem problem={toProblem(log.error)} />
+      </div>
+    )
+  const error = unreadError(log.data?.requests)
+  if (error && log.data)
+    return <Unread error={error} log={log.data} onRetry={() => void log.refetch()} />
+  return undefined
+}
+
 export function RequestLog({
   project,
   service,
@@ -87,9 +107,7 @@ export function RequestLog({
   onSearch: Change
 }) {
   const { log, more, newest } = useRequestList(project, service, search)
-  const error = unreadError(log.data?.requests)
-  const disabled = log.data?.historyUnavailable === "disabled-by-admin"
-  const unread = disabled || isUnread(log) || error !== undefined
+  const instead = insteadOfList(log)
   const { data: capabilities } = useQuery(capabilitiesQuery)
   const why = whyNoRequests(search, service, capabilities)
   const unrecorded = isUnrecorded(log.data, why)
@@ -97,19 +115,9 @@ export function RequestLog({
     <div className="flex min-h-105 flex-1 flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-main p-3">
         {picker}
-        {unread || unrecorded ? null : <Filters search={search} onSearch={onSearch} />}
+        {instead || unrecorded ? null : <Filters search={search} onSearch={onSearch} />}
       </div>
-      {disabled ? (
-        <div className="p-4">
-          <HistoryOff />
-        </div>
-      ) : isUnread(log) ? (
-        <div className="flex-1 p-4">
-          <Problem problem={toProblem(log.error)} />
-        </div>
-      ) : error && log.data ? (
-        <Unread error={error} log={log.data} onRetry={() => void log.refetch()} />
-      ) : (
+      {instead ?? (
         <>
           {unrecorded ? null : (
             <StatusBar search={search} onSearch={onSearch} counts={log.data?.counts} />
