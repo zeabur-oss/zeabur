@@ -1083,6 +1083,8 @@ struct World {
     /// Zeabur's own objects of each component.
     extra: BTreeMap<String, Vec<Step>>,
     now: Timestamp,
+    /// [`crate::Settings::acme_registration`].
+    acme_registration: bool,
 }
 
 impl World {
@@ -1132,6 +1134,7 @@ impl World {
             labels: zeabur::namespace_labels(),
             extra,
             now: (state.clock)(),
+            acme_registration: state.settings.acme_registration,
         })
     }
 
@@ -1144,7 +1147,7 @@ impl World {
         request: &ComponentRequest,
         reviewed: Option<&ReviewedStep>,
     ) -> Result<Planned, ApiError> {
-        let world = engine::plan::World::new(
+        let mut world = engine::plan::World::new(
             &self.snapshot,
             &self.facts,
             &self.labels,
@@ -1152,6 +1155,9 @@ impl World {
             &moved,
             self.now,
         );
+        if !self.acme_registration {
+            world = world.without_acme_registration();
+        }
         let action = match request.action {
             ComponentAction::Install => Action::Install,
             ComponentAction::Remove => Action::Remove,

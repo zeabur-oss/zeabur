@@ -864,6 +864,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_install_that_does_not_wait_for_acme_accounts_is_done_without_them() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_catalog(Arc::new(Api::default()))
+            .with_settings(zeabur_api::Settings {
+                acme_registration: false,
+                ..zeabur_api::Settings::default()
+            })
+            .router();
+        call(&app, "apply", "install", &catalog_version()).await;
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(states(&plan), ["cert-manager waiting", "issuers pending"]);
+
+        chart_installed(&cluster);
+        call(&app, "apply", "install", &catalog_version()).await;
+        let mut issuer = dynamic(&cluster, "ClusterIssuer", "letsencrypt").unwrap();
+        issuer["status"] = json!({"conditions": [
+            {"type": "Ready", "status": "False", "reason": "ErrRegisterACMEAccount"},
+        ]});
+        put(&cluster, issuer);
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(states(&plan), ["cert-manager ready", "issuers ready"]);
+        assert_eq!(plan["done"], true, "{plan}");
+    }
+
+    #[tokio::test]
     async fn an_administrator_installs_cert_manager_step_by_step_and_removes_it() {
         let cluster = cluster();
         let app = app(&cluster, false);
