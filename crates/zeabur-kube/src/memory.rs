@@ -155,6 +155,8 @@ pub struct State {
     /// Objects whose dry run passes but whose write is refused, as `kind/name`, with
     /// kube-apiserver's answer: what changed in the cluster between the two.
     pub write_refusals: BTreeMap<String, Status>,
+    /// Another writer's object to store just before the next real write, by kind/name.
+    pub before_writes: BTreeMap<String, Value>,
     /// Dynamic objects a controller writes the status of right after each read, as `kind/name`:
     /// every read leaves the object with the next `resourceVersion`.
     pub status_writers: BTreeSet<String>,
@@ -1955,6 +1957,11 @@ impl Cluster for MemoryCluster {
                 return Err(ClusterError::Status(refusal.clone()));
             }
             let warnings = state.write_warnings.get(&what).cloned().unwrap_or_default();
+            if !request.dry_run
+                && let Some(other) = state.before_writes.remove(&what)
+            {
+                state.store(target, other)?;
+            }
             let current = state.stored(target)?;
             // The NamespaceLifecycle admission plugin refuses a new object, dry run or not, in a
             // namespace that does not exist (k8s.io/apiserver/pkg/admission/plugin/namespace/

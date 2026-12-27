@@ -12,6 +12,7 @@ const path = ["nodePathMap", "0", "paths", "0"]
 const local: Schemas.ComponentRelease = {
   component: "local-path-provisioner",
   release: "local-path-provisioner",
+  settingsVersion: null,
   inline: false,
   generated: [],
   write: false,

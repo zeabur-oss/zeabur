@@ -91,7 +91,7 @@ pub const TARGET_ANNOTATION: &str = "zeabur.com/notification-target";
 /// Alertmanager.
 pub const KIND_ANNOTATION: &str = "zeabur.com/notification-kind";
 /// The label of a test Job; its value is the channel's name.
-pub const TEST_LABEL: &str = "zeabur.com/notification-test";
+pub use zeabur_model::kernel::names::LABEL_NOTIFICATION_TEST as TEST_LABEL;
 /// The longest channel name: the test Job's name must stay within 63 characters.
 pub const NAME_MAX: usize = 30;
 const PREFIX: &str = "zeabur-notify-";
@@ -1268,7 +1268,7 @@ impl Kept<'_> {
 ///
 /// A setting kept in the Secret (a URL, token, password, or ntfy's server and topic) left empty
 /// keeps its value, and `stored` names the Secret's keys. ntfy's server and topic are one value,
-/// so the topic is typed again to change either.
+/// so both are typed again to change either. A new URL needs its own token when one is stored.
 ///
 /// # Errors
 ///
@@ -1315,10 +1315,8 @@ pub fn edit(
             topic,
             access_token,
         } => {
-            if topic.trim().is_empty() && !server.trim().is_empty() {
-                return Err(
-                    "Enter the topic too: the server and topic are stored together.".to_owned(),
-                );
+            if topic.trim().is_empty() != server.trim().is_empty() {
+                return Err("Enter both the server and the topic.".into());
             }
             let topic = kept.or(topic, "url", KEPT);
             S::Ntfy {
@@ -1333,6 +1331,9 @@ pub fn edit(
         }
     };
     let fresh = kept.fresh;
+    if fresh.contains("url") && stored.contains("token") && !fresh.contains("token") {
+        return Err("Enter a new token for the new destination.".into());
+    }
     if let Some(problem) = settings_problem(&settings) {
         return Err(problem);
     }
@@ -1503,7 +1504,7 @@ mod tests {
         let moved = AlertmanagerChannelSettings::Ntfy {
             server: "https://ntfy.example.com".to_owned(),
             topic: "shop".to_owned(),
-            access_token: String::new(),
+            access_token: "new-token".into(),
         };
         let moved = edit(&moved, &stored).unwrap();
         assert_eq!(
@@ -1511,6 +1512,26 @@ mod tests {
             "https://ntfy.example.com/shop?template=alertmanager"
         );
         assert_eq!(moved.target.as_deref(), Some("ntfy.example.com"));
+    }
+
+    #[test]
+    fn a_new_authenticated_destination_needs_its_own_token() {
+        use AlertmanagerChannelSettings as S;
+        let keys = BTreeSet::from(["url".into(), "token".into()]);
+        let server = "https://notify.example.com";
+        let ntfy = |host: &str| S::Ntfy {
+            server: host.into(),
+            topic: "shop".into(),
+            access_token: String::new(),
+        };
+        assert!(edit(&ntfy(""), &keys).is_err());
+        assert!(edit(&ntfy(server), &keys).is_err());
+        assert!(edit(&ntfy(server), &BTreeSet::from(["url".into()])).is_ok());
+        let webhook = S::Webhook {
+            url: server.into(),
+            bearer_token: String::new(),
+        };
+        assert!(edit(&webhook, &keys).is_err());
     }
 
     #[test]

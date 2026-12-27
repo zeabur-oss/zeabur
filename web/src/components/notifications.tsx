@@ -562,7 +562,7 @@ function ChannelField({
   return (
     <FormField
       label={optional ? t("notify.optional", label) : label}
-      hint={kept ? t("notify.keptHint") : hintOf(kind, field, t)}
+      hint={kept ? keptHint(field, t) : hintOf(kind, field, t)}
       errors={problem ? [t(problem)] : []}
     >
       <Input
@@ -570,12 +570,23 @@ function ChannelField({
         inputMode={field === "chatId" ? "numeric" : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={kept ? t("notify.kept") : EXAMPLES[`${kind}.${field}`]}
+        placeholder={
+          kept && field !== "accessToken" && field !== "bearerToken"
+            ? t("notify.kept")
+            : EXAMPLES[`${kind}.${field}`]
+        }
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
     </FormField>
   )
+}
+
+function keptHint(field: Field, t: Translate) {
+  if (field === "accessToken" || field === "bearerToken") return t("notify.tokenForDestination")
+  if (field === "server") return undefined
+  if (field === "topic") return t("notify.topicWithServer")
+  return t("notify.keptHint")
 }
 
 function fieldType(field: Field) {
@@ -609,7 +620,7 @@ function hintOf(kind: ChannelKind, field: Field, t: Translate) {
 /** Why a value typed into a field the form still needs is wrong; an empty field is only missing. */
 function problemOf(form: ChannelForm, field: Field, editing: boolean) {
   if (field === "chatId" && form.values.chatId) return "notify.chatIdProblem"
-  return editing && field === "topic" && form.values.server ? "notify.topicWithServer" : undefined
+  return editing && (field === "topic" || field === "server") ? "notify.topicWithServer" : undefined
 }
 
 /** What a change writes, and applying it; planning writes nothing. */

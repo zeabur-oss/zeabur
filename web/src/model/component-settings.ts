@@ -91,3 +91,21 @@ export function fieldOf(releases: Release[], values: Values, input: TemplateInpu
     (held == null || (Array.isArray(held) && !held.length))
   return { text: textOf(ownNamespace ? ["seaweedfs-operator"] : held), fallback, refused }
 }
+
+/** `layer` with `value` at `path`. An `undefined` value takes the key out, and the maps it leaves
+ * empty. */
+export const withValue = (layer: Layer, path: string[], value: unknown): Layer =>
+  (placed(layer, undefined, path, value) ?? {}) as Layer
+
+/** Lists are one Helm value. Deleting a map only clears the keys the editor saw. */
+export function differences(before: unknown, after: unknown, path: string[] = []): string[][] {
+  if (before === after) return []
+  if ((before === undefined || isLayer(before)) && (after === undefined || isLayer(after))) {
+    const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])
+    if (keys.size)
+      return [...keys].flatMap((key) =>
+        differences(child(before, key), child(after, key), [...path, key]),
+      )
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [path]
+}

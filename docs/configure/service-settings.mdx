@@ -51,7 +51,7 @@ Below the numbers, **Service details** lists what the last deployment changed an
 
 ### Adjust the replica count
 
-Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data.
+Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data. Scaling rules can start the service again. If a HorizontalPodAutoscaler controls the count directly, adjust it there. You can't change the count here while Zeabur OSS can't read the rules.
 
 To have more replicas only at some hours, use the **By time of day** row under it:
 
@@ -197,6 +197,8 @@ kubectl -n demo annotate deployment/web zeabur.com/display-name-
 ```
 
 ## Group services in the sidebar
+
+In the project's **List**, select services and click **Move to group** at the bottom. Choose a group, **Ungrouped**, or **New group**, then click **Move to group**. Moving services leaves them running. Open **⋯** beside a group in the sidebar to rename it or restart its services.
 
 The project sidebar lists services in one list. To list them by groups you name instead:
 

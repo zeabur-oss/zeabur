@@ -362,6 +362,7 @@ async fn place(
         &seaweedfs::SEAWEEDS,
         &seaweedfs::BUCKETS,
         &seaweedfs::CREDENTIALS,
+        &seaweedfs::BINDINGS,
     ];
     let mut unreadable = Vec::new();
     let read = read_all(cluster, reads, Some(project), &mut unreadable)
@@ -376,7 +377,7 @@ async fn place(
         }
         return Err(problem.into());
     }
-    let Ok([stores, buckets, credentials]) = read else {
+    let Ok([stores, buckets, credentials, bindings]) = read else {
         return Err(Problem::new(
             Kind::NotFound,
             format!("Project {project} has no object storage Zeabur can read."),
@@ -392,7 +393,7 @@ async fn place(
     let iam = seaweedfs::Iam {
         identities: &[],
         policies: &[],
-        bindings: &[],
+        bindings: &bindings,
     };
     let found = stores
         .iter()
@@ -408,7 +409,11 @@ async fn place(
     let connection = found.connection.ok_or_else(|| {
         ApiError::from(Problem::new(
             Kind::Conflict,
-            format!("Store {store} has no access key yet, so Zeabur cannot open its buckets."),
+            if found.https_only {
+                "Zeabur can't open files on an HTTPS-only gateway.".into()
+            } else {
+                format!("Store {store} has no access key yet, so Zeabur can't open its buckets.")
+            },
         ))
     })?;
     if change {

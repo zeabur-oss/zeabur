@@ -89,6 +89,8 @@ pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), String> {
         catalog_url: crate::config::catalog_url(&args.catalog_url)?,
         trusted_ca: crate::config::bundle(&[(&args.extra_ca_file, "--extra-ca-file")])?,
         template_fetch: false,
+        // A cluster without public access uses its own CA and may never reach Let's Encrypt.
+        acme_registration: false,
         ..zeabur_api::Settings::default()
     };
     let endpoint = ClusterEndpoint::in_cluster().map_err(|e| e.to_string())?;
@@ -157,6 +159,7 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
         let request = ComponentRequest {
             action: ComponentAction::Install,
             values: BTreeMap::new(),
+            settings_versions: BTreeMap::new(),
             take_over: Vec::new(),
         };
         let plan: ComponentPlan = api.post(&plan_path, &request).await.map_err(describe)?;
@@ -173,8 +176,16 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
             Progress::Waiting(_) => {}
         }
         if let Some(step) = plan.reviewed_next() {
+            let settings_versions = plan
+                .releases
+                .into_iter()
+                .map(|r| (format!("{}/{}", r.component, r.release), r.settings_version))
+                .collect();
             let request = ComponentStepRequest {
-                request,
+                request: ComponentRequest {
+                    settings_versions,
+                    ..request
+                },
                 catalog_version: plan.catalog_version,
                 step,
             };
@@ -354,7 +365,7 @@ mod tests {
     fn a_blocked_upgrade_reports_the_reason_instead_of_waiting() {
         let mut blocked = plan(false, &[("velero", "pending")], &[]);
         blocked.releases.push(serde_json::from_value(json!({
-            "component":"velero","release":"velero","patches":{},"inline":false,
+            "component":"velero","settingsVersion": null, "release":"velero","patches":{},"inline":false,
             "catalog":{},"layer":{},"generated":[],"write":false,
             "problems":[{"at":"configuration.backupStorageLocation","detail":"Move the location."}]
         })).unwrap());

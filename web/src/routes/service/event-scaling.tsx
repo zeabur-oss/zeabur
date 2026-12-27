@@ -16,6 +16,7 @@ import { useInstallAlong } from "@/components/use-install-along"
 import { ZoneField } from "@/components/zone-field"
 import { useT, type Translate } from "@/i18n"
 import { clock, clockMinute } from "@/lib/backup-time"
+import { isNotInstalled } from "@/lib/status"
 import {
   asked,
   dayChoices,
@@ -46,20 +47,19 @@ const scales = (service: Service) => service.kind === "Deployment" || service.ki
 export function useScaling(project: string, service: Service) {
   const read = reading(useQuery({ ...scalingQuery(project), enabled: scales(service) }))
   const data = read.state === "known" ? read.data : undefined
-  const { rule, missing, unread } = data
-    ? scalingRule(data, service)
-    : { rule: undefined, missing: false, unread: read.state === "failed" }
+  const { rule, horizontal, unread } = scalingRule(read, service)
   const loading = scales(service) && read.state === "loading"
   return {
     rule,
-    missing,
-    unread,
+    horizontal,
     names: data?.items.map((r) => r.name) ?? [],
+    missing: isNotInstalled(data?.error),
     canCreate: !!data?.canCreate.allowed,
     known: read.state === "known",
     loading,
+    unread,
     /** Only a known absence of a rule permits a manual scale. */
-    manual: !rule && !unread && !loading,
+    manual: !rule && !horizontal && !unread && !loading,
   }
 }
 type Rule = ReturnType<typeof useScaling>
@@ -107,7 +107,7 @@ export function ScalingRow({
   if (!scales(service) || !scaling.known) return null
   const setting = <ScalingSetting {...{ service, scaling, replicas, onApplied }} />
   if (scaling.rule) return setting
-  if (readOnly || scaling.unread) return null
+  if (readOnly || scaling.horizontal || scaling.unread) return null
   if (scaling.missing && !mayInstall)
     return <SettingRow label={t("scaling.title")} hint={t("scaling.askInstall")} />
   if (!scaling.canCreate)

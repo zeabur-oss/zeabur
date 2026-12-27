@@ -115,6 +115,7 @@ pub struct Namespace<'a> {
     snapshot: &'a Snapshot,
     /// The workloads by kind and name, the first of each in [`workloads`]' order.
     workloads: BTreeMap<WorkloadKind, BTreeMap<&'a str, Workload<'a>>>,
+    replaced: BTreeSet<&'a str>,
     /// The snapshot's pods by name, with their position in it.
     pods: BTreeMap<&'a str, Vec<(usize, &'a Pod)>>,
     /// The first Job of each name.
@@ -166,6 +167,7 @@ impl<'a> Namespace<'a> {
             snapshot,
             traffic: traffic::Traffic::new(snapshot, &sorted, http_routes),
             workloads: by_name,
+            replaced: zeabur_graph::replaced_pods(snapshot),
             pods,
             jobs,
             events: by_object,
@@ -231,7 +233,11 @@ impl<'a> Namespace<'a> {
             .get(&service.workload.kind)
             .and_then(|by_name| by_name.get(service.workload.name.as_str()))
             .copied();
-        for pod in service.pods.iter().filter(|pod| !pod.terminating) {
+        for pod in service
+            .pods
+            .iter()
+            .filter(|pod| !pod.terminating && !self.replaced.contains(pod.name.as_str()))
+        {
             // What a `CreateContainerConfigError` in this pod already names as missing.
             let mut missing = BTreeSet::new();
             // Events before the pod last became Ready are its start-up, not its state.
@@ -267,7 +273,13 @@ impl<'a> Namespace<'a> {
             probe_failures(&mut found, pod, spec, pod_events, now);
             volume_missing(&mut found, pod, pod_events, &missing, now);
         }
-        unschedulable(&mut found, service, self.pods_of(service));
+        let current = self.pods_of(service).into_iter().filter(|pod| {
+            !pod.metadata
+                .name
+                .as_deref()
+                .is_some_and(|name| self.replaced.contains(name))
+        });
+        unschedulable(&mut found, service, current);
         if let Some(workload) = workload {
             let about = self.events_about(workload.kind().as_str(), workload.name());
             quota_blocked(&mut found, workload, about);
@@ -1135,7 +1147,7 @@ pub fn missing_claim(message: &str) -> Option<&str> {
 }
 
 /// The pods of `service` that wait for a node; `pods` are the snapshot's pods it lists.
-fn unschedulable(found: &mut Found, service: &Service, pods: Vec<&Pod>) {
+fn unschedulable<'a>(found: &mut Found, service: &Service, pods: impl Iterator<Item = &'a Pod>) {
     let name = &service.workload.name;
     for pod in pods {
         let pod_name = pod.metadata.name.as_deref().unwrap_or_default();

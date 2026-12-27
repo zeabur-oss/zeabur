@@ -6,7 +6,15 @@ import { InputField, InputGroup } from "@/components/input-field"
 import { StorageClassField, useStorage } from "@/components/storage-class"
 import { useI18n, useT, type Translate, writeSentence } from "@/i18n"
 import { type Fields, givenLayer, givenSecret, type Values } from "@/model/component-plan"
-import { fieldOf, isLayer, pathsOf, setInput, valueIn } from "@/model/component-settings"
+import {
+  differences,
+  fieldOf,
+  isLayer,
+  pathsOf,
+  setInput,
+  valueIn,
+  withValue,
+} from "@/model/component-settings"
 import {
   choicesOf,
   inputBlocks,
@@ -23,6 +31,7 @@ const MapInput = lazy(() => import("@/components/map-input").then((m) => ({ defa
 
 type InputsProps = {
   fields: Fields
+  focus?: string
   values: Values
   checked: boolean
   onChange: (values: Values) => void
@@ -38,6 +47,43 @@ const withLayer = (values: Values, release: Schemas.ComponentRelease, layer: unk
     },
   },
 })
+
+/** Carry only edits made since the drawer opened onto the latest settings. */
+export function keepEdits(base: Fields, draft: Values, current: Fields): Values {
+  let kept = draft
+  for (const release of base.releases) {
+    const given = givenLayer(draft, release)
+    const now = current.releases.find(
+      (r) => r.component === release.component && r.release === release.release,
+    )
+    if (!now || !isLayer(given)) continue
+    const layer = differences(release.layer, given).reduce(
+      (next, path) => withValue(next, path, valueIn(given, path)),
+      now.layer,
+    )
+    kept = withLayer(kept, release, layer)
+  }
+  return kept
+}
+
+/** The draft of a suggested number, unless the person or the catalog already has as much. */
+export function suggestedDraft(
+  plan: Fields | undefined,
+  component: string,
+  name: string | undefined,
+  value: number | undefined,
+): Values {
+  const input = plan?.forms[component]?.inputs.find((i) => i.name === name)
+  if (!plan || value === undefined || input?.schema.type !== "integer") return {}
+  if (inputProblem(input, String(value))) return {}
+  const releases = plan.releases.filter((r) => r.component === component && r.patches[input.name])
+  const { text, fallback } = fieldOf(releases, {}, input)
+  if (text || Number(fallback) >= value) return {}
+  return releases.reduce(
+    (draft, r) => withLayer(draft, r, setInput(r, r.layer, input, String(value))),
+    {} as Values,
+  )
+}
 
 const wordsOf = (t: Translate, { summary, detail }: Schemas.ReleaseProblem) =>
   (summary && writeSentence(t, summary)) ?? detail
@@ -93,6 +139,7 @@ const secretOf = (fields: Fields, component: string, input: TemplateInput) =>
   fields.secrets.find((s) => s.component === component && s.input === input.name)
 
 function ComponentField({
+  focus,
   fields,
   values,
   checked,
@@ -137,6 +184,7 @@ function ComponentField({
   return (
     <div className="flex flex-col items-stretch gap-1">
       <Field
+        focus={focus === input.name}
         input={input}
         value={text}
         fallback={fallback}

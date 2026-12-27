@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc",
+    "typecheck": "bun run --cwd ../../web gen:api && tsc",
+    "e2e": "bun run --cwd ../../web gen:api && playwright test",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check"
   },

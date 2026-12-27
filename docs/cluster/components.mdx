@@ -45,7 +45,7 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 
 Click **Install** next to a component. Its panel shows what the component does and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
-**Other settings and YAML** shows the values you set for each chart. **Install steps** lists the objects Zeabur OSS will write. Click an object to see its YAML. Enter settings without a field, such as Longhorn’s `csi.attacherReplicaCount`, in YAML.
+**Other settings and YAML** shows the values you set for each chart. **Install steps** lists the objects Zeabur OSS will write. Click an object to see its YAML. Enter settings without a field, such as Longhorn’s `csi.attacherReplicaCount`, in YAML. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving.
 
 The form and YAML edit the same values in `HelmChartConfig.spec.values`. Clear a field or choose **Use the default** to restore its Catalog value. Other values added in YAML or with `kubectl` stay. Zeabur OSS asks only for missing Secret keys.
 
@@ -66,6 +66,8 @@ An install that stopped shows **Install not finished** on the components page. A
 If the panel says the component wasn't installed by Zeabur OSS, Zeabur OSS leaves it alone. Upgrade or remove it with the tool that installed it.
 
 ## Change a component's values
+
+When you add servers, **Cluster** → **Overview** → **Suggestions** can suggest more copies for new Longhorn volumes and a second Traefik replica, so that they keep working when one server is down. For Longhorn, it suggests 2 copies with two servers that can run it and 3 with three or more. For Traefik, it suggests 2 replicas. Cluster administrators can select **Review setting** to open the setting with the suggested value. Nothing changes until you save. Volumes you already have keep their number of copies. Once you set a value yourself, there are no more suggestions for it.
 
 To change the values of a component Zeabur OSS installed, click it, change them and click **Save changes**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
 

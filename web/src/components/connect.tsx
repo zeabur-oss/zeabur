@@ -9,10 +9,12 @@ import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
+import { kindName } from "@/i18n/kind-name"
 import {
   candidates,
   connectChanges,
   connected,
+  connectionImports,
   nameProblem,
   namesOf,
   pgExtras,
@@ -197,6 +199,7 @@ function ConnectFields({
         choice={choice}
         onChange={onChange}
         named={!fixed}
+        showImports
         tried={tried}
       />
     </div>
@@ -215,6 +218,30 @@ const toggled = (choice: Choice, key: string, on: boolean): Choice => ({
   picked: on ? [...choice.picked, key] : choice.picked.filter((k) => k !== key),
 })
 
+function ImportNotes({ database, targets, choice }: Omit<ConnectionProps, "onChange">) {
+  const t = useT()
+  const notes = targets.flatMap((target) => {
+    const { names, unknown } = connectionImports(target)
+    const overrides = variablesFor(database, target, choice).flatMap(({ name }) => {
+      const source = names.get(name)
+      return source
+        ? [t("connect.override", target.name, name, kindName(t, source.kind), source.name ?? "")]
+        : []
+    })
+    return [
+      ...overrides,
+      ...unknown.map((source) =>
+        t("connect.unknown", target.name, kindName(t, source.kind), source.name ?? ""),
+      ),
+    ]
+  })
+  return [...new Set(notes)].map((note) => (
+    <p key={note} className="type-meta text-secondary">
+      {note}
+    </p>
+  ))
+}
+
 /** The variables the picked services get; nothing while none is picked. */
 export function ConnectionVariables({
   database,
@@ -222,10 +249,12 @@ export function ConnectionVariables({
   choice,
   onChange,
   named = true,
+  showImports = false,
   tried,
 }: ConnectionProps & {
   /** Name the service even when it is the only one. */
   named?: boolean
+  showImports?: boolean
   tried: boolean
 }) {
   const t = useT()
@@ -249,6 +278,7 @@ export function ConnectionVariables({
           onValue={(name) => onChange({ ...choice, name })}
         />
       </FormField>
+      {showImports ? <ImportNotes database={database} targets={picked} choice={full} /> : null}
       <EngineOption database={database} choice={choice} onChange={onChange} />
       <div className="flex flex-col gap-1.5">
         <span className="w-fit type-body font-medium text-main">{t("connect.adds")}</span>
@@ -330,6 +360,11 @@ export function UsedBy({
             ? t("connect.usedByPicked", names, name)
             : t("connect.usedByHint")}
       </p>
+      <ImportNotes
+        database={database}
+        targets={picked}
+        choice={{ ...choice, name, bucket: bucketOf(database, choice) }}
+      />
     </fieldset>
   )
 }

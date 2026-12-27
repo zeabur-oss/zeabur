@@ -80,20 +80,28 @@ export function differences(service: ComposeService): Difference[] {
   return out
 }
 
+/** Keep a remembered domain only while its service can publish it. */
+export function composeChoices(
+  services: ComposeService[],
+  managed: Set<string>,
+  hosts: ReadonlyMap<string, string>,
+): ComposeChoices {
+  const published = new Map<string, string>()
+  for (const service of services) {
+    const host = hosts.get(service.name)
+    if (host !== undefined && service.image && service.ports.length && !managed.has(service.name))
+      published.set(service.name, host)
+  }
+  return { managed, published }
+}
+
 /** The import as one change, which the server opens into the services it creates. */
 export const composeChange = (
   file: Schemas.ComposeRequest,
-  conversion: Conversion,
   choices: ComposeChoices,
 ): Schemas.Change => ({
   op: "compose",
   ...file,
   managed: [...choices.managed],
-  // A domain chosen for a service that then changed stays in the form, but is not sent.
-  published: Object.fromEntries(
-    imageServices(conversion, choices).flatMap((service) => {
-      const host = choices.published.get(service.name)
-      return host && service.ports.length > 0 ? [[service.name, host]] : []
-    }),
-  ),
+  published: Object.fromEntries(choices.published),
 })

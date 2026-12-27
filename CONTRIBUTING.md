@@ -30,8 +30,8 @@ node_modules/.bin/zeabur-oss-levels          # crate levels, modules, pure and i
 ./scripts/build-without-ui.sh                # the API-only build, without bun
 (cd web && bun ci && bun run fmt:check)
 ./scripts/build-ui.sh   # build-ui.sh type-checks too (tsc -b)
-(cd web && bun run lint && bun run fallow dead-code --baseline fallow-baseline.json && bun run fallow audit --base main && bun run test && bun run gen:api)
-git diff --exit-code -- web/src/api/zeabur.ts        # the generated API client is up to date
+(cd web && bun run lint && bun run fallow dead-code --baseline fallow-baseline.json && bun run fallow audit --base main && bun run test && bun run check:deprecated)
+(cd scripts/shots && bun run typecheck)
 ./scripts/ui-budget.sh
 ZEABUR_UI_DIST="$PWD/web/dist" cargo build --release --locked -p zeabur -p zeaburctl
 ```
@@ -286,6 +286,10 @@ skips the removal check. On a cluster of `--profile full`, a browser test that w
 of a component fails instead.
 
 ## Web interface
+
+After changing API handlers, run `cargo xtask openapi` and commit the updated
+`crates/zeabur-api/openapi.yaml`. The web scripts run `bun run gen:api` to generate
+`web/src/api/zeabur.ts` and `web/src/api/rules.ts` locally. Both files are ignored by Git.
 
 Sources are in `web/`. For development, run the demo server (the API over an in-memory cluster
 with a few example projects, on `127.0.0.1:8080`) and Vite's dev server, which forwards `/api`

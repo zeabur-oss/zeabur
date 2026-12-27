@@ -4,4 +4,4 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 ./scripts/build-ui.sh
-./scripts/e2e-demo.sh
+./scripts/e2e-demo.sh "$@"

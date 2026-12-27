@@ -31,6 +31,7 @@ export type InputProblem = ReturnType<typeof newSecretProblem>
 /** `value`, `fallback` and what `onChange` gives are texts of `@/model/inputs`. An input without a
  * value shows `fallback`, the value that holds then. */
 export function InputField({
+  focus,
   input,
   value,
   fallback = textOf(input.schema.default),
@@ -45,6 +46,7 @@ export function InputField({
   offered?: string[]
   refused?: string
   problem?: InputProblem
+  focus?: boolean
   onChange: (value: string) => void
 }) {
   const t = useT()
@@ -111,6 +113,7 @@ export function InputField({
         <TrimmedInput
           size="sm"
           mono
+          ref={focus ? focusSetting : undefined}
           value={value}
           type={input.secret ? "password" : "text"}
           inputMode={type === "integer" ? "numeric" : undefined}
@@ -122,6 +125,11 @@ export function InputField({
       )}
     </FormField>
   )
+}
+
+function focusSetting(field: HTMLInputElement | null) {
+  field?.focus()
+  field?.scrollIntoView({ block: "center" })
 }
 
 /** A group of inputs, under its label and description. */

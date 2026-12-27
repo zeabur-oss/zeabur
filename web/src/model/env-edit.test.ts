@@ -38,7 +38,7 @@ describe("parseDotenv", () => {
       "EMPTY=",
       "not a line",
       `MULTI="one`,
-      `two"`,
+      `two" # comment`,
     ].join("\n")
     expect(parseDotenv(text)).toEqual({
       entries: [
@@ -58,6 +58,13 @@ describe("parseDotenv", () => {
     const rows = values.map((value, i) => row(`V${i}`, value))
     expect(parseDotenv(toDotenv(rows)).entries.map((e) => e.value)).toEqual(values)
     expect(quote("plain")).toBe("plain")
+  })
+
+  test("unfinished text cannot replace the list", () => {
+    const rows = [row("A", "1"), row("B", "2")]
+    for (const text of ['A="open\nB=2', 'A="open\nB="old value"', "A='one'junk"]) {
+      expect(fromDotenv(rows, "app", parseDotenv(text))).toBeUndefined()
+    }
   })
 
   test("an unclosed quote is a line it cannot read", () => {
@@ -128,8 +135,8 @@ describe("problemsOf", () => {
 describe("text and paste", () => {
   test("text keeps the rows it names, removes the others and adds the new", () => {
     const rows = [row("A", "1"), row("B", "2"), row("C", "3", { container: "other" })]
-    const next = fromDotenv(rows, "app", parseDotenv("B=20\nD=4").entries)
-    expect(next.map((r) => [r.name, r.value, r.removed, r.was?.name])).toEqual([
+    const next = fromDotenv(rows, "app", parseDotenv("B=20\nD=4"))
+    expect(next?.map((r) => [r.name, r.value, r.removed, r.was?.name])).toEqual([
       ["C", "3", false, "C"],
       ["A", "1", true, "A"],
       ["B", "20", false, "B"],
