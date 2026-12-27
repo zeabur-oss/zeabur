@@ -1,5 +1,6 @@
 import type { Schemas } from "@/api/client"
 import type { Database, Engine, NewDatabase } from "@/model/databases"
+import { importedKeys } from "@/model/imported-keys"
 import type { Service } from "@/model/service"
 
 type Change = Schemas.Change
@@ -57,7 +58,18 @@ export const pgExtras = PG_EXTRAS.map(([name]) => name)
 const prefixOf = (database: Pick<Database, "name">) =>
   `${database.name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_`
 
-const envOf = (target: Target): Env[] => target.containers[0]?.env ?? []
+export function connectionImports(target: Target) {
+  const container = target.containers[0]
+  const names = new Map<string, Schemas.ValueSource>()
+  const unknown: Schemas.ValueSource[] = []
+  for (const entry of container?.importedEnv ?? []) {
+    const keys = importedKeys(entry)
+    if (!keys) unknown.push(entry.source)
+    else for (const { name } of keys) names.set(name, entry.source)
+  }
+  for (const { name } of container?.env ?? []) names.delete(name)
+  return { names, unknown }
+}
 
 /** The Secret holding the app user's password, which every connection reads. */
 const secretOf = (database: Connectable) => database.app?.secretName
@@ -115,23 +127,17 @@ export function suggestedName(
 ): string {
   const main = mainVariable(database)
   const prefix = prefixOf(database)
-  const tries = [main, `${prefix}${main}`]
-  for (let n = 2; n < 100; n++) tries.push(`${prefix}${n}_${main}`)
-  return (
-    tries.find(
-      (name) => takenIn(targets, allNames(namesOf(database, name, extras))) === undefined,
-    ) ?? main
+  const taken = new Set(
+    targets.flatMap((target) => [
+      ...(target.containers[0]?.env ?? []).map((e) => e.name),
+      ...connectionImports(target).names.keys(),
+    ]),
   )
-}
-
-/** The first of `names` a service already has, and that service. */
-function takenIn(targets: Target[], names: string[]) {
-  for (const target of targets) {
-    const have = new Set(envOf(target).map((e) => e.name))
-    const name = names.find((n) => have.has(n))
-    if (name) return { name, service: target.name }
+  let name = main
+  for (let n = 1; allNames(namesOf(database, name, extras)).some((key) => taken.has(key)); n++) {
+    name = n === 1 ? `${prefix}${main}` : `${prefix}${n}_${main}`
   }
-  return undefined
+  return name
 }
 
 export type NameProblem = { kind: "invalid" } | { kind: "taken"; name: string; service: string }
@@ -144,8 +150,12 @@ export function nameProblem(
   extras = false,
 ): NameProblem | undefined {
   if (variableProblem(name)) return { kind: "invalid" }
-  const taken = takenIn(targets, allNames(namesOf(database, name, extras)))
-  return taken ? { kind: "taken", ...taken } : undefined
+  const names = allNames(namesOf(database, name, extras))
+  for (const target of targets) {
+    const taken = names.find((n) => target.containers[0]?.env.some((e) => e.name === n))
+    if (taken) return { kind: "taken", name: taken, service: target.name }
+  }
+  return undefined
 }
 
 /** The URL a service reads, with `$(password)` where the password goes. */
@@ -225,12 +235,28 @@ export const candidates = (services: Service[]): Service[] =>
   services.filter((s) => !s.dataStore && !s.provenance.tool)
 
 /** The variables a plain value reads. `$$` is a `$` as text, so `$$(NAME)` reads nothing. */
+const referencesIn = (value: string) =>
+  [...value.matchAll(/\$\$|\$\(([A-Za-z_][A-Za-z0-9_]*)\)/g)].flatMap((m) => m[1] ?? [])
+
 const references = (env: Env) =>
-  env.source.kind === "Literal"
-    ? [...(env.value ?? "").matchAll(/\$\$|\$\(([A-Za-z_][A-Za-z0-9_]*)\)/g)].flatMap(
-        (m) => m[1] ?? [],
-      )
-    : []
+  env.source.kind === "Literal" ? referencesIn(env.value ?? "") : []
+
+/** A set keeps its place or goes last. Only earlier variables can be read. */
+function readAfter(env: Env[], edits: EnvEdit[], going: Set<string>) {
+  const values = new Map(env.map((e) => [e.name, references(e)]))
+  for (const edit of edits) {
+    if (edit.op === "remove") values.delete(edit.name)
+    else values.set(edit.name, referencesIn(edit.value ?? ""))
+  }
+  const seen = new Set<string>()
+  const read = new Set<string>()
+  for (const [name, refs] of values) {
+    if (going.has(name)) continue
+    for (const ref of refs) if (seen.has(ref)) read.add(ref)
+    seen.add(name)
+  }
+  return read
+}
 
 /** The database a Secret-backed variable reads: its app user's Secret, or the one its connection
  * names. */
@@ -264,13 +290,14 @@ export function disconnection(
   variable: string,
   env: Env[],
   databases: Database[],
+  edits: EnvEdit[] = [],
 ): { database: Database; names: string[] } | undefined {
   const own = env.find((e) => e.name === variable)
   const database = own ? databaseOfEnv(own, env, databases) : undefined
   if (!own || !database) return undefined
   const urls = urlsWith(own, env).filter((e) => databaseOfEnv(e, env, databases) === database)
   const going = new Set([variable, ...urls.map((e) => e.name)])
-  const read = new Set(env.filter((e) => !going.has(e.name)).flatMap(references))
+  const read = readAfter(env, edits, going)
   for (const name of urls.flatMap(references)) {
     const sibling = env.find((e) => e.name === name)
     if (sibling && !read.has(name) && bySecret(sibling, databases) === database) going.add(name)

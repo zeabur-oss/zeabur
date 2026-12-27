@@ -18,6 +18,8 @@ use std::collections::BTreeMap;
 use axum::extract::State;
 use serde::Deserialize;
 use utoipa::ToSchema;
+use zeabur_core::message::Message;
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -155,7 +157,18 @@ pub(crate) async fn again(
             ))
         })?;
     Ok(Json(Draft::of(vec![Change::Create {
-        object: failure.again,
+        object: failure.again.ok_or_else(|| {
+            let mut problem = Problem::new(
+                Kind::Invalid,
+                "Can't tell which backup this database was restored from.",
+            );
+            problem.summary = Message::new("databases.restoreSourceUnknown");
+            problem.fix_for_occasion(
+                "On the original database, choose a backup and restore it into a new database.",
+                Message::new("databases.restoreSourceUnknown.fix"),
+            );
+            ApiError::from(problem)
+        })?,
         yaml: None,
         generate: BTreeMap::new(),
         copy_from: None,

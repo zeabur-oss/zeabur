@@ -1,4 +1,5 @@
 import type { Schemas } from "@/api/client"
+import { scalingFor } from "@/model/scaling"
 import { rules } from "@/api/rules"
 import { kubeAmount } from "@/lib/amount"
 import { textProblem } from "@/model/rules"
@@ -255,21 +256,33 @@ export function projectState(project: ProjectSummary): ProjectState | undefined 
 
 /** What pausing a whole project does to each service: stopped, still started by its schedule,
  * scaled back by the tool that manages it, or not one that can be paused. */
-export function pausingOf(services: readonly Service[]): {
+export function pausingOf(
+  services: readonly Service[],
+  rules?: Schemas.ProjectScaling,
+): {
+  scaled: string[]
   pausable: Service[]
   scheduled: string[]
   managed: { tool: string; names: string[] }[]
   others: string[]
 } {
-  const running = services.filter(
-    (s) => (s.kind === "Deployment" || s.kind === "StatefulSet") && (s.replicas?.desired ?? 0) > 0,
-  )
+  const pausable: Service[] = []
+  const scaled: string[] = []
   const managed = new Map<string, string[]>()
-  for (const { name, provenance } of running)
-    if (provenance.tool)
-      managed.set(provenance.tool, [...(managed.get(provenance.tool) ?? []), name])
+  for (const service of services) {
+    const { name, kind, provenance } = service
+    if (kind !== "Deployment" && kind !== "StatefulSet") continue
+    const { rule, horizontal } = scalingFor(rules, service)
+    if (rule || horizontal) scaled.push(name)
+    else if ((service.replicas?.desired ?? 0) > 0) {
+      if (provenance.tool)
+        managed.set(provenance.tool, [...(managed.get(provenance.tool) ?? []), name])
+      else pausable.push(service)
+    }
+  }
   return {
-    pausable: running.filter((s) => !s.provenance.tool),
+    pausable,
+    scaled,
     scheduled: services
       .filter((s) => s.kind === "CronJob" && !s.schedule?.suspended)
       .map((s) => s.name),

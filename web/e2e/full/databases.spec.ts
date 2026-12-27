@@ -248,20 +248,40 @@ async function run(page: Page, db: Engine, name: string, script: string): Promis
  * the page offers. The Percona operator may start the first one before the new database's backup
  * agent listens, and gives up: https://github.com/zeabur-oss/zeabur/issues/2293 */
 async function restoreAgainIfFailed(page: Page, copy: string) {
-  let stage: string | undefined
-  await expect(async () => {
-    const answer = await page.request.get(
-      `/api/v1/projects/${encodeURIComponent(project)}/databases`,
-    )
-    const { items } = (await answer.json()) as ProjectDatabases
-    stage = items.find((d) => d.name === copy)?.restored?.stage
-    expect(["restored", "failed"]).toContain(stage)
-  }).toPass({ timeout: 300_000 })
-  if (stage !== "failed") return
-  await page.reload()
-  const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
-  await note.getByRole("button", { name: "Try again" }).click()
-  await apply(page, `Restore the backup into ${copy} again`)
+  type Attempt = {
+    metadata: { uid: string }
+    spec: { clusterName: string }
+    status?: { state?: string }
+  }
+  const seen = new Set<string>()
+  for (let tries = 0; tries <= 3; tries++) {
+    let state: string | undefined
+    await expect
+      .poll(
+        async () => {
+          const raw = await kubectl([
+            "get",
+            "perconaservermongodbrestores.psmdb.percona.com",
+            "-o",
+            "json",
+          ])
+          const { items } = JSON.parse(raw) as { items: Attempt[] }
+          const next = items.find((r) => r.spec.clusterName === copy && !seen.has(r.metadata.uid))
+          state = next?.status?.state
+          if (!next || !state || !["ready", "error", "rejected"].includes(state)) return false
+          seen.add(next.metadata.uid)
+          return true
+        },
+        { timeout: 300_000 },
+      )
+      .toBe(true)
+    if (state === "ready") return
+    if (tries === 3) throw new Error("MongoDB restore ended with " + state)
+    await page.reload()
+    const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
+    await note.getByRole("button", { name: "Try again" }).click()
+    await apply(page, `Restore the backup into ${copy} again`)
+  }
 }
 
 /** Confirms the plan dialog titled `title` with its last button, which names the change. A
@@ -363,11 +383,6 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.getByRole("tab", { name: "Settings" }).click()
       await expect(developer.locator("main")).toContainText("kubectl exec")
       await developer.getByRole("link", { name: "Open YAML" }).click()
-      await developer
-        .locator("main")
-        .getByRole("link", { name: new RegExp(`\\b${db.kind}\\b`) })
-        .first()
-        .click()
       const yaml = developer.getByRole("textbox", { name: `YAML of ${db.kind}/${db.name}` })
       await expect(yaml).toContainText(`kind: ${db.kind}`)
       await developer.goto(databasePage(db.path, db.name))

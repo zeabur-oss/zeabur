@@ -123,10 +123,13 @@ export function useDraftState(): Draft {
   ]
   return {
     changes,
-    // An object a form makes is no edit of its own beside the others, but alone it is one.
+    // Unfinished input still needs a prompt before leaving.
     count:
       editCount(kept) +
-      held.reduce((n, h) => n + (h.changes.length && Math.max(editCount(h.changes), 1)), 0),
+      held.reduce(
+        (n, h) => n + (h.changes.length || h.blocked ? Math.max(editCount(h.changes), 1) : 0),
+        0,
+      ),
     parts: partsIn(held),
     said: held.flatMap((h) => h.said ?? []),
     unsaid: partsIn(held.filter((h) => !h.said)),

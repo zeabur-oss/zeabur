@@ -69,32 +69,53 @@ export function nameFromPath(mountPath: string): string {
   return name || "data"
 }
 
+/** The name of `mountPath` that no volume in `taken` has: `data`, then `data-2`. */
+export function freeName(mountPath: string, taken: ReadonlySet<string>): string {
+  const name = nameFromPath(mountPath)
+  let free = name
+  for (let n = 2; taken.has(free); n++) {
+    const end = `-${n}`
+    free = `${name.slice(0, VOLUME_NAME.maxLength - end.length)}${end}`
+  }
+  return free
+}
+
 export const nameOf = (row: VolumeRow) => row.name ?? nameFromPath(row.mountPath)
 
 export const claimNameOf = (workload: string, row: VolumeRow) =>
   row.claimName ?? defaultClaimName(workload, nameOf(row))
 
-/** What is wrong with each row; `taken` holds the paths other mounts of the service use. */
+/** A mount beside the rows. */
+interface Taken {
+  container?: string
+  mountPath: string
+  name?: string | null
+}
+
+/** A path is a container's own; a volume name is the whole pod's. */
+const placeOf = (mount: Taken) => rowId(mount.container ?? "", mount.mountPath.trim())
+
+/** What is wrong with each row; `taken` holds the other mounts of the service. */
 export function problemsOf(
   rows: readonly VolumeRow[],
-  taken: ReadonlySet<string> = new Set(),
+  taken: readonly Taken[] = [],
 ): Map<string, VolumeProblem> {
-  const paths = new Map<string, number>()
-  const names = new Map<string, number>()
-  for (const row of rows.filter(live)) {
-    const path = row.mountPath.trim()
-    paths.set(path, (paths.get(path) ?? 0) + 1)
-    if (!row.was) names.set(nameOf(row), (names.get(nameOf(row)) ?? 0) + 1)
-  }
-  const shared = (row: VolumeRow) => (names.get(nameOf(row)) ?? 0) > 1
+  const mounted = rows.filter(live)
+  const paths = [...new Set(taken.map(placeOf)), ...mounted.map(placeOf)]
+  const names = [
+    ...new Set(taken.flatMap(({ name }) => name ?? [])),
+    ...mounted.filter((row) => !row.was).map(nameOf),
+  ]
+  const repeats = (all: string[], one: string) => all.indexOf(one) !== all.lastIndexOf(one)
   const problems = new Map<string, VolumeProblem>()
-  for (const row of rows.filter(live)) {
+  for (const row of mounted) {
     const path = row.mountPath.trim()
     const problem = !path.startsWith("/")
       ? "badPath"
-      : (paths.get(path) ?? 0) > 1 || taken.has(path)
+      : repeats(paths, placeOf(row))
         ? "pathTaken"
-        : (sizeProblem(row) ?? (row.was ? undefined : nameProblem(row, shared(row))))
+        : (sizeProblem(row) ??
+          (row.was ? undefined : nameProblem(row, repeats(names, nameOf(row)))))
     if (problem) problems.set(row.id, problem)
   }
   return problems

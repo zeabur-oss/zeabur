@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { change } from "../api"
 import { expect, test } from "../fixtures"
 
 async function open(page: Page, service: string) {
@@ -38,6 +39,24 @@ test("a removed variable comes back with Undo, and Discard drops every edit", as
   await expect(panel.getByRole("listitem").filter({ hasText: "NODE_ENV" })).toContainText(
     "production",
   )
+})
+
+test("an open quote keeps the text until it is closed", async ({ page }) => {
+  const panel = await open(page, "web")
+  await panel.getByText(".env", { exact: true }).click()
+  const text = panel.getByRole("textbox", { name: "Variables as .env" })
+  const unfinished = 'NODE_ENV="staging\nPORT="3000"'
+  await text.fill(unfinished)
+  const list = panel.getByText("List", { exact: true })
+  for (const button of [list, panel.getByRole("button", { name: "Add variable" })]) {
+    await button.click()
+    await expect(text).toHaveValue(unfinished)
+    await expect(text).toBeFocused()
+    await expect(page.getByText("Line 1 is not NAME=value.")).toBeVisible()
+  }
+  await text.fill('NODE_ENV="staging"\nPORT=3000')
+  await list.click()
+  await expect(panel.getByRole("listitem").filter({ hasText: "PORT" })).toContainText("3000")
 })
 
 test("a secret's values show in the list and as .env only once they are asked for", async ({
@@ -110,6 +129,38 @@ test("one key of a secret is picked by its name alone", async ({ page }) => {
     "username",
   )
   expect(reads).toEqual([])
+})
+
+test("Disconnect keeps a password the draft reads", async ({ page }) => {
+  await change(page, "getProject", ["shop"], (project) => {
+    const container = project.services.find((s) => s.name === "api")?.containers[0]
+    if (!container) return project
+    const { origin } = container
+    container.env.push(
+      {
+        origin,
+        name: "PGPASSWORD",
+        source: { kind: "Secret", name: "orders-app", key: "password" },
+      },
+      {
+        origin,
+        name: "PG_URL",
+        source: { kind: "Literal" },
+        value: "postgres://app:$(PGPASSWORD)@orders-rw",
+      },
+    )
+    return project
+  })
+  const panel = await open(page, "api")
+  await panel.getByRole("button", { name: "Add variable" }).click()
+  await panel.getByRole("textbox", { name: "Name", exact: true }).fill("COPY")
+  const value = panel.getByRole("textbox", { name: "Value of COPY" })
+  await value.fill("$(PGPASSWORD)")
+  await value.press("Enter")
+  await panel.getByRole("button", { name: "Actions for PG_URL" }).click()
+  const plan = page.waitForRequest("**/projects/shop/plan")
+  await page.getByRole("menuitem", { name: "Disconnect" }).click()
+  expect((await plan).postDataJSON().changes[0].changes).toEqual([{ op: "remove", name: "PG_URL" }])
 })
 
 test("an unrevealed import distinguishes unknown keys from an empty secret", async ({ page }) => {

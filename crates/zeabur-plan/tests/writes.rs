@@ -368,6 +368,7 @@ mod tests {
                     workload: w.reference(),
                     hostname: "new-domain.example.test".to_owned(),
                     certificate: None,
+                    ingress: false,
                     parent: None,
                 }),
             ),
