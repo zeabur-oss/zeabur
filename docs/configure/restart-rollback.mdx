@@ -10,6 +10,18 @@ If a service is stuck, click **Restart** at the top of its page to replace its r
 - You need permission to modify services in the project.
 - Restart also works for services managed by Helm, Argo CD, or Flux because it only adds an annotation. Rollback replaces the entire pod template, so you can't roll back services managed by these tools here.
 
+## Restart services from the project list
+
+In **List**, open **⋯** beside a service and choose **Restart**. You can also right-click or press and hold a service in the list or sidebar. For a single service, a rolling restart can start right away. You'll be asked first if the service may stop briefly or you need to delete old replicas yourself.
+
+1. To restart several services, hover over a service icon and select the checkbox. Hold Shift and click another row to include the services in between.
+2. Check the total at the bottom. Services hidden by a search or filter stay selected. Press **Esc** to clear the selection.
+3. Select **Restart**. Check which services may stop briefly, which will replace their replicas step by step, and which are skipped and why. Select **Restart** again to confirm.
+
+The title counts only services that will restart. Services that may go down briefly come first, with the reason.
+
+Scheduled jobs keep their schedule. The review also tells you if replicas change only after you delete the old ones. If the restart stops partway through, check which services didn't restart before reviewing the remaining changes.
+
 ## Restart a service
 
 <Steps>
@@ -19,7 +31,7 @@ If a service is stuck, click **Restart** at the top of its page to replace its r
 
 Open the service and click **Restart** at the top of the page. The review screen is titled **Restart web** and states whether the service will be interrupted.
 
-![Restart web replaces its replicas one at a time](../images/shots/restart-review.avif)
+![Review before a restart: web replaces its replicas step by step](../images/shots/restart-review.avif)
 
 </Step>
 <Step>
@@ -86,7 +98,7 @@ A service that runs an image from a registry, such as PostgreSQL or Redis, can m
 ## Pause or restart an entire project
 
 - **Pause all services**: Go to **Settings** → **Batch actions** and click **Pause** to set the replica count to 0 for all running Deployments and StatefulSets in the project. Services, configuration, and data on volumes are preserved. Services managed by Helm, Argo CD, or Flux are skipped because those tools would revert the change on their next sync. The review screen lists the services that will be skipped.
-- **Restart all services**: On the project page, open the **⋯** menu and choose **Restart all services** to replace the replicas of every Deployment, StatefulSet, and DaemonSet in the project. The dialog names the services that may be down for a short time.
+- **Restart all services**: On the project page, open the **⋯** menu and choose **Restart all services**. The review lists Deployments, StatefulSets, and DaemonSets and skips paused services. The dialog names the services that may be down for a short time.
 
 After you apply the pause, click **Undo** in the notification to restore each service's original replica count. If you miss the notification, open **Settings** → **Replicas and resources** for each service and restore its **Replicas** value. Zeabur OSS doesn't otherwise save the original counts.
 

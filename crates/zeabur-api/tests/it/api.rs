@@ -2058,67 +2058,88 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_nodes_memory_splits_into_system_components_services_and_free() {
+    async fn a_service_on_two_nodes_has_its_projects_rights() {
         let cluster = with_nodes();
-        let mut pod = String::new();
         cluster.update(|s| {
-            for (resource, kind, namespaced) in [
-                ("nodes", "NodeMetrics", false),
-                ("pods", "PodMetrics", true),
-            ] {
-                s.served.push(ServedResource::readable(
-                    "metrics.k8s.io",
-                    "v1beta1",
-                    resource,
-                    kind,
-                    namespaced,
-                ));
-            }
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.deployments
+                .first_mut()
+                .unwrap()
+                .metadata
+                .creation_timestamp =
+                Some(serde_json::from_value(json!("2026-01-02T03:04:05Z")).unwrap());
+            let first = shop.pods.first_mut().unwrap();
+            first
+                .metadata
+                .labels
+                .as_mut()
+                .unwrap()
+                .insert("pod-template-hash".to_owned(), "5d8f".to_owned());
+            let mut other = first.clone();
+            other.metadata.name = Some("web-2".to_owned());
+            other.spec.as_mut().unwrap().node_name = Some("vps-2".to_owned());
+            shop.pods.push(other);
+            s.forbidden_writes.insert("Namespace/shop".to_owned());
+            s.refused_rights.insert("get pods/log".to_owned());
+        });
+        let data = get(&cluster, "/api/v1/cluster/nodes/vps-1/services").await;
+        let actions = data.pointer("/items/0/actions").unwrap();
+        assert_eq!(actions.get("name"), Some(&json!("web")));
+        assert_eq!(actions.get("kind"), Some(&json!("Deployment")));
+        assert_eq!(actions.get("elsewhere"), Some(&json!(true)));
+        assert_eq!(actions.get("canChange"), Some(&json!(false)));
+        assert_eq!(actions.get("canReadLogs"), Some(&json!(false)));
+        assert!(data.pointer("/items/0/usage").is_none());
+        assert_eq!(
+            actions.get("createdAt"),
+            Some(&json!("2026-01-02T03:04:05Z"))
+        );
+    }
+
+    #[tokio::test]
+    async fn incomplete_placement_is_unknown() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.pods
+                .first_mut()
+                .unwrap()
+                .metadata
+                .labels
+                .as_mut()
+                .unwrap()
+                .insert("pod-template-hash".to_owned(), "5d8f".to_owned());
+            s.forbidden_resources.insert("pods".to_owned());
+        });
+        let data = get(&cluster, "/api/v1/cluster/nodes/vps-1/services").await;
+        let actions = data.pointer("/items/0/actions").unwrap();
+        assert!(actions.get("elsewhere").is_none(), "{actions}");
+    }
+
+    #[tokio::test]
+    async fn missing_cpu_does_not_hide_node_memory() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "metrics.k8s.io",
+                "v1beta1",
+                "nodes",
+                "NodeMetrics",
+                false,
+            ));
             s.dynamic.push(
                 serde_json::from_value(json!({
                     "apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
-                    "metadata": {"name": "vps-1"},
-                    "usage": {"cpu": "480m", "memory": "1Gi"}
-                }))
-                .unwrap(),
-            );
-            pod = s.objects["shop"].pods[0].metadata.name.clone().unwrap();
-        });
-        let list = get(&cluster, "/api/v1/cluster/nodes").await;
-        assert!(
-            list["items"][0].get("memory").is_some(),
-            "a node without pod samples still splits: {list}"
-        );
-        cluster.update(|s| {
-            s.dynamic.push(
-                serde_json::from_value(json!({
-                    "apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
-                    "metadata": {"name": pod, "namespace": "shop"},
-                    "timestamp": "2026-10-16T08:00:00Z", "window": "15s",
-                    "containers": [{"name": "web", "usage": {"cpu": "2m", "memory": "256Mi"}}]
+                    "metadata": {"name": "vps-1"}, "usage": {"memory": "1Gi"}
                 }))
                 .unwrap(),
             );
         });
         let list = get(&cluster, "/api/v1/cluster/nodes").await;
         assert_eq!(
-            list["items"][0]["memory"],
-            json!({
-                "systemBytes": 768 << 20,
-                "componentsBytes": 0,
-                "servicesBytes": 256 << 20,
-                "freeBytes": 1 << 30,
-            })
+            list.pointer("/items/0/usage"),
+            Some(&json!({"memory": "1Gi"}))
         );
-
-        cluster.update(|s| {
-            s.forbidden_resources
-                .insert("pods.metrics.k8s.io".to_owned());
-        });
-        let list = get(&cluster, "/api/v1/cluster/nodes").await;
-        assert!(list["items"][0].get("memory").is_none(), "{list}");
-        assert_eq!(list["items"][0]["usage"]["memory"], "1Gi");
-        assert_eq!(list["errors"][0]["details"]["kind"], "pods");
     }
 
     #[tokio::test]

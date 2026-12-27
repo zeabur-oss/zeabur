@@ -191,7 +191,7 @@ Zeabur 开源版写入时不会添加自己的字段，用 `kubectl apply` 管�
 
 ## 确认结果
 
-在 **Kubernetes 对象**点击**按类型查看全部对象**，可以找到新创建的对象。工作负载也会出现在项目的服务列表中，**概览**显示副本是否就绪。
+在 **Kubernetes 对象**点击**按类型查看全部对象**，可以找到新创建的对象。工作负载也会出现在项目的服务列表中，**概览**显示副本是否就绪。也可以在项目**列表**中点击服务旁的 **⋯**，选择**编辑 YAML**。
 
 ```sh
 kubectl -n demo get configmap,deployment,service -l app.kubernetes.io/name=hello

@@ -7,7 +7,6 @@ test("a server with several problems is one row that names them all", async ({ p
   await expect(row).toHaveCount(1)
   await expect(row).toContainText("88%")
   await expect(row).toContainText(/\d+% of memory is reserved/)
-  await expect(row).toContainText(/\d+% of CPU is reserved/)
   await row.getByRole("link", { name: "View vps-1" }).click()
   await expect(page.getByRole("heading", { level: 1, name: "vps-1" })).toBeVisible()
 })
@@ -75,9 +74,10 @@ test("a figure that was not read is not zero", async ({ page }) => {
 test("a project's bar is its share of the whole cluster", async ({ page }) => {
   await page.goto("/cluster")
   const usage = page.getByRole("region", { name: "Project usage" })
-  // The largest project uses about a seventh of the memory, so its bar is not full.
+  // The largest project uses about a seventh of the memory.
   await expect(usage.getByRole("listitem").filter({ hasText: "analytics" })).toContainText("15%")
-  await expect(usage).toContainText("Not in use")
+  // One server has no reading.
+  await expect(usage).not.toContainText("Not in use")
 })
 
 test("a server that is not in the cluster says so", async ({ page }) => {

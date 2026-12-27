@@ -6,19 +6,27 @@ import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { isStatus, type Schemas, toProblem } from "@/api/client"
 import { clusterGapsQuery, componentPlanQuery } from "@/api/queries"
 import { planComponent } from "@/api/zeabur"
 import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
 import {
+  keepEdits,
   isFieldRefused,
   isOtherRefused,
   MainInputs,
   suggestedDraft,
   OtherInputs,
 } from "@/components/component-inputs"
-import { Conflicts, Failures, LogsLink, NotReady, Warnings } from "@/components/component-notices"
+import {
+  ChangedSettings,
+  Conflicts,
+  Failures,
+  LogsLink,
+  NotReady,
+  Warnings,
+} from "@/components/component-notices"
 import { Leftovers, RemovalDialog } from "@/components/component-removal"
 import { ComponentSteps } from "@/components/component-steps"
 import { ComponentUsers } from "@/components/component-users"
@@ -28,7 +36,14 @@ import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
-import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
+import {
+  dismissInstall,
+  type Install,
+  installOf,
+  installs,
+  settingsVersions,
+  startInstall,
+} from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
 import { type ComponentEntry, notHere, securityComponents } from "@/model/component-list"
 import {
@@ -126,22 +141,36 @@ function useDraft(
   install: Install | undefined,
   plan: Plan | undefined,
 ) {
-  const [edited, setDraft] = useState<Values | undefined>(() => install?.values)
+  const [edited, setEdited] = useState(() =>
+    install ? { values: install.values, base: install.base } : undefined,
+  )
+  const base = install?.plan?.done ? install.plan : (edited?.base ?? plan)
+  const setDraft = (values: Values, from = base) => {
+    if (from) setEdited({ values, base: from })
+  }
+  const value = useSuggestion(id, focus, edited === undefined)
+  const draft = edited?.values ?? suggestedDraft(base, id, focus, value)
+  return { base, draft, setDraft }
+}
+
+function useSuggestion(id: string, focus: string | undefined, enabled: boolean) {
   const gaps = useQuery({
     ...clusterGapsQuery,
-    enabled: Boolean(focus) && edited === undefined,
+    enabled: Boolean(focus) && enabled,
     staleTime: 0,
   })
   const match = gaps.data?.items.find(
     ({ fix }) => fix.type === "reviewSetting" && fix.component === id && fix.input === focus,
   )?.fix
-  const value =
-    gaps.isSuccess && gaps.isFetchedAfterMount && match?.type === "reviewSetting"
-      ? match.value
-      : undefined
-  const draft = edited ?? suggestedDraft(plan, id, focus, value)
-  return { draft, setDraft }
+  return gaps.isSuccess && gaps.isFetchedAfterMount && match?.type === "reviewSetting"
+    ? match.value
+    : undefined
 }
+
+const changedBase = (base: Plan | undefined, error?: Error | null) =>
+  error && toProblem(error).summary.key === "problem.summary.componentSettingsChanged"
+    ? base
+    : undefined
 
 /** The plan to show, the values the person gives, and what applies them. The plan is the one this
  * tab last applied, else the last one checked, else the first one read. */
@@ -152,13 +181,22 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
   const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
   const first = useFirstPlan(id, installed, manageable)
   const plan = install?.plan ?? checked?.plan ?? first.data
-  const { draft, setDraft } = useDraft(id, focus, install, plan)
+  const { base, draft, setDraft } = useDraft(id, focus, install, plan)
   const check = useMutation({
-    mutationFn: (request: Pick<Install, "values" | "takeOver">) =>
-      planComponent(id, { action: "install", ...request }),
+    mutationFn: ({
+      base,
+      values,
+      takeOver,
+    }: Pick<Install, "values" | "takeOver"> & { base: Plan; reviewOnly?: boolean }) =>
+      planComponent(id, {
+        action: "install",
+        values,
+        takeOver,
+        settingsVersions: settingsVersions(base),
+      }),
     onSuccess: (next, request) => {
       setChecked({ plan: next, takeOver: request.takeOver })
-      if (!needsDecision(next, plan))
+      if (!request.reviewOnly && !needsDecision(next, plan))
         startInstall({ id, name, action: "install", ...request }, next)
     },
   })
@@ -168,11 +206,24 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
     setDraft(draft)
     setChecked({ plan: seen, takeOver: taken })
     dismissInstall(id)
-    check.mutate({ values: draft, takeOver: [...taken, ...takeOverOf(conflictsOf(seen))] })
+    check.mutate({
+      base: base ?? seen,
+      values: draft,
+      takeOver: [...taken, ...takeOverOf(conflictsOf(seen))],
+    })
   }
+  const review = (current: Plan, values: Values) => {
+    dismissInstall(id)
+    setDraft(values, current)
+    setChecked({ plan: current, takeOver: [] })
+    check.mutate({ base: current, values, takeOver: [], reviewOnly: true })
+  }
+  const error = [job?.error, check.error, first.error].find(Boolean)
   return {
     job,
     plan,
+    changed: useChanged(id, changedBase(base, error), job),
+    review,
     next: plan && nextOf(plan, installed, attemptOf(plan, draft, install)),
     focus,
     foreign: first.foreign,
@@ -183,8 +234,19 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
     checking: check.isPending,
     // An installed component that misses a value says so at once.
     tried: Boolean(checked ?? installed?.installation),
-    error: [job?.error, check.error, first.error].find(Boolean),
+    error,
   }
+}
+
+/** The settings the person edited, and what the cluster holds since somebody else changed them. */
+function useChanged(id: string, base: Plan | undefined, job: Install | undefined) {
+  const current = useQuery({
+    ...componentPlanQuery(id, { action: "install" }),
+    enabled: base !== undefined,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  return base && { base, current, saved: Boolean(job?.wrote) }
 }
 
 /** What this tab last installed or removed, and its install if that was the last. */
@@ -352,11 +414,12 @@ function InPlace({
 /** What is wrong, under way or to decide; nothing for a component that is fine. */
 function Standing({
   entry: { installed },
-  install: { job, plan, error },
+  install: { job, plan, error, changed, draft },
 }: {
   entry: ComponentEntry
   install: Installing
 }) {
+  if (changed) return <ChangedSettings {...changed} draft={draft} />
   return (
     <>
       {error ? <Problem error={error} /> : null}
@@ -539,12 +602,39 @@ type FooterProps = {
 
 function Footer(props: FooterProps) {
   const { job } = props.install
+  if (props.install.changed)
+    return <KeepChanges {...props.install} changed={props.install.changed} />
   if (job?.running) return <Running action={job.action} />
   return (
     <>
       <RemoveOrNote {...props} />
       <NextStep {...props} />
     </>
+  )
+}
+
+function KeepChanges({
+  changed: { base, current },
+  draft,
+  review,
+}: Pick<Installing, "draft" | "review"> & { changed: NonNullable<Installing["changed"]> }) {
+  const t = useT()
+  const { data, isFetching, isError, refetch } = current
+  if (isError)
+    return (
+      <Button size="sm" loading={isFetching} onClick={() => void refetch()}>
+        {t("common.retry")}
+      </Button>
+    )
+  return (
+    <Button
+      size="sm"
+      loading={isFetching}
+      disabled={isFetching || !data}
+      onClick={() => data && review(data, keepEdits(base, draft, data))}
+    >
+      {t("components.keepChanges")}
+    </Button>
   )
 }
 

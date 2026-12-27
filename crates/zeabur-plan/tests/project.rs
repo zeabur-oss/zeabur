@@ -113,6 +113,7 @@ mod tests {
         assert_eq!(
             operations[1..],
             [
+                json!({"op":"test", "path":"/metadata/labels", "value":stored.pointer("/metadata/labels")}),
                 json!({"op": "add", "path": "/metadata/labels/zeabur.com~1project",
                     "value": "true"})
             ]
