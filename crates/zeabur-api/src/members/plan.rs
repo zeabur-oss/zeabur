@@ -1156,34 +1156,39 @@ pub(crate) async fn apply(
         | MemberChange::CreateToken { .. } => {}
     }
     let writes = present(&state, cluster, &change, writes).await?;
-    let applied = crate::writes::carry_out(&shared, &writes).await?;
-    let invitation = writes.iter().rfind(|w| {
-        w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
-    });
-    if let Some(invitation) = invitation {
-        if let Some(used) = &state.used {
-            used(zeabur_telemetry::Feature::MemberInvited);
+    zeabur_apply::to_end(async move {
+        let cluster = shared.as_ref();
+        let namespace = state.settings.identity.namespace.as_str();
+        let applied = zeabur_apply::run(cluster, &zeabur_apply::steps(&writes)).await?;
+        let invitation = writes.iter().rfind(|w| {
+            w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
+        });
+        if let Some(invitation) = invitation {
+            if let Some(used) = &state.used {
+                used(zeabur_telemetry::Feature::MemberInvited);
+            }
+            // The plan deletes the links it read; another one may be made since.
+            let made = &invitation.target.name;
+            if let Err(error) = end_others(cluster, namespace, username_of(&change), made).await {
+                return Err(crate::writes::after(error, applied));
+            }
         }
-        // The plan deletes the links it read; another one may be made since.
-        let made = &invitation.target.name;
-        if let Err(error) = end_others(cluster, namespace, username_of(&change), made).await {
-            return Err(crate::writes::after(error, applied));
-        }
-    }
-    let issued = match requested {
-        Some((name, seconds)) => {
-            let (addresses, _) =
-                crate::settings::public_addresses::read(cluster, &state.settings).await;
-            let server = addresses.api_server;
-            Some(
-                issue_token(cluster, name, seconds, server.as_deref(), applied.len())
-                    .await
-                    .map_err(|error| crate::writes::after(error, applied))?,
-            )
-        }
-        None => None,
-    };
-    Ok(Json(MemberApplied { issued }))
+        let issued = match requested {
+            Some((name, seconds)) => {
+                let (addresses, _) =
+                    crate::settings::public_addresses::read(cluster, &state.settings).await;
+                let server = addresses.api_server;
+                Some(
+                    issue_token(cluster, &name, seconds, server.as_deref(), applied.len())
+                        .await
+                        .map_err(|error| crate::writes::after(error, applied))?,
+                )
+            }
+            None => None,
+        };
+        Ok(Json(MemberApplied { issued }))
+    })
+    .await
 }
 
 /// Refuses a ServiceAccount that is not a Zeabur API token: it belongs to someone else.
@@ -1209,7 +1214,7 @@ async fn api_token_account(cluster: &dyn Cluster, name: &str) -> Result<(), ApiE
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn requested_token(request: &ClusterWrite) -> Result<(&str, i64), ApiError> {
+fn requested_token(request: &ClusterWrite) -> Result<(String, i64), ApiError> {
     let Write::Create { body } = &request.write else {
         return Err(bad("A token request must be a create."));
     };
@@ -1218,7 +1223,7 @@ fn requested_token(request: &ClusterWrite) -> Result<(&str, i64), ApiError> {
         .and_then(Value::as_i64)
         .ok_or_else(|| bad("A token request needs spec.expirationSeconds."))?;
     api_token::check_seconds(seconds).map_err(tokens::refusal)?;
-    Ok((request.target.name.as_str(), seconds))
+    Ok((request.target.name.clone(), seconds))
 }
 
 /// Requests a token for `name`, then records its expiry; a failed record does not hide the token.

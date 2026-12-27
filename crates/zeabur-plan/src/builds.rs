@@ -265,7 +265,12 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
-    pub(crate) fn archive_digest(&mut self, name: &str, digest: &str) -> Result<(), PlanError> {
+    pub(crate) fn archive_digest(
+        &mut self,
+        name: &str,
+        digest: &str,
+        request: &str,
+    ) -> Result<(), PlanError> {
         if !archive_digest_valid(digest) {
             return Err(error(
                 ErrorKind::BadRequest,
@@ -273,11 +278,24 @@ impl Planner<'_> {
                 "The digest must be sha256: and 64 lower-case hexadecimal digits.",
             ));
         }
-        let (index, _, archive) = self.archive_build(name)?;
+        check_upload_request(request)?;
+        let (index, build, archive) = self.archive_build(name)?;
+        if annotation(&build, UPLOAD_TOKEN_REQUEST) != Some(request) {
+            return Err(error(
+                ErrorKind::Conflict,
+                "stale_upload",
+                format!("Build {name} no longer requests this upload."),
+            ));
+        }
+        // A new request can leave the Build's generation unchanged.
+        let mut operations = vec![test(
+            &pointer(&["metadata", "annotations", UPLOAD_TOKEN_REQUEST]),
+            json!(request),
+        )];
         let path = pointer(&["spec", "source", "archive", "digest"]);
         // `archive` is optional in the CRD: `{type: archive}` alone waits for an upload. It holds
         // only `digest`, so an `add` of the whole of it sets the digest whether it is there or not.
-        let operations = match archive.digest {
+        match archive.digest {
             Some(before) if before == digest => {
                 return Err(error(
                     ErrorKind::BadRequest,
@@ -285,9 +303,11 @@ impl Planner<'_> {
                     format!("Build {name} already builds this upload."),
                 ));
             }
-            Some(before) => vec![test(&path, json!(before)), replace(&path, json!(digest))],
-            None => vec![add("/spec/source/archive", json!({ "digest": digest }))],
-        };
+            Some(before) => {
+                operations.extend([test(&path, json!(before)), replace(&path, json!(digest))])
+            }
+            None => operations.push(add("/spec/source/archive", json!({ "digest": digest }))),
+        }
         self.patch(index, operations)
     }
 

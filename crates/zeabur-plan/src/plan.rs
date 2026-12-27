@@ -71,6 +71,8 @@ pub struct Input<'a> {
 /// What the API read or checked for the request's changes.
 #[derive(Debug, Clone, Copy)]
 pub struct Reads<'a> {
+    /// Project resources the person could not list.
+    pub unreadable: &'a [zeabur_model::Status],
     /// Permissions observed in a replica, by change index.
     pub file_modes: &'a BTreeMap<usize, i32>,
     /// The objects the request edits as YAML or deletes, as read.
@@ -112,6 +114,7 @@ static NO_MODES: BTreeMap<usize, i32> = BTreeMap::new();
 
 /// Nothing read.
 static NOTHING_READ: Reads<'static> = Reads {
+    unreadable: &[],
     file_modes: &NO_MODES,
     objects: &[],
     build_runs: None,
@@ -806,7 +809,11 @@ impl<'a> Planner<'a> {
             } => self.image(workload, container.as_deref(), image),
             Change::Rebuild { build } => self.rebuild(build),
             Change::UploadToken { build, request } => self.upload_token(build, request),
-            Change::ArchiveDigest { build, digest } => self.archive_digest(build, digest),
+            Change::ArchiveDigest {
+                build,
+                digest,
+                request,
+            } => self.archive_digest(build, digest, request),
             Change::BuildOptions(change) => self.build_options(change),
             Change::AutoUpdate { workload, update } => self.auto_update(workload, update),
             Change::SetServiceDisplayName {

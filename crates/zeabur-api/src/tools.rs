@@ -181,8 +181,11 @@ pub struct Sessions {
     open: Mutex<HashMap<String, Open>>,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default)]
 struct Open {
+    /// Orders credential setup and cleanup on this server, never held during the shell or grace
+    /// period.
+    gate: Arc<tokio::sync::Mutex<()>>,
     terminals: usize,
     /// Bumped each time the last terminal closes, so a deletion scheduled then is dropped once
     /// another terminal has opened and closed meanwhile.
@@ -192,6 +195,14 @@ struct Open {
 }
 
 impl Sessions {
+    fn gate(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(&open.entry(key.to_owned()).or_default().gate)
+    }
+
     fn opened(&self, key: &str) {
         if let Ok(mut open) = self.open.lock() {
             let entry = open.entry(key.to_owned()).or_default();
@@ -448,19 +459,25 @@ pub(crate) async fn status_in(
         if pod.metadata.deletion_timestamp.is_some() {
             continue;
         }
-        let closed = state
-            .tools
-            .idle_past(&key, state.settings.terminal.tools_grace, now);
-        if (closed || finished(&pod, now))
-            && state.tools.terminals(&key) == 0
-            && zeabur
-                .write(&delete_request(&namespace, &pod))
-                .await
-                .is_ok()
-        {
-            state.tools.forget(&key);
-            deleted.push(name);
-            continue;
+        let due = || {
+            finished(&pod, now)
+                || state
+                    .tools
+                    .idle_past(&key, state.settings.terminal.tools_grace, now)
+        };
+        if due() {
+            let _guard = state.tools.gate(&key).lock_owned().await;
+            if due()
+                && state.tools.terminals(&key) == 0
+                && zeabur
+                    .write(&delete_request(&namespace, &pod))
+                    .await
+                    .is_ok()
+            {
+                state.tools.forget(&key);
+                deleted.push(name);
+                continue;
+            }
         }
         pods.push(pod_status(&pod, &state.tools));
     }
@@ -665,6 +682,12 @@ async fn open(
     scope.allowed(terminal.cluster.as_ref()).await?;
     let namespace = settings.namespace.as_str();
     let (pod, person) = own_pod(terminal.cluster.as_ref(), cluster, namespace, scope, name).await?;
+    if pod.metadata.deletion_timestamp.is_some() {
+        return Err(ApiError::from(Problem::new(
+            Kind::NotFound,
+            format!("There is no pod named {name}."),
+        )));
+    }
     exec::pick_container(&pod, name, Some(TOOLS_CONTAINER.to_owned()))?;
     let exec_right = || exec::exec_right(namespace, name);
     let input = kubeconfig(handoff, &person, scope.tools().start());
@@ -742,9 +765,14 @@ fn after_close(
     closing: u64,
     grace: std::time::Duration,
 ) {
+    let name = pod.metadata.name.unwrap_or_default();
+    let key = format!("{namespace}/{name}");
+    let gate = sessions.gate(&key);
     tokio::spawn(async move {
-        let name = pod.metadata.name.clone().unwrap_or_default();
-        let key = format!("{namespace}/{name}");
+        let guard = gate.lock().await;
+        if !sessions.still_closed(&key, closing) {
+            return;
+        }
         let _gone = cluster
             .run(
                 &namespace,
@@ -754,7 +782,9 @@ fn after_close(
                 &[],
             )
             .await;
+        drop(guard);
         tokio::time::sleep(grace).await;
+        let _guard = gate.lock().await;
         if !sessions.still_closed(&key, closing) {
             return;
         }
@@ -818,10 +848,15 @@ async fn run(
     let settings = &state.settings.terminal;
     let namespace = settings.namespace.clone();
     let key = format!("{namespace}/{name}");
-    state.tools.opened(&key);
     let zeabur = state.terminals.clone();
+    let guard = state.tools.gate(&key).lock_owned().await;
     let now = (state.clock)();
-    match open(&terminal, zeabur.as_deref(), settings, &scope, &name, now).await {
+    let opened = open(&terminal, zeabur.as_deref(), settings, &scope, &name, now).await;
+    if opened.is_ok() {
+        state.tools.opened(&key);
+    }
+    drop(guard);
+    match opened {
         Ok(Opened {
             pod,
             session,
@@ -853,7 +888,6 @@ async fn run(
             }
         }
         Err(problem) => {
-            let _last = state.tools.closed(&key, (state.clock)());
             let frame = ServerFrame::Error { problem: problem.0 };
             if exec::send_frame(&mut socket, &frame).await {
                 exec::close(&mut socket, 1000, "").await;
@@ -867,6 +901,56 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_late_close_leaves_the_reopened_terminals_credential_alone() {
+        use zeabur_kube::NamespaceObjects;
+        use zeabur_kube::memory::{MemoryCluster, State};
+
+        let pod: Pod = serde_json::from_value(json!({
+            "metadata": {"namespace": "ns", "name": "p"}
+        }))
+        .unwrap();
+        let cluster = MemoryCluster::new(State {
+            objects: [(
+                "ns".to_owned(),
+                NamespaceObjects {
+                    namespace: "ns".to_owned(),
+                    pods: vec![pod.clone()],
+                    ..NamespaceObjects::default()
+                },
+            )]
+            .into(),
+            ..State::default()
+        });
+        let sessions = Arc::new(Sessions::default());
+        sessions.opened("ns/p");
+        let closing = sessions.closed("ns/p", Timestamp::UNIX_EPOCH).unwrap();
+        sessions.opened("ns/p");
+        cluster
+            .run("ns", "p", TOOLS_CONTAINER, &script(SETUP, &[]), b"fresh")
+            .await
+            .unwrap();
+        let worker = Arc::new(cluster.clone());
+        let running = Arc::downgrade(&worker);
+        after_close(
+            sessions,
+            worker,
+            "ns".to_owned(),
+            pod,
+            closing,
+            std::time::Duration::ZERO,
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while running.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let runs = cluster.inspect(|s| s.runs.clone()).unwrap();
+        assert_eq!(runs.last().unwrap().input, b"fresh");
+    }
 
     #[test]
     fn a_pod_is_deleted_only_when_no_terminal_opened_since_the_last_closed() {

@@ -454,6 +454,42 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{planned}");
     }
 
+    #[tokio::test]
+    async fn build_options_reuse_only_the_services_own_variables_secret() {
+        for (owner, op) in [("site", "data"), ("other", "create")] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let mut site = build();
+                site["metadata"]["namespace"] = json!("shop");
+                s.dynamic.push(serde_json::from_value(site).unwrap());
+                s.objects
+                    .get_mut("shop")
+                    .unwrap()
+                    .secrets
+                    .push(zeabur_kube::SecretSummary {
+                        secret: serde_json::from_value(json!({
+                            "metadata": {"name": "site-build-env", "namespace": "shop",
+                                         "labels": {"zeabur.com/service": owner}},
+                            "type": "Opaque"
+                        }))
+                        .unwrap(),
+                        key_count: 1,
+                    });
+            });
+            let form = json!({"directory": "", "dockerfile": "",
+                              "set": [{"name": "NPM_TOKEN", "value": "new"}]});
+            let (status, draft) = send(
+                &git_app(&cluster),
+                "POST",
+                "/api/v1/projects/shop/builds/site/options",
+                Some(&form),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{draft}");
+            assert_eq!(draft["changes"][1]["op"], op, "{draft}");
+        }
+    }
+
     fn waiting_service(cluster: &MemoryCluster, run_phase: Option<&str>) {
         waiting_service_with(cluster, run_phase, None);
     }

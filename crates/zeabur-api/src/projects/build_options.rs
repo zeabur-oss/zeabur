@@ -5,8 +5,8 @@
 //!
 //! - a `buildOptions` change for the paths and for the variables that read from the `Build`'s
 //!   Secret, `<build>-build-env`;
-//! - the values go in that Secret, as a `data` change when the `Build` already reads it and as a
-//!   new Secret when it does not. A value is never in the `Build`;
+//! - the values go in that Secret, as a `data` change when the service still has it and as a new
+//!   Secret otherwise. A value is never in the `Build`;
 //! - a `delete` of that Secret when the `Build` was its only reader and reads it no more, so the
 //!   next variable can make it again.
 //!
@@ -18,16 +18,17 @@ use axum::extract::State;
 use serde::Deserialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild, ZeaburBuilderEnv};
 use zeabur_plan::{
-    BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvValueFrom, NameValue,
-    ResourceRef, service_labels, variables_name,
+    BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvValueFrom, LABEL_SERVICE,
+    NameValue, ResourceRef, made_for, service_labels, variables_name,
 };
 
-use crate::error::{ApiError, Problems, project_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -122,6 +123,7 @@ pub(crate) fn changes_for(
     build: &ZeaburBuilderBuild,
     others: &[ZeaburBuilderBuild],
     form: &BuildOptionsForm,
+    exists: bool,
 ) -> Result<Vec<Change>, ApiError> {
     let secret = variables_name(&build.name);
     let set_names: Vec<&str> = form.set.iter().map(|v| v.name.as_str()).collect();
@@ -171,7 +173,6 @@ pub(crate) fn changes_for(
         }));
     }
     let from_secret = |e: &ZeaburBuilderEnv| e.secret_name.as_deref() == Some(secret.as_str());
-    let exists = build.env.iter().any(from_secret);
     let dropped: Vec<&String> = form
         .removed
         .iter()
@@ -179,7 +180,7 @@ pub(crate) fn changes_for(
             removable(name) && build.env.iter().any(|e| e.name == **name && from_secret(e))
         })
         .collect();
-    if exists && left_unread(&secret, build, others, form) {
+    if exists && !dropped.is_empty() && left_unread(&secret, build, others, form) {
         changes.push(Change::Delete {
             resource: ResourceRef {
                 group: String::new(),
@@ -252,7 +253,32 @@ pub(crate) async fn options(
         .position(|b| b.name == name)
         .ok_or_else(missing)?;
     let build = builds.swap_remove(at);
-    Ok(Json(Draft::of(changes_for(&build, &builds, &form)?)))
+    let secret = variables_name(&name);
+    let reads = build
+        .env
+        .iter()
+        .any(|e| e.secret_name.as_deref() == Some(secret.as_str()));
+    let exists = if form.set.is_empty() && form.removed.is_empty() {
+        false
+    } else {
+        match cluster.find::<Secret>(Some(&project), &secret).await {
+            Ok(Some(found)) => {
+                reads || made_for(&found.metadata, None, Some((LABEL_SERVICE, &name)))
+            }
+            Ok(None) => false,
+            Err(e) if e.is_refused() => reads,
+            Err(e) => {
+                return Err(read_problem(
+                    e,
+                    &format!("Secret {secret}"),
+                    get_read("", "secrets", Some(&project), &secret),
+                ));
+            }
+        }
+    };
+    Ok(Json(Draft::of(changes_for(
+        &build, &builds, &form, exists,
+    )?)))
 }
 
 #[cfg(test)]
@@ -302,14 +328,20 @@ mod tests {
     #[test]
     fn a_form_that_changes_nothing_makes_no_change() {
         let build = build(&json!([]), Some("apps/web"));
-        let changes = changes_for(&build, &[], &form(&[], &[], "./apps/web/")).unwrap();
+        let changes = changes_for(&build, &[], &form(&[], &[], "./apps/web/"), false).unwrap();
         assert_eq!(changes.len(), 0, "{changes:?}");
     }
 
     #[test]
     fn the_first_variables_make_the_secret_and_wire_the_build_to_it() {
         let build = build(&json!([]), None);
-        let changes = changes_for(&build, &[], &form(&[("NPM_TOKEN", "x")], &[], "apps")).unwrap();
+        let changes = changes_for(
+            &build,
+            &[],
+            &form(&[("NPM_TOKEN", "x")], &[], "apps"),
+            false,
+        )
+        .unwrap();
         let [Change::BuildOptions(options), Change::Create { object, .. }] = &changes[..] else {
             panic!("{changes:?}");
         };
@@ -343,7 +375,7 @@ mod tests {
             None,
         );
         let last = form(&[], &["A"], "");
-        let changes = changes_for(&build, &[], &last).unwrap();
+        let changes = changes_for(&build, &[], &last, true).unwrap();
         let [
             Change::BuildOptions(_),
             Change::Delete { resource, name, .. },
@@ -357,7 +389,7 @@ mod tests {
         );
 
         // Another `Build` that reads the Secret keeps it.
-        let changes = changes_for(&build, std::slice::from_ref(&build), &last).unwrap();
+        let changes = changes_for(&build, std::slice::from_ref(&build), &last, true).unwrap();
         assert!(
             matches!(&changes[..], [_, Change::Data { .. }]),
             "{changes:?}"
@@ -367,13 +399,13 @@ mod tests {
             name: "web-build-env".to_owned(),
             own: false,
         });
-        let changes = changes_for(&build, &[other], &last).unwrap();
+        let changes = changes_for(&build, &[other], &last, true).unwrap();
         assert!(
             matches!(&changes[..], [_, Change::Data { .. }]),
             "{changes:?}"
         );
         // So does a variable that takes the place of the last one.
-        let changes = changes_for(&build, &[], &form(&[("B", "x")], &["A"], "")).unwrap();
+        let changes = changes_for(&build, &[], &form(&[("B", "x")], &["A"], ""), true).unwrap();
         assert!(
             matches!(&changes[..], [_, Change::Data { .. }]),
             "{changes:?}"
@@ -390,8 +422,13 @@ mod tests {
             ]),
             None,
         );
-        let changes =
-            changes_for(&build, &[], &form(&[("A", "new")], &["B", "C", "Z"], "")).unwrap();
+        let changes = changes_for(
+            &build,
+            &[],
+            &form(&[("A", "new")], &["B", "C", "Z"], ""),
+            true,
+        )
+        .unwrap();
         let [
             Change::BuildOptions(options),
             Change::Data {

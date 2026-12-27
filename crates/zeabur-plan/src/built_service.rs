@@ -1124,9 +1124,7 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Sets `variables` in the Secret `<name>-build-env` when the `Build` already reads it
-    /// (`reads`), else creates it: a Secret of that name the `Build` does not read is not its own,
-    /// and the create fails on it rather than change it.
+    /// A Secret the Build no longer reads can still belong to the service.
     fn build_variables(
         &mut self,
         name: &str,
@@ -1138,7 +1136,21 @@ impl<'a> Planner<'a> {
             return Ok(());
         }
         let secret = variables_name(name);
-        if reads {
+        let exists = match self.input.snapshot.secret(&secret) {
+            Some(found) => {
+                reads || crate::made_for(&found.metadata, None, Some((LABEL_SERVICE, name)))
+            }
+            None => {
+                reads
+                    && self
+                        .input
+                        .reads
+                        .unreadable
+                        .iter()
+                        .any(|u| u.resource() == "secrets")
+            }
+        };
+        if exists {
             let edits: Vec<DataEdit> = variables
                 .iter()
                 .map(|v| DataEdit {

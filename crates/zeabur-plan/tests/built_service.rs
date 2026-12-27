@@ -1299,6 +1299,25 @@ mod tests {
         assert_eq!(string_data(&plan, "site-build-env")["NPM_TOKEN"], "npm_2");
     }
 
+    #[test]
+    fn a_build_can_use_its_variables_secret_again_after_removing_the_last_variable() {
+        let mut input = repository("https://github.com/acme/site", GitAccess::Public);
+        let site = served(build_of(input.clone()), "site", Some(LATEST));
+        input.build_variables.push(NameValue {
+            name: "NPM_TOKEN".to_owned(),
+            value: "new".to_owned(),
+        });
+        let mut kept = secret("site-build-env", "Opaque");
+        kept["metadata"]["labels"] = json!({"zeabur.com/service": "site"});
+        let plan =
+            on_cluster(set_build(input), running(LATEST, true), vec![site], &[kept]).unwrap();
+        assert!(!matches!(
+            write(&plan, "Secret", "site-build-env"),
+            Some(Write::Create { .. })
+        ));
+        assert_eq!(string_data(&plan, "site-build-env")["NPM_TOKEN"], "new");
+    }
+
     /// The same settings change nothing for the container that runs the `Build`'s image, but move
     /// another container to the image it made last and leave the `Build` as it is.
     #[test]
