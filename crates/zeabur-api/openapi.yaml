@@ -29905,8 +29905,8 @@ components:
           oneOf:
           - $ref: "#/components/schemas/Generated"
             description: |-
-              For a generated input: how to make the value. The value goes into `secret`, and a deploy
-              never gives it.
+              For a generated input: how to make the value. The value goes into `secret`. A template's
+              deploy never gives it; a component's install may, and one it leaves out is generated.
           - type: "null"
         group:
           type:
