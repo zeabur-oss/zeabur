@@ -190,7 +190,7 @@ struct Open {
     /// Bumped each time the last terminal closes, so a deletion scheduled then is dropped once
     /// another terminal has opened and closed meanwhile.
     closings: u64,
-    /// When the last terminal closed, while none is open.
+    /// When the last terminal closed or the first one failed to open, while none is open.
     idle_since: Option<Timestamp>,
 }
 
@@ -223,6 +223,17 @@ impl Sessions {
         });
         drop(open);
         last
+    }
+
+    /// A terminal did not open at `now`. A pod without a terminal is idle from then on, unless it
+    /// was idle before.
+    fn failed(&self, key: &str, now: Timestamp) {
+        if let Ok(mut open) = self.open.lock() {
+            let entry = open.entry(key.to_owned()).or_default();
+            if entry.terminals == 0 {
+                entry.idle_since.get_or_insert(now);
+            }
+        }
     }
 
     /// Whether no terminal opened since `closing`.
@@ -854,6 +865,8 @@ async fn run(
     let opened = open(&terminal, zeabur.as_deref(), settings, &scope, &name, now).await;
     if opened.is_ok() {
         state.tools.opened(&key);
+    } else {
+        state.tools.failed(&key, (state.clock)());
     }
     drop(guard);
     match opened {
@@ -981,6 +994,22 @@ mod tests {
         assert!(!sessions.idle_past("ns/p", grace, at(120)));
         sessions.forget("ns/p");
         assert!(!sessions.idle_past("ns/p", grace, at(120)));
+    }
+
+    #[test]
+    fn a_pod_is_idle_when_its_terminal_never_opened() {
+        let sessions = Sessions::default();
+        let at = |s: i64| Timestamp::from_second(s).unwrap();
+        let grace = std::time::Duration::from_secs(60);
+        sessions.failed("ns/p", at(0));
+        assert!(sessions.idle_past("ns/p", grace, at(60)));
+        sessions.opened("ns/p");
+        sessions.failed("ns/p", at(60));
+        assert!(!sessions.idle_past("ns/p", grace, at(1000)));
+        let closing = sessions.closed("ns/p", at(1000)).unwrap();
+        sessions.failed("ns/p", at(1030));
+        assert!(sessions.still_closed("ns/p", closing));
+        assert!(sessions.idle_past("ns/p", grace, at(1060)));
     }
 
     #[test]
