@@ -1263,7 +1263,8 @@ mod tests {
                     "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
                     "metadata":{"namespace":"blog","name":"docs-1","creationTimestamp":"2099-01-01T00:00:00Z"},
                     "spec":{"buildRef":"docs","revision":"1ce75d0"},
-                    "status":{"phase":"Failed","reason":"PlanFailed","completionTime":"2099-01-01T00:01:00Z",
+                    "status":{"phase":"Failed","reason":"PlanFailed","builder":"agent",
+                        "completionTime":"2099-01-01T00:01:00Z",
                         "plan":{"stopped":"ModelFailed","modelCalled":true,
                             "detail":"ProviderResponseError: status 401 Unauthorized: {}"}}
                 }))
@@ -1305,7 +1306,7 @@ mod tests {
                 true,
             ));
         });
-        let ran = |project: &str, day: u8, plan: Value| {
+        let ran = |project: &str, day: u8, builder: &str, plan: Value| {
             cluster.update(|s| {
                 s.dynamic.push(
                     serde_json::from_value(json!({
@@ -1313,7 +1314,7 @@ mod tests {
                         "metadata":{"namespace":project,"name":format!("docs-{day}"),
                             "creationTimestamp":format!("2099-01-0{day}T00:00:00Z")},
                         "spec":{"buildRef":"docs","revision":"1ce75d0"},
-                        "status":{"phase":"Failed","reason":"PlanFailed",
+                        "status":{"phase":"Failed","reason":"PlanFailed","builder":builder,
                             "completionTime":format!("2099-01-0{day}T00:01:00Z"),"plan":plan}
                     }))
                     .unwrap(),
@@ -1326,14 +1327,18 @@ mod tests {
         };
         let since = |settings: Value| settings.get("modelUnknownAt").cloned();
 
-        ran("blog", 1, unknown("model-before"));
-        assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
-        ran("blog", 2, unknown("model-a"));
+        for (day, corrected) in [(1, "model-before"), (2, "model-a-invalid")] {
+            ran("blog", day, "agent", unknown(corrected));
+            assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
+        }
+        ran("blog", 3, "agent", unknown("model-a"));
+        let answered = json!({"dockerfile":"agent","modelCalled":true});
+        ran("shop", 4, "agent-of-a-team", answered.clone());
         assert_eq!(
             since(get(&api, PATH).await),
-            Some(json!("2099-01-02T00:01:00Z"))
+            Some(json!("2099-01-03T00:01:00Z"))
         );
-        ran("shop", 3, json!({"dockerfile":"agent","modelCalled":true}));
+        ran("shop", 5, "agent", answered);
         assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
     }
 }

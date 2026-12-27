@@ -521,7 +521,7 @@ fn docs_build() -> [DynamicObject; 2] {
         "spec": {"buildRef": "docs", "revision": "3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345",
             "trigger": "poll"},
         "status": docs_plan_failed(agent.as_deref()).unwrap_or_else(|| if agent.is_some() {
-            json!({"phase": "Succeeded", "startTime": "2026-10-23T08:00:05Z",
+            json!({"phase": "Succeeded", "builder": "agent", "startTime": "2026-10-23T08:00:05Z",
                 "completionTime": "2026-10-23T08:02:41Z", "steps": docs_status_steps(),
                 "planSource": "generated", "cacheStats": {"total": 10, "cached": 3},
                 "phaseDurations": {"fetch": "2.0s", "plan": "24.0s", "build": "127.0s"},
@@ -597,6 +597,7 @@ fn docs_plan_failed(agent: Option<&str>) -> Option<Value> {
         "completionTime": "2026-10-23T08:00:29Z", "message": message});
     Some(
         json!({"phase": "Failed", "reason": "PlanFailed", "message": message,
+        "builder": agent.map_or("railpack", |_| "agent"),
         "completionTime": "2026-10-23T08:00:29Z",
         "steps": [step], "failedStep": step, "plan": plan}),
     )

@@ -405,14 +405,18 @@ struct Asked {
     answered_at: Timestamp,
 }
 
-/// The last build that asked the model in each project. A list that cannot be read says nothing.
+/// The last build in each project that the AI builder finished and that asked the model. Another
+/// builder may ask with a key of its own. A list that cannot be read says nothing.
 async fn last_asked(cluster: &dyn Cluster) -> BTreeMap<String, Asked> {
     let Ok(Reading::Objects(objects)) = modules::read(cluster, &BUILD_RUNS).await else {
         return BTreeMap::new();
     };
     let mut runs = BTreeMap::<String, Vec<BuildRun>>::new();
     for run in zeabur_modules::try_parsed_all::<BuildRun>(&objects).unwrap_or_default() {
-        if let Some(project) = run.metadata.namespace.clone() {
+        let builder = run.status.as_ref().and_then(|s| s.builder.as_deref());
+        if let Some(project) = run.metadata.namespace.clone()
+            && builder == Some(AGENT)
+        {
             runs.entry(project).or_default().push(run);
         }
     }
@@ -439,8 +443,17 @@ fn unknown_since(asked: &BTreeMap<String, Asked>, model: &str) -> Option<Timesta
     let Asked {
         plan, answered_at, ..
     } = asked.values().max_by_key(|asked| asked.answered_at)?;
-    let named = plan.detail.as_deref().is_some_and(|d| d.contains(model));
+    let named = plan.detail.as_deref().is_some_and(|d| names(d, model));
     (plan.model_unknown && named).then_some(*answered_at)
+}
+
+/// Whether the provider's `answer` has the whole name `model`. Gemini writes it after `models/`,
+/// and a sentence can end with it.
+fn names(answer: &str, model: &str) -> bool {
+    answer
+        .split(|c: char| !c.is_ascii_alphanumeric() && !"-_./:@".contains(c))
+        .map(|word| word.trim_end_matches(['.', ':']))
+        .any(|word| word == model || word.strip_prefix("models/") == Some(model))
 }
 
 #[utoipa::path(get, path = "/api/v1/cluster/ai-builder", tag = "cluster",
