@@ -27,7 +27,7 @@ test("a project that does not exist says so and leads to the projects", async ({
   await expect(main).toContainText("There's no project named nowhere")
   await expect(sidebar.getByRole("link", { name: "Projects", exact: true })).toBeVisible()
   await expect(sidebar.getByRole("button", { name: "Switch project" })).toBeVisible()
-  await expect(pages).toBeHidden()
+  await expect(pages).toHaveCount(0)
   await main.getByRole("link", { name: "Back to projects" }).click()
   await expect(page).toHaveURL(/\/projects$/)
 })

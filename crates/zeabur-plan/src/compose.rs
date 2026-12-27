@@ -1671,7 +1671,7 @@ services:
 
     #[test]
     fn a_secret_key_follows_its_access_key_to_the_object_store() {
-        for (key, secret) in [
+        for (first, second) in [
             ("S3_ACCESS_KEY", "S3_SECRET_ACCESS_KEY"),
             ("S3_ACCESS_KEY", "S3_SECRET_KEY"),
             ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"),
@@ -1684,8 +1684,8 @@ services:
   app:
     image: ghcr.io/acme/app:1
     environment:
-      {key}: acme
-      {secret}: s3cret
+      {first}: acme
+      {second}: s3cret
   minio:
     image: minio/minio:RELEASE.2025-01-01T00-00-00Z
     environment:
@@ -1696,11 +1696,11 @@ services:
                 &[],
             );
             let app = find(&c, "app");
-            assert_eq!(refers(app, key), Some(("minio".into(), Part::User)));
+            assert_eq!(refers(app, first), Some(("minio".into(), Part::User)));
             assert_eq!(
-                refers(app, secret),
+                refers(app, second),
                 Some(("minio".into(), Part::Password)),
-                "{key} and {secret}"
+                "{first} and {second}"
             );
         }
     }
