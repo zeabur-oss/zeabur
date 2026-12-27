@@ -12,7 +12,8 @@ import XIcon from "~icons/ph/x"
 import { ReviewWord } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
-import { useDataObject, type DataKind } from "@/components/data-object"
+import { useDataObject, type DataKind, saveProblem } from "@/components/data-object"
+import { SaveProblem } from "@/components/save-problem"
 import { FormField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { GateNote, useGates } from "@/components/gate"
@@ -237,6 +238,30 @@ function KeyRow({ name, bytes, edit, locked, highlight, rowRef, onEdit, ...value
   )
 }
 
+/** The form, and whether it can be saved: a newer version stops it once something was typed. */
+function useDataEdit(
+  data: ReturnType<typeof useDataObject>,
+  readOnly: boolean,
+  save: (value: typeof blank) => void,
+) {
+  const [base, setBase] = useState<string>()
+  const problem = saveProblem(data, base)
+  const locked = readOnly || problem !== undefined
+  const form = useForm({
+    defaultValues: blank,
+    listeners: {
+      onChange: ({ formApi }) => {
+        const changed = dataChangesOf(formApi.state.values).length > 0
+        setBase((version) => (changed ? (version ?? data.resourceVersion) : undefined))
+      },
+    },
+    onSubmit: ({ value }) => {
+      if (!locked) save(value)
+    },
+  })
+  return { form, problem, locked }
+}
+
 export function DataEditor({
   project,
   kind,
@@ -253,46 +278,30 @@ export function DataEditor({
   onClose: () => void
 }) {
   const t = useT()
-  const {
-    values,
-    binary,
-    binaryKeys,
-    pending,
-    error,
-    managed,
-    readers,
-    resourceVersion,
-    unavailable,
-  } = useDataObject(project, kind, name)
+  const data = useDataObject(project, kind, name)
+  const { values, binary, binaryKeys, pending, error, managed, readers } = data
   const [visible, setVisible] = useState<ReadonlySet<string>>(new Set())
-  const planner = usePlanner(project, onClose)
-  const [base, setBase] = useState<string>()
-  const stale = base !== undefined && !!resourceVersion && base !== resourceVersion
-  const form = useForm({
-    defaultValues: blank,
-    listeners: {
-      onChange: ({ formApi }) => {
-        const changed = dataChangesOf(formApi.state.values).length > 0
-        setBase((version) => (changed ? (version ?? resourceVersion) : undefined))
-      },
-    },
-    onSubmit: ({ value }) => {
-      if (locked) return
-      const staged = planner.plan({
-        title: t("title.data", kindName(t, kind), name),
-        changes: [{ op: "data", kind, name, resourceVersion, changes: dataChangesOf(value) }],
-        service,
-      })
-      if (staged) onClose()
-    },
-  })
   const scrollTo = useScrollOnce<HTMLLIElement>()
 
   const keys = [...Object.keys(values), ...Object.keys(binary)].toSorted()
-  const gates = useGates(project)
-  const gate = gates(kind === "Secret" ? "changeSecrets" : "changeConfig")
-  const locked =
-    Boolean(managed) || !gate.open || !resourceVersion || stale || unavailable.length > 0
+  const gate = useGates(project)(kind === "Secret" ? "changeSecrets" : "changeConfig")
+  const planner = usePlanner(project, onClose)
+  const { form, problem, locked } = useDataEdit(data, Boolean(managed) || !gate.open, (value) => {
+    const staged = planner.plan({
+      title: t("title.data", kindName(t, kind), name),
+      changes: [
+        {
+          op: "data",
+          kind,
+          name,
+          resourceVersion: data.resourceVersion,
+          changes: dataChangesOf(value),
+        },
+      ],
+      service,
+    })
+    if (staged) onClose()
+  })
 
   const toggle = (key: string) =>
     setVisible((shown) => {
@@ -350,11 +359,7 @@ export function DataEditor({
           ) : (
             <GateNote gate={gate} />
           )}
-          {!pending && !error && (!resourceVersion || stale || unavailable.length > 0) ? (
-            <p role="alert" className="text-sm text-secondary">
-              {t(stale ? "sentence.files.file_changed" : "data.unavailable")}
-            </p>
-          ) : null}
+          <SaveProblem problem={problem} data={data} />
           {pending ? (
             <LoadingRows label={t("common.loading")} rows={4} />
           ) : error ? (
@@ -388,7 +393,7 @@ export function DataEditor({
                   })
                 }
               </form.Field>
-              {unavailable.map((key) => (
+              {data.unavailable.map((key) => (
                 <li key={key} className="px-3 py-2.5 type-meta">
                   {key} {t("data.unavailable")}
                 </li>

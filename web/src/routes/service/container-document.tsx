@@ -4,7 +4,7 @@ import EyeSlashIcon from "~icons/ph/eye-slash"
 import FileIcon from "~icons/ph/file"
 import LockIcon from "~icons/ph/file-lock"
 
-import { useDataObject } from "@/components/data-object"
+import { saveProblem, useDataObject } from "@/components/data-object"
 import { EmptyPage } from "@/components/empty-page"
 import {
   DocumentShell,
@@ -20,6 +20,7 @@ import { useGate, useGateReason } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { SaveProblem } from "@/components/save-problem"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { nameOf } from "@/api/paths"
@@ -185,39 +186,42 @@ function useKeyValue(
   }
 }
 
-/** Saving is a reviewed change of the object. */
-function KeyDocument({
-  source,
-  path,
-  tools,
-  project,
-  mount,
-  object,
-}: DocumentProps & { project: string; mount: Mount; object: Source }) {
+/** Whether the object was read without the key that the file is made of. */
+const missing = (
+  { values, binary, binaryKeys }: ReturnType<typeof useDataObject>,
+  key: string | undefined,
+) =>
+  key !== undefined &&
+  !Object.hasOwn(values, key) &&
+  !Object.hasOwn(binary, key) &&
+  !binaryKeys.includes(key)
+
+/** The edit of one key, saved as a reviewed change of the object at the version it was read. */
+function useKeyEdit(
+  project: string,
+  { kind, name }: Source,
+  {
+    path,
+    keyName: key,
+    kept,
+    data,
+    locked,
+  }: {
+    path: string
+    keyName: string | undefined
+    kept: boolean | undefined
+    data: ReturnType<typeof useDataObject>
+    locked: boolean
+  },
+) {
   const t = useT()
   const { keeping } = use(ContainerFiles)
-  const { kind, name } = object
   const secret = kind === "Secret"
-  const kept = keeping?.files.some((m) => m.mountPath === path && m.object?.name === name)
-  const [visible, setVisible] = useState(!secret)
-  const [editing, setEditing] = useState(false)
-  const key = keyOf(mount, path)
-  const { data, value, why } = useKeyValue(project, object, key, visible)
   const draft = useDraft(data.resourceVersion)
-  const resourceVersion = draft.resourceVersion
-  const stale =
-    resourceVersion !== undefined &&
-    !!data.resourceVersion &&
-    resourceVersion !== data.resourceVersion
-  const unavailable =
-    !data.resourceVersion ||
-    (key !== undefined &&
-      value === undefined &&
-      !Object.hasOwn(data.binary, key) &&
-      !data.binaryKeys.includes(key))
-  const disabled = !visible || value === undefined || unavailable || stale || why !== undefined
+  const { resourceVersion } = draft
+  const problem = missing(data, key) ? "unavailable" : saveProblem(data, resourceVersion)
+  const disabled = locked || problem !== undefined
   const { plan, dialog } = usePlanner(project, undefined, true)
-  const href = source.download({ path, name: nameOf(path), folder: false, opens: true })
   const save = (original: string, text: string) => {
     if (key === undefined || !resourceVersion || disabled) return
     const file = withLineEndsOf(original, text)
@@ -235,9 +239,37 @@ function KeyDocument({
       { onApplied: () => draft.saved(text, file) },
     )
   }
+  return { draft, problem, disabled, save, dialog }
+}
+
+function KeyDocument({
+  source,
+  path,
+  tools,
+  project,
+  mount,
+  object,
+}: DocumentProps & { project: string; mount: Mount; object: Source }) {
+  const t = useT()
+  const { keeping } = use(ContainerFiles)
+  const { kind, name } = object
+  const secret = kind === "Secret"
+  const kept = keeping?.files.some((m) => m.mountPath === path && m.object?.name === name)
+  const [visible, setVisible] = useState(!secret)
+  const [editing, setEditing] = useState(false)
+  const key = keyOf(mount, path)
+  const { data, value, why } = useKeyValue(project, object, key, visible)
+  const { draft, problem, disabled, save, dialog } = useKeyEdit(project, object, {
+    path,
+    keyName: key,
+    kept,
+    data,
+    locked: !visible || value === undefined || why !== undefined,
+  })
+  const href = source.download({ path, name: nameOf(path), folder: false, opens: true })
   const contents = () => {
     if (!visible) return <Hidden onShow={() => setVisible(true)} />
-    if (unavailable && !data.pending && !data.error)
+    if (problem === "unavailable" && !data.pending && !data.error)
       return <EmptyPage framed icon={FileIcon} title={t("data.unavailable")} />
     if (value !== undefined)
       return <DocumentText path={path} text={value} readOnly={disabled} draft={draft} />
@@ -259,10 +291,8 @@ function KeyDocument({
         draft={draft}
         save={{ label: t("edit.review"), busy: false, disabled, run: save }}
         notice={
-          stale ? (
-            <p role="alert" className="text-sm text-secondary">
-              {t("sentence.files.file_changed")}
-            </p>
+          problem === "stale" ? (
+            <SaveProblem problem={problem} data={data} />
           ) : value !== undefined && why ? (
             <p className="text-sm text-secondary">{why}</p>
           ) : undefined

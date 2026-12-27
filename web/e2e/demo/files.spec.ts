@@ -501,7 +501,7 @@ test("a secret file keeps the version another editor saved before review", async
   await dialogBox.getByRole("button", { name: /^Save/ }).click()
   await expect(other.getByText("Applied", { exact: true })).toBeVisible()
   await review(page).click()
-  await expect(page.getByText(/The contents changed/).first()).toBeVisible()
+  await expect(page.getByText(/A newer version was saved/).first()).toBeVisible()
   const response = await page.request.get("/api/v1/projects/shop/objects/core/v1/secrets/web-certs")
   expect((await response.json()).secretData["client.key"]).toBe(btoa("saved later"))
 })

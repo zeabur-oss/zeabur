@@ -7076,10 +7076,8 @@ export const en = {
   "sentence.files.file_parent.fix": () => "Enter the full path from the root folder.",
   "sentence.files.file_link": () => "Can't keep a folder, a link or a file inside a linked folder.",
   "sentence.files.file_link.fix": () => "Use the file's real path.",
-  "sentence.files.file_changed": () =>
-    "The contents changed. Reopen them to see the latest version.",
-  "sentence.files.file_changed.fix": () =>
-    "Check your edits against the latest version before saving.",
+  "sentence.files.file_changed": () => "A newer version was saved while you were editing.",
+  "sentence.files.file_changed.fix": () => "Copy your edits, then reopen it and compare.",
   "sentence.files.file_taken": () => "Another file in this project would be overwritten.",
   "sentence.files.file_taken.fix": () => "Choose another path to keep both files.",
   "sentence.files.file_encoding": () => "Couldn't read the file contents.",
