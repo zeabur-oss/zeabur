@@ -6604,7 +6604,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "instant-xml",
- "json-patch 5.0.0",
+ "json-patch 6.0.0",
  "kube",
  "md-5",
  "pastey",
@@ -6651,7 +6651,7 @@ name = "zeabur-apply"
 version = "0.3.15"
 dependencies = [
  "base64 0.23.1",
- "json-patch 5.0.0",
+ "json-patch 6.0.0",
  "kube",
  "serde",
  "serde_json",
@@ -6852,7 +6852,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-timeout",
  "hyper-util",
- "json-patch 5.0.0",
+ "json-patch 6.0.0",
  "k8s-openapi",
  "kube",
  "schemars 1.2.3",
@@ -6922,7 +6922,7 @@ version = "0.3.15"
 dependencies = [
  "base64 0.23.1",
  "bcrypt",
- "json-patch 5.0.0",
+ "json-patch 6.0.0",
  "k8s-openapi",
  "serde",
  "serde-saphyr 3.0.0",
@@ -6987,7 +6987,7 @@ version = "0.3.15"
 dependencies = [
  "flate2",
  "hex",
- "json-patch 5.0.0",
+ "json-patch 6.0.0",
  "serde",
  "serde_json",
  "sha2",
