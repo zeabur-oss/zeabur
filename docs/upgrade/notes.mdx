@@ -147,6 +147,10 @@ gunzip -c <file> | grep '^USE '
 
 If one is missing, export the database again.
 
+#### Check the time of MySQL and MariaDB backups
+
+Only if you back up MySQL or MariaDB on a schedule, and your servers aren't set to UTC. In v0.3, these backups ran in the server's time zone, so they could start at another time than the one shown. A schedule you already have keeps its hour after the upgrade. Once you save its settings again, it runs in UTC, like the other databases, and starts at the time shown. When you next change the backup settings, check the **Time** too.
+
 #### Keep the Secrets of exported components
 
 Only if Argo CD or Flux applies a file that you made with `zeaburctl components export`. The file no longer contains passwords and keys. Before you replace it, move the Secrets of the old file to a file of their own, or a tool that deletes what is no longer in Git deletes them too. One of them, `velero-backup-key`, is the only key to your Velero backups.
