@@ -545,7 +545,10 @@ mod tests {
         })).unwrap()];
         for meta in [json!({"name": "web", "uid": "new"}), json!({"name": "web"})] {
             let object = json!({"metadata": meta});
-            assert!(releases(&web, &object, &sets, &[], &[]).unwrap().is_empty());
+            assert_eq!(
+                releases(&web, &object, &sets, &[], &[]).unwrap(),
+                Vec::new()
+            );
         }
     }
 
@@ -570,10 +573,12 @@ mod tests {
             }))
             .unwrap()
         };
+        let of_another = json!([{"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "db",
+            "uid": "old", "controller": true}]);
         let mut old = revision("db-old", 3, "pg:14");
-        old.metadata.owner_references.as_mut().unwrap()[0].uid = "old".to_owned();
+        old.metadata.owner_references = from_value(of_another.clone()).unwrap();
         let mut stale = pod("db-2", "db-bbb", "False");
-        stale.metadata.owner_references.as_mut().unwrap()[0].uid = "old".to_owned();
+        stale.metadata.owner_references = from_value(of_another).unwrap();
         let list = releases(
             &WorkloadRef {
                 kind: WorkloadKind::StatefulSet,
