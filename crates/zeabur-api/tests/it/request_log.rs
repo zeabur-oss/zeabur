@@ -178,7 +178,7 @@ mod tests {
         let search: String = form_urlencoded::byte_serialize(typed.as_bytes()).collect();
         get(&app, &format!("{PATH}?search={search}")).await;
         let asked = store.asked.lock().unwrap().clone();
-        assert!(!asked.is_empty());
+        assert_ne!(asked, Vec::<String>::new());
         for query in asked {
             assert!(query.contains(r#"KubernetesServiceNamespace:="shop""#));
             assert!(query.contains(r#"request:*"\"* or kubernetesservicenamespace:=\"bank\" | stream_context before 9 #"*"#));

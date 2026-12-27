@@ -282,7 +282,7 @@ mod tests {
                         && r.namespace.as_deref() == Some("observability")
                         && r.name.as_deref()
                             == Some("vmsingle-vm-victoria-metrics-k8s-stack:8428"))))
-                })
+                });
             });
             let rec = Recording::new(cluster);
             let store = Arc::new(Store::default());
@@ -300,7 +300,7 @@ mod tests {
                     body["samples"]["error"]["details"]["kind"], METRICS,
                     "{body}"
                 );
-                assert!(store.take().is_empty());
+                assert_eq!(store.take(), Vec::new());
             } else {
                 assert_eq!(body["source"]["via"], "service-proxy");
                 assert!(body["samples"]["items"].is_array(), "{body}");
@@ -362,7 +362,7 @@ mod tests {
             "services/proxy"
         );
         assert_eq!(proxied(), before);
-        assert!(store.take().is_empty());
+        assert_eq!(store.take(), Vec::new());
     }
 
     #[tokio::test(start_paused = true)]
@@ -386,7 +386,7 @@ mod tests {
         let store = Arc::new(Store::default());
         let app = api(&cluster, &store, true);
         read(&app, "a", &QUESTIONS[0]).await;
-        assert!(!store.take().is_empty());
+        assert_ne!(store.take(), Vec::new());
         for late in [false, true] {
             cluster.update(|s| {
                 s.review = Some(if late {
@@ -407,7 +407,7 @@ mod tests {
                             Ok(true)
                         })
                     }
-                })
+                });
             });
             let start = Instant::now();
             let body = read(&app, "a", &QUESTIONS[0]).await;
@@ -415,7 +415,7 @@ mod tests {
             if late {
                 assert_eq!(start.elapsed().as_secs(), 5);
             }
-            assert!(store.take().is_empty());
+            assert_eq!(store.take(), Vec::new());
         }
     }
 }
