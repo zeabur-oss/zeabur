@@ -42,7 +42,7 @@ kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.valu
   kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}{"\n"}'
   ```
 
-  - **有印出設定，而且 Zeabur 開源版是 v0.3**：到**叢集** → **元件**更新一次 Velero，再重新執行前面兩個指令。如果 Zeabur 開源版是 v0.3.5 或更早的版本，請先升級到 v0.3.15 再更新 Velero。
+  - **有印出設定，而且 Zeabur 開源版是 v0.3**：到**叢集** → **元件**更新一次 Velero，再重新執行前面兩個指令。如果 Zeabur 開源版比 v0.3.15 舊，請先升級到 v0.3.15 再更新 Velero。
   - **沒有印出內容，或 Zeabur 開源版已經是 v0.4**：請先停下來，做法和下一種情況相同。
 - **其他情況**：存放位置是用其他方式設定的，例如手寫的 `valuesContent`，不適用這些步驟。請先停下來，問當初設定的人。
 

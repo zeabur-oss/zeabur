@@ -42,7 +42,7 @@ kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.valu
   kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}{"\n"}'
   ```
 
-  - **It prints settings, and Zeabur OSS is on v0.3:** update Velero once in **Cluster** → **Components**, then run the first two commands again. If Zeabur OSS is on v0.3.5 or earlier, upgrade it to v0.3.15 before you update Velero.
+  - **It prints settings, and Zeabur OSS is on v0.3:** update Velero once in **Cluster** → **Components**, then run the first two commands again. If Zeabur OSS is older than v0.3.15, upgrade it to v0.3.15 before you update Velero.
   - **It prints nothing, or Zeabur OSS is already on v0.4:** stop, as in the next case.
 - **Anything else:** the location comes from somewhere these steps don't cover, such as `valuesContent` written by hand. Stop, and ask the person who set it up.
 
