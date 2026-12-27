@@ -5288,7 +5288,8 @@ export const zhTW: Messages = {
     "請先把這些物件轉換成新 CRD 仍支援的版本，從 CRD 的 status.storedVersions 移除舊版本，再檢查一次變更。",
   "sentence.problem.conflict.fix.inUse": () => "先刪除這些物件，再移除一次。",
   "sentence.problem.conflict.fix.removeFirst": () => "先移除這些物件，再重新移除。",
-  "sentence.problem.conflict.fix.alreadyExists": () => "先刪除這些物件，或部署到別的專案。",
+  "sentence.problem.conflict.fix.alreadyExists": () =>
+    "改用別的專案。名稱可以改的話，也可以換一個。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器開始執行。如果一直沒有執行，容器的日誌和事件會說明原因。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍後再試一次。",
