@@ -287,6 +287,10 @@ type PlanStop = (typeof PLAN_STOPS)[number]
 export const planStop = (plan: BuildRun["plan"]): PlanStop | undefined =>
   PLAN_STOPS.find((stop) => stop === plan?.stopped)
 
+/** What the AI provider refused in this plan. */
+export const refusedBy = (plan: BuildRun["plan"]): "key" | "model" | undefined =>
+  plan?.keyRefused ? "key" : plan?.modelUnknown ? "model" : undefined
+
 /** What of the project's builds was not read; nothing when Zeabur Builder is not installed. */
 export function buildErrors(data: Schemas.ProjectBuilds | undefined): Schemas.Status[] {
   if (!data || isNotInstalled(data.error)) return []

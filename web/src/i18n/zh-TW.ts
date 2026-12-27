@@ -5030,6 +5030,7 @@ export const zhTW: Messages = {
   "aiBuilder.title": "用 AI 寫 Dockerfile",
   "aiBuilder.none": "還沒有設定 AI",
   "aiBuilder.noneHint": "沒有 Dockerfile 的儲存庫，可以讓 AI 讀取程式碼，寫出一份來建置。",
+  "aiBuilder.keysLeft": (projects) => `${projects}${latinEnd(projects)}專案還留著先前的 API 金鑰`,
   "aiBuilder.setUp": "設定 AI",
   "aiBuilder.edit": "編輯 AI 設定",
   "aiBuilder.replaceKey": "更換金鑰",
@@ -5117,6 +5118,7 @@ export const zhTW: Messages = {
   "aiBuilder.remove.settings": (provider) => `${provider}${latinEnd(provider)}的設定`,
   "aiBuilder.remove.keys": (projects) =>
     `以及${latinStart(projects)}${projects}${latinEnd(projects)}專案裡的金鑰`,
+  "aiBuilder.remove.onlyKeys": (projects) => `${projects}${latinEnd(projects)}專案裡的金鑰`,
   "aiBuilder.remove.where": (project) =>
     `在${latinStart(project)}${project}${latinEnd(project)}專案，暫時無法建置新版本`,
   "aiBuilder.remove.running": "正在執行的服務",

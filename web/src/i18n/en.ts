@@ -5557,6 +5557,7 @@ export const en = {
   "aiBuilder.none": "AI isn't set up yet",
   "aiBuilder.noneHint":
     "For a repository without a Dockerfile, AI can read the code and write one to build with.",
+  "aiBuilder.keysLeft": (projects: string) => `The previous API key is still in ${projects}`,
   "aiBuilder.setUp": "Set up AI",
   "aiBuilder.edit": "Edit AI settings",
   "aiBuilder.replaceKey": "Replace the key",
@@ -5650,6 +5651,7 @@ export const en = {
   "aiBuilder.remove.kept": "Kept",
   "aiBuilder.remove.settings": (provider: string) => `Settings for ${provider}`,
   "aiBuilder.remove.keys": (projects: string) => `And the keys in ${projects}`,
+  "aiBuilder.remove.onlyKeys": (projects: string) => `The keys in ${projects}`,
   "aiBuilder.remove.where": (project: string) => `In ${project}, can't build new versions for now`,
   "aiBuilder.remove.running": "Running services",
   "aiBuilder.remove.runningHint": "Keep their current version and don't restart",

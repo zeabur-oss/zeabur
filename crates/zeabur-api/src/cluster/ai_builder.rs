@@ -71,6 +71,8 @@ pub struct AiBuilderSettings {
     /// When the provider last said it does not have the current model, absent once another build
     /// asked it.
     pub model_unknown_at: Option<Timestamp>,
+    /// The projects that still hold a key after the builder was removed.
+    pub keys_left: Vec<String>,
     /// The projects in this request.
     pub projects: Vec<AiProject>,
 }
@@ -286,6 +288,7 @@ async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
         can_change,
         can_remove: editable,
         model_unknown_at: None,
+        keys_left: Vec::new(),
         projects: Vec::new(),
     };
     Ok(Current {
@@ -395,9 +398,15 @@ async fn projects(
     Ok(projects)
 }
 
-/// What the last build that asked the model reported in each project, and when. A list that cannot
-/// be read says nothing.
-async fn last_asked(cluster: &dyn Cluster) -> BTreeMap<String, (PlanReport, Timestamp)> {
+/// A build that asked the model.
+struct Asked {
+    plan: PlanReport,
+    created_at: Timestamp,
+    answered_at: Timestamp,
+}
+
+/// The last build that asked the model in each project. A list that cannot be read says nothing.
+async fn last_asked(cluster: &dyn Cluster) -> BTreeMap<String, Asked> {
     let Ok(Reading::Objects(objects)) = modules::read(cluster, &BUILD_RUNS).await else {
         return BTreeMap::new();
     };
@@ -412,7 +421,13 @@ async fn last_asked(cluster: &dyn Cluster) -> BTreeMap<String, (PlanReport, Time
             let last = zeabur_builder::runs(&runs)
                 .into_iter()
                 .find(|run| run.plan.as_ref().is_some_and(|plan| plan.model_called))?;
-            Some((project, (last.plan?, last.finished_at.or(last.created_at)?)))
+            let created_at = last.created_at?;
+            let asked = Asked {
+                plan: last.plan?,
+                created_at,
+                answered_at: last.finished_at.unwrap_or(created_at),
+            };
+            Some((project, asked))
         })
         .collect()
 }
@@ -420,13 +435,12 @@ async fn last_asked(cluster: &dyn Cluster) -> BTreeMap<String, (PlanReport, Time
 /// When the provider last said it does not have `model`. The builder has one model for every
 /// project, so the newest answer counts, and one that names another model is about earlier
 /// settings.
-fn unknown_since(
-    asked: &BTreeMap<String, (PlanReport, Timestamp)>,
-    model: &str,
-) -> Option<Timestamp> {
-    let (plan, at) = asked.values().max_by_key(|(_, at)| *at)?;
+fn unknown_since(asked: &BTreeMap<String, Asked>, model: &str) -> Option<Timestamp> {
+    let Asked {
+        plan, answered_at, ..
+    } = asked.values().max_by_key(|asked| asked.answered_at)?;
     let named = plan.detail.as_deref().is_some_and(|d| d.contains(model));
-    (plan.model_unknown && named).then_some(*at)
+    (plan.model_unknown && named).then_some(*answered_at)
 }
 
 #[utoipa::path(get, path = "/api/v1/cluster/ai-builder", tag = "cluster",
@@ -437,18 +451,29 @@ pub(crate) async fn get(
 ) -> Result<Json<AiBuilderSettings>, ApiError> {
     let cluster = cluster.as_ref();
     require_access(cluster, Lang::of(&headers)).await?;
-    let mut settings = read(cluster).await?.settings;
+    let Current {
+        mut settings,
+        other_keys,
+        ..
+    } = read(cluster).await?;
     if settings.installed == Some(true) && settings.error.is_none() {
         let asked = last_asked(cluster).await;
         settings.model_unknown_at = settings
             .agent
             .as_ref()
             .and_then(|agent| unknown_since(&asked, agent.model.as_deref()?));
-        for (project, credential) in projects(cluster, &settings, false).await? {
+        let removed = settings.exists == Some(false);
+        for (project, credential) in projects(cluster, &settings, removed).await? {
+            if credential.keys.keys().any(|key| !other_keys.contains(key)) {
+                settings.keys_left.push(project.clone());
+            }
+            // A build made before the key can have asked with the one it replaced.
             let refused_at = credential.external.and_then(|key| {
                 let since = key.creation_timestamp.map(|at| at.0);
-                let (_, at) = *asked.get(&project).filter(|(plan, _)| plan.key_refused)?;
-                since.is_none_or(|since| since <= at).then_some(at)
+                let asked = asked.get(&project).filter(|asked| asked.plan.key_refused)?;
+                since
+                    .is_none_or(|since| since <= asked.created_at)
+                    .then_some(asked.answered_at)
             });
             settings.projects.push(AiProject {
                 origin: ObjectReference::complete("v1", "Namespace", None, &project),

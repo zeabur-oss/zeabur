@@ -22,6 +22,7 @@ const settings = (over: Partial<AiSettings> = {}): AiSettings => ({
   exists: true,
   canChange: true,
   canRemove: true,
+  keysLeft: [],
   signIn: "apiKey",
   agent: {
     health: "ok",

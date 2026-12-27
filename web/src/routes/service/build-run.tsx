@@ -14,6 +14,7 @@ import {
   durationOf,
   planStop,
   reasonKey,
+  refusedBy,
   runFinished,
   shortSha,
   type Build,
@@ -126,14 +127,17 @@ function FailedRun({
   latest?: Build
 }) {
   const t = useT()
-  if (latest && run.plan?.keyRefused) return <RefusedByProvider project={project} what="key" />
-  if (latest && run.plan?.modelUnknown) return <RefusedByProvider project={project} what="model" />
+  const refused = refusedBy(run.plan)
+  if (latest && refused) return <RefusedByProvider project={project} what={refused} />
   if (latest?.builder === "railpack" && run.reason === "PlanFailed")
     return <LetAiWrite project={project} build={latest.name} />
   if (run.reason === "OutOfMemory") return <OutOfMemory />
   const stop = planStop(run.plan)
-  if (stop) return <p className="text-sm text-fail-strong">{t(`builds.reason.stopped.${stop}`)}</p>
-  return <p className="text-sm text-fail-strong">{t(reasonKey(run.reason))}</p>
+  return (
+    <p className="text-sm text-fail-strong">
+      {t(stop ? `builds.reason.stopped.${stop}` : reasonKey(run.reason))}
+    </p>
+  )
 }
 
 /** The builder's own words, when no step below shows them. */

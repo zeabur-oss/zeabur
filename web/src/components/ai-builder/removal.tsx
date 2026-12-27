@@ -48,7 +48,7 @@ export function RemoveAiBuilder({
           {done ? <Outcome done={done} before removing /> : null}
           <PlanDiffs
             writes={data.writes}
-            describe={<Consequences plan={data} provider={settings.agent?.provider} />}
+            describe={<Consequences plan={data} settings={settings} />}
           />
         </>
       )}
@@ -57,13 +57,16 @@ export function RemoveAiBuilder({
 }
 
 /** Which services wait, then what is deleted, affected and kept. */
-function Consequences({ plan, provider }: { plan: AiPlan; provider?: string | null }) {
+function Consequences({ plan, settings }: { plan: AiPlan; settings: AiSettings }) {
   const t = useT()
   const title = useProjectTitle()
   const list = (projects: string[]) => t("common.list", projects.map(title))
   const affected = Object.entries(plan.services).filter(([, names]) => names.length > 0)
   const count = affected.reduce((sum, [, names]) => sum + names.length, 0)
-  const keys = plan.projects.filter((p) => p.change === "disable" || p.change === "cleanUp")
+  const provider = settings.agent?.provider
+  const keys = plan.projects
+    .filter((p) => p.change === "disable" || p.change === "cleanUp")
+    .map((p) => p.project)
   const unread = plan.unreadProjects
   return (
     <div className="flex flex-col gap-4">
@@ -76,17 +79,17 @@ function Consequences({ plan, provider }: { plan: AiPlan; provider?: string | nu
         {unread.length > 0 ? <p>{t("aiBuilder.remove.unread", list(unread))}</p> : null}
       </div>
       <Part title={t("aiBuilder.remove.deleted")}>
-        <GroupRow
-          title={t(
-            "aiBuilder.remove.settings",
-            provider ? providerName(provider) : t("aiBuilder.anyProvider"),
-          )}
-          sub={
-            keys.length > 0
-              ? t("aiBuilder.remove.keys", list(keys.map((p) => p.project)))
-              : undefined
-          }
-        />
+        {settings.exists ? (
+          <GroupRow
+            title={t(
+              "aiBuilder.remove.settings",
+              provider ? providerName(provider) : t("aiBuilder.anyProvider"),
+            )}
+            sub={keys.length > 0 ? t("aiBuilder.remove.keys", list(keys)) : undefined}
+          />
+        ) : (
+          <GroupRow title={t("aiBuilder.remove.onlyKeys", list(keys))} />
+        )}
       </Part>
       {affected.length > 0 ? (
         <Part title={t("aiBuilder.remove.affected")}>

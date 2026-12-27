@@ -244,6 +244,24 @@ test("a sign-in from YAML says how to change the provider", async ({ page }) => 
   await expect(form.getByRole("combobox", { name: "Provider" })).toBeEnabled()
 })
 
+test("keys that a removal left can still be deleted", async ({ page }) => {
+  await page.route("**/api/v1/cluster/ai-builder", async (route) => {
+    const response = await route.fetch()
+    const json = (await response.json()) as AiBuilderSettings
+    await route.fulfill({
+      response,
+      json: { ...json, exists: false, agent: null, keysLeft: ["blog"] },
+    })
+  })
+  await page.goto("/cluster/settings")
+  await expect(group(page)).toContainText("The previous API key is still in blog")
+  await group(page).getByRole("button", { name: "More" }).click()
+  await page.getByRole("menuitem", { name: "Remove AI settings" }).click()
+  const dialog = page.getByRole("dialog", { name: "Remove AI settings" })
+  await expect(dialog.getByRole("region", { name: "Deleted" })).toHaveText(/The keys in blog$/)
+  await expect(dialog.getByRole("button", { name: "Remove AI settings" })).toBeEnabled()
+})
+
 test("who can't read the settings is told whom to ask", async ({ page }) => {
   await refusePath(page, "cluster/ai-builder")
   await page.goto("/cluster/settings")

@@ -281,6 +281,15 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
             .to_owned(),
         );
     }
+    if !read.keys_left.is_empty() {
+        let label = text(
+            lang,
+            "The previous API key is still in",
+            "還留著先前 API 金鑰的專案",
+            "还留着之前 API 密钥的项目",
+        );
+        lines.push(format!("{label}  {}", read.keys_left.join(", ")));
+    }
     if !read.can_change {
         lines.push(format!(
             "{}  {}",

@@ -5015,6 +5015,7 @@ export const zhCN: Messages = {
   "aiBuilder.title": "用 AI 写 Dockerfile",
   "aiBuilder.none": "还没有设置 AI",
   "aiBuilder.noneHint": "没有 Dockerfile 的仓库，可以让 AI 读取代码，写一份出来构建。",
+  "aiBuilder.keysLeft": (projects) => `${projects}${latinEnd(projects)}项目还留着之前的 API 密钥`,
   "aiBuilder.setUp": "设置 AI",
   "aiBuilder.edit": "编辑 AI 设置",
   "aiBuilder.replaceKey": "更换密钥",
@@ -5102,6 +5103,7 @@ export const zhCN: Messages = {
   "aiBuilder.remove.settings": (provider) => `${provider}${latinEnd(provider)}的设置`,
   "aiBuilder.remove.keys": (projects) =>
     `以及${latinStart(projects)}${projects}${latinEnd(projects)}项目里的密钥`,
+  "aiBuilder.remove.onlyKeys": (projects) => `${projects}${latinEnd(projects)}项目里的密钥`,
   "aiBuilder.remove.where": (project) =>
     `在${latinStart(project)}${project}${latinEnd(project)}项目，暂时无法构建新版本`,
   "aiBuilder.remove.running": "正在运行的服务",

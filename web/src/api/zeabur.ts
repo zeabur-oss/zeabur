@@ -1032,6 +1032,8 @@ export type AiBuilderSettings = {
    * @nullable
    */
   installed?: boolean | null
+  /** The projects that still hold a key after the builder was removed. */
+  keysLeft: string[]
   managedBy?: Tool | null
   /**
    * When the provider last said it does not have the current model, absent once another build

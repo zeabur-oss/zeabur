@@ -55,13 +55,18 @@ function say(
   settings: AiSettings,
   title: (project: string) => string,
 ): Said {
-  const { agent, exists } = settings
-  if (!exists)
+  const { agent, exists, keysLeft } = settings
+  if (!exists) {
+    const left = keysLeft.length > 0
     return {
       title: t("aiBuilder.none"),
-      now: t("aiBuilder.noneHint"),
+      now: left
+        ? t("aiBuilder.keysLeft", t("common.list", keysLeft.map(title)))
+        : t("aiBuilder.noneHint"),
+      health: left ? "warn" : undefined,
       button: t("aiBuilder.setUp"),
     }
+  }
   const name = agent?.provider ? providerName(agent.provider) : t("aiBuilder.title")
   if (beingRemoved(settings))
     return { title: name, now: t("aiBuilder.removing"), health: "progress" }
@@ -111,9 +116,9 @@ function sayAgent(
 }
 
 /** The buttons the person may use. */
-const buttons = ({ managedBy, canChange, canRemove, exists }: AiSettings) => ({
+const buttons = ({ managedBy, canChange, canRemove, exists, keysLeft }: AiSettings) => ({
   edit: canChange && !managedBy,
-  remove: canRemove && !!exists && !managedBy,
+  remove: canRemove && (!!exists || keysLeft.length > 0) && !managedBy,
 })
 
 function Row({ settings }: { settings: AiSettings }) {

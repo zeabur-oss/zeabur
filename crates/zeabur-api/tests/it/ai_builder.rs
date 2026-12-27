@@ -789,6 +789,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_removal_can_be_finished_after_the_builder_is_gone() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        save(&api, &setup()).await;
+        assert_eq!(get(&api, PATH).await.get("keysLeft"), Some(&json!([])));
+        let old = active(&api).await;
+        cluster.update(|s| {
+            s.target_admission_refusals.insert(
+                ResourceRef::of::<Secret>().target("blog", &old),
+                Status::new(403, "Forbidden", KEY),
+            );
+        });
+        let remove = json!({"op":"remove"});
+        save(&api, &remove).await;
+        let read = get(&api, PATH).await;
+        assert_eq!(read.get("exists"), Some(&json!(false)));
+        assert_eq!(read.get("canRemove"), Some(&json!(true)));
+        assert_eq!(read.get("keysLeft"), Some(&json!(["blog"])));
+        cluster.update(|s| s.target_admission_refusals.clear());
+        save(&api, &remove).await;
+        assert_eq!(get(&api, PATH).await.get("keysLeft"), Some(&json!([])));
+        check(&api, &cluster, None, &[], &[]).await;
+    }
+
+    #[tokio::test]
     async fn a_recreated_project_needs_a_new_review() {
         let cluster = cluster();
         let api = app(&cluster);
@@ -1254,13 +1279,16 @@ mod tests {
         assert_eq!(refused(&read, 0), Some(json!("2099-01-01T00:01:00Z")));
         assert_eq!(refused(&read, 1), Some(Value::Null));
 
-        cluster.update(|s| {
-            let blog = s.objects.get_mut("blog").unwrap();
-            let secret = &mut blog.secrets.first_mut().unwrap().secret;
-            secret.metadata.creation_timestamp =
-                Some(serde_json::from_value(json!("2099-01-02T00:00:00Z")).unwrap());
-        });
-        assert_eq!(refused(&get(&api, PATH).await, 0), Some(Value::Null));
+        // The second key came while the build ran, so the build may have asked with the first.
+        for replaced in ["2099-01-02T00:00:00Z", "2099-01-01T00:00:30Z"] {
+            cluster.update(|s| {
+                let blog = s.objects.get_mut("blog").unwrap();
+                let secret = &mut blog.secrets.first_mut().unwrap().secret;
+                secret.metadata.creation_timestamp =
+                    Some(serde_json::from_value(json!(replaced)).unwrap());
+            });
+            assert_eq!(refused(&get(&api, PATH).await, 0), Some(Value::Null));
+        }
     }
 
     #[tokio::test]

@@ -8456,6 +8456,7 @@ components:
       required:
       - canChange
       - canRemove
+      - keysLeft
       - projects
       properties:
         agent:
@@ -8489,6 +8490,11 @@ components:
           - boolean
           - "null"
           description: Whether the Builder API is served.
+        keysLeft:
+          type: array
+          items:
+            type: string
+          description: The projects that still hold a key after the builder was removed.
         managedBy:
           oneOf:
           - $ref: "#/components/schemas/Tool"
