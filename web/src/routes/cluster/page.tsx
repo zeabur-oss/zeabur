@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { shownData } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery, clusterHealthQuery } from "@/api/queries"
+import { useStaleSince } from "@/api/stale"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { UnreadKinds, Unusable } from "@/components/refused"
 import { hasNews } from "@/model/alerts"
@@ -75,11 +76,13 @@ function useRows() {
   const gaps = useQuery(clusterGapsQuery)
   const health = useQuery(clusterHealthQuery)
   const data = shownData(health)
+  const stale = useStaleSince()
   return {
     ...read,
     pending: pending || gaps.isPending || health.isPending,
     troubled: data && troubled(data),
-    checked: checked && health.isSuccess && gaps.isSuccess && gaps.data.errors.length === 0,
+    checked:
+      !stale && checked && health.isSuccess && gaps.isSuccess && gaps.data.errors.length === 0,
     rows: [
       ...problems.map((problem) => ({
         key: problem.id,

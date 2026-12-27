@@ -88,10 +88,6 @@
   }
 }
 
-/* A value typed while it is hidden shows as dots, as in a password field. */
-@utility text-covered {
-  -webkit-text-security: disc;
-}
 @utility flex-main {
   flex: 999 1 35rem;
 }

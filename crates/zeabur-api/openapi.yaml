@@ -2696,7 +2696,8 @@ paths:
         source.
       description: |-
         `Content-Length` is the size, at most 256 MiB. `request` is the value of the `uploadToken`
-        change the controller has answered; the upload goes to the registry the token names.
+        change the controller has answered. The upload goes to the build registry that an administrator
+        set (`builds.registry`), which must be the one the token is for.
       operationId: uploadBuildSource
       parameters:
       - name: project
@@ -5988,7 +5989,8 @@ paths:
       - pods
       summary: |-
         A container's log as it is written, as Server-Sent Events: one `data` line per log line; an
-        `error` event with a problem (JSON) when the stream fails, after which it ends.
+        `error` event with a problem (JSON) when the stream fails, after which it ends. It also ends
+        when the person's session does.
       operationId: followPodLogs
       parameters:
       - name: project
@@ -22769,6 +22771,17 @@ components:
             type: string
             enum:
             - gatewaysUnknown
+      - type: object
+        description: >-
+          Listing Builds or `BuildRuns` was refused, so a Build of the deleted service
+          may stay.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - buildsUnknown
       - type: object
         description: |-
           The namespaces could not be read, so whether the cluster's own ones are marked is not

@@ -241,10 +241,7 @@ async fn sign_in_first(State(auth): State<Arc<Auth>>, request: Request, next: Ne
         return next.run(request).await;
     }
     let signed_in = match cookie::get(request.headers(), cookie::SESSION) {
-        Some(id) => !matches!(
-            auth.sessions.current(id, Activity::Person).await,
-            Lookup::SignedOut
-        ),
+        Some(id) => auth.sessions.signed_in(id).await,
         None => false,
     };
     if signed_in {
@@ -290,6 +287,9 @@ async fn session(State(auth): State<Arc<Auth>>, mut request: Request, next: Next
     } else {
         None
     };
+    // Held until the response starts, so requests of the session at the same time share its client,
+    // and `zeabur_api` reads a project once for them.
+    let _held = signed.clone();
     if let Some(signed) = signed {
         request.extensions_mut().insert(signed);
     }
@@ -502,7 +502,7 @@ async fn sign_in(
         tracing::warn!(event = "auth.sign_in", outcome = "failure", %error, "the cluster did not accept the token");
         failed(SignInProblem::ClusterRefused)
     };
-    let connection = match (auth.connect)(tokens.access_token) {
+    let connection = match (auth.connect)(tokens.access_token.clone()) {
         Ok(connection) => connection,
         Err(error) => return refused(&error),
     };
@@ -510,6 +510,7 @@ async fn sign_in(
         Ok(identity) => identity,
         Err(error) => return refused(&error),
     };
+    drop(connection);
     let username = identity.username;
     // A session is never carried over a sign-in: the previous one ends (session fixation,
     // OWASP Session Management Cheat Sheet, "Renew the Session ID After Any Privilege Level
@@ -519,7 +520,7 @@ async fn sign_in(
     }
     match auth.sessions.start(
         username.clone(),
-        connection,
+        tokens.access_token,
         tokens.expires_in,
         tokens.refresh_token,
         tokens.refresh_expires_in,

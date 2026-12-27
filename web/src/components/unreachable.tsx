@@ -7,9 +7,12 @@ import PlugsIcon from "~icons/ph/plugs"
 
 import { isUnreachable, toProblem } from "@/api/client"
 import { clusterQuery, errorOf, isEventOf } from "@/api/queries"
+import { useStaleSince } from "@/api/stale"
 import { Ago } from "@/components/bits"
+import { useAsOf } from "@/components/freshness"
 import { useI18n, useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
+import { usePlace } from "@/lib/place"
 import { problemText } from "@/model/problem"
 import {
   Alert,
@@ -79,6 +82,22 @@ export function useReachability() {
   }
 }
 
+/** The Cluster pages say when what they show is from, the others when the cluster last answered. */
+function LastRead({ heard }: { heard: number | undefined }) {
+  const t = useT()
+  const since = useStaleSince()
+  const asOf = useAsOf()
+  const cluster = usePlace().route.startsWith("/cluster")
+  if (cluster && since) return asOf(since) + t("common.sep")
+  if (!heard) return null
+  return (
+    <>
+      {t("unreachable.lastHeard")} <Ago iso={new Date(heard).toISOString()} />
+      {t("common.sep")}
+    </>
+  )
+}
+
 export function UnreachableBanner() {
   const t = useT()
   const { locale } = useI18n()
@@ -105,12 +124,7 @@ export function UnreachableBanner() {
           </p>
         ) : null}
         <p>
-          {state.lastHeard ? (
-            <>
-              {t("unreachable.lastHeard")} <Ago iso={new Date(state.lastHeard).toISOString()} />
-              {t("common.sep")}
-            </>
-          ) : null}
+          <LastRead heard={state.lastHeard} />
           {state.retrying ? t("unreachable.retrying") : t("unreachable.every")}
           {t("common.gap")}
           {local ? text.fix : t("problem.fix.unavailable")}
