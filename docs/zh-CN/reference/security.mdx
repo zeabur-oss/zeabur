@@ -18,6 +18,8 @@ description: 了解登录、机密、应用变更、终端和主机的权限及�
 
 登录会话只保存在服务器进程的内存中，Zeabur 开源版重启后需要重新登录。
 
+会话里的访问令牌（access token）和刷新令牌（refresh token）都经过加密，密钥来自你浏览器里的会话 cookie，服务器不会保留。就算有人复制了服务器的内存，也无法从没有人在使用的会话中取得可用的令牌。服务器只有在需要时才持有解密后的令牌：处理请求和请求启动的工作时，以及终端或日志流开着时。结束后，内存里可能还会残留一些痕迹。
+
 Zeabur 开源版自身持有的机密只有 OAuth client secret 和 plan key。使用内置的 Zeabur Identity 时，client secret 由 chart 创建；使用外部签发者时，要先自己创建成 Secret。Chart 不接受将 client secret 写成 Helm value。能读取 Zeabur 开源版 Namespace 中的 Secret，或能 exec 进入 Zeabur 开源版副本的权限，只授予管理员。
 
 管理员账号默认用通行密钥登录，或用密码加上身份验证器 App 的验证码登录，可以在[登录设置](./permissions.mdx#登录设置)中调整。登录后就有整个集群的完整权限，没有再次确认的步骤。会话默认闲置 1 小时后结束，但管理员账号可改为 15 分钟，开启 AAL3 时也是 15 分钟。会话默认最长持续 12 小时，在此之前令牌会自动更新。账号类型、时长和 AAL3 见[权限](./permissions.mdx#管理员账号和普通账号)。
