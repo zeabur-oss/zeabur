@@ -5812,6 +5812,8 @@ export const en = {
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
+  "sentence.members.usernameTaken": (p: P) => `${p.object} already has the username ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p: P) => `Choose another username, or invite ${p.object}.`,
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur OSS with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own administrator access",
