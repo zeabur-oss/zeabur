@@ -756,6 +756,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_username_that_another_member_has_is_refused_whatever_their_object_is_called() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.dynamic.push(object(
+                "User",
+                "cy-old",
+                json!({"username": "cy", "groups": [], "accountType": "Regular"}),
+                json!({}),
+            ));
+        });
+        let (status, body, _) = change(&cluster, json!({"op": "invite", "username": "cy"})).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["summary"]["key"], "members.usernameTaken");
+        assert_eq!(body["summary"]["params"]["object"], "cy-old", "{body}");
+        assert_eq!(writes(&cluster).len(), 0);
+    }
+
+    #[tokio::test]
     async fn removing_a_member_removes_everything_of_theirs_then_them_but_never_yourself() {
         let cluster = signed_in("zeabur:ada");
         let (status, applied, plan) =

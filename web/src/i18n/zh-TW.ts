@@ -5264,6 +5264,8 @@ export const zhTW: Messages = {
     `無法讀取 ${p.name} 所有的登入方式和登入狀態，所以沒有移除任何東西`,
   "sentence.members.olderLink": (p) => `已產生給 ${p.name} 的新連結，但舊連結可能還能用`,
   "sentence.members.olderLink.fix": () => "再產生一次新連結，舊連結就會失效。",
+  "sentence.members.usernameTaken": (p) => `成員 ${p.object} 的使用者名稱已經是 ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p) => `換一個使用者名稱，或改成邀請 ${p.object}。`,
   "sentence.members.noIssuer": () => "未設定 Zeabur Identity 的網址",
   "sentence.members.noIssuer.fix": () => "啟動 Zeabur 開源版時加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能拿掉自己的管理員權限",
