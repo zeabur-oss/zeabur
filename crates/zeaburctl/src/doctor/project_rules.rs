@@ -32,6 +32,7 @@ const NAME: &str = "project-rules";
 /// Objects of one kind that are read. A cluster with more says so.
 const LIMIT: usize = 5_000;
 const HOSTS: &str = "zeabur-system-hosts";
+const HOSTS_OF_HTTP_ROUTES: &str = "zeabur-system-hosts-httproutes";
 
 /// A custom resource, with the fields of `S`.
 #[derive(Deserialize)]
@@ -825,11 +826,16 @@ fn template(template: Option<&PodTemplateSpec>) -> Option<&PodSpec> {
     template?.spec.as_ref()
 }
 
-/// The namespaces whose routes hold the domains of the system, from the policy's bindings; `None`
-/// when no policy of the chart is there.
-async fn system_namespaces(
-    cluster: &dyn Cluster,
-) -> Result<Option<BTreeSet<String>>, ClusterError> {
+/// The routes that a policy takes the domains of the system from: one kind in one namespace.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Source {
+    Ingresses(String),
+    HttpRoutes(String),
+}
+
+/// Where the policies take the domains of the system from, by their bindings; `None` when no policy
+/// of the chart is there.
+async fn sources(cluster: &dyn Cluster) -> Result<Option<BTreeSet<Source>>, ClusterError> {
     let bindings = cluster
         .list::<ValidatingAdmissionPolicyBinding>(None)
         .await?;
@@ -844,30 +850,42 @@ async fn system_namespaces(
     });
     Ok(installed.then(|| {
         policies()
-            .filter(|(policy, _)| policy.starts_with(HOSTS))
-            .filter_map(|(_, spec)| spec.param_ref.as_ref()?.namespace.clone())
+            .filter_map(|(policy, spec)| {
+                let namespace = || spec.param_ref.as_ref()?.namespace.clone();
+                match policy {
+                    HOSTS => namespace().map(Source::Ingresses),
+                    HOSTS_OF_HTTP_ROUTES => namespace().map(Source::HttpRoutes),
+                    _ => None,
+                }
+            })
             .collect()
     }))
 }
 
-/// The domains of the routes in `namespaces`.
+/// The domains of the routes in `sources`.
 async fn system_domains(
     cluster: &dyn Cluster,
-    namespaces: &BTreeSet<String>,
+    sources: &BTreeSet<Source>,
 ) -> Result<BTreeSet<String>, ClusterError> {
     let mut found = BTreeSet::new();
-    for namespace in namespaces {
-        let ingresses = cluster.list::<Ingress>(Some(namespace)).await?;
-        found.extend(ingresses.iter().flat_map(served));
-        let routes = cluster
-            .list_reduced(
-                &http_routes(),
-                Some(namespace),
-                LIMIT,
-                |r: Custom<Route>| r.spec.unwrap_or_default().hostnames,
-            )
-            .await?;
-        found.extend(routes.unwrap_or_default().items.into_iter().flatten());
+    for source in sources {
+        match source {
+            Source::Ingresses(namespace) => {
+                let ingresses = cluster.list::<Ingress>(Some(namespace)).await?;
+                found.extend(ingresses.iter().flat_map(served));
+            }
+            Source::HttpRoutes(namespace) => {
+                let routes = cluster
+                    .list_reduced(
+                        &http_routes(),
+                        Some(namespace),
+                        LIMIT,
+                        |r: Custom<Route>| r.spec.unwrap_or_default().hostnames,
+                    )
+                    .await?;
+                found.extend(routes.unwrap_or_default().items.into_iter().flatten());
+            }
+        }
     }
     Ok(found)
 }
@@ -879,7 +897,7 @@ fn http_routes() -> ResourceRef {
 /// The check `project-rules`.
 pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
     let bindings = ResourceRef::of::<ValidatingAdmissionPolicyBinding>().listed_in(None);
-    let system = match system_namespaces(cluster).await {
+    let system = match sources(cluster).await {
         Ok(Some(system)) => system,
         Ok(None) => {
             let mut check = Check::new(NAME);
@@ -1391,6 +1409,36 @@ mod tests {
                 .insert("Ingress/zeaburctl-doctor".to_owned(), warned);
         });
         assert_eq!(project_rules(&cluster).await.status, Status::Ok);
+    }
+
+    /// The policy for the domains of HTTPRoutes is there only with `httpRoute.enabled`.
+    #[tokio::test]
+    async fn an_http_route_counts_only_when_its_policy_reads_it() {
+        let route = || {
+            object(
+                "gateway.networking.k8s.io/v1",
+                "HTTPRoute",
+                "zeabur-identity",
+                &json!({"hostnames": ["routes.example.com"]}),
+            )
+        };
+        for (binding, expected) in [
+            (None, false),
+            (
+                Some(binding(
+                    "routes",
+                    "zeabur-system-hosts-httproutes",
+                    Some("zeabur-identity"),
+                )),
+                true,
+            ),
+        ] {
+            let cluster = cluster(binding.into_iter().chain([route()]).collect());
+            let sources = sources(&cluster).await.unwrap().unwrap();
+            let domains = system_domains(&cluster, &sources).await.unwrap();
+            assert!(domains.contains("login.example.com"));
+            assert_eq!(domains.contains("routes.example.com"), expected);
+        }
     }
 
     #[tokio::test]
