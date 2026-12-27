@@ -3,6 +3,8 @@
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axum::http::StatusCode;
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
@@ -10,6 +12,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_api::settings::IdentitySettings;
     use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::recording::Recording;
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
 
     use crate::common::send;
@@ -184,6 +187,48 @@ mod tests {
     fn create(name: &str, projects: &Value, seconds: i64) -> Value {
         json!({"op": "createToken", "name": name, "projects": projects,
                "expirationSeconds": seconds})
+    }
+
+    #[tokio::test]
+    async fn a_token_is_issued_when_the_request_ends_after_making_its_account() {
+        let cluster = signed_in("zeabur:ada");
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let recording =
+            Recording::new(cluster.clone()).holding_writes_of("zeabur-api-token-ci", &gate);
+        let app = TestApi::new(&recording).with_settings(settings()).router();
+        let change = create("ci", &json!([]), 86_400);
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&change)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let body = json!({"change": change, "writes": plan["writes"]});
+        let request =
+            tokio::spawn(
+                async move { send(&app, "POST", "/api/v1/members/apply", Some(&body)).await },
+            );
+        let patience = std::time::Duration::from_secs(10);
+        tokio::time::timeout(patience, async {
+            while held(&cluster, "ci").is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the account is made");
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        gate.add_permits(1);
+        tokio::time::timeout(patience, async {
+            while !writes(&cluster)
+                .iter()
+                .any(|w| w == "patch ServiceAccount/zeabur-api-tokens/ci")
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the issued token's expiry is recorded");
+        assert_eq!(
+            item(&tokens(&cluster).await, "ci").unwrap()["expiresAt"],
+            "2026-11-07T00:00:00Z"
+        );
     }
 
     #[tokio::test]
@@ -660,11 +705,11 @@ mod tests {
     /// Applies `body` through `app` once on each of `times` tasks that start together: the
     /// answers that succeeded.
     async fn apply_together(app: &axum::Router, body: &Value, times: usize) -> Vec<Value> {
-        let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(times));
+        let barrier = Arc::new(tokio::sync::Barrier::new(times));
         let mut tasks = Vec::new();
         for _ in 0..times {
             let app = app.clone();
-            let barrier = std::sync::Arc::clone(&barrier);
+            let barrier = Arc::clone(&barrier);
             let body = body.clone();
             tasks.push(tokio::spawn(async move {
                 barrier.wait().await;

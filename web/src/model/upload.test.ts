@@ -95,9 +95,64 @@ test("an upload that ends after a later one to the same Build does not replace i
     sent[0]?.answer("sha256:first")
     await first
     expect(sent.map((s) => s.request)).toEqual(["first", "second"])
-    expect(planned).toEqual([{ op: "archiveDigest", build: "site", digest: "sha256:second" }])
+    expect(planned).toEqual([
+      { op: "archiveDigest", build: "site", request: "second", digest: "sha256:second" },
+    ])
   } finally {
     fetched.mockRestore()
     globalThis.XMLHttpRequest = browser
   }
 })
+
+for (const op of ["uploadToken", "archiveDigest"]) {
+  test(`a later upload stops a pending ${op} plan before apply`, async () => {
+    const browser = globalThis.XMLHttpRequest
+    const sent = sending()
+    const upload = (request?: string) =>
+      startUpload({ project: "shop", build: "site", blob: new Blob(["folder"]), request, t: echoT })
+    const applied: Schemas.Change[] = []
+    let uploadRequest = "first"
+    let second: Promise<void> | undefined
+    const fetched = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (_input: string | URL | Request, init?: RequestInit) => {
+          if (init?.method !== "POST") {
+            return Response.json(
+              projectBuilds({ builds: [projectBuild({ name: "site", uploadRequest })] }),
+            )
+          }
+          const body = JSON.parse(String(init.body)) as Schemas.ApplyRequest
+          const change = body.changes[0]
+          if (body.writes) {
+            applied.push(...body.changes)
+            if (change?.op === "uploadToken") throw new Error("stale token request")
+            return Response.json({ applied: [] })
+          }
+          if (change?.op === op && !second) {
+            uploadRequest = "second"
+            second = upload("second")
+          }
+          return Response.json({ objects: [] })
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    )
+    try {
+      const first = upload(op === "uploadToken" ? undefined : "first")
+      if (op === "archiveDigest") {
+        while (!sent[0]) await Bun.sleep(1)
+        sent[0].answer("sha256:first")
+      }
+      while (!sent.some((s) => s.request === "second")) await Bun.sleep(1)
+      sent.find((s) => s.request === "second")?.answer("sha256:second")
+      await second
+      await first
+      expect(applied).toEqual([
+        { op: "archiveDigest", build: "site", request: "second", digest: "sha256:second" },
+      ])
+    } finally {
+      fetched.mockRestore()
+      globalThis.XMLHttpRequest = browser
+    }
+  })
+}

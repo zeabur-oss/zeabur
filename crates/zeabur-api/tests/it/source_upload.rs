@@ -21,7 +21,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State as ClusterState};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource};
 
-    use crate::common::plan_and_apply;
+    use crate::common::{app as plain_app, apply_body, plan_and_apply, send};
     use crate::support::{RegistryCatalog, TestApi};
 
     const TOKEN: &str = "registry-token-1";
@@ -157,7 +157,7 @@ mod tests {
                 serde_json::from_value(json!({
                     "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
                     "metadata": {"name": "site", "namespace": "shop", "resourceVersion": "7",
-                        "generation": 1},
+                        "generation": 1, "annotations": {"builder.zeabur.com/upload-token-request": answered}},
                     "spec": {"builderRef": "railpack", "source": {"type": "archive", "archive": {}}},
                     "status": {"uploadToken": {"request": answered, "secretName": "site-upload",
                         "expiresAt": "2099-01-01T00:00:00Z"}}
@@ -443,6 +443,30 @@ mod tests {
         assert!(heard(&registry).iter().any(|a| a.contains(TOKEN)));
     }
 
+    #[tokio::test]
+    async fn a_newer_request_stops_the_old_upload_even_before_builder_answers() {
+        let cluster = cluster("zot.zot.svc:5000", "u1");
+        let app = plain_app(&cluster);
+        let changes = json!([{"op": "archiveDigest", "build": "site", "request": "u1",
+                              "digest": digest(b"first")}]);
+        let request = json!({"changes": changes});
+        let path = "/api/v1/projects/shop/plan";
+        let (status, planned) = send(&app, "POST", path, Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let (status, answer) = plan_and_apply(
+            &app,
+            "shop",
+            json!([{"op": "uploadToken", "build": "site", "request": "u2"}]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, answer) = send(&app, "POST", path, Some(&request)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        let body = apply_body(&changes, &planned);
+        let (status, answer) = send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    }
+
     /// Naming the pushed digest is a plan: the Build's `archive.digest` is patched, and a digest
     /// of another form is refused.
     #[tokio::test]
@@ -454,7 +478,7 @@ mod tests {
         let (status, applied) = plan_and_apply(
             &app,
             "shop",
-            json!([{"op": "archiveDigest", "build": "site", "digest": digest}]),
+            json!([{"op": "archiveDigest", "build": "site", "request": "u1", "digest": digest}]),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -468,7 +492,7 @@ mod tests {
         let (status, _) = plan_and_apply(
             &app,
             "shop",
-            json!([{"op": "archiveDigest", "build": "site", "digest": "latest"}]),
+            json!([{"op": "archiveDigest", "build": "site", "request": "u1", "digest": "latest"}]),
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);

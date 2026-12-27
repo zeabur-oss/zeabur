@@ -555,6 +555,7 @@ async fn deploy(
         vec![Change::ArchiveDigest {
             build: build_name.to_owned(),
             digest: uploaded.digest.clone(),
+            request: request.to_owned(),
         }],
     )
     .await?;

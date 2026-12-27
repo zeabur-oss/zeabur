@@ -67,7 +67,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use volumes::storage_class;
-use zeabur_apply::{Step, run_to_end};
+use zeabur_apply::{Step, run, to_end};
 use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -323,6 +323,7 @@ async fn compute_changes(
             http_routes: &routes,
             now,
             reads: &Reads {
+                unreadable: &unreadable,
                 file_modes: &files::modes(cluster, &snapshot, request).await?,
                 secret_values: &secret_values,
                 releases: &releases,
@@ -658,12 +659,6 @@ async fn apply_writes(
     project: &str,
     request: ApplyRequest,
 ) -> Result<Vec<Applied>, ApiError> {
-    let planner = terminal::Planner {
-        settings: &state.settings.terminal,
-        person,
-        handoff: handoff.as_ref(),
-        zeabur: state.terminals.as_deref(),
-    };
     let changes = PlanRequest {
         changes: request.changes,
     };
@@ -671,11 +666,19 @@ async fn apply_writes(
     if class == PlanClass::ClusterTools {
         // Zeabur's own service account writes a tools pod, so the pod is built here from the
         // request, after the person's access check, and never taken from the browser.
+        let planner = terminal::Planner {
+            settings: &state.settings.terminal,
+            person,
+            handoff: handoff.as_ref(),
+            zeabur: state.terminals.as_deref(),
+        };
         let made_at = token::whole_second((state.clock)())?.to_string();
         let plan =
             terminal::compute(&planner, cluster.as_ref(), project, &changes, &made_at).await?;
-        let zeabur = (state.terminals.as_ref()).ok_or_else(terminal::local_mode)?;
-        return write_plan(zeabur, &state.settings.terminal.namespace, &reviewed(&plan)).await;
+        let zeabur = state.terminals.clone().ok_or_else(terminal::local_mode)?;
+        let namespace = state.settings.terminal.namespace.clone();
+        let writes = reviewed(&plan);
+        return to_end(async move { write_plan(zeabur.as_ref(), &namespace, &writes).await }).await;
     }
     if takes_dependents(&changes.changes) {
         let fresh = Box::pin(build_plan(
@@ -695,15 +698,25 @@ async fn apply_writes(
     fill(cluster.as_ref(), project, &changes, &mut writes).await?;
     super::volume_restores::check_restores(cluster.as_ref(), project, &writes, (state.clock)())
         .await?;
-    let applied = write_plan(&cluster, project, &writes).await?;
-    if class == PlanClass::DeleteProject {
-        project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
-    }
+    let (project, person) = (project.to_owned(), person.to_owned());
     let (state, via) = (state.clone(), request.via);
-    tokio::spawn(async move {
-        report_used(&state, cluster.as_ref(), &changes.changes, via).await;
-    });
-    Ok(applied)
+    to_end(async move {
+        let applied = write_plan(cluster.as_ref(), &project, &writes).await?;
+        if class == PlanClass::DeleteProject {
+            let planner = terminal::Planner {
+                settings: &state.settings.terminal,
+                person: &person,
+                handoff: handoff.as_ref(),
+                zeabur: state.terminals.as_deref(),
+            };
+            project_deletion::delete_tools_pods(&planner, cluster.as_ref(), &project).await;
+        }
+        tokio::spawn(async move {
+            report_used(&state, cluster.as_ref(), &changes.changes, via).await;
+        });
+        Ok(applied)
+    })
+    .await
 }
 
 #[expect(
@@ -1025,8 +1038,8 @@ fn random_value(how: Random) -> Result<String, ApiError> {
 }
 
 /// Sends `writes` in order and returns what kube-apiserver confirmed.
-pub(crate) async fn write_plan(
-    cluster: &Arc<dyn Cluster>,
+async fn write_plan(
+    cluster: &dyn Cluster,
     namespace: &str,
     writes: &[ReviewedWrite],
 ) -> Result<Vec<Applied>, ApiError> {
@@ -1039,7 +1052,7 @@ pub(crate) async fn write_plan(
             owned: w.fills.contains(&Fill::OwnerUid),
         })
         .collect();
-    let applied = run_to_end(cluster, steps).await?;
+    let applied = run(cluster, &steps).await?;
     Ok(writes
         .iter()
         .zip(applied)

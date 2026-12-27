@@ -11102,6 +11102,7 @@ components:
         required:
         - build
         - digest
+        - request
         - op
         properties:
           build:
@@ -11114,6 +11115,9 @@ components:
             type: string
             enum:
             - archiveDigest
+          request:
+            type: string
+            description: The token request used to upload this folder.
       - allOf:
         - $ref: "#/components/schemas/BuildOptionsChange"
           description: |-

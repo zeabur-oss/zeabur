@@ -3,6 +3,7 @@ kind: Build
 metadata:
   name: site
   namespace: demo
+  annotations: {builder.zeabur.com/upload-token-request: u1}
   resourceVersion: "7"
   generation: 1
 spec:
