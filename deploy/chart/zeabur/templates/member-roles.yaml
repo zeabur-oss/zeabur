@@ -38,7 +38,6 @@ aggregationRule:
         zeabur.com/aggregate-to-{{ $role }}: "true"
 {{- end }}
 {{- end }}
-{{- if .Values.ownAccess.projectHistory }}
 ---
 # The proxy prefix and proxy.zeabur.com are only names in RBAC.
 # Developers and Kubernetes view can read the project's logs.
@@ -69,7 +68,6 @@ rules:
   - apiGroups: [proxy.zeabur.com]
     resources: [metrics]
     verbs: [get]
-{{- end }}
 {{- if .Values.memberRoles.enabled }}
 ---
 # Gateway API ships no aggregated roles, so Kubernetes' view (and through it edit and admin)

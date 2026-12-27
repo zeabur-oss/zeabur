@@ -11,10 +11,7 @@ For role details, see [Permissions](./permissions.mdx). For installation setting
 
 Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Zeabur OSS stores no server SSH keys, and its own account can't read or change projects. Every read and change of your projects and the cluster runs with the signed-in user's own permissions. Someone who takes over the dashboard can act as anyone signed in at the time, so use a regular account for daily work and your admin account only to manage the cluster.
 
-Zeabur OSS's own account is the ServiceAccount the chart creates, and its replica mounts that account's token. The account has two role bindings, neither of them in a project:
-
-- In the `zeabur-terminals` namespace, it creates, views, and deletes replicas and runs commands in them, to open the [kubectl terminal](#kubectl-terminal). It creates one only after checking that the signed-in user is allowed to.
-- In Zeabur OSS's namespace, it reads and updates the ConfigMap `zeabur-catalog`. This holds the last Zeabur Catalog content it read, so that content is still there after a restart or when Zeabur Catalog can't be reached.
+The server uses a ServiceAccount. Administrators can turn each [server permission](../cluster/server-permissions.mdx) on or off.
 
 Sign-in sessions exist only in the server process's memory, so you need to sign in again after Zeabur OSS restarts.
 
@@ -242,7 +239,7 @@ All tools replicas run in the chart-created `zeabur-terminals` namespace (`termi
 Until the token expires, Zeabur OSS itself, cluster administrators, administrators of the node running the replica, and accounts that a role binding lets run commands in replicas of every namespace (such as some operators' ServiceAccounts) can read this kubeconfig. Don't grant anyone else permissions in `zeabur-terminals`.
 </Callout>
 
-Tools replicas run for at most 30 minutes by default. When the last terminal closes, Zeabur OSS deletes the kubeconfig immediately and deletes the replica 60 seconds later.
+With permission, the server removes the kubeconfig when the last terminal closes and deletes the replica 60 seconds later by default. See [what happens when you turn off terminals](../cluster/server-permissions.mdx).
 
 ### Server terminal
 

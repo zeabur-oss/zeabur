@@ -443,7 +443,8 @@ async fn compute_any(
               Problems<400>,
               Problems<404>,
               Problems<409>,
-              Problems<422>))]
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -489,7 +490,7 @@ async fn build_plan(
         settings: &state.settings.terminal,
         person: &identity.username,
         handoff: handoff.as_ref(),
-        zeabur: state.terminals.as_deref(),
+        zeabur: &state.own,
     };
     let catalog = crate::cluster::catalog::current(state).await.templates;
     let request = checked(state, cluster.as_ref(), &catalog, project, request).await?;
@@ -624,7 +625,8 @@ async fn node_architectures(cluster: &dyn Cluster) -> std::collections::BTreeSet
               Problems<400>,
               Problems<403>,
               Problems<409>,
-              Problems<422>))]
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -662,7 +664,7 @@ async fn apply_writes(
         settings: &state.settings.terminal,
         person,
         handoff: handoff.as_ref(),
-        zeabur: state.terminals.as_deref(),
+        zeabur: &state.own,
     };
     let changes = PlanRequest {
         changes: request.changes,
@@ -674,7 +676,7 @@ async fn apply_writes(
         let made_at = token::whole_second((state.clock)())?.to_string();
         let plan =
             terminal::compute(&planner, cluster.as_ref(), project, &changes, &made_at).await?;
-        let zeabur = (state.terminals.as_ref()).ok_or_else(terminal::local_mode)?;
+        let zeabur = crate::tools::client(&state.own, &state.settings.terminal.namespace).await?;
         return write_plan(zeabur, &state.settings.terminal.namespace, &reviewed(&plan)).await;
     }
     if takes_dependents(&changes.changes) {

@@ -72,6 +72,8 @@ export function Requests({
           ))}
         </Cards>
       )
+    case "denied":
+      return sayUnreadable ? <Missing title={t("usage.requestsDenied")} /> : null
     case "unreadable":
       return sayUnreadable ? <Unreadable data={data} /> : null
     case "counted":

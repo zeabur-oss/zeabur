@@ -69,7 +69,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ExecRequest, ExitStatus, WriteRequest};
 use zeabur_plan::terminal::{self as plans, TOOLS_CONTAINER, TOOLS_PROJECT_ANNOTATION, ToolsScope};
 
-use crate::access::Handoff;
+use crate::access::{Handoff, OwnAccess, OwnAccessError};
 use crate::cluster::{require_admin, server_terminal};
 use crate::error::{ApiError, Problems, read_problem, review_refusal};
 use crate::extract::{Json, Path, WebSocketUpgrade};
@@ -155,24 +155,52 @@ fn exec_in(namespace: &str) -> Denied {
     Denied::new("create", "", "pods/exec", Some(namespace), None)
 }
 
-/// Zeabur's own service account in the terminal namespace, from `settings.token_file`.
-#[must_use]
-pub fn connect(settings: &TerminalSettings) -> Option<Arc<dyn Cluster>> {
-    let path = settings.token_file.as_deref()?;
-    match zeabur_kube::ClusterEndpoint::in_cluster()
-        .and_then(|endpoint| zeabur_kube::UserClient::with_token_file(&endpoint, path))
-    {
-        Ok(client) => Some(Arc::new(client)),
-        Err(error) => {
-            tracing::warn!(%error, "no tools terminals: Zeabur cannot use its service account");
-            None
+async fn tools<'a>(
+    own: &'a OwnAccess,
+    namespace: &str,
+) -> Result<&'a Arc<dyn Cluster>, OwnAccessError> {
+    for (resource, verbs) in [
+        ("pods", &["create", "get", "list", "delete"][..]),
+        ("pods/exec", &["create", "get"][..]),
+    ] {
+        for verb in verbs {
+            own.check(Denied::new(verb, "", resource, Some(namespace), None))
+                .await?;
         }
     }
+    own.client.as_ref().ok_or(OwnAccessError::Unavailable)
 }
 
-/// Zeabur's own service account in the terminal namespace.
-pub(crate) fn zeabur(state: &AppState) -> Result<Arc<dyn Cluster>, ApiError> {
-    state.terminals.clone().ok_or_else(local_mode)
+pub(crate) async fn client<'a>(
+    own: &'a OwnAccess,
+    namespace: &str,
+) -> Result<&'a Arc<dyn Cluster>, ApiError> {
+    use zeabur_core::message::Message;
+
+    tools(own, namespace).await.map_err(|reason| {
+        let (code, summary, title, fix, key) = match reason {
+            OwnAccessError::DisabledByAdmin => (
+                "disabled_by_admin",
+                "problem.summary.toolsDisabled",
+                "An administrator turned off kubectl terminals.",
+                "You can still open a terminal in a container.",
+                "problem.unavailable.fix.containerTerminal",
+            ),
+            OwnAccessError::Unavailable => (
+                "unavailable",
+                "problem.summary.toolsUnavailable",
+                "Zeabur could not check whether it can start a kubectl terminal.",
+                "Try again in a moment.",
+                "problem.unavailable.fix.tryAgainSoon",
+            ),
+        };
+        let mut problem = Problem::new(Kind::Unavailable, title);
+        title.clone_into(&mut problem.title);
+        problem.summary = Message::new(summary);
+        problem.code = Some(code.to_owned());
+        problem.fix_for_occasion(fix, Message::new(key));
+        ApiError::from(problem)
+    })
 }
 
 /// The open terminals of each tools pod, by `namespace/name`.
@@ -286,6 +314,9 @@ pub struct ToolsStatus {
     /// Whether Zeabur can open a tools terminal here; `false` in local mode, which holds no
     /// token to hand over and no service account.
     pub available: bool,
+    /// Why tools are unavailable in the cluster.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<OwnAccessError>,
     /// The person's tools pods there that have not stopped and are not being deleted, oldest
     /// first.
     pub pods: Vec<ToolsPodStatus>,
@@ -423,16 +454,21 @@ pub(crate) async fn status_in(
     let namespace = state.settings.terminal.namespace.clone();
     let mut pods = Vec::new();
     let mut deleted = Vec::new();
+    let stopped = |unavailable| ToolsStatus {
+        namespace: namespace.clone(),
+        available: false,
+        unavailable,
+        pods: Vec::new(),
+        deleted: Vec::new(),
+    };
     if !available {
-        return Ok(ToolsStatus {
-            namespace,
-            available,
-            pods,
-            deleted,
-        });
+        return Ok(stopped(None));
     }
     scope.allowed(cluster).await?;
-    let zeabur = zeabur(state)?;
+    let zeabur = match tools(&state.own, &namespace).await {
+        Ok(client) => client,
+        Err(reason) => return Ok(stopped(Some(reason))),
+    };
     let identity = cluster
         .whoami()
         .await
@@ -468,6 +504,7 @@ pub(crate) async fn status_in(
     Ok(ToolsStatus {
         namespace,
         available,
+        unavailable: None,
         pods,
         deleted,
     })
@@ -505,7 +542,8 @@ async fn own_pod(
     responses((status = 204, description = "Deleted"),
               Problems<403>,
               Problems<404>,
-              Problems<409>))]
+              Problems<409>,
+              Problems<503>))]
 pub(crate) async fn delete(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -521,8 +559,8 @@ pub(crate) async fn delete_in(
     scope: &Scope,
     name: &str,
 ) -> Result<StatusCode, ApiError> {
-    let zeabur = zeabur(state)?;
     scope.allowed(cluster).await?;
+    let zeabur = client(&state.own, &state.settings.terminal.namespace).await?;
     let namespace = &state.settings.terminal.namespace;
     let (pod, _) = own_pod(cluster, zeabur.as_ref(), namespace, scope, name).await?;
     zeabur
@@ -653,17 +691,18 @@ struct Opened {
 /// starts a login shell. `zeabur` is Zeabur's own service account.
 async fn open(
     terminal: &Terminal,
-    zeabur: Option<&dyn Cluster>,
+    zeabur: &OwnAccess,
     settings: &TerminalSettings,
     scope: &Scope,
     name: &str,
     now: Timestamp,
 ) -> Result<Opened, ApiError> {
-    let (Some(handoff), Some(cluster)) = (terminal.handoff.as_ref(), zeabur) else {
+    let Some(handoff) = terminal.handoff.as_ref() else {
         return Err(local_mode());
     };
     scope.allowed(terminal.cluster.as_ref()).await?;
     let namespace = settings.namespace.as_str();
+    let cluster = client(zeabur, namespace).await?.as_ref();
     let (pod, person) = own_pod(terminal.cluster.as_ref(), cluster, namespace, scope, name).await?;
     exec::pick_container(&pod, name, Some(TOOLS_CONTAINER.to_owned()))?;
     let exec_right = || exec::exec_right(namespace, name);
@@ -819,9 +858,8 @@ async fn run(
     let namespace = settings.namespace.clone();
     let key = format!("{namespace}/{name}");
     state.tools.opened(&key);
-    let zeabur = state.terminals.clone();
     let now = (state.clock)();
-    match open(&terminal, zeabur.as_deref(), settings, &scope, &name, now).await {
+    match open(&terminal, &state.own, settings, &scope, &name, now).await {
         Ok(Opened {
             pod,
             session,
@@ -839,9 +877,10 @@ async fn run(
             if let Some(id) = server {
                 server_terminal::close(terminal.cluster.as_ref(), &id).await;
             }
-            if let (Some(closing), Some(zeabur)) =
-                (state.tools.closed(&key, (state.clock)()), zeabur)
-            {
+            if let (Some(closing), Some(zeabur)) = (
+                state.tools.closed(&key, (state.clock)()),
+                state.own.client.clone(),
+            ) {
                 after_close(
                     Arc::clone(&state.tools),
                     zeabur,

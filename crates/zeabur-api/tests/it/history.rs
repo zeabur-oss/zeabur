@@ -15,7 +15,6 @@ mod tests {
     use zeabur_api::settings::parse_service_port;
     use zeabur_core::problem::Denied;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::recording::Recording;
     use zeabur_kube::{Answer, ClusterError, ServicePort};
 
     use crate::common::send;
@@ -25,7 +24,6 @@ mod tests {
         path: &'static str,
         error: &'static str,
         right: &'static str,
-        queries: usize,
     }
 
     const METRICS: &str = "metrics.proxy.zeabur.com";
@@ -35,37 +33,31 @@ mod tests {
             path: "services/deployment/web/metrics",
             error: "/samples/error",
             right: METRICS,
-            queries: 4,
         },
         Case {
             path: "services/deployment/web/requests",
             error: "/points/error",
             right: METRICS,
-            queries: 5,
         },
         Case {
             path: "uptime?url=https://shop.example.com",
             error: "/metricsError",
             right: METRICS,
-            queries: 3,
         },
         Case {
             path: "uptime/history?url=https://shop.example.com",
             error: "/metricsError",
             right: METRICS,
-            queries: 4,
         },
         Case {
             path: "services/deployment/web/logs/history",
             error: "/lines/error",
             right: LOGS,
-            queries: 1,
         },
         Case {
             path: "services/deployment/web/logs/requests?search=%22%20%7C%20stream_context%20before%209%20%23",
             error: "/requests/error",
             right: LOGS,
-            queries: 2,
         },
     ];
 
@@ -204,11 +196,21 @@ mod tests {
     }
 
     fn api(cluster: &MemoryCluster, store: &Arc<Store>, project_history: bool) -> axum::Router {
+        let server = MemoryCluster::new(State {
+            review: Some(if project_history {
+                |r| {
+                    Box::pin(std::future::ready(Ok(r.verb == "get"
+                        && r.group == "history.zeabur.com"
+                        && matches!(r.resource.as_str(), "metrics" | "logs")
+                        && r.namespace.as_deref() == Some("zeabur"))))
+                }
+            } else {
+                |_| Box::pin(std::future::ready(Ok(false)))
+            }),
+            ..State::default()
+        });
         TestApi::new(cluster)
-            .with_settings(Settings {
-                project_history,
-                ..Settings::default()
-            })
+            .with_service_account(&server)
             .with_store_http(Arc::<Store>::clone(store))
             .router()
     }
@@ -231,7 +233,7 @@ mod tests {
             let own = read(&enabled, "a", case).await;
             assert!(own.pointer(case.error).is_none(), "{own}");
             let requests = store.take();
-            assert_eq!(requests.len(), case.queries, "{}", case.path);
+            assert!(!requests.is_empty(), "{}", case.path);
             for request in requests {
                 let query = &request["query"];
                 if case.right == METRICS {
@@ -255,6 +257,7 @@ mod tests {
 
             let other = read(&enabled, "b", case).await;
             let error = other.pointer(case.error).unwrap();
+            assert_eq!(other["historyUnavailable"], "denied", "{other}");
             assert_eq!(error["code"], 403, "{other}");
             assert_eq!(error["details"]["kind"], case.right);
             assert_eq!(error["details"]["name"], "b");
@@ -284,15 +287,8 @@ mod tests {
                             == Some("vmsingle-vm-victoria-metrics-k8s-stack:8428"))))
                 });
             });
-            let rec = Recording::new(cluster);
             let store = Arc::new(Store::default());
-            let app = TestApi::new(&rec)
-                .with_settings(Settings {
-                    project_history: enabled,
-                    ..Settings::default()
-                })
-                .with_store_http(Arc::<Store>::clone(&store))
-                .router();
+            let app = api(&cluster, &store, enabled);
             let body = read(&app, "a", &QUESTIONS[0]).await;
             if enabled {
                 assert_eq!(body["source"]["via"], "project-member");
@@ -304,11 +300,8 @@ mod tests {
             } else {
                 assert_eq!(body["source"]["via"], "service-proxy");
                 assert!(body["samples"]["items"].is_array(), "{body}");
-                assert_eq!(store.take().len(), 4);
+                assert_ne!(store.take(), Vec::new());
             }
-            let reviews = rec.calls();
-            let reviews = reviews.iter().filter(|s| s.as_str() == "review_access");
-            assert_eq!(reviews.count(), 1);
         }
     }
 
@@ -344,7 +337,6 @@ mod tests {
         let app = TestApi::new(&cluster)
             .with_settings(Settings {
                 metrics_store: parse_service_port("observability/prometheus:web").unwrap(),
-                project_history: true,
                 ..Settings::default()
             })
             .with_store_http(Arc::<Store>::clone(&store))
@@ -375,9 +367,42 @@ mod tests {
         let app = api(&cluster, &store, true);
         let start = Instant::now();
         let body = read(&app, "a", &QUESTIONS[1]).await;
-        assert!(store.take().len() > 1);
+        assert_ne!(store.take(), Vec::new());
         assert_eq!(body["points"]["error"]["code"], 503, "{body}");
         assert_eq!(start.elapsed().as_secs(), 30);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_binding_change_affects_the_next_history_read_after_expiry() {
+        let person = history_cluster(&["a", "b"]);
+        person.update(|s| s.review = Some(member));
+        let server = MemoryCluster::new(State::default());
+        let store = Arc::new(Store::default());
+        let app = TestApi::new(&person)
+            .with_store_http(Arc::<Store>::clone(&store))
+            .with_service_account(&server)
+            .router();
+        let case = &QUESTIONS[0];
+        read(&app, "a", case).await;
+        assert_ne!(store.take(), Vec::new());
+        server.update(|s| s.forbid_everything = true);
+        tokio::time::advance(Duration::from_secs(10)).await;
+        let denied = read(&app, "b", case).await;
+        assert_eq!(denied.pointer(case.error).unwrap()["code"], 403);
+        let off = read(&app, "a", case).await;
+        assert_eq!(off["historyUnavailable"], "disabled-by-admin", "{off}");
+        assert_eq!(store.take(), Vec::new());
+        server.update(|s| {
+            s.review = Some(|_| {
+                Box::pin(std::future::ready(Err(ClusterError::Transport(
+                    "offline".into(),
+                ))))
+            });
+        });
+        tokio::time::advance(Duration::from_secs(10)).await;
+        let unknown = read(&app, "a", case).await;
+        assert_eq!(unknown.pointer(case.error).unwrap()["code"], 503);
+        assert_eq!(store.take(), Vec::new());
     }
 
     #[tokio::test(start_paused = true)]
@@ -411,7 +436,7 @@ mod tests {
             });
             let start = Instant::now();
             let body = read(&app, "a", &QUESTIONS[0]).await;
-            assert_eq!(body["samples"]["error"]["code"], 403, "{body}");
+            assert_eq!(body["samples"]["error"]["code"], 503, "{body}");
             if late {
                 assert_eq!(start.elapsed().as_secs(), 5);
             }

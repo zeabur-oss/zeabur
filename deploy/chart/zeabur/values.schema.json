@@ -238,10 +238,19 @@
         }
       }
     },
+    "rbac": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean", "default": true }
+      }
+    },
     "ownAccess": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "terminals": { "type": "boolean", "default": true },
+        "catalogCopy": { "type": "boolean", "default": true },
         "projectHistory": { "type": "boolean", "default": true }
       }
     },
@@ -385,6 +394,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "create": { "type": "boolean", "default": true },
+        "name": { "type": "string", "maxLength": 253, "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" },
         "annotations": { "type": "object", "additionalProperties": { "type": "string" } }
       }
     },

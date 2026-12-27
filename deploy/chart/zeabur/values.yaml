@@ -136,7 +136,15 @@ planKey:
   existingSecret: ""
   key: plan-key
 
+# Manage the server's Roles and RoleBindings outside Helm with create: false.
+rbac:
+  create: true
+
 ownAccess:
+  # Run kubectl and helm in a tools pod.
+  terminals: true
+  # Keep a copy of the catalog across restarts.
+  catalogCopy: true
   # Let members read history in their own project.
   projectHistory: true
 
@@ -294,6 +302,9 @@ securityContext:
     drop: [ALL]
 
 serviceAccount:
+  create: true
+  # Empty uses the release’s full name.
+  name: ""
   # Annotations on Zeabur's ServiceAccount, such as the cloud identity a managed cluster's
   # workload identity maps it to.
   annotations: {}

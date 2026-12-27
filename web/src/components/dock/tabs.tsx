@@ -22,7 +22,7 @@ import { useI18n, useT } from "@/i18n"
 import { clearInput, openClusterKubectl, openKubectl, updateShell, type DockTab } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { shortPodName, type Pod } from "@/model/service"
-import { terminalUrl, toolsTerminalUrl } from "@/model/terminal"
+import { terminalUrl, toolsTerminalUrl, toolsNotice } from "@/model/terminal"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionLabel } from "@zeabur-oss/design-system/components/card"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -346,13 +346,9 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
   }, [tab.asked, data])
 
   if (tools.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
-  if (isUnread(tools))
-    return (
-      <Problem
-        error={tools.error}
-        what={project === undefined ? t("clusterTools.what") : undefined}
-      />
-    )
+  const notice = toolsNotice(tools.data, tools.error)
+  if (notice) return <p className="p-4 text-sm text-secondary">{t(notice)}</p>
+  if (!tools.data) return <Problem error={tools.error} />
   if (!tools.data.available)
     return (
       <EmptyPage

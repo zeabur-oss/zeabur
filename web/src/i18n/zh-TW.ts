@@ -1434,7 +1434,15 @@ export const zhTW: Messages = {
     "專案的開發者有這項權限，在專案的 Namespace 中有 Kubernetes view 角色的人也有。檢視者無法讀取日誌。",
   "logs.historyProxyHint":
     "有權讀取日誌儲存服務的人可以查看所有專案的日誌。通常只有管理員有這項權限。",
-  "history.disabled": "管理員已關閉專案歷史紀錄。",
+  "history.disabled": "管理員已關閉專案歷史紀錄。你仍可查看目前用量和副本保留的日誌。",
+  "history.denied": "你沒有權限查看這個專案的連線紀錄。",
+  "history.unavailable": "暫時無法讀取連線紀錄，請稍後再試。",
+  "history.empty": "這段時間沒有連線檢查結果，請改選其他時段。",
+  "tools.disabled": "管理員已關閉 kubectl 終端機。你仍可開啟容器裡的終端機。",
+  "tools.denied": "你沒有權限在這裡開啟 kubectl 終端機。",
+  "tools.unavailable": "暫時無法開啟 kubectl 終端機，請稍後再試。",
+  "components.copyDisabled": "管理員關閉了在叢集保存目錄的功能。你仍可從線上目錄取得元件和範本。",
+  "components.copyUnavailable": "暫時無法在叢集保存目錄。重新啟動後，要連得上線上目錄才能再讀取。",
   "logs.queryRejected": "日誌儲存服務拒絕了這筆查詢",
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
@@ -4908,6 +4916,7 @@ export const zhTW: Messages = {
   "usage.needsRequestMetrics": "請求數、錯誤率和回應時間需要 Request metrics 元件。",
   "usage.needsRequestMetricsWhat": "安裝後才開始統計，之前的請求不會補上。",
   "usage.installRequestMetrics": "安裝 Request metrics",
+  "usage.requestsDenied": "你沒有權限查看這個專案的請求統計。",
   "usage.requestsUnreadable": "目前無法讀取請求的統計資料。",
   "usage.requestsSoon": "還沒有統計資料。",
   "usage.requestsSoonWhat":
@@ -5296,6 +5305,9 @@ export const zhTW: Messages = {
     "改用別的專案。名稱可以改的話，也可以換一個。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器開始執行。如果一直沒有執行，容器的日誌和事件會說明原因。",
+  "sentence.problem.summary.toolsDisabled": () => "管理員已關閉 kubectl 終端機。",
+  "sentence.problem.summary.toolsUnavailable": () => "目前無法確認能不能開啟 kubectl 終端機。",
+  "sentence.problem.unavailable.fix.containerTerminal": () => "你仍可開啟容器裡的終端機。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍後再試一次。",
   "sentence.problem.logUnavailable.fix.noPreviousRun": () => "改為檢視本次執行的日誌。",
   "sentence.problem.logUnavailable.fix.notStarted": () =>

@@ -9,7 +9,10 @@ export type UptimeState = "off" | "up" | "down" | "waiting" | "unknown"
 export function uptimeState(uptime: Uptime, { check, measured }: Domain): UptimeState {
   if (measured?.up != null) return measured.up ? "up" : "down"
   if (!check) return "off"
-  return uptime.historyUnavailable || uptime.metricsError || uptime.health === "fail" || measured
+  return (uptime.historyUnavailable && uptime.historyUnavailable !== "empty") ||
+    uptime.metricsError ||
+    uptime.health === "fail" ||
+    measured
     ? "unknown"
     : "waiting"
 }

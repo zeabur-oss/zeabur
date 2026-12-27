@@ -107,7 +107,7 @@ impl Project {
         create(&json!({
             "apiVersion":"v1","kind":"Pod",
             "metadata":{"namespace":"zeabur","name":name,"labels":{"app.kubernetes.io/name":"zeabur"}},
-            "spec":{"serviceAccountName":name,"restartPolicy":"Never",
+            "spec":{"serviceAccountName":"zeabur","automountServiceAccountToken":true,"restartPolicy":"Never",
                 "containers":[{"name":"reader","image":BUSYBOX,"command":["sleep","3600"]}]}
         }))?;
         ready("zeabur", name)?;
@@ -159,8 +159,19 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn ask(&self, project: &Project, path: &str, status: u16) -> Result<Value, String> {
         let uri = format!("/api/v1/projects/{}/{path}", project.name);
+        let member = kubectl()
+            .args([
+                "-n",
+                "zeabur",
+                "create",
+                "token",
+                &self.own.name,
+                "--duration=10m",
+            ])
+            .read()?;
         let raw = kubectl()
-            .args(["-n", "zeabur", "exec", &self.own.name, "--", "env"])
+            .args(["-n", "zeabur", "exec", "-i", &self.own.name, "--", "env"])
+            .input(member)
             .args(self.env)
             .args(["/tmp/history-reader", &uri])
             .read()?;
@@ -368,32 +379,63 @@ impl Canary {
             if !store.is_empty() {
                 upgrade(&["--set", &setting])?;
             }
-            let env = environment(true, store)?;
+            let env = environment(store)?;
             output::say(&format!("history from {address}"));
             self.separation(&env, memory)?;
             self.network(address)?;
-            upgrade(&["--set", &setting, "--set", "ownAccess.projectHistory=false"])?;
-            self.disabled(&environment(false, store)?)?;
+            kubectl()
+                .args([
+                    "-n",
+                    "zeabur",
+                    "delete",
+                    "rolebinding",
+                    "zeabur-history",
+                    "--timeout=30s",
+                ])
+                .quiet()?;
+            wait_for("history binding removed", Duration::from_secs(60), || {
+                self.disabled(&env)
+            })?;
+            upgrade(&[
+                "--set",
+                &setting,
+                "--set",
+                "ownAccess.projectHistory=false,ownAccess.catalogCopy=false,ownAccess.terminals=false",
+            ])?;
+            self.disabled(&environment(store)?)?;
+            if store.is_empty() {
+                upgrade(&[])?;
+                wait_for("history binding restored", Duration::from_secs(60), || {
+                    let path = &questions(&self.a)[0].0;
+                    let answer = self.readers(&env)[0].ask(&self.a, path, 200)?;
+                    if holds(&self.a, path, &answer, memory) {
+                        Ok(())
+                    } else {
+                        Err(excerpt(&answer))
+                    }
+                })?;
+                dev("helm", INSTALL)
+                    .args([
+                        "rollback",
+                        "zeabur",
+                        "0",
+                        "-n",
+                        "zeabur",
+                        "--wait",
+                        "--timeout=300s",
+                    ])
+                    .quiet()?;
+                wait_for(
+                    "history off after rollback",
+                    Duration::from_secs(60),
+                    || self.disabled(&env),
+                )?;
+            }
         }
         Ok(())
     }
 
     fn disabled(&self, env: &[String]) -> Result<(), String> {
-        for role in ["zeabur-proxy-logs-reader", "zeabur-proxy-metrics-reader"] {
-            let found = kubectl()
-                .args([
-                    "get",
-                    "clusterrole",
-                    role,
-                    "--ignore-not-found",
-                    "-o",
-                    "name",
-                ])
-                .read()?;
-            if !found.trim().is_empty() {
-                return Err(format!("{role} still exists"));
-            }
-        }
         for reader in self.readers(env) {
             for (path, error, _) in questions(reader.own) {
                 let answer = reader.ask(reader.own, &path, 200)?;
@@ -446,6 +488,7 @@ impl Canary {
                     return Err(format!("{path}: missing refusal: {}", excerpt(&answer)));
                 };
                 if status.get("code") != Some(&json!(403))
+                    || answer.get("historyUnavailable") != Some(&json!("denied"))
                     || status.pointer("/details/kind") != Some(&json!(right))
                     || status.pointer("/details/name") != Some(&json!(other.name))
                     || answer.get("counts").is_some()
@@ -585,7 +628,7 @@ impl Canary {
     }
 }
 
-fn environment(enabled: bool, service: &str) -> Result<Vec<String>, String> {
+fn environment(service: &str) -> Result<Vec<String>, String> {
     let raw = kubectl()
         .args(["-n", "zeabur", "get", "deployment", "zeabur", "-o", "json"])
         .read()?;
@@ -601,10 +644,6 @@ fn environment(enabled: bool, service: &str) -> Result<Vec<String>, String> {
         .ok_or("missing server environment")?;
     let mut result = Vec::new();
     for (key, want) in [
-        (
-            "ZEABUR_PROJECT_HISTORY",
-            if enabled { "true" } else { "false" },
-        ),
         ("ZEABUR_METRICS_SERVICE", service),
         ("ZEABUR_LOGS_SERVICE", ""),
     ] {

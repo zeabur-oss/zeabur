@@ -63,15 +63,9 @@ pub const PUBLIC_ADDRESSES_KEY: &str = "public-addresses";
 /// Zeabur's settings as the server was started: the defaults, and where people's choices are
 /// kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each one is an independent choice of the administrator"
-)]
 pub struct Settings {
     /// The metrics store when no one has chosen another.
     pub metrics_store: ServicePort,
-    /// Whether project rights allow history reads.
-    pub project_history: bool,
     /// The log store (VictoriaLogs).
     pub logs_store: ServicePort,
     /// The namespace whose `zeabur-settings` ConfigMap keeps people's choices; `None` when
@@ -79,6 +73,8 @@ pub struct Settings {
     pub namespace: Option<String>,
     /// The debug container's and the tools pod's images and limits.
     pub terminal: TerminalSettings,
+    /// The projected token for the server’s ServiceAccount.
+    pub token_file: Option<std::path::PathBuf>,
     /// The cluster's name the server was started with (`ZEABUR_CLUSTER_NAME`).
     pub cluster_name: Option<String>,
     /// The host of the URL people open Zeabur at, when the server was started with one.
@@ -227,10 +223,10 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             metrics_store: default_metrics_store(),
-            project_history: true,
             logs_store: default_logs_store(),
             namespace: None,
             terminal: TerminalSettings::default(),
+            token_file: None,
             cluster_name: None,
             public_host: None,
             public_url: None,
@@ -271,9 +267,6 @@ pub struct TerminalSettings {
     pub tools_image: String,
     /// The namespace every tools pod goes in.
     pub namespace: String,
-    /// Zeabur's own service account token, which may use pods in `namespace` only; `None`
-    /// (local mode, tests): no tools terminal.
-    pub token_file: Option<std::path::PathBuf>,
     /// How long a tools pod may run at most, in seconds (`activeDeadlineSeconds`).
     pub tools_deadline_seconds: i64,
     /// How long after its last terminal closes a tools pod is deleted, for a reconnect.
@@ -288,7 +281,6 @@ impl Default for TerminalSettings {
             debug_image: DEBUG_IMAGE.to_owned(),
             tools_image: TOOLS_IMAGE.to_owned(),
             namespace: TERMINAL_NAMESPACE.to_owned(),
-            token_file: None,
             tools_deadline_seconds: 30 * 60,
             tools_grace: std::time::Duration::from_mins(1),
             tools_resources: zeabur_plan::terminal::ToolsResources::default(),

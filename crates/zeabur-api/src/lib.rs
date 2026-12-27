@@ -531,8 +531,8 @@ pub struct Options {
     pub reach: zeabur_http::Reach,
     /// Asks services' sites; `None` connects at `reach`, trusting `settings.trusted_ca`.
     pub sites: Option<Arc<dyn services::response::Sites>>,
-    /// Zeabur's own service account in the terminal namespace (see [`tools`]).
-    pub terminals: Option<Arc<dyn zeabur_kube::Cluster>>,
+    /// The server's ServiceAccount. Absent in local mode.
+    pub service_account: Option<Arc<dyn zeabur_kube::Cluster>>,
     /// Receives each feature a successful write used, for the experience program; `None` when
     /// the program is off, so nothing is classified.
     pub used: Option<used::Used>,
@@ -564,7 +564,7 @@ impl Default for Options {
             images: None,
             reach: zeabur_http::Reach::Any,
             sites: None,
-            terminals: None,
+            service_account: None,
             used: None,
             changes: None,
             catalog: None,
@@ -601,7 +601,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         images,
         reach,
         sites,
-        terminals,
+        service_account,
         used,
         changes,
         catalog,
@@ -637,7 +637,8 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         },
         Ok,
     );
-    let cache = terminals.clone().zip(settings.namespace.clone());
+    let own = access::OwnAccess::new(service_account);
+    let cache = settings.namespace.clone().map(|ns| (Arc::clone(&own), ns));
     let catalog = Arc::new(cluster::catalog::Catalog::new(
         settings.catalog_url.clone(),
         catalog,
@@ -654,7 +655,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         plan_key,
         clock,
         terminal_idle,
-        history: history::Reader::new(Arc::clone(&settings), store_http),
+        history: history::Reader::new(Arc::clone(&settings), store_http, Arc::clone(&own)),
         settings,
         resolver,
         tools: Arc::new(tools::Sessions::default()),
@@ -671,13 +672,13 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         github,
         sites,
         releases: Arc::new(cluster::upgrade::Releases::default()),
-        terminals,
+        own,
         used,
         changes,
         own_terminal,
     };
     // The in-cluster server reads the catalog now, so the first request does not wait for it.
-    if state.terminals.is_some() && state.settings.namespace.is_some() {
+    if state.own.client.is_some() && state.settings.namespace.is_some() {
         let state = state.clone();
         tokio::spawn(async move { cluster::catalog::current(&state).await });
     }

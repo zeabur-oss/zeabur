@@ -1432,7 +1432,16 @@ export const zhCN: Messages = {
     "项目的开发者有这项权限，在项目的 Namespace 中有 Kubernetes view 角色的人也有。查看者无法读取日志。",
   "logs.historyProxyHint":
     "有权读取日志存储服务的人可以查看所有项目的日志。通常只有管理员有这项权限。",
-  "history.disabled": "管理员已关闭项目历史记录。",
+  "history.disabled": "管理员已关闭项目历史记录。你仍能查看当前用量和副本中保留的日志。",
+  "history.denied": "你没有查看此项目可用性历史记录的权限。",
+  "history.unavailable": "暂时无法获取可用性历史记录，请稍后重试。",
+  "history.empty": "这段时间没有检查结果，请换一个时间范围。",
+  "tools.disabled": "管理员已停用 kubectl 终端。你仍可在容器中打开终端。",
+  "tools.denied": "你没有在这里使用 kubectl 终端的权限。",
+  "tools.unavailable": "现在无法打开 kubectl 终端，请稍后重试。",
+  "components.copyDisabled":
+    "管理员关闭了在集群中保存目录的功能。你仍可以从在线目录获取组件和模板。",
+  "components.copyUnavailable": "目前无法在集群中保存目录。重启后需要重新连接在线目录。",
   "logs.queryRejected": "日志存储服务拒绝了这次查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
@@ -4893,6 +4902,7 @@ export const zhCN: Messages = {
   "usage.needsRequestMetrics": "请求数、错误率和响应时间需要 Request metrics 组件。",
   "usage.needsRequestMetricsWhat": "安装后才开始统计，之前的请求不会补上。",
   "usage.installRequestMetrics": "安装 Request metrics",
+  "usage.requestsDenied": "你没有查看这个项目请求统计的权限。",
   "usage.requestsUnreadable": "现在无法读取请求的统计数据。",
   "usage.requestsSoon": "还没有统计数据。",
   "usage.requestsSoonWhat":
@@ -5281,6 +5291,9 @@ export const zhCN: Messages = {
     "改用其他项目。如果名称可以修改，也可以换一个名称。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器开始运行。如果一直没有运行，容器的日志和事件会说明原因。",
+  "sentence.problem.summary.toolsDisabled": () => "管理员已停用 kubectl 终端。",
+  "sentence.problem.summary.toolsUnavailable": () => "暂时无法确认能否打开 kubectl 终端。",
+  "sentence.problem.unavailable.fix.containerTerminal": () => "你仍可在容器中打开终端。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍后重试。",
   "sentence.problem.logUnavailable.fix.noPreviousRun": () => "改为查看本次运行的日志。",
   "sentence.problem.logUnavailable.fix.notStarted": () =>

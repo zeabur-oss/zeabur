@@ -41,12 +41,35 @@ pub enum HistoryVia {
     ServiceProxy,
 }
 
-/// Why history is unavailable without a store error.
+/// Why the read returned no history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum HistoryUnavailable {
     /// An administrator turned off project history.
     DisabledByAdmin,
+    /// The person lacks permission.
+    Denied,
+    /// The check or store did not answer.
+    Unavailable,
+    /// The read succeeded without matching data.
+    Empty,
+}
+
+impl HistoryUnavailable {
+    pub(crate) fn reason(off: Option<Self>, error: Option<&Status>, empty: bool) -> Option<Self> {
+        match error {
+            Some(status) if status.is_refusal() => Some(Self::Denied),
+            Some(_) => Some(Self::Unavailable),
+            None => off.or_else(|| empty.then_some(Self::Empty)),
+        }
+    }
+
+    pub(crate) fn listed<T>(off: Option<Self>, list: &zeabur_model::Listed<T>) -> Option<Self> {
+        match list {
+            zeabur_model::Listed::Items(items) => Self::reason(off, None, items.is_empty()),
+            zeabur_model::Listed::Error(error) => Self::reason(off, Some(error), false),
+        }
+    }
 }
 
 pub(crate) struct Page<T> {
@@ -61,6 +84,7 @@ pub(crate) struct Page<T> {
 pub struct Reader {
     settings: Arc<Settings>,
     http: Option<StoreHttp>,
+    own: Arc<crate::access::OwnAccess>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,8 +118,16 @@ mod questions {
 use questions::Question;
 
 impl Reader {
-    pub(crate) const fn new(settings: Arc<Settings>, http: Option<StoreHttp>) -> Self {
-        Self { settings, http }
+    pub(crate) const fn new(
+        settings: Arc<Settings>,
+        http: Option<StoreHttp>,
+        own: Arc<crate::access::OwnAccess>,
+    ) -> Self {
+        Self {
+            settings,
+            http,
+            own,
+        }
     }
 
     pub(crate) async fn read<Q: Question>(
@@ -180,9 +212,8 @@ impl Reader {
         Target::new(
             cluster,
             &store.service,
-            self.http.as_ref(),
+            self,
             store.source == SettingSource::Default,
-            self.settings.project_history,
             audit,
         )
     }

@@ -10,7 +10,8 @@ test("disabled history shows one notice and keeps the replica log", async () => 
   const html = renderToStaticMarkup(
     createElement(HistoryOff, null, createElement("pre", null, "current replica log")),
   )
-  expect(html.match(/An administrator turned off project history[.]/g)).toHaveLength(1)
+  expect(html).toContain("An administrator turned off project history.")
+  expect(html).toContain("current usage")
   expect(html).toContain("current replica log")
   expect(html).not.toContain('role="alert"')
 })

@@ -93,15 +93,16 @@ if [[ "$impersonate" != no ]]; then
   exit 1
 fi
 for scope in "$namespace" default "$project" kube-system; do
-  # deploy/chart/zeabur/templates/catalog.yaml
-  if ! diff <(kubectl auth can-i --list -n "$scope" "${as_zeabur[@]}" |
-    rg -v '^configmaps +\[\] +\[zeabur-catalog\] +\[get patch\]') \
+  # The server's own Roles in the release namespace.
+  if ! diff -w <(kubectl auth can-i --list -n "$scope" "${as_zeabur[@]}" |
+    rg -v '^configmaps +\[\] +\[zeabur-catalog\] +\[get patch\]' |
+    rg -v '^(logs|metrics)[.]history[.]zeabur[.]com +\[\] +\[\] +\[get\]') \
     <(kubectl auth can-i --list -n "$scope" "${as_fresh[@]}"); then
     echo "error: service account zeabur has rights a fresh one lacks (namespace $scope)" >&2
     exit 1
   fi
 done
-echo "service account zeabur: no rights beyond the defaults"
+echo "service account zeabur: only the expected release permissions"
 for right in "create pods" "create pods/exec" "delete pods"; do
   if [[ "$(kubectl auth can-i "${right% *}" "${right#* }" -n zeabur-terminals "${as_zeabur[@]}" || true)" != yes ]]; then
     echo "error: Zeabur may not $right in zeabur-terminals" >&2
@@ -114,7 +115,7 @@ for right in "create secrets" "create rolebindings" "patch pods"; do
     exit 1
   fi
 done
-echo "service account zeabur: pods in zeabur-terminals only"
+echo "service account zeabur: tools pod permissions checked"
 
 # --- An API token with Developer in the project (docs/reference/api-tokens.mdx) ----------------------
 # Made as the Members page makes one (crates/zeabur-api/src/members/), then used on its own: the

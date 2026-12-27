@@ -280,7 +280,7 @@ Each cluster test works in a namespace of its own with a person in it, from
 interface: `./scripts/build-ui.sh && ZEABUR_UI_DIST=$PWD/web/dist cargo build --release -p zeaburctl`.
 
 `scripts/e2e.sh` (the `e2e` job) is `up`, the browser tests, then checks from outside
-(Zeabur OSS's service accounts have no extra rights beyond pods in `zeabur-terminals`, the idle pod's memory, removing Zeabur OSS leaves the
+(the server has only the [permissions in the guide](docs/cluster/server-permissions.mdx), the idle pod's memory, removing Zeabur OSS leaves the
 cluster as it was) and `down`. It takes `up`'s options; `ZEABUR_E2E_KEEP=1` keeps the cluster and
 skips the removal check. On a cluster of `--profile full`, a browser test that would skip for want
 of a component fails instead.

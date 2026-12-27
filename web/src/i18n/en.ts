@@ -1576,7 +1576,19 @@ export const en = {
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
     "Anyone with access to the log store can read every project’s logs. Usually only administrators have this permission.",
-  "history.disabled": "An administrator turned off project history.",
+  "history.disabled":
+    "An administrator turned off project history. You can still see current usage and logs kept by replicas.",
+  "history.denied": "You don’t have permission to view uptime history in this project.",
+  "history.unavailable": "Zeabur can’t read uptime history right now. Try again later.",
+  "history.empty": "No checks reported results in this period. Try another time range.",
+  "tools.disabled":
+    "An administrator turned off kubectl terminals. You can still open a terminal in a container.",
+  "tools.denied": "You don’t have permission to open a kubectl terminal here.",
+  "tools.unavailable": "Zeabur can’t open a kubectl terminal right now. Try again later.",
+  "components.copyDisabled":
+    "An administrator turned off the saved copy. Components and templates still load from the online catalog.",
+  "components.copyUnavailable":
+    "Zeabur can’t save a copy right now. After a restart, it needs to reach the catalog again.",
   "logs.queryRejected": "The log store rejected the query",
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
@@ -5416,6 +5428,7 @@ export const en = {
   "usage.needsRequestMetricsWhat":
     "Counting starts once it is installed. Earlier requests aren't added.",
   "usage.installRequestMetrics": "Install Request metrics",
+  "usage.requestsDenied": "You don’t have permission to view request statistics in this project.",
   "usage.requestsUnreadable": "Couldn't read request statistics.",
   "usage.requestsSoon": "No requests have been counted yet.",
   "usage.requestsSoonWhat":
@@ -5844,6 +5857,11 @@ export const en = {
     "Use another project, or change the name if you can.",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "Wait until it runs; its logs and events say why it doesn't.",
+  "sentence.problem.summary.toolsDisabled": () => "An administrator turned off kubectl terminals.",
+  "sentence.problem.summary.toolsUnavailable": () =>
+    "Zeabur can’t check whether it can open a kubectl terminal.",
+  "sentence.problem.unavailable.fix.containerTerminal": () =>
+    "You can still open a terminal in a container.",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "Try again in a moment.",
   "sentence.problem.logUnavailable.fix.noPreviousRun": () => "Read the current run's log instead.",
   "sentence.problem.logUnavailable.fix.notStarted": () =>

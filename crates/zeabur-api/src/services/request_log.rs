@@ -84,7 +84,7 @@ pub struct ServiceRequestLog {
     pub id: String,
     /// The log store.
     pub source: HistorySource,
-    /// Why history is off.
+    /// Why this read returned no history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// The start of the time read.
@@ -352,5 +352,7 @@ pub(crate) async fn list(
             answer.counts = None;
         }
     }
+    answer.history_unavailable =
+        crate::history::HistoryUnavailable::listed(page.unavailable, &answer.requests);
     Ok(Json(answer))
 }

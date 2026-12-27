@@ -144,9 +144,9 @@ impl TestApi {
         self
     }
 
-    /// `zeabur` is Zeabur's own service account in the terminal namespace.
-    pub(crate) fn with_terminals<C: Cluster + Clone + 'static>(mut self, zeabur: &C) -> Self {
-        self.options.terminals = Some(Arc::new(zeabur.clone()));
+    /// `zeabur` is the server's ServiceAccount.
+    pub(crate) fn with_service_account<C: Cluster + Clone + 'static>(mut self, zeabur: &C) -> Self {
+        self.options.service_account = Some(Arc::new(zeabur.clone()));
         self
     }
 
@@ -154,6 +154,13 @@ impl TestApi {
         mut self,
         http: Arc<dyn zeabur_api::history::ServiceHttp>,
     ) -> Self {
+        self.options
+            .settings
+            .namespace
+            .get_or_insert_with(|| "zeabur".to_owned());
+        self.options
+            .service_account
+            .get_or_insert_with(|| Arc::new(MemoryCluster::new(State::default())));
         self.options.store_http = Some(zeabur_api::history::StoreHttp::with_transport(http));
         self
     }

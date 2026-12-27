@@ -1,11 +1,12 @@
 import { describe, test, expect } from "bun:test"
 
-import type { Problem } from "@/api/client"
+import { ApiError, type Problem } from "@/api/client"
 import {
   nextState,
   parseFrame,
   terminalUrl,
   toolsTerminalUrl,
+  toolsNotice,
   type TerminalEvent,
   type TerminalState,
 } from "@/model/terminal"
@@ -29,6 +30,18 @@ const refused: Problem = {
   fix: "Ask a cluster administrator for access.",
   denied: { verb: "get", group: "", resource: "pods/exec", name: "web-1", namespace: "shop" },
 }
+
+test("a tools notice distinguishes permission, availability and a local terminal", () => {
+  expect(toolsNotice({ available: true }, undefined)).toBeUndefined()
+  expect(toolsNotice({ available: false }, undefined)).toBeUndefined()
+  expect(toolsNotice({ available: false, unavailable: "disabled-by-admin" }, undefined)).toBe(
+    "tools.disabled",
+  )
+  expect(toolsNotice({ available: false, unavailable: "unavailable" }, undefined)).toBe(
+    "tools.unavailable",
+  )
+  expect(toolsNotice(undefined, new ApiError(403, refused))).toBe("tools.denied")
+})
 
 describe("terminal states", () => {
   test("ready opens the terminal; exit ends it and the close after it changes nothing", () => {

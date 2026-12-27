@@ -56,10 +56,17 @@ export function DomainCheck(props: Props) {
           <Problem error={uptime.error} />
         </Padded>
       ) : null}
-      {read?.uptime.historyUnavailable ? (
+      {read?.uptime.historyUnavailable === "disabled-by-admin" ? (
         <Padded>
           <HistoryOff />
         </Padded>
+      ) : null}
+      {read?.uptime.metricsError ? (
+        <Note>
+          {t(
+            read.uptime.historyUnavailable === "denied" ? "history.denied" : "history.unavailable",
+          )}
+        </Note>
       ) : null}
       {read?.domain.check ? <Running {...props} {...read} /> : null}
       {read && !read.domain.check ? <Off {...props} {...read} /> : null}
@@ -175,7 +182,10 @@ function Running(props: Props & Read) {
   return (
     <>
       <Trouble {...props} />
-      {uptime.historyUnavailable ? null : uptimeState(uptime, domain) === "waiting" ? (
+      {uptime.historyUnavailable && uptime.historyUnavailable !== "empty" ? null : uptimeState(
+          uptime,
+          domain,
+        ) === "waiting" ? (
         <Note>{t("uptime.state.waiting")}</Note>
       ) : (
         <History {...props} />
@@ -214,7 +224,9 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
 function History({ project, url, range, onRange, shown }: Props) {
   const t = useT()
   const history = useQuery(uptimeHistoryQuery(project, url, range, shown))
-  if (history.data?.historyUnavailable)
+  const reason = history.data?.historyUnavailable
+  if (reason === "denied" || reason === "unavailable") return <Note>{t(`history.${reason}`)}</Note>
+  if (reason === "disabled-by-admin")
     return (
       <Padded>
         <HistoryOff />
@@ -242,9 +254,15 @@ function History({ project, url, range, onRange, shown }: Props) {
             onChange={onRange}
           />
         </div>
-        {history.data ? <Responses history={history.data} /> : <Skeleton className="h-44 w-full" />}
+        {reason === "empty" ? (
+          <Note>{t("history.empty")}</Note>
+        ) : history.data ? (
+          <Responses history={history.data} />
+        ) : (
+          <Skeleton className="h-44 w-full" />
+        )}
       </div>
-      {history.data ? <Events history={history.data} /> : null}
+      {history.data && reason !== "empty" ? <Events history={history.data} /> : null}
     </>
   )
 }

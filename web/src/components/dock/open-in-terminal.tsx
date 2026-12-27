@@ -4,6 +4,7 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 import { clusterToolsQuery } from "@/api/cluster-tools"
 import { useClusterAdmin } from "@/components/gate"
 import { useT } from "@/i18n"
+import { toolsNotice } from "@/model/terminal"
 import { openClusterKubectl } from "@/lib/dock"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -13,6 +14,9 @@ export function OpenClusterKubectl() {
   const t = useT()
   const admin = useClusterAdmin()
   const tools = useQuery({ ...clusterToolsQuery, enabled: admin })
+  if (!admin) return null
+  const notice = toolsNotice(tools.data, tools.error)
+  if (notice) return <p className="text-sm text-secondary">{t(notice)}</p>
   if (!tools.data?.available) return null
   return (
     <Button variant="outline" size="sm" onClick={() => openClusterKubectl()}>

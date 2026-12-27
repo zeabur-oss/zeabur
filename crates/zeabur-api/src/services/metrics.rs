@@ -28,7 +28,7 @@ pub struct ServiceMetrics {
     pub id: String,
     /// The store.
     pub source: HistorySource,
-    /// Why history is off.
+    /// Why this read returned no history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// The range.
@@ -156,7 +156,7 @@ fn samples(
 /// store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
 /// are included. The default store accepts `get metrics.proxy.zeabur.com` in the project
 /// when project history is on. The other way to read is `get services/proxy` on the store.
-/// `historyUnavailable` says when an administrator turned off project history.
+/// `historyUnavailable` says why there are no samples.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/metrics",
     tag = "services", operation_id = "getServiceMetrics",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -225,5 +225,7 @@ pub(crate) async fn get(
             samples(&cpu, &memory, &times, window)
         })
         .into();
+    metrics.history_unavailable =
+        crate::history::HistoryUnavailable::listed(page.unavailable, &metrics.samples);
     Ok(Json(metrics))
 }

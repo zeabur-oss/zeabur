@@ -114,6 +114,24 @@ pub const STORE_FENCES: [StoreFence; 2] = [METRICS_STORE, LOG_STORE];
 /// pod in their own namespace.
 #[must_use]
 pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy {
+    store_policy_for(fence, zeabur_namespace, &["zeabur"])
+}
+
+/// An upgrade can leave the installed store policy in place.
+#[must_use]
+pub fn matches_store_policy(
+    fence: &StoreFence,
+    namespace: &str,
+    spec: Option<&NetworkPolicySpec>,
+) -> bool {
+    spec == store_policy(fence, namespace).spec.as_ref()
+        || spec
+            == store_policy_for(fence, namespace, &["zeabur", "zeabur-proxy"])
+                .spec
+                .as_ref()
+}
+
+fn store_policy_for(fence: &StoreFence, zeabur_namespace: &str, servers: &[&str]) -> NetworkPolicy {
     let named = |name: &str| LabelSelector {
         match_labels: Some(BTreeMap::from([(
             "app.kubernetes.io/name".to_owned(),
@@ -121,10 +139,10 @@ pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy
         )])),
         ..LabelSelector::default()
     };
-    let zeabur = NetworkPolicyPeer {
-        pod_selector: Some(named("zeabur")),
+    let zeabur = servers.iter().map(|name| NetworkPolicyPeer {
+        pod_selector: Some(named(name)),
         ..namespace_with(NAMESPACE_NAME_LABEL, zeabur_namespace)
-    };
+    });
     let peers = fence
         .peers
         .iter()
@@ -132,7 +150,7 @@ pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy
             pod_selector: Some(named(name)),
             ..NetworkPolicyPeer::default()
         })
-        .chain([zeabur])
+        .chain(zeabur)
         .collect();
     let mut store = named(fence.pods.0);
     if let Some(labels) = store.match_labels.as_mut() {

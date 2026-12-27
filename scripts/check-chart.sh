@@ -54,27 +54,41 @@ server_rights() { # $1 = everything rendered (render_all)
     | ($account | split(":")[0]) as $namespace
     | . as $all
     | .[] | select(.kind == "RoleBinding" or .kind == "ClusterRoleBinding")
-    | select(any(.subjects[]?; .namespace + ":" + .name == $account
-        or IN(.name; "system:serviceaccount:" + $account, "system:serviceaccounts",
-          "system:serviceaccounts:" + $namespace)))
     | . as $binding
+    | select(any(.subjects[]?;
+        (.kind == "ServiceAccount" and ((.namespace // $binding.metadata.namespace) + ":" + .name) == $account)
+        or (.kind == "User" and .name == "system:serviceaccount:" + $account)
+        or (.kind == "Group" and IN(.name; "system:serviceaccounts", "system:serviceaccounts:" + $namespace))))
     | [$all[] | select(.kind == $binding.roleRef.kind and .metadata.name == $binding.roleRef.name
-        and (.kind == "ClusterRole" or .metadata.namespace == $binding.metadata.namespace)) | .rules[]?]
-    | "\($binding.metadata.namespace // "every namespace"): \($binding.roleRef.kind) \($binding.roleRef.name) \(tojson)"' | sort
+        and (.kind == "ClusterRole" or .metadata.namespace == $binding.metadata.namespace))] as $roles
+    | if $binding.roleRef.kind != "Role" or ($roles | length) != 1
+        then error("unexpected server role: " + $binding.roleRef.name) else $roles[0] end
+    | .metadata as $role | .rules[]
+    | .apiGroups[] as $group | .resources[] as $resource
+    | [$role.name, $role.namespace, (if $group == "" then "core" else $group end),
+       $resource, ((.resourceNames // []) | if length == 0 then "*" else sort | join(",") end),
+       (.verbs | sort | join(","))] | join("|")' | sort
 }
 
-# A right of the server's own that is not in this list: say what it is for in
-# docs/reference/security.mdx, "Sign-in and credentials", in the three languages.
-expect_server_rights() { # $1 = values name, $2 = everything rendered, $3 = the terminal namespace
-  local got want
-  got=$(server_rights "$2")
-  want=$(
-    sort <<EOF
-zeabur: Role zeabur-catalog [{"apiGroups":[""],"resources":["configmaps"],"resourceNames":["zeabur-catalog"],"verbs":["get","patch"]}]
-$3: Role zeabur-terminals [{"apiGroups":[""],"resources":["pods"],"verbs":["create","get","list","delete"]},{"apiGroups":[""],"resources":["pods/exec"],"verbs":["create","get"]}]
-EOF
-  )
-  [[ "$got" == "$want" ]] || fail "$1: as itself, the server may do"$'\n'"$got"$'\n'"expected"$'\n'"$want"
+# Each row gives the setting, Role, namespace, group, resource, names and verbs.
+guide_rights() {
+  awk -F'|' -v terminals="$2" '
+    /^\| `ownAccess[.]/ {
+      gsub(/[ `]/, "")
+      if ($4 == "zeabur-terminals") $4 = terminals
+      print $3 "|" $4 "|" $5 "|" $6 "|" $7 "|" $8
+    }' "$1" | sort
+}
+
+expect_server_rights() {
+  local got want guide
+  got=$(server_rights "$2") || { fail "$1: cannot resolve server bindings"; return; }
+  for guide in "$root"/docs/{,zh-TW/,zh-CN/}cluster/server-permissions.mdx; do
+    want=$(guide_rights "$guide" "$3")
+    if [[ -z "$want" ]] || ! diff -u <(echo "$want") <(echo "$got"); then
+      fail "$1: server permissions differ from $guide"
+    fi
+  done
 }
 
 for values in "$chart"/ci/*-values.yaml; do
@@ -83,8 +97,7 @@ for values in "$chart"/ci/*-values.yaml; do
   out=$(render -f "$values")
   terminals=$(yq '.terminal.namespace // "zeabur-terminals"' "$values")
 
-  # Zeabur's own rights are exactly two RoleBindings, no other ServiceAccount of Zeabur's has any,
-  # and its token is only at a path of its own. The other Roles let people read Zeabur's settings
+  # The server token is only at a path of its own. The other Roles let people read Zeabur's settings
   # (`get` on the ConfigMap zeabur-settings) and the S3 destinations (the ConfigMaps of their
   # namespace). The ClusterRoles are the member roles, which Zeabur binds per member, the rule sets
   # the project roles aggregate, and the project history readers.
@@ -150,8 +163,8 @@ for values in "$chart"/ci/*-values.yaml; do
     '[select(.kind == "RoleBinding") | .subjects[] | select(.kind == "ServiceAccount") | .namespace + "/" + .name] | unique | join(",")' \
     zeabur/zeabur
   expect "$name" "$out" \
-    "[select(.kind == \"Role\" and .metadata.namespace != \"$terminals\") | .metadata.namespace + \"/\" + .metadata.name + \":\" + (.rules[] | [.apiGroups, .resources, .resourceNames // [], .verbs] | map(join(\",\")) | join(\"|\"))] | sort | join(\" \")" \
-    'kube-public/zeabur-info-reader:|configmaps|zeabur-info|get zeabur-s3-destinations/zeabur-s3-destinations-reader:|configmaps||get,list zeabur/zeabur-catalog:|configmaps|zeabur-catalog|get,patch zeabur/zeabur-settings-reader:|configmaps|zeabur-settings|get'
+    "[select(.kind == \"Role\" and (.metadata.name | test(\"-reader$\"))) | .metadata.namespace + \"/\" + .metadata.name + \":\" + (.rules[] | [.apiGroups, .resources, .resourceNames // [], .verbs] | map(join(\",\")) | join(\"|\"))] | sort | join(\" \")" \
+    'kube-public/zeabur-info-reader:|configmaps|zeabur-info|get zeabur-s3-destinations/zeabur-s3-destinations-reader:|configmaps||get,list zeabur/zeabur-settings-reader:|configmaps|zeabur-settings|get'
   expect "$name" "$out" \
     "select(.kind == \"Namespace\" and .metadata.name == \"$terminals\") | .metadata.labels[\"pod-security.kubernetes.io/enforce\"]" \
     restricted
@@ -311,12 +324,40 @@ expect "outboundProxy off" "$(render -f "$chart/ci/minimal-values.yaml" --set ou
 expect full "$(render -f "$chart/ci/full-values.yaml")" "$outbound_env" \
   "HTTPS_PROXY=http://proxy.example.test:3128 NO_PROXY=localhost,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,.corp.example.test"
 
-history_env='select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_PROJECT_HISTORY") | .value'
-expect "history on" "$(render -f "$chart/ci/minimal-values.yaml")" "$history_env" true
-out=$(render -f "$chart/ci/minimal-values.yaml" --set ownAccess.projectHistory=false)
-expect "history off" "$out" "$history_env" false
-expect "history off" "$out" \
-  '[select(.kind == "ClusterRole" and (.metadata.name | test("^zeabur-proxy-(logs|metrics)-reader$")))] | length' 0
+# Removing a permission changes only its Role and binding. Ignore generated secret values.
+manifest() {
+  yq -o=json -I=0 '.' <<<"$1" | jq -csS --arg omit "$2" '
+    map(select((.kind == "Role" or .kind == "RoleBinding") and (.metadata.name | test($omit)) | not)
+        | if .kind == "Secret" then del(.data, .stringData)
+          elif .kind == "OAuthClient" then del(.spec.secretHash)
+          elif .kind == "ConfigMap" and .metadata.name == "zeabur-installation-id" then del(.data)
+          else . end) | sort_by(.kind, .metadata.namespace, .metadata.name)'
+}
+
+minimal=(-f "$chart/ci/minimal-values.yaml")
+baseline=$(render "${minimal[@]}")
+# An upgrade reusing a release's values can lack the new keys.
+previous=$(render "${minimal[@]}" --set rbac=null,ownAccess=null,serviceAccount.create=null)
+[[ "$(manifest "$baseline" '^$')" == "$(manifest "$previous" '^$')" ]] || fail "missing access values change the defaults"
+all_off=
+omit=
+while read -r key role; do
+  all_off+="${all_off:+,}$key=false"
+  omit+="${omit:+|}$role"
+  off=$(render "${minimal[@]}" --set "$key=false")
+  [[ "$(manifest "$baseline" "^$role$")" == "$(manifest "$off" '^$')" ]] || fail "$key changes more than its Role and binding"
+done < <(awk -F'|' '/^\| `ownAccess[.]/ {gsub(/[ `]/, ""); print $2, $3}' "$root/docs/cluster/server-permissions.mdx" | sort -u)
+
+expected=$(manifest "$baseline" "^($omit)$")
+for values in "$all_off" rbac.create=false; do
+  out=$(render_all "${minimal[@]}" --set "$values")
+  [[ -z "$(server_rights "$out")" ]] || fail "$values grants server permissions"
+  [[ "$(manifest "$(render "${minimal[@]}" --set "$values")" '^$')" == "$expected" ]] || fail "$values leaves different resources"
+done
+external=$(render_all "${minimal[@]}" --set serviceAccount.create=false,serviceAccount.name=external)
+expect_server_rights external "$external" zeabur-terminals
+expect external "$external" 'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.serviceAccountName' external
+expect external "$external" '[select(.kind == "ServiceAccount" and (.metadata.name == "external" or .metadata.name == "zeabur")) | .metadata.name] | join(",")' ""
 
 # Session overrides reach both the dashboard and the bundled issuer.
 out=$(render_all -f "$chart/ci/minimal-values.yaml" --set global.session.idle=30d,global.session.absolute=60d,sessionPersistent=true)

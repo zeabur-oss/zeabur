@@ -42,6 +42,11 @@ test("disabled history does not suggest installing request metrics", () => {
   ).toBe("disabled")
 })
 
+test("a refused request chart differs from a store that did not answer", () => {
+  expect(requestState(answer({ historyUnavailable: "denied" }), false, web)).toBe("denied")
+  expect(requestState(answer({ historyUnavailable: "unavailable" }), false, web)).toBe("unreadable")
+})
+
 describe("requestSeries", () => {
   const data = answer({
     points: {

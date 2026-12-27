@@ -294,7 +294,8 @@ function SavedLogs({
   const history = useQuery(
     logHistoryQuery(project, service.kind, service.name, time, toolbar.asked),
   )
-  if (history.data?.historyUnavailable) return <HistoryOff>{replica}</HistoryOff>
+  if (history.data?.historyUnavailable === "disabled-by-admin")
+    return <HistoryOff>{replica}</HistoryOff>
   const file = [service.name, toolbar.container ?? "", request ? "request" : range]
   return (
     <Frame>

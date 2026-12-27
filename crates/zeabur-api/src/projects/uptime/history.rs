@@ -29,7 +29,7 @@ pub struct UptimeHistory {
     /// not answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics_error: Option<Status>,
-    /// Why history is off.
+    /// Why this read returned no history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// Seconds between two of `responses`.
@@ -210,5 +210,12 @@ pub(crate) async fn get(
         }
         Err(missed) => answer.metrics_error = Some(missed),
     }
+    answer.history_unavailable = crate::history::HistoryUnavailable::reason(
+        page.unavailable,
+        answer.metrics_error.as_ref(),
+        answer.responses.iter().all(|r| r.seconds.is_none())
+            && answer.outages.is_empty()
+            && answer.unchecked.is_empty(),
+    );
     Ok(Json(answer))
 }

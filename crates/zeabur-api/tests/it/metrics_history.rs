@@ -20,7 +20,6 @@ mod tests {
 
     const TOKEN: &str = "eyJhbGciOi.token-of-dana.sig";
     const NOW: i64 = 1_800_000_000;
-    const STORE: &str = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428";
 
     fn now() -> Timestamp {
         Timestamp::from_second(NOW).unwrap()
@@ -38,7 +37,10 @@ mod tests {
             port: u16,
             path: &'a str,
         ) -> Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
-            assert_eq!(service.to_string(), STORE);
+            assert_eq!(
+                service.to_string(),
+                "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428"
+            );
             assert_eq!(port, 8428);
             self.asked.lock().unwrap().push(path.to_owned());
             Box::pin(std::future::ready((self.answer)(path)))

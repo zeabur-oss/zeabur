@@ -75,7 +75,7 @@ function useRequestList(project: string, service: Service, search: RequestSearch
 
 /** What stands in for the list when there is none to show. */
 function insteadOfList(log: ReturnType<typeof useRequestList>["log"]): ReactNode {
-  if (log.data?.historyUnavailable)
+  if (log.data?.historyUnavailable === "disabled-by-admin")
     return (
       <div className="p-4">
         <HistoryOff />

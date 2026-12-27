@@ -1,4 +1,4 @@
-//! Run one request in a test pod with the member's projected token.
+//! Run one request in a test pod with the server's projected token and the member's token on stdin.
 
 use std::error::Error;
 use std::io::Write as _;
@@ -13,18 +13,17 @@ use zeabur_api::access::SingleCluster;
 use zeabur_api::history::StoreHttp;
 use zeabur_api::settings::parse_service_port;
 use zeabur_api::{Options, Settings};
-use zeabur_kube::{ClusterEndpoint, UserClient};
+use zeabur_kube::{ClusterEndpoint, UserClient, UserToken};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::args().nth(1).ok_or("missing API path")?;
-    let user = UserClient::with_token_file(
-        &ClusterEndpoint::in_cluster()?,
-        Path::new("/var/run/secrets/kubernetes.io/serviceaccount/token"),
-    )?;
+    let mut member = String::new();
+    std::io::stdin().read_line(&mut member)?;
+    let endpoint = ClusterEndpoint::in_cluster()?;
+    let user = UserClient::with_token(&endpoint, &UserToken::new(member.trim().into())?)?;
     let mut settings = Settings {
         namespace: Some("zeabur".to_owned()),
-        project_history: std::env::var("ZEABUR_PROJECT_HISTORY")?.parse()?,
         ..Settings::default()
     };
     if let Ok(service) = std::env::var("ZEABUR_METRICS_SERVICE") {
@@ -38,6 +37,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Arc::new(SingleCluster(Arc::new(user))),
         Options {
             settings,
+            service_account: Some(Arc::new(UserClient::with_token_file(
+                &endpoint,
+                Path::new("/var/run/secrets/kubernetes.io/serviceaccount/token"),
+            )?)),
             store_http: Some(StoreHttp::new(
                 zeabur_http::Reach::Public,
                 &zeabur_http::tls(Some(&ca)),

@@ -121,7 +121,7 @@ pub(crate) fn app(
         settings.github.web_origin().as_deref(),
     );
     let options = zeabur_api::Options {
-        terminals: zeabur_api::tools::connect(&settings.terminal),
+        service_account: zeabur_api::access::connect(settings.token_file.as_deref()),
         store_http: Some(zeabur_api::history::StoreHttp::new(
             zeabur_http::Reach::Public,
             &zeabur_http::tls(settings.trusted_ca.as_deref()),

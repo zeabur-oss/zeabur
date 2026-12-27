@@ -111,8 +111,7 @@ pub(crate) struct Args {
     /// The namespace all tools pods go in. Only Zeabur's own service account uses it.
     #[arg(long, env = "ZEABUR_TERMINAL_NAMESPACE", default_value = zeabur_api::settings::TERMINAL_NAMESPACE)]
     pub(crate) terminal_namespace: String,
-    /// A file with Zeabur's own service account token, which may use pods in
-    /// `--terminal-namespace` only. Empty: no tools pods.
+    /// The server's projected ServiceAccount token.
     #[arg(long, env = "ZEABUR_TERMINAL_TOKEN_FILE", default_value = "")]
     pub(crate) terminal_token_file: String,
     /// Minutes a tools pod may run at most.
@@ -127,9 +126,6 @@ pub(crate) struct Args {
     /// The tools container's limits, as `cpu=1,memory=512Mi`. Empty: these.
     #[arg(long, env = "ZEABUR_TOOLS_LIMITS", default_value = "")]
     pub(crate) tools_limits: String,
-    /// Let people read history with the project right.
-    #[arg(long, env = "ZEABUR_PROJECT_HISTORY", default_value_t = true, action = clap::ArgAction::Set)]
-    pub(crate) project_history: bool,
     /// Join the experience program (docs/reference/telemetry.mdx). As an environment variable,
     /// `true` or `false`. `DO_NOT_TRACK` turns it off.
     #[arg(long, env = "ZEABUR_TELEMETRY_ENABLED")]
@@ -271,8 +267,10 @@ impl Args {
                     .map_err(|e| format!("--account-url: {e}"))?,
             );
         }
+        if !self.terminal_token_file.is_empty() {
+            settings.token_file = Some(self.terminal_token_file.clone().into());
+        }
         terminal(self, &mut settings.terminal)?;
-        settings.project_history = self.project_history;
 
         Ok(Config {
             public_url,
@@ -366,9 +364,6 @@ fn terminal(
         ));
     }
     args.terminal_namespace.clone_into(&mut terminal.namespace);
-    if !args.terminal_token_file.is_empty() {
-        terminal.token_file = Some(args.terminal_token_file.clone().into());
-    }
     if args.tools_deadline_minutes == 0 {
         return Err("--tools-deadline-minutes must be at least 1".to_owned());
     }
@@ -614,7 +609,7 @@ mod tests {
         assert_eq!(terminal.tools_image, zeabur_api::settings::TOOLS_IMAGE);
         assert_eq!(terminal.namespace, "ops-terminals");
         assert_eq!(
-            terminal.token_file.as_deref(),
+            config.settings.token_file.as_deref(),
             Some(Path::new("/var/run/zeabur/terminal-token/token"))
         );
         assert_eq!(terminal.tools_deadline_seconds, 600);
@@ -794,18 +789,6 @@ qkDcEXA7cf4S+NsEneg=
         );
         let both = args(&files, &["--extra-ca-file", &ca, "--issuer-ca-file", &ca]).unwrap();
         assert_eq!(both.issuer_ca.len(), 2);
-    }
-
-    #[test]
-    fn project_history_is_on_unless_disabled() {
-        let files = Files::new("history");
-        assert!(args(&files, &[]).unwrap().settings.project_history);
-        assert!(
-            !args(&files, &["--project-history", "false"])
-                .unwrap()
-                .settings
-                .project_history
-        );
     }
 
     #[test]

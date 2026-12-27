@@ -9,6 +9,7 @@ import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
 import { Viewer } from "@/components/add/viewer"
+import { CatalogCopy } from "@/components/component-notices"
 import { GateNote } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -206,6 +207,7 @@ function TemplateGroup({
       title={t("createService.apps")}
       count={templates.error ? undefined : templates.items.length}
     >
+      <CatalogCopy />
       {templates.error ? <Problem error={templates.error} /> : null}
       <Apps project={project} items={templates.items} open={mayDeploy} />
     </Group>

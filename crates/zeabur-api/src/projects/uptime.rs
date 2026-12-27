@@ -60,7 +60,7 @@ pub struct ProjectUptime {
     /// it did not answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics_error: Option<Status>,
-    /// Why history is off.
+    /// Why this read returned no history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// One for each `url` asked for, in that order.
@@ -326,8 +326,12 @@ pub(crate) async fn get(
         health,
         error,
         can_change: AccessReview::from(can_change),
+        history_unavailable: crate::history::HistoryUnavailable::reason(
+            page.unavailable,
+            metrics_error.as_ref(),
+            readings.up.is_empty() && readings.answered.is_empty(),
+        ),
         metrics_error,
-        history_unavailable: page.unavailable,
         domains,
         errors,
     }))

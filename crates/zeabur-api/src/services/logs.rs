@@ -41,7 +41,7 @@ pub struct LogHistory {
     pub id: String,
     /// The log store.
     pub source: HistorySource,
-    /// Why history is off.
+    /// Why this read returned no history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// The range; absent when `from` and `to` were given.
@@ -238,9 +238,8 @@ fn lines(body: &[u8], limit: u32) -> Vec<LogHistoryLine> {
 
 /// What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
 /// also pods replaced since. When project history is on, members with `get logs.proxy.zeabur.com`
-/// in the project can read these lines. People with `get services/proxy` on the log store
-/// can always read them. `historyUnavailable` says when an administrator turned off project
-/// history.
+/// in the project can read these lines. With project history off, the read requires
+/// `get services/proxy` on the log store. `historyUnavailable` says why there are no lines.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/logs/history",
     tag = "services", operation_id = "getServiceLogHistory",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -297,6 +296,8 @@ pub(crate) async fn history(
         .lines
         .items()
         .is_some_and(|lines| u32::try_from(lines.len()).unwrap_or(u32::MAX) >= params.limit);
+    history.history_unavailable =
+        crate::history::HistoryUnavailable::listed(page.unavailable, &history.lines);
     Ok(Json(history))
 }
 

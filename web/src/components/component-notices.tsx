@@ -1,19 +1,33 @@
 // What a person must know or decide about a component's plan before it goes on.
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
+import { catalogQuery } from "@/api/queries"
 import { Problem } from "@/components/problem"
 import { DocsLink } from "@/components/docs-link"
 import { Entry, Sheet } from "@/components/section"
 import { YamlBlock } from "@/components/yaml"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
+import { catalogCopyNotice } from "@/model/component-list"
 import { differences, valueIn } from "@/model/component-settings"
 import { inputWords } from "@/model/inputs"
 import { failuresOf, givenLayer, mainRows, otherRows, type Values } from "@/model/component-plan"
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+
+export function CatalogCopy() {
+  const t = useT()
+  const { data } = useQuery(catalogQuery)
+  if (data?.cacheError && data.copyUnavailable !== "disabled-by-admin")
+    return (
+      <p className="type-meta text-secondary">{t("components.catalogInMemory", data.cacheError)}</p>
+    )
+  const notice = catalogCopyNotice(data?.copyUnavailable)
+  return notice ? <p className="type-meta text-secondary">{t(notice)}</p> : null
+}
 
 /** The logs of a component's workload, or of the Job that installs it. */
 export function LogsLink({ workload }: { workload: Schemas.ObjectReference }) {

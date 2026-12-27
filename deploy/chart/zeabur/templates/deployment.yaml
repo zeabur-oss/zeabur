@@ -28,7 +28,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      serviceAccountName: {{ include "zeabur.fullname" . }}
+      serviceAccountName: {{ include "zeabur.serviceAccountName" . }}
       automountServiceAccountToken: false
       # No Service environment variables: Zeabur reads none, and they grow with the namespace.
       enableServiceLinks: false
@@ -152,8 +152,6 @@ spec:
               value: {{ .Values.templateFetch.enabled | quote }}
             - name: ZEABUR_DEPLOYMENT
               value: {{ include "zeabur.fullname" . | quote }}
-            - name: ZEABUR_PROJECT_HISTORY
-              value: {{ .Values.ownAccess.projectHistory | quote }}
           ports:
             - name: http
               containerPort: 8080
@@ -225,7 +223,7 @@ spec:
             items:
               - key: {{ .Values.planKey.key }}
                 path: {{ .Values.planKey.key }}
-        # Zeabur's own token, for tools pods in the terminal namespace only (templates/terminals.yaml).
+        # The server uses this token for its own permissions.
         # It is apart from the path in-cluster clients read, so nothing else uses it by default.
         # https://kubernetes.io/docs/concepts/storage/projected-volumes/#serviceaccounttoken
         - name: terminal-token

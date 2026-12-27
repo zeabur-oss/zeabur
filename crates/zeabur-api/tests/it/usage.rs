@@ -877,7 +877,7 @@ mod tests {
             path_and_query: &'a str,
         ) -> Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
             Box::pin(async move {
-                assert_eq!(format!("{service}"), STORE);
+                assert_eq!(service.to_string(), STORE);
                 assert_eq!(port, 8428);
                 self.asked.lock().unwrap().push(path_and_query.to_owned());
                 let answer = if path_and_query.contains("query_range")

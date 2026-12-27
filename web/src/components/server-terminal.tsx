@@ -1,7 +1,9 @@
+import { useQuery } from "@tanstack/react-query"
+import { clusterToolsQuery } from "@/api/cluster-tools"
 import TerminalIcon from "~icons/ph/terminal"
 
 import { useClusterAdmin } from "@/components/gate"
-import { useOpening, useOpenTerminal } from "@/components/open-terminal"
+import { useOpening, useOpenTerminal, useOwnTerminal } from "@/components/open-terminal"
 import { useT } from "@/i18n"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -19,7 +21,10 @@ export function ServerTerminal({
   const t = useT()
   const open = useOpenTerminal()
   const opening = useOpening("server", server)
-  if (!useClusterAdmin()) return null
+  const admin = useClusterAdmin()
+  const local = useOwnTerminal()
+  const tools = useQuery({ ...clusterToolsQuery, enabled: admin && !local })
+  if (!admin || (!local && (!tools.data?.available || tools.isError))) return null
   return (
     <Tooltip content={t("nodeShell.action")}>
       <Button

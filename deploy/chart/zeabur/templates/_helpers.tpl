@@ -192,3 +192,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{- define "zeabur.serviceAccountName" -}}
+{{- .Values.serviceAccount.name | default (include "zeabur.fullname" .) | quote -}}
+{{- end -}}

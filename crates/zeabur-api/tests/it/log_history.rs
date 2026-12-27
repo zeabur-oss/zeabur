@@ -97,6 +97,18 @@ mod tests {
     const PATH: &str = "/api/v1/projects/shop/services/deployment/web/logs/history";
 
     #[tokio::test]
+    async fn an_empty_log_is_distinct_from_a_store_that_did_not_answer() {
+        for (read, reason) in [
+            (Read::Answer(200, Vec::new()), "empty"),
+            (Read::Failed("offline".into()), "unavailable"),
+        ] {
+            let (app, _) = app(read);
+            let (_, body) = send(&app, "GET", PATH, None).await;
+            assert_eq!(body["historyUnavailable"], reason, "{body}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_project_member_asks_for_the_services_pods_in_the_project() {
         let later = json!({"_time":"2026-10-22T14:44:11Z","_msg":"later","kubernetes.pod_name":"web-6d9-abcde","kubernetes.container_name":"app"});
         let earlier = json!({"_time":"2026-10-22T14:44:10.5Z","_msg":"earlier","kubernetes.pod_name":"web-5c8-fghij","kubernetes.container_name":"app"});

@@ -51,6 +51,7 @@
 - group: cluster
   label: 管理集群
   pages:
+    server-permissions: 服务器自身的权限
     settings: 调整集群名称、域名和用量历史
     members: 邀请成员并分配项目权限
     github-app: 用 GitHub App 部署私有仓库
