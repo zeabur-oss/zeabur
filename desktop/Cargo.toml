@@ -48,17 +48,15 @@ custom-protocol = ["tauri/custom-protocol"]
 [build-dependencies]
 tauri-build = { version = "2", features = ["codegen"] }
 
-# The window's key handler for the shortcuts; the same gtk as Tauri's.
+# The window's key handler for the shortcuts, and the second launch; the same gtk as Tauri's.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 
-# A second launch shows the chooser of the running app. macOS already runs one instance per app.
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
-tauri-plugin-single-instance = "2"
-
 # The shortcuts, through WebView2's accelerator key event, and the AppUserModelID; the same versions
-# as wry's.
+# as wry's. The plugin makes a second launch show the chooser of the running app. macOS runs one
+# instance per app, and on Linux GTK does (src/chrome.rs).
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
 
