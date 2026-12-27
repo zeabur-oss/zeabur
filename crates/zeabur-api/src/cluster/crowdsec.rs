@@ -791,7 +791,7 @@ pub(crate) async fn allow(
                 ),
             );
             problem.summary = Message::new("crowdsec.exceptionLost").with("address", address);
-            problem.fix = "Unblock the address again.".to_owned();
+            "Unblock the address again.".clone_into(&mut problem.fix);
             problem.fix_key = Some(Message::new("crowdsec.exceptionLost.fix"));
             return Err(ApiError::from(problem));
         }

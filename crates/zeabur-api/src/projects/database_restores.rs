@@ -111,16 +111,21 @@ pub(crate) async fn restore(
              restore it."
         )),
         NoPoint::ArchiveGap(from) => {
-            let (fix, key) = match from {
-                Some(at) => (
-                    format!("After the gap, you can restore from {at} onward."),
-                    Message::new("database.restoreFrom").with("at", at.to_string()),
-                ),
-                None => (
-                    "A new backup must finish before you can restore to a later time.".to_owned(),
-                    Message::new("database.restoreAfterBackup"),
-                ),
-            };
+            let (fix, key) = from.map_or_else(
+                || {
+                    (
+                        "A new backup must finish before you can restore to a later time."
+                            .to_owned(),
+                        Message::new("database.restoreAfterBackup"),
+                    )
+                },
+                |at| {
+                    (
+                        format!("After the gap, you can restore from {at} onward."),
+                        Message::new("database.restoreFrom").with("at", at.to_string()),
+                    )
+                },
+            );
             let mut problem = Problem::new(
                 Kind::Invalid,
                 format!("The database log may be incomplete. {fix}"),
