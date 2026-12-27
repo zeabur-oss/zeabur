@@ -9,6 +9,7 @@ import type { Schemas } from "@/api/client"
 import { projectGapsQuery } from "@/api/queries"
 import { AttentionRow } from "@/components/attention-row"
 import { OpenComponentButton } from "@/components/component-installs"
+import { BuildPermissionsDialog } from "@/components/build-permissions"
 import { Citations } from "@/components/citations"
 import { useDeploy } from "@/components/plan/deploy"
 import { FormDrawer } from "@/components/plan/plan-drawer"
@@ -50,6 +51,10 @@ export function useRowText() {
   const t = useT()
   return (row: SuggestionRow): { title: string; why?: string } => {
     const { rule, names, noun } = row
+    if (rule === "builds-permission") {
+      const [gap] = row.gaps as [Schemas.ListedGap]
+      return { title: write(gap.message), why: gap.message.params?.projects }
+    }
     if (rule === "longhorn-copies" || rule === "traefik-replicas") {
       const [gap] = row.gaps as [Schemas.ListedGap]
       return { title: write(gap.message), why: settingRisk(t, rule, gap.message) }
@@ -359,6 +364,19 @@ function ClusterGapRow({ row }: { row: SuggestionRow }) {
       {t("gap.look")}
     </Button>
   )
+  if (fix.type === "allowBuilds")
+    return (
+      <AttentionRow title={title} detail={why}>
+        {admin ? (
+          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+            {t("gap.allowBuilds")}
+          </Button>
+        ) : (
+          t("refused.ask")
+        )}
+        {admin && open ? <BuildPermissionsDialog onClose={close} /> : null}
+      </AttentionRow>
+    )
   // A store's policy plans through its own endpoint, one store at a time.
   if (fix.type === "fenceStore" && row.gaps.length === 1)
     button = (

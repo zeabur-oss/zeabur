@@ -99,7 +99,7 @@ function sayPlan(
   const description = describe(t, ask, plan, podsOf, mountsOf, startOf)
   const deletion = projectDeletionOf(plan.warnings)
   const intro = ask.summary?.rows
-    ? (ask.summary.intro?.(plan.preview) ?? ask.summary.lines.join(t("common.gap")))
+    ? (ask.summary.intro?.(plan) ?? ask.summary.lines.join(t("common.gap")))
     : deletion && t("deletion.intro")
   if (intro === undefined) return { description }
   const { action } = ask.summary ?? description
@@ -1002,13 +1002,16 @@ function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
 
 type UnreadWarning = Extract<
   Schemas.PlanWarning,
-  { type: "nodeCapacityUnknown" | "networkPolicyUnknown" | "gatewaysUnknown" }
+  {
+    type: "nodeCapacityUnknown" | "networkPolicyUnknown" | "gatewaysUnknown" | "builderRoleUnknown"
+  }
 >
 
 /** Part of the plan was not decided, because what decides it could not be read. */
 const isUnread = (warning: Schemas.PlanWarning): warning is UnreadWarning =>
   warning.type === "nodeCapacityUnknown" ||
   warning.type === "networkPolicyUnknown" ||
+  warning.type === "builderRoleUnknown" ||
   warning.type === "gatewaysUnknown"
 
 function warningText(
@@ -1021,6 +1024,8 @@ function warningText(
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
   if (isUnread(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
   switch (warning.type) {
+    case "buildsPermissionDenied":
+      return { text: t("warn.buildsPermissionDenied"), health: "warn" }
     case "deletesDependents":
       return namedText(
         t,
@@ -1098,6 +1103,7 @@ function warningSentence(
         | "deletesOwned"
         | "stays"
         | "rightsMissing"
+        | "buildsPermissionDenied"
         | "claimDataMayBeLost"
         | "recreated"
         | "deletesProject"

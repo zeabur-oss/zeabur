@@ -347,6 +347,58 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/build-permissions/apply:
+    post:
+      tags:
+      - cluster
+      summary: Create only the reviewed bindings that still match the cluster.
+      operationId: applyBuildPermissions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BuildPermissionsPlan"
+        required: true
+      responses:
+        "204":
+          description: Created
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/build-permissions/plan:
+    post:
+      tags:
+      - cluster
+      summary: List the projects that need a grant to Zeabur Builder.
+      operationId: planBuildPermissions
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildPermissionsPlan"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/capabilities:
     get:
       tags:
@@ -9815,6 +9867,17 @@ components:
           items:
             $ref: "#/components/schemas/NameValue"
           description: The variables to set, each with its value.
+    BuildPermissionsPlan:
+      type: object
+      description: One RoleBinding creation per project that needs one.
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes to review and send back unchanged.
     BuildPhase:
       type: object
       description: One phase of a run.
@@ -11466,10 +11529,7 @@ components:
               plan names it. For a database or an object store: the claims to delete with it, from
               those that only have the name of one of its data claims.
       - type: object
-        description: |-
-          Make the namespace a project: add the label `zeabur.com/project: "true"` to the
-          Namespace, and nothing else. Refused for the namespaces Kubernetes keeps for itself
-          (`kube-` prefix). Planned on its own or with the project's details only.
+        description: Add the project label and grant Zeabur Builder its role if needed.
         required:
         - op
         properties:
@@ -11478,9 +11538,7 @@ components:
             enum:
             - adopt
       - type: object
-        description: |-
-          Stop showing the namespace as a project: remove that label, and nothing else. Nothing in
-          the namespace is deleted.
+        description: Remove the project label and the matching Zeabur Builder RoleBinding.
         required:
         - op
         properties:
@@ -16983,6 +17041,15 @@ components:
     Fix:
       oneOf:
       - type: object
+        description: Grant Builder its role in each project that lacks it.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - allowBuilds
+      - type: object
         description: Let one service reach another, where the connection rules of `workload` are.
         required:
         - from
@@ -17238,6 +17305,7 @@ components:
       description: The rule a gap comes from. It is in the API by its name in kebab case.
       enum:
       - blocked-connection
+      - builds-permission
       - claim-lost
       - dangling-route
       - database-without-backup
@@ -22766,6 +22834,24 @@ components:
             type: string
             enum:
             - networkPolicyUnknown
+      - type: object
+        description: Zeabur could not identify the controller or read its bindings.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - builderRoleUnknown
+      - type: object
+        description: The person cannot grant the role to Builder.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - buildsPermissionDenied
       - type: object
         description: |-
           A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads

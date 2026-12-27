@@ -15,9 +15,8 @@
 //!   plans. It also writes the `default` `ServiceAccount` with `automountServiceAccountToken:
 //!   false`, so a pod that names no ServiceAccount gets no token. A workload that calls the
 //!   Kubernetes API names a ServiceAccount of its own.
-//! - **Adopting** adds one label, `zeabur.com/project: "true"`; **letting go** removes it. Nothing
-//!   else on the Namespace changes, and nothing in it: a namespace that is no longer adopted keeps
-//!   every object, and is only no longer shown as a project.
+//! - **Adopting** adds one label, `zeabur.com/project: "true"`; **letting go** removes it. When the
+//!   controller is known, Zeabur can also add or remove its RoleBinding in the project.
 //! - **Details** are three annotations (display name, description, icon), set, replaced or removed
 //!   one by one.
 //! - **Warning at `restricted`** adds the warn label a new project has to a project without one,
@@ -44,6 +43,7 @@ use k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use k8s_openapi::api::networking::v1::NetworkPolicy;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
+use zeabur_model::kernel::builder::{BINDING, BuilderRole, RoleBinding};
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::{
@@ -226,6 +226,41 @@ impl Planner<'_> {
             Some(false) => {}
             None => self.warnings.push(Warning::NetworkPolicyUnknown),
         }
+        self.allow_builds(&name)
+    }
+
+    fn allow_builds(&mut self, project: &str) -> Result<(), PlanError> {
+        let cluster = self.input.cluster;
+        match cluster.builder_role {
+            BuilderRole::Absent => {}
+            BuilderRole::Unknown => self.warnings.push(Warning::BuilderRoleUnknown),
+            BuilderRole::Known(controller) => {
+                let bindings = cluster.role_bindings;
+                if bindings.iter().any(|b| controller.allowed_by(b)) {
+                    return Ok(());
+                }
+                if bindings
+                    .iter()
+                    .any(|b| b.metadata.name.as_deref() == Some(BINDING))
+                {
+                    return Err(error(
+                        ErrorKind::Conflict,
+                        "builder_binding_taken",
+                        format!(
+                            "The RoleBinding {BINDING} in {project} already grants different permissions."
+                        ),
+                    ));
+                }
+                if cluster.can_allow_builds {
+                    self.created(
+                        Target::of::<RoleBinding>(BINDING),
+                        &controller.binding(project),
+                    )?;
+                } else {
+                    self.warnings.push(Warning::BuildsPermissionDenied);
+                }
+            }
+        }
         Ok(())
     }
 
@@ -258,7 +293,8 @@ impl Planner<'_> {
             &conventions.project_label,
             ADOPTED,
         );
-        self.patch(index, operations)
+        self.patch(index, operations)?;
+        self.allow_builds(&name)
     }
 
     #[expect(
@@ -276,7 +312,31 @@ impl Planner<'_> {
                 format!("{name} is not a project."),
             ));
         };
-        self.patch(index, vec![test(&path, value), remove(&path)])
+        self.patch(index, vec![test(&path, value), remove(&path)])?;
+        let cluster = self.input.cluster;
+        match cluster.builder_role {
+            BuilderRole::Absent => {}
+            BuilderRole::Unknown => self.warnings.push(Warning::BuilderRoleUnknown),
+            BuilderRole::Known(controller) => {
+                if let Some(binding) = cluster.role_bindings.iter().find(|b| {
+                    b.metadata.name.as_deref() == Some(BINDING) && controller.allowed_by(b)
+                }) {
+                    if binding.metadata.uid.is_none() {
+                        self.warnings.push(Warning::BuilderRoleUnknown);
+                        return Ok(());
+                    }
+                    let object = to_json(binding)?;
+                    self.objects.push(Working {
+                        target: Target::of::<RoleBinding>(BINDING),
+                        original: Some(object.clone()),
+                        current: object,
+                        operations: Vec::new(),
+                        deleted: true,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A service's title lives on the workload itself, outside its pod template.

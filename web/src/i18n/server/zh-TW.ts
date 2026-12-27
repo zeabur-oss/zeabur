@@ -297,6 +297,9 @@ export const serverZhTw = {
     `Longhorn 把每個新磁碟區的資料存成 ${p.current ?? ""} 份，有 ${p.servers ?? ""} 台伺服器可以執行 Longhorn。`,
   "sentence.gap.traefik-replicas": (p: P) =>
     `Traefik 設為 ${p.current ?? ""} 個副本。有 ${p.servers ?? ""} 台伺服器可以執行 Traefik。`,
+  "sentence.gap.buildsEverywhere": (p: P) =>
+    `Zeabur Builder 有權在所有 Namespace 建置。先允許在這 ${p.count ?? ""} 個專案建置，就能把權限限縮到這些專案。`,
+  "sentence.gap.buildsPermission": (p: P) => `Zeabur Builder 無法在 ${p.count ?? ""} 個專案建置。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 裡的 ${p.service ?? ""} 存有每個專案的歷史資料，但沒有 NetworkPolicy 限制誰可以連線。`,
   "sentence.gap.storePolicy": (p: P) =>

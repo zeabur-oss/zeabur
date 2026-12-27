@@ -475,6 +475,8 @@ pub struct NamespaceFact {
 /// Presence alone cannot prove that the network plugin enforces a policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectPolicy {
+    /// The policies could not be read.
+    Unknown,
     /// The network plugin ignores policies even if one exists.
     Unenforced,
     /// No policy named [`PROJECT_POLICY`] was found.
@@ -530,6 +532,37 @@ pub fn policies_not_enforced(namespace: &str) -> Gap {
         fix: Fix::EnforceNetworkPolicies,
         citations: project_policy_citations(),
     }
+}
+
+/// One suggestion for all projects that lack the controller's role.
+#[must_use]
+pub fn builds_permission(role: &str, projects: &BTreeSet<&str>, everywhere: bool) -> Option<Gap> {
+    if projects.is_empty() {
+        return None;
+    }
+    let (severity, message) = if everywhere {
+        (Severity::Advice, Message::new("gap.buildsEverywhere"))
+    } else {
+        let names = projects
+            .iter()
+            .take(10)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ");
+        (
+            Severity::Warning,
+            Message::new("gap.buildsPermission").with("projects", names),
+        )
+    };
+    Some(Gap {
+        rule: GapRule::BuildsPermission,
+        severity,
+        subject: ObjectReference::object("ClusterRole", role),
+        service: None,
+        message: message.with("count", projects.len().to_string()),
+        fix: Fix::AllowBuilds,
+        citations: Vec::new(),
+    })
 }
 
 fn store_gap(
@@ -697,6 +730,18 @@ pub fn cluster_gaps(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_report_all_missing_projects_but_name_only_the_first_ten() {
+        let projects = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"].into();
+        let gap = builds_permission("ci", &projects, false).unwrap();
+        assert_eq!(
+            gap.message.params["projects"],
+            "a, b, c, d, e, f, g, h, i, j"
+        );
+        assert_eq!(gap.message.params["count"], "11");
+        assert!(builds_permission("ci", &BTreeSet::new(), true).is_none());
+    }
 
     #[test]
     fn more_servers_can_take_more_copies() {
