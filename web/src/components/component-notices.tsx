@@ -352,7 +352,7 @@ export function UpgradeWarning({ summary }: { summary: Schemas.Message }) {
             {t("components.moveLocation")}
           </DocsLink>
         ) : (
-          <DocsLink product="builder" page="operations/upgrade-ai-builder">
+          <DocsLink page="upgrade/catalog-v4" anchor="zeabur-builder">
             {t("components.keepAgent")}
           </DocsLink>
         )}

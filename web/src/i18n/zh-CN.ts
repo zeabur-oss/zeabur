@@ -5370,7 +5370,7 @@ export const zhCN: Messages = {
   "sentence.problem.summary.veleroLocation": () =>
     "Velero 的备份存放位置还在用旧的设置，直接更新会让备份停止。请先按步骤移走，再更新。",
   "sentence.problem.summary.builderAgent": () =>
-    "从这个版本起，AI 构建器改由你自己管理，直接更新会失败，或把它删除。请先按步骤保留 AI 构建器，再把设置里的 `agent` 删除并更新。",
+    "从这个版本起，AI 构建器改由你自己管理，直接更新会失败，或把它删除。请先按步骤保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁盘已经是 ${readableSize(p.size)}，不能缩小。填这个大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>

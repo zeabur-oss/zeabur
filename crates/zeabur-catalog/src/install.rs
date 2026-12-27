@@ -71,7 +71,7 @@ use crate::zeabur;
 pub const VELERO_LOCATION: &str = "Velero's storage location still uses the old settings, and this update would stop your backups. Move the location first, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero";
 
 /// The new chart leaves the AI builder to its owner.
-pub const BUILDER_AGENT: &str = "From this version on, you manage the AI builder yourself. Tell Helm to keep it, and take agent out of the settings. The steps: https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/";
+pub const BUILDER_AGENT: &str = "From this version on, you manage the AI builder yourself. Tell Helm to keep it, and take agent out of the settings. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#zeabur-builder";
 
 /// One way to install a component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]

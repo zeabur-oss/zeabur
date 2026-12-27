@@ -5955,7 +5955,7 @@ export const en = {
   "sentence.problem.summary.veleroLocation": () =>
     "Velero's storage location still uses the old settings, and this update would stop your backups. Follow the steps to move it, then update.",
   "sentence.problem.summary.builderAgent": () =>
-    "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep the AI builder, then take `agent` out of the settings and update.",
+    "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep it, then update.",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>

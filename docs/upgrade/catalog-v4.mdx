@@ -9,7 +9,7 @@ Zeabur OSS v0.4.0 reads Zeabur Catalog v4. Four things may need a manual step. E
 | --- | --- |
 | [Velero](#velero) with a storage location in its settings | After you upgrade Zeabur OSS, before you update Velero |
 | [SeaweedFS](#seaweedfs) that works only in its own namespace | Only if you want projects to use it |
-| [Zeabur Builder](#zeabur-builder) with a build cache you changed | While you update Zeabur Builder |
+| [Zeabur Builder](#zeabur-builder) with the AI builder on, or a build cache you changed | While you update Zeabur Builder |
 | [Your own copy of Zeabur Catalog](#your-own-catalog) | Together with the upgrade of Zeabur OSS |
 
 You need `kubectl` and `helm` with cluster administrator rights, in `bash` or `zsh`. To update Velero or SeaweedFS without the interface, you also need `zeaburctl` of the same version as Zeabur OSS, on a computer that can reach the public Zeabur Catalog.
@@ -390,19 +390,38 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 ## Zeabur Builder
 
-You only need this if you changed the size or the storage class of the build cache in v0.3, where both were flags in `extraArgs`:
+### Keep the AI builder
+
+Only if you turned it on with `agent.enabled`. From Zeabur Builder 0.4 on, you create and edit the AI builder yourself. Helm would delete the one you have, so tell Helm to keep it before you update:
+
+```sh
+kubectl annotate clusterbuilder agent helm.sh/resource-policy=keep
+kubectl get clusterbuilder agent -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}{"\n"}'
+```
+
+**Check:** it prints `keep`.
+
+Then open Zeabur Builder in **Cluster** → **Components**. Under **Other settings and YAML**, delete `agent`, and select **Update to …**. The Secrets with the model's API key stay as they are.
+
+```sh
+kubectl wait --for=condition=Ready clusterbuilder/agent --timeout=2m
+```
+
+**Check:** it prints `condition met`.
+
+### Move the build cache settings
+
+Only if you changed the size or the storage class of the build cache in v0.3, where both were flags in `extraArgs`:
 
 ```sh
 kubectl -n kube-system get helmchartconfig builder -o jsonpath='{.spec.values.extraArgs}{"\n"}'
 ```
 
-If this prints `--buildkitd-cache-size` or `--buildkitd-storage-class`, move the values while you update Zeabur Builder in **Cluster** → **Components**. The old flags win over the new fields, so as long as they stay, a change in the fields has no effect.
+If this prints `--buildkitd-cache-size` or `--buildkitd-storage-class`, move the values when you update Zeabur Builder in **Cluster** → **Components**. The old flags win over the new fields, so as long as they stay, a change in the fields has no effect.
 
 1. Enter the same values under **Build cache size** and **Build cache storage class**.
 2. Open **Other settings and YAML**, and delete `extraArgs`.
-3. Select **Review changes**, then update.
-
-If you turned on the AI builder with `agent.enabled`, [keep it](https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/) first. Then delete `agent` in the same place, and update Zeabur Builder here instead of running that page's `helm upgrade`.
+3. Select **Update to …**.
 
 ## Your own Catalog
 

@@ -9,7 +9,7 @@ Zeabur 开源版 v0.4.0 改用 Zeabur Catalog v4。有四种情况可能需要�
 | --- | --- |
 | [Velero](#velero) 的存放位置写在组件设置里 | 升级 Zeabur 开源版之后、更新 Velero 之前 |
 | [SeaweedFS](#seaweedfs) 只能在自己的 Namespace 里使用 | 想让项目使用它时才需要 |
-| [Zeabur Builder](#zeabur-builder) 的构建缓存改过大小或存储类 | 更新 Zeabur Builder 的时候 |
+| [Zeabur Builder](#zeabur-builder) 启用过 AI 构建器，或改过构建缓存的大小或存储类 | 更新 Zeabur Builder 的时候 |
 | [自己托管 Zeabur Catalog](#自己托管的-catalog) | 和升级 Zeabur 开源版一起做 |
 
 你需要 `kubectl`、`helm` 和集群管理员权限，并在 `bash` 或 `zsh` 中运行。如果不想用界面更新 Velero 或 SeaweedFS，还需要一台能连接公开 Zeabur Catalog 的电脑，以及和 Zeabur 开源版同一版本的 `zeaburctl`。
@@ -390,7 +390,28 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 ## Zeabur Builder
 
-只有在 v0.3 改过构建缓存的大小或存储类才需要调整。那时候这两个值写在 `extraArgs` 里：
+### 保留 AI 构建器
+
+只有用 `agent.enabled` 启用过 AI 构建器才需要做。从 Zeabur Builder 0.4 开始，AI 构建器改由你自己创建和修改。直接更新的话，Helm 会删除现有的 AI 构建器，所以请先让 Helm 保留它：
+
+```sh
+kubectl annotate clusterbuilder agent helm.sh/resource-policy=keep
+kubectl get clusterbuilder agent -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}{"\n"}'
+```
+
+**检查**：输出 `keep`。
+
+接着在**集群** → **组件**打开 Zeabur Builder，在**其他设置和 YAML** 中删除 `agent`，再点击**更新到 …**。存放模型 API 密钥的 Secret 不会变动。
+
+```sh
+kubectl wait --for=condition=Ready clusterbuilder/agent --timeout=2m
+```
+
+**检查**：输出 `condition met`。
+
+### 移动构建缓存的设置
+
+只有在 v0.3 改过构建缓存的大小或存储类才需要做。那时候这两个值写在 `extraArgs` 里：
 
 ```sh
 kubectl -n kube-system get helmchartconfig builder -o jsonpath='{.spec.values.extraArgs}{"\n"}'
@@ -400,9 +421,7 @@ kubectl -n kube-system get helmchartconfig builder -o jsonpath='{.spec.values.ex
 
 1. 在**构建缓存大小**和**构建缓存的存储类**填入相同的值。
 2. 打开**其他设置和 YAML**，删除 `extraArgs`。
-3. 点击**检查变更**，再更新。
-
-如果你用 `agent.enabled` 启用了 AI 构建器，请先[保留它](https://oss.zeabur.com/zh-CN/docs/builder/operations/upgrade-ai-builder/)。让 Helm 保留它之后，在同一个地方删除 `agent`，并直接在这里更新 Zeabur Builder，不用执行那一页的 `helm upgrade`。
+3. 点击**更新到 …**。
 
 ## 自己托管的 Catalog
 

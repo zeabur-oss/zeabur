@@ -1248,7 +1248,7 @@ mod tests {
         assert!(
             builder["problems"]
                 .to_string()
-                .contains("upgrade-ai-builder")
+                .contains("catalog-v4#zeabur-builder")
         );
         assert!(plan.get("next").is_none());
         let fields = plan["forms"]["zeabur-builder"]["inputs"]
@@ -1296,7 +1296,7 @@ mod tests {
             refused["detail"]
                 .as_str()
                 .unwrap()
-                .contains("upgrade-ai-builder")
+                .contains("catalog-v4#zeabur-builder")
         );
         assert_eq!(cluster.inspect(|s| s.writes.is_empty()), Some(true));
         made(json!({"helm.sh/resource-policy":"keep"}));

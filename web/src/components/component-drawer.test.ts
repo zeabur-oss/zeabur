@@ -223,7 +223,7 @@ describe("The drawer", () => {
       }),
     )
     expect(render()).toContain(
-      'href="https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/"',
+      'href="https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4/#zeabur-builder"',
     )
   })
 

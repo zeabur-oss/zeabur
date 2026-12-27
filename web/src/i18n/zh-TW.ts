@@ -5386,7 +5386,7 @@ export const zhTW: Messages = {
   "sentence.problem.summary.veleroLocation": () =>
     "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟移走，再更新。",
   "sentence.problem.summary.builderAgent": () =>
-    "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留 AI 建置器，再把設定裡的 `agent` 刪掉並更新。",
+    "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
