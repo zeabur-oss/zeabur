@@ -11,8 +11,8 @@ use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef, ResumedObject, left
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
 /// The objects `request` edits as YAML or deletes, those that the apply of `resume` was still to
-/// delete, and the project's `Build`s when
-/// `with_builds`.
+/// delete, and the project's `Build`s when `with_builds`. The separate `BuildRun` list is
+/// absent when it was not read.
 ///
 /// A Secret is read with its values hidden ([`zeabur_kube::ResourceRef::is_secret`]): the plan
 /// takes the values from what the person revealed, and never needs them for its other fields.
@@ -24,7 +24,8 @@ pub(super) async fn edited_objects(
     request: &PlanRequest,
     resume: &[ResumedObject],
     with_builds: bool,
-) -> Result<Vec<Fetched>, ApiError> {
+) -> Result<(Vec<Fetched>, Option<Vec<Fetched>>), ApiError> {
+    let mut runs = None;
     let mut out: Vec<Fetched> = Vec::new();
     let builds = zeabur_plan::builds::builds();
     let left: Vec<(ResourceRef, &str)> = left_deletions(resume)
@@ -80,11 +81,24 @@ pub(super) async fn edited_objects(
     }
     if with_builds {
         // A service is deleted without its `Build` when the person may not list them.
-        let needed = request
-            .changes
-            .iter()
-            .any(|c| matches!(c, Change::SetBuild(_) | Change::RemoveBuild { .. }));
-        for build in project_builds(cluster, project, needed).await? {
+        let needed = request.changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::ChooseBuild { .. } | Change::SetBuild(_) | Change::RemoveBuild { .. }
+            )
+        });
+        let builds = project_builds(cluster, project, "Build", needed)
+            .await?
+            .unwrap_or_default();
+        if !builds.is_empty()
+            && request
+                .changes
+                .iter()
+                .any(|c| matches!(c, Change::Delete { owned: true, .. }))
+        {
+            runs = project_builds(cluster, project, "BuildRun", false).await?;
+        }
+        for build in builds {
             if !out
                 .iter()
                 .any(|f| f.resource == build.resource && f.name == build.name)
@@ -94,7 +108,7 @@ pub(super) async fn edited_objects(
         }
     }
     out.extend(middlewares(cluster, project, request).await?);
-    Ok(out)
+    Ok((out, runs))
 }
 
 /// The object `change` edits as YAML, deletes or restarts, or the `Build` it is about, when the
@@ -133,16 +147,16 @@ fn edited<'a>(change: &'a Change, builds: &'a ResourceRef) -> Option<(&'a Resour
 async fn project_builds(
     cluster: &dyn Cluster,
     project: &str,
+    kind: &str,
     needed: bool,
-) -> Result<Vec<Fetched>, ApiError> {
-    let resource = zeabur_plan::builds::builds();
-    let reference = zeabur_kube::ResourceRef::new(
-        &resource.group,
-        &resource.version,
-        &resource.resource,
-        "Build",
-    );
-    let listed = cluster
+) -> Result<Option<Vec<Fetched>>, ApiError> {
+    let mut resource = zeabur_plan::builds::builds();
+    if kind == "BuildRun" {
+        "buildruns".clone_into(&mut resource.resource);
+    }
+    let reference =
+        zeabur_kube::ResourceRef::new(&resource.group, &resource.version, &resource.resource, kind);
+    let Some(listed) = cluster
         .list_objects(&reference, Some(project))
         .await
         .or_else(|e| {
@@ -159,7 +173,9 @@ async fn project_builds(
                 list_read(&resource.group, &resource.resource, Some(project)),
             )
         })?
-        .unwrap_or_default();
+    else {
+        return Ok(None);
+    };
     listed
         .into_iter()
         .map(|object| {
@@ -177,7 +193,8 @@ async fn project_builds(
                 object,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 /// The Traefik middlewares the request's redirects, basic auth and IP limits update or delete,

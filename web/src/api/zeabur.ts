@@ -2030,6 +2030,8 @@ export const GapRule = {
   "service-selector": "service-selector",
   "store-open": "store-open",
   "store-policy": "store-policy",
+  "longhorn-copies": "longhorn-copies",
+  "traefik-replicas": "traefik-replicas",
   "volume-without-backup": "volume-without-backup",
 } as const
 
@@ -2435,6 +2437,15 @@ export type Change =
       op: "setBuild"
     })
   | {
+      /** A Build pushing to the container's repository. */
+      build: string
+      /** A regular or init container. */
+      container: string
+      op: "chooseBuild"
+      /** The service. */
+      workload: WorkloadRef
+    }
+  | {
       op: "removeBuild"
       /** The service. */
       workload: WorkloadRef
@@ -2458,9 +2469,8 @@ export type Change =
       /**
        * For a workload: also delete what only the service uses, its Kubernetes Services,
        * routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-       * For any other object, such as a database: also delete what Zeabur made for it and
-       * nothing else names (see the `made` module). What stays is named in a warning with
-       * the reason.
+       * For a database or object store: also delete what Zeabur made for it and nothing
+       * else names. The plan says what stays and why. Other kinds must leave `owned` off.
        */
       owned?: boolean
       /** The object's resource. */
@@ -3187,7 +3197,7 @@ export type ProjectRestorePoint = {
   at: string
   /** The backup. */
   backup: string
-  /** It copied the files on every volume. */
+  /** File-system backup was enabled for mounted volumes. */
   fsBackup: boolean
   /** Some items failed, so it may not bring everything back. */
   partial: boolean
@@ -3495,11 +3505,12 @@ export type BackupsPlanRequest =
       /** Five cron fields, in the Velero server's clock. */
       cron?: string
       /**
-       * How many days each backup is kept.
+       * Days to keep backups. Omit to keep the current retention or start with a week.
        * @minimum 1
        * @maximum 365
+       * @nullable
        */
-      keepDays?: number
+      keepDays?: number | null
       /** The namespaces to back up; empty for every namespace. */
       namespaces?: string[]
       op: "schedule"
@@ -3842,9 +3853,21 @@ export type BuildCredentials = {
 export type BuildGitAccess = (typeof BuildGitAccess)[keyof typeof BuildGitAccess]
 
 export const BuildGitAccess = {
+  githubApp: "githubApp",
   public: "public",
   token: "token",
   deployKey: "deployKey",
+} as const
+
+/**
+ * What identifies a container's Build.
+ */
+export type BuildMatchReason = (typeof BuildMatchReason)[keyof typeof BuildMatchReason]
+
+export const BuildMatchReason = {
+  choice: "choice",
+  digest: "digest",
+  repository: "repository",
 } as const
 
 /**
@@ -3981,6 +4004,20 @@ export type BuildSettings = {
    * @nullable
    */
   registry?: string | null
+}
+
+/**
+ * Builds that push to one container's repository.
+ */
+export type BuildSourceMatch = {
+  /**
+   * Absent when the person still needs to choose.
+   * @nullable
+   */
+  build?: string | null
+  /** All the candidates by name, including the selected one. */
+  candidates: string[]
+  reason?: BuildMatchReason | null
 }
 
 /**
@@ -4514,6 +4551,121 @@ export type Citation = {
 }
 
 /**
+ * The Secret that Zeabur makes for the backups of a claim. Stopping them leaves it.
+ */
+export type SnapshotKeys = {
+  /**
+   * It is there. Absent when that is not known: the person may not read Secrets, or the read
+   * failed and `errors` says why.
+   * @nullable
+   */
+  exists?: boolean | null
+  /** Its name. */
+  secret: string
+}
+
+/**
+ * A `Restore` of a claim's backups.
+ */
+export type VolumeRestore = {
+  /** It deletes what the snapshot does not have. */
+  delete: boolean
+  /**
+   * When it finished.
+   * @nullable
+   */
+  finishedAt?: string | null
+  /**
+   * The claim it restores into; absent for a restore to anywhere else.
+   * @nullable
+   */
+  into?: string | null
+  /**
+   * Why it failed.
+   * @nullable
+   */
+  message?: string | null
+  /** Its name. */
+  name: string
+  /** How it went, as K8up reports it. */
+  outcome: BackupOutcome
+  /**
+   * The replicas to start the workload again with, which Zeabur notes on a restore into the
+   * claim itself ([`REPLICAS`]).
+   * @nullable
+   */
+  replicas?: number | null
+  /** The snapshot. */
+  snapshot: string
+  /**
+   * When it was created.
+   * @nullable
+   */
+  startedAt?: string | null
+}
+
+/**
+ * A snapshot of a claim.
+ */
+export type VolumeSnapshot = {
+  /**
+   * `repository` is not where the claim's backups go now or, without a schedule, where they
+   * were last set up to go. It cannot be restored yet.
+   */
+  elsewhere?: boolean
+  /** restic's ID. */
+  id: string
+  /** The restic repository it is in, such as `s3:https://s3.example.com/backups`. */
+  repository: string
+  /** When it was taken. */
+  takenAt: string
+}
+
+/**
+ * What a claim can be restored from.
+ */
+export type VolumeRestores = {
+  error?: Status | null
+  /** What could not be read. A K8up object that does not read leaves out only itself. */
+  errors: Status[]
+  keys?: SnapshotKeys | null
+  /**
+   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
+   * it, so its service cannot use a new one. Every claim can be restored into a new claim, and
+   * the others only so.
+   */
+  overClaim?: boolean
+  /**
+   * The claim this one was restored from, while that one is still there: a service that moved
+   * to this claim can go back to it.
+   * @nullable
+   */
+  restoredFrom?: string | null
+  /** The restores of the claim's backups, newest first. */
+  restores: VolumeRestore[]
+  /**
+   * The schedule of the claim's backups. Without one a restore uses `keys`.
+   * @nullable
+   */
+  schedule?: string | null
+  /**
+   * The snapshots of the claim, newest first. Only these times can be restored, except from a
+   * repository the claim's backups no longer go to.
+   */
+  snapshots: VolumeSnapshot[]
+}
+
+/**
+ * A claim and its restore options.
+ */
+export type ClaimRestores = {
+  /** The claim's name. */
+  claim: string
+  /** Its backups and restores. */
+  read: VolumeRestores
+}
+
+/**
  * `status.robustness` of a volume.
  */
 export type LonghornRobustness = (typeof LonghornRobustness)[keyof typeof LonghornRobustness]
@@ -4758,6 +4910,8 @@ export type Cluster = {
 export type ClusterBackupProjects = {
   /** The projects, by name. */
   items: BackupProject[]
+  /** A backup of one of the projects is running. */
+  running: boolean
 }
 
 /**
@@ -4766,7 +4920,6 @@ export type ClusterBackupProjects = {
 export type VeleroFailure = (typeof VeleroFailure)[keyof typeof VeleroFailure]
 
 export const VeleroFailure = {
-  locationUnavailable: "locationUnavailable",
   invalid: "invalid",
   itemsFailed: "itemsFailed",
   other: "other",
@@ -4806,7 +4959,7 @@ export type VeleroBackup = {
    * @nullable
    */
   finishedAt?: string | null
-  /** It copied the files on every volume (file-system backup). */
+  /** File-system backup is enabled for mounted volumes. */
   fsBackup: boolean
   /**
    * Objects copied.
@@ -5063,7 +5216,7 @@ export type VeleroSchedule = {
   error?: Status | null
   /** The namespaces it leaves out. */
   excluded: string[]
-  /** It copies the files on every volume (file-system backup). */
+  /** File-system backup is enabled for mounted volumes. */
   fsBackup: boolean
   /**
    * Why `last_success` is not known: there is none among the backups read, and the list was
@@ -5751,6 +5904,7 @@ export const KeptReason = {
   controlled: "controlled",
   managed: "managed",
   notSelected: "notSelected",
+  repositoryOnly: "repositoryOnly",
   usedByDatabase: "usedByDatabase",
   usedByRoute: "usedByRoute",
 } as const
@@ -6582,6 +6736,20 @@ export type ValuesSchema = {
 }
 
 /**
+ * The object holding a release's settings, as read by the engine.
+ */
+export type SettingsVersion = {
+  /** Only the settings, independent of status and other metadata. */
+  digest: string
+  /** The precondition for the write. */
+  resourceVersion: string
+  /** Identifies this object even if another takes its name. */
+  uid: string
+}
+
+export type ReleaseVersion = SettingsVersion | null
+
+/**
  * The catalog's values, which the layer goes over.
  */
 export type ComponentReleaseCatalog = { [key: string]: unknown }
@@ -6623,6 +6791,8 @@ export type ComponentRelease = {
    * inline release one property per input.
    */
   schema: ValuesSchema
+  /** The object holding the current settings, or null if it does not exist. */
+  settingsVersion: ReleaseVersion
   /** The plan writes the layer. */
   write: boolean
 }
@@ -6732,6 +6902,11 @@ export type ObjectWrite = {
   op: WriteOp
   /** The write is forced, so Zeabur takes over the fields of `conflicts`. */
   takeOver?: boolean
+  /**
+   * The `metadata.uid` of the object to delete.
+   * @nullable
+   */
+  uid?: string | null
   /**
    * What kube-apiserver warned about when the plan dry-ran the write, as the text of its
    * `Warning` headers. The plan dry-runs the change of a Namespace that exists, so Pod
@@ -6893,6 +7068,12 @@ export type ComponentHealthList = {
 }
 
 /**
+ * By `component/release`, null when absent. Required for each layer sent to plan and
+ * every release reviewed for an install step.
+ */
+export type ComponentRequestSettingsVersions = { [key: string]: ReleaseVersion }
+
+/**
  * The person's layer of each release, by release name: for a chart release, Helm values
  * that helm-controller merges over the catalog's; for an inline release, the value of each
  * input by name. A release given here replaces the layer on the cluster; a release left out
@@ -6934,6 +7115,11 @@ export type ComponentRequest = {
   /** Install or remove. */
   action: ComponentAction
   /**
+   * By `component/release`, null when absent. Required for each layer sent to plan and
+   * every release reviewed for an install step.
+   */
+  settingsVersions?: ComponentRequestSettingsVersions
+  /**
    * The fields Zeabur takes over from other field managers, by object: a write whose
    * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
    */
@@ -6960,6 +7146,11 @@ export type ReviewedObject = {
   namespace?: string | null
   /** What the write does. */
   op: WriteOp
+  /**
+   * The `metadata.uid` of the object to delete, as the plan showed it.
+   * @nullable
+   */
+  uid?: string | null
 }
 
 /**
@@ -9670,7 +9861,7 @@ export type FileEntry = {
   /** Its name. */
   name: string
   /**
-   * Its size in bytes; absent for a folder, and in a Secret's volume.
+   * Size in bytes for regular files outside Secret volumes. Links omit the size.
    * @minimum 0
    * @nullable
    */
@@ -9978,6 +10169,15 @@ export type Fix =
   | {
       /** The component's id. */
       component: string
+      /** The input in the catalog. */
+      input: string
+      type: "reviewSetting"
+      /** The proposed value. */
+      value: number
+    }
+  | {
+      /** The component's id. */
+      component: string
       type: "installComponent"
     }
   | {
@@ -10035,6 +10235,7 @@ export type GapGroup = (typeof GapGroup)[keyof typeof GapGroup]
 export const GapGroup = {
   broken: "broken",
   dataLoss: "dataLoss",
+  availability: "availability",
   security: "security",
 } as const
 
@@ -11847,34 +12048,6 @@ export type MembersView = {
 }
 
 /**
- * A node's memory by who uses it (see `cluster::memory_split`). The parts add up to the
- * node's capacity.
- */
-export type MemorySplit = {
-  /**
-   * Pods outside projects: Zeabur, its components and Kubernetes' own.
-   * @minimum 0
-   */
-  componentsBytes: number
-  /**
-   * Capacity less what the node uses.
-   * @minimum 0
-   */
-  freeBytes: number
-  /**
-   * Pods in projects.
-   * @minimum 0
-   */
-  servicesBytes: number
-  /**
-   * The operating system, the kubelet and the container runtime: what the node uses less
-   * what its pods use.
-   * @minimum 0
-   */
-  systemBytes: number
-}
-
-/**
  * A change of the metrics store.
  */
 export type MetricsStoreChange = {
@@ -11958,6 +12131,8 @@ export type NetworkPolicyConnection = {
 export type NetworkPolicyPeer = {
   /** How far. */
   access: NetworkPolicyAccess
+  /** Which sides block this connection, egress then ingress. */
+  blockedAt: string[]
   /** The service's id. */
   service: string
   /**
@@ -12226,7 +12401,6 @@ export type NodeView = {
    */
   leavingPods?: number | null
   limits?: ResourceList | null
-  memory?: MemorySplit | null
   /**
    * The pods placed here that `kubectl drain` moves (all but a DaemonSet's, static pods'
    * mirrors and finished pods); absent when the pods cannot be listed, or not all of them were
@@ -12344,9 +12518,69 @@ export type NodeManifest = {
 }
 
 /**
+ * Ready and desired replicas (per node for a DaemonSet, completions for a Job).
+ */
+export type Replicas = {
+  /** Desired pods. */
+  desired: number
+  /** Ready (or, for a Job, succeeded) pods. */
+  ready: number
+}
+
+/**
+ * What a service does for its project, for how a client groups and draws it.
+ */
+export type ServiceRole = (typeof ServiceRole)[keyof typeof ServiceRole]
+
+export const ServiceRole = {
+  web: "web",
+  internal: "internal",
+  worker: "worker",
+  job: "job",
+  data: "data",
+} as const
+
+/**
+ * What the service menu needs from its project.
+ */
+export type NodeServiceActions = {
+  /** The person may change services. */
+  canChange: boolean
+  /** The person may read logs. */
+  canReadLogs: boolean
+  /**
+   * When the workload was created.
+   * @nullable
+   */
+  createdAt?: string | null
+  dataStore?: DataStore | null
+  /**
+   * A replica runs on another node. Unknown for an incomplete scan.
+   * @nullable
+   */
+  elsewhere?: boolean | null
+  /** The service's resource name. */
+  id: string
+  /** Its kind. */
+  kind: WorkloadKind
+  /** Its name. */
+  name: string
+  /** Its project. */
+  namespace: string
+  replicas?: Replicas | null
+  /** The service icon. */
+  role: ServiceRole
+}
+
+/**
  * A service with a replica on the node.
  */
 export type NodeService = {
+  actions?: NodeServiceActions | null
+  /** Part of the cluster rather than a project. */
+  component: boolean
+  /** A replica here is near its memory limit. */
+  nearLimit: boolean
   /** Its namespace is a project. `false` for what the cluster itself needs. */
   project: boolean
   /**
@@ -12375,6 +12609,12 @@ export type NodeServices = {
   id: string
   /** Projects first, then what uses the most memory. */
   items: NodeService[]
+  /**
+   * Percentage of a replica's memory limit at which to warn.
+   * @minimum 0
+   */
+  nearLimitPercent: number
+  nodeUsage?: ResourceList | null
   /**
    * `unreadable` when the person may not list pods in all namespaces: `items` then has only
    * the projects they may open.
@@ -13430,16 +13670,6 @@ export type Route = {
 }
 
 /**
- * Ready and desired replicas (per node for a DaemonSet, completions for a Job).
- */
-export type Replicas = {
-  /** Desired pods. */
-  desired: number
-  /** Ready (or, for a Job, succeeded) pods. */
-  ready: number
-}
-
-/**
  * When a CronJob runs [k8s-cronjob].
  *
  * [k8s-cronjob]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
@@ -13509,19 +13739,6 @@ export type WorkloadSummary = Classification & {
 }
 
 /**
- * What a service does for its project, for how a client groups and draws it.
- */
-export type ServiceRole = (typeof ServiceRole)[keyof typeof ServiceRole]
-
-export const ServiceRole = {
-  web: "web",
-  internal: "internal",
-  worker: "worker",
-  job: "job",
-  data: "data",
-} as const
-
-/**
  * The user and groups a workload's pods run as, and whether the kubelet checks that the user is
  * not root: its first container's security context, else the pod's. An absent user or group is
  * the image's.
@@ -13565,6 +13782,11 @@ export type WorkloadSelector = {
 }
 
 /**
+ * Builds by container name. A container without a match is absent.
+ */
+export type ServiceBuildSources = { [key: string]: BuildSourceMatch }
+
+/**
  * A workload and what it uses: what people think of as "a service".
  */
 export type Service = WorkloadSummary & {
@@ -13575,6 +13797,8 @@ export type Service = WorkloadSummary & {
   appName?: string | null
   /** The settings that break the `restricted` level, when it has no `podSecurity`. */
   breaksRestricted?: PodSecuritySetting[]
+  /** Builds by container name. A container without a match is absent. */
+  buildSources?: ServiceBuildSources
   configReload?: ConfigReload | null
   /** Its regular containers, then its init containers. */
   containers: Container[]
@@ -13795,6 +14019,11 @@ export type ZeaburBuilderBuild = {
    * @nullable
    */
   gitUrl?: string | null
+  /**
+   * The GitHub App installation that reads this source.
+   * @nullable
+   */
+  installationId?: number | null
   /** The Keel webhooks it tells of new images. */
   keelWebhooks: string[]
   /**
@@ -14107,6 +14336,14 @@ export type ProjectList = {
 export type ProjectName = string
 
 /**
+ * Names and details for the project picker, without reading workloads or checking roles.
+ */
+export type ProjectNames = {
+  /** Adopted projects first, then other namespaces. */
+  items: ProjectSummary[]
+}
+
+/**
  * A project's Namespace.
  */
 export type ProjectNamespace = ProjectDetails &
@@ -14326,6 +14563,8 @@ export type SeaweedObjectStorage = {
    * only what needs it: the connection without a key it may be, a shown list without them.
    */
   errors?: Status[]
+  /** The gateway requires HTTPS. */
+  httpsOnly: boolean
   /** Its IAM objects: identities, credentials, policies and policy bindings, by kind and name. */
   iam: ObjectReference[]
   /**
@@ -14583,6 +14822,12 @@ export type ProjectUsage = {
   /** `projects/{project}/usage`. */
   id: string
   /**
+   * The smallest container memory maximum in bytes, omitted when unknown or unset.
+   * @minimum 0
+   * @nullable
+   */
+  maxMemoryLimitBytes?: number | null
+  /**
    * Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
    * when metrics-server is not installed, a refusal, else that it did not answer.
    */
@@ -14592,6 +14837,14 @@ export type ProjectUsage = {
    * @nullable
    */
   window?: string | null
+}
+
+/**
+ * What each disk can be restored from.
+ */
+export type ProjectVolumeRestores = {
+  /** One answer per requested claim. */
+  items: ClaimRestores[]
 }
 
 /**
@@ -15564,6 +15817,7 @@ export type ServiceVulnerabilities = {
  * How the person is signed in to Zeabur.
  */
 export type SessionView = {
+  ownTerminal?: OwnTerminalUse | null
   /**
    * Whether people sign in to this server, and so can sign out. `false` on this machine
    * (`zeaburctl ui`), which acts with the kubeconfig of whoever started it.
@@ -15661,20 +15915,6 @@ export type SiteResponse = {
   status?: number | null
   /** The URL that was asked. */
   url: string
-}
-
-/**
- * The Secret that Zeabur makes for the backups of a claim. Stopping them leaves it.
- */
-export type SnapshotKeys = {
-  /**
-   * It is there. Absent when that is not known: the person may not read Secrets, or the read
-   * failed and `errors` says why.
-   * @nullable
-   */
-  exists?: boolean | null
-  /** Its name. */
-  secret: string
 }
 
 /**
@@ -16361,97 +16601,6 @@ export type VolumeBackupForm = {
 }
 
 /**
- * A `Restore` of a claim's backups.
- */
-export type VolumeRestore = {
-  /** It deletes what the snapshot does not have. */
-  delete: boolean
-  /**
-   * When it finished.
-   * @nullable
-   */
-  finishedAt?: string | null
-  /**
-   * The claim it restores into; absent for a restore to anywhere else.
-   * @nullable
-   */
-  into?: string | null
-  /**
-   * Why it failed.
-   * @nullable
-   */
-  message?: string | null
-  /** Its name. */
-  name: string
-  /** How it went, as K8up reports it. */
-  outcome: BackupOutcome
-  /**
-   * The replicas to start the workload again with, which Zeabur notes on a restore into the
-   * claim itself ([`REPLICAS`]).
-   * @nullable
-   */
-  replicas?: number | null
-  /** The snapshot. */
-  snapshot: string
-  /**
-   * When it was created.
-   * @nullable
-   */
-  startedAt?: string | null
-}
-
-/**
- * A snapshot of a claim.
- */
-export type VolumeSnapshot = {
-  /**
-   * `repository` is not where the claim's backups go now or, without a schedule, where they
-   * were last set up to go. It cannot be restored yet.
-   */
-  elsewhere?: boolean
-  /** restic's ID. */
-  id: string
-  /** The restic repository it is in, such as `s3:https://s3.example.com/backups`. */
-  repository: string
-  /** When it was taken. */
-  takenAt: string
-}
-
-/**
- * What a claim can be restored from.
- */
-export type VolumeRestores = {
-  error?: Status | null
-  /** What could not be read. A K8up object that does not read leaves out only itself. */
-  errors: Status[]
-  keys?: SnapshotKeys | null
-  /**
-   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-   * it, so its service cannot use a new one. Every claim can be restored into a new claim, and
-   * the others only so.
-   */
-  overClaim?: boolean
-  /**
-   * The claim this one was restored from, while that one is still there: a service that moved
-   * to this claim can go back to it.
-   * @nullable
-   */
-  restoredFrom?: string | null
-  /** The restores of the claim's backups, newest first. */
-  restores: VolumeRestore[]
-  /**
-   * The schedule of the claim's backups. Without one a restore uses `keys`.
-   * @nullable
-   */
-  schedule?: string | null
-  /**
-   * The snapshots of the claim, newest first. Only these times can be restored, except from a
-   * repository the claim's backups no longer go to.
-   */
-  snapshots: VolumeSnapshot[]
-}
-
-/**
  * How full a project's volumes are.
  */
 export type VolumeUsageList = {
@@ -16542,11 +16691,18 @@ export type WorkloadRelease = {
 }
 
 /**
+ * The registry and repository of each image in the history, keyed by its original reference.
+ */
+export type WorkloadReleaseListRepositories = { [key: string]: string }
+
+/**
  * A workload's releases.
  */
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
+  /** The registry and repository of each image in the history, keyed by its original reference. */
+  repositories?: WorkloadReleaseListRepositories
 }
 
 /**
@@ -16929,7 +17085,7 @@ export type GetServiceLogHistoryParams = {
   range?: string
   /** Lines from this time, with `to`, instead of `range`. */
   from?: string
-  /** Lines before this time. */
+  /** Lines before this time, up to seven days after `from`. */
   to?: string
   /** Only this container's lines. */
   container?: string
@@ -16945,7 +17101,7 @@ export type GetServiceRequestLogParams = {
   range?: string
   /** Requests that ended from this time, with `to`, instead of `range`. */
   from?: string
-  /** Requests that ended before this time. */
+  /** Requests that ended before this time, up to seven days after `from`. */
   to?: string
   /** Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`. */
   status?: string
@@ -17001,6 +17157,11 @@ export type GetDomainUptimeHistoryParams = {
   url: string
   /** `24h` (the default, a response every 5 min) or `7d` (30 min). */
   range?: string
+}
+
+export type ListVolumeRestoresParams = {
+  /** Claim names separated by commas */
+  claims: string
 }
 
 const getHeaders = (
@@ -17059,6 +17220,22 @@ export const getAccount = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<AccountView> => {
   return zeaburFetch<AccountView>(getGetAccountUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetClusterAdminUrl = () => {
+  return `/api/v1/account/cluster-admin`
+}
+
+/**
+ * @summary Whether the person is a cluster administrator, without reading their project roles.
+ */
+export const getClusterAdmin = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<AccessReview> => {
+  return zeaburFetch<AccessReview>(getGetClusterAdminUrl(), {
     ...options,
     method: "GET",
   })
@@ -17369,7 +17546,7 @@ export const getApplyComponentUrl = (id: string) => {
 /**
  * @summary Writes the step the request names, dry run first, and answers with each object written and the
 plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
-read another catalog release than the plan's, or the step has a write the review did not list;
+read another catalog release, settings changed, or the step has a write the review did not list;
 `422` while a required Secret key has no value or a release's values fail its schema.
  */
 export const applyComponent = async (
@@ -17390,10 +17567,10 @@ export const getPlanComponentUrl = (id: string) => {
 /**
  * @summary What installing or removing component `id` writes, and how far each step has come; writes
 nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
-read the catalog; `409` when the component was installed by someone else, or another
-component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
-without a value is `missing` in the plan, and values that fail a release's schema are its
-`problems`.
+read the catalog; `409` when settings changed, the component was installed by someone else, or
+another component needs it; `422` when Zeabur cannot install it on this cluster. A required
+Secret key without a value is `missing` in the plan, and values that fail a release's schema are
+its `problems`.
  */
 export const planComponent = async (
   id: string,
@@ -17706,8 +17883,7 @@ export const getListNodesUrl = () => {
  * Requests and limits are summed per node from every unfinished pod, the way `kubectl describe
  * node` sums them (see `capacity`); usage is added only when metrics-server is installed and
  * readable, and is approximate ("meant only for autoscaling purposes"
- * [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
- * into the system, Zeabur's components, the services and what is free (see `memory_split`). Each
+ * [metrics-server]). Each
  * node's disk comes from the metrics store (see `disks`), and `disk` says when it could not. `403`
  * when nodes cannot be listed; a refusal of pods, metrics or the store leaves those parts out and
  * says so.
@@ -17911,7 +18087,7 @@ export const getListNodeServicesUrl = (node: string) => {
  * Reads at most 5,000 pods. Without `list` on pods in all namespaces, only the projects the
  * person may open are here and `podScan` is `unreadable`.
  * @summary The services with a replica on this node, with how many of their replicas are here and the
-memory those use.
+CPU and memory those use.
  */
 export const listNodeServices = async (
   node: string,
@@ -18571,6 +18747,19 @@ export const createSetupLink = async (
   return zeaburFetch<SetupLinkView>(getCreateSetupLinkUrl(username), {
     ...options,
     ...jsonRequestOptions("POST", setupLinkRequest, options?.headers),
+  })
+}
+
+export const getListProjectNamesUrl = () => {
+  return `/api/v1/project-names`
+}
+
+export const listProjectNames = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectNames> => {
+  return zeaburFetch<ProjectNames>(getListProjectNamesUrl(), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -21282,6 +21471,39 @@ export const getProjectUsage = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectUsage> => {
   return zeaburFetch<ProjectUsage>(getGetProjectUsageUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListVolumeRestoresUrl = (
+  project: ProjectName,
+  params: ListVolumeRestoresParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/volume-restores?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/volume-restores`
+}
+
+/**
+ * @summary The restore options for the disks shown on the project's backups page.
+ */
+export const listVolumeRestores = async (
+  project: ProjectName,
+  params: ListVolumeRestoresParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectVolumeRestores> => {
+  return zeaburFetch<ProjectVolumeRestores>(getListVolumeRestoresUrl(project, params), {
     ...options,
     method: "GET",
   })

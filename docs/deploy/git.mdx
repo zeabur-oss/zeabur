@@ -123,6 +123,12 @@ Zeabur Builder checks the branch every minute. When it finds a new commit, it bu
 
 **Auto-deploy new builds** is on by default under **Source and version** in the service's **Settings**. It controls whether a build goes live as soon as it finishes.
 
+With automatic deployment on, images from other sources can go live too, because Keel follows every tag in the image repository.
+
+When several sources build the same image, Zeabur OSS looks for the one that made the running image. If it can't tell, select **Choose source** on the **Source** row under **Settings** → **Source and version**. You can also select **Build again** on **Overview**, pick a source, and select **Build from this source**.
+
+Each container has its own source. Saving your choice doesn't restart the service, and **Build again** keeps using it. To change it, select **Choose another source** in **Settings**. If the source is deleted or starts pushing to another repository, Zeabur OSS looks for the right one again.
+
 To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**, then review and apply. After the build succeeds, select **Deploy latest image**, then review and apply the image change.
 
 To change the build folder, Dockerfile, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
@@ -310,6 +316,8 @@ When the image declares a port with `EXPOSE` and the service uses another one, t
 
 ## Delete a service
 
-To stop builds and keep the current image running, find **Stop building from source** under **Settings** → **Source and version**, select **Stop building**, and review and apply. To delete the service, select **Delete service** under **Settings** → **Name and deletion**. Review which objects will be deleted and which will be kept, then apply the changes. If no other service uses the Build, the dialog lists it too, and you choose whether to delete it. Git credential secrets created by the form are deleted only if no other Build uses them.
+To stop builds and keep the current image running, find **Stop building from source** under **Settings** → **Source and version**, select **Stop building**, and review and apply. The review lists the other services that run the image when you stop building. They keep running.
+
+To delete the service, select **Delete service** under **Settings** → **Name and deletion**. Before applying, review which objects will be deleted and which Builds are selected. A Build that only pushes to the same image repository isn't selected, even if you chose it as the source for **Build again**. Git credential secrets created by the form are deleted only if no other Build uses them.
 
 If you used a deploy key, also remove the public key you added from the Git host. If you created a dedicated token, revoke it on the Git host too.

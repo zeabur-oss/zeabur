@@ -18,7 +18,7 @@ use zeabur_builder_api::build_run::{self, BuildRun};
 use zeabur_builder_api::cluster_builder::{ClusterBuilder, Credential, Planner};
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
-use zeabur_model::adapters::images::{repository, tag};
+use zeabur_model::adapters::images::tag;
 use zeabur_model::readiness::{self, Condition as SentCondition, GenericStatus, Readiness};
 use zeabur_model::{Health, placement};
 
@@ -99,6 +99,9 @@ pub struct ZeaburBuilderBuild {
     pub credentials: Option<BuildCredentials>,
     /// How it reads the repository; none for an uploaded folder.
     pub access: Option<BuildGitAccess>,
+    /// The GitHub App installation that reads this source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installation_id: Option<i64>,
     /// The build context inside the repository or folder; none for its root.
     pub context_dir: Option<String>,
     /// The Dockerfile, relative to the context; none for `Dockerfile`.
@@ -391,6 +394,8 @@ impl From<build_run::PlanReport> for PlanReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BuildGitAccess {
+    /// Through a GitHub App installation.
+    GithubApp,
     /// Over HTTP or HTTPS with no credentials.
     Public,
     /// Over HTTP or HTTPS with a token or password in a Secret.
@@ -498,15 +503,22 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
     let upload_token = status.upload_token.as_ref();
     let text = |value: Option<&str>| value.filter(|v| !v.is_empty()).map(str::to_owned);
     let git_url = git.and_then(|g| filled(Some(&g.url)));
+    let installation_id = source.github_app().map(|app| app.installation_id);
     ZeaburBuilderBuild {
-        access: access_of(git_url.as_deref(), credentials.is_some()),
+        installation_id,
+        access: installation_id.map_or_else(
+            || access_of(git_url.as_deref(), credentials.is_some()),
+            |_| Some(BuildGitAccess::GithubApp),
+        ),
         credentials,
         name,
         repository: spec
             .output
             .as_ref()
             .and_then(|o| filled(o.image.as_ref()))
-            .or_else(|| latest_image.as_deref().map(|i| repository(i).to_owned())),
+            .or_else(|| latest_image.clone())
+            .as_deref()
+            .map(zeabur_graph::builds::repository),
         git_url,
         git_ref: git.and_then(|g| filled(Some(&g.git_ref))),
         resolved_ref: filled(status.resolved_ref.as_ref()),
@@ -609,20 +621,6 @@ pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
     tag(image).is_some() && tag(image) == tag(latest)
 }
 
-/// The `Build` whose repository `image` is in.
-#[must_use]
-pub fn build_of<'a>(
-    image: &str,
-    builds: &'a [ZeaburBuilderBuild],
-) -> Option<&'a ZeaburBuilderBuild> {
-    builds.iter().find(|build| {
-        build
-            .repository
-            .as_deref()
-            .is_some_and(|wanted| repository(image).eq_ignore_ascii_case(wanted))
-    })
-}
-
 /// The reason a service shows when the build of its image failed.
 pub const BUILD_FAILED: &str = "BuildFailed";
 
@@ -634,24 +632,17 @@ pub const BUILD_FAILED: &str = "BuildFailed";
 /// `Build` is not ready or has a lasting [`ZeaburBuilderProblem`]. A `Build` that waits for its
 /// folder to be uploaded has not failed.
 ///
-/// Before the first image the service is building, or has failed with [`BUILD_FAILED`], and its
-/// diagnoses go, as the build causes them. After it, a failed build is told of an otherwise well
-/// service with [`BUILD_FAILED`] too: a warning while the earlier image still serves.
+/// Only a service waiting on the pending image with no ready replicas takes the build's status
+/// and drops its diagnoses. A failed build warns while the earlier image still serves.
 pub fn built_image<'a>(
     service: &mut zeabur_model::Service,
     builds: &'a [ZeaburBuilderBuild],
     runs: &[ZeaburBuilderRun],
 ) -> Option<&'a ZeaburBuilderBuild> {
-    let found = builds.iter().find(|build| {
-        build.repository.as_deref().is_some_and(|wanted| {
-            service.containers.iter().any(|c| {
-                c.image
-                    .as_deref()
-                    .is_some_and(|image| repository(image).eq_ignore_ascii_case(wanted))
-            })
-        })
-    });
-    let build = found?;
+    let (container, build) = service.containers.iter().find_map(|c| {
+        let name = service.build_sources.get(&c.name)?.build.as_deref()?;
+        Some((c, builds.iter().find(|b| b.name == name)?))
+    })?;
     let newest = runs.iter().find(|run| run.build == build.name);
     let running = newest.is_some_and(|run| {
         !matches!(
@@ -673,13 +664,21 @@ pub fn built_image<'a>(
         reason: Some(BUILD_FAILED.to_owned()),
         cause: Some(zeabur_model::PodCause::BuildFailed),
     };
-    if build.latest_image.is_some() {
+    let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
+    let pending = container.image.as_deref().is_some_and(|image| {
+        !image.contains('@')
+            && tag(image) == Some(zeabur_graph::builds::PENDING_TAG)
+            && build.repository.as_deref() == Some(zeabur_graph::builds::repository(image).as_str())
+    });
+    if build.latest_image.is_some() || serving || !pending {
         if failed && service.status.health != Health::Fail {
-            let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
             let health = if serving { Health::Warn } else { Health::Fail };
             service.status = build_failed(health, zeabur_model::StatusWord::RolloutStuck);
         }
         return failed.then_some(build);
+    }
+    if build.suspended && !running && !failed {
+        return None;
     }
     service.status = if failed {
         build_failed(Health::Fail, zeabur_model::StatusWord::Failed)
@@ -705,6 +704,7 @@ pub fn built_image<'a>(
 #[cfg(test)]
 mod tests {
     use zeabur_kube::DynamicObject;
+    use zeabur_model::adapters::images::repository;
     use zeabur_model::readiness::Reason;
 
     use super::*;
@@ -804,6 +804,45 @@ mod tests {
                 .unwrap()
                 .contains("production")
         );
+    }
+
+    #[test]
+    fn git_sources_keep_their_app_installation() {
+        let build = object(serde_json::json!({
+            "apiVersion":"builder.zeabur.com/v1alpha1","kind":"Build","metadata":{"name":"site"},
+            "spec":{"builderRef":"dockerfile","source":{"type":"git","git":{
+                "url":"https://github.com/acme/site.git","githubApp":{"installationId":42}
+            }}}
+        }));
+        let read = read_build(&build, None);
+        assert_eq!(read.access, Some(BuildGitAccess::GithubApp));
+        assert_eq!(read.installation_id, Some(42));
+    }
+
+    #[test]
+    fn suspended_builds_leave_service_health_alone() {
+        let build = object(serde_json::json!({"metadata":{"name":"web"},
+            "spec":{"suspend":true,"builderRef":"dockerfile","output":{"image":"r/web"},
+            "source":{"type":"git","git":{"url":"https://github.com/acme/site.git"}}}}));
+        let mut snapshot = zeabur_graph::Snapshot::default();
+        snapshot.insert(serde_json::json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"},
+          "spec":{"selector":{},"template":{"spec":{"containers":[{"name":"web","image":"r/web:pending"}]}}}})).unwrap();
+        let mut service = zeabur_graph::project(&snapshot).services.pop().unwrap();
+        service.build_sources.insert(
+            "web".to_owned(),
+            zeabur_model::BuildSourceMatch {
+                candidates: vec!["web".to_owned()],
+                build: Some("web".to_owned()),
+                reason: Some(zeabur_model::BuildMatchReason::Repository),
+            },
+        );
+        let status = service.status.clone();
+        let mut builds = builds(&[build], None);
+        assert!(built_image(&mut service, &builds, &[]).is_none());
+        assert_eq!(service.status, status);
+        builds[0].suspended = false;
+        built_image(&mut service, &builds, &[]);
+        assert_eq!(service.status.word, zeabur_model::StatusWord::Building);
     }
 
     #[test]

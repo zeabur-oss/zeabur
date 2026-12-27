@@ -107,7 +107,7 @@ export function ProjectSwitcher({ current }: { current: string }) {
 function LoadingProjects() {
   const t = useT()
   return (
-    <output className="flex flex-col py-1" aria-live="polite">
+    <output className="flex flex-col py-1">
       <span className="sr-only">{t("common.loading")}</span>
       {Array.from({ length: 4 }, (_, i) => (
         <span key={i} className="flex h-control items-center px-2">

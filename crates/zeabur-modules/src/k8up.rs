@@ -424,6 +424,7 @@ pub fn findings(
         };
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
+            time_zone: None,
             error: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
             name: format!("{namespace}/{object_name}"),

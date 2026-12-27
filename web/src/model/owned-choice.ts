@@ -9,6 +9,7 @@ type Warning = Schemas.PlanWarning
 export interface Offered {
   object: ObjectName
   selected: boolean
+  repositoryOnly?: boolean
 }
 
 const workloadResources = new Set([
@@ -51,6 +52,10 @@ const rank = (o: ObjectName) => {
   return at === -1 ? order.length : at
 }
 
+/** Why an object stays though the person may choose it. A chosen certificate Secret stays while its
+ * Ingress does; it is still the person's choice. */
+const choosable: string[] = ["notSelected", "usedByRoute", "repositoryOnly"]
+
 /** What the plan offers to delete with the service, in a fixed order whatever is selected:
  * what it deletes with it, and what stays only because it was not chosen. A database or a store
  * offers only disks. */
@@ -64,14 +69,9 @@ export function offeredOf(
   const offered: Offered[] = plan.warnings.flatMap((w): Offered[] => {
     if (w.type === "deletesOwned" && w.target.name === deletion.name)
       return w.objects.filter(offers).map((object) => ({ object, selected: true }))
-    // A chosen certificate Secret stays while its Ingress does; it is still the person's choice.
-    if (
-      w.type === "stays" &&
-      (w.reason === "notSelected" || w.reason === "usedByRoute") &&
-      offers(w.object)
-    )
-      return [{ object: w.object, selected: false }]
-    return []
+    if (w.type !== "stays" || !choosable.includes(w.reason) || !offers(w.object)) return []
+    const offer = { object: w.object, selected: false }
+    return [w.reason === "repositoryOnly" ? { ...offer, repositoryOnly: true } : offer]
   })
   if (offered.length === 0) return undefined
   return offered.sort(
@@ -85,9 +85,9 @@ export function asChosen(
   chosen: ObjectName[] | undefined,
 ): Offered[] | undefined {
   if (!offered || !chosen) return offered
-  return offered.map(({ object }) => ({
-    object,
-    selected: chosen.some((c) => c.kind === object.kind && c.name === object.name),
+  return offered.map((offer) => ({
+    ...offer,
+    selected: chosen.some((c) => c.kind === offer.object.kind && c.name === offer.object.name),
   }))
 }
 
@@ -110,7 +110,8 @@ export function withoutOffered(warnings: Warning[], offered: Offered[]): Warning
   const listed = (object: ObjectName) =>
     offered.some((o) => o.object.kind === object.kind && o.object.name === object.name)
   return warnings.flatMap((w): Warning[] => {
-    if (w.type === "stays" && w.reason === "notSelected") return listed(w.object) ? [] : [w]
+    if (w.type === "stays" && (w.reason === "notSelected" || w.reason === "repositoryOnly"))
+      return listed(w.object) ? [] : [w]
     if (w.type !== "deletesOwned") return [w]
     const objects = w.objects.filter((o) => !listed(o))
     return objects.length > 0 ? [{ ...w, objects }] : []

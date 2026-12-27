@@ -138,8 +138,8 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
-            limits: BTreeMap::new(),
             sidecar,
+            ..ContainerResources::default()
         }
     }
 

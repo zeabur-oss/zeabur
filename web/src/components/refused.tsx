@@ -218,6 +218,8 @@ const resourceNames = new Map(
     "dragonflies.dragonflydb.io": "projectSettings.unreadDatabases",
     "seaweeds.seaweed.seaweedfs.com": "projectSettings.unreadStores",
     "invitations.identity.zeabur.com": "refused.setupLinks",
+    "helmcharts.helm.cattle.io": "refused.componentSettings",
+    "helmchartconfigs.helm.cattle.io": "refused.componentSettings",
   } as const),
 )
 

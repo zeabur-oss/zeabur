@@ -51,6 +51,7 @@ export function useScaling(project: string, service: Service) {
   const { rule, missing, unread } = data
     ? scalingRule(data, service)
     : { rule: undefined, missing: false, unread: read.state === "failed" }
+  const loading = scales(service) && read.state === "loading"
   return {
     rule,
     missing,
@@ -58,7 +59,9 @@ export function useScaling(project: string, service: Service) {
     names: data?.items.map((r) => r.name) ?? [],
     canCreate: !!data?.canCreate.allowed,
     known: read.state === "known",
-    loading: scales(service) && read.state === "loading",
+    loading,
+    /** Only a known absence of a rule permits a manual scale. */
+    manual: !rule && !unread && !loading,
   }
 }
 type Rule = ReturnType<typeof useScaling>

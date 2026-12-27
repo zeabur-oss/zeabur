@@ -864,6 +864,30 @@ fn agent_builder() -> DynamicObject {
     .expect("a ClusterBuilder")
 }
 
+/// Two directories of the same branch publish the same image.
+fn geoip_builds() -> impl Iterator<Item = DynamicObject> {
+    ["city","country"].into_iter().flat_map(|dir| {
+        let name = format!("geoip-{dir}");
+        let at = if dir == "city" { "2026-10-26T07:30:00Z" } else { "2026-10-26T08:34:00Z" };
+        [
+            from(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1","kind":"Build",
+                "metadata":{"name":name,"namespace":"analytics","resourceVersion":"3"},
+                "spec":{"builderRef":"dockerfile","source":{"type":"git","contextDir":format!("services/{dir}"),
+                    "git":{"url":"https://github.com/example/geoip.git","ref":"main"}},
+                    "output":{"image":"ghcr.io/example/analytics-geoip"}},
+                "status":{"latestImage": format!("ghcr.io/example/analytics-geoip:{dir}")}
+            })),
+            from(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
+                "metadata":{"name":format!("{name}-1"),"namespace":"analytics","creationTimestamp":at},
+                "spec":{"buildRef":name,"revision":"1ce75d01b6978863647da42557a707a479da3a51"},
+                "status":{"phase":"Succeeded","completionTime":at}
+            }))
+        ]
+    })
+}
+
 /// Lab's storefront, built from its Dockerfile, whose image declares a port the service has no
 /// address for yet.
 fn storefront_build() -> DynamicObject {
@@ -1588,7 +1612,6 @@ fn state() -> State {
             ),
             usage("vps-1", "1420m", "1730Mi"),
             usage("vps-2", "860m", "3900Mi"),
-            usage("vps-3", "1240m", "4600Mi"),
             from(json!({
                 "apiVersion": "apps/v1", "kind": "Deployment",
                 "metadata": {"name": "reloader", "namespace": "reloader",
@@ -1881,6 +1904,7 @@ fn state() -> State {
         .chain(demo_components())
         .chain(live)
         .chain(docs_build())
+        .chain(geoip_builds())
         .chain(cdn_key())
         .chain(outside_keys())
         .chain([storefront_build(), agent_builder()])
@@ -1895,6 +1919,7 @@ fn state() -> State {
         .chain(alerting())
         .chain(cluster_issuers())
         .chain(edited_chart())
+        .chain(longhorn_install())
         .chain([helm_chart_config_crd()])
         .collect(),
         // The metrics store where Zeabur's recommendation installs it.
@@ -3272,7 +3297,11 @@ fn pod_metrics(pods: &[DemoPod]) -> Vec<DynamicObject> {
             let (cpu_share, memory_share) = shares(pod);
             let mut noise = Noise::new(&format!("live:{}", pod.name));
             let cpu = cpu_request * cpu_share * noise.next().mul_add(0.6, 0.7);
-            let memory = memory_limit * memory_share * noise.next().mul_add(0.04, 0.95);
+            let memory = if pod.name == "api-5f6b7-q8r1s" {
+                240.0 * MIB
+            } else {
+                memory_limit * memory_share * noise.next().mul_add(0.04, 0.95)
+            };
             let mut containers = vec![json!({"name": pod.app, "usage": {
                 "cpu": format!("{:.0}n", cpu * 1e6),
                 "memory": format!("{:.0}Ki", memory / 1024.0)
@@ -3443,7 +3472,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 })
                 .collect();
             let mut values = Vec::new();
-            let mut first_oom = None;
             for t in (start..=end).step_by(usize::try_from(step).unwrap_or(1)) {
                 if t < run.from || t > run.to || (!run.pod.ready && t > end - 40 * 60) {
                     continue;
@@ -3457,9 +3485,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 );
                 let cycle = (t + phase) / period;
                 let killed = leaks && (t - step + phase) / period != cycle;
-                if killed && first_oom.is_none() {
-                    first_oom = Some(t);
-                }
                 let value = if promql.contains("container_cpu_usage_seconds_total") {
                     cpu_request * cpu_share * walk * daily / 1000.0
                 } else if promql.contains("container_memory_working_set_bytes") {
@@ -3472,10 +3497,10 @@ fn store(path: &str) -> Result<Value, Status> {
                             * noise.next().mul_add(0.08, 0.9)
                             * daily.mul_add(0.05, 0.97)
                     }
-                } else if promql.contains("restarts_total") {
-                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
+                } else if promql.contains("OOMKilled") {
+                    f64::from(u8::from(killed))
                 } else {
-                    f64::from(u8::from(first_oom.is_some()))
+                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
                 };
                 values.push(json!([t, value.to_string()]));
             }
@@ -3941,6 +3966,44 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
     series
 }
 
+/// `ZEABUR_DEMO_LONGHORN`: a cluster that can keep more copies.
+fn longhorn_install() -> Vec<DynamicObject> {
+    use zeabur_catalog_engine::steps::{ChartRelease, chart_object, dynamic, label_release};
+
+    if std::env::var_os("ZEABUR_DEMO_LONGHORN").is_none() {
+        return Vec::new();
+    }
+    let catalog = zeabur_catalog::api::fixture().expect("demo catalog");
+    let file = catalog.components.get("longhorn").expect("Longhorn");
+    let release = file
+        .declaration
+        .release("longhorn")
+        .and_then(zeabur_catalog::format::component::Release::helm)
+        .expect("Longhorn chart");
+    let mut chart = chart_object(
+        &ChartRelease {
+            name: release.helm_name(),
+            namespace: &release.namespace,
+            chart: &release.chart,
+            repo: release.repo.as_deref(),
+            version: &release.version,
+        },
+        &release.values,
+    )
+    .expect("Longhorn values");
+    label_release(&mut chart.metadata, &file.id, &release.name);
+    vec![
+        from_typed(dynamic(&chart).expect("HelmChart")),
+        from(json!({
+            "apiVersion":"apps/v1","kind":"DaemonSet",
+            "metadata":{"namespace":release.namespace,"name":"longhorn-manager","labels":{"app":"longhorn-manager","app.kubernetes.io/instance":release.helm_name()}},
+            "spec":{"selector":{"matchLabels":{"app":"longhorn-manager"}},"template":{"spec":{
+                "containers":[{"name":"longhorn-manager"}],"tolerations":[{"operator":"Exists"}]
+            }}}
+        })),
+    ]
+}
+
 /// k3s's own pods in kube-system.
 /// `ZEABUR_DEMO_EDITED`: Trivy Operator's `HelmChart`, whose version kubectl changed.
 fn edited_chart() -> Option<DynamicObject> {
@@ -4024,7 +4087,26 @@ fn place(pods: &mut [Pod]) {
         let Some(spec) = pod.spec.as_mut() else {
             continue;
         };
-        spec.node_name = Some(if i % 3 == 2 { "vps-3" } else { "vps-1" }.to_owned());
+        let on_second = matches!(
+            pod.metadata.name.as_deref(),
+            Some(
+                "web-7c9d8-fghij"
+                    | "api-5f6b7-q8r1s"
+                    | "redis-0"
+                    | "dashboard-7d4c9-000x"
+                    | "ingest-7d4c9-020x"
+                    | "collector-7d4c9-010x"
+                    | "enricher-7d4c9-030x"
+            )
+        );
+        let node = if on_second {
+            "vps-2"
+        } else if i % 3 == 2 {
+            "vps-3"
+        } else {
+            "vps-1"
+        };
+        spec.node_name = Some(node.to_owned());
         let app = pod
             .metadata
             .labels
@@ -4035,8 +4117,9 @@ fn place(pods: &mut [Pod]) {
         if let (Some((cpu, memory)), Some(container)) =
             (requests(&app), spec.containers.first_mut())
         {
+            let limit = if app == "api" { "256Mi" } else { "1Gi" };
             container.resources = Some(from(
-                json!({"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": "1Gi"}}),
+                json!({"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": limit}}),
             ));
         }
     }
@@ -4550,6 +4633,11 @@ fn maintenance(s: &mut State) {
                 "state": {"running": {}}}]}
         })));
     }
+    s.dynamic.push(from(json!({
+        "apiVersion":"metrics.k8s.io/v1beta1", "kind":"PodMetrics",
+        "metadata":{"namespace":"kube-system","name":"svclb-traefik-4e1f2a9c-m3q8d"},
+        "containers":[{"name":"lb-tcp-80","usage":{"cpu":"80m","memory":"170Mi"}}]
+    })));
     s.namespaces
         .push(from(json!({"metadata": {"name": "zeabur"}})));
     s.objects.insert(

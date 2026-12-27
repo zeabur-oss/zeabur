@@ -141,8 +141,11 @@ export function Reachability({
         networkPresetsQuery(project, `${service.kind}/${service.name}`),
       )
       const preset = presets.items.find((p) => p.kind === kind && (p.from ?? undefined) === from)
-      if (!preset) return
       setDrawer(undefined)
+      if (!preset) {
+        setProblem(t("reach.noLabels", service.name))
+        return
+      }
       plan({
         title: planTitle(t, kind, service.name, name(from ?? "")),
         changes: [{ op: "create", object: preset.object }],
@@ -153,7 +156,7 @@ export function Reachability({
     }
   }
   const allow = (peer: Peer) => void choose("allow-from-service", peer.id)
-  const closed = summary.groups.filter((g) => g.access !== "allowed").flatMap((g) => g.peers)
+  const closed = summary.groups.flatMap((g) => g.peers.filter((p) => p.canAllow))
   const rules = reach.selectedBy
   const via = showsRules(policies)
   const toggle = (access: Access) => {
@@ -570,7 +573,7 @@ function GroupTable({
                   <RuleLinks project={column} via={peer.via} />
                 </TableCell>
               ) : null}
-              {onAllow ? (
+              {onAllow && peer.canAllow ? (
                 <TableCell className="w-px text-right">
                   <GateTip gate={gate}>
                     <Button variant="ghost" className="-me-3" onClick={() => onAllow(peer)}>
@@ -632,7 +635,7 @@ function PeerList({
               ) : null
             }
             actions={
-              onAllow ? (
+              onAllow && peer.canAllow ? (
                 <GateTip gate={gate}>
                   <Button variant="secondary" onClick={() => onAllow(peer)}>
                     {t("reach.allow")}

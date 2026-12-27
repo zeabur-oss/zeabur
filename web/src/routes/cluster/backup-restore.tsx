@@ -264,16 +264,20 @@ function NotBack({ row, point }: { row: ProjectRow; point: Schemas.ProjectRestor
       : undefined,
     point.fsBackup
       ? undefined
-      : {
-          title: t("clusterBackups.form.noFiles"),
-          body: t("clusterBackups.form.noFilesBody"),
-        },
+      : { title: t("clusterBackups.form.noFiles"), body: t("clusterBackups.form.noFilesBody") },
     point.partial ? { title: t("clusterBackups.form.partial"), body: undefined } : undefined,
   ].filter((note) => note !== undefined)
-  return notes.map((note) => (
-    <Alert key={note.title} variant="warn">
-      <AlertTitle>{note.title}</AlertTitle>
-      {note.body ? <AlertDescription>{note.body}</AlertDescription> : null}
-    </Alert>
-  ))
+  return (
+    <>
+      {notes.map((note) => (
+        <Alert key={note.title} variant="warn">
+          <AlertTitle>{note.title}</AlertTitle>
+          {note.body ? <AlertDescription>{note.body}</AlertDescription> : null}
+        </Alert>
+      ))}
+      {point.fsBackup ? (
+        <p className="type-body text-secondary">{t("clusterBackups.form.checkFiles")}</p>
+      ) : null}
+    </>
+  )
 }

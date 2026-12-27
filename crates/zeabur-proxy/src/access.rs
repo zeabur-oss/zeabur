@@ -320,6 +320,7 @@ impl Cache {
                 | Reject::InvalidNamespace
                 | Reject::InvalidTime
                 | Reject::InvalidLimit
+                | Reject::LimitExceeded(_)
                 | Reject::InvalidStep
                 | Reject::InvalidQuery
                 | Reject::InvalidFilter

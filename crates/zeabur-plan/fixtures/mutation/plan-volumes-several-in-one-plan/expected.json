@@ -122,23 +122,23 @@
       "changes": [
         {
           "after": "true",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=data].readOnly"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/data].readOnly"
         },
         {
           "after": "/srv/logs",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=logs].mountPath"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/srv/logs].mountPath"
         },
         {
           "after": "logs",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=logs].name"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/srv/logs].name"
         },
         {
           "after": "/srv/uploads",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=uploads].mountPath"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/srv/uploads].mountPath"
         },
         {
           "after": "uploads",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=uploads].name"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/srv/uploads].name"
         },
         {
           "after": "logs",

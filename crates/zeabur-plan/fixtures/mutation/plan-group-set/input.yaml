@@ -3,6 +3,7 @@ kind: Deployment
 metadata:
   name: web
   namespace: demo
+  generation: 2
   resourceVersion: "41"
 spec:
   replicas: 1

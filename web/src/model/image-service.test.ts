@@ -47,6 +47,10 @@ describe("names", () => {
   test("fields are checked", () => {
     expect(imageProblem(" ")).toBe("empty")
     expect(imageProblem("ghcr.io/acme/web:V1")).toBeUndefined()
+    expect(imageProblem("ghcr.io/acme/web-:1")).toBe("invalid")
+    expect(imageProblem("acme/web..api:1")).toBe("invalid")
+    expect(imageProblem("acme/web___api:1")).toBe("invalid")
+    expect(imageProblem("registry.test:5000/a__b---c.d_e:RC-1")).toBeUndefined()
     expect(imageProblem("web app")).toBe("invalid")
     expect(serviceNameProblem("web", ["web"])).toBe("taken")
     expect(serviceNameProblem("Web", [])).toBe("invalid")

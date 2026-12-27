@@ -202,6 +202,7 @@ export const en = {
   "refused.membership": "the projects that services belong to",
   "refused.servers": "servers",
   "refused.setupLinks": "setup links",
+  "refused.componentSettings": "cluster component settings",
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -445,9 +446,13 @@ export const en = {
   "server.services.ownProjects": "Only services from projects you can open are shown.",
   "server.services.partial":
     "The cluster has more replicas than Zeabur OSS reads at once, so some services can be missing.",
-  "server.services.none": "No project services are assigned to this server.",
-  "server.services.others": (n: number) =>
-    n === 1 ? "1 service outside projects" : `${n} services outside projects`,
+  "server.services.components": "Cluster components",
+  "server.services.close": "Close to the limit",
+  "server.services.limits": "Change resource limits",
+  "server.services.mayRestart": "Replicas on other servers may restart too.",
+  "server.services.elsewhere": (names: string) =>
+    `This also restarts replicas of ${names} on other servers.`,
+  "server.services.unknown": (names: string) => `Couldn't tell whether ${names} restarted.`,
   "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
   "server.replicasHere": (here: number, total: number) =>
     `${here} of ${plural(total, "replica", "replicas")} on this server`,
@@ -585,12 +590,6 @@ export const en = {
   "cluster.filterNodes": "Filter servers",
   "cluster.noNodeMatch": (query: string) => `No servers match “${query}”`,
   "node.word.notReady": "Not ready",
-  "node.memory.parts": "Memory by part",
-  "node.memory.system": (bytes: string) => `System ${bytes}`,
-  "node.memory.components": (bytes: string) => `Zeabur OSS components ${bytes}`,
-  "node.memory.services": (bytes: string) => `Services ${bytes}`,
-  "node.memory.free": (bytes: string) => `Not in use ${bytes}`,
-  "node.memory.reserve": (bytes: string) => `${bytes} is kept for the system`,
   "node.memory.pressure": "Out of memory: the kubelet is stopping replicas to free memory.",
   "node.word.memoryPressure": "Out of memory",
   "node.word.diskPressure": "Out of disk",
@@ -1106,6 +1105,18 @@ export const en = {
   "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
+  "builds.choose": "Choose source",
+  "builds.changeChoice": "Choose another source",
+  "builds.chooseTitle": (name: string) => `Choose the source of ${name}`,
+  "builds.several": (n: number) => `${n} sources build this image`,
+  "builds.chooseHint": (n: number) =>
+    `${n} sources build the image of this service. Build again will use the one you choose.`,
+  "builds.useSource": "Use this source",
+  "builds.useRebuild": "Build from this source",
+  "builds.builtAgo": (ago: string) => `Built ${ago}`,
+  "builds.alsoPushes": "Pushes to the same image repository",
+  "confirm.chooseBuild": (container: string, build: string) =>
+    `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -1564,6 +1575,7 @@ export const en = {
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
     "Zeabur OSS reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
+  "logs.proxyRejected": "Zeabur Proxy rejected the query",
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
@@ -2051,6 +2063,9 @@ export const en = {
     `Changed by ${manager}, in ${object}`,
   "components.conflictOptional":
     "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
+  "components.keepChanges": "Review with my changes",
+  "components.notSaved": "Nothing was saved. Your changes are still here.",
+  "components.yourValue": "Your value",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
   "components.conflictController": (managers: string) =>
@@ -2485,10 +2500,39 @@ export const en = {
   "project.andWholeProject": "the whole project",
   "project.lastRun": (time: string) => `last backup attempt: ${time}`,
   "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
-  "restartAll.count": (n: number) => (n === 1 ? "Restarts 1 service" : `Restarts ${n} services`),
+  "restartAll.warning": "Some services may be down briefly.",
+  "restartAll.recreate": "All replicas stop before the new ones start.",
+  "restartAll.one": "There's only one replica. Connections may fail while it's replaced.",
+  "restartAll.node": "A server may briefly have no replica while it's replaced.",
+  "restartAll.gap": "The last old replica may stop before the new one is ready.",
+  "restartAll.scratch": (names: string) => `Temporary files of ${names} will be deleted`,
+  "restartAll.scratchPaths": (paths: string) => `Files in ${paths} aren't kept.`,
   "restartAll.interrupts": (names: string) => `${names} may be down for a short time`,
-  "restartAll.others": "The other services replace their replicas one at a time",
-  "restartAll.rolling": "Every service replaces its replicas one at a time",
+  "serviceMenu.usage": "View usage",
+  "serviceMenu.moveHint": "This only changes the group. The services keep running.",
+  "serviceMenu.move": "Move to group",
+  "serviceMenu.moveTitle": (n: number) =>
+    n === 1 ? "Move 1 service to a group" : `Move ${n} services to a group`,
+  "serviceMenu.current": "Current group",
+  "serviceMenu.rename": "Rename group",
+  "serviceMenu.tab": "Open in a new tab",
+  "serviceMenu.select": "Select",
+  "serviceMenu.clear": "Clear selection",
+  "serviceMenu.restart": (n: number) => (n === 1 ? "Restart 1 service" : `Restart ${n} services`),
+  "serviceMenu.taken": "This name is already in use. Choose another one.",
+  "serviceMenu.scheduled": "It still runs on schedule.",
+  "serviceMenu.job": "Runs once.",
+  "serviceMenu.paused": "Paused. Resume it first.",
+  "serviceMenu.noReplicas": "Set to 0 replicas.",
+  "serviceMenu.nothing": "No services to restart",
+  "serviceMenu.stays": (names: string, group: string) =>
+    `Databases can't change groups. ${names} will stay in the group ${group}.`,
+  "serviceMenu.selected": (n: number) =>
+    n === 1 ? "1 service selected" : `${n} services selected`,
+  "serviceMenu.hidden": (n: number) => `(${n} hidden)`,
+  "serviceMenu.skipped": (name: string) => `${name} won't restart`,
+  "serviceMenu.failed": (name: string) => `Couldn't restart ${name}.`,
+  "restartAll.rolling": (name: string) => `${name} will replace replicas step by step`,
   "projectSettings.restartAll": "Restart all services",
   "projectSettings.shown": "Shown as a project",
   "projectSettings.remove": "Remove from Zeabur OSS",
@@ -2910,7 +2954,8 @@ export const en = {
     `Also deletes what was made for ${owner}: ${names}.`,
   "warn.staysShared": (object: string, names: string) =>
     `${object} stays: it is also used by ${names}.`,
-  "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays.`,
+  "warn.staysRoute": (object: string) =>
+    `${object} stays because it also sends traffic to another backend that stays.`,
   "warn.staysControlled": (object: string, owner: string) =>
     `${object} stays: it belongs to ${owner}.`,
   "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it.`,
@@ -3284,6 +3329,7 @@ export const en = {
   "form.memoryLimit": "Maximum memory",
   "form.suggestion": (cpu: string | undefined, memory: string | undefined) =>
     `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
+  "form.memoryMaximum": (max: string) => `Each container in this project can have at most ${max}.`,
   "form.useSuggestion": "Use suggestion",
   "form.measuring":
     "This service's usage is being measured. Suggested reserves appear here after the service runs for a while.",
@@ -3542,6 +3588,13 @@ export const en = {
   "gap.why.volume-without-backup":
     "If the disk fails or data is deleted by mistake, it can't be restored",
   "gap.nodeWarnings": (n: number) => `View ${plural(n, "warning", "warnings")}`,
+  "gap.why.longhorn-copies":
+    "If the server with the copy goes down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.why.traefik-replicas":
+    "If its server goes down, websites can't be reached until Traefik starts on another one.",
+  "gap.twoCopies":
+    "If both servers with a copy go down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.reviewSetting": "Review setting",
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",
@@ -3567,6 +3620,8 @@ export const en = {
   "reach.others": (n: number, s: string) =>
     `${n === 1 ? "Another network rule stays" : `${n} other network rules stay`} as written: ${s}. ${n === 1 ? "It" : "They"} can still decide who reaches a service.`,
   "reach.noRestart": "Nothing restarts",
+  "reach.noLabels": (name: string) =>
+    `Can't add a rule: the Pods of ${name} have no labels, and rules find Pods by label. Add one in the YAML first.`,
   "projectSettings.gib": "GiB",
   "projectSettings.cores": "cores",
   "reach.limited": "Partly",
@@ -3906,11 +3961,12 @@ export const en = {
   "clusterBackups.chosenProjects": "Chosen projects",
   "clusterBackups.chosenProjectsHint": "Only the projects you select.",
   "clusterBackups.volumes": "Disks",
-  "clusterBackups.fsOn": "Files on disks are copied",
-  "clusterBackups.fsOff": "Objects only; files on disks aren't copied",
+  "clusterBackups.fsOn": "File backup is on for mounted disks",
+  "clusterBackups.fsOff": "File backup isn't on for every disk",
   "clusterBackups.time": "Time",
   "clusterBackups.pickTime": "Choose a time",
   "clusterBackups.asSet": (words: string) => `As set: ${words}`,
+  "clusterBackups.keepCustom": "Leave empty to keep the current retention.",
   "clusterBackups.keep": "Keep, in days",
   "clusterBackups.pause": "Pause",
   "clusterBackups.resume": "Resume",
@@ -3927,8 +3983,6 @@ export const en = {
   "clusterBackups.keptUntil": (date: string) => `kept until ${date}`,
   "clusterBackups.errors": (n: number) => plural(n, "error", "errors"),
   "clusterBackups.warnings": (n: number) => plural(n, "warning", "warnings"),
-  "clusterBackups.failure.locationUnavailable":
-    "Velero couldn't reach the backup location. Check the bucket, endpoint, and keys.",
   "clusterBackups.failure.invalid": "Velero refused the backup's settings.",
   "clusterBackups.failure.itemsFailed":
     "Some objects or files on disks weren't copied. The rest is saved. Velero's logs for this backup name each one.",
@@ -4053,7 +4107,7 @@ export const en = {
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,
   "clusterBackups.form.recreate": (source: string) => `Make ${source} again under its own name`,
-  "clusterBackups.form.copy": "Restore its services, settings, and the files on its disks",
+  "clusterBackups.form.copy": "Restore its services, settings, and any files the backup contains",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
   "clusterBackups.form.domains": "Domains stay on the original project",
@@ -4062,6 +4116,7 @@ export const en = {
   "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
   "clusterBackups.form.missingBody": "It has no backup, so it is empty in the restored project.",
   "clusterBackups.form.noFiles": "The files on disks may not come back",
+  "clusterBackups.form.checkFiles": "Can't tell which disks' files are in this backup.",
   "clusterBackups.form.noFilesBody": "This backup wasn't set to copy the files on every disk.",
   "clusterBackups.form.partial": "This backup left some items out",
   "clusterBackups.done.running": (name: string) => `Restoring ${name}`,
@@ -4138,7 +4193,10 @@ export const en = {
   "notify.edit": "Edit",
   "notify.kept": "Unchanged",
   "notify.keptHint": "Leave empty to keep the saved value.",
-  "notify.topicWithServer": "Enter the topic too; it is saved with the server.",
+  "notify.tokenForDestination":
+    "Leave empty to keep the saved token. If you change where it sends, enter the token too.",
+  "notify.topicWithServer":
+    "To change where it sends, enter both the server and the topic, even for https://ntfy.sh. Leave both empty to keep them.",
   "notify.remove": "Remove",
   "notify.unmanaged": "Created outside Zeabur OSS. Change it where it was created.",
   "notify.events": "When to notify",
@@ -5808,6 +5866,23 @@ export const en = {
     `${p.name} was deleted in the meantime, and a new one has its name.`,
   "sentence.problem.delete.fix.replaced": () =>
     "Close this and check the new one before you delete it.",
+  "sentence.problem.summary.basicAuth.nameTaken": (p: P) =>
+    `${p.kind} ${p.name} already exists and doesn't belong to this Ingress.`,
+  "sentence.problem.basicAuth.fix.nameTaken": () =>
+    "Use a different Ingress or free up that name first.",
+  "sentence.problem.summary.certificate.nameTaken": (p: P) =>
+    `Secret ${p.name} already serves another hostname.`,
+  "sentence.problem.certificate.fix.nameTaken": (p: P) =>
+    `Use a separate Ingress for ${p.hostname}.`,
+  "sentence.problem.summary.maintenance.backend": (p: P) =>
+    `Can't identify the maintenance Service and port for ${p.hostname}.`,
+  "sentence.problem.maintenance.fix.backend": () =>
+    "Deploy the Error pages template again, then turn maintenance off. You can also edit the HTTPRoute with kubectl.",
+  "sentence.problem.summary.publicPort.mismatch": (p: P) =>
+    `Service ${p.service} doesn't select any replicas of ${p.name}.`,
+  "sentence.problem.summary.servers.mismatch": () => "Can't apply this exact server choice.",
+  "sentence.problem.servers.fix.mismatch": () =>
+    "Choose servers by name and select “Wait for one”.",
   "sentence.problem.summary.publicPort.alreadyPublic": (p: P) =>
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
@@ -5848,6 +5923,8 @@ export const en = {
     p.name
       ? `The request about ${p.name} conflicts with how things are now.`
       : "This conflicts with how things are now.",
+  "sentence.problem.summary.componentSettingsChanged": () =>
+    "The settings changed while you were editing.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.replaced": (p: P) =>
@@ -5875,6 +5952,8 @@ export const en = {
     `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur OSS.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "Only workloads, databases and object stores support “owned”. Leave it out to delete this object.",
   "sentence.problem.summary.refused": () => "This change wasn't sent to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,
@@ -5897,6 +5976,7 @@ export const en = {
     p.name
       ? `A policy in the cluster refused the change to ${p.name}.`
       : "A policy in the cluster refused this.",
+  "sentence.problem.why.log-range": () => "Choose a time range of seven days or less.",
   "sentence.problem.why.quota-exceeded": (p: P) =>
     p.resource
       ? `The project's limit ${p.quota} allows ${p.hard} of ${p.resource}, and ${p.used} is already used.`
@@ -6087,6 +6167,8 @@ export const en = {
   "stopBuilding.action": "Stop building from source",
   "stopBuilding.note": (service: string) =>
     `${service} keeps running its current image and stops updating when you push. Images already in the registry stay.`,
+  "stopBuilding.noteOthers": (service: string) =>
+    `${service} keeps running its current image. Other sources push to the same image repository and can still update this service.`,
   "buildOptions.hint":
     "Where in the repository Zeabur Builder builds from, and the variables only the build can read.",
   "buildOptions.none": "No build variables yet. Add KEY=value lines below.",
@@ -7076,10 +7158,14 @@ export const en = {
   "files.saved": (name: string) => `Saved ${name}`,
   "files.unsaved": (name: string) => `${name} hasn't been saved`,
   "files.leaveBody": "If you leave, you'll lose your changes.",
-  "files.outOfReach": "Couldn't read these files",
+  "files.outOfReach": "Can't open this folder here",
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
+  "bucketFiles.httpsOnly": "Files can't be opened here yet",
+  "bucketFiles.httpsOnlyText": "This object storage accepts only HTTPS, which isn't supported yet.",
+  "bucketFiles.httpsOnlyConnection":
+    "Can't show connection details yet. This object storage accepts only HTTPS, which isn't supported yet.",
   "bucketFiles.gone": (bucket: string) => `The bucket ${bucket} is gone`,
   "bucketFiles.goneText": "Choose another bucket to see its files.",
   "bucketFiles.choose": "Choose a bucket",
@@ -7103,7 +7189,7 @@ export const en = {
   "files.keyElsewhere": (name: string) =>
     `This file can't be edited here. Open ${name} to view all its contents.`,
   "files.viaDebug": (name: string) =>
-    `The image has no tar, so only its mounted files can be browsed, through debug container ${name}.`,
+    `The image has no tar. Only files mounted in the debug container ${name} are available.`,
   "files.note.claim": (name: string) => `On disk ${name}, kept when the replica is replaced`,
   "files.note.configMap": (name: string) => `From config file ${name}, shared by all replicas`,
   "files.note.secret": (name: string) => `From secret ${name}, shared by all replicas`,
@@ -7139,9 +7225,8 @@ export const en = {
   "bucketFiles.refusedWhat": (bucket: string) => `Browsing the files in ${bucket}`,
   "sentence.files.kernel": () => "/proc, /sys and /dev are kernel interfaces, not ordinary files.",
   "sentence.files.kernel.fix": () => "Read them in the terminal.",
-  "sentence.files.imageUnreachable": (p: P) =>
-    `${p.path} is in the image's own files, which the debug container doesn't reach.`,
-  "sentence.files.imageUnreachable.fix": () => "Only mounted files can be read through it.",
+  "sentence.files.imageUnreachable": (p: P) => `The debug container can't reach ${p.path}.`,
+  "sentence.files.imageUnreachable.fix": () => "Choose a folder mounted in the debug container.",
   "sentence.files.secret": (p: P) => `This file is mounted from the secret ${p.secret}.`,
   "sentence.files.secret.fix": () => "Read its value in the secret's editor, after revealing it.",
   "sentence.files.configMapReadOnly": (p: P) => `These files come from config file ${p.object}.`,

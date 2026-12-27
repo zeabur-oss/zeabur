@@ -75,19 +75,19 @@ export function NumberInput({
   onValue,
   ...props
 }: Omit<ComponentProps<typeof Input>, "value" | "onChange" | "type" | "inputMode"> & {
-  value: number
-  onValue: (value: number) => void
+  value: number | undefined
+  onValue: (value: number, text: string) => void
 }) {
-  const [typed, setTyped] = useState(String(value))
+  const [typed, setTyped] = useState(String(value ?? ""))
   return (
     <Input
       {...props}
       type="text"
       inputMode="numeric"
-      value={Object.is(numberOfText(typed), value) ? typed : String(value)}
+      value={Object.is(numberOfText(typed), value) ? typed : String(value ?? "")}
       onChange={(event) => {
         setTyped(event.target.value)
-        onValue(numberOfText(event.target.value))
+        onValue(numberOfText(event.target.value), event.target.value)
       }}
     />
   )

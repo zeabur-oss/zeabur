@@ -1,0 +1,12 @@
+{
+  "objects": [
+    {
+      "target": {"kind": "Secret", "name": "shop-basic-auth"},
+      "write": {"type": "patch", "operations": [
+        {"op": "test", "path": "/metadata/resourceVersion", "value": "11"},
+        {"op": "add", "path": "/stringData"}
+      ]}
+    },
+    {"target": {"kind": "Ingress", "name": "shop"}}
+  ]
+}

@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: demo, resourceVersion: "41"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      containers:
+        - name: app
+          image: web:3
+          volumeMounts:
+            - {name: data, mountPath: /input}
+            - {name: data, mountPath: /output}
+      volumes:
+        - {name: data, emptyDir: {}}

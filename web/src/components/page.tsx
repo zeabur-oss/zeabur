@@ -18,7 +18,7 @@ export function LoadingRows({
   delay?: ComponentProps<typeof Skeleton>["delay"]
 }) {
   return (
-    <output className="flex flex-col gap-2" aria-live="polite">
+    <output className="flex flex-col gap-2">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} delay={delay} className="h-10 w-full" />

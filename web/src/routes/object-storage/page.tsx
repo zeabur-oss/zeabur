@@ -131,7 +131,9 @@ function Body({
       failing={needsAttention(store.status)}
       address={
         <>
-          <BarAddress text={endpointOf(connectable(store).connection)} mono />
+          {store.httpsOnly ? null : (
+            <BarAddress text={endpointOf(connectable(store).connection)} mono />
+          )}
           <BarAside>{kind}</BarAside>
         </>
       }

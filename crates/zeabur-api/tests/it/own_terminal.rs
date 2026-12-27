@@ -138,6 +138,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_session_says_where_to_open_a_terminal() {
+        let computer = Arc::new(Computer::default());
+        for (app, mode) in [(Some(&computer), "app"), (None, "command")] {
+            let (_, session) = send(&on(&cluster(), app), "GET", "/api/v1/session", None).await;
+            assert_eq!(session["ownTerminal"], mode);
+        }
+    }
+
+    #[tokio::test]
     async fn a_container_opens_in_the_terminal_app_with_the_windows_cluster() {
         let computer = Arc::new(Computer::default());
         let api = on(&cluster(), Some(&computer));

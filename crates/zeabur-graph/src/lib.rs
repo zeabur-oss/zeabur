@@ -9,6 +9,7 @@
 )]
 
 mod attribution;
+pub mod builds;
 mod connections;
 mod env;
 mod evidence;
@@ -29,7 +30,7 @@ mod workload;
 
 pub use attribution::{
     attribute, attribution, created_by_claim_template, ingress_backends, is_machinery_secret,
-    relations, spec_references,
+    is_ordinal, mounts_subpath, relations, spec_references,
 };
 pub use connections::{connections, data_store, named_hosts, names_host, readers};
 pub use env::{env, env_from};
@@ -39,7 +40,7 @@ pub use mounts::mounts;
 pub use network::{port_protocol, ports, with_node_addresses};
 pub use owners::owners;
 pub use ownership::{ObjectKey, OwnerGraph, controller_of, maintenance_of};
-pub use pods::{pods_of, summary as pod_summary};
+pub use pods::{WorkloadPods, pods_of, summary as pod_summary};
 pub use project::{endpoint, opened_port, project, project_with, provenance, with_http_routes};
 pub use snapshot::{DeclaredObject, OtherObject, OwnerObject, Snapshot};
 pub use workload::{

@@ -135,6 +135,14 @@ test("Overview and Networking say the same about a domain", async ({ page }) => 
   await expect(page.getByRole("main").getByText("No DNS record found")).toBeVisible()
 })
 
+test("a rule for Pods without labels says why it can't be added", async ({ page }) => {
+  await page.route("**/network-policy/presets?*", (route) => route.fulfill({ json: { items: [] } }))
+  await page.goto(url)
+  await page.getByTestId("reach-add").click()
+  await page.getByRole("menuitem", { name: "Isolate this service" }).click()
+  await expect(page.getByRole("main")).toContainText("the Pods of web have no labels")
+})
+
 test("a failed domain check can be retried and a missing result is inconclusive", async ({
   page,
 }) => {

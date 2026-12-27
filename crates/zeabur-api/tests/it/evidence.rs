@@ -209,9 +209,12 @@ mod tests {
                 });
                 let path = "/api/v1/projects/shop/services/deployment/web/evidence";
                 let (status, body) = send(&app(&cluster), "GET", path, None).await;
-                if status == StatusCode::SERVICE_UNAVAILABLE {
-                    // Without its history there is no text at all, only the reason.
-                    assert_eq!(resource, "replicasets.apps", "{body}");
+                if broken && resource != "events.events.k8s.io" {
+                    assert_eq!(
+                        status,
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "{resource}: {body}"
+                    );
                     continue;
                 }
                 assert_eq!(status, StatusCode::OK, "{body}");

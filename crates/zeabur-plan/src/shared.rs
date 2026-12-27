@@ -12,10 +12,8 @@ use k8s_openapi::api::core::v1::{ConfigMap, EnvFromSource, Secret};
 use serde_json::json;
 
 use crate::change::{DataKind, EnvImportChange};
-use crate::json::{add, pointer, read_at, remove, test};
-use crate::plan::{
-    ErrorKind, PlanError, Planner, container_at, error, workload_json, workload_target,
-};
+use crate::json::{add, read_at, remove, test};
+use crate::plan::{ErrorKind, PlanError, Planner, error};
 
 #[expect(
     clippy::multiple_inherent_impl,
@@ -24,9 +22,8 @@ use crate::plan::{
 impl Planner<'_> {
     pub(crate) fn env_import(&mut self, change: &EnvImportChange) -> Result<(), PlanError> {
         let reference = &change.workload;
-        let found = self.workload(reference)?;
-        Self::refuse_managed(found.meta(), reference.kind.as_str(), &reference.name)?;
-        let (container, position) = container_at(found, reference, change.container.as_deref())?;
+        let found = self.editable_workload(reference)?;
+        let target = self.container(found, reference, change.container.as_deref())?;
         let (field, kind) = match change.kind {
             DataKind::ConfigMap => ("configMapRef", "ConfigMap"),
             DataKind::Secret => ("secretRef", "Secret"),
@@ -38,12 +35,9 @@ impl Planner<'_> {
                 format!("There is no {kind} named {}.", change.name),
             ));
         }
-        let index = self.working(workload_target(found), workload_json(found)?);
-        self.impact.insert(reference.clone());
-        let mut base: Vec<&str> = reference.kind.pod_template_path().to_vec();
-        let position_text = position.to_string();
-        base.extend(["spec", "containers", &position_text, "envFrom"]);
-        let list = pointer(&base);
+        let (index, slot) = self.container_slot(found, &target)?;
+        let container = target.name;
+        let list = format!("{slot}/envFrom");
         let entries = read_at::<Vec<EnvFromSource>>(self.current(index), &list)?;
         let at = entries.as_ref().and_then(|e| {
             e.iter().position(|entry| {

@@ -334,3 +334,25 @@ test("an invitation whose copy the browser refuses is copied by hand", async ({ 
   await expect(invitation).toBeHidden()
   await expect(page.getByText("You haven't copied the link yet")).toBeHidden()
 })
+
+test("a page that loads behind an open dialog stays hidden from screen readers", async ({
+  page,
+}) => {
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await page.route("**/api/v1/cluster/nodes*", async (route) => {
+    await answered
+    await route.fallback()
+  })
+  await page.goto("/cluster")
+  await expect(page.getByRole("main").getByRole("status").first()).toBeVisible()
+  await page.keyboard.press("ControlOrMeta+k")
+  await expect(page.getByRole("dialog")).toBeVisible()
+  answer()
+  await expect(page.locator("main h1")).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1 })).toBeHidden()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+})

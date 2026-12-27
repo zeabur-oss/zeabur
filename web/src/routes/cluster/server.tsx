@@ -9,7 +9,7 @@ import type { ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import { isUnread, reading, type Schemas } from "@/api/client"
-import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { serverProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { LoadingRows } from "@/components/page"
 import { StatusPill } from "@/components/status"
@@ -18,15 +18,7 @@ import { useSentence, useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import {
-  MEMORY_PARTS,
-  memoryParts,
-  memoryPressure,
-  memoryScale,
-  nodeFill,
-  nodeReserved,
-  systemName,
-} from "@/model/node-health"
+import { memoryPressure, nodeFill, nodeReserved, systemName } from "@/model/node-health"
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
 import { AddServer } from "@/routes/cluster/server-add"
@@ -44,7 +36,6 @@ import { isMaintenance, Maintenance, MaintenanceUnread } from "@/routes/cluster/
 import { ServerSettings } from "@/routes/cluster/server-settings"
 import { Notes } from "@/routes/cluster/servers"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Stat, StatGroup } from "@zeabur-oss/design-system/components/stat"
@@ -110,7 +101,7 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
         ) : null}
         <Notes data={data} />
       </div>
-      <RunningServices server={node.name} stopped={stopped} />
+      <RunningServices key={node.name} node={node} stopped={stopped} />
       <ServerSettings node={node} servers={data.items} />
       <div id="server-system" className="scroll-mt-6">
         <Section id="server-system-title" title={t("node.system")}>
@@ -121,20 +112,30 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   )
 }
 
+/** The cluster's problems on this server, read only when it may have one. */
+function useServerProblems(node: NodeView, suspected: boolean) {
+  const query = serverProblemsQuery(node, suspected)
+  const read = reading(useQuery(query))
+  if (!query.enabled || read.state === "loading") return { problems: [], unchecked: false }
+  if (read.state === "failed") return { problems: [], unchecked: true }
+  return {
+    problems: read.data.items.filter((p) => p.nodes?.some((at) => at.name === node.name)),
+    unchecked: read.data.errors.length > 0,
+  }
+}
+
 /** The problems and the maintenance of this server, from the lists the cluster page shows. */
 function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
   const write = useSentence()
-  const here = (at: { name: string }) => at.name === node.name
-  const read = reading(useQuery(clusterProblemsQuery))
-  const listed = read.state === "known" ? read.data.items : []
-  const problems = listed.filter((problem) => problem.nodes?.some(here))
-  const unchecked =
-    read.state === "failed" || (read.state === "known" && read.data.errors.length > 0)
   const attention = data.attention.flatMap((group) => {
     const nodes = group.nodes.filter((at) => at.node === node.name)
     return nodes.length > 0 && !isMaintenance(group) ? [{ ...group, nodes }] : []
   })
+  const { problems, unchecked } = useServerProblems(
+    node,
+    attention.some((group) => group.problem),
+  )
   const items = nodeItems(t, write, { attention }, problems)
   const maintenance = node.issues.find(isMaintenance)
   if (problems.length + items.length === 0 && !maintenance && !unchecked) return null
@@ -202,7 +203,6 @@ function SystemFacts({ node }: { node: NodeView }) {
   return (
     <Card>
       <Facts>
-        <MemoryFact node={node} />
         <ReservedFact node={node} />
         {managesCluster(node) ? (
           <Fact label={t("node.purpose")}>{t("node.managesCluster")}</Fact>
@@ -235,37 +235,6 @@ function SystemFacts({ node }: { node: NodeView }) {
         <AddressFact address={node.internalIp} />
       </Facts>
     </Card>
-  )
-}
-
-/** The parts of the memory, which add up to the machine's. */
-function MemoryFact({ node }: { node: NodeView }) {
-  const t = useT()
-  const { memory } = useQuantityFormat()
-  const parts = memoryParts(node)
-  if (!parts) return null
-  const shown = MEMORY_PARTS.map((part, i) => ({
-    part,
-    text: t(`node.memory.${part}`, memory(parts[i] ?? 0)),
-  }))
-  const { reserve } = memoryScale(node)
-  return (
-    <Fact label={t("node.memory.parts")}>
-      <div className="flex min-w-0 flex-1 flex-col gap-2 py-1">
-        <MeterStack parts={parts} label={shown.map(({ text }) => text).join(t("common.sep"))} />
-        <ul aria-hidden="true" className="flex flex-wrap gap-x-4 gap-y-0.5 type-meta">
-          {shown.map(({ part, text }, i) => (
-            <li key={part} className="flex items-center gap-1.5">
-              <span className={cn("size-2 shrink-0 rounded-full", meterPartTone(i))} />
-              {text}
-            </li>
-          ))}
-        </ul>
-        {reserve > 0 ? (
-          <p className="type-meta text-secondary">{t("node.memory.reserve", memory(reserve))}</p>
-        ) : null}
-      </div>
-    </Fact>
   )
 }
 

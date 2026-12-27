@@ -1,5 +1,6 @@
 // A service from a container image: the "Docker image" form, sent as one `createImageService`
 // change. The server makes its objects.
+import { registryPath } from "@/model/builds"
 import { parseDotenv } from "@/model/env-edit"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
@@ -50,14 +51,13 @@ export const newImageService = (): ImageService => ({
 
 const NAME = rules["ImageServiceChange.name"]
 const IMAGE = new RegExp(rules["ImageServiceChange.image"].pattern)
+const COMPONENT = /^[a-z0-9]+(?:(?:[.]|_{1,2}|-+)[a-z0-9]+)*$/
 const HOST = /^(?=.{1,253}$)([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /** The repository's last path segment, without tag or digest. */
 function repository(image: string): string {
-  const withoutDigest = image.split("@")[0] ?? ""
-  const last = withoutDigest.split("/").at(-1) ?? ""
-  return last.split(":")[0] ?? ""
+  return registryPath(image).path.split("/").at(-1) ?? ""
 }
 
 /** Whether the reference pins a tag or a digest; without one the registry serves `latest`. */
@@ -83,7 +83,12 @@ export type FieldProblem = "empty" | "invalid" | "long" | "taken"
 export function imageProblem(image: string): "empty" | "invalid" | undefined {
   const value = image.trim()
   if (value === "") return "empty"
-  return IMAGE.test(value) ? undefined : "invalid"
+  if (!IMAGE.test(value)) return "invalid"
+  return registryPath(value)
+    .path.split("/")
+    .every((part) => COMPONENT.test(part))
+    ? undefined
+    : "invalid"
 }
 
 export function serviceNameProblem(
