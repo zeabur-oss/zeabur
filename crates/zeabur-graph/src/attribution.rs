@@ -659,6 +659,26 @@ fn local(key: &ObjectKey) -> LocalObjectRef {
     LocalObjectRef::new(&key.group, &key.kind, &key.name)
 }
 
+/// Whether every backend, including the default, is a Service accepted by name.
+pub fn ingress_routes_only_to<'a>(
+    ingress: &'a Ingress,
+    mut accepts: impl FnMut(&'a str) -> bool,
+) -> bool {
+    let Some(spec) = &ingress.spec else {
+        return false;
+    };
+    let paths = spec
+        .rules
+        .iter()
+        .flatten()
+        .filter_map(|rule| rule.http.as_ref())
+        .flat_map(|http| &http.paths)
+        .map(|path| &path.backend);
+    spec.default_backend.iter().chain(paths).all(|backend| {
+        backend.resource.is_none() && backend.service.as_ref().is_some_and(|s| accepts(&s.name))
+    })
+}
+
 /// The Services an Ingress routes to, with the field path naming each.
 #[must_use]
 pub fn ingress_backends(ingress: &Ingress) -> Vec<(&str, String)> {

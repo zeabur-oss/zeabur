@@ -70,9 +70,12 @@ export function diskOf(
   const known = (listItems(storage?.claims) ?? []).filter((c) =>
     claimBehind(service, mount, c.claim),
   )
+  const claims = known.map((c) => c.claim)
+  const first = claimOf(mount)
+  if (claims.length === 0 && claimBehind(service, mount, first)) claims.push(first)
   const storageClass = classNamed(storage, mount.storageClass)
   return {
-    claims: known.length > 0 ? known.map((c) => c.claim) : [claimOf(mount)],
+    claims,
     storageClass,
     unlimited: sharesServer(known, storageClass),
     size: mount.size ?? undefined,

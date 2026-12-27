@@ -269,6 +269,29 @@ pub(crate) fn show_chooser(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Whether the app already runs. If so, it is asked to show its chooser.
+///
+/// `enableGTKAppId` in `tauri.conf.json` makes the app a unique [`gtk::gio::Application`]. Without
+/// a session bus, each launch is an app of its own.
+#[cfg(target_os = "linux")]
+pub(crate) fn show_running_app() -> bool {
+    use gtk::gio::prelude::*;
+    use gtk::gio::{Application, Cancellable};
+
+    let Some(app) = Application::default().filter(ApplicationExt::is_remote) else {
+        return false;
+    };
+    app.activate();
+    // Another thread sends the message, and this process is about to end.
+    if let Some(Err(err)) = app
+        .dbus_connection()
+        .map(|bus| bus.flush_sync(Cancellable::NONE))
+    {
+        crate::output::warn(&format!("cannot reach the running app: {err}"));
+    }
+    true
+}
+
 /// Size, title bar and starting place of a cluster window: a little below and right of the last
 /// one, so it does not hide it.
 pub(crate) fn cluster_window<'a>(
@@ -300,8 +323,11 @@ pub(crate) fn cluster_window<'a>(
 )]
 pub(crate) fn on_run_event(
     #[cfg_attr(
-        not(target_os = "macos"),
-        expect(unused_variables, reason = "only macOS opens the chooser again")
+        windows,
+        expect(
+            unused_variables,
+            reason = "on Windows the plugin opens the chooser again"
+        )
     )]
     app: &AppHandle,
     event: RunEvent,
@@ -316,6 +342,13 @@ pub(crate) fn on_run_event(
             has_visible_windows: false,
             ..
         } => {
+            if let Err(err) = show_chooser(app) {
+                crate::output::warn(&format!("cannot open the chooser: {err}"));
+            }
+        }
+        // It comes at the start and for each later launch.
+        #[cfg(target_os = "linux")]
+        RunEvent::Ready => {
             if let Err(err) = show_chooser(app) {
                 crate::output::warn(&format!("cannot open the chooser: {err}"));
             }
