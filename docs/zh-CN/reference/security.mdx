@@ -30,15 +30,21 @@ Kubernetes 的角色只能允许或拒绝整类对象。Chart 另外安装了准
 
 | 对象 | 项目里不能使用 |
 |---|---|
-| Service | `externalIPs`、服务器自己在用的负载均衡器端口（例如 `22` 或 `6443`），以及 `svccontroller.k3s.cattle.io` 开头的 annotation |
-| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 开源版不认识的类型，以及其他 Namespace 的对象名称 |
-| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 选项、`TraefikService`、没有 host 的规则，以及 Zeabur 开源版和 Zeabur Identity 的域名（写在 cert-manager 的 annotation 里也不行） |
+| Service | `externalIPs`、服务器自己在用的负载均衡器端口（例如 `22` 或 `6443`）、`svccontroller.k3s.cattle.io` 开头的 annotation，以及其他 Namespace 的 Traefik 配置 |
+| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 开源版不认识的类型，以及其他 Namespace 的对象名称。错误页面只能来自同一个 Namespace 的 Service |
+| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 选项、指向 Service 以外对象的 HTTPRoute、没有 host 的规则，以及 Zeabur 开源版和 Zeabur Identity 的域名（写在 cert-manager 的 annotation 里也不行） |
 | Pod 和工作负载 | `system-` 开头的 PriorityClass |
 | SeaweedFS 的存储桶和访问密钥 | 其他 Namespace 的对象存储 |
 
 成员需要其中一项时，可以请管理员创建。域名规则对管理员也有效。
 
-策略安装前就在项目里的对象会继续运行，成员也还能修改这些对象的其他配置。要列出这些对象，运行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。
+#### 策略安装前已有的对象
+
+策略安装前就在项目里的对象会继续运行，成员也还能修改这些对象的其他配置。安装或升级 chart 后，请管理员检查一次：
+
+1. 运行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。`project-rules` 这一项会列出每个对象，以及策略现在不接受的配置。
+2. 向项目成员确认这个对象的用途。项目确实需要那项配置时，保持原样即可。
+3. 不需要的话，就移除那项配置或删除对象。移除之后，成员无法自己加回去。
 
 服务器还有其他端口要保留时，加到 chart 的 `projectRules.reservedLoadBalancerPorts`。
 
@@ -393,8 +399,10 @@ RKE2 需要把路径中的 `k3s` 换成 `rke2`。`watch` 开始时记录一条 `
 - 不能使用涵盖这些域名的通配符域名。例如 Zeabur 开源版使用 `zeabur.example.com` 时，策略会阻止 `*.example.com`。
 - Ingress 的每条规则都必须填写 `host`，HTTPRoute 至少要有一个 `hostnames`。路由未填写域名时，会接收每个域名的请求，包括 Zeabur 开源版的域名。
 - Ingress 不能设置 `spec.defaultBackend`。默认后端会接收所有没有规则的域名的请求。
+- cert-manager 的 `cert-manager.io/alt-names` 和 `cert-manager.io/common-name` annotation 也不能填写这些域名。
+- 路径不能包含反引号或双引号，HTTPRoute 匹配的请求头和查询参数也一样。`traefik.ingress.kubernetes.io/router.pathmatcher` annotation 只能是 `Path`、`PathPrefix` 或 `PathRegexp`。
 
-策略直接读取这两个 Namespace 的路由，Zeabur 开源版或 Zeabur Identity 更换域名时，不用修改策略。带有 `zeabur.com/platform: "true"` 标签的 Namespace 可以不填写域名，但同样不能使用 Zeabur 开源版和 Zeabur Identity 的域名。只修改标签或 annotation、未改动 `spec` 的更新不检查。管理员也受这条策略限制。
+策略直接读取这两个 Namespace 的路由，Zeabur 开源版或 Zeabur Identity 更换域名时，不用修改策略。带有 `zeabur.com/platform: "true"` 标签的 Namespace 可以不填写域名，但同样不能使用 Zeabur 开源版和 Zeabur Identity 的域名。更新时如果没有改动 `spec` 和上面这些 annotation，策略就不检查。管理员也受这条策略限制。
 
 策略只在写入时检查，安装前已有的路由会保留。使用以下命令找出使用 Zeabur 开源版域名或未填写域名的 Ingress，再自行处理：
 

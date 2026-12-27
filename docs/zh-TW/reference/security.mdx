@@ -30,15 +30,21 @@ Kubernetes 的角色只能允許或拒絕整類物件。Chart 另外安裝了准
 
 | 物件 | 專案裡不能用 |
 |---|---|
-| Service | `externalIPs`、伺服器自己在用的負載平衡器連接埠（例如 `22` 或 `6443`），以及 `svccontroller.k3s.cattle.io` 開頭的 annotation |
-| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 開源版不認得的類型，以及其他 Namespace 的物件名稱 |
-| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 選項、`TraefikService`、沒有 host 的規則，以及 Zeabur 開源版和 Zeabur Identity 的網域（寫在 cert-manager 的 annotation 裡也不行） |
+| Service | `externalIPs`、伺服器自己在用的負載平衡器連接埠（例如 `22` 或 `6443`）、`svccontroller.k3s.cattle.io` 開頭的 annotation，以及其他 Namespace 的 Traefik 設定 |
+| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 開源版不認得的類型，以及其他 Namespace 的物件名稱。錯誤頁面只能來自同一個 Namespace 的 Service |
+| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 選項、導向 Service 以外物件的 HTTPRoute、沒有 host 的規則，以及 Zeabur 開源版和 Zeabur Identity 的網域（寫在 cert-manager 的 annotation 裡也不行） |
 | Pod 和工作負載 | `system-` 開頭的 PriorityClass |
 | SeaweedFS 的儲存貯體和存取金鑰 | 其他 Namespace 的物件儲存 |
 
 成員需要其中一項時，可以請管理員建立。網域的規則對管理員也有效。
 
-政策安裝前就在專案裡的物件會繼續執行，成員也還能修改這些物件的其他設定。要列出這些物件，執行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。
+#### 政策安裝前就有的物件
+
+政策安裝前就在專案裡的物件會繼續執行，成員也還能修改這些物件的其他設定。安裝或升級 chart 後，請管理員檢查一次：
+
+1. 執行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。`project-rules` 這一項會列出每個物件，以及政策現在不接受的設定。
+2. 問專案成員這個物件的用途。專案真的需要那項設定時，保留原樣就好。
+3. 不需要的話，就移除那項設定或刪除物件。移除之後，成員無法自己加回去。
 
 伺服器還有其他連接埠要保留時，加到 chart 的 `projectRules.reservedLoadBalancerPorts`。
 
@@ -393,8 +399,10 @@ RKE2 把路徑裡的 `k3s` 換成 `rke2`。`watch` 開始時記一筆 `ResponseS
 - 不能用涵蓋這些網域的萬用網域。例如 Zeabur 開源版在 `zeabur.example.com` 時，政策會擋下 `*.example.com`。
 - Ingress 的每條規則都要寫 `host`，HTTPRoute 至少要有一個 `hostnames`。路由沒寫網域時，會接下每個網域的請求，包括 Zeabur 開源版的。
 - Ingress 不能設 `spec.defaultBackend`。預設後端會接下所有沒有規則的網域的請求。
+- cert-manager 的 `cert-manager.io/alt-names` 和 `cert-manager.io/common-name` annotation 也不能寫這些網域。
+- 路徑不能有反引號或雙引號，HTTPRoute 比對的標頭和查詢參數也一樣。`traefik.ingress.kubernetes.io/router.pathmatcher` annotation 只能是 `Path`、`PathPrefix` 或 `PathRegexp`。
 
-政策直接讀這兩個 Namespace 的路由，Zeabur 開源版或 Zeabur Identity 換網域時不用改政策。帶有 `zeabur.com/platform: "true"` 標籤的 Namespace 可以不寫網域，但一樣不能用 Zeabur 開源版和 Zeabur Identity 的網域。只改標籤或 annotation、沒動 `spec` 的更新不檢查。管理員也受這條政策限制。
+政策直接讀這兩個 Namespace 的路由，Zeabur 開源版或 Zeabur Identity 換網域時不用改政策。帶有 `zeabur.com/platform: "true"` 標籤的 Namespace 可以不寫網域，但一樣不能用 Zeabur 開源版和 Zeabur Identity 的網域。更新時如果沒動 `spec` 和上面這些 annotation，政策就不檢查。管理員也受這條政策限制。
 
 政策只在寫入時檢查，安裝前就有的路由會留著。用下面的指令找出用到 Zeabur 開源版網域或沒寫網域的 Ingress，再自己處理：
 

@@ -30,15 +30,21 @@ Kubernetes roles allow or deny an entire kind of object. The chart also installs
 
 | Object | Refused in a project |
 |---|---|
-| Service | `externalIPs`, a load balancer port that the servers use themselves, such as `22` or `6443`, and the `svccontroller.k3s.cattle.io` annotations |
-| Traefik Middleware | `plugin`, `forwardAuth`, `rateLimit.redis`, types that Zeabur OSS doesn't recognize, and names of objects in other namespaces |
-| Ingress and HTTPRoute | Middlewares and TLS options from other namespaces, a `TraefikService`, a rule without a host, and the domains of Zeabur OSS and Zeabur Identity, including in cert-manager's annotations |
+| Service | `externalIPs`, a load balancer port that the servers use themselves, such as `22` or `6443`, the `svccontroller.k3s.cattle.io` annotations, and Traefik settings from other namespaces |
+| Traefik Middleware | `plugin`, `forwardAuth`, `rateLimit.redis`, types that Zeabur OSS doesn't recognize, and names of objects in other namespaces. Error pages can come only from a Service in the same namespace |
+| Ingress and HTTPRoute | Middlewares and TLS options from other namespaces, an HTTPRoute backend that isn't a Service, a rule without a host, and the domains of Zeabur OSS and Zeabur Identity, including in cert-manager's annotations |
 | Pods and workloads | Priority classes that start with `system-` |
 | SeaweedFS buckets and access keys | An object store in another namespace |
 
 When a member needs one of these, an administrator can create the object. The rules for domains apply to administrators too.
 
-Objects that were in a project before the policies were installed keep running, and members can still edit their other fields. To list these objects, run [`zeaburctl doctor`](./zeaburctl.mdx#doctor).
+#### Objects from before the policies
+
+Objects that were in a project before the policies were installed keep running, and members can still edit their other fields. As an administrator, go through them once after you install or upgrade the chart:
+
+1. Run [`zeaburctl doctor`](./zeaburctl.mdx#doctor). The `project-rules` check names each object and the setting that the policies refuse now.
+2. Ask the project's members what the object is for. If the project needs the setting, leave the object as it is.
+3. Otherwise, remove the setting, or delete the object. A member can't add the setting back.
 
 To reserve more ports on your servers, add them to `projectRules.reservedLoadBalancerPorts` in the chart's values.
 
@@ -394,8 +400,10 @@ Developers can create Ingress and HTTPRoute objects in their projects. Without r
 - It doesn't use a wildcard domain covering those domains. For example, if Zeabur OSS uses `zeabur.example.com`, the policy blocks `*.example.com`.
 - Every Ingress rule specifies a `host`, and every HTTPRoute has at least one `hostnames` entry. A route without a domain accepts requests for every domain, including Zeabur OSS's.
 - No Ingress sets `spec.defaultBackend`. A default backend accepts requests for every domain that no rule names.
+- cert-manager's annotations `cert-manager.io/alt-names` and `cert-manager.io/common-name` don't name one of these domains either.
+- Paths have no backtick or double quotation mark, and neither do the headers and query parameters that an HTTPRoute matches. The annotation `traefik.ingress.kubernetes.io/router.pathmatcher` is `Path`, `PathPrefix`, or `PathRegexp`.
 
-The policy reads the routes directly from these two namespaces. It doesn't need updating when Zeabur OSS or Zeabur Identity changes domains. Namespaces labeled `zeabur.com/platform: "true"` can omit domains, but still can't use Zeabur OSS's or Zeabur Identity's domains. The policy doesn't check updates that change only labels or annotations and leave `spec` alone. The policy also applies to administrators.
+The policy reads the routes directly from these two namespaces. It doesn't need updating when Zeabur OSS or Zeabur Identity changes domains. Namespaces labeled `zeabur.com/platform: "true"` can omit domains, but still can't use Zeabur OSS's or Zeabur Identity's domains. The policy doesn't check updates that leave `spec` and the annotations above alone. The policy also applies to administrators.
 
 The policy only checks writes. Routes that existed before installation remain. Use this command to find Ingress objects that use Zeabur OSS's domains or don't specify a domain, then fix them by hand:
 
