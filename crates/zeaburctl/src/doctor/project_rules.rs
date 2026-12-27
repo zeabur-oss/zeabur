@@ -92,7 +92,7 @@ struct Middleware {
     #[serde(rename = "rateLimit")]
     rate_limit: Option<RateLimit>,
     #[serde(flatten)]
-    other: BTreeMap<String, IgnoredAny>,
+    other: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -200,8 +200,8 @@ fn list(value: &str) -> impl Iterator<Item = &str> {
 fn names_another(value: &str, namespace: &str) -> bool {
     let own = format!("{namespace}-");
     list(value).any(|name| {
-        !matches!(name, "" | "default")
-            && !(name.starts_with(&own) && name.ends_with("@kubernetescrd"))
+        !(matches!(name, "" | "default")
+            || name.starts_with(&own) && name.ends_with("@kubernetescrd"))
     })
 }
 
@@ -503,6 +503,91 @@ impl Reader<'_> {
         }
     }
 
+    async fn routes(&mut self, hosts: &Hosts) {
+        self.look(
+            &ResourceRef::of::<Ingress>(),
+            |ingress: &Ingress, namespace| {
+                let mut found = of_ingress(ingress, namespace);
+                if hosts.checked {
+                    found.extend(matches_of_ingress(ingress));
+                }
+                found.extend(hosts.taken(&domains(ingress)));
+                found
+            },
+            |i| &i.metadata,
+        )
+        .await;
+        self.look_at_spec(&http_routes(), |route: &Route, _| {
+            let mut found: Vec<String> = of_route(route).into_iter().collect();
+            if hosts.checked {
+                found.extend(matches_of_route(route));
+            }
+            found.extend(hosts.taken(&route.hostnames));
+            found
+        })
+        .await;
+    }
+
+    async fn custom_resources(&mut self) {
+        for group in ["traefik.io", "traefik.containo.us"] {
+            let middlewares = ResourceRef::new(group, "v1alpha1", "middlewares", "Middleware");
+            self.look_at_spec(&middlewares, of_middleware).await;
+        }
+        for (resource, kind) in [
+            ("buckets", "Bucket"),
+            ("s3credentials", "S3Credentials"),
+            ("s3identities", "S3Identity"),
+            ("s3policies", "S3Policy"),
+            ("s3policybindings", "S3PolicyBinding"),
+        ] {
+            let users = ResourceRef::new("seaweed.seaweedfs.com", "v1", resource, kind);
+            self.look_at_spec(&users, of_store_user).await;
+        }
+    }
+
+    async fn look_at_spec<S: DeserializeOwned>(
+        &mut self,
+        resource: &ResourceRef,
+        rule: impl Fn(&S, &str) -> Vec<String> + Send + Sync,
+    ) {
+        self.look(
+            resource,
+            |object: &Custom<S>, namespace| {
+                let spec = object.spec.as_ref();
+                spec.map_or_else(Vec::new, |spec| rule(spec, namespace))
+            },
+            |object| &object.metadata,
+        )
+        .await;
+    }
+
+    async fn workloads(&mut self) {
+        self.pods_of(|d: &Deployment| template(d.spec.as_ref().map(|s| &s.template)))
+            .await;
+        self.pods_of(|s: &StatefulSet| template(s.spec.as_ref().map(|s| &s.template)))
+            .await;
+        self.pods_of(|d: &DaemonSet| template(d.spec.as_ref().map(|s| &s.template)))
+            .await;
+        self.pods_of(|j: &Job| template(j.spec.as_ref().map(|s| &s.template)))
+            .await;
+        self.pods_of(|c: &CronJob| {
+            let job = c.spec.as_ref()?.job_template.spec.as_ref()?;
+            template(Some(&job.template))
+        })
+        .await;
+        self.pods_of(|p: &Pod| {
+            // A pod of a workload is named by its workload; one of an operator is not.
+            let of_workload = controller_of(&p.metadata).is_some_and(|owner| {
+                matches!(
+                    owner.kind.as_str(),
+                    "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job"
+                )
+            });
+            p.spec.as_ref().filter(|_| !of_workload)
+        })
+        .await;
+    }
+
     async fn pods_of<K>(&mut self, spec: impl Fn(&K) -> Option<&PodSpec> + Send + Sync)
     where
         K: zeabur_kube::k8s_openapi::Metadata<Ty = ObjectMeta>
@@ -519,12 +604,22 @@ impl Reader<'_> {
     }
 }
 
-fn template(template: Option<&PodTemplateSpec>) -> Option<&PodSpec> {
-    template?.spec.as_ref()
+/// What `zeabur-system-hosts` keeps for the system.
+struct Hosts {
+    /// Whether the policy is there. Without it, a route may take any domain.
+    checked: bool,
+    system: BTreeSet<String>,
 }
 
-const fn custom<S>(object: &Custom<S>) -> &ObjectMeta {
-    &object.metadata
+impl Hosts {
+    fn taken(&self, names: &[String]) -> Option<String> {
+        system_domain(names, &self.system)
+            .map(|name| format!("names {name}, a domain of Zeabur's own services"))
+    }
+}
+
+fn template(template: Option<&PodTemplateSpec>) -> Option<&PodSpec> {
+    template?.spec.as_ref()
 }
 
 /// The namespaces whose routes hold the domains of the system, from the policy's bindings; `None`
@@ -621,114 +716,17 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
             BTreeSet::new()
         }
     };
-    // Without `zeabur-system-hosts`, a route may take any domain.
-    let hosts = !system.is_empty();
-    let taken = |names: &[String]| {
-        system_domain(names, &domains_of_system)
-            .map(|name| format!("names {name}, a domain of Zeabur's own services"))
+    let hosts = Hosts {
+        checked: !system.is_empty(),
+        system: domains_of_system,
     };
-
     reader
         .look(&ResourceRef::of::<Service>(), of_service, |s| &s.metadata)
         .await;
-    reader
-        .look(
-            &ResourceRef::of::<Ingress>(),
-            |ingress: &Ingress, namespace| {
-                let mut found = of_ingress(ingress, namespace);
-                if hosts {
-                    found.extend(matches_of_ingress(ingress));
-                }
-                found.extend(taken(&domains(ingress)));
-                found
-            },
-            |i| &i.metadata,
-        )
-        .await;
-    reader
-        .look(
-            &http_routes(),
-            |route: &Custom<Route>, _| {
-                let Some(route) = &route.spec else {
-                    return Vec::new();
-                };
-                let mut found: Vec<String> = of_route(route).into_iter().collect();
-                if hosts {
-                    found.extend(matches_of_route(route));
-                }
-                found.extend(taken(&route.hostnames));
-                found
-            },
-            custom,
-        )
-        .await;
-    reader.certificates(&domains_of_system).await;
-    for group in ["traefik.io", "traefik.containo.us"] {
-        reader
-            .look(
-                &ResourceRef::new(group, "v1alpha1", "middlewares", "Middleware"),
-                |object: &Custom<Middleware>, namespace| {
-                    object
-                        .spec
-                        .as_ref()
-                        .map(|spec| of_middleware(spec, namespace))
-                        .unwrap_or_default()
-                },
-                custom,
-            )
-            .await;
-    }
-    for (resource, kind) in [
-        ("buckets", "Bucket"),
-        ("s3credentials", "S3Credentials"),
-        ("s3identities", "S3Identity"),
-        ("s3policies", "S3Policy"),
-        ("s3policybindings", "S3PolicyBinding"),
-    ] {
-        reader
-            .look(
-                &ResourceRef::new("seaweed.seaweedfs.com", "v1", resource, kind),
-                |object: &Custom<StoreUser>, namespace| {
-                    object
-                        .spec
-                        .as_ref()
-                        .map(|spec| of_store_user(spec, namespace))
-                        .unwrap_or_default()
-                },
-                custom,
-            )
-            .await;
-    }
-    reader
-        .pods_of(|d: &Deployment| template(d.spec.as_ref().map(|s| &s.template)))
-        .await;
-    reader
-        .pods_of(|s: &StatefulSet| template(s.spec.as_ref().map(|s| &s.template)))
-        .await;
-    reader
-        .pods_of(|d: &DaemonSet| template(d.spec.as_ref().map(|s| &s.template)))
-        .await;
-    reader
-        .pods_of(|j: &Job| template(j.spec.as_ref().map(|s| &s.template)))
-        .await;
-    reader
-        .pods_of(|c: &CronJob| {
-            let job = c.spec.as_ref()?.job_template.spec.as_ref()?;
-            template(Some(&job.template))
-        })
-        .await;
-    reader
-        .pods_of(|p: &Pod| {
-            // A pod of a workload is named by its workload; one of an operator is not.
-            let of_workload = controller_of(&p.metadata).is_some_and(|owner| {
-                matches!(
-                    owner.kind.as_str(),
-                    "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job"
-                )
-            });
-            p.spec.as_ref().filter(|_| !of_workload)
-        })
-        .await;
+    reader.routes(&hosts).await;
+    reader.certificates(&hosts.system).await;
+    reader.custom_resources().await;
+    reader.workloads().await;
 
     let mut check = reader.check;
     if check.status == Status::Warning {
@@ -835,8 +833,10 @@ mod tests {
     }
 
     fn cases() -> Vec<(Value, &'static str)> {
-        let service = |spec: Value| object("v1", "Service", "shop", &spec);
-        let middleware = |spec: Value| object("traefik.io/v1alpha1", "Middleware", "shop", &spec);
+        route_cases().into_iter().chain(other_cases()).collect()
+    }
+
+    fn route_cases() -> Vec<(Value, &'static str)> {
         let ingress = |host: &str| {
             object(
                 "networking.k8s.io/v1",
@@ -845,36 +845,7 @@ mod tests {
                 &json!({"rules": [{"host": host}]}),
             )
         };
-        let pods = json!({"containers": [], "priorityClassName": "system-node-critical"});
         vec![
-            (
-                service(json!({"externalIPs": ["192.0.2.1"]})),
-                "Service shop/x has externalIPs",
-            ),
-            (
-                service(json!({"type": "LoadBalancer", "ports": [{"port": 6443}]})),
-                "Service shop/x opens port 6443 of the servers",
-            ),
-            (
-                noted(
-                    service(json!({})),
-                    "svccontroller.k3s.cattle.io/tolerations",
-                    "[]",
-                ),
-                "Service shop/x has the annotation svccontroller.k3s.cattle.io/tolerations",
-            ),
-            (
-                middleware(json!({"plugin": {"any": {}}})),
-                "Middleware shop/x is of the type plugin",
-            ),
-            (
-                middleware(json!({"rateLimit": {"average": 1, "redis": {"endpoints": []}}})),
-                "Middleware shop/x counts in Redis",
-            ),
-            (
-                middleware(json!({"chain": {"middlewares": [{"name": "a", "namespace": "ops"}]}})),
-                "Middleware shop/x names an object of another namespace",
-            ),
             (
                 noted(
                     ingress("www.example.com"),
@@ -901,10 +872,6 @@ mod tests {
                         [{"kind": "TraefikService", "name": "a"}]}]}),
                 ),
                 "HTTPRoute shop/x leads to an object that is no Service",
-            ),
-            (
-                middleware(json!({"errors": {"service": {"name": "web", "middlewares": []}}})),
-                "Middleware shop/x takes error pages from more than a Service of its namespace",
             ),
             (
                 object(
@@ -952,6 +919,46 @@ mod tests {
                     &json!({"rules": []}),
                 ),
                 "HTTPRoute shop/x takes requests of every domain",
+            ),
+        ]
+    }
+
+    fn other_cases() -> Vec<(Value, &'static str)> {
+        let service = |spec: Value| object("v1", "Service", "shop", &spec);
+        let middleware = |spec: Value| object("traefik.io/v1alpha1", "Middleware", "shop", &spec);
+        let pods = json!({"containers": [], "priorityClassName": "system-node-critical"});
+        vec![
+            (
+                service(json!({"externalIPs": ["192.0.2.1"]})),
+                "Service shop/x has externalIPs",
+            ),
+            (
+                service(json!({"type": "LoadBalancer", "ports": [{"port": 6443}]})),
+                "Service shop/x opens port 6443 of the servers",
+            ),
+            (
+                noted(
+                    service(json!({})),
+                    "svccontroller.k3s.cattle.io/tolerations",
+                    "[]",
+                ),
+                "Service shop/x has the annotation svccontroller.k3s.cattle.io/tolerations",
+            ),
+            (
+                middleware(json!({"plugin": {"any": {}}})),
+                "Middleware shop/x is of the type plugin",
+            ),
+            (
+                middleware(json!({"rateLimit": {"average": 1, "redis": {"endpoints": []}}})),
+                "Middleware shop/x counts in Redis",
+            ),
+            (
+                middleware(json!({"chain": {"middlewares": [{"name": "a", "namespace": "ops"}]}})),
+                "Middleware shop/x names an object of another namespace",
+            ),
+            (
+                middleware(json!({"errors": {"service": {"name": "web", "middlewares": []}}})),
+                "Middleware shop/x takes error pages from more than a Service of its namespace",
             ),
             (
                 owned(object("v1", "Pod", "shop", &pods), "Cluster"),
