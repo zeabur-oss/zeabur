@@ -1,0 +1,63 @@
+name: Bucket Files measurement
+on:
+  push:
+    branches: [measure/bucket-forward]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bucket-files-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [fix/upload-target, main]
+    steps:
+      - name: Check out source
+        id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Check out only the measurement from the push
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: harness
+          sparse-checkout: /measure.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        with:
+          rust-cache: true
+      - name: Measure Files on ${{ matrix.ref }}
+        timeout-minutes: 41
+        env:
+          MEASURE_REF: ${{ matrix.ref }}
+          MEASURE_SHA: ${{ steps.source.outputs.commit }}
+          RESULTS: ${{ runner.temp }}/bucket-results
+        run: nix develop -c bash harness/measure.sh
+      - name: Publish available rows
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/bucket-results/summary.md"
+          if [[ -s "$report" ]]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Setup stopped before any samples were recorded.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep results even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bucket-${{ strategy.job-index }}-${{ steps.source.outputs.commit }}
+          path: ${{ runner.temp }}/bucket-results
+          if-no-files-found: warn
+          retention-days: 7
