@@ -1,5 +1,5 @@
 // Fails on any use of a declaration marked `@deprecated` (TypeScript suggestions 6385 and 6387).
-// Usage: bun scripts/check-deprecated.ts <project dir>... Each directory has a tsconfig.json; its
+// Usage: bun run check:deprecated [extra project dirs...]. Each directory has a tsconfig.json; its
 // project references are followed, and its own typescript package is used.
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"

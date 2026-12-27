@@ -1,0 +1,3 @@
+# Keep the generated modules in fallow’s import graph despite .gitignore.
+!/src/api/zeabur.ts
+!/src/api/rules.ts

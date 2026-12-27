@@ -1,14 +1,14 @@
 //! The API's description and the web client made from it: `zeabur-api`'s test writes
 //! `crates/zeabur-api/openapi.yaml` when `ZEABUR_UPDATE_OPENAPI` is set, and `bun run gen:api`
-//! turns it into `web/src/api/zeabur.ts` and the field rules `web/src/api/rules.ts`. CI fails
-//! when any of them is stale.
+//! turns it into `web/src/api/zeabur.ts` and the field rules `web/src/api/rules.ts`. Only the
+//! description is committed and checked for drift in CI.
 
 use std::path::{Path, PathBuf};
 
 use crate::output;
 use crate::process::{BUILD, Cmd, on_path};
 
-/// Rewrites both files from the handlers.
+/// Updates the description from the handlers and refreshes the local web client.
 pub(crate) fn generate() -> Result<(), String> {
     if !on_path("bun") {
         return Err("bun is not on PATH; run this inside `nix develop`".to_owned());
