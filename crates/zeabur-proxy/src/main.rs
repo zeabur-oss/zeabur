@@ -132,7 +132,7 @@ async fn run(args: Args) -> Result<(), String> {
     let metrics = backend("metrics", args.metrics_url, MetricsLimits::default())?;
     let tls = match (args.tls_cert, args.tls_key) {
         (Some(cert), Some(key)) => Some(tokio_rustls::TlsAcceptor::from(Arc::new(
-            zeabur_proxy::tls::Reloading::new(cert, key)?.config(),
+            zeabur_proxy::tls::Reloading::new(cert, key)?.config()?,
         ))),
         (None, None) => {
             tracing::warn!("no TLS certificate: serving plain HTTP");
