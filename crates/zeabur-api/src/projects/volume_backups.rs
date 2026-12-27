@@ -259,6 +259,7 @@ fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change
     };
     if kept && destination.is_none() {
         return Ok(Change::Data {
+            resource_version: None,
             kind: DataKind::Secret,
             name: name.to_owned(),
             changes: values

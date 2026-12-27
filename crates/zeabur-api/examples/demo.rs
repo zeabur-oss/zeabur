@@ -1203,6 +1203,14 @@ fn state() -> State {
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
         place(&mut project.pods);
+        for meta in project
+            .config_maps
+            .iter_mut()
+            .map(|c| &mut c.metadata)
+            .chain(project.secrets.iter_mut().map(|s| &mut s.secret.metadata))
+        {
+            meta.resource_version.get_or_insert_with(|| "1".to_owned());
+        }
         objects.insert(project.namespace.clone(), project);
     }
     nightly_runs(&mut objects);

@@ -5018,6 +5018,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/placement":
     get:
       tags:
@@ -10318,6 +10323,11 @@ components:
             type: string
             enum:
             - data
+          resourceVersion:
+            type:
+            - string
+            - "null"
+            description: The version read by the editor. Omit only for changes without a prior read.
       - type: object
         description: Keep one file across restarts.
         required:
@@ -10341,6 +10351,11 @@ components:
           path:
             type: string
             description: Its absolute path.
+          resourceVersion:
+            type:
+            - string
+            - "null"
+            description: The version of the kept file to replace. Omit to create a new file.
           secret:
             type: boolean
             description: Keep it in a Secret.
@@ -16702,6 +16717,24 @@ components:
             the pod's spec says.
     Fill:
       oneOf:
+      - type: object
+        description: The value typed for a Secret key in the editor.
+        required:
+        - change
+        - key
+        - type
+        properties:
+          change:
+            type: integer
+            description: Index of the change in the request.
+            minimum: 0
+          key:
+            type: string
+            description: Name of the key in that change.
+          type:
+            type: string
+            enum:
+            - editedKey
       - type: object
         description: The file contents from a secret keepFile change.
         required:
@@ -28072,6 +28105,11 @@ components:
         name:
           type: string
           description: The Secret's name.
+        resourceVersion:
+          type:
+          - string
+          - "null"
+          description: The version of the Secret that held these keys.
     SecretKeysList:
       type: object
       description: The Secrets of a project by name and keys, never their values.

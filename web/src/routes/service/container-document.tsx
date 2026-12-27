@@ -72,7 +72,19 @@ export function ContainerDocument(props: DocumentProps) {
   const mount = mountOf(mounts, props.path)
   const object = sourceOf(mount)
   return mount && object ? (
-    <KeyDocument {...props} project={project} mount={mount} object={object} />
+    <KeyDocument
+      key={JSON.stringify([
+        project,
+        object.kind,
+        object.name,
+        props.path,
+        keyOf(mount, props.path),
+      ])}
+      {...props}
+      project={project}
+      mount={mount}
+      object={object}
+    />
   ) : (
     <PlainDocument
       {...props}
@@ -191,33 +203,51 @@ function KeyDocument({
   const [editing, setEditing] = useState(false)
   const key = keyOf(mount, path)
   const { data, value, why } = useKeyValue(project, object, key, visible)
-  const draft = useDraft()
+  const draft = useDraft(data.resourceVersion)
+  const resourceVersion = draft.resourceVersion
+  const stale =
+    resourceVersion !== undefined &&
+    !!data.resourceVersion &&
+    resourceVersion !== data.resourceVersion
+  const unavailable =
+    !data.resourceVersion ||
+    (key !== undefined &&
+      value === undefined &&
+      !Object.hasOwn(data.binary, key) &&
+      !data.binaryKeys.includes(key))
+  const disabled = !visible || value === undefined || unavailable || stale || why !== undefined
   const { plan, dialog } = usePlanner(project, undefined, true)
   const href = source.download({ path, name: nameOf(path), folder: false, opens: true })
   const save = (original: string, text: string) => {
-    if (key === undefined) return
+    if (key === undefined || !resourceVersion || disabled) return
     const file = withLineEndsOf(original, text)
     if (kept && keeping) {
-      keeping.keep(path, { text: file }, secret, () => draft.saved(text, file))
+      keeping.keep(path, { text: file }, secret, () => draft.saved(text, file), { resourceVersion })
       return
     }
     void plan(
       {
         title: t("title.data", kindName(t, kind), name),
-        changes: [{ op: "data", kind, name, changes: [{ key, op: "set", value: file }] }],
+        changes: [
+          { op: "data", kind, name, resourceVersion, changes: [{ key, op: "set", value: file }] },
+        ],
       },
       { onApplied: () => draft.saved(text, file) },
     )
   }
   const contents = () => {
     if (!visible) return <Hidden onShow={() => setVisible(true)} />
+    if (unavailable && !data.pending && !data.error)
+      return <EmptyPage framed icon={FileIcon} title={t("data.unavailable")} />
     if (value !== undefined)
-      return <DocumentText path={path} text={value} readOnly={why !== undefined} draft={draft} />
+      return <DocumentText path={path} text={value} readOnly={disabled} draft={draft} />
     return (
       <NoValue
         data={data}
         name={kept ? undefined : name}
-        onEdit={() => (kept ? keeping?.replace(path, secret) : setEditing(true))}
+        onEdit={() =>
+          kept ? keeping?.replace(path, secret, data.resourceVersion) : setEditing(true)
+        }
       />
     )
   }
@@ -227,9 +257,15 @@ function KeyDocument({
         path={path}
         tools={tools}
         draft={draft}
-        save={{ label: t("edit.review"), busy: false, run: save }}
+        save={{ label: t("edit.review"), busy: false, disabled, run: save }}
         notice={
-          value !== undefined && why ? <p className="text-sm text-secondary">{why}</p> : undefined
+          stale ? (
+            <p role="alert" className="text-sm text-secondary">
+              {t("sentence.files.file_changed")}
+            </p>
+          ) : value !== undefined && why ? (
+            <p className="text-sm text-secondary">{why}</p>
+          ) : undefined
         }
         actions={
           <>

@@ -23,21 +23,26 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 const Code = lazy(() => import("@/components/files/code").then((m) => ({ default: m.Code })))
 
 /** What was typed, beside the text it was typed over; nothing while the file is as it was read. */
-export function useDraft() {
-  const [draft, setDraft] = useState<{ original: string; text: string }>()
+export function useDraft(resourceVersion?: string) {
+  const [draft, setDraft] = useState<{ original: string; text: string; resourceVersion?: string }>()
   return {
+    resourceVersion: draft?.resourceVersion,
     original: draft?.original,
     text: draft?.text,
     type: (original: string, text: string) =>
       setDraft((was) => {
         const over = was?.original ?? original
-        return text === toLineFeeds(over) ? undefined : { original: over, text }
+        return text === toLineFeeds(over)
+          ? undefined
+          : { original: over, text, resourceVersion: was?.resourceVersion ?? resourceVersion }
       }),
     drop: () => setDraft(undefined),
     /** `text` is now the file's; what was typed since then stays. */
     saved: (text: string, file: string) =>
       setDraft((was) =>
-        was && was.text !== text ? { original: file, text: was.text } : undefined,
+        was && was.text !== text
+          ? { original: file, text: was.text, resourceVersion: was.resourceVersion }
+          : undefined,
       ),
   }
 }
@@ -77,6 +82,7 @@ export function DocumentShell({
     button?: ReactNode
     label: string
     busy: boolean
+    disabled?: boolean
     run: (original: string, text: string) => void
   }
   /** Said above the text. */
@@ -101,7 +107,11 @@ export function DocumentShell({
                   {t("plan.cancel")}
                 </Button>
                 {save.button ?? (
-                  <Button size="sm" disabled={save.busy} onClick={() => save.run(original, text)}>
+                  <Button
+                    size="sm"
+                    disabled={save.busy || save.disabled}
+                    onClick={() => save.run(original, text)}
+                  >
                     {save.label}
                   </Button>
                 )}

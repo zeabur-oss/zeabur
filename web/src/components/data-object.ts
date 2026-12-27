@@ -11,16 +11,19 @@ export type DataKind = "ConfigMap" | "Secret"
 /** A Secret's keys from its `data`: text values decoded, the rest as bytes. */
 export function secretKeys(data: Record<string, string> = {}): {
   text: Record<string, string>
+  unavailable: string[]
   binary: Record<string, Uint8Array<ArrayBuffer>>
 } {
   const text: Record<string, string> = Object.create(null)
   const binary: Record<string, Uint8Array<ArrayBuffer>> = Object.create(null)
+  const unavailable: string[] = []
   for (const [key, base64] of Object.entries(data)) {
     const value = decodeSecretValue(base64)
-    if (value?.text === undefined) binary[key] = value?.bytes ?? new Uint8Array()
+    if (!value) unavailable.push(key)
+    else if (value.text === undefined) binary[key] = value.bytes
     else text[key] = value.text
   }
-  return { text, binary }
+  return { text, binary, unavailable }
 }
 
 /** The keys of a ConfigMap or Secret; read only while `enabled`, since a Secret's are shown on
@@ -43,11 +46,13 @@ export function useDataObject(
   })
   const read = secret ? object : configMaps
   const configMap = shownData(configMaps)?.items.find((c) => c.origin.name === name)
-  const { text, binary } = secretKeys(
-    secret ? (shownData(object)?.secretData ?? undefined) : undefined,
-  )
+  const revealed = secret && enabled ? shownData(object) : undefined
+  const { text, binary, unavailable } = secretKeys(revealed?.secretData ?? undefined)
+  const origin = secret ? revealed?.secretData && revealed.origin : configMap?.origin
   const resource = document.data?.resources.find((r) => r.kind === kind && r.name === name)
   return {
+    resourceVersion: read.error ? undefined : (origin?.resourceVersion ?? undefined),
+    unavailable,
     /** The keys whose values are text. */
     values: secret ? text : (configMap?.data ?? {}),
     /** A Secret's other keys. */

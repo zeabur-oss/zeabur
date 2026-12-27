@@ -3490,6 +3490,7 @@ export const en = {
   "data.hide": (key: string) => `Hide the value of ${key}`,
   "data.bytes": (n: number) => (n === 1 ? "1 byte" : `${n} bytes`),
   "data.download": (key: string) => `Download ${key}`,
+  "data.unavailable": "Couldn’t read the contents or their version. Reopen them to try again.",
   "data.binary": "Binary",
   "data.noChanges": "No changes.",
   "net.addDomain": "Add domain",
@@ -7073,6 +7074,10 @@ export const en = {
   "sentence.files.file_parent.fix": () => "Enter the full path from the root folder.",
   "sentence.files.file_link": () => "Can't keep a folder, a link or a file inside a linked folder.",
   "sentence.files.file_link.fix": () => "Use the file's real path.",
+  "sentence.files.file_changed": () =>
+    "The contents changed. Reopen them to see the latest version.",
+  "sentence.files.file_changed.fix": () =>
+    "Check your edits against the latest version before saving.",
   "sentence.files.file_taken": () => "Another file in this project would be overwritten.",
   "sentence.files.file_taken.fix": () => "Choose another path to keep both files.",
   "sentence.files.file_encoding": () => "Couldn't read the file contents.",

@@ -803,7 +803,7 @@ mod tests {
             prop_assume!(!edits.is_empty());
             let snapshot = shared_config(&extra);
             let before = project(&snapshot);
-            let plan = planned(&snapshot, vec![Change::Data { kind: DataKind::ConfigMap, name: "shared".to_owned(), changes: edits }]);
+            let plan = planned(&snapshot, vec![Change::Data { resource_version: None, kind: DataKind::ConfigMap, name: "shared".to_owned(), changes: edits }]);
 
             // Every reader, by environment, by a volume and by a projected volume, and no other.
             let readers: BTreeSet<_> = ["c-env", "c-volume", "c-projected"].map(deployment).into();

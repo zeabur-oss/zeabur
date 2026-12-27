@@ -418,6 +418,7 @@ mod tests {
         };
         let typed = PlanRequest {
             changes: vec![Change::Data {
+                resource_version: None,
                 kind: crate::DataKind::Secret,
                 name: "backups".to_owned(),
                 changes: vec![crate::DataEdit {
