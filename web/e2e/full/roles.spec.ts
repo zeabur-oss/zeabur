@@ -129,14 +129,13 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     expect(refused.body.kind).toBe("policy-denied")
     expect(refused.body.why?.params?.policy).toBe("zeabur-project-namespace")
 
-    // Zeabur Proxy reads log history as the person: past its review in their project (without
-    // a log store, it says that there is none).
+    // Developers can read logs in their project.
     const history = await developer.request.get(
       `/api/v1/projects/${encodeURIComponent(first)}/services/deployment/${service}/logs/history`,
     )
     expect([undefined, 404]).toContain(refusal(((await history.json()) as LogHistory).lines))
 
-    // Usage history goes through Zeabur Proxy too, held to the person's own project.
+    // Usage is limited to this project.
     const usage = async (project: string) =>
       (await (
         await developer.request.get(
@@ -144,7 +143,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
         )
       ).json()) as ServiceMetrics
     const own = await usage(first)
-    expect(own.source.via).toBe("zeabur-proxy")
+    expect(own.source.via).toBe("project-member")
     expect([undefined, 404]).toContain(refusal(own.samples))
     const other = await usage(second)
     expect(other.samples).toMatchObject({
@@ -206,7 +205,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     const add = viewer.getByRole("main").getByRole("button", { name: "Create service" })
     await expect(add).toBeDisabled({ timeout: 30_000 })
 
-    // Zeabur Proxy reads log history as the person; a Viewer may read it in no project.
+    // Viewers cannot read project logs.
     const logHistory = async (project: string) =>
       (
         (await (

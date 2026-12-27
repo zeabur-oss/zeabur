@@ -12,6 +12,7 @@ metadata:
     {{- include "zeabur.labels" . | nindent 4 }}
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: latest
+{{- if and (dig "create" true (.Values.rbac | default dict)) (dig "terminals" true (.Values.ownAccess | default dict)) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -41,5 +42,6 @@ roleRef:
   name: {{ include "zeabur.fullname" . }}-terminals
 subjects:
   - kind: ServiceAccount
-    name: {{ include "zeabur.fullname" . }}
+    name: {{ include "zeabur.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- end }}

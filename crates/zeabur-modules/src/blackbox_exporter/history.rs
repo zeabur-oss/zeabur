@@ -37,7 +37,11 @@ pub struct Queries {
 
 /// The queries for `url` of the project `namespace`, a DNS label, so it needs no quoting.
 #[must_use]
-pub fn queries(namespace: &str, url: &str, range: PrometheusRange) -> Queries {
+pub fn queries(
+    namespace: &crate::prometheus_api::Namespace,
+    url: &str,
+    range: PrometheusRange,
+) -> Queries {
     let labels = format!(
         "{{namespace=\"{namespace}\",instance=~\"{}\"}}",
         pattern(url)
@@ -62,16 +66,7 @@ pub fn queries(namespace: &str, url: &str, range: PrometheusRange) -> Queries {
 
 /// The regular expression, in a PromQL string, of `url` with and without a `/` at its end.
 fn pattern(url: &str) -> String {
-    let literal: String = url
-        .trim_end_matches('/')
-        .chars()
-        .map(|c| match c {
-            '.' => "[.]".to_owned(),
-            ':' | '/' | '-' | '_' => c.to_string(),
-            _ if c.is_ascii_alphanumeric() => c.to_string(),
-            _ => format!("\\\\x{{{:x}}}", u32::from(c)),
-        })
-        .collect();
+    let literal = crate::prometheus_api::literal_pattern(url.trim_end_matches('/'));
     format!("{literal}/?")
 }
 

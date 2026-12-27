@@ -41,11 +41,8 @@ pub struct AppState {
     pub tools: Arc<crate::tools::Sessions>,
     /// Where the issuer lets people manage how they sign in (see [`crate::account`]).
     pub sign_in: Arc<dyn crate::account::SignInPage>,
-    /// Zeabur Proxy, for log history (see [`crate::services::logs`]); `None` without one.
-    pub zeabur_proxy: Option<Arc<dyn crate::services::proxy::ZeaburProxy>>,
-    /// Reads the default stores at their Services' addresses (see [`crate::settings`]); `None`
-    /// on a person's computer, where those addresses do not resolve.
-    pub store_http: Option<Arc<dyn crate::services::direct::ServiceHttp>>,
+    /// Reads the history stores as the person.
+    pub history: crate::history::Reader,
     /// Reads images' configurations from their registries (see [`crate::images`]).
     pub images: Arc<crate::images::Inspector>,
     /// The client of GitHub's API; `None` when TLS could not be set up.
@@ -59,9 +56,8 @@ pub struct AppState {
     pub pusher: Arc<crate::projects::oci_push::Pusher>,
     /// Reads backups from their buckets (see [`crate::cluster::object_store`]).
     pub store: Arc<crate::cluster::object_store::Fetcher>,
-    /// Zeabur's own service account, which may use pods in the terminal namespace only (see
-    /// [`crate::tools`]); `None` where there is none (local mode).
-    pub terminals: Option<Arc<dyn Cluster>>,
+    /// The server's ServiceAccount and its recent access reviews.
+    pub own: Arc<crate::access::OwnAccess>,
     /// Receives each feature a successful write used (see [`crate::used`]).
     pub used: Option<crate::used::Used>,
     /// Receives the answer to each save (see [`crate::measure`]).
@@ -98,7 +94,7 @@ where
 }
 
 /// The person's token as the session holds it now, where Zeabur holds one (see
-/// [`ClusterAccess::handoff`]); only for a tools pod and Zeabur Proxy.
+/// [`ClusterAccess::handoff`]); only for a tools pod.
 pub(crate) struct Credential(pub(crate) Option<crate::access::Handoff>);
 
 impl<S> FromRequestParts<S> for Credential

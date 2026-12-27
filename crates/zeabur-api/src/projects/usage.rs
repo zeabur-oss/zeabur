@@ -218,14 +218,15 @@ pub(crate) async fn volumes(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<VolumeUsageList>, ApiError> {
-    if !zeabur_core::dns::is_dns_label(&project) {
-        return Err(ApiError::from(Problem::new(
-            Kind::BadRequest,
-            format!("{project:?} is not a project's name."),
-        )));
-    }
-    let query = disks::volume_query(Some(&project));
-    let asked = disks::ask(cluster.as_ref(), &state, &query).await;
+    let namespace =
+        zeabur_modules::prometheus_api::Namespace::parse(&project).ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::BadRequest,
+                format!("{project:?} is not a project's name."),
+            ))
+        })?;
+    let query = disks::Disks::Volumes(Some(namespace));
+    let asked = disks::ask(cluster.as_ref(), &state, query).await;
     let volumes = asked
         .samples
         .map(|samples| volume_usage(&samples).into_values().collect());

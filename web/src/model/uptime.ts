@@ -1,6 +1,6 @@
 import type { Schemas } from "@/api/client"
 
-type Uptime = Pick<Schemas.ProjectUptime, "metricsError" | "health">
+type Uptime = Pick<Schemas.ProjectUptime, "metricsError" | "health" | "historyUnavailable">
 type Domain = Pick<Schemas.DomainUptime, "check" | "measured">
 
 export type UptimeState = "off" | "up" | "down" | "waiting" | "unknown"
@@ -9,7 +9,12 @@ export type UptimeState = "off" | "up" | "down" | "waiting" | "unknown"
 export function uptimeState(uptime: Uptime, { check, measured }: Domain): UptimeState {
   if (measured?.up != null) return measured.up ? "up" : "down"
   if (!check) return "off"
-  return uptime.metricsError || uptime.health === "fail" || measured ? "unknown" : "waiting"
+  return (uptime.historyUnavailable && uptime.historyUnavailable !== "empty") ||
+    uptime.metricsError ||
+    uptime.health === "fail" ||
+    measured
+    ? "unknown"
+    : "waiting"
 }
 
 export type UptimeRange = "24h" | "7d"

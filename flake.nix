@@ -95,8 +95,6 @@
               cargo-cyclonedx
               # Pattern rules (scripts/ci/patterns.sh)
               ripgrep
-              # Zeabur Proxy's parser fuzz target (crates/zeabur-proxy/fuzz)
-              cargo-fuzz
               # Web interfaces (the Bun workspace: dependencies come from the root bun.lock)
               brotli
               # Documentation screenshots (scripts/docs-shots.sh)

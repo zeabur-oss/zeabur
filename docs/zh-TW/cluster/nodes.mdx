@@ -196,4 +196,3 @@ Zeabur 開源版用你自己的權限執行 `kubectl debug node/<node>`，在這
 - 節點的磁碟空間快用完：刪除不需要的舊日誌或磁碟區，或加大磁碟。空間不足時，kubelet 會自動刪除沒用到的映像檔。要立刻刪除，在節點上執行 `sudo crictl rmi --prune`（K3s 用 `sudo k3s crictl rmi --prune`）。
 - 副本在新節點 `Pending`：副本用的是舊節點的 `local-path` 磁碟區，要等舊節點回來。
 - 伺服器終端機打不開：終端機裡會顯示副本為什麼沒有啟動，常見原因是映像檔下載失敗。
-- 伺服器節點換了位址或換了一批之後，日誌和用量的歷史紀錄讀不出來：Zeabur Proxy 可能只能連到安裝或上次升級 Zeabur 開源版時的 kube-apiserver 位址。照[升級](../upgrade/steps.mdx)用原本的設定值再執行一次 `helm upgrade`，或把新位址用 CIDR 格式填進 `proxy.apiServer`，例如 `10.0.0.5/32`。

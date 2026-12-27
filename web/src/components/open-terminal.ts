@@ -4,14 +4,17 @@ import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { toProblem, type Schemas } from "@/api/client"
+import { clusterToolsQuery } from "@/api/cluster-tools"
 import { sessionQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
+import { useClusterAdmin } from "@/components/gate"
 import { failureOf } from "@/components/plan/failure"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { openDatabaseShell, openServerShell, openShell, openShellIn } from "@/lib/dock"
 import { openingKey, openingTerminals, terminalCommand } from "@/lib/terminal-command"
 import type { Database } from "@/model/databases"
 import { podRuns, type Service } from "@/model/service"
+import { toolsNotice } from "@/model/terminal"
 
 export const useOwnTerminal = () => useQuery(sessionQuery).data?.ownTerminal ?? undefined
 
@@ -93,4 +96,13 @@ async function openOutside(
   } finally {
     openingTerminals.set(openingTerminals.get().filter((k) => k !== key))
   }
+}
+
+/** Whether a server's shell can open for this person, and why not. */
+export function useServerShell() {
+  const admin = useClusterAdmin()
+  const local = useOwnTerminal()
+  const { data, error } = useQuery({ ...clusterToolsQuery, enabled: admin && !local })
+  if (local) return { ready: admin, notice: undefined } as const
+  return { ready: admin && !!data?.available, notice: toolsNotice(data, error) } as const
 }

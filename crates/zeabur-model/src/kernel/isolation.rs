@@ -108,12 +108,30 @@ pub const LOG_STORE: StoreFence = StoreFence {
 /// The fences a cluster suggestion offers.
 pub const STORE_FENCES: [StoreFence; 2] = [METRICS_STORE, LOG_STORE];
 
-/// The policy that admits to `fence`'s store only its peers, Zeabur and Zeabur Proxy.
+/// The policy that admits to `fence`'s store only its peers and Zeabur.
 ///
 /// Zeabur's pods are held to `zeabur_namespace` by a namespace selector, as anyone can label a
 /// pod in their own namespace.
 #[must_use]
 pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy {
+    store_policy_for(fence, zeabur_namespace, &["zeabur"])
+}
+
+/// An upgrade can leave the installed store policy in place.
+#[must_use]
+pub fn matches_store_policy(
+    fence: &StoreFence,
+    namespace: &str,
+    spec: Option<&NetworkPolicySpec>,
+) -> bool {
+    spec == store_policy(fence, namespace).spec.as_ref()
+        || spec
+            == store_policy_for(fence, namespace, &["zeabur", "zeabur-proxy"])
+                .spec
+                .as_ref()
+}
+
+fn store_policy_for(fence: &StoreFence, zeabur_namespace: &str, servers: &[&str]) -> NetworkPolicy {
     let named = |name: &str| LabelSelector {
         match_labels: Some(BTreeMap::from([(
             "app.kubernetes.io/name".to_owned(),
@@ -121,7 +139,7 @@ pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy
         )])),
         ..LabelSelector::default()
     };
-    let zeabur = ["zeabur", "zeabur-proxy"].map(|name| NetworkPolicyPeer {
+    let zeabur = servers.iter().map(|name| NetworkPolicyPeer {
         pod_selector: Some(named(name)),
         ..namespace_with(NAMESPACE_NAME_LABEL, zeabur_namespace)
     });
@@ -251,7 +269,7 @@ mod tests {
                 peer["podSelector"]["matchLabels"]["app.kubernetes.io/name"].clone()
             })
             .collect();
-        assert_eq!(zeabur, ["zeabur", "zeabur-proxy"]);
+        assert_eq!(zeabur, ["zeabur"]);
         assert!(
             from.iter()
                 .filter(|peer| peer.get("namespaceSelector").is_none())

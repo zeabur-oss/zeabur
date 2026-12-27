@@ -375,6 +375,8 @@ pub enum Change {
         build: String,
         /// The manifest digest of the pushed folder, `sha256:` and 64 hexadecimal digits.
         digest: String,
+        /// The token request used to upload this folder.
+        request: String,
     },
     /// Set what a Zeabur Builder `Build` builds: its directory, its Dockerfile and its build
     /// variables (see the `builds` module).

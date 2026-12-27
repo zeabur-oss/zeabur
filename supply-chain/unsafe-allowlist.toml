@@ -76,7 +76,7 @@ approved = "2026-10-28"
 [[crate]]
 name = "rustix"
 kind = "unsafe"
-reason = "Async runtime and OS I/O: prctl(PR_SET_DUMPABLE) and setrlimit(RLIMIT_CORE) at startup (zeabur-core secret, zeabur-proxy); std has no safe call for either"
+reason = "Async runtime and OS I/O: prctl(PR_SET_DUMPABLE) and setrlimit(RLIMIT_CORE) at startup (zeabur-core secret); std has no safe call for either"
 approved = "2026-10-28"
 
 [[crate]]

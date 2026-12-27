@@ -1,8 +1,18 @@
 // Protocol: crates/zeabur-api/src/pods/exec.rs.
 import * as z from "zod/mini"
 
-import type { Problem, Schemas } from "@/api/client"
+import { isStatus, type Problem, type Schemas } from "@/api/client"
 import { getOpenClusterToolsTerminalUrl, getOpenToolsTerminalUrl } from "@/api/zeabur"
+
+export function toolsNotice(
+  tools: Pick<Schemas.ToolsStatus, "available" | "unavailable"> | undefined,
+  error: unknown,
+) {
+  if (isStatus(error, 403)) return "tools.denied"
+  if (error || tools?.unavailable === "unavailable") return "tools.unavailable"
+  if (tools?.unavailable === "disabled-by-admin") return "tools.disabled"
+  return undefined
+}
 
 export type ServerFrame = Schemas.ServerFrame
 export type ClientFrame = Schemas.ClientFrame

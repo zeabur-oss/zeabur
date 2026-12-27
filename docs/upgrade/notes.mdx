@@ -11,6 +11,8 @@ If you're skipping versions, start at the version you run now and read every sec
 
 Zeabur OSS v0.4.0 reads Zeabur Catalog v4. [Prepare your components and your own Catalog for v0.4.0](catalog-v4.mdx) shows how to check whether your cluster needs a manual step, and when to do it. If you use the AI builder, [keep it](catalog-v4.mdx#zeabur-builder) before you update Zeabur Builder.
 
+Remove `proxy.*` from your Helm values. If `proxy.logs.url` pointed to your own VictoriaLogs, use `logsStore.service` in the form `namespace/name:port`. All three [server permissions](../cluster/server-permissions.mdx) default to on.
+
 Deleting or stopping something now removes only what Zeabur OSS made for it. Two kinds of objects from v0.3 don't say who made them, so they stay behind:
 
 - **The Secret of your own certificate**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
@@ -33,6 +35,13 @@ Deleting or stopping something now removes only what Zeabur OSS made for it. Two
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
 
+### Save the projects of each GitHub account once
+
+Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step.
+
+1. Update Zeabur Builder to 0.4.0. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
+2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.
+
 ## v0.3.0 → v0.3.2
 
 Only for a cluster with Zeabur Builder. Upgrade Zeabur Builder to 0.3.0 right after you upgrade Zeabur OSS. Until then, folder uploads fail with "Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer", and the image form cannot read built images. Deploys from Git keep working.
@@ -52,7 +61,7 @@ The chart now installs Zeabur Identity and cert-manager, and turns on the Ingres
 
 The chart now carries the `zeabur-system-hosts` admission policy. Outside namespaces labelled `zeabur.com/platform: "true"`, a new or changed Ingress rule needs a host and an HTTPRoute needs hostnames, and neither can use Zeabur OSS's or Zeabur Identity's domain. Objects that already exist keep working until their `spec` changes. To leave the policy out, set `systemHosts.enabled: false`.
 
-Zeabur OSS now writes its own alert rules and Zeabur Proxy's access to the logs when it installs VictoriaMetrics and VictoriaLogs. The catalog components no longer carry them, and the custom resource metrics are named `kube_customresource_*`. If you installed VictoriaMetrics with Helm, Flux or Argo CD, upgrade it from Zeabur Catalog, then print Zeabur OSS's objects with `zeaburctl components export victoria-metrics victoria-logs` and apply the ones at the end of each component. If an old `zeabur-notifications` VMRule stays and the Notifications page cannot update it, delete it with `kubectl -n observability delete vmrule zeabur-notifications`, then click **Install rules** on that page.
+Zeabur OSS now writes its own alert rules when it installs VictoriaMetrics and VictoriaLogs. The catalog components no longer carry them, and the custom resource metrics are named `kube_customresource_*`. If you installed VictoriaMetrics with Helm, Flux or Argo CD, upgrade it from Zeabur Catalog, then print Zeabur OSS's objects with `zeaburctl components export victoria-metrics victoria-logs` and apply the ones at the end of each component. If an old `zeabur-notifications` VMRule stays and the Notifications page cannot update it, delete it with `kubectl -n observability delete vmrule zeabur-notifications`, then click **Install rules** on that page.
 
 ### Installed with zeabur-installer
 
@@ -146,7 +155,7 @@ Change the keys as the table shows. With an external Zeabur Identity, there are 
 | `issuer.caBundle` (local mode only) | Keep it. |
 | `ingress.annotations` with `cert-manager.io/cluster-issuer: <issuer>` | Leave the annotation out. Set `ingress.clusterIssuer` and `identity.ingress.clusterIssuer` to `<issuer>`. |
 | `ingress.className` | Keep it, and set `identity.ingress.className` to the same value. |
-| Every other key, such as `publicUrl`, `clusterName`, `planKey`, `domains`, `ingress.enabled`, `ingress.tls`, `builds`, `proxy`, `telemetry` and `updateCheck` | Keep it as it is. |
+| Every other key, such as `publicUrl`, `clusterName`, `planKey`, `domains`, `ingress.enabled`, `ingress.tls`, `builds`, `telemetry` and `updateCheck` | Keep it as it is. |
 
 Then add:
 
@@ -206,7 +215,7 @@ domains:
   suffixes: [apps.example.com]
 ```
 
-Keys that the examples don't show, such as `builds`, `proxy`, `telemetry` and `updateCheck`, stay as they are in `old-values.yaml`, unless the table says to change them.
+Keys that the examples don't show, such as `builds`, `telemetry` and `updateCheck`, stay as they are in `old-values.yaml`, unless the table says to change them.
 
 #### 3. Back up, and take a snapshot
 
@@ -394,7 +403,6 @@ For `node add`'s options and how to revoke its token, see [Manage nodes](../clus
 
 ### Installed with Helm, Argo CD or Flux
 
-Zeabur OSS and Zeabur Proxy dropped the flags that set session length and proxy limits. The values stay the same: people sign in again after 1 hour idle or 12 hours in total. The proxy times out after 30 seconds and caps requests at 16 MiB. The chart never set these flags. If you added them to the Deployment's `args` or `env` yourself, delete them before you upgrade:
+Zeabur OSS dropped the session length flags. If you added these to the Deployment’s `args` or `env`, remove them before you upgrade.
 
 - `zeabur`: `--session-idle-minutes`, `--session-max-hours`, or the `ZEABUR_SESSION_IDLE_MINUTES` and `ZEABUR_SESSION_MAX_HOURS` environment variables.
-- `zeabur-proxy`: `--timeout`, `--max-bytes`, `--review-cache`, `--max-inflight`, `--max-inflight-per-person`, or the `ZEABUR_PROXY_TIMEOUT`, `ZEABUR_PROXY_MAX_BYTES`, `ZEABUR_PROXY_REVIEW_CACHE`, `ZEABUR_PROXY_MAX_INFLIGHT` and `ZEABUR_PROXY_MAX_INFLIGHT_PER_PERSON` environment variables. Other `ZEABUR_PROXY_*` variables, such as the TLS certificate and key, still work.

@@ -1,5 +1,5 @@
 // A replica's log, or what the log store kept, in one frame with its toolbar.
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useRef, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import ArticleIcon from "~icons/ph/article"
@@ -14,6 +14,7 @@ import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
+import { HistoryOff } from "@/routes/service/history-off"
 import { isNotInstalled, isRefused, resourceOf } from "@/lib/status"
 import { around, type AroundRequest } from "@/model/request-log"
 import { failedBefore, logContainers, worstPod, type Pod, type Service } from "@/model/service"
@@ -89,11 +90,9 @@ export function LogsTab(props: LogsProps) {
       onPreviousChange(isLive(run) ? run === "previous" : undefined)
     },
   }
-  if (source.history && (request || range)) {
-    return <SavedLogs {...frame} service={source.history} request={request} range={range} />
-  }
-  if (!pod) return <NoPods picker={props.picker} />
-  return (
+  const replica = !pod ? (
+    <NoPods picker={props.picker} />
+  ) : (
     <ReplicaLogs
       {...frame}
       source={source}
@@ -103,6 +102,18 @@ export function LogsTab(props: LogsProps) {
       onPodChange={props.onPodChange}
     />
   )
+  if (source.history && (request || range)) {
+    return (
+      <SavedLogs
+        {...frame}
+        service={source.history}
+        request={request}
+        range={range}
+        replica={replica}
+      />
+    )
+  }
+  return replica
 }
 
 function NoPods({ picker }: { picker?: ReactNode }) {
@@ -257,6 +268,9 @@ function ReplicaLogs({
   )
 }
 
+const savedTime = (range: Schemas.PrometheusRange, request?: AroundRequest) =>
+  request ? around(request) : { range }
+
 /** What the log store kept of every replica, also of those that are gone: a range up to now, or
  * the time around a request. */
 function SavedLogs({
@@ -267,13 +281,21 @@ function SavedLogs({
   service,
   request,
   range = "1h",
+  replica,
 }: FrameProps & {
+  replica: ReactNode
   service: Pick<Service, "kind" | "name">
   request?: AroundRequest
   range?: Schemas.PrometheusRange
 }) {
   const t = useT()
   const runs = useRuns(true)
+  const time = savedTime(range, request)
+  const history = useQuery(
+    logHistoryQuery(project, service.kind, service.name, time, toolbar.asked),
+  )
+  if (history.data?.historyUnavailable === "disabled-by-admin")
+    return <HistoryOff>{replica}</HistoryOff>
   const file = [service.name, toolbar.container ?? "", request ? "request" : range]
   return (
     <Frame>
@@ -293,11 +315,9 @@ function SavedLogs({
       {request ? <AroundNote request={request} /> : null}
       <History
         key={request?.startedAt}
-        project={project}
+        history={history}
         service={service}
-        time={request ? around(request) : { range }}
         during={request && [Date.parse(request.startedAt), Date.parse(request.endedAt)]}
-        container={toolbar.asked}
         {...look}
       />
     </Frame>
@@ -426,26 +446,21 @@ function HistoryRefused({ error, via }: { error: Schemas.Status; via: Schemas.Hi
 }
 
 const HISTORY_HINTS = {
-  "zeabur-proxy": "logs.historyRoles",
+  "project-member": "logs.historyRoles",
   "service-proxy": "logs.historyProxyHint",
 } as const
 
 function History({
-  project,
+  history,
   service,
-  time,
   during,
-  container,
   ...props
 }: {
-  project: string
+  history: UseQueryResult<Schemas.LogHistory>
   service: Pick<Service, "kind" | "name">
-  time: { range: Schemas.PrometheusRange } | { from: string; to: string }
   during?: [from: number, to: number]
-  container: string | undefined
 } & LogLook) {
   const t = useT()
-  const history = useQuery(logHistoryQuery(project, service.kind, service.name, time, container))
   if (history.isPending) return <Loading />
   if (isUnread(history)) return <Failed problem={toProblem(history.error)} />
   const data = history.data
@@ -477,11 +492,7 @@ function History({
     return (
       <EmptyPage
         icon={WarningIcon}
-        title={t(
-          data.source.via === "zeabur-proxy" && error.code === 400
-            ? "logs.proxyRejected"
-            : "logs.historyUnavailable",
-        )}
+        title={t(error.code === 400 ? "logs.queryRejected" : "logs.historyUnavailable")}
         text={
           <span className="font-mono" translate="no">
             {error.message}

@@ -11,13 +11,14 @@ import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods } from "@/components/dock/tabs"
 import { EmptyPage } from "@/components/empty-page"
 import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
-import { useOpenTerminal } from "@/components/open-terminal"
+import { useOpenTerminal, useServerShell } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { refusedAmong, UnreadKinds } from "@/components/refused"
 import { nodeReady, serverState } from "@/components/server-state"
 import { ServiceIcon } from "@/components/service-icon"
 import { plainReason, StatusDot } from "@/components/status"
+import { ToolsOff } from "@/components/tools-off"
 import { useI18n, useT } from "@/i18n"
 import { openDatabaseShell, openKubectl, openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
@@ -77,7 +78,7 @@ function useTools(project: string) {
       return pods.some((p) => !p.ready) ? 1500 : pods.length > 0 ? 15_000 : false
     },
   })
-  return data?.available ? data : undefined
+  return data?.available ? data.pods : undefined
 }
 
 type Choice =
@@ -138,12 +139,7 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
           .map(unreadWhy)
           .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
         {choice || view.data ? (
-          <Chosen
-            project={project}
-            choice={choice}
-            tools={tools?.pods}
-            errors={view.data?.errors}
-          />
+          <Chosen project={project} choice={choice} tools={tools} errors={view.data?.errors} />
         ) : null}
       </PlacePanel>
     </>
@@ -252,6 +248,8 @@ function Servers() {
   const t = useT()
   const nodes = useQuery(nodesQuery)
   const open = useOpenTerminal()
+  const { ready, notice } = useServerShell()
+  if (notice) return <ToolsOff notice={notice} />
   if (nodes.isPending) return <LoadingRows label={t("common.loading")} rows={3} />
   if (isUnread(nodes)) return <Problem error={nodes.error} />
   return (
@@ -260,7 +258,9 @@ function Servers() {
         const { health, words } = serverState(t, node)
         return (
           <li key={node.name}>
-            <ConnectRow onConnect={nodeReady(node) ? () => open.server(node.name) : undefined}>
+            <ConnectRow
+              onConnect={ready && nodeReady(node) ? () => open.server(node.name) : undefined}
+            >
               <StatusDot health={health} />
               <RowText name={<span translate="no">{node.name}</span>}>
                 <span className={health === "ok" ? "sr-only" : "text-main"}>{words}</span>

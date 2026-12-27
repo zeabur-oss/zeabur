@@ -1,5 +1,5 @@
-//! How full disks are, from the metrics store (see `crate::settings`), read as the person like
-//! usage history: each node's filesystem from node-exporter
+//! Disk use requires access to the metrics Service (see `crate::history`).
+//! Each node's filesystem comes from node-exporter
 //! (`node_filesystem_{size,free,avail}_bytes`), each claimed volume from the kubelet
 //! (`kubelet_volume_stats_{capacity,used,available}_bytes`, by `namespace` and
 //! `persistentvolumeclaim`) [kubelet-volume-stats]. Both are in what the VictoriaMetrics and
@@ -18,24 +18,15 @@ use std::collections::BTreeMap;
 use zeabur_core::problem::Status;
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
-use zeabur_modules::prometheus_api::{self, PrometheusSample, QUERY};
+use zeabur_modules::prometheus_api::PrometheusSample;
 
 use crate::handlers::AppState;
-use crate::settings::{metrics_store, store_get};
+pub(crate) use crate::history::Disks;
+use crate::settings::metrics_store;
 use crate::views::DiskUsage;
 
 /// The mount points that can hold the kubelet's root directory, deepest first.
 const KUBELET_MOUNTS: [&str; 4] = ["/var/lib/kubelet", "/var/lib", "/var", "/"];
-
-/// node-exporter's filesystems at [`KUBELET_MOUNTS`].
-pub(crate) const NODE_FILESYSTEMS: &str = "{__name__=~\"node_filesystem_(size|free|avail)_bytes\",\
-     mountpoint=~\"/var/lib/kubelet|/var/lib|/var|/\"}";
-
-/// The kubelet's volume metrics for the claims in `namespace`, a Kubernetes name, or in every one.
-pub(crate) fn volume_query(namespace: Option<&str>) -> String {
-    let within = namespace.map_or_else(String::new, |n| format!(",namespace=\"{n}\""));
-    format!("{{__name__=~\"kubelet_volume_stats_(capacity|used|available)_bytes\"{within}}}")
-}
 
 /// What the store answered.
 pub(crate) struct Asked {
@@ -45,18 +36,10 @@ pub(crate) struct Asked {
     pub errors: Option<Status>,
 }
 
-/// The instant query `promql` of the metrics store, as the person.
-pub(crate) async fn ask(cluster: &dyn Cluster, state: &AppState, promql: &str) -> Asked {
+/// An instant query of the metrics store, as the person.
+pub(crate) async fn ask(cluster: &dyn Cluster, state: &AppState, question: Disks) -> Asked {
     let store = metrics_store(cluster, &state.settings).await;
-    let encoded = form_urlencoded::Serializer::new(String::new())
-        .append_pair("query", promql)
-        .finish();
-    let read = store.read(cluster, state.store_http.as_ref());
-    let samples = store_get(read, &format!("{QUERY}?{encoded}"))
-        .await
-        .and_then(|answer| {
-            prometheus_api::samples(&answer).map_err(|error| Status::from_code(502, error.message))
-        });
+    let samples = state.history.disks(cluster, &store, question).await;
     Asked {
         samples,
         errors: store.stored.errors,
@@ -100,7 +83,7 @@ fn node_of<'a>(sample: &PrometheusSample, nodes: &'a [Node]) -> Option<&'a str> 
     })
 }
 
-/// Each node's kubelet filesystem in node-exporter's series ([`NODE_FILESYSTEMS`]): the one mounted
+/// Each node's kubelet filesystem in node-exporter's series: the one mounted
 /// deepest on the kubelet's root directory, `/var/lib/kubelet` unless `--root-dir` says otherwise
 /// ([eviction], "Eviction signals"; [kubelet]), or `/` when nothing under it has a filesystem of
 /// its own.
@@ -146,7 +129,7 @@ pub(crate) fn node_disks(
     disks
 }
 
-/// Each claim's volume in the kubelet's series ([`volume_query`]), by namespace and claim. A volume
+/// Each claim's volume in the kubelet's series, by namespace and claim. A volume
 /// mounted on several nodes is measured by each kubelet; the fullest counts.
 pub(crate) fn volume_disks(samples: &[PrometheusSample]) -> BTreeMap<(String, String), DiskUsage> {
     let mut found: BTreeMap<(&str, &str), [Option<f64>; 3]> = BTreeMap::new();

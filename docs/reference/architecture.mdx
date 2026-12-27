@@ -59,15 +59,15 @@ These components don't depend on Zeabur OSS. When you remove Zeabur OSS, keep th
 
 ## Where status and history come from
 
-Live CPU and memory usage come from metrics-server. Usage history, node disk usage, and volume usage come from a metrics store that supports the Prometheus HTTP API. Inside the cluster, Zeabur OSS queries the default store directly after checking the user's `get` permission on `services/proxy`. When running on your computer or querying a store selected in Settings, it uses the Kubernetes Service proxy with the user's permissions. When available, Zeabur Proxy can query project usage history from the default store using project permissions.
+Live CPU and memory usage come from metrics-server. Usage history, request charts and uptime come from a store that supports the Prometheus HTTP API. The Zeabur OSS server checks each member's permissions with kube-apiserver and queries only that project. Node disk and volume usage require access to the whole store.
 
 **Deployments** come from the revisions workloads retain. Timestamps and who made each change come from events, container statuses, and `managedFields`. Zeabur OSS can't read revisions the cluster has deleted or events past their retention period.
 
-Container logs come from kubelet by default and cover only the replica's current and previous runs. With Zeabur Proxy enabled, users can read historical logs from VictoriaLogs based on project permissions. Removing the chart also removes the Proxy, but doesn't affect logs in VictoriaLogs. Operator v0.75.0 ignores `k8sCollector.includePodLabels: false`, so the Catalog sets `kubernetesCollector.includePodLabels` to `"false"` under `extraArgs` to disable pod labels.
+Kubelet supplies logs from the current and previous runs of each replica. Zeabur OSS reads historical logs and request lists from VictoriaLogs with project permissions. Removing the chart leaves the logs in VictoriaLogs. Operator v0.75.0 ignores `k8sCollector.includePodLabels: false`, so the Catalog sets `kubernetesCollector.includePodLabels` to `"false"` under `extraArgs` to disable pod labels.
 
 ## What Zeabur OSS stores
 
-- Secrets created or specified by the chart: the OAuth client secret, the plan key, and TLS certificates when the Proxy is enabled.
+- The chart creates or uses Secrets for the OAuth client secret and the plan key.
 - Cluster name and metrics store settings: the `zeabur-settings` config file in Zeabur OSS's namespace.
 - Member permissions: Kubernetes RoleBindings and ClusterRoleBindings.
 - Registered storage locations: config files and secrets in the `zeabur-s3-destinations` namespace.

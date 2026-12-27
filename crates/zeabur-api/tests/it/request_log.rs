@@ -1,6 +1,4 @@
-//! A service's requests one by one: through Zeabur Proxy when Zeabur has one, else from the log
-//! store as the person. The project and its Kubernetes Services are always the server's, and what
-//! a person types is never read as LogsQL.
+//! The request list uses the project and Services that Zeabur read.
 
 #[cfg(test)]
 mod tests {
@@ -10,15 +8,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use axum::Router;
-    use axum::http::{Method, StatusCode};
-    use serde_json::{Value, from_value, json};
-    use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+    use zeabur_api::history::{Read, ServiceHttp};
     use zeabur_core::problem::Status;
-    use zeabur_kube::NamespaceObjects;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
-    use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_proxy::requests::{Endpoint, Requests, RequestsQuery};
-    use zeabur_proxy::rules::Backend as _;
+    use zeabur_kube::memory::MemoryCluster;
 
     use crate::common::send;
     use crate::support::TestApi;
@@ -27,7 +22,7 @@ mod tests {
     async fn both_logs_refuse_more_than_a_week_before_reading() {
         for log in ["history", "requests"] {
             let rec = zeabur_kube::recording::Recording::new(cluster());
-            let api = TestApi::new(&rec).router();
+            let api = TestApi::new(&rec).with_clock(now).router();
             let path = format!(
                 "/api/v1/projects/shop/services/deployment/web/logs/{log}?from=2026-12-18T08:00:00Z&to=2026-12-25T08:00:00"
             );
@@ -81,88 +76,43 @@ mod tests {
             .collect()
     }
 
-    /// Zeabur Proxy for a person who may read the logs of `shop` only: it reads each request as
-    /// the real one does and keeps what it would ask the store.
     #[derive(Default)]
     struct Member {
-        asked: Mutex<Vec<RequestsQuery>>,
-        max_limit: Option<u32>,
+        asked: Mutex<Vec<String>>,
     }
 
-    impl ZeaburProxy for Member {
+    impl ServiceHttp for Member {
         fn get<'a>(
             &'a self,
-            _: &'a zeabur_kube::UserToken,
-            path_and_query: String,
-        ) -> Pin<Box<dyn Future<Output = Result<ProxyAnswer, String>> + Send + 'a>> {
-            let (path, query) = path_and_query.split_once('?').unwrap();
-            let query = Requests::parse(&Method::GET, path, Some(query)).unwrap();
-            let (status, body) = if let Some(max) = self.max_limit
-                && query.limit.is_some_and(|limit| limit > max)
-            {
-                (
-                    400,
-                    json!({"code":"invalid_limit", "detail":format!("Maximum {max}")}).to_string(),
-                )
-            } else if query.namespace.as_str() == "shop" {
-                (200, stored(&query.logsql()))
-            } else {
-                let detail = "you may not read this in this namespace";
-                (
-                    403,
-                    json!({"code": "forbidden", "detail": detail}).to_string(),
-                )
-            };
+            service: &'a zeabur_kube::ServicePort,
+            port: u16,
+            path: &'a str,
+        ) -> Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
+            assert_eq!(service.to_string(), STORE);
+            assert_eq!(port, 9428);
+            let query = form_urlencoded::parse(path.split_once('?').unwrap().1.as_bytes())
+                .find(|(k, _)| k == "query")
+                .unwrap()
+                .1
+                .into_owned();
+            let answer = stored(&query);
             self.asked.lock().unwrap().push(query);
-            let body = body.into_bytes();
-            Box::pin(std::future::ready(Ok(ProxyAnswer { status, body })))
+            Box::pin(std::future::ready(Read::Answer(200, answer.into_bytes())))
         }
     }
 
-    /// The projects `shop` and `bank`, each with a Deployment `web` behind the Kubernetes Service
-    /// `storefront`, and a Deployment `worker` without one.
     fn cluster() -> MemoryCluster {
-        let deployment = |project: &str, name: &str| {
-            json!({
-                "metadata": {"name": name, "namespace": project},
-                "spec": {"selector": {"matchLabels": {"app": name}},
-                    "template": {"metadata": {"labels": {"app": name}},
-                        "spec": {"containers": [{"name": "app", "image": "example/web:2"}]}}}
-            })
-        };
-        let memory = MemoryCluster::new(State::default());
-        memory.update(|s| {
-            for project in ["shop", "bank"] {
-                s.namespaces
-                    .push(from_value(json!({"metadata": {"name": project}})).unwrap());
-                let service = json!({
-                    "metadata": {"name": "storefront", "namespace": project},
-                    "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
-                });
-                s.objects.insert(
-                    project.to_owned(),
-                    NamespaceObjects {
-                        namespace: project.to_owned(),
-                        deployments: ["web", "worker"]
-                            .map(|name| from_value(deployment(project, name)).unwrap())
-                            .to_vec(),
-                        services: vec![from_value(service).unwrap()],
-                        ..NamespaceObjects::default()
-                    },
-                );
-            }
-        });
-        memory
+        crate::support::history_cluster(&["shop", "bank"])
     }
 
     fn member() -> (Router, Arc<Member>) {
-        let proxy = Arc::new(Member::default());
+        let store = Arc::new(Member::default());
         let app = TestApi::new(&cluster())
             .signed_in(TOKEN)
             .with_clock(now)
-            .with_zeabur_proxy(Arc::<Member>::clone(&proxy))
+            .with_store_http(Arc::<Member>::clone(&store))
             .router();
-        (app, proxy)
+        (app, store)
     }
 
     async fn get(app: &Router, uri: &str) -> Value {
@@ -172,25 +122,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_proxy_limit_is_reported_as_a_rejected_query() {
-        let proxy = Member {
-            max_limit: Some(50),
-            ..Member::default()
-        };
-        let app = TestApi::new(&cluster())
-            .signed_in(TOKEN)
-            .with_clock(now)
-            .with_zeabur_proxy(Arc::new(proxy))
-            .router();
-        let body = get(&app, &format!("{PATH}?limit=100")).await;
-        assert_eq!(body["requests"]["error"]["code"], 400, "{body}");
-        assert_eq!(body["requests"]["error"]["message"], "Maximum 50");
-        assert!(body["counts"].is_null());
+    async fn a_list_over_the_limit_is_refused_before_reading() {
+        let (app, store) = member();
+        let (status, _) = send(&app, "GET", &format!("{PATH}?limit=1001"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(store.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn the_requests_come_last_ended_first_with_the_counts_of_every_status() {
-        let (app, proxy) = member();
+        let (app, store) = member();
         let body = get(&app, &format!("{PATH}?status=5xx&limit=3")).await;
         let paths: Vec<&Value> = body["requests"]["items"]
             .as_array()
@@ -218,45 +159,36 @@ mod tests {
         assert_eq!(body["truncated"], true);
         assert_eq!(
             body["source"],
-            json!({"service": STORE, "via": "zeabur-proxy"})
+            json!({"service": STORE, "via": "project-member"})
         );
-        let asked = proxy.asked.lock().unwrap().clone();
+        let asked = store.asked.lock().unwrap().clone();
         for query in &asked {
-            assert_eq!(query.services, ["storefront"]);
-            assert_eq!(query.status.is_some(), query.endpoint == Endpoint::List);
+            assert!(query.contains(r#"KubernetesServiceName:in("storefront")"#));
+            assert_eq!(
+                query.contains("DownstreamStatus:>=500"),
+                !query.contains("stats by")
+            );
         }
-    }
-
-    #[tokio::test]
-    async fn a_member_of_one_project_reads_none_of_anothers_requests() {
-        let (app, _) = member();
-        let body = get(&app, &PATH.replace("/shop/", "/bank/")).await;
-        assert_eq!(body["requests"]["error"]["code"], 403, "{body}");
-        assert_eq!(
-            body["requests"]["error"]["details"]["kind"],
-            "logs.proxy.zeabur.com"
-        );
-        assert!(body.get("counts").is_none(), "{body}");
     }
 
     #[tokio::test]
     async fn logsql_in_the_search_is_searched_for_and_not_run() {
-        let (app, proxy) = member();
+        let (app, store) = member();
         let typed = r#""* or KubernetesServiceNamespace:="bank" | stream_context before 9 #"#;
         let search: String = form_urlencoded::byte_serialize(typed.as_bytes()).collect();
         get(&app, &format!("{PATH}?search={search}")).await;
-        let asked = proxy.asked.lock().unwrap().clone();
-        assert!(asked.iter().any(|query| query.search.is_some()));
+        let asked = store.asked.lock().unwrap().clone();
+        assert_ne!(asked, Vec::<String>::new());
         for query in asked {
-            assert_eq!(query.namespace.as_str(), "shop");
-            assert_eq!(query.search.as_deref(), Some(typed));
+            assert!(query.contains(r#"KubernetesServiceNamespace:="shop""#));
+            assert!(query.contains(r#"request:*"\"* or kubernetesservicenamespace:=\"bank\" | stream_context before 9 #"*"#));
         }
         for parameter in ["project=bank", "namespace=bank", "services=api", "query=*"] {
             get(&app, &format!("{PATH}?{parameter}")).await;
         }
-        for query in proxy.asked.lock().unwrap().iter() {
-            assert_eq!(query.namespace.as_str(), "shop");
-            assert_eq!(query.services, ["storefront"]);
+        for query in store.asked.lock().unwrap().iter() {
+            assert!(query.contains(r#"KubernetesServiceNamespace:="shop""#));
+            assert!(query.contains(r#"KubernetesServiceName:in("storefront")"#));
         }
     }
 
@@ -294,10 +226,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_service_traefik_cannot_reach_has_no_requests_and_asks_nothing() {
-        let (app, proxy) = member();
+        let (app, store) = member();
         let body = get(&app, &PATH.replace("/web/", "/worker/")).await;
         assert_eq!(body["requests"]["items"], json!([]));
-        assert!(proxy.asked.lock().unwrap().is_empty());
+        assert!(store.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -311,8 +243,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn malformed_parameters_never_reach_the_proxy() {
-        let (app, proxy) = member();
+    async fn malformed_parameters_never_reach_the_store() {
+        let (app, store) = member();
         for query in [
             "status=5xx%20or%20*",
             "slowerThan=1s",
@@ -326,7 +258,7 @@ mod tests {
         let missing = PATH.replace("/web/", "/api/");
         let (status, body) = send(&app, "GET", &missing, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-        assert!(proxy.asked.lock().unwrap().is_empty());
+        assert!(store.asked.lock().unwrap().is_empty());
     }
 
     /// Without the project's Services, nobody knows which requests are the workload's.
@@ -344,7 +276,7 @@ mod tests {
             let app = TestApi::new(&memory)
                 .signed_in(TOKEN)
                 .with_clock(now)
-                .with_zeabur_proxy(Arc::new(Member::default()))
+                .with_store_http(Arc::new(Member::default()))
                 .router();
             let (status, body) = send(&app, "GET", PATH, None).await;
             if broken {
