@@ -1,19 +1,16 @@
 //! What is read about one service (workload) of a project: its releases, rollout, usage and more.
 
 pub(crate) mod cron;
-pub mod direct;
 pub mod evidence;
 pub mod failure;
 pub mod logs;
 pub mod metrics;
-pub mod proxy;
 pub mod releases;
 pub mod request_log;
 pub mod requests;
 pub mod response;
 pub mod rollout;
 pub mod runs;
-pub(crate) mod store;
 pub mod trace;
 
 #[cfg(test)]

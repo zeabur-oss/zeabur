@@ -21,7 +21,7 @@ const point = (
 
 const answer = (over: Partial<ServiceRequests> = {}): ServiceRequests => ({
   id: "projects/shop/services/deployment/web/requests",
-  source: { service: "observability/vmsingle:8428", via: "zeabur-proxy" },
+  source: { service: "observability/vmsingle:8428", via: "project-member" },
   range: "6h",
   step: 120,
   end: END,
@@ -30,6 +30,16 @@ const answer = (over: Partial<ServiceRequests> = {}): ServiceRequests => ({
   points: { items: [] },
   errors: [],
   ...over,
+})
+
+test("disabled history does not suggest installing request metrics", () => {
+  expect(
+    requestState(
+      answer({ historyUnavailable: "disabled-by-admin", lastCounted: undefined }),
+      false,
+      web,
+    ),
+  ).toBe("disabled")
 })
 
 describe("requestSeries", () => {

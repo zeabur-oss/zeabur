@@ -152,6 +152,8 @@ spec:
               value: {{ .Values.templateFetch.enabled | quote }}
             - name: ZEABUR_DEPLOYMENT
               value: {{ include "zeabur.fullname" . | quote }}
+            - name: ZEABUR_PROJECT_HISTORY
+              value: {{ .Values.ownAccess.projectHistory | quote }}
             {{- if .Values.proxy.enabled }}
             - name: ZEABUR_PROXY_URL
               value: "https://{{ include "zeabur.proxyName" . }}.{{ .Release.Namespace }}.svc"

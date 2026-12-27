@@ -135,13 +135,12 @@ pub(crate) async fn list(
         .items
         .sort_by(|a, b| (&a.namespace, a.name()).cmp(&(&b.namespace, b.name())));
 
-    let query = disks::volume_query(None);
     let resource = ResourceRef::of::<Namespace>();
     let (mut users, namespaces, (volumes, unplaced), asked) = futures_util::join!(
         Users::read(cluster),
         read(cluster, &resource, None, Place::of),
         volumes(cluster),
-        disks::ask(cluster, &state, &query),
+        disks::ask(cluster, &state, disks::Disks::Volumes(None)),
     );
     // Without the namespaces, each one may be a project.
     let unnamed = namespaces.error.is_some();

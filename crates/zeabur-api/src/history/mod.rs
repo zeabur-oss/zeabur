@@ -1,0 +1,153 @@
+//! Project history and reads that require access to the whole Service.
+
+mod access;
+mod logs;
+mod metrics;
+mod store;
+
+use std::sync::Arc;
+
+use access::{Audit, Target};
+pub use access::{Read, ServiceHttp, StoreHttp};
+pub(crate) use logs::{Lines, RequestList, StatusClass};
+pub(crate) use metrics::{Charts, Measurements, OverTime, Timeline, Uptime, Usage};
+use serde::Serialize;
+pub(crate) use store::Disks;
+use utoipa::ToSchema;
+use zeabur_core::problem::Status;
+use zeabur_kube::Cluster;
+use zeabur_modules::prometheus_api::Namespace;
+
+use crate::settings::store::Store;
+use crate::settings::{SettingSource, Settings, metrics_store};
+
+/// The store a history came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySource {
+    /// Its Service port, `namespace/name:port`.
+    pub service: String,
+    /// The right used for this read.
+    pub via: HistoryVia,
+}
+
+/// How the store was read. An open set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HistoryVia {
+    /// As a member of this project.
+    ProjectMember,
+    /// With access to the whole Service.
+    ServiceProxy,
+}
+
+/// Why history is unavailable without a store error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HistoryUnavailable {
+    /// An administrator turned off project history.
+    DisabledByAdmin,
+}
+
+pub(crate) struct Page<T> {
+    pub source: HistorySource,
+    pub unavailable: Option<HistoryUnavailable>,
+    pub answer: Result<T, Status>,
+    pub errors: Vec<Status>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Reader {
+    settings: Arc<Settings>,
+    http: Option<StoreHttp>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Right {
+    Metrics,
+    Logs,
+}
+
+impl Right {
+    const fn resource(self) -> &'static str {
+        match self {
+            Self::Metrics => "metrics",
+            Self::Logs => "logs",
+        }
+    }
+}
+
+mod questions {
+    use super::access::Authorized;
+    use super::{Right, Status};
+
+    pub(crate) trait Question: Sized + Send + Sync {
+        type Output: Default + Send;
+        const NAME: &'static str;
+        const RIGHT: Right;
+        fn ask(
+            page: &Authorized<'_, Self>,
+        ) -> impl Future<Output = Result<Self::Output, Status>> + Send;
+    }
+}
+use questions::Question;
+
+impl Reader {
+    pub(crate) fn new(settings: Arc<Settings>, http: Option<StoreHttp>) -> Self {
+        Self { settings, http }
+    }
+
+    pub(crate) async fn read<Q: Question>(
+        &self,
+        cluster: &dyn Cluster,
+        project: &Namespace,
+        question: Q,
+    ) -> Page<Q::Output> {
+        let mut audit = Audit::new(project.as_str(), Q::NAME);
+        let store = match Q::RIGHT {
+            Right::Metrics => metrics_store(cluster, &self.settings).await,
+            Right::Logs => Store {
+                service: self.settings.logs_store.clone(),
+                source: SettingSource::Default,
+                stored: Default::default(),
+            },
+        };
+        let mut source = HistorySource {
+            service: store.service.to_string(),
+            via: HistoryVia::ServiceProxy,
+        };
+        let target = self.target(cluster, &store, &mut audit).await;
+        let result = target.project(project, question, &mut source.via).await;
+        let (answer, unavailable) = match result {
+            Ok(Some(value)) => (Ok(value), None),
+            Ok(None) => (
+                Ok(Q::Output::default()),
+                Some(HistoryUnavailable::DisabledByAdmin),
+            ),
+            Err(status) => (Err(status), None),
+        };
+        Page {
+            source,
+            answer,
+            unavailable,
+            errors: store.stored.errors.into_iter().collect(),
+        }
+    }
+
+    async fn target<'a>(
+        &'a self,
+        cluster: &'a dyn Cluster,
+        store: &'a Store,
+        audit: &'a mut Audit,
+    ) -> Target<'a> {
+        audit.identify(cluster).await;
+        Target::new(
+            cluster,
+            &store.service,
+            self.http.as_ref(),
+            store.source == SettingSource::Default,
+            self.settings.project_history,
+            audit,
+        )
+    }
+}

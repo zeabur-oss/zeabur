@@ -8,6 +8,7 @@ import WarningIcon from "~icons/ph/warning"
 import { capabilitiesQuery, requestsQuery } from "@/api/queries"
 import { usePages } from "@/components/gate"
 import { useI18n, useT } from "@/i18n"
+import { HistoryOff } from "@/routes/service/history-off"
 import { serviceLink } from "@/lib/place"
 import { unreadError } from "@/lib/status"
 import { slowest, stepBefore, type RequestSearch } from "@/model/request-log"
@@ -59,6 +60,8 @@ export function Requests({
   const t = useT()
   const stopped = data && stoppedAt(data)
   switch (state) {
+    case "disabled":
+      return <HistoryOff />
     case "loading":
       return (
         <Cards>

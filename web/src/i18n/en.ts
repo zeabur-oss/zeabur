@@ -1575,8 +1575,9 @@ export const en = {
   "logs.historyRoles":
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
-    "Zeabur OSS reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
-  "logs.proxyRejected": "Zeabur Proxy rejected the query",
+    "Anyone with access to the log store can read every project’s logs. Usually only administrators have this permission.",
+  "history.disabled": "An administrator turned off project history.",
+  "logs.queryRejected": "The log store rejected the query",
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
@@ -5395,8 +5396,7 @@ export const en = {
   "usage.tenancy": "Who can see this",
   "usage.tenancyHint":
     "The query only includes replicas in this project. The store itself isn't split by project, so anyone with access can read every project's metrics.",
-  "usage.memberTenancyHint":
-    "Queries to the store go through Zeabur Proxy, which only returns this project's metrics. Project viewers and developers can see them.",
+  "usage.memberTenancyHint": "Project viewers and developers can see metrics for this project.",
   "usage.requests": "Requests",
   "usage.errorRate": "Error rate",
   "usage.latency": "Response time",
@@ -5563,7 +5563,7 @@ export const en = {
   "clusterSettings.store.service": "Service address",
   "clusterSettings.store.serviceHint": "Its Kubernetes Service, written as namespace/name:port",
   "clusterSettings.store.tenancy":
-    "Anyone who can read this source sees the usage of every project",
+    "Only people who can read your store directly can see history. They can see usage for every project.",
   "settings.clusterName": "Cluster name",
   "settings.clusterNameLabel": "Name",
   "settings.clusterNameReset": "Use the default name",

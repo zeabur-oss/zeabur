@@ -7,7 +7,14 @@ import { timesOf } from "@/model/usage"
 export type ServiceRequests = Schemas.ServiceRequests
 
 /** `idle`: requests were counted and there was none. */
-export type RequestState = "loading" | "unreadable" | "counted" | "no-domain" | "missing" | "idle"
+export type RequestState =
+  | "loading"
+  | "disabled"
+  | "unreadable"
+  | "counted"
+  | "no-domain"
+  | "missing"
+  | "idle"
 
 /** A minute shows up about two minutes late, so counting has stopped only after longer. */
 const STOPPED_AFTER = 5 * 60
@@ -27,6 +34,7 @@ export function requestState(
   service: Service,
 ): RequestState {
   if (!data) return requestFailed ? "unreadable" : "loading"
+  if (data.historyUnavailable === "disabled-by-admin") return "disabled"
   if (unreadError(data.points)) return "unreadable"
   if (listItems(data.points)?.some((point) => point.requests > 0)) return "counted"
   if (service.routeNames.length === 0) return "no-domain"

@@ -15,7 +15,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::Settings;
-    use zeabur_api::services::direct::{Read, ServiceHttp};
+    use zeabur_api::history::{Read, ServiceHttp};
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -953,17 +953,12 @@ mod tests {
         }
         assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
 
-        // Without `get` on the Service's `services/proxy`, nothing reaches the store.
-        store.asked.lock().unwrap().clear();
+        // A project grant cannot read disks or probe the store.
         cluster.update(|s| {
             s.refused_rights.insert("get services/proxy".to_owned());
         });
-        let history = read(HISTORY).await;
-        assert_eq!(history["samples"]["error"]["code"], 403);
-        assert_eq!(
-            history["samples"]["error"]["details"]["kind"],
-            "services/proxy"
-        );
+        assert!(read(HISTORY).await["samples"]["items"].is_array());
+        store.asked.lock().unwrap().clear();
         let volumes = read(VOLUMES).await;
         assert_eq!(volumes["volumes"]["error"]["code"], 403);
         assert_eq!(
@@ -975,14 +970,25 @@ mod tests {
         assert_eq!(store.asked.lock().unwrap().len(), 0);
         assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
 
-        // A store a person chose is read through the service proxy, as before.
+        // The project right does not cover a Service selected in Settings.
         cluster.update(|s| {
             s.refused_rights.clear();
         });
         let change = json!({"service": "monitoring/prometheus-operated:9090"});
         let (status, body) = send(&router, "PUT", SETTING, Some(&change)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        read(HISTORY).await;
+        cluster.update(|s| {
+            s.proxy_requests.clear();
+            s.refused_rights.insert("get services/proxy".to_owned());
+        });
+        let denied = read(HISTORY).await;
+        assert_eq!(
+            denied["samples"]["error"]["details"]["kind"],
+            "services/proxy"
+        );
+        assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
+        cluster.update(|s| s.refused_rights.clear());
+        assert_eq!(read(HISTORY).await["source"]["via"], "service-proxy");
         assert_eq!(store.asked.lock().unwrap().len(), 0);
         assert!(cluster.inspect(|s| s.proxy_requests.len()).unwrap() > 0);
     }

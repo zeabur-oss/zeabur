@@ -18,11 +18,7 @@
 //! # The metrics store
 //!
 //! A Service port that serves the Prometheus HTTP API, as `namespace/name:port`, that usage
-//! history, node disk and volume use (`crate::cluster::disks`) are read from, as the person, who
-//! needs `get` on its `services/proxy`. Zeabur in the cluster reads the default store at its
-//! Service's address after asking kube-apiserver whether the person has that right
-//! (`store::store_text`); other stores, and every store on a person's computer, are read through
-//! kube-apiserver's service proxy (see `zeabur_kube::Cluster::proxy_get`). The default is where
+//! history, node disk and volume use are read from (see `crate::history`). The default is where
 //! Zeabur's recommendation installs VictoriaMetrics: the operator names a `VMSingle`'s Service
 //! `vmsingle-<name>`, and the k8s-stack chart names its `VMSingle` after the release
 //! (`vm-victoria-metrics-k8s-stack`), on port 8428, as the chart's own rendering shows
@@ -70,7 +66,9 @@ pub const PUBLIC_ADDRESSES_KEY: &str = "public-addresses";
 pub struct Settings {
     /// The metrics store when no one has chosen another.
     pub metrics_store: ServicePort,
-    /// The log store (VictoriaLogs) log history is read from when Zeabur has no Zeabur Proxy.
+    /// Whether project rights allow history reads.
+    pub project_history: bool,
+    /// The log store (VictoriaLogs).
     pub logs_store: ServicePort,
     /// The namespace whose `zeabur-settings` ConfigMap keeps people's choices; `None` when
     /// Zeabur runs on a person's computer, where they cannot be changed.
@@ -225,6 +223,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             metrics_store: default_metrics_store(),
+            project_history: true,
             logs_store: default_logs_store(),
             namespace: None,
             terminal: TerminalSettings::default(),
@@ -424,9 +423,7 @@ pub fn parse_cluster_name(text: &str) -> Result<String, String> {
 }
 
 pub use store::{MetricsStoreChange, MetricsStoreSetting, SettingSource};
-pub(crate) use store::{
-    StoreRead, can_change, metrics_store, read_stored, store_get, store_text, write_key,
-};
+pub(crate) use store::{can_change, metrics_store, read_stored, write_key};
 
 pub(crate) mod store;
 

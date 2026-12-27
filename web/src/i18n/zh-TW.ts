@@ -1433,8 +1433,9 @@ export const zhTW: Messages = {
   "logs.historyRoles":
     "專案的開發者有這項權限，在專案的 Namespace 中有 Kubernetes view 角色的人也有。檢視者無法讀取日誌。",
   "logs.historyProxyHint":
-    "Zeabur 開源版以你的身分透過 Kubernetes API 讀取日誌儲存服務。能這樣讀取的人可以看到所有專案的日誌，所以通常只有管理員有這項權限。",
-  "logs.proxyRejected": "Zeabur Proxy 拒絕了這個查詢",
+    "有權讀取日誌儲存服務的人可以查看所有專案的日誌。通常只有管理員有這項權限。",
+  "history.disabled": "管理員已關閉專案歷史紀錄。",
+  "logs.queryRejected": "日誌儲存服務拒絕了這筆查詢",
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
   "logs.source.app": "應用程式",
@@ -4890,8 +4891,7 @@ export const zhTW: Messages = {
   "usage.tenancy": "誰可以檢視",
   "usage.tenancyHint":
     "只查詢這個專案的副本，但儲存服務本身不分專案，能存取儲存服務的人可以讀取所有專案的指標。",
-  "usage.memberTenancyHint":
-    "透過 Zeabur Proxy 讀取儲存服務時，只會取得這個專案的指標。專案的檢視者和開發者都能檢視。",
+  "usage.memberTenancyHint": "專案的檢視者和開發者都能查看這個專案的用量。",
   "usage.requests": "請求",
   "usage.errorRate": "錯誤率",
   "usage.latency": "回應時間",
@@ -5037,7 +5037,8 @@ export const zhTW: Messages = {
   "clusterSettings.store.useOwnHint": "已經有監控系統時使用",
   "clusterSettings.store.service": "服務位址",
   "clusterSettings.store.serviceHint": "填入 Kubernetes Service，格式是 namespace/name:port",
-  "clusterSettings.store.tenancy": "能讀取這個來源的人，可以看到所有專案的用量",
+  "clusterSettings.store.tenancy":
+    "改用自己的儲存服務後，只有能直接讀取該服務的人才能查看歷史紀錄。他們可以看到所有專案的用量。",
   "settings.clusterName": "叢集名稱",
   "settings.clusterNameLabel": "名稱",
   "settings.clusterNameReset": "改用預設名稱",

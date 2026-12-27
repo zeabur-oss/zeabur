@@ -12,7 +12,7 @@ const logsPage = `/projects/${encodeURIComponent(namespace)}/services/Deployment
 function logHistory(lines: LogHistory["lines"], extra: Partial<LogHistory> = {}): LogHistory {
   return {
     id: `projects/${namespace}/services/deployment/${service}/logs/history`,
-    source: { service: "observability/vlsingle-victoria-logs:9428", via: "zeabur-proxy" },
+    source: { service: "observability/vlsingle-victoria-logs:9428", via: "project-member" },
     range: "1h",
     lines,
     limit: 1000,
@@ -37,6 +37,18 @@ async function openHistory(page: Page) {
   await chooseRun(page, "Last hour")
   return page.getByRole("tabpanel", { name: "Logs" })
 }
+
+test("when history is off, the replica log stays available", async ({ page }) => {
+  await answer(page, "getPodLogs", [namespace, pod], {
+    origin: { kind: "Pod", name: pod, namespace },
+    lines: ["2026-10-22T09:00:00Z still in Kubernetes"],
+  })
+  await stub(page, logHistory({ items: [] }, { historyUnavailable: "disabled-by-admin" }))
+  const logs = await openHistory(page)
+  await expect(logs.getByText("An administrator turned off project history.")).toHaveCount(1)
+  await expect(logs.getByRole("log")).toContainText("still in Kubernetes")
+  await expect(logs.getByRole("alert")).toHaveCount(0)
+})
 
 test("without a log store, history says how it is turned on", async ({ page }) => {
   const missing: Status = {

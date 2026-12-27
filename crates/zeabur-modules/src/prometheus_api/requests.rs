@@ -61,15 +61,22 @@ pub struct Queries {
     pub range_latency: String,
 }
 
-/// The queries for the Kubernetes Services `services` of `namespace`, whose names must be
-/// Kubernetes names (DNS labels), so they need no quoting.
+/// The request counts and durations for these Services.
 #[must_use]
-pub fn queries(namespace: &str, services: &[String], range: PrometheusRange) -> Queries {
+pub fn queries(
+    namespace: &crate::prometheus_api::Namespace,
+    services: &[String],
+    range: PrometheusRange,
+) -> Queries {
     let step = step(range);
     let counted = format!("service_requests_counted{{namespace=\"{namespace}\"}}");
     let mine = format!(
         "namespace=\"{namespace}\",service=~\"{}\",code!=\"0\"",
-        services.join("|")
+        services
+            .iter()
+            .map(|name| super::literal_pattern(name))
+            .collect::<Vec<_>>()
+            .join("|")
     );
     let latency = |seconds: i64| {
         format!(
@@ -260,7 +267,11 @@ mod tests {
     #[test]
     fn queries_name_the_namespace_and_each_service_and_leave_out_websockets() {
         let services = ["web".to_owned(), "web-headless".to_owned()];
-        let queries = queries("shop", &services, PrometheusRange::Day);
+        let queries = queries(
+            &crate::prometheus_api::Namespace::parse("shop").unwrap(),
+            &services,
+            PrometheusRange::Day,
+        );
         assert_eq!(
             queries.requests,
             "sum by (code) (sum_over_time(service_requests{namespace=\"shop\",service=~\"web|web-headless\",code!=\"0\"}[300s]))"

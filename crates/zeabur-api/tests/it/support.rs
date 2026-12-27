@@ -14,7 +14,6 @@ pub(crate) use zeabur_api::cluster::catalog::Fixture as FixtureCatalog;
 use zeabur_api::images::Inspector;
 use zeabur_api::resolve::Resolve;
 use zeabur_api::sealing::PlanKey;
-use zeabur_api::services::proxy::ZeaburProxy;
 use zeabur_api::used::Used;
 use zeabur_api::{Options, Settings};
 use zeabur_core::problem::Problem;
@@ -119,7 +118,7 @@ impl TestApi {
     }
 
     /// As a person signed in to the in-cluster server, whose `token`, expiring ten minutes after
-    /// the clock, is handed to tools pods and Zeabur Proxy.
+    /// the clock, is handed to tools pods.
     pub(crate) const fn signed_in(mut self, token: &'static str) -> Self {
         self.token = Some(token);
         self
@@ -153,14 +152,9 @@ impl TestApi {
 
     pub(crate) fn with_store_http(
         mut self,
-        http: Arc<dyn zeabur_api::services::direct::ServiceHttp>,
+        http: Arc<dyn zeabur_api::history::ServiceHttp>,
     ) -> Self {
-        self.options.store_http = Some(http);
-        self
-    }
-
-    pub(crate) fn with_zeabur_proxy(mut self, proxy: Arc<dyn ZeaburProxy>) -> Self {
-        self.options.zeabur_proxy = Some(proxy);
+        self.options.store_http = Some(zeabur_api::history::StoreHttp::with_transport(http));
         self
     }
 
@@ -376,4 +370,43 @@ pub(crate) fn refused_requests(answer: &Value) -> Vec<&Value> {
         Value::Array(items) => items.iter().flat_map(refused_requests).collect(),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),
     }
+}
+
+/// Projects, each with a Deployment `web` behind the Kubernetes Service
+/// `storefront`, and a Deployment `worker` without one.
+pub(crate) fn history_cluster(projects: &[&str]) -> MemoryCluster {
+    use serde_json::from_value;
+    use zeabur_kube::NamespaceObjects;
+    use zeabur_kube::memory::State;
+    let deployment = |project: &str, name: &str| {
+        json!({
+            "metadata": {"name": name, "namespace": project},
+            "spec": {"selector": {"matchLabels": {"app": name}},
+                "template": {"metadata": {"labels": {"app": name}},
+                    "spec": {"containers": [{"name": "app", "image": "example/web:2"}]}}}
+        })
+    };
+    let memory = MemoryCluster::new(State::default());
+    memory.update(|s| {
+        for &project in projects {
+            s.namespaces
+                .push(from_value(json!({"metadata": {"name": project}})).unwrap());
+            let service = json!({
+                "metadata": {"name": "storefront", "namespace": project},
+                "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
+            });
+            s.objects.insert(
+                project.to_owned(),
+                NamespaceObjects {
+                    namespace: project.to_owned(),
+                    deployments: ["web", "worker"]
+                        .map(|name| from_value(deployment(project, name)).unwrap())
+                        .to_vec(),
+                    services: vec![from_value(service).unwrap()],
+                    ..NamespaceObjects::default()
+                },
+            );
+        }
+    });
+    memory
 }

@@ -55,6 +55,7 @@ pub mod git;
 mod github;
 mod handlers;
 mod head;
+pub mod history;
 pub mod identity;
 pub mod images;
 pub mod local;
@@ -506,7 +507,7 @@ fn clashes(
 /// What [`router_with`] builds the API with.
 ///
 /// [`Options::default`] is what [`router`] uses: the system clock and resolver, a plan key made at
-/// start, no Zeabur Proxy and no terminal namespace, with registries read at any address.
+/// start, no direct store access and no terminal namespace, with registries read at any address.
 pub struct Options {
     /// Zeabur's settings (see [`settings`]).
     pub settings: Settings,
@@ -520,11 +521,9 @@ pub struct Options {
     pub resolver: Arc<dyn resolve::Resolve>,
     /// Where the issuer lets people manage how they sign in.
     pub sign_in: Arc<dyn account::SignInPage>,
-    /// Zeabur Proxy, for log and usage history, when it is installed.
-    pub zeabur_proxy: Option<Arc<dyn services::proxy::ZeaburProxy>>,
     /// Reads the default stores at their Services' addresses: Zeabur runs in the cluster. `None`
     /// reads them through kube-apiserver's service proxy.
-    pub store_http: Option<Arc<dyn services::direct::ServiceHttp>>,
+    pub store_http: Option<history::StoreHttp>,
     /// Reads images' configurations; `None` connects to registries at `reach`, trusting
     /// `settings.trusted_ca`.
     pub images: Option<Arc<images::Inspector>>,
@@ -561,7 +560,6 @@ impl Default for Options {
             terminal_idle: pods::exec::IDLE,
             resolver: Arc::new(resolve::System),
             sign_in: Arc::new(account::Fixed(None)),
-            zeabur_proxy: None,
             store_http: None,
             images: None,
             reach: zeabur_http::Reach::Any,
@@ -599,7 +597,6 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         terminal_idle,
         resolver,
         sign_in,
-        zeabur_proxy,
         store_http,
         images,
         reach,
@@ -648,6 +645,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         settings.template_fetch,
     ));
     let trusted_ca = settings.trusted_ca.clone();
+    let settings = Arc::new(settings);
     let state = AppState {
         project_reads: Arc::default(),
         access,
@@ -656,12 +654,11 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         plan_key,
         clock,
         terminal_idle,
-        settings: Arc::new(settings),
+        history: history::Reader::new(Arc::clone(&settings), store_http),
+        settings,
         resolver,
         tools: Arc::new(tools::Sessions::default()),
         sign_in,
-        zeabur_proxy,
-        store_http,
         pusher: Arc::new(projects::oci_push::Pusher::new(reach, &tls, trusted_ca)),
         store: Arc::new(cluster::object_store::Fetcher::new(images.reach(), &tls)),
         gateways: Arc::new(cluster::s3::Gateways::new(

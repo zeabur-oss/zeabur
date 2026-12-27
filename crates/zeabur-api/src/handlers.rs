@@ -41,11 +41,8 @@ pub struct AppState {
     pub tools: Arc<crate::tools::Sessions>,
     /// Where the issuer lets people manage how they sign in (see [`crate::account`]).
     pub sign_in: Arc<dyn crate::account::SignInPage>,
-    /// Zeabur Proxy, for log history (see [`crate::services::logs`]); `None` without one.
-    pub zeabur_proxy: Option<Arc<dyn crate::services::proxy::ZeaburProxy>>,
-    /// Reads the default stores at their Services' addresses (see [`crate::settings`]); `None`
-    /// on a person's computer, where those addresses do not resolve.
-    pub store_http: Option<Arc<dyn crate::services::direct::ServiceHttp>>,
+    /// Reads the history stores as the person.
+    pub(crate) history: crate::history::Reader,
     /// Reads images' configurations from their registries (see [`crate::images`]).
     pub images: Arc<crate::images::Inspector>,
     /// The client of GitHub's API; `None` when TLS could not be set up.
@@ -100,7 +97,7 @@ where
 }
 
 /// The person's token as the session holds it now, where Zeabur holds one (see
-/// [`ClusterAccess::handoff`]); only for a tools pod and Zeabur Proxy.
+/// [`ClusterAccess::handoff`]); only for a tools pod.
 pub(crate) struct Credential(pub(crate) Option<crate::access::Handoff>);
 
 impl<S> FromRequestParts<S> for Credential

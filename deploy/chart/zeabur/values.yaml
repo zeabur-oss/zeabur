@@ -137,6 +137,10 @@ planKey:
   existingSecret: ""
   key: plan-key
 
+ownAccess:
+  # Let members read history in their own project.
+  projectHistory: true
+
 # The metrics store usage history, node disk and volume use are read from, until someone
 # chooses another in Settings (kept in the ConfigMap zeabur-settings of this namespace, by
 # whoever may change it): a Service port serving the Prometheus HTTP API, namespace/name:port.

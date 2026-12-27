@@ -1431,8 +1431,9 @@ export const zhCN: Messages = {
   "logs.historyRoles":
     "项目的开发者有这项权限，在项目的 Namespace 中有 Kubernetes view 角色的人也有。查看者无法读取日志。",
   "logs.historyProxyHint":
-    "Zeabur 开源版以你的身份通过 Kubernetes API 读取日志存储服务。能这样读取的人可以看到所有项目的日志，所以通常只有管理员有这项权限。",
-  "logs.proxyRejected": "Zeabur Proxy 拒绝了这个查询",
+    "有权读取日志存储服务的人可以查看所有项目的日志。通常只有管理员有这项权限。",
+  "history.disabled": "管理员已关闭项目历史记录。",
+  "logs.queryRejected": "日志存储服务拒绝了这次查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
   "logs.source.app": "应用程序",
@@ -4875,8 +4876,7 @@ export const zhCN: Messages = {
   "usage.tenancy": "谁可以查看",
   "usage.tenancyHint":
     "只查询这个项目的副本，但存储服务本身不分项目，能访问存储服务的人可以读取所有项目的指标。",
-  "usage.memberTenancyHint":
-    "通过 Zeabur Proxy 读取存储服务时，只会获取这个项目的指标。项目的查看者和开发者都能查看。",
+  "usage.memberTenancyHint": "项目查看者和开发者都可以查看本项目的用量。",
   "usage.requests": "请求",
   "usage.errorRate": "错误率",
   "usage.latency": "响应时间",
@@ -5022,7 +5022,8 @@ export const zhCN: Messages = {
   "clusterSettings.store.useOwnHint": "已经有监控系统时使用",
   "clusterSettings.store.service": "服务地址",
   "clusterSettings.store.serviceHint": "填写 Kubernetes Service，格式为 namespace/name:port",
-  "clusterSettings.store.tenancy": "能读取这个来源的人，可以看到所有项目的用量",
+  "clusterSettings.store.tenancy":
+    "使用自己的存储服务后，只有具备该服务读取权限的人才能查看历史记录，并且能看到所有项目的用量。",
   "settings.clusterName": "集群名称",
   "settings.clusterNameLabel": "名称",
   "settings.clusterNameReset": "改用默认名称",

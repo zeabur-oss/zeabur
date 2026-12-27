@@ -42,9 +42,7 @@ pub trait ClusterAccess: Send + Sync + 'static {
     fn for_request(&self, parts: &Parts) -> Result<Arc<dyn Cluster>, Box<Problem>>;
 
     /// The token of [`ClusterAccess::for_request`], to hand to a tools pod (see the `tools`
-    /// module) or to Zeabur Proxy (see `services::logs`); `None` where Zeabur holds no token of
-    /// its own to hand over (local mode, where the kubeconfig's credential may be anything, and
-    /// tests).
+    /// module). Local mode and tests have no token to hand over.
     fn handoff(&self, _parts: &Parts) -> Option<Handoff> {
         None
     }

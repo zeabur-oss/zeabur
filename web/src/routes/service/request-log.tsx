@@ -14,6 +14,7 @@ import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { useI18n, useT } from "@/i18n"
+import { HistoryOff } from "@/routes/service/history-off"
 import { serviceLink } from "@/lib/place"
 import { isNotInstalled, isRefused, listItems, resourceOf, unreadError } from "@/lib/status"
 import { cn } from "@/lib/utils"
@@ -87,7 +88,8 @@ export function RequestLog({
 }) {
   const { log, more, newest } = useRequestList(project, service, search)
   const error = unreadError(log.data?.requests)
-  const unread = isUnread(log) || error !== undefined
+  const disabled = log.data?.historyUnavailable === "disabled-by-admin"
+  const unread = disabled || isUnread(log) || error !== undefined
   const { data: capabilities } = useQuery(capabilitiesQuery)
   const why = whyNoRequests(search, service, capabilities)
   const unrecorded = isUnrecorded(log.data, why)
@@ -97,7 +99,11 @@ export function RequestLog({
         {picker}
         {unread || unrecorded ? null : <Filters search={search} onSearch={onSearch} />}
       </div>
-      {isUnread(log) ? (
+      {disabled ? (
+        <div className="p-4">
+          <HistoryOff />
+        </div>
+      ) : isUnread(log) ? (
         <div className="flex-1 p-4">
           <Problem problem={toProblem(log.error)} />
         </div>
@@ -493,7 +499,7 @@ function Unread({
           missing={[`get ${resourceOf(error)}`]}
         >
           <p className="type-meta text-muted-foreground">
-            {t(log.source.via === "zeabur-proxy" ? "logs.historyRoles" : "logs.historyProxyHint")}
+            {t(log.source.via === "project-member" ? "logs.historyRoles" : "logs.historyProxyHint")}
           </p>
         </Refused>
       </div>
@@ -502,11 +508,7 @@ function Unread({
     <EmptyPage
       framed
       icon={WarningIcon}
-      title={t(
-        log.source.via === "zeabur-proxy" && error.code === 400
-          ? "logs.proxyRejected"
-          : "logs.historyUnavailable",
-      )}
+      title={t(error.code === 400 ? "logs.queryRejected" : "logs.historyUnavailable")}
       text={
         <span className="font-mono break-words" translate="no">
           {error.details ? error.message : `${log.source.service}: ${error.message}`}

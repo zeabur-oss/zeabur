@@ -13,6 +13,7 @@ import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
+import { HistoryOff } from "@/routes/service/history-off"
 import { checkEvents, uptimeState, type CheckEvent, type UptimeRange } from "@/model/uptime"
 import { eventWords, reasonWords, useCheckTrend } from "@/routes/service/check-words"
 import { Trend } from "@/routes/service/trend"
@@ -53,6 +54,11 @@ export function DomainCheck(props: Props) {
       {isUnread(uptime) ? (
         <Padded>
           <Problem error={uptime.error} />
+        </Padded>
+      ) : null}
+      {read?.uptime.historyUnavailable ? (
+        <Padded>
+          <HistoryOff />
         </Padded>
       ) : null}
       {read?.domain.check ? <Running {...props} {...read} /> : null}
@@ -169,7 +175,7 @@ function Running(props: Props & Read) {
   return (
     <>
       <Trouble {...props} />
-      {uptimeState(uptime, domain) === "waiting" ? (
+      {uptime.historyUnavailable ? null : uptimeState(uptime, domain) === "waiting" ? (
         <Note>{t("uptime.state.waiting")}</Note>
       ) : (
         <History {...props} />
@@ -208,6 +214,12 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
 function History({ project, url, range, onRange, shown }: Props) {
   const t = useT()
   const history = useQuery(uptimeHistoryQuery(project, url, range, shown))
+  if (history.data?.historyUnavailable)
+    return (
+      <Padded>
+        <HistoryOff />
+      </Padded>
+    )
   const error = unreadWhy(history) ?? history.data?.metricsError
   if (error)
     return (

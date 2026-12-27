@@ -238,6 +238,13 @@
         }
       }
     },
+    "ownAccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectHistory": { "type": "boolean", "default": true }
+      }
+    },
     "metricsStore": {
       "type": "object",
       "additionalProperties": false,
