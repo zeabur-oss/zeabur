@@ -342,26 +342,32 @@ function CurrentFacts(props: { project: string; database: Database }) {
 function Schedules({ database }: { database: Database }) {
   const t = useT()
   const retention = useRetention(database)
-  const { schedules } = database.backups
+  const { schedules, standing } = database.backups
   if (schedules.length === 0) return <span>{t("db.backup.unscheduled")}</span>
-  return schedules.map((s) => (
-    <span key={s.name}>
-      {schedules.length > 1 ? `${s.name.split("/").at(-1)}${t("common.sep")}` : null}
-      <ScheduleWords cron={s.cron} />
-      {s.paused ? `${t("common.sep")}${t("backups.paused")}` : null}
-      {retention ? `${t("common.sep")}${retention}` : null}
-    </span>
-  ))
+  return schedules.map((s) => {
+    const name = s.name.split("/").at(-1)
+    return (
+      <span key={s.name} className="flex flex-wrap items-center gap-x-2">
+        {name === standing.missedSchedule ? <WarnDot /> : null}
+        {schedules.length > 1 ? <span className="wrap-anywhere">{name}</span> : null}
+        <span>
+          <ScheduleWords cron={s.cron} />
+          {s.paused ? `${t("common.sep")}${t("backups.paused")}` : null}
+          {retention ? `${t("common.sep")}${retention}` : null}
+        </span>
+      </span>
+    )
+  })
 }
+
+const WarnDot = () => <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warn" />
 
 function Place({ project, database }: { project: string; database: Database }) {
   const { from, known } = useKeysFrom(project, database)
   const { store, standing } = database.backups
   return (
     <span className="flex min-w-0 items-center gap-2">
-      {standing.state === "failing" ? (
-        <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warn" />
-      ) : null}
+      {standing.state === "failing" && !standing.missedSchedule ? <WarnDot /> : null}
       <span
         className="min-w-0 wrap-anywhere"
         translate="no"
