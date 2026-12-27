@@ -225,6 +225,8 @@ macro_rules! handlers {
             cluster::reservation::plan,
             cluster::reservation::apply,
             cluster::node_services::list,
+            cluster::build_permissions::plan,
+            cluster::build_permissions::apply,
             cluster::store_fences::plan,
             cluster::store_fences::apply,
             cluster::nodes,

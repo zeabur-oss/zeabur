@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
 import { useT } from "@/i18n"
-import { mayAdopt } from "@/model/project"
+import { changesBuilds, mayAdopt } from "@/model/project"
 
 /** Whether the person may adopt it or let it go, and whether the policy guards its labels. */
 async function adoptHint(namespace: string): Promise<{ allowed: boolean; guarded: boolean }> {
@@ -45,6 +45,8 @@ function useAdopt(namespace: string, adopted: boolean) {
             title: t("title.unadopt", namespace),
             changes: [{ op: "unadopt" }],
             summary: {
+              intro: (plan) =>
+                changesBuilds(plan) ? t("confirm.unadoptWithBuilds") : t("unadopt.runs"),
               lines: [t("unadopt.runs")],
               action: t("projectSettings.removeAction"),
               rows: [{ title: t("unadopt.others"), hint: t("unadopt.back") }],

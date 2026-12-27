@@ -15,6 +15,7 @@ mod attacks;
 mod autoscalers;
 mod backups;
 mod bucket_files;
+mod build_permissions;
 mod certificates;
 mod change_events;
 mod change_impact;

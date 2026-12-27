@@ -1,22 +1,23 @@
-//! Plans that write the project's Namespace only: creating it, adopting it, letting it go, its
-//! details.
+//! Project namespace plans and the rights of Zeabur Builder.
 
 use zeabur_core::isolation::PLATFORM_LABEL;
+use zeabur_core::problem::Denied;
 use zeabur_core::quantity::{bytes, millicores};
+use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
+use zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRole;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
+use zeabur_model::kernel::builder::{BuilderRole, RoleBinding};
 use zeabur_plan::{
-    ChangeReads, ClusterInputs, Input, NodeCapacity, Plan, PlanRequest, Reads, ResumedObject,
-    Target,
+    Change, ChangeReads, ClusterInputs, Input, NodeCapacity, Plan, PlanRequest, Reads,
+    ResumedObject, Target,
 };
 
 use super::plan_problem;
+use crate::cluster::build_permissions::builder_role;
 use crate::error::{ApiError, get_read, read_problem};
 
-/// Plans adopting the namespace, letting it go or the project's details: these read and write
-/// the Namespace only, so the objects in it are not read (a person may be allowed to label a
-/// namespace without reading what is in it). `creating` is a new project's plan, for which the
-/// namespace that the apply of `resume` made, told by its `uid`, counts as not there yet.
+/// On resume, the namespace that this apply made still counts as new.
 pub(super) async fn compute_namespace(
     cluster: &dyn Cluster,
     project: &str,
@@ -45,6 +46,17 @@ pub(super) async fn compute_namespace(
     } else {
         Some(false)
     };
+    let (role, bindings, can_allow_builds) = if creating
+        || request
+            .changes
+            .iter()
+            .any(|c| matches!(c, Change::Adopt | Change::Unadopt))
+    {
+        let granting = creating || request.changes.contains(&Change::Adopt);
+        build_rights(cluster, project, creating, granting).await
+    } else {
+        (BuilderRole::Absent, Vec::new(), false)
+    };
     let node_capacity = if ChangeReads::of(&request.changes).node_capacity {
         node_capacity(cluster).await
     } else {
@@ -58,6 +70,9 @@ pub(super) async fn compute_namespace(
             },
             cluster: ClusterInputs {
                 platform_namespaces,
+                builder_role: &role,
+                role_bindings: &bindings,
+                can_allow_builds,
                 node_capacity: node_capacity.as_ref(),
                 ..ClusterInputs::default()
             },
@@ -66,6 +81,50 @@ pub(super) async fn compute_namespace(
         request,
     )
     .map_err(plan_problem)
+}
+
+async fn build_rights(
+    cluster: &dyn Cluster,
+    project: &str,
+    creating: bool,
+    granting: bool,
+) -> (BuilderRole, Vec<RoleBinding>, bool) {
+    let role = builder_role(cluster).await.unwrap_or(BuilderRole::Unknown);
+    let BuilderRole::Known(controller) = &role else {
+        return (role, Vec::new(), false);
+    };
+    let bindings = if creating {
+        Vec::new()
+    } else {
+        let Ok(found) = cluster.list::<RoleBinding>(Some(project)).await else {
+            return (BuilderRole::Unknown, Vec::new(), false);
+        };
+        found
+    };
+    if !granting || bindings.iter().any(|b| controller.allowed_by(b)) {
+        return (role, bindings, false);
+    }
+    let create = Denied::new(
+        "create",
+        RoleBinding::GROUP,
+        RoleBinding::URL_PATH_SEGMENT,
+        Some(project),
+        None,
+    );
+    let bind = Denied::new(
+        "bind",
+        ClusterRole::GROUP,
+        ClusterRole::URL_PATH_SEGMENT,
+        Some(project),
+        Some(&controller.role),
+    );
+    let (create, bind) =
+        futures_util::join!(cluster.review_access(&create), cluster.review_access(&bind));
+    (
+        role,
+        bindings,
+        matches!((create, bind), (Ok(true), Ok(true))),
+    )
 }
 
 /// Whether the apply of `resume` made the namespace `project` that has `uid`.

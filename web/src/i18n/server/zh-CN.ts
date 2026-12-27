@@ -294,6 +294,10 @@ export const serverZhCn = {
     `Longhorn 把每个新卷的数据保存 ${p.current ?? ""} 份，有 ${p.servers ?? ""} 台服务器可以运行 Longhorn。`,
   "sentence.gap.traefik-replicas": (p: P) =>
     `Traefik 设为 ${p.current ?? ""} 个副本。有 ${p.servers ?? ""} 台服务器可以运行 Traefik。`,
+  "sentence.gap.buildsEverywhere": (p: P) =>
+    `Zeabur Builder 有权在所有 Namespace 中构建。先允许在这 ${p.count ?? ""} 个项目中构建，就能把权限限制在这些项目内。`,
+  "sentence.gap.buildsPermission": (p: P) =>
+    `Zeabur Builder 无法在 ${p.count ?? ""} 个项目中构建。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 里的 ${p.service ?? ""} 存有每个项目的历史数据，但没有 NetworkPolicy 限制谁可以连接。`,
   "sentence.gap.storePolicy": (p: P) =>
