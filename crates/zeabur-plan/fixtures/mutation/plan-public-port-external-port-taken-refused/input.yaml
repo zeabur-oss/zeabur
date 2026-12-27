@@ -29,6 +29,7 @@ kind: Service
 metadata:
   name: api-public-80
   namespace: demo
+  labels: {app.kubernetes.io/name: api, zeabur.com/service: api}
 spec:
   type: LoadBalancer
   selector: {app: api}

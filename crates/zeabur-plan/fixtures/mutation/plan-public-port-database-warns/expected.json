@@ -10,7 +10,7 @@
           "metadata": {
             "name": "db-public-5432",
             "namespace": "demo",
-            "labels": {"app.kubernetes.io/name": "db"}
+            "labels": {"app.kubernetes.io/name": "db", "zeabur.com/service": "db"}
           },
           "spec": {
             "type": "LoadBalancer",

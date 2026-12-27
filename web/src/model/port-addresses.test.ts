@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { addressRows, hasNodePort, reachableOutside } from "@/model/port-addresses"
+import { isOpened } from "@/model/public-ports"
 import type { Endpoint } from "@/model/service"
 
 type Port = Endpoint["ports"][number]
@@ -35,7 +36,10 @@ describe("the address rows of a port", () => {
         { kind: "node", address: "198.51.100.5:30080" },
       ],
     })
-    expect(addressRows(service({ type: "LoadBalancer" }, p), p)).toEqual([
+    const foreign = service({ name: "web-public-80", type: "LoadBalancer" }, p)
+    expect(reachableOutside(foreign)).toBe(true)
+    expect(isOpened(foreign)).toBe(false)
+    expect(addressRows(foreign, p)).toEqual([
       { kind: "project", addresses: ["web:80"], pending: undefined },
       { kind: "cluster", addresses: ["web.shop.svc.cluster.local:80"], pending: undefined },
       { kind: "node", addresses: ["198.51.100.5:30080"], pending: undefined },

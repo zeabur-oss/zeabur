@@ -12,7 +12,7 @@
 //!   domain" names one. The new Ingress keeps the hostname's rules, class, labels and annotations,
 //!   and gets its own error pages when the old one showed them. A password, a redirect or
 //!   maintenance belongs to the old Ingress, so the move is refused until they stop. The
-//!   `Certificate` that cert-manager made for the hostname's previous Secret is deleted.
+//!   `Certificate` stays while any Ingress still names the previous Secret.
 //! - Only an Ingress names its certificates. The certificates of an `HTTPRoute` come from the
 //!   listener of its Gateway, which is the cluster's, not the project's: such a change is refused.
 //!
@@ -555,16 +555,14 @@ impl Planner<'_> {
     }
 
     fn check_certificate_name(&self, name: &str, hostname: &str) -> Result<(), PlanError> {
-        let check = |entry: &IngressTLS| {
-            if entry.secret_name.as_deref() != Some(name)
-                || entry
+        if self.any_tls(|entry| {
+            entry.secret_name.as_deref() == Some(name)
+                && entry
                     .hosts
                     .as_deref()
-                    .is_some_and(|hosts| !hosts.is_empty() && hosts.iter().all(|h| h == hostname))
-            {
-                return Ok(());
-            }
-            Err(crate::plan::refusal(
+                    .is_none_or(|hosts| hosts.is_empty() || hosts.iter().any(|h| h != hostname))
+        })? {
+            return Err(crate::plan::refusal(
                 ErrorKind::Conflict,
                 "certificate_name_taken",
                 format!(
@@ -572,14 +570,19 @@ impl Planner<'_> {
                 ),
                 Message::new("problem.summary.certificate.nameTaken").with("name", name),
                 Message::new("problem.certificate.fix.nameTaken").with("hostname", hostname),
-            ))
-        };
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks the project's TLS entries after the edits so far.
+    fn any_tls(&self, matches: impl Fn(&IngressTLS) -> bool) -> Result<bool, ReadError> {
         let mut edited = BTreeSet::new();
         for w in &self.objects {
             if w.target.kind == "Ingress" && w.target.api_version == Ingress::API_VERSION {
                 edited.insert(&w.target.name);
-                if !w.deleted {
-                    tls_of(&w.current)?.iter().try_for_each(check)?;
+                if !w.deleted && tls_of(&w.current)?.iter().any(&matches) {
+                    return Ok(true);
                 }
             }
         }
@@ -592,11 +595,13 @@ impl Planner<'_> {
             {
                 continue;
             }
-            if let Some(spec) = &ingress.spec {
-                spec.tls.iter().flatten().try_for_each(check)?;
+            if let Some(spec) = &ingress.spec
+                && spec.tls.iter().flatten().any(&matches)
+            {
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(false)
     }
 
     /// The operations that make the Ingress name `issuer` only, or no issuer for `None`.
@@ -755,9 +760,7 @@ impl Planner<'_> {
         self.patch(index, vec![add("/data", to_json(&data)?)])
     }
 
-    /// Deletes the `Certificate` cert-manager made for Secret `secret` of the Ingress with `uid`,
-    /// if it was read and the Ingress owns it. The generic delete refuses it, as the Ingress owns
-    /// it; the Ingress no longer names an issuer, so nothing makes it again.
+    /// Deletes the Ingress's issued certificate once no Ingress names its Secret.
     fn delete_issued(&mut self, secret: &str, uid: Option<&str>) -> Result<(), ReadError> {
         let resource = certificates();
         let mut issued = None;
@@ -773,6 +776,9 @@ impl Planner<'_> {
         let Some(issued) = issued else {
             return Ok(());
         };
+        if self.any_tls(|entry| entry.secret_name.as_deref() == Some(secret))? {
+            return Ok(());
+        }
         let target = Target {
             api_version: resource.api_version(),
             kind: "Certificate".to_owned(),

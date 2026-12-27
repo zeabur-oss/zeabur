@@ -23,7 +23,7 @@ mod tests {
         .unwrap();
         let web = json!({
             "apiVersion": "apps/v1", "kind": "Deployment",
-            "metadata": {"name": "web", "namespace": "shop", "resourceVersion": "41",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "u", "resourceVersion": "41",
                          "annotations": {"deployment.kubernetes.io/revision": "2"}},
             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
                 "template": {"metadata": {"labels": {"app": "web"}},
