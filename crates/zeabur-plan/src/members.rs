@@ -188,9 +188,27 @@ impl Holder {
     /// Whether a binding with `subjects` gives its role to the holder.
     #[must_use]
     pub fn named_in(&self, subjects: Option<&[Subject]>) -> bool {
-        self.subjects()
-            .iter()
-            .all(|own| subjects.is_some_and(|subjects| subjects.contains(own)))
+        subjects.into_iter().flatten().any(|s| self.is(s))
+    }
+
+    /// Whether `subject` is the holder. A token's ServiceAccount is also the user
+    /// `system:serviceaccount:<namespace>:<name>` [k8s-authn].
+    ///
+    /// [k8s-authn]: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#service-account-tokens
+    #[must_use]
+    pub fn is(&self, subject: &Subject) -> bool {
+        match (self, subject.kind.as_str()) {
+            (Self::Member(username), "User") => {
+                subject.name.strip_prefix(USER_PREFIX) == Some(username.as_str())
+            }
+            (Self::Token(name), "User") => {
+                subject.name == format!("system:serviceaccount:{API_TOKENS_NAMESPACE}:{name}")
+            }
+            (Self::Token(name), "ServiceAccount") => {
+                subject.namespace.as_deref() == Some(API_TOKENS_NAMESPACE) && subject.name == *name
+            }
+            _ => false,
+        }
     }
 
     /// The subject a binding names: the user, or the token's ServiceAccount.
@@ -751,6 +769,22 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn a_binding_that_names_a_tokens_user_gives_the_token_its_role() {
+        let ci = Holder::token("ci");
+        let wanted = [grant("shop", ProjectRole::Developer)];
+        let mut object = role_binding("shop", &ci, ProjectRole::Developer);
+        object.subjects = Some(vec![Subject {
+            api_group: Some(RBAC_GROUP.to_owned()),
+            kind: "User".to_owned(),
+            name: "system:serviceaccount:zeabur-api-tokens:ci".to_owned(),
+            namespace: None,
+        }]);
+        let read = bindings_of(vec![object]);
+        assert_eq!(grants_of(&read, &ci), wanted);
+        assert_eq!(steps(&ci, &read, &wanted), []);
     }
 
     #[test]
