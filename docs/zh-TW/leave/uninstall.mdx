@@ -83,7 +83,7 @@ kubectl get deployments,services,ingresses,configmaps,secrets --namespace zeabur
 helm uninstall zeabur --namespace zeabur --wait
 ```
 
-Chart 管理的 Deployment、Service、Ingress／HTTPRoute、ServiceAccount、生成的變更金鑰與可選的 Proxy 會移除，成員角色與 Namespace 准入政策也會移除。Zeabur 開源版執行時建立的成員 binding 不屬於 chart，會留下來，刪除方式見[成員權限與准入政策](#成員權限與准入政策)。
+Chart 管理的 Deployment、Service、Ingress／HTTPRoute、ServiceAccount 與生成的變更金鑰會移除，成員角色與 Namespace 准入政策也會移除。Zeabur 開源版執行時建立的成員 binding 不屬於 chart，會留下來，刪除方式見[成員權限與准入政策](#成員權限與准入政策)。
 
 你預先建立的 OAuth client Secret、外部指定的變更金鑰或 CA ConfigMap 不屬於 chart，會保留。透過介面建立的 `zeabur-settings` ConfigMap 也不由 chart 卸載。先檢查這些物件是否仍有用途，再逐一刪除。不需要為了移除介面刪除整個 Namespace。
 
@@ -100,7 +100,7 @@ kubectl get storageclasses
 
 應用程式與磁碟區都還在，公開網址與資料庫連線的結果和移除前相同。Zeabur 開源版的網址不再有介面，之後用 kubectl、Helm 或原本的 GitOps 工具調整設定。
 
-確認資料庫與備份 operator 還在，並在下一次原排程執行後查看備份結果。卸載 Zeabur 開源版 chart 也會卸載 chart 裡的 Proxy。VictoriaLogs 本身留下，但 Zeabur 開源版的歷史日誌入口會消失。
+確認資料庫與備份 operator 還在，並在下一次原排程執行後查看備份結果。VictoriaLogs 本身留下，但 Zeabur 開源版的歷史日誌入口會消失。
 
 ## 成員權限與准入政策
 

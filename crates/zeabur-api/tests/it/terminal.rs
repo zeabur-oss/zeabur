@@ -111,7 +111,7 @@ mod tests {
         TestApi::new(cluster)
             .signed_in(TOKEN)
             .with_settings(settings())
-            .with_terminals(zeabur)
+            .with_service_account(zeabur)
             .router()
     }
 
@@ -602,7 +602,7 @@ mod tests {
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_settings(settings())
-            .with_terminals(&held)
+            .with_service_account(&held)
             .router();
         let change = json!({"op": "deleteProject"});
         let (status, planned) = plan(&app, change.clone()).await;
@@ -695,7 +695,7 @@ mod tests {
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_settings(settings())
-            .with_terminals(&zeabur)
+            .with_service_account(&zeabur)
             .with_used(used)
             .router();
         let address = serve(app).await;

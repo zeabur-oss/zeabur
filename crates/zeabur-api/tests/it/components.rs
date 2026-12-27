@@ -2690,7 +2690,7 @@ mod tests {
                 namespace: Some("zeabur".to_owned()),
                 ..zeabur_api::Settings::default()
             })
-            .with_terminals(&cluster)
+            .with_service_account(&cluster)
             .with_catalog(Arc::<Asked>::clone(&asked))
             .router();
         tokio::time::timeout(std::time::Duration::from_secs(5), asked.0.notified())

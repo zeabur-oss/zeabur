@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Builds Zeabur OSS's release files for this machine's architecture: the zeabur archive and the
-# images of Zeabur OSS and Zeabur Proxy. It publishes nothing. zeaburctl builds on its own:
-# scripts/release-build-zeaburctl.sh.
+# Build the server archive and image for this architecture. Do not publish them.
 #
 #   scripts/release-build-zeabur.sh <vX.Y.Z> <amd64|arm64> <dist>
 #
@@ -45,7 +43,7 @@ unset RUSTC_WRAPPER
 # cargo-auditable records the dependency tree in the binary, so a scanner reads exactly what was
 # compiled in (https://github.com/rust-secure-code/cargo-auditable).
 cargo auditable build --release --locked --target "$target" \
-  --target-dir "$target_dir" --manifest-path "$root/Cargo.toml" -p zeabur -p zeabur-proxy
+  --target-dir "$target_dir" --manifest-path "$root/Cargo.toml" -p zeabur
 
 # A copy: what is checked below is what the archive holds.
 mkdir -p "$work/zeabur"
@@ -71,14 +69,5 @@ image="zeabur:release-$arch"
 docker build --platform "linux/$arch" --network none --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
   --file "$root/Containerfile" --tag "$image" "$context"
 docker image save --output "$output/image.tar" "$image"
-echo "built $image (not published)"
-
-context="$work/proxy-image"
-install -D -m 0555 "$target_dir/$target/release/zeabur-proxy" "$context/zeabur-proxy"
-touch -d "@$SOURCE_DATE_EPOCH" "$context/zeabur-proxy"
-image="zeabur-proxy:release-$arch"
-docker build --platform "linux/$arch" --network none --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
-  --file "$root/Containerfile.proxy" --tag "$image" "$context"
-docker image save --output "$output/proxy-image.tar" "$image"
 echo "built $image (not published)"
 ls -l "$output"

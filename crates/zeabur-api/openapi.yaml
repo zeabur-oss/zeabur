@@ -1944,6 +1944,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/tools/plan:
     post:
       tags:
@@ -1965,6 +1970,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -1995,6 +2005,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -2525,6 +2540,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -5147,6 +5167,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/pods/{pod}/debug":
     get:
       tags:
@@ -6367,11 +6392,9 @@ paths:
       - services
       summary: |-
         What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
-        also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
-        parameters are valid: `state` says when there is no log store, you may not read the history
-        (`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
-        `logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
-        is `get` on the log store's `services/proxy`, which is reading every project's logs.
+        also pods replaced since. When project history is on, members with `get logs.proxy.zeabur.com`
+        in the project can read these lines. With project history off, the read requires
+        `get services/proxy` on the log store. `historyUnavailable` says why there are no lines.
       operationId: getServiceLogHistory
       parameters:
       - name: project
@@ -6542,11 +6565,9 @@ paths:
         What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
         as you: CPU (nanocores) and memory (the working set, bytes) per pod, and restarts when the
         store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
-        are included. Always `200` once the parameters are valid: `state` says when there is no
-        store, you may not read it (`unreadable` names the right), or it did not answer. With Zeabur
-        Proxy and the default store, the right is `get` on `metrics.proxy.zeabur.com` in the project,
-        which project members have; otherwise it is `get` on the store's `services/proxy`, which is
-        reading every project's metrics: see the description of `GET /api/v1/settings/metrics-store`.
+        are included. The default store accepts `get metrics.proxy.zeabur.com` in the project
+        when project history is on. The other way to read is `get services/proxy` on the store.
+        `historyUnavailable` says why there are no samples.
       operationId: getServiceMetrics
       parameters:
       - name: project
@@ -7161,6 +7182,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -17981,12 +18007,20 @@ components:
           description: Its Service port, `namespace/name:port`.
         via:
           $ref: "#/components/schemas/HistoryVia"
-          description: How it was read, which decides who may read it.
+          description: The right used for this read.
+    HistoryUnavailable:
+      type: string
+      description: Why the read returned no history.
+      enum:
+      - disabled-by-admin
+      - denied
+      - unavailable
+      - empty
     HistoryVia:
       type: string
       description: How the store was read. An open set.
       enum:
-      - zeabur-proxy
+      - project-member
       - service-proxy
     Hop:
       type: object
@@ -19475,6 +19509,11 @@ components:
       - limit
       - truncated
       properties:
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/logs/history`."
@@ -19488,7 +19527,7 @@ components:
           description: |-
             The lines, oldest first: the newest ones when there were more than `limit`. Not read:
             `404` when there is no log store, a refusal when the person may not read it (`get` on
-            `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
+            `logs.proxy.zeabur.com` in the project's namespace, else `get` on the
             log store's `services/proxy`), else what did not answer.
         range:
           oneOf:
@@ -22208,6 +22247,12 @@ components:
             enum:
             - timeout
       description: Why a check failed.
+    OwnAccessError:
+      type: string
+      description: Why the server cannot use a permission of its own.
+      enum:
+      - disabled-by-admin
+      - unavailable
     OwnTerminalUse:
       type: string
       description: How terminals open where Zeabur runs on the person's computer.
@@ -25635,6 +25680,11 @@ components:
               Whether the component runs: `Ok`, `Fail` when no replica is available, `Idle` when it is
               not installed. Absent when the person may not read its Deployment.
           - type: "null"
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/uptime`."
@@ -28675,6 +28725,11 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: The settings ConfigMap, when it could not be read.
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/metrics`."
@@ -28787,6 +28842,11 @@ components:
           type: string
           format: date-time
           description: Its end.
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/logs/requests`."
@@ -28835,6 +28895,11 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: The settings ConfigMap, when it could not be read.
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/requests`."
@@ -30714,6 +30779,11 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+        unavailable:
+          oneOf:
+          - $ref: "#/components/schemas/OwnAccessError"
+            description: Why tools are unavailable in the cluster.
+          - type: "null"
     TransportProtocol:
       type: string
       description: >-
@@ -31298,6 +31368,11 @@ components:
       - outages
       - unchecked
       properties:
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/uptime/history`."

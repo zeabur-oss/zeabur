@@ -36,7 +36,6 @@ use zeabur_api::ApiError;
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::account::SignInPage;
 use zeabur_api::sealing::PlanKey;
-use zeabur_api::services::proxy::ZeaburProxy;
 use zeabur_auth::client::{AuthError, OAuthClient};
 use zeabur_auth::cookie;
 use zeabur_auth::flow::{FlowKey, LIFETIME_SECONDS, Pending, return_path};
@@ -111,7 +110,6 @@ pub(crate) fn app(
     plan_key: PlanKey,
     settings: zeabur_api::Settings,
     sign_in: Arc<dyn SignInPage>,
-    zeabur_proxy: Option<Arc<dyn ZeaburProxy>>,
 ) -> Router {
     let access = Arc::new(SessionAccess {
         origin: auth.public.origin(),
@@ -123,15 +121,14 @@ pub(crate) fn app(
         settings.github.web_origin().as_deref(),
     );
     let options = zeabur_api::Options {
-        terminals: zeabur_api::tools::connect(&settings.terminal),
-        store_http: Some(Arc::new(zeabur_api::services::direct::Direct::new(
+        service_account: zeabur_api::access::connect(settings.token_file.as_deref()),
+        store_http: Some(zeabur_api::history::StoreHttp::new(
             zeabur_http::Reach::Public,
             &zeabur_http::tls(settings.trusted_ca.as_deref()),
-        ))),
+        )),
         settings,
         plan_key: Some(Arc::new(plan_key)),
         sign_in,
-        zeabur_proxy,
         used: auth.telemetry.is_on().then(|| {
             let telemetry = Arc::clone(&auth.telemetry);
             let clock = Arc::clone(&auth.clock);

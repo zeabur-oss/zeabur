@@ -1576,8 +1576,17 @@ export const en = {
   "logs.historyRoles":
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
-    "Zeabur OSS reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
-  "logs.proxyRejected": "Zeabur Proxy rejected the query",
+    "Anyone with access to the log store can read every project’s logs. Usually only administrators have this permission.",
+  "history.disabled":
+    "An administrator turned off project history. You can still see current usage and logs kept by replicas.",
+  "history.denied": "You don’t have permission to view uptime history in this project.",
+  "history.unavailable": "Zeabur can’t read uptime history right now. Try again later.",
+  "history.empty": "No checks reported results in this period. Try another time range.",
+  "tools.disabled":
+    "An administrator turned off kubectl terminals. You can still open a terminal in a container.",
+  "tools.denied": "You don’t have permission to open a kubectl terminal here.",
+  "tools.unavailable": "Zeabur can’t open a kubectl terminal right now. Try again later.",
+  "logs.queryRejected": "The log store rejected the query",
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
@@ -1678,10 +1687,10 @@ export const en = {
   "buildPermissions.lead":
     "Zeabur Builder will be able to build in these projects. This won't change its cluster-wide permissions.",
   "buildPermissions.done": "No projects need build permissions.",
-  "storeFence.title": "Let only the store's own components, Zeabur OSS, and Zeabur Proxy connect",
+  "storeFence.title": "Let only the store's own components and Zeabur OSS connect",
   "storeFence.what": "Planning connection rules for the store (NetworkPolicy)",
   "storeFence.lead":
-    "After you apply the change, project replicas can't reach the store. Only the store's own components, Zeabur OSS, and Zeabur Proxy can still connect. When you use zeaburctl ui or Zeabur Desktop on your computer, they read the store through the Kubernetes API server (kube-apiserver). You can see history only when the store and kube-apiserver run on the same server.",
+    "After you apply the change, project replicas can't reach the store. Only the store's own components and Zeabur OSS can still connect. When you use zeaburctl ui or Zeabur Desktop on your computer, they read the store through the Kubernetes API server (kube-apiserver). You can see history only when the store and kube-apiserver run on the same server.",
   "clusterTools.title": "Open a kubectl terminal for the cluster",
   "clusterTools.what": "Opening a kubectl terminal for the cluster",
   "clusterTools.starts": (namespace: string) =>
@@ -5406,10 +5415,10 @@ export const en = {
   "usage.installVm": "Install VictoriaMetrics",
   "usage.chooseStore": "Choose another store",
   "usage.needsStoreHint": (service: string) =>
-    `The search was for ${service}. Any Prometheus-compatible store works, such as Prometheus or VictoriaMetrics. Choose its Kubernetes Service in Settings.`,
+    `Couldn't find ${service}. To let members see project history, set metricsStore.service in Helm to the Service name and port number of Prometheus or VictoriaMetrics.`,
   "usage.whatHistory": "Viewing usage history",
   "usage.proxyHint":
-    "Zeabur OSS reads the metrics store through the Kubernetes API using your identity. Anyone allowed to do that can read every project's metrics, so usually only administrators have that permission.",
+    "Reading this store requires access to metrics for every project. Usually only cluster administrators have this permission.",
   "usage.memberHint":
     "Only members of this project can see its usage history. Ask an administrator to add you to the project.",
   "usage.storeUnavailable": "The metrics store didn't respond.",
@@ -5423,8 +5432,7 @@ export const en = {
   "usage.tenancy": "Who can see this",
   "usage.tenancyHint":
     "The query only includes replicas in this project. The store itself isn't split by project, so anyone with access can read every project's metrics.",
-  "usage.memberTenancyHint":
-    "Queries to the store go through Zeabur Proxy, which only returns this project's metrics. Project viewers and developers can see them.",
+  "usage.memberTenancyHint": "Project viewers and developers can see metrics for this project.",
   "usage.requests": "Requests",
   "usage.errorRate": "Error rate",
   "usage.latency": "Response time",
@@ -5442,6 +5450,7 @@ export const en = {
   "usage.needsRequestMetricsWhat":
     "Counting starts once it is installed. Earlier requests aren't added.",
   "usage.installRequestMetrics": "Install Request metrics",
+  "usage.requestsDenied": "You don’t have permission to view request statistics in this project.",
   "usage.requestsUnreadable": "Couldn't read request statistics.",
   "usage.requestsSoon": "No requests have been counted yet.",
   "usage.requestsSoonWhat":
@@ -5602,7 +5611,7 @@ export const en = {
   "clusterSettings.store.service": "Service address",
   "clusterSettings.store.serviceHint": "Its Kubernetes Service, written as namespace/name:port",
   "clusterSettings.store.tenancy":
-    "Anyone who can read this source sees the usage of every project",
+    "Only people who can read your store directly can see history. They can see usage for every project.",
   "settings.clusterName": "Cluster name",
   "settings.clusterNameLabel": "Name",
   "settings.clusterNameReset": "Use the default name",
@@ -5881,6 +5890,11 @@ export const en = {
     "Use another project, or change the name if you can.",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "Wait until it runs; its logs and events say why it doesn't.",
+  "sentence.problem.summary.toolsDisabled": () => "An administrator turned off kubectl terminals.",
+  "sentence.problem.summary.toolsUnavailable": () =>
+    "Zeabur can’t check whether it can open a kubectl terminal.",
+  "sentence.problem.unavailable.fix.containerTerminal": () =>
+    "You can still open a terminal in a container.",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "Try again in a moment.",
   "sentence.problem.logUnavailable.fix.noPreviousRun": () => "Read the current run's log instead.",
   "sentence.problem.logUnavailable.fix.notStarted": () =>

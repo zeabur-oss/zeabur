@@ -30,7 +30,7 @@ use zeabur_catalog::format::values::Values;
 use zeabur_catalog_engine::inputs::lookup;
 use zeabur_catalog_engine::objects::{CHART_NAMESPACE, COMPONENT, MANAGED_BY, MANAGED_BY_ZEABUR};
 use zeabur_core::isolation::{
-    PLATFORM_LABEL, PROJECT_POLICY, STORE_FENCES, StoreFence, store_policy,
+    PLATFORM_LABEL, PROJECT_POLICY, STORE_FENCES, StoreFence, matches_store_policy,
 };
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Denied, Status};
@@ -518,7 +518,7 @@ async fn has_zeaburs_policy(
         .transpose()
         .map_err(|error| Some(error.status()))?
         .map(|policy| policy.spec);
-    Ok(spec.is_none_or(|spec| spec == store_policy(fence, zeabur).spec))
+    Ok(spec.is_none_or(|spec| matches_store_policy(fence, zeabur, spec.as_ref())))
 }
 
 /// The stores from Zeabur Catalog that are installed without the policy Zeabur writes, when Zeabur

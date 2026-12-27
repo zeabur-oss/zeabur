@@ -13,6 +13,7 @@ import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
+import { HistoryOff } from "@/routes/service/history-off"
 import { checkEvents, uptimeState, type CheckEvent, type UptimeRange } from "@/model/uptime"
 import { eventWords, reasonWords, useCheckTrend } from "@/routes/service/check-words"
 import { Trend } from "@/routes/service/trend"
@@ -43,6 +44,7 @@ export function DomainCheck(props: Props) {
   const uptime = useQuery(uptimeQuery(project, [url], props.shown))
   const domain = uptime.data?.domains[0]
   const read = uptime.data && domain ? { uptime: uptime.data, domain } : undefined
+  const unread = read?.uptime.historyUnavailable
   return (
     <Group
       id="domain-check"
@@ -55,6 +57,7 @@ export function DomainCheck(props: Props) {
           <Problem error={uptime.error} />
         </Padded>
       ) : null}
+      {unread && unread !== "empty" ? <Unread reason={unread} /> : null}
       {read?.domain.check ? <Running {...props} {...read} /> : null}
       {read && !read.domain.check ? <Off {...props} {...read} /> : null}
     </Group>
@@ -169,7 +172,10 @@ function Running(props: Props & Read) {
   return (
     <>
       <Trouble {...props} />
-      {uptimeState(uptime, domain) === "waiting" ? (
+      {uptime.historyUnavailable && uptime.historyUnavailable !== "empty" ? null : uptimeState(
+          uptime,
+          domain,
+        ) === "waiting" ? (
         <Note>{t("uptime.state.waiting")}</Note>
       ) : (
         <History {...props} />
@@ -205,9 +211,22 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
   ) : null
 }
 
+/** Why the check has no history to show. */
+function Unread({ reason }: { reason: "disabled-by-admin" | "denied" | "unavailable" }) {
+  const t = useT()
+  if (reason !== "disabled-by-admin") return <Note>{t(`history.${reason}`)}</Note>
+  return (
+    <Padded>
+      <HistoryOff />
+    </Padded>
+  )
+}
+
 function History({ project, url, range, onRange, shown }: Props) {
   const t = useT()
   const history = useQuery(uptimeHistoryQuery(project, url, range, shown))
+  const reason = history.data?.historyUnavailable
+  if (reason && reason !== "empty") return <Unread reason={reason} />
   const error = unreadWhy(history) ?? history.data?.metricsError
   if (error)
     return (
@@ -240,6 +259,7 @@ function History({ project, url, range, onRange, shown }: Props) {
 function Responses({ history }: { history: Schemas.UptimeHistory }) {
   const t = useT()
   const trend = useCheckTrend(history)
+  if (history.historyUnavailable === "empty") return <Note>{t("history.empty")}</Note>
   return trend ? (
     <Trend {...trend} legend={false} />
   ) : (
@@ -255,6 +275,7 @@ function Events({ history }: { history: Schemas.UptimeHistory }) {
   const events = checkEvents(history)
   const shown = all ? events : events.slice(0, SHOWN)
   const more = events.length - shown.length
+  if (history.historyUnavailable === "empty") return null
   if (events.length === 0) return <Note>{t("check.noOutage")}</Note>
   return (
     <>

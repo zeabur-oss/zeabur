@@ -3,10 +3,7 @@
 # project they are given. Zeabur binds them as the admin who invites or edits the member; the
 # chart binds nothing. Rules: files/member-roles.yaml.
 #
-# A project role aggregates the ClusterRoles labelled `zeabur.com/aggregate-to-<role>`: the rule
-# sets files/member-role-sets.yaml names for it (its own rules are `<role>-rules`) and those of
-# components installed next to it, such as Zeabur Proxy's zeabur-proxy-logs-reader and
-# zeabur-proxy-metrics-reader.
+# Project roles aggregate their rule sets and the project history rights.
 # kube-controller-manager writes the aggregate's rules, so the chart leaves the field out
 # (with it, a server-side apply upgrade conflicts with the controller)
 # (https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles).
@@ -41,12 +38,9 @@ aggregationRule:
         zeabur.com/aggregate-to-{{ $role }}: "true"
 {{- end }}
 {{- end }}
-{{- if or .Values.memberRoles.enabled .Values.proxy.enabled }}
 ---
-# Reading a project's log history through Zeabur Proxy, which asks kube-apiserver whether the
-# person may `get` this resource in the namespace. The developer has it, and so does
-# Kubernetes' view (and through it edit and admin): both already read the same pods' logs
-# (`pods/log`). The viewer reads no logs.
+# The proxy prefix and proxy.zeabur.com are only names in RBAC.
+# Developers and Kubernetes view can read the project's logs.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -60,9 +54,7 @@ rules:
     resources: [logs]
     verbs: [get]
 ---
-# Reading a project's usage history through Zeabur Proxy, which holds every query to the
-# namespace. Viewers and developers have it, and so does Kubernetes' view (and through it edit and
-# admin): all of them already read the same pods' current usage (`pods.metrics.k8s.io`).
+# Viewers, developers and Kubernetes view can read the project's metrics.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -76,6 +68,7 @@ rules:
   - apiGroups: [proxy.zeabur.com]
     resources: [metrics]
     verbs: [get]
+{{- if .Values.memberRoles.enabled }}
 ---
 # Gateway API ships no aggregated roles, so Kubernetes' view (and through it edit and admin)
 # cannot read routes; whoever may read a project's Ingresses may read its HTTPRoutes too.

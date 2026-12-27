@@ -1,12 +1,8 @@
 //! A store's Service read at its address (`name.namespace.svc:port`) from inside the cluster.
-//!
-//! Not through kube-apiserver's service proxy, so the store's own NetworkPolicy can admit Zeabur's
-//! pod by its labels. Who may read is still the person's `get` on the Service's
-//! `services/proxy`, which `settings::store_text` reviews before each read.
 
 use std::future::Future;
 use std::pin::Pin;
-use std::time::Duration;
+use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::http::{Request, header};
@@ -15,10 +11,7 @@ use hyper_util::client::legacy::Client;
 use zeabur_http::{Connector, IDLE, Proxies, Reach, Tls, connector_with, describe, pooled};
 use zeabur_kube::ServicePort;
 
-/// How long the store may take to answer, as kube-apiserver's proxy allows a read.
-const DEADLINE: Duration = Duration::from_secs(30);
-/// The most bytes of an answer read, as Zeabur Proxy allows.
-const MAX_BODY: usize = 16 << 20;
+pub(super) const MAX_BODY: usize = 16 << 20;
 
 /// A name that every cluster's DNS has. When it does not resolve either, the DNS is down.
 const ALWAYS_THERE: &str = "kubernetes.default.svc";
@@ -47,7 +40,7 @@ pub trait ServiceHttp: Send + Sync {
 
 /// [`ServiceHttp`] over the pooled client of `zeabur_http`, with no proxy in between.
 #[derive(Clone)]
-pub struct Direct {
+struct Direct {
     client: Result<Client<Connector, Empty<Bytes>>, String>,
 }
 
@@ -57,10 +50,32 @@ impl std::fmt::Debug for Direct {
     }
 }
 
-impl Direct {
-    /// A client that connects where `reach` allows.
+/// A store transport. Only the history reader can use it.
+#[derive(Clone)]
+pub struct StoreHttp(pub(super) Arc<dyn ServiceHttp>);
+
+impl std::fmt::Debug for StoreHttp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoreHttp").finish_non_exhaustive()
+    }
+}
+
+impl StoreHttp {
+    /// Connect to the services in the cluster.
     #[must_use]
     pub fn new(reach: Reach, tls: &Tls) -> Self {
+        Self(Arc::new(Direct::new(reach, tls)))
+    }
+
+    /// Supply a transport for an in-memory cluster.
+    #[must_use]
+    pub fn with_transport(transport: Arc<dyn ServiceHttp>) -> Self {
+        Self(transport)
+    }
+}
+
+impl Direct {
+    fn new(reach: Reach, tls: &Tls) -> Self {
         let client = tls
             .as_ref()
             .map(|tls| pooled(connector_with(reach, tls, Proxies::none()), IDLE))
@@ -98,11 +113,7 @@ impl Direct {
                 .to_bytes();
             Ok::<_, String>(Read::Answer(status, body.to_vec()))
         };
-        match tokio::time::timeout(DEADLINE, exchange).await {
-            Ok(Ok(read)) => read,
-            Ok(Err(error)) => Read::Failed(error),
-            Err(_elapsed) => Read::Failed(format!("{host} did not answer in time")),
-        }
+        exchange.await.unwrap_or_else(Read::Failed)
     }
 }
 

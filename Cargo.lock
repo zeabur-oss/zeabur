@@ -3593,13 +3593,9 @@ version = "0.3.15"
 dependencies = [
  "axum",
  "base64 0.23.1",
- "bytes",
  "clap",
  "form_urlencoded",
  "http-body-util",
- "hyper-rustls",
- "hyper-util",
- "rustls",
  "secrecy",
  "serde",
  "serde_json",
@@ -3615,7 +3611,6 @@ dependencies = [
  "zeabur-http",
  "zeabur-kube",
  "zeabur-plan",
- "zeabur-proxy",
  "zeabur-telemetry",
  "zeabur-ui",
 ]
@@ -3641,6 +3636,7 @@ dependencies = [
  "kube",
  "md-5",
  "pastey",
+ "proptest",
  "rcgen",
  "rustls",
  "rustls-webpki",
@@ -3679,7 +3675,6 @@ dependencies = [
  "zeabur-model",
  "zeabur-modules",
  "zeabur-plan",
- "zeabur-proxy",
  "zeabur-registry",
  "zeabur-release",
  "zeabur-telemetry",
@@ -4012,37 +4007,6 @@ dependencies = [
  "zeabur-graph",
  "zeabur-model",
  "zeabur-test-support",
-]
-
-[[package]]
-name = "zeabur-proxy"
-version = "0.3.15"
-dependencies = [
- "bytes",
- "clap",
- "form_urlencoded",
- "http",
- "http-body",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "k8s-openapi",
- "kube",
- "proptest",
- "rcgen",
- "rustix",
- "rustls",
- "secrecy",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tower",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

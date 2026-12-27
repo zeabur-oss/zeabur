@@ -83,7 +83,7 @@ fn with_terminals(sandbox: &Sandbox, terminals: &Sandbox, grace: Duration) -> Ro
         }),
         Options {
             settings,
-            terminals: Some(Arc::new(terminals.user().clone())),
+            service_account: Some(Arc::new(terminals.user().clone())),
             ..Options::default()
         },
     )
@@ -263,6 +263,36 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
         plan_and_apply(&app, &ns, json!({"op": "debugContainer", "pod": "paused"})).await;
     assert_eq!(again["objects"], json!([]));
     assert_eq!(again["warnings"][0]["type"], "debugContainerReused");
+}
+
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn removing_the_tools_binding_stops_new_tools_on_the_same_server() {
+    use zeabur_kube::k8s_openapi::api::rbac::v1::RoleBinding;
+    let sandbox = sandbox().await;
+    let terminals = terminals().await;
+    let app = with_terminals(&sandbox, &terminals, WAIT);
+    let path = format!("/api/v1/projects/{}/tools", sandbox.namespace());
+    let (_, before) = send(&app, "GET", &path, None).await;
+    assert_eq!(before["available"], true, "{before}");
+    terminals
+        .admin_api::<RoleBinding>()
+        .delete(PERSON, &kube::api::DeleteParams::default())
+        .await
+        .unwrap();
+    until(
+        "the tools binding removal",
+        Duration::from_secs(30),
+        async || {
+            let (_, after) = send(&app, "GET", &path, None).await;
+            if after["unavailable"] == "disabled-by-admin" {
+                Ok(())
+            } else {
+                Err(after)
+            }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]

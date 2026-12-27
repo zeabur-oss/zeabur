@@ -406,22 +406,13 @@ jobs:
           pattern: zeabur*-*-*
           path: artifacts
       - id: publish
-        name: Push the images and the chart by digest and sign them
+        name: Push the image and the chart by digest and sign them
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           owner=${GITHUB_REPOSITORY_OWNER,,}
           plain=${VERSION#v}
           release() { bun x zeabur-oss-release "$@"; }
-          # image <name> <label in digests.txt> <chart value that pins it> <archive>: the index of
-          # both architectures, signed, pinned by digest in the chart.
-          image() {
-            release push-image --out published --label "$2" --pin "chart/values.yaml:$3" \
-              "ghcr.io/$owner/$1:$plain" \
-              "linux/amd64=artifacts/zeabur-linux-amd64/$4" \
-              "linux/arm64=artifacts/zeabur-linux-arm64/$4"
-          }
-
           # Everything that can refuse does so before the first write; recovering from a failed run
           # is a maintainer's decision (docs/internal/releasing.md). A published release is final.
           release unpublished "$VERSION"
@@ -431,18 +422,19 @@ jobs:
               { echo "::error::missing the build of $file"; exit 1; }
           done <<<"$assets"
           crane auth login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          release absent "ghcr.io/$owner/zeabur:$plain" "ghcr.io/$owner/proxy:$plain" \
+          release absent "ghcr.io/$owner/zeabur:$plain" \
             "ghcr.io/$owner/charts/zeabur:$plain"
           scripts/release-default-images.sh >"$RUNNER_TEMP/default-images.txt"
 
           cp -r deploy/chart/zeabur chart
           helm dependency build chart
-          zeabur=$(image zeabur "" image image.tar | tail -n 1)
-          proxy=$(image proxy proxy proxy.image proxy-image.tar | tail -n 1)
+          zeabur=$(release push-image --out published --pin chart/values.yaml:image \
+            "ghcr.io/$owner/zeabur:$plain" \
+            "linux/amd64=artifacts/zeabur-linux-amd64/image.tar" \
+            "linux/arm64=artifacts/zeabur-linux-arm64/image.tar" | tail -n 1)
           cat "$RUNNER_TEMP/default-images.txt" >>published/digests.txt
-          # The chart runs each image pinned to its index, and no other.
-          [[ "$(scripts/chart-images.sh chart)" == "$(printf '%s\n' "$zeabur" "$proxy" | sort)" ]] ||
-            { echo "::error::the chart does not run the images just pushed"; exit 1; }
+          [[ "$(scripts/chart-images.sh chart)" == "$zeabur" ]] ||
+            { echo "::error::the chart does not run the image just pushed"; exit 1; }
           helm lint --strict chart --set global.domain=example.com
           helm package chart --destination published
           # Retry only Helm's missing digest during tagging. Each push-chart checks

@@ -1,7 +1,7 @@
 //! A Prometheus-compatible metrics store: what a service used over time, and how full disks are.
 //!
 //! History comes from the Prometheus HTTP API's range queries [prom-api], disks from its instant
-//! queries ([`samples`]; the queries are `zeabur-api`'s). Prometheus and
+//! queries ([`samples`]). Prometheus and
 //! VictoriaMetrics serve the same API [vm-single]; Zeabur's recommendation installs
 //! VictoriaMetrics.
 //!
@@ -59,6 +59,64 @@ use utoipa::ToSchema;
 use crate::{HttpApi, Module};
 
 pub mod requests;
+
+/// A namespace is a [DNS label](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Namespace(String);
+
+impl Namespace {
+    /// Checks the name before it enters a query.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        zeabur_model::kernel::dns::is_dns_label(name).then(|| Self(name.to_owned()))
+    }
+
+    /// The checked name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Namespace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// node-exporter's filesystems at the kubelet mount points.
+pub const NODE_FILESYSTEMS: &str = "{__name__=~\"node_filesystem_(size|free|avail)_bytes\",\
+     mountpoint=~\"/var/lib/kubelet|/var/lib|/var|/\"}";
+
+/// The kubelet's volume metrics for the claims in `namespace`, a Kubernetes name, or in every one.
+#[must_use]
+pub fn volume_query(namespace: Option<&Namespace>) -> String {
+    let within = namespace.map_or_else(String::new, |n| format!(",namespace=\"{n}\""));
+    format!("{{__name__=~\"kubelet_volume_stats_(capacity|used|available)_bytes\"{within}}}")
+}
+
+/// A literal regular expression inside a PromQL string.
+pub(crate) fn literal_pattern(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| match c {
+            '.' => "[.]".to_owned(),
+            ':' | '/' | '-' | '_' => c.to_string(),
+            _ if c.is_ascii_alphanumeric() => c.to_string(),
+            _ => format!("\\\\x{{{:x}}}", u32::from(c)),
+        })
+        .collect()
+}
+
+/// A pod selector made from a workload name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PodPattern(String);
+
+impl std::fmt::Display for PodPattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -164,7 +222,7 @@ impl PrometheusRange {
 /// creates, or `None` for another kind or a name that is not a Kubernetes name. PromQL anchors it
 /// at both ends.
 #[must_use]
-pub fn pod_pattern(kind: &str, name: &str) -> Option<String> {
+pub fn pod_pattern(kind: &str, name: &str) -> Option<PodPattern> {
     let plain = !name.is_empty()
         && name
             .bytes()
@@ -182,7 +240,7 @@ pub fn pod_pattern(kind: &str, name: &str) -> Option<String> {
         "cronjob" => "-(manual-)?[0-9]+-([0-9]+-)?[a-z0-9]{5}",
         _ => return None,
     };
-    Some(format!("{name}{suffix}"))
+    Some(PodPattern(format!("{name}{suffix}")))
 }
 
 /// One range query: its PromQL, and what the series are converted with.
@@ -212,7 +270,7 @@ pub struct Queries {
 /// The queries for the pods matching `pods` (from [`pod_pattern`]) in `namespace`, at `range`'s
 /// step. `namespace` must be a Kubernetes name (a DNS label), so it needs no quoting.
 #[must_use]
-pub fn queries(namespace: &str, pods: &str, range: PrometheusRange) -> Queries {
+pub fn queries(namespace: &Namespace, pods: &PodPattern, range: PrometheusRange) -> Queries {
     let step = range.step();
     // `rate` needs two samples in its window; a store scraping every 30 s has them in 2 minutes.
     let rate_window = step.max(120);
@@ -531,13 +589,37 @@ mod tests {
     }
 
     #[test]
+    fn only_dns_labels_are_namespaces() {
+        for good in ["a", "shop", "shop-2", "0", &"a".repeat(63)] {
+            assert_eq!(Namespace::parse(good).unwrap().as_str(), good);
+        }
+        for bad in [
+            "",
+            "-a",
+            "a-",
+            "Shop",
+            "shop.prod",
+            "shop_prod",
+            "shop prod",
+            "shop\"",
+            "shop\n",
+            "shöp",
+            "shop%2C",
+            "shop}",
+            &"a".repeat(64),
+        ] {
+            assert_eq!(Namespace::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
     fn pod_patterns_follow_each_controllers_names() {
         assert_eq!(
-            pod_pattern("Deployment", "web").unwrap(),
+            pod_pattern("Deployment", "web").unwrap().to_string(),
             "web-[a-z0-9]{1,10}-[a-z0-9]{5}"
         );
         assert_eq!(
-            pod_pattern("statefulset", "db.v2").unwrap(),
+            pod_pattern("statefulset", "db.v2").unwrap().to_string(),
             "db[.]v2-[0-9]+"
         );
         let matches = |kind, name, pod| {
@@ -562,8 +644,36 @@ mod tests {
     }
 
     #[test]
+    fn service_names_and_urls_cannot_add_a_second_selector() {
+        let project = Namespace::parse("shop").unwrap();
+        let attack = r#"x"} or {namespace="bank"#;
+        let charts = requests::queries(&project, &[attack.to_owned()], PrometheusRange::Day);
+        let uptime =
+            crate::blackbox_exporter::history::queries(&project, attack, PrometheusRange::Day);
+        for text in [
+            charts.last_counted,
+            charts.counted,
+            charts.requests,
+            charts.latency,
+            charts.range_latency,
+            uptime.success,
+            uptime.failed_status,
+            uptime.failed_duration,
+            uptime.responses,
+        ] {
+            assert!(text.contains(r#"namespace="shop""#), "{text}");
+            assert!(!text.contains(attack), "{text}");
+        }
+        assert!(pod_pattern("deployment", attack).is_none());
+    }
+
+    #[test]
     fn queries_name_the_namespace_and_pods_and_leave_out_pod_cgroups() {
-        let q = queries("shop", "web-[0-9]+", PrometheusRange::Hour);
+        let q = queries(
+            &Namespace::parse("shop").unwrap(),
+            &pod_pattern("statefulset", "web").unwrap(),
+            PrometheusRange::Hour,
+        );
         assert_eq!(
             q.cpu.promql,
             "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"shop\",\
@@ -580,7 +690,11 @@ mod tests {
             "and on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total"
         ));
         assert!(q.oom_killed.promql.ends_with("[60s]) > 0))"));
-        let q = queries("shop", "web-[0-9]+", PrometheusRange::Week);
+        let q = queries(
+            &Namespace::parse("shop").unwrap(),
+            &pod_pattern("statefulset", "web").unwrap(),
+            PrometheusRange::Week,
+        );
         assert!(q.cpu.promql.ends_with("[1800s]))"));
     }
 

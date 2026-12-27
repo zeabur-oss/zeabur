@@ -5626,7 +5626,7 @@ async fn main() -> std::io::Result<()> {
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
         sites: Some(Arc::new(FakeSites)),
-        terminals,
+        service_account: terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
         own_terminal: own_terminal(),
         ..zeabur_api::Options::default()

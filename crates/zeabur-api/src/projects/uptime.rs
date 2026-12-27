@@ -8,8 +8,6 @@
 
 pub mod history;
 
-use std::collections::BTreeMap;
-
 use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use url::Url;
@@ -22,16 +20,13 @@ use zeabur_model::{AccessReview, Health, ObjectReference};
 use zeabur_modules::Reading;
 use zeabur_modules::blackbox_exporter::crd::VMProbe;
 use zeabur_modules::blackbox_exporter::{self as blackbox, DEPLOYMENTS, EXPORTER, PROBES};
-use zeabur_modules::prometheus_api::{self, PrometheusSample};
+use zeabur_modules::prometheus_api::Namespace;
 
 use crate::cluster::modules;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Credential, Person};
-use crate::services::metrics::through_proxy;
-use crate::services::requests::{ask, unexpected};
-use crate::services::store::{Missed, Source, read};
-use crate::settings::metrics_store;
+use crate::handlers::{AppState, Person};
+use crate::history::{Measurements, Uptime};
 
 #[expect(
     clippy::disallowed_types,
@@ -65,6 +60,9 @@ pub struct ProjectUptime {
     /// it did not answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics_error: Option<Status>,
+    /// Why this read returned no history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// One for each `url` asked for, in that order.
     pub domains: Vec<DomainUptime>,
     /// What else could not be read.
@@ -164,9 +162,8 @@ fn refused(detail: String) -> ApiError {
 }
 
 /// Refuses `project` when it cannot be a project's name.
-fn named(project: &str) -> Result<(), ApiError> {
-    zeabur_core::dns::is_dns_label(project)
-        .then_some(())
+fn named(project: &str) -> Result<Namespace, ApiError> {
+    Namespace::parse(project)
         .ok_or_else(|| refused(format!("{project:?} is not a project's name.")))
 }
 
@@ -207,45 +204,7 @@ async fn health(cluster: &dyn Cluster) -> Option<Health> {
     }
 }
 
-/// The store's answers, by URL.
-#[derive(Default)]
-struct Readings {
-    up: BTreeMap<String, f64>,
-    duration: BTreeMap<String, f64>,
-    answered: BTreeMap<String, f64>,
-}
-
-fn by_url(samples: Vec<PrometheusSample>) -> BTreeMap<String, f64> {
-    samples
-        .into_iter()
-        .map(|sample| (plain(sample.label("instance")).to_owned(), sample.value))
-        .collect()
-}
-
-async fn read_all(
-    source: Source<'_>,
-    queries: &blackbox::Queries,
-    now: i64,
-) -> Result<Readings, Missed> {
-    let instant = async |promql: &str| {
-        let answer = ask(source, promql, &[now], None).await?;
-        prometheus_api::samples(&answer)
-            .map(by_url)
-            .map_err(unexpected)
-    };
-    let (up, duration, answered) = futures_util::try_join!(
-        instant(&queries.up),
-        instant(&queries.duration),
-        instant(&queries.answered),
-    )?;
-    Ok(Readings {
-        up,
-        duration,
-        answered,
-    })
-}
-
-impl Readings {
+impl Measurements {
     /// What was measured of `url`; `None` before its first check.
     fn of(&self, url: &str) -> Option<UptimeMeasured> {
         Some(UptimeMeasured {
@@ -293,12 +252,11 @@ fn check(probes: &[VMProbe], project: &str, url: &str) -> Option<UptimeCheck> {
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Credential(handoff): Credential,
     Path(project): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> Result<Json<ProjectUptime>, ApiError> {
     let targets = targets(raw.as_deref())?;
-    named(&project)?;
+    let namespace = named(&project)?;
     let cluster = cluster.as_ref();
     let catalogue = crate::cluster::catalog::current(&state).await;
     let create = Denied::new(
@@ -308,13 +266,19 @@ pub(crate) async fn get(
         Some(&project),
         None,
     );
-    let (probes, health, can_change, store) = futures_util::join!(
+    let (probes, health, can_change, page) = futures_util::join!(
         modules::read_in(cluster, &PROBES, Some(&project)),
         health(cluster),
         cluster.review_access(&create),
-        metrics_store(cluster, &state.settings),
+        state.history.read(
+            cluster,
+            &namespace,
+            Uptime {
+                now: (state.clock)().as_second()
+            }
+        ),
     );
-    let mut errors: Vec<Status> = store.stored.errors.clone().into_iter().collect();
+    let mut errors: Vec<Status> = page.errors;
     let (probes, error) = match probes {
         Ok(Reading::Objects(objects)) => {
             let mut probes = Vec::new();
@@ -330,17 +294,9 @@ pub(crate) async fn get(
         Err(error) => return Err(ApiError::from(error.into_problem("the VMProbes"))),
     };
 
-    let now = (state.clock)().as_second();
-    let queries = blackbox::queries(&project);
-    let direct = Source::Store(store.read(cluster, state.store_http.as_ref()));
-    let proxy = through_proxy(&state, handoff.as_ref(), store.source, &project);
-    let (readings, _) = read(proxy, direct, |source| {
-        Box::pin(read_all(source, &queries, now))
-    })
-    .await;
-    let (readings, metrics_error) = match readings {
+    let (readings, metrics_error) = match page.answer {
         Ok(readings) => (readings, None),
-        Err(missed) => (Readings::default(), Some(Status::from(missed))),
+        Err(missed) => (Measurements::default(), Some(missed)),
     };
 
     let domains = targets
@@ -370,6 +326,11 @@ pub(crate) async fn get(
         health,
         error,
         can_change: AccessReview::from(can_change),
+        history_unavailable: crate::history::HistoryUnavailable::reason(
+            page.unavailable,
+            metrics_error.as_ref(),
+            readings.up.is_empty() && readings.answered.is_empty(),
+        ),
         metrics_error,
         domains,
         errors,
