@@ -77,7 +77,7 @@ pub struct Reads<'a> {
     pub objects: &'a [Fetched],
     /// The project's `BuildRun` objects, when the list was read.
     pub build_runs: Option<&'a [Fetched]>,
-    /// The person could not list Builds or BuildRuns when deleting a service.
+    /// The person could not list Builds or `BuildRuns` when deleting a service.
     pub builds_refused: bool,
     /// Secrets read for YAML edits or to check that a new key is free, by name.
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,

@@ -990,6 +990,8 @@ export function warningsSaid(t: Translate, warnings: Schemas.PlanWarning[]): Sai
           (list) => t("warn.recreated", list, w.tool),
         ),
       ]
+    if (w.type === "buildsUnknown")
+      return [{ text: t("warn.buildsUnknown"), hint: t("warn.buildsUnknownHint"), health: "idle" }]
     return [warningText(t, w)]
   })
 }
@@ -1022,7 +1024,7 @@ function warningText(
   t: Translate,
   warning: Exclude<
     Schemas.PlanWarning,
-    { type: "recreated" | "deletesProject" | "removesFinalizers" }
+    { type: "recreated" | "deletesProject" | "removesFinalizers" | "buildsUnknown" }
   >,
 ): Said {
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
@@ -1042,8 +1044,6 @@ function warningText(
       )
     case "stays":
       return { text: staysSentence(t, warning), health: "idle" }
-    case "buildsUnknown":
-      return { text: t("warn.buildsUnknown"), hint: t("warn.buildsUnknownHint"), health: "idle" }
     case "claimDataMayBeLost": {
       const said = claimDataSaid(t, warning)
       return { text: said.text, health: said.kept ? "warn" : "fail" }

@@ -82,13 +82,26 @@ export function useReachability() {
   }
 }
 
+/** The Cluster pages say when what they show is from, the others when the cluster last answered. */
+function LastRead({ heard }: { heard: number | undefined }) {
+  const t = useT()
+  const since = useStaleSince()
+  const asOf = useAsOf()
+  const cluster = usePlace().route.startsWith("/cluster")
+  if (cluster && since) return asOf(since) + t("common.sep")
+  if (!heard) return null
+  return (
+    <>
+      {t("unreachable.lastHeard")} <Ago iso={new Date(heard).toISOString()} />
+      {t("common.sep")}
+    </>
+  )
+}
+
 export function UnreachableBanner() {
   const t = useT()
   const { locale } = useI18n()
   const state = useReachability()
-  const since = useStaleSince()
-  const asOf = useAsOf()
-  const cluster = usePlace().route.startsWith("/cluster")
   if (!state.down) return null
   const problem = toProblem(state.error)
   const local = problem.type === "about:blank"
@@ -111,17 +124,7 @@ export function UnreachableBanner() {
           </p>
         ) : null}
         <p>
-          {cluster && since ? (
-            <>
-              {asOf(since)}
-              {t("common.sep")}
-            </>
-          ) : state.lastHeard ? (
-            <>
-              {t("unreachable.lastHeard")} <Ago iso={new Date(state.lastHeard).toISOString()} />
-              {t("common.sep")}
-            </>
-          ) : null}
+          <LastRead heard={state.lastHeard} />
           {state.retrying ? t("unreachable.retrying") : t("unreachable.every")}
           {t("common.gap")}
           {local ? text.fix : t("problem.fix.unavailable")}

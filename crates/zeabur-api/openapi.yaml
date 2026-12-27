@@ -22757,7 +22757,7 @@ components:
             - gatewaysUnknown
       - type: object
         description: >-
-          Listing Builds or BuildRuns was refused, so a Build of the deleted service may
+          Listing Builds or `BuildRuns` was refused, so a Build of the deleted service may
           stay.
         required:
         - type

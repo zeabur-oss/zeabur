@@ -2230,7 +2230,7 @@ pub enum Warning {
     NodeCapacityUnknown,
     /// The Gateways could not be read to check the route's hostname.
     GatewaysUnknown,
-    /// Listing Builds or BuildRuns was refused, so a Build of the deleted service may stay.
+    /// Listing Builds or `BuildRuns` was refused, so a Build of the deleted service may stay.
     BuildsUnknown,
     /// The namespaces could not be read, so whether the cluster's own ones are marked is not
     /// known. The new project gets no `NetworkPolicy`.
