@@ -507,8 +507,8 @@ fn of_store_user(user: &StoreUser, namespace: &str) -> Vec<String> {
         .collect()
 }
 
-/// The domains of an Ingress and those that cert-manager reads from its annotations.
-fn domains(ingress: &Ingress) -> Vec<String> {
+/// The domains that `ingress` serves: those that `zeabur-system-hosts` keeps for its namespace.
+fn served(ingress: &Ingress) -> Vec<String> {
     let spec: Option<&IngressSpec> = ingress.spec.as_ref();
     let rules = spec
         .iter()
@@ -518,6 +518,12 @@ fn domains(ingress: &Ingress) -> Vec<String> {
         .iter()
         .flat_map(|s| s.tls.iter().flatten())
         .flat_map(|t| t.hosts.iter().flatten().cloned());
+    rules.chain(tls).collect()
+}
+
+/// The domains that `ingress` serves or asks cert-manager a certificate for.
+fn domains(ingress: &Ingress) -> Vec<String> {
+    let mut found = served(ingress);
     let asked = annotations(&ingress.metadata)
         .filter(|(key, _)| {
             matches!(
@@ -526,7 +532,8 @@ fn domains(ingress: &Ingress) -> Vec<String> {
             )
         })
         .flat_map(|(_, value)| list(value).map(|h| h.trim_matches('"').to_ascii_lowercase()));
-    rules.chain(tls).chain(asked).collect()
+    found.extend(asked);
+    found
 }
 
 /// The first of `names` that is a domain of the system or a wildcard over one.
@@ -851,7 +858,7 @@ async fn system_domains(
     let mut found = BTreeSet::new();
     for namespace in namespaces {
         let ingresses = cluster.list::<Ingress>(Some(namespace)).await?;
-        found.extend(ingresses.iter().flat_map(domains));
+        found.extend(ingresses.iter().flat_map(served));
         let routes = cluster
             .list_reduced(
                 &http_routes(),
@@ -1345,6 +1352,22 @@ mod tests {
             });
             assert_eq!(project_rules(&cluster).await.findings, findings);
         }
+    }
+
+    /// The policy keeps the domains that a system Ingress serves, not those it only asks a
+    /// certificate for.
+    #[test]
+    fn only_served_domains_are_kept_for_the_system() {
+        let ingress: Ingress = serde_json::from_value(json!({
+            "metadata": {"annotations": {"cert-manager.io/alt-names": "other.example.com"}},
+            "spec": {"rules": [{"host": "a.example.com"}], "tls": [{"hosts": ["b.example.com"]}]},
+        }))
+        .unwrap();
+        assert_eq!(served(&ingress), ["a.example.com", "b.example.com"]);
+        assert_eq!(
+            domains(&ingress),
+            ["a.example.com", "b.example.com", "other.example.com"]
+        );
     }
 
     #[tokio::test]
