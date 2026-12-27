@@ -125,6 +125,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_project_label_is_written_after_the_binding() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.dynamic
+                .push(binding("shop", "zeabur-builder", "zeabur-builder"));
+        });
+        for (name, op) in [("outside", "adopt"), ("shop", "unadopt")] {
+            let plan = project(&cluster, name, op).await;
+            let kinds: Vec<_> = plan["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|o| o["target"]["kind"].as_str().unwrap())
+                .collect();
+            assert_eq!(kinds, ["RoleBinding", "Namespace"], "{op}");
+        }
+    }
+
+    #[tokio::test]
     async fn letting_go_pins_the_matching_binding_and_leaves_an_edited_subject_alone() {
         let cluster = cluster();
         cluster.update(|s| {

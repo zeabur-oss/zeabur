@@ -294,7 +294,18 @@ impl Planner<'_> {
             ADOPTED,
         );
         self.patch(index, operations)?;
-        self.allow_builds(&name)
+        self.allow_builds(&name)?;
+        self.write_last(index);
+        Ok(())
+    }
+
+    /// Writes the object `index` after the others. The project label goes last, so that a change
+    /// that stops halfway can be planned again.
+    fn write_last(&mut self, index: usize) {
+        if index < self.objects.len() {
+            let object = self.objects.remove(index);
+            self.objects.push(object);
+        }
     }
 
     #[expect(
@@ -313,29 +324,40 @@ impl Planner<'_> {
             ));
         };
         self.patch(index, vec![test(&path, value), remove(&path)])?;
+        self.stop_builds()?;
+        self.write_last(index);
+        Ok(())
+    }
+
+    fn stop_builds(&mut self) -> Result<(), PlanError> {
         let cluster = self.input.cluster;
-        match cluster.builder_role {
-            BuilderRole::Absent => {}
-            BuilderRole::Unknown => self.warnings.push(Warning::BuilderRoleUnknown),
-            BuilderRole::Known(controller) => {
-                if let Some(binding) = cluster.role_bindings.iter().find(|b| {
-                    b.metadata.name.as_deref() == Some(BINDING) && controller.allowed_by(b)
-                }) {
-                    if binding.metadata.uid.is_none() {
-                        self.warnings.push(Warning::BuilderRoleUnknown);
-                        return Ok(());
-                    }
-                    let object = to_json(binding)?;
-                    self.objects.push(Working {
-                        target: Target::of::<RoleBinding>(BINDING),
-                        original: Some(object.clone()),
-                        current: object,
-                        operations: Vec::new(),
-                        deleted: true,
-                    });
-                }
+        let controller = match cluster.builder_role {
+            BuilderRole::Absent => return Ok(()),
+            BuilderRole::Unknown => {
+                self.warnings.push(Warning::BuilderRoleUnknown);
+                return Ok(());
             }
+            BuilderRole::Known(controller) => controller,
+        };
+        let Some(binding) = cluster
+            .role_bindings
+            .iter()
+            .find(|b| b.metadata.name.as_deref() == Some(BINDING) && controller.allowed_by(b))
+        else {
+            return Ok(());
+        };
+        if binding.metadata.uid.is_none() {
+            self.warnings.push(Warning::BuilderRoleUnknown);
+            return Ok(());
         }
+        let object = to_json(binding)?;
+        self.objects.push(Working {
+            target: Target::of::<RoleBinding>(BINDING),
+            original: Some(object.clone()),
+            current: object,
+            operations: Vec::new(),
+            deleted: true,
+        });
         Ok(())
     }
 
