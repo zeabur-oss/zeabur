@@ -89,6 +89,8 @@ pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), String> {
         catalog_url: crate::config::catalog_url(&args.catalog_url)?,
         trusted_ca: crate::config::bundle(&[(&args.extra_ca_file, "--extra-ca-file")])?,
         template_fetch: false,
+        // A cluster without public access uses its own CA and may never reach Let's Encrypt.
+        acme_registration: false,
         ..zeabur_api::Settings::default()
     };
     let endpoint = ClusterEndpoint::in_cluster().map_err(|e| e.to_string())?;
