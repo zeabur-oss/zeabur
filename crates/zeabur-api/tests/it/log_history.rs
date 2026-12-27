@@ -13,10 +13,10 @@ mod tests {
     use zeabur_core::problem::Status;
     use zeabur_kube::ServicePort;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
-    use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::memory::MemoryCluster;
 
     use crate::common::send;
-    use crate::support::TestApi;
+    use crate::support::{TestApi, alice};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-alice.sig";
     const NOW: i64 = 1_800_000_000;
@@ -49,7 +49,7 @@ mod tests {
             answer,
             asked: Mutex::new(Vec::new()),
         });
-        let app = TestApi::new(&MemoryCluster::new(State::default()))
+        let app = TestApi::new(&MemoryCluster::new(alice()))
             .signed_in(TOKEN)
             .with_clock(now)
             .with_store_http(Arc::<Fake>::clone(&fake))
@@ -83,7 +83,7 @@ mod tests {
     }
 
     fn without_proxy(answer: fn(&str) -> Result<String, Status>) -> (Router, MemoryCluster) {
-        let cluster = MemoryCluster::new(State::default());
+        let cluster = MemoryCluster::new(alice());
         cluster.update(|s| {
             s.proxied_text.insert(STORE.to_owned(), answer);
         });
@@ -143,6 +143,10 @@ mod tests {
                 ),
                 ("start".to_owned(), "2027-01-15T02:00:00Z".to_owned()),
                 ("end".to_owned(), "2027-01-15T08:00:00Z".to_owned()),
+                (
+                    "extra_stream_filters".to_owned(),
+                    r#"{kubernetes.pod_namespace="shop"}"#.to_owned()
+                ),
                 ("limit".to_owned(), "2".to_owned()),
             ]
         );
@@ -191,11 +195,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn in_the_cluster_the_log_store_is_read_at_its_address_after_an_access_review() {
-        let cluster = MemoryCluster::new(State::default());
-        cluster.update(|s| {
-            s.refused_rights.insert("get logs".to_owned());
-        });
+    async fn in_the_cluster_only_the_right_in_the_project_opens_the_log_store() {
+        let cluster = MemoryCluster::new(alice());
         let store = Arc::new(Fake {
             answer: Read::Answer(200, LINES.as_bytes().to_vec()),
             asked: Mutex::default(),
@@ -205,21 +206,13 @@ mod tests {
             .with_clock(now)
             .with_store_http(Arc::<Fake>::clone(&store))
             .router();
-        let (status, body) = send(&app, "GET", PATH, None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(body["lines"]["items"].is_array(), "{body}");
-        assert_eq!(body["lines"]["items"][0]["message"], "earlier");
-        assert!(
-            store.asked.lock().unwrap()[0].starts_with("/select/logsql/query?"),
-            "{:?}",
-            store.asked
-        );
-        assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
+        let (_, body) = send(&app, "GET", PATH, None).await;
+        assert_eq!(body["lines"]["items"][0]["message"], "earlier", "{body}");
+        assert_eq!(std::mem::take(&mut *store.asked.lock().unwrap()).len(), 1);
 
-        // If both rights are denied, name the project right.
-        store.asked.lock().unwrap().clear();
+        // The person still has `get services/proxy`.
         cluster.update(|s| {
-            s.refused_rights.insert("get services/proxy".to_owned());
+            s.refused_rights.insert("get logs".to_owned());
         });
         let (_, body) = send(&app, "GET", PATH, None).await;
         assert_eq!(body["lines"]["error"]["code"], 403, "{body}");
@@ -243,7 +236,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_log_store_it_is_not_installed() {
-        let cluster = MemoryCluster::new(State::default());
+        let cluster = MemoryCluster::new(alice());
         for (app, via) in [
             (
                 TestApi::new(&cluster).signed_in(TOKEN).router(),

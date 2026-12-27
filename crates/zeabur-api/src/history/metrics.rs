@@ -20,6 +20,8 @@ fn unexpected(error: StoreError) -> Status {
 }
 
 /// The answer to `promql`, over `times` with `over` (their step) or at an instant.
+/// `VictoriaMetrics` adds `extra_label` to every selector.
+/// <https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements>
 #[expect(
     clippy::disallowed_types,
     reason = "the metrics store's JSON answer, decoded here"
@@ -36,7 +38,9 @@ async fn ask<Q: Question>(
     );
     let (path, encoded) = {
         let mut encoded = form_urlencoded::Serializer::new(String::new());
-        encoded.append_pair("query", promql);
+        encoded
+            .append_pair("query", promql)
+            .append_pair("extra_label", &format!("namespace={}", source.namespace()));
         let path = if let Some(step) = over {
             encoded
                 .append_pair("start", &start.to_string())

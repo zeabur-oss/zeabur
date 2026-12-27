@@ -1,0 +1,3 @@
+{{- if .Values.proxy }}
+{{- fail "Zeabur Proxy is no longer part of this chart. Add --set proxy=null to the upgrade command. If you set proxy.logs.url, set logsStore.service instead." }}
+{{- end }}

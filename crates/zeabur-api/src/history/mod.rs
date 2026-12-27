@@ -116,8 +116,10 @@ impl Reader {
             service: store.service.to_string(),
             via: HistoryVia::ServiceProxy,
         };
-        let target = self.target(cluster, &store, &mut audit).await;
-        let result = target.project(project, question, &mut source.via).await;
+        let result = match self.target(cluster, &store, &mut audit).await {
+            Ok(target) => target.project(project, question, &mut source.via).await,
+            Err(status) => Err(status),
+        };
         let (answer, unavailable) = match result {
             Ok(Some(value)) => (Ok(value), None),
             Ok(None) => (
@@ -139,7 +141,7 @@ impl Reader {
         cluster: &'a dyn Cluster,
         store: &'a Store,
         audit: &'a mut Audit,
-    ) -> Target<'a> {
+    ) -> Result<Target<'a>, Status> {
         audit.identify(cluster).await;
         Target::new(
             cluster,

@@ -12,11 +12,11 @@ mod tests {
     use serde_json::{Value, from_value, json};
     use zeabur_api::history::{Read, ServiceHttp};
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
-    use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::{NamespaceObjects, ServicePort};
 
     use crate::common::send;
-    use crate::support::TestApi;
+    use crate::support::{TestApi, alice};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-dana.sig";
     const NOW: i64 = 1_800_000_000;
@@ -88,7 +88,7 @@ mod tests {
             answer,
             asked: Mutex::new(Vec::new()),
         });
-        let memory = MemoryCluster::new(State::default());
+        let memory = MemoryCluster::new(alice());
         memory.update(|s| {
             s.review = Some(|right| {
                 Box::pin(std::future::ready(Ok(right.group == "proxy.zeabur.com"

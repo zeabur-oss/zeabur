@@ -1676,10 +1676,10 @@ export const en = {
   "clusterTools.about":
     "This terminal includes kubectl and helm and acts as you across the cluster. kubectl starts in the default namespace. The terminal runs in a temporary container that gets deleted when you're done.",
   "clusterTools.tab": "cluster",
-  "storeFence.title": "Let only the store's own components, Zeabur OSS, and Zeabur Proxy connect",
+  "storeFence.title": "Let only the store's own components and Zeabur OSS connect",
   "storeFence.what": "Planning connection rules for the store (NetworkPolicy)",
   "storeFence.lead":
-    "After you apply the change, project replicas can't reach the store. Only the store's own components, Zeabur OSS, and Zeabur Proxy can still connect. When you use zeaburctl ui or Zeabur Desktop on your computer, they read the store through the Kubernetes API server (kube-apiserver). You can see history only when the store and kube-apiserver run on the same server.",
+    "After you apply the change, project replicas can't reach the store. Only the store's own components and Zeabur OSS can still connect. When you use zeaburctl ui or Zeabur Desktop on your computer, they read the store through the Kubernetes API server (kube-apiserver). You can see history only when the store and kube-apiserver run on the same server.",
   "clusterTools.title": "Open a kubectl terminal for the cluster",
   "clusterTools.what": "Opening a kubectl terminal for the cluster",
   "clusterTools.starts": (namespace: string) =>
@@ -5379,10 +5379,10 @@ export const en = {
   "usage.installVm": "Install VictoriaMetrics",
   "usage.chooseStore": "Choose another store",
   "usage.needsStoreHint": (service: string) =>
-    `The search was for ${service}. Any Prometheus-compatible store works, such as Prometheus or VictoriaMetrics. Choose its Kubernetes Service in Settings.`,
+    `Couldn't find ${service}. To let members see project history, set metricsStore.service in Helm to the Service name and port number of Prometheus or VictoriaMetrics.`,
   "usage.whatHistory": "Viewing usage history",
   "usage.proxyHint":
-    "Zeabur OSS reads the metrics store through the Kubernetes API using your identity. Anyone allowed to do that can read every project's metrics, so usually only administrators have that permission.",
+    "Reading this store requires access to metrics for every project. Usually only cluster administrators have this permission.",
   "usage.memberHint":
     "Only members of this project can see its usage history. Ask an administrator to add you to the project.",
   "usage.storeUnavailable": "The metrics store didn't respond.",

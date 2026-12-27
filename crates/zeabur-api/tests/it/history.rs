@@ -12,8 +12,9 @@ mod tests {
     use tokio::time::Instant;
     use zeabur_api::Settings;
     use zeabur_api::history::{Read, ServiceHttp};
+    use zeabur_api::settings::parse_service_port;
     use zeabur_core::problem::Denied;
-    use zeabur_kube::memory::MemoryCluster;
+    use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{Answer, ClusterError, ServicePort};
 
@@ -70,13 +71,13 @@ mod tests {
 
     #[derive(Default)]
     struct Store {
-        queries: Mutex<Vec<String>>,
+        requests: Mutex<Vec<BTreeMap<String, String>>>,
         delay: Duration,
     }
 
     impl Store {
-        fn take(&self) -> Vec<String> {
-            std::mem::take(&mut *self.queries.lock().unwrap())
+        fn take(&self) -> Vec<BTreeMap<String, String>> {
+            std::mem::take(&mut *self.requests.lock().unwrap())
         }
     }
 
@@ -87,7 +88,7 @@ mod tests {
                     .into_owned()
                     .collect();
             let query = &params["query"];
-            self.queries.lock().unwrap().push(query.clone());
+            self.requests.lock().unwrap().push(params.clone());
             let body = if port == 9428 {
                 Vec::new()
             } else {
@@ -114,6 +115,84 @@ mod tests {
                 }
                 Read::Answer(200, body)
             })
+        }
+    }
+
+    /// The names, strings and signs of `promql`.
+    fn tokens(promql: &str) -> Vec<String> {
+        let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | ':');
+        let mut chars = promql.chars().filter(|c| *c != '\n').peekable();
+        let mut tokens = Vec::new();
+        while let Some(first) = chars.next() {
+            let mut token = String::from(first);
+            if first == '"' {
+                while let Some(c) = chars.next() {
+                    token.push(c);
+                    match c {
+                        '\\' => token.extend(chars.next()),
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+            } else if is_name(first) {
+                token.extend(std::iter::from_fn(|| chars.next_if(|&c| is_name(c))));
+            } else if first == ' ' {
+                continue;
+            }
+            tokens.push(token);
+        }
+        tokens
+    }
+
+    /// The series selectors of `promql` without `label` as one of their matchers.
+    /// <https://prometheus.io/docs/prometheus/latest/querying/basics/#instant-vector-selectors>
+    fn unscoped(promql: &str, label: &str) -> Vec<String> {
+        const OPERATORS: &[&str] = &["and", "or", "unless", "bool", "offset"];
+        const LABEL_LISTS: &[&str] = &["by", "without", "on", "ignoring"];
+        let tokens = tokens(promql);
+        let mut found = Vec::new();
+        let mut rest = tokens.iter().map(String::as_str).peekable();
+        while let Some(token) = rest.next() {
+            let next = rest.peek().copied().unwrap_or_default();
+            if token == "{" || next == "{" {
+                let matchers: Vec<&str> = rest.by_ref().take_while(|t| *t != "}").collect();
+                let mut matchers = matchers.split(|t| *t == ",").map(<[&str]>::concat);
+                if !matchers.any(|m| m.trim_start_matches('{') == label) {
+                    found.push(token.to_owned());
+                }
+            } else if token == "[" {
+                rest.by_ref().find(|t| *t == "]");
+            } else if LABEL_LISTS.contains(&token) {
+                rest.by_ref().find(|t| *t == ")");
+            } else if token.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && next != "("
+                && !LABEL_LISTS.contains(&next)
+                && !OPERATORS.contains(&token)
+            {
+                found.push(token.to_owned());
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_selector_without_the_project_is_found() {
+        let label = r#"namespace="a""#;
+        for (promql, expected) in [
+            (
+                r#"sum by (pod) (rate(cpu{pod=~"x\"}",namespace="a"}[5m]))"#,
+                vec![],
+            ),
+            (r#"up{namespace="a"} or down{namespace="ab"}"#, vec!["down"]),
+            (r#"up{namespace="a"} or down"#, vec!["down"]),
+            (
+                r#"up{namespace="a"} and on (pod) max_over_time(down[5m])"#,
+                vec!["down"],
+            ),
+            (r#"up{pod="namespace=\"a\""}"#, vec!["up"]),
+            (r#"{pod="x"}"#, vec!["{"]),
+        ] {
+            assert_eq!(unscoped(promql, label), expected, "{promql}");
         }
     }
 
@@ -151,17 +230,27 @@ mod tests {
         for case in QUESTIONS {
             let own = read(&enabled, "a", case).await;
             assert!(own.pointer(case.error).is_none(), "{own}");
-            let queries = store.take();
-            assert_eq!(queries.len(), case.queries, "{}", case.path);
-            for query in queries {
-                let scope = if case.right == METRICS {
-                    r#"namespace="a""#
+            let requests = store.take();
+            assert_eq!(requests.len(), case.queries, "{}", case.path);
+            for request in requests {
+                let query = &request["query"];
+                if case.right == METRICS {
+                    assert_eq!(
+                        unscoped(query, r#"namespace="a""#),
+                        Vec::<String>::new(),
+                        "{query}"
+                    );
+                    assert_eq!(request["extra_label"], "namespace=a");
                 } else if case.path.contains("logs/requests") {
-                    r#"KubernetesServiceNamespace:="a""#
+                    assert!(
+                        query.contains(r#"KubernetesServiceNamespace:="a""#),
+                        "{query}"
+                    );
                 } else {
-                    r#"{kubernetes.pod_namespace="a"}"#
-                };
-                assert!(query.contains(scope), "{query}");
+                    let streams = r#"{kubernetes.pod_namespace="a"}"#;
+                    assert!(query.starts_with(streams), "{query}");
+                    assert_eq!(request["extra_stream_filters"], streams);
+                }
             }
 
             let other = read(&enabled, "b", case).await;
@@ -182,7 +271,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_service_right_works_with_or_without_project_history() {
+    async fn the_store_right_opens_the_default_store_only_without_project_history() {
         for enabled in [true, false] {
             let cluster = history_cluster(&["a"]);
             cluster.update(|s| {
@@ -205,17 +294,75 @@ mod tests {
                 .with_store_http(Arc::<Store>::clone(&store))
                 .router();
             let body = read(&app, "a", &QUESTIONS[0]).await;
-            assert_eq!(body["source"]["via"], "service-proxy");
-            assert!(body["samples"]["items"].is_array(), "{body}");
-            assert_eq!(store.take().len(), 4);
-            assert_eq!(
-                rec.calls()
-                    .iter()
-                    .filter(|s| s.as_str() == "review_access")
-                    .count(),
-                if enabled { 2 } else { 1 }
-            );
+            if enabled {
+                assert_eq!(body["source"]["via"], "project-member");
+                assert_eq!(
+                    body["samples"]["error"]["details"]["kind"], METRICS,
+                    "{body}"
+                );
+                assert!(store.take().is_empty());
+            } else {
+                assert_eq!(body["source"]["via"], "service-proxy");
+                assert!(body["samples"]["items"].is_array(), "{body}");
+                assert_eq!(store.take().len(), 4);
+            }
+            let reviews = rec.calls();
+            let reviews = reviews.iter().filter(|s| s.as_str() == "review_access");
+            assert_eq!(reviews.count(), 1);
         }
+    }
+
+    #[tokio::test]
+    async fn a_read_without_a_name_for_the_audit_line_is_refused() {
+        let nameless: [fn(&mut State); 2] = [
+            |s| s.identity.username.clear(),
+            |s| {
+                s.broken.insert("create selfsubjectreviews".to_owned());
+            },
+        ];
+        for project_history in [true, false] {
+            for change in nameless {
+                let cluster = history_cluster(&["a"]);
+                cluster.update(change);
+                let store = Arc::new(Store::default());
+                let app = api(&cluster, &store, project_history);
+                for case in QUESTIONS {
+                    let body = read(&app, "a", case).await;
+                    let error = body.pointer(case.error).unwrap();
+                    assert_eq!(error["code"], 503, "{body}");
+                    assert!(store.take().is_empty(), "{}", case.path);
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_with_a_named_port_is_read_as_the_person() {
+        let cluster = history_cluster(&["a"]);
+        cluster.update(|s| s.identity.username.clear());
+        let store = Arc::new(Store::default());
+        let app = TestApi::new(&cluster)
+            .with_settings(Settings {
+                metrics_store: parse_service_port("observability/prometheus:web").unwrap(),
+                project_history: true,
+                ..Settings::default()
+            })
+            .with_store_http(Arc::<Store>::clone(&store))
+            .router();
+        let body = read(&app, "a", &QUESTIONS[0]).await;
+        assert_eq!(body["source"]["via"], "service-proxy");
+        let proxied = || cluster.inspect(|s| s.proxy_requests.len()).unwrap();
+        let before = proxied();
+        assert!(before > 0);
+
+        cluster.update(|s| s.review = Some(member));
+        let body = read(&app, "a", &QUESTIONS[0]).await;
+        assert_eq!(
+            body["samples"]["error"]["details"]["kind"],
+            "services/proxy"
+        );
+        assert_eq!(proxied(), before);
+        assert!(store.take().is_empty());
     }
 
     #[tokio::test(start_paused = true)]

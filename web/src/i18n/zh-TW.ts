@@ -1530,10 +1530,10 @@ export const zhTW: Messages = {
   "clusterTools.about":
     "終端機內含 kubectl 和 helm，會以你的身分操作整個叢集。kubectl 預設使用 default Namespace。終端機在暫時的容器中執行，用完後容器會被刪除。",
   "clusterTools.tab": "叢集",
-  "storeFence.title": "只讓儲存服務自己的元件、Zeabur 開源版和 Zeabur Proxy 連線",
+  "storeFence.title": "只讓儲存服務自己的元件和 Zeabur 開源版連線",
   "storeFence.what": "規劃儲存服務的連線規則（NetworkPolicy）",
   "storeFence.lead":
-    "套用後，專案的副本就無法連線到儲存服務。只有儲存服務自己的元件、Zeabur 開源版和 Zeabur Proxy 仍可連線。在你的電腦上使用 zeaburctl ui 或 Zeabur Desktop 時，會透過 Kubernetes API 伺服器（kube-apiserver）讀取儲存服務。儲存服務和 kube-apiserver 在同一台伺服器上執行時，才看得到歷史資料。",
+    "套用後，專案的副本就無法連線到儲存服務。只有儲存服務自己的元件和 Zeabur 開源版仍可連線。在你的電腦上使用 zeaburctl ui 或 Zeabur Desktop 時，會透過 Kubernetes API 伺服器（kube-apiserver）讀取儲存服務。儲存服務和 kube-apiserver 在同一台伺服器上執行時，才看得到歷史資料。",
   "clusterTools.title": "開啟叢集的 kubectl 終端機",
   "clusterTools.what": "開啟叢集的 kubectl 終端機",
   "clusterTools.starts": (namespace) =>
@@ -4875,10 +4875,9 @@ export const zhTW: Messages = {
   "usage.installVm": "安裝 VictoriaMetrics",
   "usage.chooseStore": "改用其他儲存服務",
   "usage.needsStoreHint": (service) =>
-    `尋找的服務是 ${service}。相容 Prometheus 的儲存服務都可以使用，例如 Prometheus 或 VictoriaMetrics。在設定中指定儲存服務的 Kubernetes Service。`,
+    `找不到 ${service}。若要讓專案成員檢視歷史紀錄，在 Helm 的 metricsStore.service 填入 Prometheus 或 VictoriaMetrics 的 Service 位址和連接埠號碼。`,
   "usage.whatHistory": "檢視用量歷史紀錄",
-  "usage.proxyHint":
-    "Zeabur 開源版以你的身分透過 Kubernetes API 讀取指標儲存服務。能這樣讀取的人可以看到所有專案的指標，所以通常只有管理員有這項權限。",
+  "usage.proxyHint": "讀取這個儲存服務需要能檢視所有專案指標的權限。通常只有叢集管理員有這項權限。",
   "usage.memberHint": "只有這個專案的成員能檢視用量歷史紀錄。請管理員將你加入專案。",
   "usage.storeUnavailable": "指標儲存服務沒有回應。",
   "usage.noSeries": (name, range) => `最近 ${range} 沒有 ${name} 的資料。`,

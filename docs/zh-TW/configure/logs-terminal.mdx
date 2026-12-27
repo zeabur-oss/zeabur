@@ -28,7 +28,7 @@ description: 看服務的日誌和 Kubernetes 事件、確認 CPU 和記憶體�
 
 ### 已經替換的副本
 
-選一段時間會列出所有副本寫過的日誌，包含已經替換的副本。這裡讀的是日誌儲存服務。要讓專案成員看得到，叢集管理員要在 Zeabur 開源版的 Helm chart 開啟 `proxy.enabled`。Proxy 讀取 VictoriaLogs，位址設在 `proxy.logs.url`。叢集沒有 VictoriaLogs 時，把 `proxy.logs.enabled` 設為 false。沒開啟時，畫面寫**還沒有開啟日誌歷史紀錄**。
+選一段時間，就能查看 VictoriaLogs 保存的日誌，包含已替換的副本。專案開發者預設就能查看。若要使用另一套 VictoriaLogs，叢集管理員可以在 Helm 的 `logsStore.service` 填入 `命名空間/服務名稱:連接埠號碼`。
 
 ## 看請求
 
@@ -66,7 +66,7 @@ Kubernetes 只保留大約一小時內的事件。更早的問題要在**日誌*
 
 圖表、重新啟動的時間和磁碟區用量，需要相容 Prometheus 的指標儲存服務，例如 VictoriaMetrics 或 Prometheus。沒有時頁面用長條顯示目前用量。按**安裝 VictoriaMetrics**，已經有儲存服務時按**改用其他儲存服務**，指定這個儲存服務的 Kubernetes Service。
 
-叢集管理員在 Helm chart 開啟 `proxy.enabled` 後，專案的檢視者和開發者都看得到自己專案的圖表。Zeabur Proxy 會先確認你是這個專案的成員，查詢也只拿得到這個專案的指標。沒開啟，或在設定裡改用其他儲存服務時，Zeabur 開源版直接讀取儲存服務，能這樣讀的人看得到所有專案的指標，所以只有管理員看得到。
+檢視者和開發者預設就能查看自己專案的用量和請求圖表。要讓成員使用現有的 Prometheus，請管理員在 Helm 設定 `metricsStore.service`。在**設定**另選的儲存服務需要能讀取所有專案指標的權限。
 
 ![服務的用量分頁，有請求、錯誤率、回應時間、CPU 和記憶體的圖](../images/shots/service-usage.avif)
 
@@ -235,7 +235,6 @@ kubectl auth can-i create pods --subresource=exec -n demo --as=alice@example.com
 | **請求列表需要 VictoriaLogs** | 按**安裝 VictoriaLogs**，或請管理員安裝。 |
 | **這個叢集沒有記錄請求** | 叢集的網域不是由 Zeabur 安裝的 Traefik 處理，所以沒有清單。 |
 | **還沒有開啟日誌歷史紀錄** | 按**安裝 VictoriaLogs**，或請管理員設定日誌儲存服務。 |
-| 伺服器節點換過之後，**歷史紀錄**讀不出來 | Zeabur Proxy 只連得到安裝或上次升級時的 kube-apiserver 位址。請管理員再執行一次 `helm upgrade`，做法見[常見失敗](../cluster/nodes.mdx#常見失敗)。 |
 | **還沒安裝 Metrics Server** | 按**安裝 Metrics Server**，或請叢集管理員安裝。 |
 | **15 分鐘沒有輸入或輸出，已關閉。** | 按**重新開啟**。 |
 | 終端機沒有回應，寫著要權限 | 把畫面上的 Role 和 RoleBinding 交給管理員套用。 |

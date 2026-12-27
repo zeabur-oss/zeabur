@@ -23,7 +23,7 @@ enum ComponentsCommand {
     /// values. Apply it with kubectl, or commit it to the repository a GitOps tool watches.
     ///
     /// Values the component asks for show as `<name>` placeholders; replace them first. Zeabur's
-    /// own objects for the component (its alert rules, Zeabur Proxy's access to the logs) come
+    /// own objects for the component (such as its alert rules) come
     /// last; apply them once the component is installed.
     Export(ExportArgs),
 }

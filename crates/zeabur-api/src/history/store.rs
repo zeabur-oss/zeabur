@@ -20,7 +20,11 @@ struct ProbeAnswer {
 impl Reader {
     pub(crate) async fn probe(&self, cluster: &dyn Cluster, store: &Store) -> Option<Status> {
         let mut audit = Audit::new("", "probe");
-        let grant = match self.target(cluster, store, &mut audit).await.whole().await {
+        let grant = match self.target(cluster, store, &mut audit).await {
+            Ok(target) => target.whole().await,
+            Err(status) => Err(status),
+        };
+        let grant = match grant {
             Ok(grant) => grant,
             Err(status) => return Some(status),
         };
@@ -53,7 +57,7 @@ impl Reader {
         };
         let grant = self
             .target(cluster, store, &mut audit)
-            .await
+            .await?
             .whole()
             .await?;
         grant.disks(question).await

@@ -1528,10 +1528,10 @@ export const zhCN: Messages = {
   "clusterTools.about":
     "终端内含 kubectl 和 helm，会以你的身份操作整个集群。kubectl 默认使用 default Namespace。终端在临时容器中运行，用完后容器会被删除。",
   "clusterTools.tab": "集群",
-  "storeFence.title": "只让存储服务自己的组件、Zeabur 开源版和 Zeabur Proxy 连接",
+  "storeFence.title": "只让存储服务自己的组件和 Zeabur 开源版连接",
   "storeFence.what": "规划存储服务的连接规则（NetworkPolicy）",
   "storeFence.lead":
-    "应用后，项目的副本就无法连接到存储服务。只有存储服务自己的组件、Zeabur 开源版和 Zeabur Proxy 仍可连接。在你的电脑上使用 zeaburctl ui 或 Zeabur Desktop 时，会通过 Kubernetes API 服务器（kube-apiserver）读取存储服务。存储服务和 kube-apiserver 在同一台服务器上运行时，才能看到历史数据。",
+    "应用后，项目的副本就无法连接到存储服务。只有存储服务自己的组件和 Zeabur 开源版仍可连接。在你的电脑上使用 zeaburctl ui 或 Zeabur Desktop 时，会通过 Kubernetes API 服务器（kube-apiserver）读取存储服务。存储服务和 kube-apiserver 在同一台服务器上运行时，才能看到历史数据。",
   "clusterTools.title": "打开集群的 kubectl 终端",
   "clusterTools.what": "打开集群的 kubectl 终端",
   "clusterTools.starts": (namespace) =>
@@ -4860,10 +4860,9 @@ export const zhCN: Messages = {
   "usage.installVm": "安装 VictoriaMetrics",
   "usage.chooseStore": "改用其他存储服务",
   "usage.needsStoreHint": (service) =>
-    `查找的服务是 ${service}。兼容 Prometheus 的存储服务都可以使用，例如 Prometheus 或 VictoriaMetrics。在设置中指定存储服务的 Kubernetes Service。`,
+    `未找到 ${service}。要让项目成员查看历史记录，请在 Helm 的 metricsStore.service 中填写 Prometheus 或 VictoriaMetrics 的 Service 地址和端口号。`,
   "usage.whatHistory": "查看用量历史",
-  "usage.proxyHint":
-    "Zeabur 开源版以你的身份通过 Kubernetes API 读取指标存储服务。能这样读取的人可以看到所有项目的指标，所以通常只有管理员有这项权限。",
+  "usage.proxyHint": "读取这个存储服务需要查看所有项目指标的权限。通常只有集群管理员有这项权限。",
   "usage.memberHint": "只有这个项目的成员能查看用量历史记录。请管理员将你加入项目。",
   "usage.storeUnavailable": "指标存储服务没有响应。",
   "usage.noSeries": (name, range) => `最近 ${range} 没有 ${name} 的数据。`,

@@ -17,10 +17,10 @@ use zeabur_api::sealing::PlanKey;
 use zeabur_api::used::Used;
 use zeabur_api::{Options, Settings};
 use zeabur_core::problem::Problem;
-use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::memory::MemoryCluster;
+use zeabur_kube::memory::{MemoryCluster, State};
+use zeabur_kube::{Cluster, Identity};
 use zeabur_telemetry::Feature;
 
 use crate::common::{apply_body, send};
@@ -374,10 +374,20 @@ pub(crate) fn refused_requests(answer: &Value) -> Vec<&Value> {
 
 /// Projects, each with a Deployment `web` behind the Kubernetes Service
 /// `storefront`, and a Deployment `worker` without one.
+/// A cluster whose kube-apiserver knows the person, as every real one does.
+pub(crate) fn alice() -> State {
+    State {
+        identity: Identity {
+            username: "alice".to_owned(),
+            ..Identity::default()
+        },
+        ..State::default()
+    }
+}
+
 pub(crate) fn history_cluster(projects: &[&str]) -> MemoryCluster {
     use serde_json::from_value;
     use zeabur_kube::NamespaceObjects;
-    use zeabur_kube::memory::State;
     let deployment = |project: &str, name: &str| {
         json!({
             "metadata": {"name": name, "namespace": project},
@@ -386,7 +396,7 @@ pub(crate) fn history_cluster(projects: &[&str]) -> MemoryCluster {
                     "spec": {"containers": [{"name": "app", "image": "example/web:2"}]}}}
         })
     };
-    let memory = MemoryCluster::new(State::default());
+    let memory = MemoryCluster::new(alice());
     memory.update(|s| {
         for &project in projects {
             s.namespaces

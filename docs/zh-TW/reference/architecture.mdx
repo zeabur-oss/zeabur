@@ -59,15 +59,15 @@ Helm、Argo CD、Flux 管理的物件，Zeabur 開源版只接受重新啟動，
 
 ## 狀態與歷史紀錄從哪裡來
 
-即時 CPU 和記憶體用量來自 metrics-server。用量歷史、節點磁碟和磁碟區用量來自支援 Prometheus HTTP API 的 metrics store。在叢集內，Zeabur 開源版確認使用者有 `services/proxy` 的 `get` 權限後，會直接查詢預設的 metrics store。在自己的電腦上執行，或查詢在**設定**中選用的 metrics store 時，則會以使用者的權限透過 Kubernetes Service proxy 查詢。Zeabur Proxy 可用時，可依專案權限從預設的 metrics store 查詢專案用量歷史。
+目前的 CPU 和記憶體用量來自 metrics-server。用量歷史、請求圖表和網域檢查結果來自支援 Prometheus HTTP API 的指標儲存服務。叢集裡的 Zeabur 開源版會先向 kube-apiserver 確認成員的權限，再查詢該專案的資料。節點磁碟和磁碟區用量需要讀取整個儲存服務的權限。
 
 **部署紀錄**來自工作負載保留的修訂版本，時間和修改者來自事件、容器狀態和 `managedFields`。叢集清掉的修訂版本、超過保留期的事件，Zeabur 開源版也讀不到。
 
-容器日誌預設來自 kubelet，只有副本這一次和上一次執行的內容。啟用 Zeabur Proxy 後，可以依專案權限讀取 VictoriaLogs 裡的歷史日誌。移除 chart 時 Proxy 一起移除，VictoriaLogs 裡的日誌不受影響。operator v0.75.0 會忽略 `k8sCollector.includePodLabels: false`，所以 Catalog 在 `extraArgs` 裡把 `kubernetesCollector.includePodLabels` 設為 `"false"`，關閉 Pod 標籤收集。
+kubelet 只提供副本這次和上次執行的日誌。Zeabur 開源版依專案權限向 VictoriaLogs 查詢歷史日誌和請求列表。卸載 chart 會保留 VictoriaLogs 的資料。operator v0.75.0 會忽略 `k8sCollector.includePodLabels: false`，所以 Catalog 在 `extraArgs` 裡把 `kubernetesCollector.includePodLabels` 設為 `"false"`，關閉 Pod 標籤收集。
 
 ## Zeabur 開源版自己儲存什麼
 
-- Chart 建立或指定的 Secret：OAuth client secret、plan key，以及啟用 Proxy 時的 TLS 憑證。
+- Chart 建立或指定的 Secret：OAuth client secret 和 plan key。
 - 叢集名稱和 metrics store 設定：Zeabur 開源版所在 Namespace 的 `zeabur-settings` ConfigMap。
 - 成員權限：Kubernetes 的 RoleBinding 和 ClusterRoleBinding。
 - 已登錄的存放位置：`zeabur-s3-destinations` Namespace 裡的 ConfigMap 和 Secret。

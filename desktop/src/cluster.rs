@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn a_proxy_context_returns_the_localized_error_key() {
         let file =
-            std::env::temp_dir().join(format!("zeabur-proxy-context-{}", std::process::id()));
+            std::env::temp_dir().join(format!("zeabur-kubeconfig-context-{}", std::process::id()));
         std::fs::write(
             &file,
             "apiVersion: v1

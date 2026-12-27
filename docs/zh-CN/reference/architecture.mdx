@@ -59,15 +59,15 @@ Zeabur 开源版没有自己的数据库。数据库是 operator 的 CR，从 Gi
 
 ## 状态与历史记录从哪里来
 
-实时 CPU 和内存用量来自 metrics-server。历史用量、节点磁盘和卷用量来自支持 Prometheus HTTP API 的 metrics store。在集群内，Zeabur 开源版确认用户拥有 `services/proxy` 的 `get` 权限后，会直接查询默认的 metrics store。在自己的电脑上运行，或查询在**设置**中选择的 metrics store 时，则会以用户权限通过 Kubernetes Service proxy 查询。Zeabur Proxy 可用时，可以根据项目权限从默认的 metrics store 查询项目历史用量。
+当前的 CPU 和内存用量来自 metrics-server。用量历史、请求图表和域名检查结果来自支持 Prometheus HTTP API 的指标存储服务。集群中的 Zeabur 开源版先向 kube-apiserver 确认成员的权限，再查询该项目的数据。查看节点磁盘和卷用量需要读取整个存储服务的权限。
 
 **部署记录**来自工作负载保留的修订版本，时间和修改者来自事件、容器状态和 `managedFields`。集群已清理的修订版本、超过保留期的事件，Zeabur 开源版也无法读取。
 
-容器日志默认来自 kubelet，只包含副本本次和上次运行的内容。启用 Zeabur Proxy 后，可以根据项目权限读取 VictoriaLogs 中的历史日志。移除 chart 时会一并移除 Proxy，VictoriaLogs 中的日志不受影响。operator v0.75.0 会忽略 `k8sCollector.includePodLabels: false`，因此 Catalog 在 `extraArgs` 中将 `kubernetesCollector.includePodLabels` 设为 `"false"`，关闭 Pod 标签采集。
+kubelet 只提供副本本次和上次运行的日志。Zeabur 开源版根据项目权限从 VictoriaLogs 读取历史日志和请求列表。卸载 chart 后，VictoriaLogs 中的数据会保留。operator v0.75.0 会忽略 `k8sCollector.includePodLabels: false`，因此 Catalog 在 `extraArgs` 中将 `kubernetesCollector.includePodLabels` 设为 `"false"`，关闭 Pod 标签采集。
 
 ## Zeabur 开源版自己存储什么
 
-- Chart 创建或指定的 Secret：OAuth client secret、plan key，以及启用 Proxy 时的 TLS 证书。
+- Chart 创建或指定的 Secret：OAuth client secret 和 plan key。
 - 集群名称和 metrics store 配置：Zeabur 开源版所在 Namespace 中的 `zeabur-settings` ConfigMap。
 - 成员权限：Kubernetes 的 RoleBinding 和 ClusterRoleBinding。
 - 已添加的存放位置：`zeabur-s3-destinations` Namespace 中的 ConfigMap 和 Secret。

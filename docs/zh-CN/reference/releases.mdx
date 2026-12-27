@@ -12,14 +12,13 @@ description: 按操作系统选择 Zeabur 开源版发行文件，验证校验�
 | `zeaburctl` | `zeaburctl-v<version>-<os>-<arch>.tar.gz`，Windows 版是 `.zip` | Linux `amd64`、`arm64`，macOS `arm64`，Windows `amd64` |
 | `zeabur` 服务器 | `zeabur-v<version>-linux-<arch>.tar.gz` | Linux `amd64`、`arm64` |
 | 多平台容器镜像 | `ghcr.io/zeabur-oss/zeabur:<version>` | Linux `amd64`、`arm64` |
-| Zeabur Proxy 容器镜像 | `ghcr.io/zeabur-oss/proxy:<version>` | Linux `amd64`、`arm64` |
 | Helm chart | `oci://ghcr.io/zeabur-oss/charts/zeabur`，也提供 `zeabur-<version>.tgz` | 安装到 Kubernetes 集群 |
 | 产物摘要 | `digests.txt` | 每个镜像的索引、各平台镜像和 chart |
 | 文件校验和与签名 | `SHA256SUMS`、`SHA256SUMS.sigstore.json` | 同一 release 的附件 |
 
 每个压缩包都包含可执行文件和 `LICENSE`。macOS 只有 Apple silicon（`arm64`）版本，没有 Intel Mac 版本。`zeabur` 只能在 Linux 上运行，macOS 和 Windows 上只需要 `zeaburctl`。v0.3.5 之前的版本没有 Windows 版 `zeaburctl`，Windows 请在 WSL 中使用 Linux 版 `zeaburctl`。
 
-发布时，chart 的 `image.digest` 和 `proxy.image.digest` 会固定为本次发布的镜像索引，用 chart 默认值安装就会得到同一批镜像。镜像 tag 和 chart 版本号不带开头的 `v`，GitHub release tag 和压缩包文件名带有 `v`。
+发布时，chart 的 `image.digest` 会固定为该版本的镜像索引。镜像标签和 chart 版本号不带前缀 `v`，GitHub 发布标签和压缩包文件名带有 `v`。
 
 ## 下载与验证可执行文件
 
@@ -96,15 +95,12 @@ origin=Developer ID Application: Yi-Jyun Pan (SG37523V73)
 
 ## 验证镜像与 chart
 
-发行说明只写这一版改了什么，不列出摘要。`digests.txt` 每行一条，列出各平台镜像、镜像索引和 chart 的完整 registry 引用，Zeabur Proxy 的几行以 `proxy` 开头。`debug` 和 `tools` 两行是 Zeabur 开源版为调试容器和终端使用的其他项目的镜像，Zeabur 开源版不为它们签名，所以下面的 cosign 只验证其余的镜像：
+发行说明只写这一版改了什么，不列出摘要。`digests.txt` 每行一条，列出各平台镜像、镜像索引和 chart 的完整 registry 引用。`debug` 和 `tools` 两行是 Zeabur 开源版为调试容器和终端使用的其他项目的镜像，Zeabur 开源版不为它们签名，所以下面的 cosign 只验证其余的镜像：
 
 ```text
 linux/amd64  ghcr.io/zeabur-oss/zeabur@sha256:...
 linux/arm64  ghcr.io/zeabur-oss/zeabur@sha256:...
 index  ghcr.io/zeabur-oss/zeabur@sha256:...
-proxy linux/amd64  ghcr.io/zeabur-oss/proxy@sha256:...
-proxy linux/arm64  ghcr.io/zeabur-oss/proxy@sha256:...
-proxy index  ghcr.io/zeabur-oss/proxy@sha256:...
 debug index  docker.io/library/busybox:...@sha256:...
 tools index  docker.io/alpine/k8s:...@sha256:...
 chart  ghcr.io/zeabur-oss/charts/zeabur@sha256:...
@@ -137,7 +133,7 @@ cosign verify \
 
 ## 把镜像复制到自己的 registry
 
-要把镜像复制到私有 registry，或按名称放行，可以先查看 `digests.txt`。里面列出 Zeabur 开源版、Zeabur Proxy、`debug` 和 `tools` 的镜像。使用默认启用的 Identity（`identity.enabled=true`）时，还要单独列入 Identity chart 的镜像。如果设置了 `helmController.enabled=true`，也要列入控制器和 Job 的镜像。打印各镜像的镜像索引：
+要把镜像复制到私有 registry，或按名称放行，可以先查看 `digests.txt`。里面列出 Zeabur 开源版、`debug` 和 `tools` 的镜像。使用默认启用的 Identity（`identity.enabled=true`）时，还要单独列入 Identity chart 的镜像。如果设置了 `helmController.enabled=true`，也要列入控制器和 Job 的镜像。打印各镜像的镜像索引：
 
 ```sh
 awk '$(NF-1) == "index" { print $NF }' digests.txt

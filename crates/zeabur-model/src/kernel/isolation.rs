@@ -108,7 +108,7 @@ pub const LOG_STORE: StoreFence = StoreFence {
 /// The fences a cluster suggestion offers.
 pub const STORE_FENCES: [StoreFence; 2] = [METRICS_STORE, LOG_STORE];
 
-/// The policy that admits to `fence`'s store only its peers, Zeabur and Zeabur Proxy.
+/// The policy that admits to `fence`'s store only its peers and Zeabur.
 ///
 /// Zeabur's pods are held to `zeabur_namespace` by a namespace selector, as anyone can label a
 /// pod in their own namespace.
@@ -121,10 +121,10 @@ pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy
         )])),
         ..LabelSelector::default()
     };
-    let zeabur = ["zeabur", "zeabur-proxy"].map(|name| NetworkPolicyPeer {
-        pod_selector: Some(named(name)),
+    let zeabur = NetworkPolicyPeer {
+        pod_selector: Some(named("zeabur")),
         ..namespace_with(NAMESPACE_NAME_LABEL, zeabur_namespace)
-    });
+    };
     let peers = fence
         .peers
         .iter()
@@ -132,7 +132,7 @@ pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy
             pod_selector: Some(named(name)),
             ..NetworkPolicyPeer::default()
         })
-        .chain(zeabur)
+        .chain([zeabur])
         .collect();
     let mut store = named(fence.pods.0);
     if let Some(labels) = store.match_labels.as_mut() {
@@ -251,7 +251,7 @@ mod tests {
                 peer["podSelector"]["matchLabels"]["app.kubernetes.io/name"].clone()
             })
             .collect();
-        assert_eq!(zeabur, ["zeabur", "zeabur-proxy"]);
+        assert_eq!(zeabur, ["zeabur"]);
         assert!(
             from.iter()
                 .filter(|peer| peer.get("namespaceSelector").is_none())

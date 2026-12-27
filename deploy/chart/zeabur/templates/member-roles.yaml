@@ -3,10 +3,7 @@
 # project they are given. Zeabur binds them as the admin who invites or edits the member; the
 # chart binds nothing. Rules: files/member-roles.yaml.
 #
-# A project role aggregates the ClusterRoles labelled `zeabur.com/aggregate-to-<role>`: the rule
-# sets files/member-role-sets.yaml names for it (its own rules are `<role>-rules`) and those of
-# components installed next to it, such as Zeabur Proxy's zeabur-proxy-logs-reader and
-# zeabur-proxy-metrics-reader.
+# Project roles aggregate their rule sets and the project history rights.
 # kube-controller-manager writes the aggregate's rules, so the chart leaves the field out
 # (with it, a server-side apply upgrade conflicts with the controller)
 # (https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles).
@@ -43,7 +40,7 @@ aggregationRule:
 {{- end }}
 {{- if .Values.ownAccess.projectHistory }}
 ---
-# proxy.zeabur.com is only a name in RBAC.
+# The proxy prefix and proxy.zeabur.com are only names in RBAC.
 # Developers and Kubernetes view can read the project's logs.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -73,7 +70,7 @@ rules:
     resources: [metrics]
     verbs: [get]
 {{- end }}
-{{- if or .Values.memberRoles.enabled .Values.proxy.enabled }}
+{{- if .Values.memberRoles.enabled }}
 ---
 # Gateway API ships no aggregated roles, so Kubernetes' view (and through it edit and admin)
 # cannot read routes; whoever may read a project's Ingresses may read its HTTPRoutes too.

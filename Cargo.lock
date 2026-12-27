@@ -4230,37 +4230,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zeabur-proxy"
-version = "0.3.15"
-dependencies = [
- "bytes",
- "clap",
- "form_urlencoded",
- "http",
- "http-body",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "k8s-openapi",
- "kube",
- "proptest",
- "rcgen",
- "rustix",
- "rustls",
- "secrecy",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tower",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "zeabur-registry"
 version = "0.3.15"
 dependencies = [

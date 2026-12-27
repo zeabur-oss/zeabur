@@ -21,7 +21,7 @@ const GROUP: &str = "proxy.zeabur.com";
 
 pub(super) struct Audit {
     started: Instant,
-    user: String,
+    user: Option<String>,
     project: String,
     question: &'static str,
     allowed: bool,
@@ -32,7 +32,7 @@ impl Audit {
     pub(super) fn new(project: &str, question: &'static str) -> Self {
         Self {
             started: Instant::now(),
-            user: "unknown".to_owned(),
+            user: None,
             project: project.to_owned(),
             question,
             allowed: false,
@@ -44,14 +44,14 @@ impl Audit {
         if let Ok(Ok(who)) = timeout(REVIEW, cluster.whoami()).await
             && !who.username.is_empty()
         {
-            self.user = who.username;
+            self.user = Some(who.username);
         }
     }
 }
 
 impl Drop for Audit {
     fn drop(&mut self) {
-        tracing::info!(target: "audit", user = ?self.user, project = ?self.project,
+        tracing::info!(target: "audit", user = ?self.user.as_deref().unwrap_or("unknown"), project = ?self.project,
             question = self.question, allowed = self.allowed, bytes = self.bytes.load(Ordering::Relaxed),
             duration_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX));
     }
@@ -98,6 +98,11 @@ async fn review(cluster: &dyn Cluster, request: &Denied) -> Result<bool, ()> {
     }
 }
 
+/// The store sees only Zeabur on its own connection, so the audit line has to name the person.
+fn unnamed() -> Status {
+    Status::from_code(503, "kube-apiserver did not say who you are.")
+}
+
 fn timed_out() -> Status {
     Status::from_code(503, "The store did not answer in time.")
 }
@@ -110,15 +115,18 @@ impl<'a> Target<'a> {
         default: bool,
         enabled: bool,
         audit: &'a mut Audit,
-    ) -> Self {
+    ) -> Result<Self, Status> {
         let direct = http.filter(|_| default).zip(service.port.parse().ok());
-        Self {
+        if direct.is_some() && audit.user.is_none() {
+            return Err(unnamed());
+        }
+        Ok(Self {
             cluster,
             service,
             direct,
             enabled: enabled || http.is_none(),
             audit,
-        }
+        })
     }
 
     /// The proxy path names the Service and port together.
@@ -139,37 +147,28 @@ impl<'a> Target<'a> {
         }
     }
 
+    /// With project history on, only the right in the project opens the default store.
     pub(super) async fn project<Q: Question>(
         self,
         namespace: &'a Namespace,
         question: Q,
         via: &mut HistoryVia,
     ) -> Result<Option<Q::Output>, Status> {
-        let resource = Q::RIGHT.resource();
-        let project = namespace.as_str();
-        let member = self.direct.is_some() && self.enabled;
-        let denial = || refused(&format!("{resource}.{GROUP}"), project);
-        let allowed = if member {
+        let target = if self.direct.is_some() && self.enabled {
             *via = HistoryVia::ProjectMember;
+            let resource = Q::RIGHT.resource();
+            let project = namespace.as_str();
             let right = Denied::new("get", GROUP, resource, Some(project), None);
-            review(self.cluster, &right).await.map_err(|()| denial())?
-        } else {
-            false
-        };
-        let target = if allowed {
+            if review(self.cluster, &right).await != Ok(true) {
+                return Err(refused(&format!("{resource}.{GROUP}"), project));
+            }
             self
         } else {
-            let service = self.service;
-            let enabled = self.enabled;
-            match self.service().await {
-                Ok(Some(grant)) => {
-                    *via = HistoryVia::ServiceProxy;
-                    grant.0
-                }
-                Ok(None) if !enabled => return Ok(None),
-                Ok(None) | Err(_) if member => return Err(denial()),
-                Ok(None) => return Err(refused("services/proxy", &service.name)),
-                Err(error) => return Err(error),
+            let (service, enabled) = (self.service, self.enabled);
+            match self.service().await? {
+                Some(grant) => grant.0,
+                None if !enabled => return Ok(None),
+                None => return Err(refused("services/proxy", &service.name)),
             }
         };
         target.audit.allowed = true;

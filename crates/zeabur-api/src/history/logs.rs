@@ -41,10 +41,13 @@ fn literal(text: &str) -> String {
     quoted
 }
 
-/// The answer to `query` from the first time up to the second.
+/// The answer to `query` from the first time up to the second. `VictoriaLogs` applies `streams` to
+/// every subquery.
+/// <https://docs.victoriametrics.com/victorialogs/querying/#extra-filters>
 async fn ask<Q: Question>(
     page: &Authorized<'_, Q>,
     query: &str,
+    streams: Option<&str>,
     (start, end): (Timestamp, Timestamp),
     limit: Option<u32>,
 ) -> Result<String, Status> {
@@ -54,6 +57,9 @@ async fn ask<Q: Question>(
             .append_pair("query", query)
             .append_pair("start", &start.to_string())
             .append_pair("end", &end.to_string());
+        if let Some(streams) = streams {
+            encoded.append_pair("extra_stream_filters", streams);
+        }
         if let Some(limit) = limit {
             encoded.append_pair("limit", &limit.to_string());
         }
@@ -146,8 +152,8 @@ impl Question for RequestList {
             list.logsql(page.namespace(), None)
         );
         futures_util::try_join!(
-            ask(page, &newest, list.times, Some(list.limit)),
-            ask(page, &counts, list.times, None),
+            ask(page, &newest, None, list.times, Some(list.limit)),
+            ask(page, &counts, None, list.times, None),
         )
     }
 }
@@ -165,17 +171,21 @@ pub(crate) struct Lines {
     pub limit: u32,
 }
 
+/// The streams of `project`, by the field that the collector sets from the pod's own metadata.
+fn streams(project: &Namespace) -> String {
+    format!("{{kubernetes.pod_namespace={}}}", literal(project.as_str()))
+}
+
 impl Lines {
-    /// The LogsQL that finds the lines in `project`. The namespace is a stream filter on the field
-    /// that the collector sets from the pod's own metadata.
+    /// The LogsQL that finds the lines in `project`.
     fn logsql(&self, project: &Namespace) -> String {
         let container = self
             .container
             .as_ref()
             .map(|name| format!(" kubernetes.container_name:={}", literal(name)));
         format!(
-            "{{kubernetes.pod_namespace={project}}} kubernetes.pod_name:~{pods}{container}",
-            project = literal(project.as_str()),
+            "{streams} kubernetes.pod_name:~{pods}{container}",
+            streams = streams(project),
             pods = literal(&format!("^{}$", self.pods)),
             container = container.unwrap_or_default(),
         )
@@ -189,7 +199,8 @@ impl Question for Lines {
     async fn ask(page: &Authorized<'_, Self>) -> Result<String, Status> {
         let lines = page.question();
         let query = lines.logsql(page.namespace());
-        ask(page, &query, lines.times, Some(lines.limit)).await
+        let streams = streams(page.namespace());
+        ask(page, &query, Some(&streams), lines.times, Some(lines.limit)).await
     }
 }
 
