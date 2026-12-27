@@ -95,7 +95,7 @@ pub trait Fetch: Send + Sync {
 }
 
 /// Zeabur Catalog's API as [`api::fixture`] holds it, for tests and the demo: each file by its
-/// path after `/v3/` (`templates/ollama.json`), passed through `.0`.
+/// path after `/v4/` (`templates/ollama.json`), passed through `.0`.
 #[cfg(any(test, feature = "fixture"))]
 #[derive(Debug, Clone, Copy)]
 pub struct Fixture(pub fn(&str, Vec<u8>) -> Vec<u8>);
@@ -112,7 +112,7 @@ impl Fetch for Fixture {
     fn get(&self, url: String, _etag: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
         Box::pin(async move {
             let name = url
-                .split_once("/v3/")
+                .split_once("/v4/")
                 .map_or(url.as_str(), |(_, name)| name);
             let bytes = (self.0)(name, api::fixture_file(name)?);
             Ok(Fetched::Body { bytes, etag: None })
@@ -180,7 +180,7 @@ pub enum ReadmeError {
     /// The catalog API did not give the file.
     #[error("Zeabur cannot read {path} of Zeabur Catalog: {why}")]
     Fetch {
-        /// The file's path after `/v3/`.
+        /// The file's path after `/v4/`.
         path: String,
         /// Why.
         why: String,
@@ -188,7 +188,7 @@ pub enum ReadmeError {
     /// The file is not UTF-8 text.
     #[error("{path} of Zeabur Catalog is not UTF-8 text: {why}")]
     NotText {
-        /// The file's path after `/v3/`.
+        /// The file's path after `/v4/`.
         path: String,
         /// Why.
         why: String,
@@ -838,7 +838,7 @@ mod tests {
         templates: bool,
     ) -> Arc<Catalog> {
         Arc::new(Catalog::new(
-            "https://catalog.test/v3/".to_owned(),
+            "https://catalog.test/v4/".to_owned(),
             fetch,
             cache.map(|c| (crate::access::OwnAccess::new(Some(c)), "zeabur".to_owned())),
             templates,

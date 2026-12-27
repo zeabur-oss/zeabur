@@ -8,6 +8,15 @@ const listed = (page: Page, service: string) =>
   page.getByRole("navigation", { name: `Objects of ${service}` })
 const reviewButton = (page: Page) => page.getByRole("button", { name: "Review changes" })
 
+test("Other objects identifies a disk even when no Pod mounts it", async ({ page }) => {
+  await page.goto("/projects/shop/objects")
+  const nav = page.getByRole("navigation", { name: "Project sections" })
+  const other = nav.getByRole("button", { name: /^Other objects/ })
+  await other.click()
+  await expect(nav.getByRole("link", { name: /old-uploads/ })).toContainText("Disk")
+  await expect(other).not.toContainText(/unused/i)
+})
+
 async function openObject(page: Page, service: string, object: string) {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(`/projects/shop/objects?of=apps/Deployment/${service}&object=${object}`)

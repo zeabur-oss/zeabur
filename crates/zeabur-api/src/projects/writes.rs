@@ -306,7 +306,7 @@ async fn compute_changes(
     };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let (mut objects, runs) =
+    let (mut objects, runs, builds_refused) =
         edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
@@ -328,6 +328,7 @@ async fn compute_changes(
                 releases: &releases,
                 objects: &objects,
                 build_runs: runs.as_deref(),
+                builds_refused,
                 reclaim_policies: &reclaim_policies,
                 issuers: &issuers,
                 certificates: &certificates,

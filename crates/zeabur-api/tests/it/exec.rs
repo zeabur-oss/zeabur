@@ -18,6 +18,7 @@ mod tests {
     use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
     use tokio_tungstenite::tungstenite::{Error as WsError, Message};
     use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+    use tower::ServiceExt as _;
     use zeabur_api::Options;
     use zeabur_api::access::ClusterAccess;
     use zeabur_core::problem::Problem;
@@ -54,6 +55,7 @@ mod tests {
         }))
         .unwrap();
         MemoryCluster::new(State {
+            logs: BTreeMap::from([("shop/web-1".to_owned(), "one\ntwo\n".to_owned())]),
             objects: BTreeMap::from([(
                 "shop".to_owned(),
                 NamespaceObjects {
@@ -254,6 +256,20 @@ mod tests {
         assert_eq!(frame(&mut socket).await["type"], "ready");
         drop(session);
         assert_eq!(close_code(&mut socket).await.0, CloseCode::from(4002));
+    }
+
+    #[tokio::test]
+    async fn signing_out_ends_an_open_log_stream() {
+        let (sign_out, signed_out) = tokio::sync::watch::channel(false);
+        let request = axum::http::Request::get("/api/v1/projects/shop/pods/web-1/logs/follow")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = signed_in(signed_out).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        sign_out.send_replace(true);
+        let rest = axum::body::to_bytes(response.into_body(), 1 << 20);
+        let rest = tokio::time::timeout(WAIT, rest).await.unwrap().unwrap();
+        assert_eq!(rest, "", "no line comes after the sign-out");
     }
 
     /// A refusal names the permission.

@@ -64,6 +64,7 @@ pub fn step(component: &str) -> Result<Option<Step>, String> {
             })
             .collect(),
         skip_if_present: Vec::new(),
+        kube_version: None,
     }))
 }
 

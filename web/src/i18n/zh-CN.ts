@@ -872,8 +872,6 @@ export const zhCN: Messages = {
   "events.clearPod": "显示所有副本",
   "domains.https": "已配置 HTTPS",
   "domains.gatewayHttps": "HTTPS 由 Gateway 决定",
-  "resource.unused": "未使用",
-  "resource.unusedCount": (n) => `${n} 个未使用`,
 
   "table.status": "状态",
   "table.domain": "域名",
@@ -1446,7 +1444,6 @@ export const zhCN: Messages = {
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
   "logs.source.app": "应用程序",
-  "logs.around": (time) => `${time} 前后`,
   "logs.duringRequest": (start, end) => `${start} 开始，${end} 结束。底色标出这段时间写的日志。`,
   "logs.backToRequests": "返回请求",
   "requests.time": "时间",
@@ -1859,6 +1856,8 @@ export const zhCN: Messages = {
   "components.notHere": "这个集群不支持",
   "components.detail.version": "版本",
   "components.detail.from": "安装来源",
+  "components.detail.permissions": "权限",
+  "components.permissionsDetail": "查看权限",
   "components.detail.license": "许可证",
   "components.detail.evidence": "检测依据",
   "components.detail.homepage": "项目主页",
@@ -1895,6 +1894,7 @@ export const zhCN: Messages = {
   "components.conflictOptional": "更新会应用 Zeabur 开源版的设置。不更新也能继续使用。",
   "components.keepChanges": "保留我的修改并重新检查",
   "components.notSaved": "还没保存，你的修改都还在。",
+  "components.notSet": "使用默认值",
   "components.yourValue": "你改的值",
   "components.conflictNow": "当前的值",
   "components.conflictZeabur": "变更后的值",
@@ -1942,13 +1942,13 @@ export const zhCN: Messages = {
   "components.memoryLoad": (total, idle) => `有负载时约用 ${total} 内存，空闲时约 ${idle}。`,
   "components.memoryWork": (total, idle) => `工作时约用 ${total} 内存，空闲时约 ${idle}。`,
   "components.packagedAnchor": "修改内置组件的设置",
-  "components.required": "必填",
-  "components.needsValue": "填写这一项。",
-  "components.keptSecret": "上次安装时已设置。粘贴新的值就会替换。",
-  "components.generatedSecret": "留空就会生成随机值。",
+  "components.registryAddress": "镜像仓库地址",
   "components.yaml": "其他设置（YAML）",
   "components.useDefault": "恢复默认值",
-  "components.notSet": "使用默认值",
+  "components.generatedSecret": "留空就会生成随机值。",
+  "components.keptSecret": "上次安装时已设置。粘贴新的值就会替换。",
+  "components.moveLocation": "移动存放位置",
+  "components.keepAgent": "保留 AI 构建器",
   "components.onePerLine": "每行一个。",
   "components.badItem": (item) => `“${item}”的格式不对。`,
   "components.noNamespaces": "没有可以选择的 Namespace。",
@@ -2324,7 +2324,7 @@ export const zhCN: Messages = {
   "projectSettings.deleteHint": "永久删除所有服务、磁盘和设置。",
   "pauseAll.stops": (n) => `${n} 个服务会停止。`,
   "pauseAll.stopsDomains": (n) => `${n} 个服务会停止，这些服务的域名也无法打开。`,
-  "pauseAll.keeps": "数据和设置会保留",
+  "pauseAll.settingsStay": "设置会保留",
   "pauseAll.keepsHint": "之后可以到各个服务恢复运行。",
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会定时运行`,
   "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停定时。",
@@ -2692,6 +2692,9 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取服务器，所以没有和最大的服务器比对构建上限。",
+  "warn.buildsUnknown": "无法确认这个服务有没有构建设置",
+  "warn.buildsUnknownHint":
+    "你没有权限查看这个项目的所有构建，所以这个服务的构建设置可能会留下。如果有留下，请集群管理员删除。",
   "warn.gatewaysUnknown":
     "无法读取 Gateway，请确认这个域名使用的 Gateway 有监听器（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":
@@ -4070,7 +4073,6 @@ export const zhCN: Messages = {
           : "填整数。",
   "add.templateInputLength": (n) => `最多 ${n} 个字符。`,
   "add.templateInputUnset": "不指定",
-  "add.templateInputDefault": (value) => `留空时使用 ${value}。`,
   "add.templateInputPick": "选一项",
   "add.templateOptional": "选填",
   "add.createTemplateSecrets": "创建模板机密变量",
@@ -5380,6 +5382,10 @@ export const zhCN: Messages = {
     p.name ? `${p.name} 在你检查之后又有变更。` : "这个对象在你检查之后又有变更。",
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一个同名的对象，你检查的那个已经不在了。`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero 的备份存放位置还在用旧的设置，直接更新会让备份停止。请先按步骤迁移存放位置，再更新。",
+  "sentence.problem.summary.builderAgent": () =>
+    "从这个版本起，AI 构建器改由你自己管理，直接更新会失败，或把它删除。请先按步骤保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁盘已经是 ${readableSize(p.size)}，不能缩小。填这个大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>

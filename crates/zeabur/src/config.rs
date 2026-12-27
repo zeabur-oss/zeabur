@@ -454,6 +454,9 @@ pub(crate) fn catalog_url(text: &str) -> Result<String, String> {
     if url.scheme_str() != Some("https") || url.host().is_none() {
         return Err("--catalog-url: must be an https:// URL".to_owned());
     }
+    if url.query().is_some() || !url.path().trim_end_matches('/').ends_with("/v4") {
+        return Err("--catalog-url: use the Catalog address ending in /v4/".to_owned());
+    }
     Ok(if text.ends_with('/') {
         text.to_owned()
     } else {
@@ -623,12 +626,18 @@ mod tests {
         let files = Files::new("catalog-url");
         let config = args(&files, &["--template-fetch", "false"]).unwrap();
         assert!(!config.settings.template_fetch);
-        let config = args(&files, &["--catalog-url", "https://catalog.mirror.svc/v1"]).unwrap();
+        let config = args(&files, &["--catalog-url", "https://catalog.mirror.svc/v4"]).unwrap();
         assert_eq!(
             config.settings.catalog_url,
-            "https://catalog.mirror.svc/v1/"
+            "https://catalog.mirror.svc/v4/"
         );
-        for url in ["catalog.example.com", "http://catalog.mirror.svc/v1/"] {
+        for url in [
+            "catalog.example.com",
+            "https://catalog.mirror.svc/old/",
+            "https://catalog.mirror.svc/old/?next=/v4/",
+            "https://v4/",
+            "http://catalog.mirror.svc/v4/",
+        ] {
             let error = args(&files, &["--catalog-url", url]).unwrap_err();
             assert!(error.starts_with("--catalog-url:"), "{error}");
         }

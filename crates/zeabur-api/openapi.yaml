@@ -493,7 +493,7 @@ paths:
         Writes the step the request names, dry run first, and answers with each object written and the
         plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
         read another catalog release, settings changed, or the step has a write the review did not list;
-        `422` while a required Secret key has no value or a release's values fail its schema.
+        `422` while a required Secret key has no value or a release's values fail its inputs.
       operationId: applyComponent
       parameters:
       - name: id
@@ -542,7 +542,7 @@ paths:
         nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
         read the catalog; `409` when settings changed, the component was installed by someone else, or
         another component needs it; `422` when Zeabur cannot install it on this cluster. A required
-        Secret key without a value is `missing` in the plan, and values that fail a release's schema are
+        Secret key without a value is `missing` in the plan, and values that fail an input's checks are
         its `problems`.
       operationId: planComponent
       parameters:
@@ -2716,7 +2716,8 @@ paths:
         source.
       description: |-
         `Content-Length` is the size, at most 256 MiB. `request` is the value of the `uploadToken`
-        change the controller has answered; the upload goes to the registry the token names.
+        change the controller has answered. The upload goes to the build registry that an administrator
+        set (`builds.registry`), which must be the one the token is for.
       operationId: uploadBuildSource
       parameters:
       - name: project
@@ -6013,7 +6014,8 @@ paths:
       - pods
       summary: |-
         A container's log as it is written, as Server-Sent Events: one `data` line per log line; an
-        `error` event with a problem (JSON) when the stream fails, after which it ends.
+        `error` event with a problem (JSON) when the stream fails, after which it ends. It also ends
+        when the person's session does.
       operationId: followPodLogs
       parameters:
       - name: project
@@ -12806,6 +12808,7 @@ components:
       - homepage
       - license
       - summary
+      - security
       - distributions
       properties:
         capability:
@@ -12835,6 +12838,13 @@ components:
               The memory it uses, from Zeabur Catalog's measurement of its idle pods and the `use` of
               its work; absent when the catalogue has no measurement of it.
           - type: "null"
+        security:
+          type: object
+          description: What the component can access, by language tag.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
         summary:
           type: object
           description: |-
@@ -12910,6 +12920,23 @@ components:
           - $ref: "#/components/schemas/Awaited"
             description: What it waits for, while it is `waiting`.
           - type: "null"
+    ComponentForm:
+      type: object
+      description: What a component asks for, in catalog order.
+      required:
+      - inputs
+      - groups
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateGroup"
+          description: Headings for the fields.
+        inputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateInput"
+          description: Fields a person supplies.
     ComponentHealth:
       type: object
       description: Whether one installed component serves.
@@ -12961,6 +12988,22 @@ components:
           - $ref: "#/components/schemas/WorkUse"
             description: Its work whose `use` has the most memory; absent when the catalogue lists none.
           - type: "null"
+    ComponentPatch:
+      type: object
+      description: >-
+        One assignment in a release's values. A literal accompanies the input until it
+        is cleared.
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: array
+          items:
+            type: string
+          description: The keys and list indices of the value.
+        value:
+          description: The literal, or `$value` for the value of the input.
     ComponentPlan:
       type: object
       description: What installing or removing a component writes, and how far it has come.
@@ -12971,6 +13014,7 @@ components:
       - steps
       - checks
       - warnings
+      - forms
       - releases
       - secrets
       - leftovers
@@ -12995,6 +13039,13 @@ components:
         done:
           type: boolean
           description: Every step and check is ready.
+        forms:
+          type: object
+          description: Forms by component id.
+          additionalProperties:
+            $ref: "#/components/schemas/ComponentForm"
+          propertyNames:
+            type: string
         leftovers:
           type: array
           items:
@@ -13055,8 +13106,7 @@ components:
       - component
       - release
       - settingsVersion
-      - schema
-      - inputs
+      - patches
       - inline
       - catalog
       - layer
@@ -13074,22 +13124,24 @@ components:
           type: array
           items:
             type: string
-          description: The dotted paths of the values this plan generates.
+          description: Paths of generated values, including those already held.
         inline:
           type: boolean
           description: "An inline release: its values are its inputs', which patch its objects, not Helm values."
-        inputs:
-          type: array
-          items:
-            $ref: "#/components/schemas/ReleaseInput"
-          description: |-
-            The values a form shows a field for. A release without inputs has none, and its `schema`
-            says what a form can show.
         layer:
           type: object
           description: |-
             The person's layer: the given one, else the one on the cluster, with the values Zeabur
             generates.
+        patches:
+          type: object
+          description: Assignments by input name. Inline releases store each value under its name.
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/ComponentPatch"
+          propertyNames:
+            type: string
         problems:
           type: array
           items:
@@ -13098,11 +13150,6 @@ components:
         release:
           type: string
           description: The release, the key in `values.<component>.releases`.
-        schema:
-          $ref: "#/components/schemas/ValuesSchema"
-          description: |-
-            The JSON Schema of the values a person may set: the catalog's `settings`, or for an
-            inline release one property per input.
         settingsVersion:
           $ref: "#/components/schemas/ReleaseVersion"
           description: The object holding the current settings, or null if it does not exist.
@@ -13149,38 +13196,18 @@ components:
       required:
       - component
       - key
-      - description
-      - required
-      - generated
+      - input
       - state
       properties:
         component:
           type: string
           description: The component.
-        description:
+        input:
           type: string
-          description: What it is, in English, from the catalog.
-        generated:
-          type: boolean
-          description: Zeabur makes a random value when none is given or kept.
+          description: The input that supplies this key.
         key:
           type: string
           description: The key, `namespace/name/key`, the key in `values.<component>.secrets`.
-        label:
-          type:
-          - string
-          - "null"
-          description: A short name for the field, in English. A catalog before v0.7.20 has none.
-        locales:
-          type: object
-          description: The label and description in other languages.
-          additionalProperties:
-            $ref: "#/components/schemas/InputLocale"
-          propertyNames:
-            type: string
-        required:
-          type: boolean
-          description: An install needs a value.
         state:
           $ref: "#/components/schemas/InputState"
           description: Where the plan's value comes from.
@@ -22820,6 +22847,17 @@ components:
             enum:
             - gatewaysUnknown
       - type: object
+        description: >-
+          Listing Builds or `BuildRuns` was refused, so a Build of the deleted service
+          may stay.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - buildsUnknown
+      - type: object
         description: |-
           The namespaces could not be read, so whether the cluster's own ones are marked is not
           known. The new project gets no `NetworkPolicy`.
@@ -26122,26 +26160,6 @@ components:
           - string
           - "null"
           description: Its value in this release; absent when the setting is not set.
-    ReleaseInput:
-      type: object
-      description: An input of a release, and where a form reads and writes its value.
-      required:
-      - input
-      - paths
-      properties:
-        input:
-          $ref: "#/components/schemas/TemplateInput"
-          description: The input.
-        paths:
-          type: array
-          items:
-            type: array
-            items:
-              type: string
-          description: |-
-            The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
-            form sets to the same value. A key indexes a list where the value there is one.
-          minItems: 1
     ReleaseProblem:
       type: object
       description: Why `apply` refuses a value of a release.
@@ -29970,8 +29988,8 @@ components:
           oneOf:
           - $ref: "#/components/schemas/Generated"
             description: |-
-              For a generated input: how to make the value. The value goes into `secret`, and a deploy
-              never gives it.
+              For a generated input: how to make the value. The value goes into `secret`. A template's
+              deploy never gives it; a component's install may, and one it leaves out is generated.
           - type: "null"
         group:
           type:
@@ -30157,6 +30175,7 @@ components:
       - tagline
       - license
       - homepage
+      - documentation
       - version
       - revision
       - labels
@@ -30170,12 +30189,8 @@ components:
       - needsClusterIssuer
       properties:
         documentation:
-          type:
-          - string
-          - "null"
-          description: |-
-            The template's documentation, from the `org.opencontainers.image.documentation`
-            annotation of its objects, when that is an https URL.
+          type: string
+          description: The documentation from the template's metadata.
         groups:
           type: array
           items:
@@ -31338,7 +31353,6 @@ components:
         unmanaged:
           type: boolean
           description: Zeabur shows it and cannot create or change it.
-    Value: {}
     ValueSource:
       type: object
       description: "The source of a value: its kind and, for references, the object and key it reads."
@@ -31368,22 +31382,6 @@ components:
         optional:
           type: boolean
           description: "The reference is marked optional: the container starts without it."
-    ValuesSchema:
-      type: object
-      description: |-
-        The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
-        wrote them.
-      properties:
-        properties:
-          type: object
-          description: The schema of each value, by name.
-          additionalProperties:
-            type: object
-          propertyNames:
-            type: string
-      additionalProperties:
-        $ref: "#/components/schemas/Value"
-        description: Its other keywords.
     VeleroBackup:
       type: object
       description: One backup.

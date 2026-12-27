@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
+import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { catalogQuery } from "@/api/queries"
@@ -9,14 +10,19 @@ import { Problem } from "@/components/problem"
 import { DocsLink } from "@/components/docs-link"
 import { Entry, Sheet } from "@/components/section"
 import { YamlBlock } from "@/components/yaml"
-import { useI18n, useT, type Translate } from "@/i18n"
+import { useI18n, useT, type Translate, useSentence } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { catalogCopyNotice } from "@/model/component-list"
-import { differences, valueIn } from "@/model/component-settings"
-import { inputWords } from "@/model/inputs"
-import { failuresOf, givenLayer, mainRows, otherRows, type Values } from "@/model/component-plan"
+import { differences, pathsOf, valueIn } from "@/model/component-settings"
+import { inputWords, type TemplateInput } from "@/model/inputs"
+import { failuresOf, givenLayer, type Values } from "@/model/component-plan"
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 
 export function CatalogCopy() {
   const t = useT()
@@ -144,6 +150,7 @@ export function ChangedSettings({
           <SettingValues
             key={`${release.component}/${release.release}`}
             release={release}
+            inputs={data.forms[release.component]?.inputs ?? []}
             multiple={data.releases.length > 1}
             before={old.layer}
             draft={givenLayer(draft, old) ?? old.layer}
@@ -157,25 +164,28 @@ export function ChangedSettings({
 /** What changed on the cluster since `before`, next to the person's own value where they set one. */
 function SettingValues({
   release,
+  inputs,
   multiple,
   before,
   draft,
 }: {
   release: Schemas.ComponentRelease
+  inputs: TemplateInput[]
   multiple: boolean
   before: Schemas.ComponentRelease["layer"]
   draft: Schemas.ComponentRelease["layer"]
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const rows = [...mainRows(release), ...otherRows(release)]
   return differences(before, release.layer).map((path) => {
     const key = JSON.stringify(path)
-    const row = rows.find((r) => r.paths.some((p) => JSON.stringify(p) === key))
-    const label = row ? inputWords(row.input, locale).label : path.join(".")
+    const input = inputs.find((i) =>
+      pathsOf(release, i.name).some((p) => JSON.stringify(p) === key),
+    )
+    const label = input ? inputWords(input, locale).label : path.join(".")
     const show = (layer: typeof draft) => {
       const set = valueIn(layer, path)
-      const fallback = release.inline ? row?.input.schema.default : valueIn(release.catalog, path)
+      const fallback = release.inline ? input?.schema.default : valueIn(release.catalog, path)
       return set === undefined ? fallback : set
     }
     const now = show(release.layer)
@@ -328,12 +338,51 @@ function Restarting({ databases }: { databases: Schemas.RestartingDatabase[] }) 
   )
 }
 
+export function Permissions({ component }: { component: Schemas.Component }) {
+  const { t, locale } = useI18n()
+  return (
+    <Collapsible>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("components.permissionsDetail")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <p className="pt-1.5 text-pretty text-secondary">
+          {component.security[locale] ?? component.security.en}
+        </p>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+export function UpgradeWarning({ summary }: { summary: Schemas.Message }) {
+  const t = useT()
+  const sentence = useSentence()
+  return (
+    <Sheet>
+      <Entry health="warn" title={sentence(summary)}>
+        {summary.key === "problem.summary.veleroLocation" ? (
+          <DocsLink page="upgrade/catalog-v4" anchor="velero">
+            {t("components.moveLocation")}
+          </DocsLink>
+        ) : (
+          <DocsLink page="upgrade/catalog-v4" anchor="zeabur-builder">
+            {t("components.keepAgent")}
+          </DocsLink>
+        )}
+      </Entry>
+    </Sheet>
+  )
+}
+
 /** `nameOf`: the product name of a component. */
 export function Warnings({
   warnings,
+  component,
   nameOf,
 }: {
   warnings: Schemas.ComponentWarning[]
+  component: Schemas.Component
   nameOf: (id: string) => string
 }) {
   const t = useT()
@@ -345,6 +394,9 @@ export function Warnings({
         return (
           <Entry key={`${warning.type}/${warning.component}`} health="warn" title={title}>
             {body ? <div className="text-pretty text-secondary">{body}</div> : null}
+            {warning.type === "privileged" && warning.component === component.id ? (
+              <Permissions component={component} />
+            ) : null}
           </Entry>
         )
       })}

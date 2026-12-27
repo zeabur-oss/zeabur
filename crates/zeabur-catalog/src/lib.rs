@@ -22,7 +22,6 @@ pub mod install;
 pub mod installed;
 mod kube_version;
 pub mod measured;
-pub mod migrate;
 pub mod readme;
 pub mod templates;
 pub mod versions;
@@ -53,6 +52,8 @@ pub struct Component {
     /// What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
     /// `en` is always there.
     pub summary: BTreeMap<String, String>,
+    /// What the component can access, by language tag.
+    pub security: BTreeMap<String, String>,
     /// The distributions it supports (`k3s`, …).
     pub distributions: Vec<String>,
     /// The Kubernetes versions it supports, as a Helm chart's `kubeVersion` range.
@@ -103,6 +104,16 @@ pub fn catalogue(snapshot: &api::Snapshot) -> Vec<Component> {
                     summary.insert("en".to_owned(), metadata.summary.trim().to_owned());
                     summary
                 },
+                security: declaration
+                    .security
+                    .locales
+                    .iter()
+                    .map(|(lang, l)| (lang.clone(), l.summary.trim().to_owned()))
+                    .chain([(
+                        "en".to_owned(),
+                        declaration.security.summary.trim().to_owned(),
+                    )])
+                    .collect(),
                 distributions: declaration
                     .distributions
                     .iter()
@@ -387,6 +398,7 @@ mod tests {
             homepage: String::new(),
             license: String::new(),
             summary: BTreeMap::new(),
+            security: BTreeMap::new(),
             distributions: distributions.iter().map(|d| (*d).to_owned()).collect(),
             kube_version: kube_version.to_owned(),
             detection: Detection::default(),

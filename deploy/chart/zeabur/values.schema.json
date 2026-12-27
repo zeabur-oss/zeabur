@@ -198,7 +198,7 @@
     "catalog": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "url": { "type": "string", "pattern": "^https://[^/]+" } }
+      "properties": { "url": { "type": "string", "pattern": "^https://[^/?#]+(/[^?#]*)?/v4/?$" } }
     },
     "components": {
       "type": "object",

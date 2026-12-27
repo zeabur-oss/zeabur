@@ -155,7 +155,7 @@ pub(crate) async fn get(
 
     let token = Account::new(&name);
     let mut found = BTreeMap::<Option<String>, Found>::from([(None, Found::default())]);
-    // The roles the list of tokens shows, also where the binding no longer names the token.
+    // The roles the list of tokens shows.
     for grant in grants_of(&bindings_of(namespaced.clone()), &token.holder) {
         found.entry(Some(grant.project)).or_default().role = Some(grant.role);
     }
@@ -292,7 +292,7 @@ impl Account {
         let named = binding
             .subjects
             .iter()
-            .any(|s| self.is(s, binding.namespace()));
+            .any(|s| self.holder.is(s, binding.namespace()));
         let grouped = binding
             .subjects
             .iter()
@@ -308,17 +308,6 @@ impl Account {
         }
         if grouped && !binding.is_default() {
             place.groups.push(binding.reference());
-        }
-    }
-
-    fn is(&self, subject: &Subject, namespace: Option<&str>) -> bool {
-        match subject.kind.as_str() {
-            "User" => subject.name == self.identity.username,
-            "ServiceAccount" => {
-                let namespace = subject.namespace.as_deref().or(namespace);
-                namespace == Some(NAMESPACE) && self.holder == Holder::token(&subject.name)
-            }
-            _ => false,
         }
     }
 

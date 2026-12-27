@@ -212,7 +212,7 @@ done
 update_env='select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_UPDATE_CHECK") | .value'
 expect minimal "$(render -f "$chart/ci/minimal-values.yaml")" "$update_env" true
 expect minimal "$(render -f "$chart/ci/minimal-values.yaml")" \
-  'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_CATALOG_URL") | .value' https://oss-catalog.zeabur.com/v3/
+  'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_CATALOG_URL") | .value' https://oss-catalog.zeabur.com/v4/
 expect "updateCheck=false" "$(render -f "$chart/ci/minimal-values.yaml" --set updateCheck.enabled=false)" "$update_env" false
 
 # Template updates are on unless turned off.
@@ -425,7 +425,8 @@ refuse "a client secret hash that is not sha256" --set issuer.clientSecret.exist
   --set issuer.clientSecret.hash="$(printf '%064d' 0)"
 refuse "an HTTPRoute with no parent" --set httpRoute.enabled=true
 refuse "a metrics store without a port" --set metricsStore.service=observability/vm
-refuse "a plain http catalog" --set catalog.url=http://catalog.example.test/v1/
+refuse "a plain http catalog" --set catalog.url=http://catalog.example.test/v4/
+refuse "a catalog outside v4" --set catalog.url=https://catalog.example.test/old/
 refuse "an unknown value" --set replicas=2
 refuse "an outbound proxy with no address" --set outboundProxy.enabled=true
 refuse "an outbound proxy over https" --set outboundProxy.enabled=true --set outboundProxy.httpsProxy=https://p.example.test

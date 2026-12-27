@@ -56,8 +56,6 @@ pub struct AppState {
     pub pusher: Arc<crate::projects::oci_push::Pusher>,
     /// Reads backups from their buckets (see [`crate::cluster::object_store`]).
     pub store: Arc<crate::cluster::object_store::Fetcher>,
-    /// Reaches object stores' S3 gateways (see [`crate::cluster::s3`]).
-    pub gateways: Arc<crate::cluster::s3::Gateways>,
     /// The server's ServiceAccount and its recent access reviews.
     pub own: Arc<crate::access::OwnAccess>,
     /// Receives each feature a successful write used (see [`crate::used`]).

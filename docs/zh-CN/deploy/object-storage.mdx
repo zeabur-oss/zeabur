@@ -128,9 +128,7 @@ CDN、备份工具或外部服务通常只需要一两个存储桶。为它另�
 - 文件夹一次显示 1,000 个文件，点击**加载更多**可以读取其余文件。搜索只会查找已加载的文件。
 - 文件夹菜单中的**删除**会先统计其中的文件数量，再全部删除。
 
-密钥保存在机密变量中，所以浏览文件需要读取机密变量的权限；修改文件还需要修改存储桶的权限。缺少其中一项时，选项卡会说明缺少哪个权限。
-
-在 Zeabur Desktop 和 `zeaburctl ui` 中，Zeabur OSS 运行在你的电脑上，访问不到网关的集群地址，所以会通过 Kubernetes API 转发端口，就像 `kubectl port-forward`。这还需要项目中的 `get services`、`list endpointslices` 和 `create pods/portforward` 权限，开发者都有。
+Zeabur 开源版会用你自己的权限，通过 Kubernetes API 连接网关，就像 `kubectl port-forward`。浏览文件需要项目中的 `get services`、`list endpointslices`，以及 `pods/portforward` 的 `get` 和 `create` 权限。密钥保存在机密变量中，所以还需要读取机密变量的权限。修改文件还需要修改存储桶的权限。开发者拥有这些权限。缺少其中一项时，标签页会说明缺少哪一项。
 
 ## 保留文件与修改配置
 
