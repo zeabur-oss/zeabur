@@ -448,7 +448,7 @@ async fn create_token(
             Kind::Conflict,
             format!("There is already an API token {name}."),
         );
-        problem.summary = zeabur_core::message::Message::new("apiTokens.taken");
+        problem.summary = Message::new("apiTokens.taken");
         return Err(ApiError::from(problem));
     }
     let account = api_token::service_account(name, person);
