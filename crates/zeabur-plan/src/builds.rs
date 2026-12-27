@@ -304,7 +304,7 @@ impl Planner<'_> {
                 ));
             }
             Some(before) => {
-                operations.extend([test(&path, json!(before)), replace(&path, json!(digest))])
+                operations.extend([test(&path, json!(before)), replace(&path, json!(digest))]);
             }
             None => operations.push(add("/spec/source/archive", json!({ "digest": digest }))),
         }
