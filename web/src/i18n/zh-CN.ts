@@ -1434,7 +1434,6 @@ export const zhCN: Messages = {
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
   "logs.source.app": "应用程序",
-  "logs.around": (time, seconds) => `${time} 前后 ${seconds} 秒`,
   "logs.duringRequest": (start, end) => `${start} 开始，${end} 结束。底色标出这段时间写的日志。`,
   "logs.backToRequests": "返回请求",
   "requests.time": "时间",

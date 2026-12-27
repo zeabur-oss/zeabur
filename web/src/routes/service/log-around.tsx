@@ -2,7 +2,7 @@
 import { Link } from "@tanstack/react-router"
 
 import { useT } from "@/i18n"
-import { AROUND_SECONDS, type AroundRequest } from "@/model/request-log"
+import { around, type AroundRequest } from "@/model/request-log"
 import { useRequestTimes } from "@/routes/service/request-format"
 import { RequestStatus } from "@/routes/service/request-row"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -51,6 +51,7 @@ export function AroundPicker<Run extends string>({
 }) {
   const t = useT()
   const time = useRequestTimes()
+  const { from, to } = around(request)
   return (
     <Select<Run | "around">
       size="sm"
@@ -62,7 +63,7 @@ export function AroundPicker<Run extends string>({
       items={[
         {
           value: "around",
-          label: t("logs.around", time("clock", request.endedAt), AROUND_SECONDS),
+          label: t("requests.between", time("clock", from), time("clock", to)),
         },
         ...runs,
       ]}

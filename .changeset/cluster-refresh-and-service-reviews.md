@@ -8,4 +8,4 @@ When a refresh fails, Cluster shows the time of the last successful read alongsi
 
 The review for pausing all services says that settings stay and lists any data loss it can identify. When you delete a service without permission to check its builds, the review explains that its build settings may stay.
 
-The logs around a request say how many seconds they cover.
+The menu above the logs around a request shows when those logs start and end.
