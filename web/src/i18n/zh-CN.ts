@@ -4111,6 +4111,8 @@ export const zhCN: Messages = {
     `跳过 cap_add（${capabilities}）：服务不能获得更多 Linux capability。`,
   "add.composeFinding.dockerSocket": (source) =>
     `不会挂载 ${source}：Docker socket 能控制整台服务器，而且服务器不一定运行 Docker。`,
+  "add.composeFinding.tmpfs": (target) =>
+    `服务启动时不会在 ${target} 挂载独立的临时文件夹。写到这里的文件会保存在容器自己的文件系统中。`,
   "add.composeFinding.hostPath": (source, target) =>
     `${source} 在 Docker 主机上，无法挂载到 ${target}。导入后，请在服务的“文件”中按路径 ${target} 新建配置文件。其他数据请放在磁盘上。`,
   "add.composeFinding.healthcheck":
@@ -5320,6 +5322,9 @@ export const zhCN: Messages = {
     `无法确认 ${p.hostname} 的维护页面使用哪个 Service 和端口。`,
   "sentence.problem.maintenance.fix.backend": () =>
     "请重新部署 Error pages 模板，再关闭维护模式。也可以用 kubectl 编辑 HTTPRoute。",
+  "sentence.problem.summary.port.shared": (p) =>
+    `Service ${p.service} 还会将流量发送到副本 ${p.replica}，因此无法更改目标端口。`,
+  "sentence.problem.port.fix.shared": () => "请先检查 Service 的选择条件和副本的标签，再更改端口。",
   "sentence.problem.summary.publicPort.mismatch": (p) =>
     `Service ${p.service} 没有选中 ${p.name} 的任何副本。`,
   "sentence.problem.summary.servers.mismatch": () => "无法完全按照你的选择设置服务器。",

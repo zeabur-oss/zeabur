@@ -4546,6 +4546,8 @@ export const en = {
     `cap_add (${capabilities}) is left out: a service can't get more Linux capabilities.`,
   "add.composeFinding.dockerSocket": (source: string) =>
     `${source} isn't mounted: the Docker socket controls the whole server, and servers may not run Docker.`,
+  "add.composeFinding.tmpfs": (target: string) =>
+    `The service starts without a separate temporary folder at ${target}. Files written there go into the container's own file system.`,
   "add.composeFinding.hostPath": (source: string, target: string) =>
     `${source} is on the Docker host. After import, open Files on the service to add a config file at ${target}. Use a disk for other data.`,
   "add.composeFinding.healthcheck":
@@ -5893,6 +5895,10 @@ export const en = {
     `Can't identify the maintenance Service and port for ${p.hostname}.`,
   "sentence.problem.maintenance.fix.backend": () =>
     "Deploy the Error pages template again, then turn maintenance off. You can also edit the HTTPRoute with kubectl.",
+  "sentence.problem.summary.port.shared": (p: P) =>
+    `Service ${p.service} also sends traffic to replica ${p.replica}, so its target port can't change.`,
+  "sentence.problem.port.fix.shared": () =>
+    "Check the Service selector and the replica's labels before changing the port.",
   "sentence.problem.summary.publicPort.mismatch": (p: P) =>
     `Service ${p.service} doesn't select any replicas of ${p.name}.`,
   "sentence.problem.summary.servers.mismatch": () => "Can't apply this exact server choice.",

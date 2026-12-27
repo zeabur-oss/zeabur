@@ -655,6 +655,7 @@ const FINDING: {
   healthcheck: (t) => t("add.composeFinding.healthcheck"),
   capAdd: (t, f) => t("add.composeFinding.capAdd", f.capabilities.join(t("common.sep"))),
   dockerSocket: (t, f) => t("add.composeFinding.dockerSocket", f.source),
+  tmpfs: (t, f) => t("add.composeFinding.tmpfs", f.target),
   hostPath: (t, f) => t("add.composeFinding.hostPath", f.source, f.target),
   build: (t, _, s) =>
     s.image ? t("add.composeFinding.build", s.image) : t("add.composeBuildOnly"),
