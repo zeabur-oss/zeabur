@@ -4119,6 +4119,8 @@ export const zhTW: Messages = {
     `略過 cap_add（${capabilities}）：服務不能取得更多 Linux capability。`,
   "add.composeFinding.dockerSocket": (source) =>
     `不會掛載 ${source}：Docker socket 能控制整台伺服器，而且伺服器不一定執行 Docker。`,
+  "add.composeFinding.tmpfs": (target) =>
+    `服務啟動時不會在 ${target} 掛載獨立的暫存資料夾。寫到這裡的檔案會存放在容器自己的檔案系統中。`,
   "add.composeFinding.hostPath": (source, target) =>
     `不會把 Docker 主機的 ${source} 掛到 ${target}。匯入後，請到服務的「檔案」新增設定檔，路徑填 ${target}。其他資料請放在磁碟。`,
   "add.composeFinding.healthcheck":
@@ -5334,6 +5336,10 @@ export const zhTW: Messages = {
     `無法確認 ${p.hostname} 的維護頁面使用哪個 Service 和連接埠。`,
   "sentence.problem.maintenance.fix.backend": () =>
     "請重新部署 Error pages 範本，再關閉維護模式。也可以用 kubectl 編輯 HTTPRoute。",
+  "sentence.problem.summary.port.shared": (p) =>
+    `Service ${p.service} 也會將流量送到副本 ${p.replica}，因此無法變更目標連接埠。`,
+  "sentence.problem.port.fix.shared": () =>
+    "請先檢查 Service 的選取條件和副本的標籤，再變更連接埠。",
   "sentence.problem.summary.publicPort.mismatch": (p) =>
     `Service ${p.service} 沒有選取 ${p.name} 的任何副本。`,
   "sentence.problem.summary.servers.mismatch": () => "無法完全按照你的選擇設定伺服器。",

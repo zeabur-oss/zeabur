@@ -16906,6 +16906,19 @@ components:
             enum:
             - hostPath
       - type: object
+        description: A temporary folder that is left out.
+        required:
+        - target
+        - type
+        properties:
+          target:
+            type: string
+            description: Where it was mounted.
+          type:
+            type: string
+            enum:
+            - tmpfs
+      - type: object
         description: "`build:`. With an image the image is run; without one the service is not made."
         required:
         - context
