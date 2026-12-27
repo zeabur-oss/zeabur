@@ -33,6 +33,7 @@ Kubernetes 的角色只能允許或拒絕整類物件。Chart 另外安裝了准
 | Service | `externalIPs`、伺服器自己在用的負載平衡器連接埠（例如 `22` 或 `6443`）、`svccontroller.k3s.cattle.io` 開頭的 annotation，以及其他 Namespace 的 Traefik 設定 |
 | Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 開源版不認得的類型，以及其他 Namespace 的物件名稱。錯誤頁面只能來自同一個 Namespace 的 Service |
 | Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 選項、導向 Service 以外物件的 HTTPRoute、沒有 host 的規則，以及 Zeabur 開源版和 Zeabur Identity 的網域（寫在 cert-manager 的 annotation 裡也不行） |
+| Traefik Middleware 的名稱，以及路由導向的 Service 名稱 | Traefik 會和其他 Namespace 搞混的名稱。例如有 `shop-staging` 專案時，`shop` 專案不能用 `staging-` 開頭的名稱 |
 | Pod 和工作負載 | `system-` 開頭的 PriorityClass |
 | SeaweedFS 的儲存貯體和存取金鑰 | 其他 Namespace 的物件儲存 |
 
@@ -40,7 +41,7 @@ Kubernetes 的角色只能允許或拒絕整類物件。Chart 另外安裝了准
 
 #### 政策安裝前就有的物件
 
-政策安裝前就在專案裡的物件會繼續執行，成員也還能修改這些物件的其他設定。安裝或升級 chart 後，請管理員檢查一次：
+政策安裝前就在專案裡的物件會繼續執行，成員也還能修改這些物件的其他設定。之後才建立 `shop-staging` 這類專案時，原本的名稱也一樣能繼續用。安裝或升級 chart 後，請管理員檢查一次：
 
 1. 執行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。`project-rules` 這一項會列出每個物件，以及政策現在不接受的設定。
 2. 問專案成員這個物件的用途。專案真的需要那項設定時，保留原樣就好。
@@ -441,6 +442,8 @@ kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
 ```
 
 `zeabur-system-hosts-zeabur-identity` 的改法相同。開啟 `httpRoute.enabled` 時，也要檢查 `zeabur-system-hosts-httproutes-zeabur`。
+
+移除 chart 再裝回來，或把政策關掉再打開之後，請在每台控制平面伺服器重新啟動 kube-apiserver。K3s 的指令是 `sudo systemctl restart k3s`。重新啟動之前，政策可能保護不到 Zeabur 開源版和 Zeabur Identity 的網域。需要重新啟動時，[`zeaburctl doctor`](./zeaburctl.mdx#doctor) 的 `project-rules` 會告訴你。
 
 ## 私下回報漏洞
 

@@ -33,6 +33,7 @@ Kubernetes roles allow or deny an entire kind of object. The chart also installs
 | Service | `externalIPs`, a load balancer port that the servers use themselves, such as `22` or `6443`, the `svccontroller.k3s.cattle.io` annotations, and Traefik settings from other namespaces |
 | Traefik Middleware | `plugin`, `forwardAuth`, `rateLimit.redis`, types that Zeabur OSS doesn't recognize, and names of objects in other namespaces. Error pages can come only from a Service in the same namespace |
 | Ingress and HTTPRoute | Middlewares and TLS options from other namespaces, an HTTPRoute backend that isn't a Service, a rule without a host, and the domains of Zeabur OSS and Zeabur Identity, including in cert-manager's annotations |
+| Names of Traefik Middlewares and of Services that routes lead to | Names that Traefik can't tell apart from those in another namespace. If there is a project `shop-staging`, the project `shop` can't use names that start with `staging-` |
 | Pods and workloads | Priority classes that start with `system-` |
 | SeaweedFS buckets and access keys | An object store in another namespace |
 
@@ -40,7 +41,7 @@ When a member needs one of these, an administrator can create the object. The ru
 
 #### Objects from before the policies
 
-Objects that were in a project before the policies were installed keep running, and members can still edit their other fields. As an administrator, go through them once after you install or upgrade the chart:
+Objects that were in a project before the policies were installed keep running, and members can still edit their other fields. The same goes for names when a project such as `shop-staging` is created later. As an administrator, go through them once after you install or upgrade the chart:
 
 1. Run [`zeaburctl doctor`](./zeaburctl.mdx#doctor). The `project-rules` check names each object and the setting that the policies refuse now.
 2. Ask the project's members what the object is for. If the project needs the setting, leave the object as it is.
@@ -442,6 +443,8 @@ kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
 ```
 
 Change `zeabur-system-hosts-zeabur-identity` the same way. With `httpRoute.enabled`, also check `zeabur-system-hosts-httproutes-zeabur`.
+
+After you uninstall and reinstall the chart, or turn the policy off and on again, restart kube-apiserver on each control plane server. On K3s, run `sudo systemctl restart k3s`. Until then, the policy may not protect the domains of Zeabur OSS and Zeabur Identity. The `project-rules` check of [`zeaburctl doctor`](./zeaburctl.mdx#doctor) tells you when a restart is needed.
 
 ## Report vulnerabilities privately
 

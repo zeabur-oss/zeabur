@@ -223,4 +223,4 @@ sudo zeatend uninstall
 - 服務網址在移除後失效：比對 Ingress／HTTPRoute、ingress controller、Gateway、憑證與後端 Pod，確認沒有把共同依賴一起刪除。
 - 成員無法操作但服務正常：chart 的成員角色已經移除，留下的 binding 不再給任何權限。請依替代 RBAC 重新授權。
 
-需要重新安裝管理介面時，使用[既有叢集流程](../install/existing-cluster.mdx)，不要刪除既有專案再建立。
+需要重新安裝管理介面時，使用[既有叢集流程](../install/existing-cluster.mdx)，不要刪除既有專案再建立。裝好之後重新啟動 kube-apiserver，讓它重新讀取 [Zeabur 開源版和 Zeabur Identity 的網域](../reference/security.mdx#確認政策還在擋)。

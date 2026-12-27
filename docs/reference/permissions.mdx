@@ -52,7 +52,7 @@ The chart sets `memberRoles.enabled` to `true` by default and creates:
 - `zeabur-project-viewer-rules`, `zeabur-project-developer-rules`, `zeabur-project-builds-read`, `zeabur-project-builds-write`: The actual verbs and resources for the two roles above. Viewers can view builds. Developers can also deploy from Git and rebuild.
 - `zeabur-registry-client`: Gets Kubernetes Services, lists EndpointSlices, and forwards ports. Zeabur OSS binds it only in the build registry's namespace, so `zeaburctl up` can push through kube-apiserver. See [Images in the build registry](#images-in-the-build-registry).
 - The `zeabur-project-namespace` ValidatingAdmissionPolicy and its binding: Restricts which namespace fields developers can change. Requires Kubernetes 1.30 or later.
-- The `zeabur-project-services`, `zeabur-project-middlewares`, `zeabur-project-routes`, `zeabur-project-pods`, and `zeabur-project-object-storage` policies and their bindings: Refuse what reaches beyond a project. See [Rules for the objects in a project](./security.mdx#rules-for-the-objects-in-a-project). To leave them out, set `projectRules.enabled` to `false`.
+- The `zeabur-project-services`, `zeabur-project-middlewares`, `zeabur-project-routes`, `zeabur-project-pods`, `zeabur-project-object-storage`, and `zeabur-project-names` policies and their bindings: Refuse what reaches beyond a project. See [Rules for the objects in a project](./security.mdx#rules-for-the-objects-in-a-project). To leave them out, set `projectRules.enabled` to `false`.
 
 The chart doesn't bind roles to anyone. When an admin invites or updates a member in Zeabur OSS, Zeabur OSS uses the admin's permissions to create:
 

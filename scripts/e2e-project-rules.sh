@@ -9,9 +9,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 project=zeabur-e2e-rules
 developer=(--as=zeabur-e2e-developer --as-group=system:authenticated -n "$project")
-trap 'kubectl delete namespace "$project" --wait=false --ignore-not-found >/dev/null' EXIT
+trap 'kubectl delete namespace "$project" "$project-b" --wait=false --ignore-not-found >/dev/null' EXIT
 
 kubectl create namespace "$project" >/dev/null
+# Traefik reads `b-x` of the project like `x` of this one.
+kubectl create namespace "$project-b" >/dev/null
 kubectl label namespace "$project" zeabur.com/project=true >/dev/null
 kubectl -n "$project" create rolebinding developer --clusterrole=zeabur-project-developer \
   --user=zeabur-e2e-developer >/dev/null
@@ -107,6 +109,22 @@ if served httproutes.gateway.networking.k8s.io; then
   accepted "$(route '{"matches": [{"path": {"value": "/api"}}], "backendRefs": [{"name": "web", "port": 80}]}')"
 fi
 
+rule=zeabur-project-names
+named() { jq -c --arg name "$1" '.metadata.name = $name' <<<"$2"; }
+to() { jq -c --arg name "$1" '.spec.rules[0].http.paths[0].backend.service.name = $name' <<<"$(ingress /)"; }
+refused $rule "$(ingress / "{\"$traefik/router.middlewares\": \"$project-x@kubernetescrd, $project-b-x@kubernetescrd\"}")"
+refused $rule "$(service '{}' "{\"$traefik/service.serverstransport\": \"$project-b-x@kubernetescrd\"}")"
+refused $rule "$(to b-web)"
+accepted "$(to bweb)"
+if served middlewares.traefik.io; then
+  refused $rule "$(named b-x "$(middleware '{"compress": {}}')")"
+  refused $rule "$(named b.x "$(middleware '{"compress": {}}')")"
+  accepted "$(named bx "$(middleware '{"compress": {}}')")"
+fi
+if served httproutes.gateway.networking.k8s.io; then
+  refused $rule "$(route '{"backendRefs": [{"name": "b-web", "port": 80}]}')"
+fi
+
 rule=zeabur-project-pods
 template="{\"template\": {\"metadata\": {\"labels\": {\"app\": \"rule\"}}, \"spec\": $(pod system-node-critical)}}"
 refused $rule "{\"apiVersion\": \"v1\", \"kind\": \"Pod\", \"spec\": $(pod system-cluster-critical)}"
@@ -124,21 +142,23 @@ fi
 # An administrator may, and what is there already stays.
 jq --arg ns "$project" '.metadata = {name: "old", namespace: $ns}' \
   <<<"$(service '{"externalIPs": ["192.0.2.1"]}')" | kubectl apply -f - >/dev/null
+jq --arg ns "$project" '.metadata = {name: "old", namespace: $ns}' <<<"$(to b-web)" | kubectl apply -f - >/dev/null
 keys=$(mktemp -d)
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=e2e -addext subjectAltName=DNS:zeabur.localhost \
   -keyout "$keys/tls.key" -out "$keys/tls.crt" 2>/dev/null
 kubectl -n "$project" create secret tls old --cert="$keys/tls.crt" --key="$keys/tls.key" >/dev/null
 rm -r "$keys"
 "$root/target/debug/zeaburctl" doctor --output json >"${TMPDIR:-/tmp}/project-rules.json" || true
-jq -e --arg service "Service $project/old has externalIPs" --arg secret "Secret $project/old has a certificate" \
+jq -e --arg service "Service $project/old has externalIPs" --arg ingress "Ingress $project/old leads to the Service b-web" \
+  --arg secret "Secret $project/old has a certificate" \
   '.checks[] | select(.name == "project-rules") | .status == "warning"
-    and (.findings | index($service) and any(startswith($secret)) and all(contains("could not read") | not))' \
+    and (.findings | index($service) and any(startswith($ingress)) and any(startswith($secret)) and all(contains("could not read") | not))' \
   "${TMPDIR:-/tmp}/project-rules.json" >/dev/null || {
-  echo "error: zeaburctl doctor doesn't name the older Service and certificate" >&2
+  echo "error: zeaburctl doctor doesn't name the older Service, Ingress and certificate" >&2
   cat "${TMPDIR:-/tmp}/project-rules.json" >&2
   exit 1
 }
-kubectl "${developer[@]}" label service old zeabur.com/e2e=kept >/dev/null
+kubectl "${developer[@]}" label service,ingress old zeabur.com/e2e=kept >/dev/null
 kubectl "${developer[@]}" patch service old --type=merge -p '{"spec": {"ports": [{"port": 81}]}}' >/dev/null
 if out=$(kubectl "${developer[@]}" patch service old --type=merge \
   -p '{"spec": {"externalIPs": ["192.0.2.1", "192.0.2.2"]}}' 2>&1); then

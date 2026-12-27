@@ -1,12 +1,13 @@
 //! The objects of projects that are older than the chart's `zeabur-project-*` and
-//! `zeabur-system-hosts` policies and that these policies would refuse now.
+//! `zeabur-system-hosts` policies, or than a namespace with a longer name, and that these policies
+//! would refuse now.
 //!
 //! An admission policy looks only at writes, so an older object keeps running. The rules are those
 //! of `templates/project-rules.yaml` and `templates/system-hosts.yaml`;
 //! `scripts/e2e-project-rules.sh` sends one object to both, for each rule. The ports that an
 //! administrator reserves in the chart's values are not known here.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::de::{DeserializeOwned, IgnoredAny, MapAccess, Visitor};
@@ -19,9 +20,11 @@ use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Namespace, Pod, PodSpec, PodTemplateSpec, Secret, Service,
 };
-use zeabur_kube::k8s_openapi::api::networking::v1::{Ingress, IngressSpec};
+use zeabur_kube::k8s_openapi::api::networking::v1::{Ingress, IngressRule, IngressSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
+use zeabur_kube::{
+    Cluster, ClusterError, ClusterExt as _, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
+};
 
 use super::{Check, Status, unread};
 
@@ -151,6 +154,7 @@ struct Text {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Backend {
+    name: String,
     kind: String,
     filters: Vec<Filter>,
 }
@@ -199,6 +203,14 @@ const MIDDLEWARES: [&str; 21] = [
     "stripPrefixRegex",
 ];
 
+/// The annotations in which Traefik takes names of its objects.
+const TRAEFIK_NAMES: [&str; 4] = [
+    "traefik.ingress.kubernetes.io/router.middlewares",
+    "traefik.ingress.kubernetes.io/router.tls.options",
+    "traefik.ingress.kubernetes.io/service.serverstransport",
+    "traefik.ingress.kubernetes.io/service.middlewares",
+];
+
 /// The ports that a server of a cluster uses itself, as in the policy.
 const fn is_server_port(port: i32) -> bool {
     matches!(
@@ -225,6 +237,103 @@ fn names_another(value: &str, namespace: &str) -> bool {
     list(value).any(|name| {
         !(matches!(name, "" | "default")
             || name.starts_with(&own) && name.ends_with("@kubernetescrd"))
+    })
+}
+
+/// A name as Traefik writes it: a dot and several dashes become one dash.
+fn flat(name: &str) -> String {
+    let parts: Vec<_> = name.split(['.', '-']).filter(|p| !p.is_empty()).collect();
+    parts.join("-")
+}
+
+/// The namespaces whose name goes on from a project's, by that project. Traefik names an object
+/// `<namespace>-<name>`, so an object of the project can read like one of theirs.
+struct Longer(BTreeMap<String, Vec<String>>);
+
+impl Longer {
+    fn new(projects: &BTreeSet<String>, namespaces: &[String]) -> Self {
+        let of = |project: &String| {
+            let own = format!("{}-", flat(project));
+            let longer = namespaces
+                .iter()
+                .filter(|other| *other != project && format!("{}-", flat(other)).starts_with(&own));
+            (project.clone(), longer.cloned().collect())
+        };
+        Self(projects.iter().map(of).collect())
+    }
+
+    /// The other namespace that `joined`, a name with its namespace in front, reads like.
+    fn read_as(&self, project: &str, joined: &str) -> Option<&String> {
+        let joined = flat(joined);
+        let mut longer = self.0.get(project)?.iter();
+        longer.find(|other| joined.starts_with(&format!("{}-", flat(other))))
+    }
+
+    fn of_annotations(&self, metadata: &ObjectMeta, project: &str) -> Vec<String> {
+        annotations(metadata)
+            .filter(|(key, _)| TRAEFIK_NAMES.contains(&key.as_str()))
+            .filter_map(|(key, value)| {
+                let name = |name: &str| name.split('@').next().unwrap_or_default().to_owned();
+                let other = list(value).find_map(|n| self.read_as(project, &name(n)))?;
+                Some(format!(
+                    "has the annotation {key}, which names an object like one of the namespace \
+                     {other}"
+                ))
+            })
+            .collect()
+    }
+
+    fn of_middleware(&self, metadata: &ObjectMeta, project: &str) -> Option<String> {
+        let name = metadata.name.as_deref()?;
+        let other = self.read_as(project, &format!("{project}-{name}"))?;
+        Some(format!(
+            "has a name that reads like one of the namespace {other}"
+        ))
+    }
+
+    /// `backends` are the names of Services, each with the name of its port if that has one.
+    fn of_backends<'a>(
+        &self,
+        backends: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+        project: &str,
+    ) -> Vec<String> {
+        let found: BTreeSet<_> = backends
+            .filter_map(|(name, port)| {
+                // The last word of the port's name is never part of the Service's.
+                let port = port.and_then(|port| port.rsplit_once('-'));
+                let port = port.map_or_else(String::new, |(start, _)| format!("-{start}"));
+                let other = self.read_as(project, &format!("{project}-{name}{port}"))?;
+                Some(format!(
+                    "leads to the Service {name}, whose name reads like one of the namespace \
+                     {other}"
+                ))
+            })
+            .collect();
+        found.into_iter().collect()
+    }
+}
+
+fn backends_of_ingress(ingress: &Ingress) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let rules = ingress.spec.iter().flat_map(|s| s.rules.iter().flatten());
+    rules
+        .filter_map(|r| r.http.as_ref())
+        .flat_map(|http| &http.paths)
+        .filter_map(|p| p.backend.service.as_ref())
+        .map(|s| {
+            let port = s.port.as_ref().and_then(|p| p.name.as_deref());
+            (s.name.as_str(), port)
+        })
+}
+
+fn backends_of_route(route: &Route) -> impl Iterator<Item = (&str, Option<&str>)> {
+    route.rules.iter().flat_map(|rule| {
+        let mirrors = rule
+            .filters
+            .iter()
+            .filter_map(|f| f.request_mirror.as_ref());
+        let mirrors = mirrors.map(|m| m.backend_ref.name.as_str());
+        let backends = rule.backend_refs.iter().map(|b| b.name.as_str());
+        backends.chain(mirrors).map(|name| (name, None))
     })
 }
 
@@ -524,11 +633,13 @@ impl Reader<'_> {
         }
     }
 
-    async fn routes(&mut self, hosts: &Hosts) {
+    async fn routes(&mut self, hosts: &Hosts, longer: &Longer) {
         self.look(
             &ResourceRef::of::<Ingress>(),
             |ingress: &Ingress, namespace| {
                 let mut found = of_ingress(ingress, namespace);
+                found.extend(longer.of_annotations(&ingress.metadata, namespace));
+                found.extend(longer.of_backends(backends_of_ingress(ingress), namespace));
                 if hosts.checked {
                     found.extend(matches_of_ingress(ingress));
                 }
@@ -538,8 +649,9 @@ impl Reader<'_> {
             |i| &i.metadata,
         )
         .await;
-        self.look_at_spec(&http_routes(), |route: &Route, _| {
+        self.look_at_spec(&http_routes(), |route: &Route, namespace| {
             let mut found: Vec<String> = of_route(route).into_iter().collect();
+            found.extend(longer.of_backends(backends_of_route(route), namespace));
             if hosts.checked {
                 found.extend(matches_of_route(route));
             }
@@ -549,10 +661,73 @@ impl Reader<'_> {
         .await;
     }
 
-    async fn custom_resources(&mut self) {
+    /// Asks for a route of a project with each domain of the system, as a dry run. kube-apiserver
+    /// stops reading a policy's parameters when the policy goes, and does not start again when it
+    /// comes back, so a policy that is there can miss a newer domain.
+    async fn held(&mut self, system: &BTreeSet<String>) {
+        let Some(project) = self.projects.first() else {
+            return;
+        };
+        for domain in system {
+            let name = "zeaburctl-doctor".to_owned();
+            let ingress = Ingress {
+                metadata: ObjectMeta {
+                    name: Some(name.clone()),
+                    namespace: Some(project.clone()),
+                    ..ObjectMeta::default()
+                },
+                spec: Some(IngressSpec {
+                    rules: Some(vec![IngressRule {
+                        host: Some(domain.clone()),
+                        http: None,
+                    }]),
+                    ..IngressSpec::default()
+                }),
+                status: None,
+            };
+            let Ok(body) = serde_json::to_value(&ingress) else {
+                continue;
+            };
+            let request = WriteRequest {
+                target: ObjectTarget {
+                    api_version: "networking.k8s.io/v1".to_owned(),
+                    kind: "Ingress".to_owned(),
+                    plural: "ingresses".to_owned(),
+                    namespace: project.clone(),
+                    name,
+                },
+                body: WriteBody::Create(body),
+                dry_run: true,
+            };
+            // Any refusal is fine: the policy's, or that this person may not create a route. A
+            // warning is the policy's too, when an administrator chose that.
+            let answer = self.cluster.write(&request).await;
+            if answer.is_ok_and(|written| written.warnings.is_empty()) {
+                self.check.raise(Status::Critical);
+                self.check.findings.push(format!(
+                    "a project can use {domain}, a domain of Zeabur's own services: kube-apiserver \
+                     works with an old list of them"
+                ));
+                self.check
+                    .add_fix("restart kube-apiserver on each control plane server");
+                return;
+            }
+        }
+    }
+
+    async fn custom_resources(&mut self, longer: &Longer) {
         for group in ["traefik.io", "traefik.containo.us"] {
             let middlewares = ResourceRef::new(group, "v1alpha1", "middlewares", "Middleware");
             self.look_at_spec(&middlewares, of_middleware).await;
+            self.look(
+                &middlewares,
+                |object: &Custom<IgnoredAny>, namespace| {
+                    let found = longer.of_middleware(&object.metadata, namespace);
+                    found.into_iter().collect()
+                },
+                |object| &object.metadata,
+            )
+            .await;
         }
         for (resource, kind) in [
             ("buckets", "Bucket"),
@@ -709,22 +884,25 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
         }
         Err(error) => return unread(NAME, error, "the admission policies", bindings),
     };
-    let projects = match cluster.list::<Namespace>(None).await {
-        Ok(namespaces) => namespaces
-            .into_iter()
-            .filter(|n| {
-                n.metadata
-                    .labels
-                    .as_ref()
-                    .is_some_and(|labels| labels.contains_key("zeabur.com/project"))
-            })
-            .filter_map(|n| n.metadata.name)
-            .collect(),
+    let namespaces = match cluster.list::<Namespace>(None).await {
+        Ok(namespaces) => namespaces,
         Err(error) => {
             let read = ResourceRef::of::<Namespace>().listed_in(None);
             return unread(NAME, error, "the namespaces", read);
         }
     };
+    let is_project = |n: &&Namespace| {
+        let labels = n.metadata.labels.as_ref();
+        labels.is_some_and(|labels| labels.contains_key("zeabur.com/project"))
+    };
+    let name = |n: &Namespace| n.metadata.name.clone();
+    let projects = namespaces
+        .iter()
+        .filter(is_project)
+        .filter_map(name)
+        .collect();
+    let names: Vec<_> = namespaces.iter().filter_map(name).collect();
+    let longer = Longer::new(&projects, &names);
     let mut reader = Reader {
         cluster,
         projects,
@@ -742,21 +920,29 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
         system: domains_of_system,
     };
     reader
-        .look(&ResourceRef::of::<Service>(), of_service, |s| &s.metadata)
+        .look(
+            &ResourceRef::of::<Service>(),
+            |service, namespace| {
+                let mut found = of_service(service, namespace);
+                found.extend(longer.of_annotations(&service.metadata, namespace));
+                found
+            },
+            |s| &s.metadata,
+        )
         .await;
-    reader.routes(&hosts).await;
+    reader.routes(&hosts, &longer).await;
     reader.certificates(&hosts.system).await;
-    reader.custom_resources().await;
+    reader.custom_resources(&longer).await;
     reader.workloads().await;
 
-    let mut check = reader.check;
-    if check.status == Status::Warning {
-        check.add_fix(
+    if reader.check.status == Status::Warning {
+        reader.check.add_fix(
             "these objects still run, but a member could not create them now. Change each one, or \
              leave it if an administrator made it on purpose",
         );
     }
-    check
+    reader.held(&hosts.system).await;
+    reader.check
 }
 
 #[cfg(test)]
@@ -793,8 +979,17 @@ mod tests {
         object
     }
 
-    /// A cluster with the chart's policies, the project `shop`, the namespace `ops` that is no
-    /// project and the sign-in page at `login.example.com`.
+    /// The answer of `zeabur-system-hosts`.
+    fn refusal() -> zeabur_core::problem::Status {
+        serde_json::from_value(
+            json!({"status": "Failure", "code": 422, "reason": "Invalid",
+            "message": "ValidatingAdmissionPolicy 'zeabur-system-hosts' denied request"}),
+        )
+        .unwrap()
+    }
+
+    /// A cluster with the chart's policies, the project `shop`, the namespaces `ops` and `shop-b`
+    /// that are no projects and the sign-in page at `login.example.com`.
     fn cluster(objects: Vec<Value>) -> MemoryCluster {
         let served = |group, version, resource, kind, namespaced| {
             ServedResource::readable(group, version, resource, kind, namespaced)
@@ -814,6 +1009,7 @@ mod tests {
             namespaces: [
                 json!({"metadata": {"name": "shop", "labels": {"zeabur.com/project": "true"}}}),
                 json!({"metadata": {"name": "ops"}}),
+                json!({"metadata": {"name": "shop-b"}}),
             ]
             .map(|n| serde_json::from_value(n).unwrap())
             .into(),
@@ -849,12 +1045,67 @@ mod tests {
                 .chain(objects)
                 .map(|o| serde_json::from_value(o).unwrap())
                 .collect(),
+            create_refusals: [("Ingress".to_owned(), refusal())].into(),
             ..State::default()
         })
     }
 
     fn cases() -> Vec<(Value, &'static str)> {
-        route_cases().into_iter().chain(other_cases()).collect()
+        let cases = route_cases().into_iter().chain(other_cases());
+        cases.chain(name_cases()).collect()
+    }
+
+    /// Objects of `shop` with a name that Traefik reads like one of `shop-b`.
+    fn name_cases() -> Vec<(Value, &'static str)> {
+        let mut middleware = object("traefik.io/v1alpha1", "Middleware", "shop", &json!({}));
+        middleware["metadata"]["name"] = json!("b.x");
+        let ingress = |service: Value| {
+            object(
+                "networking.k8s.io/v1",
+                "Ingress",
+                "shop",
+                &json!({"rules": [{"host": "www.example.com", "http": {"paths": [
+                    {"pathType": "Prefix", "backend": {"service": service}}]}}]}),
+            )
+        };
+        let annotation = "traefik.ingress.kubernetes.io/service.serverstransport";
+        vec![
+            (
+                middleware,
+                "Middleware shop/b.x has a name that reads like one of the namespace shop-b",
+            ),
+            (
+                noted(
+                    object("v1", "Service", "shop", &json!({})),
+                    annotation,
+                    "shop-b-x@kubernetescrd",
+                ),
+                "Service shop/x has the annotation \
+                 traefik.ingress.kubernetes.io/service.serverstransport, which names an object like \
+                 one of the namespace shop-b",
+            ),
+            (
+                ingress(json!({"name": "b-web", "port": {"number": 80}})),
+                "Ingress shop/x leads to the Service b-web, whose name reads like one of the \
+                 namespace shop-b",
+            ),
+            (
+                ingress(json!({"name": "b", "port": {"name": "web-x"}})),
+                "Ingress shop/x leads to the Service b, whose name reads like one of the namespace \
+                 shop-b",
+            ),
+            (
+                object(
+                    "gateway.networking.k8s.io/v1",
+                    "HTTPRoute",
+                    "shop",
+                    &json!({"hostnames": ["www.example.com"],
+                        "rules": [{"backendRefs": [{"name": "b-web"}]}]}),
+                ),
+                "HTTPRoute shop/x leads to the Service b-web, whose name reads like one of the \
+                 namespace shop-b",
+            ),
+        ]
     }
 
     fn route_cases() -> Vec<(Value, &'static str)> {
@@ -1047,10 +1298,12 @@ mod tests {
                     "networking.k8s.io/v1",
                     "Ingress",
                     "shop",
-                    &json!({"rules": [{"host": "www.example.com"}]}),
+                    &json!({"rules": [{"host": "www.example.com", "http": {"paths": [
+                        {"pathType": "Prefix", "backend": {"service":
+                            {"name": "b", "port": {"name": "web"}}}}]}}]}),
                 ),
                 "traefik.ingress.kubernetes.io/router.middlewares",
-                "shop-a@kubernetescrd",
+                "shop-bx@kubernetescrd",
             ),
             owned(
                 object(
@@ -1092,6 +1345,29 @@ mod tests {
             });
             assert_eq!(project_rules(&cluster).await.findings, findings);
         }
+    }
+
+    #[tokio::test]
+    async fn a_domain_of_the_system_that_a_project_can_take_is_critical() {
+        let cluster = cluster(Vec::new());
+        cluster.update(|s| s.create_refusals.clear());
+        let check = project_rules(&cluster).await;
+        assert_eq!(check.status, Status::Critical);
+        assert_eq!(
+            check.findings,
+            [
+                "a project can use login.example.com, a domain of Zeabur's own services: \
+              kube-apiserver works with an old list of them"
+            ]
+        );
+        assert!(check.fix.unwrap().starts_with("restart kube-apiserver"));
+
+        cluster.update(|s| {
+            let warned = ["login.example.com".to_owned()].into();
+            s.write_warnings
+                .insert("Ingress/zeaburctl-doctor".to_owned(), warned);
+        });
+        assert_eq!(project_rules(&cluster).await.status, Status::Ok);
     }
 
     #[tokio::test]

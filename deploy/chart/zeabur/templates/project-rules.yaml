@@ -273,4 +273,104 @@ spec:
         dyn(oldObject.spec)[ref] == dyn(object.spec)[ref]))
       reason: Forbidden
       message: This object can use only an object store of the same namespace.
+---
+# Traefik names an object <namespace>-<name>, and a dot or several dashes become one dash. So a name
+# in `shop` that starts with `web-` reads like one in `shop-web`. The namespaces are the parameters:
+# the rule runs once for each, and only one whose name goes on from the project's own matters.
+# https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-crd/
+{{- $flat := "%s.replace('.', '-').split('-').filter(p, p != '').join('-')" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: zeabur-project-names
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+spec:
+  policyName: zeabur-project-names
+  validationActions: [Deny]
+  paramRef:
+    selector: {}
+    parameterNotFoundAction: Allow
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: zeabur-project-names
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+spec:
+  paramKind: { apiVersion: v1, kind: Namespace }
+  {{- include "zeabur.projectRule" . | nindent 2 }}
+    resourceRules:
+      - apiGroups: [traefik.io, traefik.containo.us]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [middlewares]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [ingresses]
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [httproutes]
+  variables:
+    - name: own
+      expression: {{ printf $flat "request.namespace" }} + '-'
+    - name: other
+      expression: {{ printf $flat "params.metadata.name" }} + '-'
+    - name: apart
+      expression: params.metadata.name == request.namespace || !variables.other.startsWith(variables.own)
+    - name: before
+      expression: "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+    - name: after
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    # The Services that a route leads to: Traefik names each one too, with its port at the end. The
+    # last word of a port's name is never part of the Service's.
+    {{- range $name, $of := dict "backends" "object" "backendsBefore" "oldObject" }}
+    - name: {{ $name }}
+      expression: >-
+        {{ $of }} == null || !(request.kind.kind in ['Ingress', 'HTTPRoute']) || !has({{ $of }}.spec.rules) ? dyn([]) :
+        request.kind.kind == 'Ingress'
+        ? dyn(dyn({{ $of }}).spec.rules.map(r, has(r.http)
+          ? r.http.paths.filter(p, has(p.backend.service)).map(p, p.backend.service.name +
+            (has(p.backend.service.port.name) && p.backend.service.port.name.contains('-')
+            ? '-' + p.backend.service.port.name.substring(0, p.backend.service.port.name.lastIndexOf('-')) : '')) : []))
+        : dyn(dyn({{ $of }}).spec.rules.map(r,
+          (has(r.backendRefs) ? r.backendRefs.map(b, b.name) : []) +
+          (has(r.filters) ? r.filters.filter(f, has(f.requestMirror)).map(f, f.requestMirror.backendRef.name) : [])))
+    {{- end }}
+  validations:
+    - expression: >-
+        variables.apart || request.kind.kind != 'Middleware' ||
+        !(variables.own + {{ printf $flat "object.metadata.name" }}).startsWith(variables.other)
+      reason: Forbidden
+      message: >-
+        With the project's name in front, this Middleware's name reads like one of another
+        namespace. Start the name with another word.
+    - expression: >-
+        variables.apart || variables.backends.all(names, names.all(name,
+        variables.backendsBefore.exists(old, name in old) ||
+        !(variables.own + {{ printf $flat "name" }}).startsWith(variables.other)))
+      reason: Forbidden
+      message: >-
+        With the project's name in front, the name of the Service reads like one of another
+        namespace. Lead this route to a Service whose name starts with another word.
+    - expression: >-
+        variables.apart || variables.after.all(k,
+        !(k.lowerAscii() in ['traefik.ingress.kubernetes.io/router.middlewares',
+        'traefik.ingress.kubernetes.io/router.tls.options',
+        'traefik.ingress.kubernetes.io/service.serverstransport',
+        'traefik.ingress.kubernetes.io/service.middlewares']) ||
+        (k in variables.before && variables.before[k] == variables.after[k]) ||
+        variables.after[k].split(',').all(n,
+        !({{ printf $flat "n.trim().split('@')[0]" }}).startsWith(variables.other)))
+      reason: Forbidden
+      message: >-
+        A Traefik annotation of this object names an object of another namespace, or one that reads
+        like it. Name one of this project whose name starts with another word.
 {{- end }}

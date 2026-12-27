@@ -131,12 +131,13 @@ for values in "$chart"/ci/*-values.yaml; do
   policies+=",zeabur-project-routes,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
   policies+=",zeabur-project-pods,Fail,pods/CREATE,deployments/statefulsets/daemonsets/CREATE/UPDATE,jobs/cronjobs/CREATE/UPDATE"
   policies+=",zeabur-project-object-storage,Fail,buckets/s3identities/s3credentials/s3policies/s3policybindings/CREATE/UPDATE"
-  for policy in services middlewares routes pods object-storage; do
+  policies+=",zeabur-project-names,Fail,middlewares/CREATE,services/CREATE/UPDATE,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
+  for policy in services middlewares routes pods object-storage names; do
     bindings+=",zeabur-project-$policy,Deny,"
   done
   policies+=",zeabur-system-hosts,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
   bindings+=",zeabur-system-hosts,Deny,zeabur,zeabur-system-hosts,Deny,zeabur-identity"
-  params="zeabur-system-hosts=Ingress"
+  params="zeabur-project-names=Namespace,zeabur-system-hosts=Ingress"
   if [[ "$(yq '.httpRoute.enabled // false' "$values")" == true ]]; then
     policies+=",zeabur-system-hosts-httproutes,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
     bindings+=",zeabur-system-hosts-httproutes,Deny,zeabur"
@@ -147,7 +148,7 @@ for values in "$chart"/ci/*-values.yaml; do
     "$policies"
   expect "$name" "$out" 'select(.kind == "ValidatingAdmissionPolicyBinding") | [.spec.policyName, (.spec.validationActions | join("/")), .spec.paramRef.namespace // ""] | join(",")' \
     "$bindings"
-  expect "$name" "$out" "[$vap | select(.metadata.name | test(\"^zeabur-system-hosts\")) | .metadata.name + \"=\" + .spec.paramKind.kind] | join(\",\")" \
+  expect "$name" "$out" "[$vap | select(.metadata.name | test(\"^zeabur-system-hosts|^zeabur-project-names$\")) | .metadata.name + \"=\" + .spec.paramKind.kind] | join(\",\")" \
     "$params"
   # Secret values and shells in containers belong to developers only. The registry client
   # forwards a port, and Zeabur binds it in the build registry's namespace only.

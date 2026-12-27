@@ -33,6 +33,7 @@ Kubernetes 的角色只能允许或拒绝整类对象。Chart 另外安装了准
 | Service | `externalIPs`、服务器自己在用的负载均衡器端口（例如 `22` 或 `6443`）、`svccontroller.k3s.cattle.io` 开头的 annotation，以及其他 Namespace 的 Traefik 配置 |
 | Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 开源版不认识的类型，以及其他 Namespace 的对象名称。错误页面只能来自同一个 Namespace 的 Service |
 | Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 选项、指向 Service 以外对象的 HTTPRoute、没有 host 的规则，以及 Zeabur 开源版和 Zeabur Identity 的域名（写在 cert-manager 的 annotation 里也不行） |
+| Traefik Middleware 的名称，以及路由指向的 Service 名称 | Traefik 会和其他 Namespace 混淆的名称。例如有 `shop-staging` 项目时，`shop` 项目不能使用 `staging-` 开头的名称 |
 | Pod 和工作负载 | `system-` 开头的 PriorityClass |
 | SeaweedFS 的存储桶和访问密钥 | 其他 Namespace 的对象存储 |
 
@@ -40,7 +41,7 @@ Kubernetes 的角色只能允许或拒绝整类对象。Chart 另外安装了准
 
 #### 策略安装前已有的对象
 
-策略安装前就在项目里的对象会继续运行，成员也还能修改这些对象的其他配置。安装或升级 chart 后，请管理员检查一次：
+策略安装前就在项目里的对象会继续运行，成员也还能修改这些对象的其他配置。之后才创建 `shop-staging` 这类项目时，原来的名称也一样能继续使用。安装或升级 chart 后，请管理员检查一次：
 
 1. 运行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。`project-rules` 这一项会列出每个对象，以及策略现在不接受的配置。
 2. 向项目成员确认这个对象的用途。项目确实需要那项配置时，保持原样即可。
@@ -441,6 +442,8 @@ kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
 ```
 
 `zeabur-system-hosts-zeabur-identity` 的修改方式相同。开启 `httpRoute.enabled` 时，也要检查 `zeabur-system-hosts-httproutes-zeabur`。
+
+卸载 chart 再重新安装，或把策略关闭再打开之后，请在每台控制平面服务器上重启 kube-apiserver。K3s 的命令是 `sudo systemctl restart k3s`。重启之前，策略可能保护不到 Zeabur 开源版和 Zeabur Identity 的域名。需要重启时，[`zeaburctl doctor`](./zeaburctl.mdx#doctor) 的 `project-rules` 会告诉你。
 
 ## 私下报告漏洞
 
