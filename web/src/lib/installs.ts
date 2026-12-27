@@ -12,6 +12,8 @@ export interface Install {
   id: string
   name: string
   action: Schemas.ComponentAction
+  /** The button the person used, before the refreshed catalog loses that distinction. */
+  change?: "update" | "applyChanges"
   values: Schemas.ComponentRequestValues
   /** The fields Zeabur takes over from other tools, as the person reviewed them. */
   takeOver: Schemas.TakeOver[]
@@ -20,8 +22,10 @@ export interface Install {
   /** The plan as last read. */
   plan?: Schemas.ComponentPlan
   running: boolean
-  /** A step of this run was written. */
-  wrote?: boolean
+  /** Writes confirmed during this run, in order. */
+  written?: Schemas.AppliedObject[]
+  /** The displayed plan predates the last failed read. */
+  unread?: boolean
   error?: Error
 }
 
@@ -35,14 +39,7 @@ const update = (id: string, change: Partial<Install>) => {
   installs.set(installs.get().map((i) => (i.id === id ? { ...i, ...next } : i)))
 }
 
-/** Whether reading the plan again changes nothing: it is done, or no step is due and nothing is on
- * its way. */
-const stopped = (plan: Schemas.ComponentPlan) => {
-  const states = [...plan.steps, ...plan.checks].map((s) => s.state)
-  return plan.done || states.includes("failed") || (!plan.next && !states.includes("waiting"))
-}
-
-type Job = Pick<Install, "id" | "name" | "action" | "values" | "takeOver" | "base">
+type Job = Pick<Install, "id" | "name" | "action" | "change" | "values" | "takeOver" | "base">
 
 export const settingsVersions = ({ releases }: Schemas.ComponentPlan) =>
   Object.fromEntries(releases.map((r) => [`${r.component}/${r.release}`, r.settingsVersion]))
@@ -61,29 +58,45 @@ export function startInstall(job: Job, reviewed: Schemas.ComponentPlan) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+function stopped(
+  error: unknown,
+  applying: boolean,
+  fresh?: Schemas.ComponentPlan,
+): Partial<Install> {
+  const failure = error instanceof Error ? error : new Error(String(error))
+  if (!fresh) return { error: failure, unread: true }
+  return { error: applying ? failure : undefined, unread: false, plan: fresh }
+}
+
 async function run({ id, action, values, takeOver }: Job, reviewed: Schemas.ComponentPlan) {
   const request = { action, values, takeOver, settingsVersions: settingsVersions(reviewed) }
   const read = () => planComponent(id, request)
-  try {
-    let plan = reviewed
-    // Stops early when the install was forgotten.
-    while (installOf(installs.get(), id)) {
-      const due = plan.next
-      plan = due
-        ? (await applyComponent(id, { ...request, ...reviewedStep(reviewed, due) })).plan
-        : await read()
-      request.settingsVersions = settingsVersions(plan)
-      update(id, { plan, error: undefined, ...(due && { wrote: true }) })
-      if (stopped(plan)) break
-      await sleep(POLL_MS)
+  let plan = reviewed
+  const written: Schemas.AppliedObject[] = []
+  while (installOf(installs.get(), id)) {
+    const due = plan.next
+    try {
+      if (due) {
+        const result = await applyComponent(id, { ...request, ...reviewedStep(reviewed, due) })
+        written.push(...(result.written ?? []))
+        plan = result.plan
+      } else {
+        plan = await read()
+      }
+    } catch (error) {
+      // A lost apply answer must never replay the request. Read once for a fresh review.
+      const fresh = await read().catch(() => undefined)
+      if (!due && fresh?.progress.next === "wait") {
+        plan = fresh
+      } else {
+        update(id, stopped(error, Boolean(due), fresh))
+        break
+      }
     }
-  } catch (error) {
-    // The plan shows what the cluster has now, for the person to review before they go on.
-    const plan = await read().catch(() => undefined)
-    update(id, {
-      error: error instanceof Error ? error : new Error(String(error)),
-      ...(plan && { plan }),
-    })
+    request.settingsVersions = settingsVersions(plan)
+    update(id, { plan, written: [...written] })
+    if (!plan.next && plan.progress.next !== "wait") break
+    await sleep(POLL_MS)
   }
   update(id, { running: false })
   // A new component can change any page: build requirements, metrics history, templates.
@@ -105,10 +118,4 @@ const reviewedStep = ({ catalogVersion, steps }: Schemas.ComponentPlan, id: stri
 export function dismissInstall(id: string) {
   if (installOf(installs.get(), id)?.running) return
   installs.set(installs.get().filter((i) => i.id !== id))
-}
-
-/** Steps written so far and in all, for the indicator. */
-export function progressOf(install: Install) {
-  const steps = install.plan?.steps ?? []
-  return { done: steps.filter((s) => s.state === "ready").length, total: steps.length }
 }

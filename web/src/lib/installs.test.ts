@@ -25,6 +25,12 @@ const { dismissInstall, installOf, installs, startInstall } = await import("@/li
 const plan = (done: boolean, state: Schemas.ComponentStep["state"] = "ready") =>
   componentPlan({
     done,
+    progress: {
+      component: "velero",
+      action: "install",
+      verdict: done ? "done" : state === "waiting" ? "waiting" : "failed",
+      next: state === "waiting" ? "wait" : undefined,
+    },
     steps: [{ id: "velero/velero", component: "velero", release: "velero", state, writes: [] }],
   })
 
@@ -151,6 +157,61 @@ describe("installs", () => {
     startInstall(job, reviewed)
     await settled()
     expect(installOf(installs.get(), "velero")?.values.velero?.secrets).toBeUndefined()
+  })
+
+  test("a failed refresh preserves the completed step and resumes only after review", async () => {
+    const next = { ...reviewed.steps[0], id: "velero/location", release: "location" }
+    const remaining = componentPlan({
+      next: next.id,
+      steps: [...plan(true).steps, next],
+      progress: {
+        component: "velero",
+        action: "install",
+        verdict: "needsReview",
+        step: next.id,
+        completed: ["velero/velero"],
+        next: "review",
+      },
+    })
+    const waiting = componentPlan({
+      ...remaining,
+      next: undefined,
+      steps: [...plan(true).steps, { ...next, state: "waiting" }],
+      progress: { ...remaining.progress, verdict: "waiting", next: "wait" },
+    })
+    let interrupted = true
+    now = () => {
+      if (interrupted) {
+        interrupted = false
+        return Promise.reject(new Error("refresh"))
+      }
+      return Promise.resolve(remaining)
+    }
+    answer = () => Promise.resolve({ plan: waiting })
+    startInstall(job, { ...reviewed, steps: [...reviewed.steps, next] })
+    await settled()
+    expect(installOf(installs.get(), job.id)?.plan).toEqual(remaining)
+    expect(installOf(installs.get(), job.id)?.error).toBeUndefined()
+    answer = () => Promise.resolve({ plan: plan(true) })
+    startInstall(job, remaining)
+    await settled()
+    expect(applied.map((r) => r.step.id)).toEqual(["velero/velero", "velero/location"])
+  })
+
+  test("a slow setup keeps polling when the next read recovers", async () => {
+    const waiting = plan(false, "waiting")
+    const done = plan(true)
+    now = () => {
+      now = () => {
+        now = () => Promise.resolve(done)
+        return Promise.resolve(waiting)
+      }
+      return Promise.reject(new Error("offline"))
+    }
+    startInstall(job, waiting)
+    await settled()
+    expect(installOf(installs.get(), job.id)?.plan).toEqual(done)
+    expect(applied).toEqual([])
   })
 
   test("a running install is not dismissed or started twice", () => {

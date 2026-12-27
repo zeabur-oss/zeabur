@@ -53,7 +53,7 @@ export function RemovalDialog({
   const { plan, error } = useRemovalPlan(id, takeOver)
   const conflicts = plan ? conflictsOf(plan) : []
   const remove = () => {
-    if (!plan) return
+    if (!plan?.next || error) return
     startInstall({ id, name, action: "remove", values: {}, takeOver }, plan)
     onStart()
   }
@@ -85,7 +85,7 @@ export function RemovalDialog({
               {t("components.takeOver")}
             </Button>
           ) : error ? null : (
-            <Button variant="destructive" size="sm" disabled={!plan} onClick={remove}>
+            <Button variant="destructive" size="sm" disabled={!plan?.next} onClick={remove}>
               {t("settings.removeCommand")}
             </Button>
           )}

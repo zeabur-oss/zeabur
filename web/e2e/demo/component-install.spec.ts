@@ -12,7 +12,10 @@ test("an install writes a step once, and then only reads what it waits for", asy
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
 
   // The demo has no helm-controller, so the chart stays as it was written.
-  await expect(drawer.getByText("Installing keda").first()).toBeVisible()
+  await expect(drawer.getByText("Waiting for KEDA to be ready").first()).toBeVisible()
+  await expect(drawer.getByText(/kube-system\/keda/)).toBeHidden()
+  await drawer.getByRole("button", { name: "Details", exact: true }).click()
+  await expect(drawer.getByText(/kube-system\/keda/).first()).toBeVisible()
   const reviewed = sent.plan
   await expect.poll(() => sent.plan, { timeout: 15_000 }).toBeGreaterThan(reviewed + 1)
   expect(sent.apply).toBe(1)

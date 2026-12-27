@@ -10188,6 +10188,12 @@ components:
           items:
             $ref: "#/components/schemas/Capability"
           description: "Each capability, sorted by name: existing (with evidence) or not (with what to install)."
+        unfinished:
+          type: array
+          items:
+            type: string
+          description: Zeabur installations with unfinished steps or installer evidence to inspect.
+          uniqueItems: true
     CatalogView:
       type: object
       description: The catalog release Zeabur reads.
@@ -12962,6 +12968,15 @@ components:
           - $ref: "#/components/schemas/Awaited"
             description: What it waits for, while it is `waiting`.
           - type: "null"
+    ComponentEvidence:
+      type: string
+      description: A read that did not succeed.
+      enum:
+      - release
+      - job
+      - pods
+      - log
+      - workloads
     ComponentForm:
       type: object
       description: What a component asks for, in catalog order.
@@ -13050,6 +13065,7 @@ components:
       type: object
       description: What installing or removing a component writes, and how far it has come.
       required:
+      - progress
       - action
       - catalogVersion
       - components
@@ -13102,6 +13118,9 @@ components:
           description: |-
             The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
             needs a value or has failed.
+        progress:
+          $ref: "#/components/schemas/ComponentProgress"
+          description: The safe summary for the page and terminal.
         releases:
           type: array
           items:
@@ -13124,6 +13143,68 @@ components:
           items:
             $ref: "#/components/schemas/ComponentWarning"
           description: What to know.
+    ComponentProgress:
+      type: object
+      description: Safe to print without the plan's values, YAML or cluster messages.
+      required:
+      - component
+      - action
+      - verdict
+      properties:
+        action:
+          $ref: "#/components/schemas/ComponentAction"
+          description: Requested change.
+        cause:
+          oneOf:
+          - $ref: "#/components/schemas/ChartJobFailure"
+            description: Installer diagnosis.
+          - type: "null"
+        check:
+          type:
+          - string
+          - "null"
+          description: Component and health check.
+        completed:
+          type: array
+          items:
+            type: string
+          description: Steps observed ready on this read, irrespective of who wrote them.
+        component:
+          type: string
+          description: Requested component.
+        next:
+          oneOf:
+          - $ref: "#/components/schemas/NextAction"
+            description: Suggested action. Only the plan can authorize a write.
+          - type: "null"
+        release:
+          type:
+          - string
+          - "null"
+          description: Release namespace and name.
+        retryFrom:
+          type:
+          - string
+          - "null"
+          description: First K3s release with retry in this minor series, where known.
+        step:
+          type:
+          - string
+          - "null"
+          description: Stable step id.
+        unreadable:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentEvidence"
+          description: Evidence the caller could not read.
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+          description: Current result.
+        waitsFor:
+          oneOf:
+          - $ref: "#/components/schemas/Awaited"
+            description: Object to wait for or inspect.
+          - type: "null"
     ComponentRef:
       type: object
       description: A catalogue component, as an install link names it.
@@ -17922,7 +18003,7 @@ components:
           description: "When Helm last wrote the record: its `modifiedAt` label, else `createdAt`."
         revision:
           type: integer
-          format: int32
+          format: int64
           description: The revision (`version` label).
           minimum: 0
         status:
@@ -20740,6 +20821,15 @@ components:
           - string
           - "null"
           description: The `StorageClass` of its disks; the cluster's default when left out.
+    NextAction:
+      type: string
+      description: What the administrator can do next.
+      enum:
+      - wait
+      - changeSettings
+      - review
+      - check
+      - updateKubernetes
     NodeAction:
       type: string
       description: What a plan changes on a node.
@@ -31888,6 +31978,18 @@ components:
             enum:
             - unknown
       description: Whether an active schedule makes its backups at its times.
+    Verdict:
+      type: string
+      description: What the first blocking step shows.
+      enum:
+      - running
+      - waiting
+      - failed
+      - failedAndTryingAgain
+      - needsInput
+      - needsReview
+      - resultUnknown
+      - done
     VerdictState:
       type: string
       description: The cluster's backups in one state. An open set.

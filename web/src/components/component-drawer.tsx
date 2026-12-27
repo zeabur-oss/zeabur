@@ -2,14 +2,14 @@
 // installs, updates or changes it.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link, useSearch } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, type Schemas, toProblem } from "@/api/client"
 import { clusterGapsQuery, componentPlanQuery } from "@/api/queries"
 import { planComponent } from "@/api/zeabur"
-import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
+import { progressQuery, useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
 import {
   keepEdits,
@@ -21,7 +21,7 @@ import {
 import {
   ChangedSettings,
   Conflicts,
-  Failures,
+  ProgressNotice,
   LogsLink,
   NotReady,
   UpgradeWarning,
@@ -32,6 +32,7 @@ import { ComponentSteps } from "@/components/component-steps"
 import { ComponentUsers } from "@/components/component-users"
 import { DocsLink } from "@/components/docs-link"
 import { LoadingRows } from "@/components/page"
+import { DetailsDisclosure } from "@/components/refused"
 import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
@@ -45,7 +46,12 @@ import {
   startInstall,
 } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
-import { type ComponentEntry, notHere, securityComponents } from "@/model/component-list"
+import {
+  type ComponentEntry,
+  notHere,
+  progressTitle,
+  securityComponents,
+} from "@/model/component-list"
 import {
   conflictsOf,
   isChanged,
@@ -127,15 +133,31 @@ function Frame({
   )
 }
 
-/** The first plan, before the person gives any value. */
-function useFirstPlan(id: string, installed: ComponentEntry["installed"], manageable: boolean) {
-  const { data, error, isLoading } = useQuery({
-    ...componentPlanQuery(id, { action: "install", takeOver: [] }),
-    enabled: manageable,
+/** Prefer this tab's install, then a checked plan, then the initial read. */
+function useCurrentPlan(
+  id: string,
+  installed: ComponentEntry["installed"],
+  manageable: boolean,
+  checked: Plan | undefined,
+) {
+  const { job, install, focus } = useJob(id)
+  const { data, error, isLoading, refetch } = useQuery({
+    ...progressQuery(id),
+    enabled: manageable && !job?.running,
   })
   // Someone installed it without Zeabur, and Zeabur refuses to change it.
   const foreign = installed?.installation?.source === "other" && isStatus(error, 409)
-  return { data, foreign, loading: isLoading, error: foreign || data ? null : error }
+  const plan = install?.plan ?? checked ?? data
+  return {
+    job,
+    install,
+    focus,
+    plan,
+    foreign,
+    loading: isLoading,
+    error: foreign ? null : error,
+    refetch,
+  }
 }
 
 function useDraft(
@@ -178,22 +200,21 @@ const changedBase = (base: Plan | undefined, error?: Error | null) =>
     ? base
     : undefined
 
-/** The plan to show, the values the person gives, and what applies them. The plan is the one this
- * tab last applied, else the last one checked, else the first one read. */
+/** Check the draft before applying it. */
 function useInstall({ component, installed }: ComponentEntry, manageable: boolean) {
   const { id, displayName: name } = component
-  const { job, install, focus } = useJob(id)
   // The last plan checked, and what the person let Zeabur take over in it.
   const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
-  const first = useFirstPlan(id, installed, manageable)
-  const plan = install?.plan ?? checked?.plan ?? first.data
+  const current = useCurrentPlan(id, installed, manageable, checked?.plan)
+  const { job, install, focus, plan } = current
   const { base, draft, setDraft } = useDraft(id, focus, install, plan)
+  const next = plan && nextOf(plan, installed, { changed: isChanged(plan, draft) })
   const check = useMutation({
     mutationFn: ({
       base,
       values,
       takeOver,
-    }: Pick<Install, "values" | "takeOver"> & { base: Plan; reviewOnly?: boolean }) =>
+    }: Pick<Install, "values" | "takeOver" | "change"> & { base: Plan; reviewOnly?: boolean }) =>
       planComponent(id, {
         action: "install",
         values,
@@ -201,8 +222,9 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
         settingsVersions: settingsVersions(base),
       }),
     onSuccess: (next, request) => {
+      dismissInstall(id)
       setChecked({ plan: next, takeOver: request.takeOver })
-      if (!request.reviewOnly && !needsDecision(next, plan))
+      if (!request.reviewOnly && next.next && !needsDecision(next, plan))
         startInstall({ id, name, action: "install", ...request }, next)
     },
   })
@@ -211,32 +233,38 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
     const taken = install?.takeOver ?? checked?.takeOver ?? []
     setDraft(draft)
     setChecked({ plan: seen, takeOver: taken })
-    dismissInstall(id)
     check.mutate({
       base: base ?? seen,
+      change: next && changeButtons[next],
       values: draft,
+      reviewOnly: !seen.next && conflictsOf(seen).length === 0,
       takeOver: [...taken, ...takeOverOf(conflictsOf(seen))],
     })
   }
   const review = (current: Plan, values: Values) => {
-    dismissInstall(id)
     setDraft(values, current)
     setChecked({ plan: current, takeOver: [] })
     check.mutate({ base: current, values, takeOver: [], reviewOnly: true })
   }
-  const error = [job?.error, check.error, first.error].find(Boolean)
+  const retry = () => {
+    if (current.error) return () => void current.refetch()
+    if (!install?.unread && !check.error) return undefined
+    return plan ? () => review(base ?? plan, draft) : () => void current.refetch()
+  }
+  const error = [check.error, job?.error, current.error].find(Boolean)
   return {
     job,
     plan,
     changed: useChanged(id, changedBase(base, error), job),
     review,
-    next: plan && nextOf(plan, installed, attemptOf(plan, draft, install)),
+    next,
+    retry: retry(),
     focus,
-    foreign: first.foreign,
+    foreign: current.foreign,
     draft,
     setDraft,
     submit,
-    loading: first.loading,
+    loading: current.loading,
     checking: check.isPending,
     // An installed component that misses a value says so at once.
     tried: Boolean(checked ?? installed?.installation),
@@ -252,7 +280,7 @@ function useChanged(id: string, base: Plan | undefined, job: Install | undefined
     staleTime: 0,
     refetchOnWindowFocus: false,
   })
-  return base && { base, current, saved: Boolean(job?.wrote) }
+  return base && { base, current, saved: Boolean(job?.written?.length) }
 }
 
 /** What this tab last installed or removed, and its install if that was the last. */
@@ -265,12 +293,6 @@ function useJob(id: string) {
   )
   return { job, focus, install: job !== finished && job?.action === "install" ? job : undefined }
 }
-
-/** How the values compare with what the cluster holds, and how the last install went. */
-const attemptOf = (plan: Plan, draft: Values, install: Install | undefined) => ({
-  changed: isChanged(plan, draft),
-  stopped: Boolean(install?.error),
-})
 
 type Installing = ReturnType<typeof useInstall>
 
@@ -356,13 +378,25 @@ function Body({
   const plan = install.job?.running ? undefined : install.plan
   const installation = entry.installed?.installation
   const warnings = warningsOf(plan, installation !== undefined)
+  const fields = useRef<HTMLDivElement>(null)
+  const openSettings = () => {
+    const input =
+      fields.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      fields.current?.querySelector<HTMLElement>(
+        'input:enabled, textarea:enabled, [role="combobox"]',
+      )
+    if (input && plan && !isOtherRefused(plan, install.draft)) input.focus()
+    else onOther()
+  }
   return (
     <>
-      <Standing entry={entry} install={install} />
+      <Standing entry={entry} install={install} onSettings={openSettings} nameOf={nameOf} />
       <Purpose component={component} />
       {installation ? <InPlace installation={installation} foreign={install.foreign} /> : null}
       <Warnings warnings={warnings} component={component} nameOf={nameOf} />
-      <Settings install={install} />
+      <div ref={fields} className="contents">
+        <Settings install={install} />
+      </div>
       {installation ? <InUse id={component.id} onClose={onClose} /> : null}
       <ComponentFacts entry={entry} plan={install.plan} warnings={warnings} />
       <Links component={component} onOther={plan && onOther} />
@@ -428,17 +462,28 @@ function InPlace({
 
 /** What is wrong, under way or to decide; nothing for a component that is fine. */
 function Standing({
-  entry: { installed },
+  entry: { installed, component },
   install: { job, plan, error, changed, draft },
+  onSettings,
+  nameOf,
 }: {
   entry: ComponentEntry
   install: Installing
+  onSettings: () => void
+  nameOf: (id: string) => string
 }) {
   if (changed) return <ChangedSettings {...changed} draft={draft} />
   return (
     <>
-      <Refusals plan={plan} error={error} />
-      <Progress job={job} checked={plan} />
+      <Refusals plan={plan} error={error} written={job?.written} />
+      <Progress
+        job={job}
+        checked={plan}
+        installed={installed}
+        name={component.displayName}
+        onSettings={onSettings}
+        nameOf={nameOf}
+      />
       {installed?.word === "down" ? <Down workload={installed.down} /> : null}
       {plan && !job?.running ? (
         <Conflicts writes={conflictsOf(plan)} optional={Boolean(installed?.installation)} />
@@ -448,15 +493,54 @@ function Standing({
 }
 
 /** What keeps the plan from running: the steps an update needs first, else the error. */
-function Refusals({ plan, error }: Pick<Installing, "plan" | "error">) {
+function Refusals({
+  plan,
+  error,
+  written,
+}: Pick<Installing, "plan" | "error"> & Pick<Install, "written">) {
   const problem = error && toProblem(error)
+  const denied = problem && readRefused(problem, written)
+  if (denied) return <DeniedRead denied={denied} />
   return (
     <>
       {upgradesOf(plan, problem).map((summary) => (
         <UpgradeWarning key={summary.key} summary={summary} />
       ))}
-      {problem && !isUpgrade(problem) ? <Problem error={error} /> : null}
+      {problem && !isUpgrade(problem) ? (
+        <Problem
+          error={error}
+          problem={{ ...problem, applied: [...(written ?? []), ...(problem.applied ?? [])] }}
+        />
+      ) : null}
     </>
+  )
+}
+
+function readRefused(problem: ReturnType<typeof toProblem>, written: Install["written"]) {
+  const denied = problem.denied
+  return denied &&
+    !written?.length &&
+    !problem.applied?.length &&
+    !problem.unknown &&
+    ["get", "list"].includes(denied.verb)
+    ? denied
+    : undefined
+}
+
+function DeniedRead({ denied }: { denied: Schemas.Denied }) {
+  const t = useT()
+  return (
+    <Sheet>
+      <Entry health="warn" title={t("components.word.unread")}>
+        <p>{t("refused.ask")}</p>
+        <DetailsDisclosure label={t("components.details")}>
+          <p className="type-meta wrap-anywhere" translate="no">
+            {denied.verb} {[denied.resource, denied.group].filter(Boolean).join(".")}{" "}
+            {[denied.namespace, denied.name].filter(Boolean).join("/")}
+          </p>
+        </DetailsDisclosure>
+      </Entry>
+    </Sheet>
   )
 }
 
@@ -503,19 +587,37 @@ function PlanLoading() {
 
 /** The install or removal of this tab: its steps while it runs, why it stopped, or what a removal
  * left. `checked`: the plan that says how an earlier install stopped. */
-function Progress({ job, checked }: { job: Install | undefined; checked: Plan | undefined }) {
+function Progress({
+  job,
+  checked,
+  installed,
+  name,
+  onSettings,
+  nameOf,
+}: {
+  job: Install | undefined
+  checked: Plan | undefined
+  installed: ComponentEntry["installed"]
+  name: string
+  onSettings: () => void
+  nameOf: (id: string) => string
+}) {
   const t = useT()
   const plan = job ? job.plan : checked
   if (!plan) return null
-  if (job?.running) return <ComponentSteps plan={plan} />
-  if (!plan.done) return <Failures plan={plan} />
-  if (plan.action === "install") return null
+  const title = progressTitle(
+    t,
+    { ...plan.progress, change: job?.change },
+    name,
+    installed?.installation,
+  )
   return (
     <>
-      <p className="type-body text-main" role="status">
-        {t("components.removed")}
-      </p>
-      <Leftovers items={plan.leftovers} />
+      <ProgressNotice plan={plan} title={title} onSettings={onSettings} />
+      {plan.steps.length > 1 || plan.checks.length ? (
+        <ComponentSteps plan={plan} summary={{ title, nameOf }} />
+      ) : null}
+      {plan.action === "remove" && plan.done ? <Leftovers items={plan.leftovers} /> : null}
     </>
   )
 }
@@ -595,9 +697,15 @@ function OtherFooter({ onBack, onApply }: { onBack: () => void; onApply: () => v
   )
 }
 
+const changeButtons: Partial<Record<Next, Install["change"]>> = {
+  save: "applyChanges",
+  applyChanges: "applyChanges",
+  update: "update",
+}
+
 const labels: Record<Exclude<Next, "update">, Parameters<ReturnType<typeof useT>>[0]> = {
   install: "settings.installCommand",
-  reinstall: "components.reinstall",
+  review: "components.review",
   takeOver: "components.takeOver",
   continue: "components.continue",
   applyChanges: "components.applyChanges",
@@ -616,7 +724,7 @@ function Footer(props: FooterProps) {
   const { job } = props.install
   if (props.install.changed)
     return <KeepChanges {...props.install} changed={props.install.changed} />
-  if (job?.running) return <Running action={job.action} />
+  if (job?.running) return <Running />
   return (
     <>
       <RemoveOrNote {...props} />
@@ -650,18 +758,24 @@ function KeepChanges({
   )
 }
 
-function Running({ action }: { action: Install["action"] }) {
+function Running() {
   const t = useT()
   return (
     <p className="mr-auto flex items-center gap-2 type-body text-secondary" role="status">
       <StatusDot health="progress" />
-      {t(action === "install" ? "components.installingHere" : "components.removingHere")}
+      {t("components.canClose")}
     </p>
   )
 }
 
-function NextStep({ entry, install: { plan, next, submit, checking } }: FooterProps) {
+function NextStep({ entry, install: { plan, next, submit, checking, retry } }: FooterProps) {
   const t = useT()
+  if (retry)
+    return (
+      <Button size="sm" loading={checking} disabled={checking} onClick={retry}>
+        {t("common.retry")}
+      </Button>
+    )
   if (!plan || !next) return null
   const installation = entry.installed?.installation
   const update = installation && updateOf(installation)

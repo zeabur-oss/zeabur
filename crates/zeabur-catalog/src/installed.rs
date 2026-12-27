@@ -154,6 +154,14 @@ mod tests {
         assert_eq!(compare("41.7.0", "41.7.1"), ComponentUpgrade::BehindPatch);
         assert_eq!(compare("42.0.0", "41.7.1"), ComponentUpgrade::Ahead);
         assert_eq!(compare("main", "41.7.1"), ComponentUpgrade::Unknown);
+        assert_eq!(
+            compare("41.7.1+up41.7.0", "41.7.1"),
+            ComponentUpgrade::Current
+        );
+        assert_eq!(
+            compare("41.7.0+up41.6.1", "41.7.1"),
+            ComponentUpgrade::BehindPatch
+        );
     }
 
     #[test]

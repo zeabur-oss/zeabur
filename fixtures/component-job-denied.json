@@ -1,0 +1,7 @@
+{
+  "verb": "get",
+  "group": "batch",
+  "resource": "jobs",
+  "namespace": "kube-system",
+  "name": "helm-install-cert-manager"
+}

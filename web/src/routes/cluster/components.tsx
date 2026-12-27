@@ -25,6 +25,7 @@ import {
   idleMemory,
   installableOf,
   installedOf,
+  progressTitle,
   notHere,
 } from "@/model/component-list"
 import { Forbidden } from "@/routes/cluster/forbidden"
@@ -208,9 +209,13 @@ function InstalledRow({ entry }: { entry: Installed }) {
     <li className="relative flex min-h-14 items-center gap-x-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover @3xl:grid @3xl:grid-cols-component @3xl:gap-x-6">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
         <Named component={component} />
-        <State installed={installed} className="type-meta @3xl:hidden" />
+        <State
+          name={component.displayName}
+          installed={installed}
+          className="type-meta @3xl:hidden"
+        />
       </div>
-      <State installed={installed} className="hidden @3xl:flex" />
+      <State name={component.displayName} installed={installed} className="hidden @3xl:flex" />
       <span className="hidden text-right text-secondary tabular-nums @3xl:block">
         {idle === undefined ? "—" : memory(idle)}
       </span>
@@ -224,9 +229,11 @@ function InstalledRow({ entry }: { entry: Installed }) {
 
 /** The state of a component, and the workload to blame when it is down. */
 function State({
-  installed: { word, health, down },
+  name,
+  installed: { word, health, down, progress, installation },
   className,
 }: {
+  name: string
   installed: Installed["installed"]
   className: string
 }) {
@@ -235,7 +242,9 @@ function State({
     <div className={cn("flex min-w-0 gap-2", className)}>
       <StatusDot health={health} className="mt-1 @3xl:mt-1.5" />
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-main">{t(`components.word.${word}`)}</span>
+        <span className="text-main">
+          {progress ? progressTitle(t, progress, name, installation) : t(`components.word.${word}`)}
+        </span>
         {down ? (
           <span className="type-meta text-secondary">
             <NotReady workload={down} />
@@ -251,7 +260,10 @@ function RowAction({ entry: { component, installed } }: { entry: Installed }) {
   const t = useT()
   const install = useOpenComponent()
   if (installed.down) return <LogsLink workload={installed.down} />
-  const label = nextStep[installed.word]
+  const label =
+    installed.word === "unread" || (installed.progress && installed.word === "incomplete")
+      ? "components.view"
+      : nextStep[installed.word]
   if (!label) return null
   return (
     <Button variant="outline" size="sm" onClick={() => install(component.id)}>

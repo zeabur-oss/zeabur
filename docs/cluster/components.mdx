@@ -56,14 +56,38 @@ The component's namespaces get the Pod Security level that Zeabur Catalog declar
 
 ### Install
 
-Click **Install**. If Zeabur OSS finds something you haven't seen yet, such as databases that would restart, it shows that first and waits for you to click again. Zeabur OSS writes one step at a time with your account, and starts the next step once the one before it is ready. The browser tab drives the install, so keep Zeabur OSS open in it until every step and health check shows **Ready**. A step in progress names the object it waits for. You can close the panel and use other pages meanwhile: a line at the bottom of the page shows the step, and clicking it opens the panel again. Closing or reloading the tab asks first, because it stops the install between two steps.
+Click **Install**. If a new change needs your approval, such as restarting a database, Zeabur OSS shows it and waits for you to click again. It uses your account to apply one step at a time. Each step must be ready before the next one starts. You can close the panel, but keep the browser tab open until you see **Installed**. The browser asks before closing or reloading the tab because that can stop the installation between steps.
 
-An install that stopped shows **Install not finished** on the components page. Any cluster administrator can click **Continue** to go on from where it stopped; enter the component's values again if it asks for them. If an install fails, the panel shows the cause, what to check and **Install again**.
+If a refresh fails, click **Try again** to read progress. After a reload, the panel shows what the cluster holds now. Review any remaining changes before continuing.
 
 </Step>
 </Steps>
 
 If the panel says the component wasn't installed by Zeabur OSS, Zeabur OSS leaves it alone. Upgrade or remove it with the tool that installed it.
+
+## Inspect progress and continue
+
+Open **Cluster** → **Components** and select the component. The panel shows what's happening, the cause when known and what to do next. Reloading the page checks the cluster again without applying changes.
+
+- **Installing** or **Waiting for cert-manager to be ready**. Keep the tab open. For longer plans, the line at the bottom shows your place, such as **Step 2 of 5**. Click it to reopen the panel.
+- **Install failed**. Check the cause. Click **View logs** if available.
+- **Install failed, trying again automatically**. The cluster has started another attempt. You don't need to start one.
+- **Fill in the missing settings**. Click **Open settings** and complete the required fields.
+- **Can't confirm the installation finished**. Ask a cluster administrator who can read the missing information to check. Expand **Details** for the step, Helm release and object the step is waiting for.
+- **Changes to review**. Check the remaining steps and settings. If you didn't get a response last time, check which changes took effect. Then click **Continue** or **Apply changes** when offered.
+
+If the panel recommends a K3s update, [upgrade K3s with Zeatend](../upgrade/steps.mdx#upgrade-kubernetes-with-zeatend) to the version shown or a later patch in the same series. If no version is shown, ask a cluster administrator to check that `HelmChartConfig` accepts `retry` for `failurePolicy`. Return to the panel to review and apply the changes.
+
+Cluster administrators can also check progress in a terminal with the same account. These commands can run dry runs without applying changes.
+
+```sh
+zeaburctl components status cert-manager
+zeaburctl components status cert-manager --output json
+zeaburctl components status cert-manager --action remove
+zeaburctl doctor
+```
+
+`status` lists each fact on its own line, including the current step, what it's waiting for, the cause and what to do next. Use `--output json` for scripts or `--action remove` to check a removal. `doctor` summarizes unfinished installations and gives the command for details.
 
 ## Change a component's values
 
@@ -244,7 +268,7 @@ CrowdSec finds attacks in Traefik's access log and can only read it as JSON. In 
 
 ### Troubleshoot an installation
 
-The failed step shows the cause and time. Check the current release and ready workloads before trying again. If another tool deployed the release after the failure, check who manages it first. Retrying can overwrite that deployment.
+Read the cause in the component panel. Open **Details** to check the step and the Helm release. If another tool deployed the component after the failure, check who manages it first. Applying changes can overwrite that deployment.
 
 If the installer could not pull its image, check that the nodes can reach the registry and have access to the image. If the chart is missing, check the repository and version. For a field conflict, check which tool owns the field before changing its configuration.
 

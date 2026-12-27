@@ -1,5 +1,7 @@
-import type { Page, Request } from "@playwright/test"
+import type { Locator, Page, Request } from "@playwright/test"
 
+import denied from "../../../fixtures/component-job-denied.json" with { type: "json" }
+import scenes from "../../../fixtures/component-progress.json" with { type: "json" }
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
@@ -83,16 +85,30 @@ async function openLogs(page: Page, changed: (plan: Plan, request: Request) => P
   )
   await page.route("**/api/v1/cluster/components/victoria-logs/apply", (route) => {
     applied.push(route.request())
-    return route.fulfill({ json: { plan: changed(plan, route.request()), writes: [] } })
+    return route.fulfill({ json: { plan: changed(plan, route.request()), written: [] } })
   })
   await page.goto("/cluster/components")
   await page.getByRole("button", { name: "VictoriaLogs" }).click()
   return { drawer: page.getByRole("dialog", { name: "VictoriaLogs" }), applied }
 }
 
+const lastState = {
+  waiting: { verdict: "waiting", next: "wait" },
+  failed: { verdict: "failed", next: "check" },
+  ready: { verdict: "done", next: undefined },
+  pending: { verdict: "needsReview", next: "review" },
+} as const
+
 /** The plan with the state of its last step. */
 const withLast = (plan: Plan, patch: Partial<Schemas.ComponentStep>): Plan => ({
   ...plan,
+  next: patch.state === "pending" ? plan.next : undefined,
+  progress: {
+    ...plan.progress,
+    step: plan.steps.at(-1)?.id,
+    ...lastState[patch.state ?? "pending"],
+    cause: patch.chart?.job?.failure,
+  },
   steps: plan.steps.map((step, i) =>
     i === plan.steps.length - 1 ? { ...step, ...patch } : { ...step, state: "ready" },
   ),
@@ -116,7 +132,12 @@ test("install starts at once with the chosen values and goes on when the drawer 
   expect(JSON.stringify(applied[0]?.postDataJSON())).toContain('"30d"')
 
   await drawer.getByRole("button", { name: "Close" }).click()
-  await expect(installed(page).filter({ hasText: "VictoriaLogs" })).toContainText("Installing")
+  await expect(installed(page).filter({ hasText: "VictoriaLogs" })).toContainText(
+    "Waiting for VictoriaLogs to be ready",
+  )
+  await expect(page.getByRole("button", { name: "VictoriaLogs" }).getByRole("status")).toHaveText(
+    "Waiting for VictoriaLogs to be ready, Step 2 of 2",
+  )
 })
 
 test("leaving a stored Secret blank sends no replacement", async ({ page }) => {
@@ -158,9 +179,7 @@ test("leaving a stored Secret blank sends no replacement", async ({ page }) => {
   expect(request.values?.[component]?.secrets).toBeUndefined()
 })
 
-test("a failed install says why and what to check, and tries again from the same place", async ({
-  page,
-}) => {
+test("a failed install names the cause without offering a no-op retry", async ({ page }) => {
   const { drawer, applied } = await openLogs(page, (plan, request) =>
     request.url().endsWith("/apply")
       ? withLast(plan, {
@@ -177,18 +196,41 @@ test("a failed install says why and what to check, and tries again from the same
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
   await expect(drawer).toContainText("The installer couldn't pull its image")
   await expect(drawer).toContainText("can reach the image registry")
-  await expect(drawer.getByRole("link", { name: "View logs" })).toBeVisible()
-  await drawer.getByRole("button", { name: "Install again" }).click()
-  await expect.poll(() => applied.length).toBeGreaterThan(1)
+  await expect(drawer.getByRole("link", { name: "View logs" })).toBeHidden()
+  await expect(drawer.getByRole("button", { name: "Install again" })).toBeHidden()
+  expect(applied[0]?.postDataJSON().step.id).toBeTruthy()
 })
 
 test("an install that failed before the page opened still says why", async ({ page }) => {
   const { drawer, applied } = await openLogs(page, (plan) =>
-    withLast(plan, { state: "failed", message: "The chart needs a newer Kubernetes." }),
+    withLast(plan, {
+      state: "failed",
+      message: "private cluster message",
+      chart: {
+        job: { name: "helm-install-logs", namespace: "kube-system", failure: "chartNotFound" },
+        workloads: 0,
+        readyWorkloads: 0,
+        deployedOutside: false,
+      },
+    }),
   )
-  await expect(drawer).toContainText("The chart needs a newer Kubernetes.")
-  await expect(drawer.getByRole("button", { name: "Install again" })).toBeVisible()
+  await expect(drawer).toContainText("The requested package or version wasn't found")
+  await expect(drawer.getByRole("link", { name: "View logs" })).toBeVisible()
+  await expect(drawer).not.toContainText("private cluster message")
+  await expect(drawer.getByRole("button", { name: "Install again" })).toBeHidden()
   expect(applied).toHaveLength(0)
+})
+
+test("Open settings opens this component's YAML when there are no form fields", async ({
+  page,
+}) => {
+  const { drawer, applied } = await openLogs(page, (plan) => {
+    const failed = withLast(plan, { state: "failed" })
+    return { ...failed, forms: {}, progress: { ...failed.progress, next: "changeSettings" } }
+  })
+  await drawer.getByRole("button", { name: "Open settings" }).click()
+  await expect(drawer.locator(".cm-content").first()).toBeVisible()
+  expect(applied).toEqual([])
 })
 
 test("another tool's values stay until the person chooses Zeabur's", async ({ page }) => {
@@ -255,7 +297,12 @@ test("a component that K3s installed says who updates it, without a button to ch
 })
 
 /** The component, installed by Zeabur and running. */
-async function alreadyInstalled(page: Page, component: string, displayName: string) {
+async function alreadyInstalled(
+  page: Page,
+  component: string,
+  displayName: string,
+  unfinished: string[] = [],
+) {
   const response = await page.request.get("/api/v1/cluster/capabilities")
   const list = (await response.json()) as Schemas.CapabilityList
   const installations = [{ component, displayName, running: true, source: "zeabur" as const }]
@@ -263,6 +310,7 @@ async function alreadyInstalled(page: Page, component: string, displayName: stri
     route.fulfill({
       json: {
         ...list,
+        unfinished,
         items: list.items.map((capability) =>
           capability.components.some((c) => c.id === component)
             ? { ...capability, existing: true, installations }
@@ -429,4 +477,156 @@ test("a stale drawer shows both copy counts and keeps the typed one for review",
   expect(latest.releases.find((r) => r.release === "longhorn")?.layer).toMatchObject({
     defaultSettings: { defaultReplicaCount: 3 },
   })
+})
+
+async function serveProgress(page: Page, progress: Schemas.ComponentProgress) {
+  const { component, verdict, completed, step, waitsFor } = progress
+  const settings = verdict === "needsInput" ? await installPlan(page, component) : undefined
+  const ids = new Set([...(completed ?? []), ...(step ? [step] : [])])
+  const steps = [...ids].map((id) => ({
+    id,
+    component,
+    release: id.split("/")[1],
+    writes: [],
+    state: completed?.includes(id)
+      ? "ready"
+      : verdict === "failed"
+        ? "failed"
+        : waitsFor
+          ? "waiting"
+          : "pending",
+    waitsFor: id === step ? waitsFor : undefined,
+    chart:
+      id === step && waitsFor?.kind === "Job"
+        ? {
+            job: {
+              name: waitsFor.name,
+              namespace: waitsFor.namespace,
+              failure: progress.cause,
+            },
+            workloads: 0,
+            readyWorkloads: 0,
+            deployedOutside: false,
+          }
+        : undefined,
+  }))
+  await page.route(`**/cluster/components/${component}/plan`, (route) =>
+    route.fulfill({
+      json: {
+        progress,
+        steps,
+        components: [component],
+        action: "install",
+        catalogVersion: "0.8.0",
+        checks: [],
+        warnings: [],
+        releases: settings?.releases ?? [],
+        forms: settings?.forms ?? {},
+        secrets: settings?.secrets ?? [],
+        leftovers: [],
+        done: verdict === "done",
+        next: verdict === "needsReview" ? step : undefined,
+      },
+    }),
+  )
+}
+
+async function checkNext(drawer: Locator, name: string) {
+  if (name === "abort") {
+    await expect(drawer).toContainText("將 K3s 更新到 v1.36.3 或同系列更新的版本，再回來套用變更。")
+    await expect(drawer.getByRole("link", { name: /K3s/ })).toHaveAttribute(
+      "href",
+      /upgrade\/steps\/#/,
+    )
+  }
+  if (name === "releaseDenied") await expect(drawer).toContainText("管理員")
+  if (name === "needsInput") {
+    await drawer.getByRole("button", { name: "開啟設定" }).click()
+    await expect(drawer.getByRole("textbox", { name: "OAuth 用戶端 ID" })).toBeFocused()
+  }
+
+  if (name === "logDenied") await expect(drawer).toContainText("更新 K3s 後，再回來套用變更。")
+}
+
+test.describe("component progress", () => {
+  test.use({ locale: "zh-TW" })
+  const verdicts = {
+    running: "正在安裝",
+    waiting: "正在等待 cert-manager 就緒",
+    failed: "安裝失敗",
+    failedAndTryingAgain: "安裝失敗，正在自動重試",
+    needsInput: "需要填寫設定",
+    needsReview: "還有變更要套用",
+    resultUnknown: "無法確認是否安裝完成",
+    done: "已安裝",
+  } satisfies Record<Schemas.Verdict, string>
+
+  test("jobDenied", async ({ page }) => {
+    await alreadyInstalled(page, "cert-manager", "cert-manager", ["cert-manager"])
+    await page.route("**/cluster/components/cert-manager/plan", (route) =>
+      route.fulfill({
+        status: 403,
+        json: {
+          type: "/problems/forbidden",
+          title: "Forbidden",
+          kind: "forbidden",
+          summary: { key: "problem.summary.forbidden" },
+          status: 403,
+          detail: "private cluster message",
+          fix: "",
+          denied,
+        },
+      }),
+    )
+    await page.goto("/cluster/components?component=cert-manager")
+    const drawer = page.getByRole("dialog")
+    const details = drawer.getByRole("button", { name: "詳細資料" })
+    await expect(details).toHaveAttribute("aria-expanded", "false")
+    await expect(drawer.getByText(/kube-system/)).toBeHidden()
+    await details.click()
+    await expect(drawer.getByText(/kube-system\/helm-install-cert-manager/)).toBeVisible()
+    await expect(page.locator("main li").filter({ hasText: "cert-manager" }).first()).toContainText(
+      "無法更新進度",
+    )
+    await expect(drawer).not.toContainText("private cluster message")
+    await expect(drawer.getByRole("button", { name: "再試一次" })).toBeEnabled()
+  })
+
+  // Use the same observations as the API and CLI, including after a reload.
+  for (const [name, scene] of Object.entries(scenes)) {
+    test(name, async ({ page }) => {
+      const progress = scene as Schemas.ComponentProgress
+      const { component, verdict, step, waitsFor } = progress
+      const displayName =
+        component === "cert-manager" ? "cert-manager" : "Tailscale Kubernetes operator"
+      await alreadyInstalled(page, component, displayName, verdict === "done" ? [] : [component])
+      await serveProgress(page, progress)
+      const writes: string[] = []
+      page.on("request", (request) => {
+        if (request.url().endsWith("/apply")) writes.push(request.url())
+      })
+      await page.goto(`/cluster/components?component=${component}`)
+      const drawer = page.getByRole("dialog")
+      await expect(drawer).toContainText(verdicts[verdict])
+      if (verdict !== "done")
+        await expect(
+          page.locator("main li").filter({ hasText: displayName }).first(),
+        ).toContainText(verdicts[verdict])
+      const details = drawer.getByRole("button", { name: "詳細資料" })
+      await expect(details).toHaveAttribute("aria-expanded", "false")
+      const raw = /cert-manager\/|tailscale-operator\/|kube-system|JobRunning|pods\/log/
+      expect(await drawer.innerText()).not.toMatch(raw)
+      await checkNext(drawer, name)
+      await details.click()
+      if (step) await expect(drawer.getByText(step, { exact: true }).first()).toBeVisible()
+      if (waitsFor?.reason) await expect(drawer.getByText(waitsFor.reason)).toBeVisible()
+      if (name === "logDenied") {
+        await expect(drawer).toContainText("get pods/log")
+        await expect(drawer.getByRole("link", { name: "檢視日誌" })).toBeHidden()
+      }
+      await page.reload()
+      await expect(drawer).toContainText(verdicts[verdict])
+      expect(writes).toEqual([])
+    })
+  }
 })

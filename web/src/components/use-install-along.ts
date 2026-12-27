@@ -12,7 +12,9 @@ export function useInstallAlong(id: string, name: string) {
     const request = { action: "install" as const, values: {}, takeOver: [] }
     void planComponent(id, request).then(
       (plan) =>
-        needsDecision(plan, undefined) ? open(id) : startInstall({ id, name, ...request }, plan),
+        !plan.next || needsDecision(plan, undefined)
+          ? open(id)
+          : startInstall({ id, name, ...request }, plan),
       () => open(id),
     )
   }

@@ -67,7 +67,14 @@ describe("the installed components", () => {
     expect(words([capability("databases", ["moco"], [left])], [])).toEqual([])
   })
 
-  test("what this tab does to a component is its state", () => {
+  test("a refused plan leaves the installation unread even when its workloads are healthy", () => {
+    const capabilities = [capability("image-updates", ["keel"], [installation("keel")])]
+    expect(words(capabilities, [{ component: "keel" }], [["keel", "unread"]])).toEqual([
+      ["keel", "unread", "warn"],
+    ])
+  })
+
+  test("the observed verdict survives a drawer close", () => {
     const capabilities = [
       capability("image-updates", ["keel"]),
       capability("config-reload", ["reloader"], [installation("reloader")]),
@@ -78,9 +85,9 @@ describe("the installed components", () => {
         capabilities,
         [{ component: "reloader" }],
         [
-          ["keel", { action: "install", state: "running" }],
-          ["reloader", { action: "remove", state: "running" }],
-          ["moco", { action: "install", state: "stopped" }],
+          ["keel", { action: "install", verdict: "running" }],
+          ["reloader", { action: "remove", verdict: "running" }],
+          ["moco", { action: "install", verdict: "failed" }],
         ],
       ),
     ).toEqual([

@@ -1,9 +1,8 @@
-//! `zeaburctl components export`: Zeabur Catalog components' manifests or Helm commands, to
-//! install them on a cluster. The text comes from Zeabur Catalog's API
-//! ([`zeabur_catalog::install`]), and ends with the objects Zeabur adds to the component; no
-//! cluster is read.
+//! Read a component plan or export its installation instructions.
 
+mod status;
 use clap::{Subcommand, ValueEnum};
+pub(crate) use status::{finding, read};
 use zeabur_catalog::api::Snapshot;
 use zeabur_catalog::install::{InstallError, InstallFormat, guide};
 
@@ -26,6 +25,8 @@ enum ComponentsCommand {
     /// own objects for the component (its alert rules, Zeabur Proxy's access to the logs) come
     /// last; apply them once the component is installed.
     Export(ExportArgs),
+    /// Inspect the current plan without applying it (cluster administrators only).
+    Status(status::Args),
 }
 
 #[derive(Debug, clap::Args)]
@@ -59,8 +60,11 @@ impl Format {
     }
 }
 
-pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), Failure> {
-    let ComponentsCommand::Export(export) = &args.command;
+pub(crate) async fn run(args: &ComponentsArgs, format: output::Format) -> Result<(), Failure> {
+    let export = match &args.command {
+        ComponentsCommand::Status(args) => return status::run(args, format).await,
+        ComponentsCommand::Export(export) => export,
+    };
     let (snapshot, _) = crate::catalog::read(false)
         .await
         .map_err(Failure::unreachable)?;
@@ -127,7 +131,9 @@ mod tests {
 
     fn export(args: &[&str]) -> ExportArgs {
         let cli = Cli::try_parse_from(["components", "export"].iter().chain(args)).unwrap();
-        let ComponentsCommand::Export(export) = cli.command;
+        let ComponentsCommand::Export(export) = cli.command else {
+            unreachable!()
+        };
         export
     }
 
