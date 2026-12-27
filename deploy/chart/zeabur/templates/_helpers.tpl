@@ -214,3 +214,20 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/*
+The part every policy for the objects of a project starts with (templates/project-rules.yaml). It
+ends inside `matchConstraints`, where the policy's `resourceRules` follow.
+*/}}
+{{- define "zeabur.projectRule" -}}
+failurePolicy: Fail
+matchConditions:
+  - name: not-a-manager
+    expression: >-
+      !authorizer.group('').resource('namespaces').namespace(request.namespace)
+      .name(request.namespace).check('zeabur-manage').allowed()
+matchConstraints:
+  namespaceSelector:
+    matchExpressions:
+      - { key: zeabur.com/project, operator: Exists }
+{{- end }}

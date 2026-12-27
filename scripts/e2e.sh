@@ -295,6 +295,9 @@ if kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
 fi
 echo "domains: the system namespaces keep theirs"
 
+# --- What an object in a project may ask for (the chart's templates/project-rules.yaml) --------------
+"$root/scripts/e2e-project-rules.sh"
+
 # --- Memory when idle -----------------------------------------------------------------------------
 # Of the `ci` build (scripts/build-image.sh); release-smoke.sh records the release build's.
 anonymous=$(idle_memory "$namespace")

@@ -123,8 +123,19 @@ for values in "$chart"/ci/*-values.yaml; do
     "[select(.kind == \"ClusterRole\") | .metadata.name as \$n | .rules[] | select(.resources[] == \"namespaces\") | .verbs[] | select(. != \"get\" and . != \"list\") | \$n + \" \" + .] | join(\",\")" \
     "zeabur-project-developer-rules patch"
   # With an HTTPRoute for Zeabur, a second policy keeps its domains, which no Ingress holds.
-  policies="zeabur-project-namespace,Fail,namespaces/UPDATE,zeabur-system-hosts,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
-  bindings="zeabur-project-namespace,Deny,,zeabur-system-hosts,Deny,zeabur,zeabur-system-hosts,Deny,zeabur-identity"
+  policies="zeabur-project-namespace,Fail,namespaces/UPDATE"
+  bindings="zeabur-project-namespace,Deny,"
+  # What an object in a project can't ask for (templates/project-rules.yaml).
+  policies+=",zeabur-project-services,Fail,services/CREATE/UPDATE"
+  policies+=",zeabur-project-middlewares,Fail,middlewares/CREATE/UPDATE"
+  policies+=",zeabur-project-routes,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
+  policies+=",zeabur-project-pods,Fail,pods/CREATE,deployments/statefulsets/daemonsets/CREATE/UPDATE,jobs/cronjobs/CREATE/UPDATE"
+  policies+=",zeabur-project-object-storage,Fail,buckets/s3identities/s3credentials/s3policies/s3policybindings/CREATE/UPDATE"
+  for policy in services middlewares routes pods object-storage; do
+    bindings+=",zeabur-project-$policy,Deny,"
+  done
+  policies+=",zeabur-system-hosts,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
+  bindings+=",zeabur-system-hosts,Deny,zeabur,zeabur-system-hosts,Deny,zeabur-identity"
   params="zeabur-system-hosts=Ingress"
   if [[ "$(yq '.httpRoute.enabled // false' "$values")" == true ]]; then
     policies+=",zeabur-system-hosts-httproutes,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
@@ -254,6 +265,80 @@ out=$(render -f "$chart/ci/minimal-values.yaml" --set memberRoles.enabled=false)
 expect "memberRoles=false" "$out" '[select(.kind == "ClusterRole" or .metadata.name == "zeabur-project-namespace")] | length' 0
 expect "memberRoles=false" "$out" \
   'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_MEMBER_ROLES") | .value' false
+
+# Every kind a Developer may write. For a new one, look at each of its fields first: what does it
+# reach outside the project, by itself or through its controller? Add what it must not reach to
+# templates/project-rules.yaml and docs/reference/security.mdx, and then the kind here.
+out=$(render -f "$chart/ci/minimal-values.yaml")
+known=$(sort <<'EOF'
+apps/daemonsets
+apps/deployments
+apps/deployments/scale
+apps/statefulsets
+apps/statefulsets/scale
+autoscaling/horizontalpodautoscalers
+barmancloud.cnpg.io/objectstores
+batch/cronjobs
+batch/jobs
+builder.zeabur.com/builds
+core/configmaps
+core/namespaces
+core/persistentvolumeclaims
+core/pods
+core/pods/attach
+core/pods/ephemeralcontainers
+core/pods/exec
+core/pods/portforward
+core/secrets
+core/serviceaccounts
+core/services
+dragonflydb.io/dragonflies
+gateway.networking.k8s.io/httproutes
+k8s.mariadb.com/backups
+k8s.mariadb.com/mariadbs
+k8s.mariadb.com/sqljobs
+k8up.io/backups
+k8up.io/podconfigs
+k8up.io/restores
+k8up.io/schedules
+moco.cybozu.com/backuppolicies
+moco.cybozu.com/mysqlclusters
+mongodbcommunity.mongodb.com/mongodbcommunity
+networking.k8s.io/ingresses
+networking.k8s.io/networkpolicies
+operator.victoriametrics.com/vmalertmanagerconfigs
+policy/poddisruptionbudgets
+postgresql.cnpg.io/backups
+postgresql.cnpg.io/clusters
+postgresql.cnpg.io/scheduledbackups
+psmdb.percona.com/perconaservermongodbbackups
+psmdb.percona.com/perconaservermongodbrestores
+psmdb.percona.com/perconaservermongodbs
+seaweed.seaweedfs.com/buckets
+seaweed.seaweedfs.com/s3credentials
+seaweed.seaweedfs.com/s3identities
+seaweed.seaweedfs.com/s3policies
+seaweed.seaweedfs.com/s3policybindings
+seaweed.seaweedfs.com/seaweeds
+traefik.io/middlewares
+EOF
+)
+# The Developer role, and what it gathers.
+written=$(yq -o=json -I=0 '.' <<<"$out" | jq -rs '
+  .[] | select(.kind == "ClusterRole")
+  | select(.metadata.name == "zeabur-project-developer-rules"
+      or .metadata.labels["zeabur.com/aggregate-to-zeabur-project-developer"] == "true")
+  | .rules[]? | select(any(.verbs[]; IN("get", "list", "watch") | not))
+  | (.apiGroups[] | if . == "" then "core" else . end) + "/" + .resources[]' | sort -u)
+[[ "$written" == "$known" ]] ||
+  fail "the kinds a Developer may write changed: $(diff <(echo "$known") <(echo "$written") | grep '^[<>]' | tr '\n' ' ')"
+# An administrator's own ports join the ones no project may open.
+expect "projectRules.reservedLoadBalancerPorts" \
+  "$(render -f "$chart/ci/minimal-values.yaml" --set 'projectRules.reservedLoadBalancerPorts={9100,9200}')" \
+  '[select(.kind == "ValidatingAdmissionPolicy" and .metadata.name == "zeabur-project-services") | .spec.validations[].expression | select(test("51821, 9100, 9200\\]"))] | length' 1
+expect "projectRules=false" "$(render -f "$chart/ci/minimal-values.yaml" --set projectRules.enabled=false)" \
+  '[select(.kind | test("^ValidatingAdmissionPolicy")) | .metadata.name] | unique | join(",")' \
+  zeabur-project-namespace,zeabur-system-hosts,zeabur-system-hosts-zeabur,zeabur-system-hosts-zeabur-identity
 
 # Without systemHosts, projects may use any domain.
 out=$(render -f "$chart/ci/minimal-values.yaml" --set systemHosts.enabled=false)

@@ -38,10 +38,17 @@ spec:
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
         resources: [httproutes]
-  # An update that keeps `spec` passes, so an older route can still get labels or finalizers.
+  # An update that keeps `spec` and the annotations below passes, so an older route can still get
+  # labels or finalizers.
   matchConditions:
     - name: spec-changed
-      expression: request.operation == 'CREATE' || object.spec != oldObject.spec
+      expression: >-
+        request.operation == 'CREATE' || object.spec != oldObject.spec ||
+        (has(object.metadata.annotations) && object.metadata.annotations.exists(k,
+        k.lowerAscii() in ['cert-manager.io/alt-names', 'cert-manager.io/common-name',
+        'traefik.ingress.kubernetes.io/router.pathmatcher'] &&
+        !(has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations &&
+        oldObject.metadata.annotations[k] == object.metadata.annotations[k])))
   variables:
     - name: ingress
       expression: request.kind.kind == 'Ingress'
@@ -52,12 +59,19 @@ spec:
         namespaceObject.metadata.labels['zeabur.com/platform'] == 'true'
     - name: owner
       expression: request.namespace == params.metadata.namespace
-    # The domains of the request and of the parameter, as lists of host lists.
+    - name: annotations
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    # The domains of the request and of the parameter, as lists of host lists. cert-manager asks for
+    # a certificate for the names in two annotations too.
+    # https://cert-manager.io/docs/usage/ingress/#supported-annotations
     - name: claims
       expression: >-
         variables.ingress
         ? [has(object.spec.rules) ? object.spec.rules.filter(r, has(r.host)).map(r, r.host) : []] +
-          (has(object.spec.tls) ? object.spec.tls.filter(t, has(t.hosts)).map(t, t.hosts) : [])
+          (has(object.spec.tls) ? object.spec.tls.filter(t, has(t.hosts)).map(t, t.hosts) : []) +
+          ['cert-manager.io/alt-names', 'cert-manager.io/common-name']
+          .filter(k, k in variables.annotations)
+          .map(k, variables.annotations[k].replace('"', '').split(',').map(h, h.trim().lowerAscii()))
         : [has(object.spec.hostnames) ? object.spec.hostnames : []]
     - name: taken
       expression: >-
@@ -88,6 +102,30 @@ spec:
       message: >-
         Add a hostname to this HTTPRoute. Without one it takes every domain of its listener,
         Zeabur's own included.
+    # Some versions of Traefik put these values between backticks into the text of their rule.
+    # https://doc.traefik.io/traefik/reference/routing-configuration/http/routing/rules-and-priority/
+    - expression: >-
+        variables.system || !variables.ingress || !has(object.spec.rules) ||
+        object.spec.rules.all(r, !has(r.http) || r.http.paths.all(p, !has(p.path) || !p.path.contains('`')))
+      reason: Invalid
+      message: Remove the backtick from the paths of this Ingress.
+    - expression: >-
+        variables.system || variables.ingress || !has(object.spec.rules) ||
+        object.spec.rules.all(r, !has(r.matches) || r.matches.all(m,
+        (!has(m.path) || !has(m.path.value) || !m.path.value.contains('`')) &&
+        (!has(m.headers) || m.headers.all(h, !h.value.contains('`'))) &&
+        (!has(m.queryParams) || m.queryParams.all(q, !q.name.contains('`') && !q.value.contains('`')))))
+      reason: Invalid
+      message: Remove the backtick from the paths, headers and query parameters of this HTTPRoute.
+    # Traefik reads the name of an annotation in any case.
+    - expression: >-
+        variables.system || !variables.ingress || variables.annotations.all(k,
+        k.lowerAscii() != 'traefik.ingress.kubernetes.io/router.pathmatcher' ||
+        variables.annotations[k] in ['Path', 'PathPrefix', 'PathRegexp'])
+      reason: Invalid
+      message: >-
+        Set the annotation traefik.ingress.kubernetes.io/router.pathmatcher to Path, PathPrefix or
+        PathRegexp.
     {{- end }}
     - expression: >-
         variables.owner || !variables.claims.exists(c, c.exists(h, variables.taken.exists(t,
