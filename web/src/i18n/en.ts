@@ -5837,7 +5837,7 @@ export const en = {
   "sentence.problem.conflict.fix.inUse": () => "Delete them first, then remove it again.",
   "sentence.problem.conflict.fix.removeFirst": () => "Remove them first, then remove it again.",
   "sentence.problem.conflict.fix.alreadyExists": () =>
-    "Delete them first, or deploy into another project.",
+    "Deploy into another project, or use another name if you can set it.",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "Wait until it runs; its logs and events say why it doesn't.",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "Try again in a moment.",

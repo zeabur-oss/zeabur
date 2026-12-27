@@ -5273,7 +5273,8 @@ export const zhCN: Messages = {
     "请先把这些对象转换成新 CRD 仍支持的版本，从 CRD 的 status.storedVersions 移除旧版本，再检查一次变更。",
   "sentence.problem.conflict.fix.inUse": () => "先删除这些对象，再重新移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "先移除这些对象，再重新移除。",
-  "sentence.problem.conflict.fix.alreadyExists": () => "先删除这些对象，或部署到其他项目。",
+  "sentence.problem.conflict.fix.alreadyExists": () =>
+    "部署到其他项目。可以自己命名时，也可以换一个名称。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器开始运行。如果一直没有运行，容器的日志和事件会说明原因。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍后重试。",

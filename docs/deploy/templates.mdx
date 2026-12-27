@@ -96,7 +96,7 @@ To restore settings, open the installed template and choose an earlier version u
 
 ## Troubleshooting
 
-- Name already exists: Templates use fixed names. If the project has an object with one of these names that the template didn't create, such as a secret, the form lists them and nothing is deployed. Delete or rename it, or deploy to another project.
+- Name already exists: Templates use fixed names. If the project has an object with one of these names that the template didn't create, such as a secret, the form lists them and nothing is deployed. Deploy to another project. Another application may use the object, so don't delete it. A secret, for example, can hold that application's passwords.
 - Field format doesn't match: The required format appears below the field. Update the value to match, then deploy again.
 - The form says the cluster doesn't support an object type: A required component isn't installed or is still starting. Check its status on the **Components** page.
 
