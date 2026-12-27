@@ -3,6 +3,7 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import { clusterToolsQuery } from "@/api/cluster-tools"
 import { useClusterAdmin } from "@/components/gate"
+import { ToolsOff } from "@/components/tools-off"
 import { useT } from "@/i18n"
 import { toolsNotice } from "@/model/terminal"
 import { openClusterKubectl } from "@/lib/dock"
@@ -16,7 +17,7 @@ export function OpenClusterKubectl() {
   const tools = useQuery({ ...clusterToolsQuery, enabled: admin })
   if (!admin) return null
   const notice = toolsNotice(tools.data, tools.error)
-  if (notice) return <p className="text-sm text-secondary">{t(notice)}</p>
+  if (notice) return <ToolsOff notice={notice} />
   if (!tools.data?.available) return null
   return (
     <Button variant="outline" size="sm" onClick={() => openClusterKubectl()}>

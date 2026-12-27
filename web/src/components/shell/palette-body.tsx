@@ -138,8 +138,7 @@ export function PaletteBody() {
     })
   if (current && place.project) items.push(...verbs(place.project, current, "action"))
   const project = place.project
-  if (project && !tools.isError && tools.data?.available)
-    items.push(toolsItem(t, g.actions, project))
+  if (project && tools.data?.available) items.push(toolsItem(t, g.actions, project))
   if (added && adds)
     items.push(
       ...addItems(

@@ -12,14 +12,14 @@ import { ToolsPods } from "@/components/dock/tabs"
 import { EmptyPage } from "@/components/empty-page"
 import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
 import { toolsNotice } from "@/model/terminal"
-import { clusterToolsQuery } from "@/api/cluster-tools"
-import { useOpenTerminal, useOwnTerminal } from "@/components/open-terminal"
+import { useOpenTerminal, useServerShell } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { refusedAmong, UnreadKinds } from "@/components/refused"
 import { nodeReady, serverState } from "@/components/server-state"
 import { ServiceIcon } from "@/components/service-icon"
 import { plainReason, StatusDot } from "@/components/status"
+import { ToolsOff } from "@/components/tools-off"
 import { useI18n, useT } from "@/i18n"
 import { openDatabaseShell, openKubectl, openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
@@ -139,9 +139,7 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
         />
       ) : null}
       <PlacePanel>
-        {notice && choice?.kind !== "servers" ? (
-          <p className="text-sm text-secondary">{t(notice)}</p>
-        ) : null}
+        {choice?.kind === "servers" ? null : <ToolsOff notice={notice} />}
         {[view, databases]
           .map(unreadWhy)
           .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
@@ -260,10 +258,8 @@ function Servers() {
   const t = useT()
   const nodes = useQuery(nodesQuery)
   const open = useOpenTerminal()
-  const local = useOwnTerminal()
-  const tools = useQuery({ ...clusterToolsQuery, enabled: !local })
-  const notice = toolsNotice(tools.data, tools.error)
-  if (!local && notice) return <p className="text-sm text-secondary">{t(notice)}</p>
+  const { ready, notice } = useServerShell()
+  if (notice) return <ToolsOff notice={notice} />
   if (nodes.isPending) return <LoadingRows label={t("common.loading")} rows={3} />
   if (isUnread(nodes)) return <Problem error={nodes.error} />
   return (
@@ -273,11 +269,7 @@ function Servers() {
         return (
           <li key={node.name}>
             <ConnectRow
-              onConnect={
-                nodeReady(node) && (local || tools.data?.available)
-                  ? () => open.server(node.name)
-                  : undefined
-              }
+              onConnect={ready && nodeReady(node) ? () => open.server(node.name) : undefined}
             >
               <StatusDot health={health} />
               <RowText name={<span translate="no">{node.name}</span>}>

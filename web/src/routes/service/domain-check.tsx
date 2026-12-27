@@ -44,6 +44,7 @@ export function DomainCheck(props: Props) {
   const uptime = useQuery(uptimeQuery(project, [url], props.shown))
   const domain = uptime.data?.domains[0]
   const read = uptime.data && domain ? { uptime: uptime.data, domain } : undefined
+  const unread = read?.uptime.historyUnavailable
   return (
     <Group
       id="domain-check"
@@ -56,18 +57,7 @@ export function DomainCheck(props: Props) {
           <Problem error={uptime.error} />
         </Padded>
       ) : null}
-      {read?.uptime.historyUnavailable === "disabled-by-admin" ? (
-        <Padded>
-          <HistoryOff />
-        </Padded>
-      ) : null}
-      {read?.uptime.metricsError ? (
-        <Note>
-          {t(
-            read.uptime.historyUnavailable === "denied" ? "history.denied" : "history.unavailable",
-          )}
-        </Note>
-      ) : null}
+      {unread && unread !== "empty" ? <Unread reason={unread} /> : null}
       {read?.domain.check ? <Running {...props} {...read} /> : null}
       {read && !read.domain.check ? <Off {...props} {...read} /> : null}
     </Group>
@@ -221,17 +211,22 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
   ) : null
 }
 
+/** Why the check has no history to show. */
+function Unread({ reason }: { reason: "disabled-by-admin" | "denied" | "unavailable" }) {
+  const t = useT()
+  if (reason !== "disabled-by-admin") return <Note>{t(`history.${reason}`)}</Note>
+  return (
+    <Padded>
+      <HistoryOff />
+    </Padded>
+  )
+}
+
 function History({ project, url, range, onRange, shown }: Props) {
   const t = useT()
   const history = useQuery(uptimeHistoryQuery(project, url, range, shown))
   const reason = history.data?.historyUnavailable
-  if (reason === "denied" || reason === "unavailable") return <Note>{t(`history.${reason}`)}</Note>
-  if (reason === "disabled-by-admin")
-    return (
-      <Padded>
-        <HistoryOff />
-      </Padded>
-    )
+  if (reason && reason !== "empty") return <Unread reason={reason} />
   const error = unreadWhy(history) ?? history.data?.metricsError
   if (error)
     return (
@@ -254,15 +249,9 @@ function History({ project, url, range, onRange, shown }: Props) {
             onChange={onRange}
           />
         </div>
-        {reason === "empty" ? (
-          <Note>{t("history.empty")}</Note>
-        ) : history.data ? (
-          <Responses history={history.data} />
-        ) : (
-          <Skeleton className="h-44 w-full" />
-        )}
+        {history.data ? <Responses history={history.data} /> : <Skeleton className="h-44 w-full" />}
       </div>
-      {history.data && reason !== "empty" ? <Events history={history.data} /> : null}
+      {history.data ? <Events history={history.data} /> : null}
     </>
   )
 }
@@ -270,6 +259,7 @@ function History({ project, url, range, onRange, shown }: Props) {
 function Responses({ history }: { history: Schemas.UptimeHistory }) {
   const t = useT()
   const trend = useCheckTrend(history)
+  if (history.historyUnavailable === "empty") return <Note>{t("history.empty")}</Note>
   return trend ? (
     <Trend {...trend} legend={false} />
   ) : (
@@ -285,6 +275,7 @@ function Events({ history }: { history: Schemas.UptimeHistory }) {
   const events = checkEvents(history)
   const shown = all ? events : events.slice(0, SHOWN)
   const more = events.length - shown.length
+  if (history.historyUnavailable === "empty") return null
   if (events.length === 0) return <Note>{t("check.noOutage")}</Note>
   return (
     <>

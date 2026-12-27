@@ -18,6 +18,7 @@ import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { ToolsOff } from "@/components/tools-off"
 import { useI18n, useT } from "@/i18n"
 import { clearInput, openClusterKubectl, openKubectl, updateShell, type DockTab } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
@@ -346,18 +347,7 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
   }, [tab.asked, data])
 
   if (tools.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
-  const notice = toolsNotice(tools.data, tools.error)
-  if (notice) return <p className="p-4 text-sm text-secondary">{t(notice)}</p>
-  if (!tools.data) return <Problem error={tools.error} />
-  if (!tools.data.available)
-    return (
-      <EmptyPage
-        icon={TerminalWindowIcon}
-        title={t("tools.localTitle")}
-        text={t("sentence.problem.badRequest.fix.toolsLocally")}
-        framed
-      />
-    )
+  if (!tools.data?.available) return <NoTools notice={toolsNotice(tools.data, tools.error)} />
   if (shownPod)
     return (
       <>
@@ -384,6 +374,19 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
         <ToolsPods project={project} pods={pods} onOpen={attach} />
       ) : null}
     </div>
+  )
+}
+
+function NoTools({ notice }: { notice: ReturnType<typeof toolsNotice> }) {
+  const t = useT()
+  if (notice) return <ToolsOff notice={notice} className="p-4" />
+  return (
+    <EmptyPage
+      icon={TerminalWindowIcon}
+      title={t("tools.localTitle")}
+      text={t("sentence.problem.badRequest.fix.toolsLocally")}
+      framed
+    />
   )
 }
 
