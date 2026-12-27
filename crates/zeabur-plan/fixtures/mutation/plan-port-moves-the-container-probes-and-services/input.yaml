@@ -39,6 +39,7 @@ metadata:
   name: web-public-8080
   namespace: demo
   resourceVersion: "9"
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 spec:
   type: LoadBalancer
   selector: {app.kubernetes.io/name: web}

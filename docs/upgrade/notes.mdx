@@ -9,12 +9,24 @@ If you're skipping versions, start at the version you run now and read every sec
 
 ## v0.3 → v0.4.0
 
-Deleting or stopping something now removes only what Zeabur OSS made for it. One kind of object from v0.3 doesn't say who made it, so it stays behind:
+Deleting or stopping something now removes only what Zeabur OSS made for it. Two kinds of objects from v0.3 don't say who made them, so they stay behind:
 
 - **The Secret of your own certificate**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
 
   ```sh
   kubectl -n <project> delete secret <secret>
+  ```
+
+- **Ports opened before v0.3.14** stay open. You can still see their addresses, but there's no **Close** button. To close a port, delete its Service.
+
+  ```sh
+  kubectl -n <project> delete service <service>-public-<port>
+  ```
+
+  To bring back **Close** instead, label the Service. If the workload's name isn't `<service>`, use the workload's name as the label value.
+
+  ```sh
+  kubectl -n <project> label service <service>-public-<port> zeabur.com/service=<service>
   ```
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
