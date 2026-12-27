@@ -2119,8 +2119,24 @@ impl Cluster for MemoryCluster {
                     return Err(invalid("Secret is immutable"));
                 }
             }
+            // The entry has the time of the patch. The patched fields stay with their manager.
+            if let WriteBody::JsonPatch(_) | WriteBody::MergePatch(_) = &request.body {
+                own(
+                    &mut object,
+                    crate::port::FIELD_MANAGER,
+                    "Update",
+                    &json!({}),
+                    state.now,
+                );
+            }
             if let WriteBody::Apply(body) = &request.body {
-                own(&mut object, crate::port::FIELD_MANAGER, "Apply", body);
+                own(
+                    &mut object,
+                    crate::port::FIELD_MANAGER,
+                    "Apply",
+                    body,
+                    state.now,
+                );
             }
             if let WriteBody::ApplyAs {
                 field_manager,
@@ -2132,7 +2148,7 @@ impl Cluster for MemoryCluster {
                 object: body,
             } = &request.body
             {
-                own(&mut object, field_manager, "Apply", body);
+                own(&mut object, field_manager, "Apply", body, state.now);
             }
             if request.dry_run {
                 state.dry_runs += 1;
@@ -2724,7 +2740,7 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
     clippy::disallowed_methods,
     reason = "fieldsV1 is a trie of field paths with no schema, over an object of any kind"
 )]
-fn own(object: &mut Value, manager: &str, operation: &str, body: &Value) {
+fn own(object: &mut Value, manager: &str, operation: &str, body: &Value, now: i64) {
     /// The fields of `value`; a mapping is its fields, and an empty one has none.
     fn fields(value: &Value) -> Value {
         let map = value.as_object().into_iter().flatten();
@@ -2754,6 +2770,7 @@ fn own(object: &mut Value, manager: &str, operation: &str, body: &Value) {
     let entry = json!({
         "manager": manager,
         "operation": operation,
+        "time": k8s_openapi::jiff::Timestamp::from_second(now).ok(),
         "fieldsType": "FieldsV1",
         "fieldsV1": fields(&set),
     });
