@@ -131,7 +131,6 @@ export const locationName = (data: Data, location: Schemas.VeleroLocation) =>
 function brokenLocation(data: Data): Schemas.VeleroLocation | undefined {
   const locations = (listItems(data.locations) ?? []).filter((l) => !l.error)
   const failed = listItems(data.backups)?.find((b) => b.name === data.verdict.backup)
-  if (data.verdict.state === "failed" && failed?.failure !== "locationUnavailable") return undefined
   const used = failed?.location ?? mainSchedule(data)?.location
   return (
     locations.find((l) => l.phase === "Unavailable" && l.name === used) ??
@@ -210,9 +209,9 @@ export function causeOf(data: Data, rows: readonly ProjectRow[], read: boolean):
   const kind = kindOf(data, failing, unread)
   const schedule = mainSchedule(data)
   const stopped = live.filter((r) => !schedule || covers(schedule, r.project))
-  const location = brokenLocation(data)
+  const location = kind === "location" ? brokenLocation(data) : undefined
   return {
-    kind: location && kind === "failed" ? "location" : kind,
+    kind,
     tone: TONES[kind],
     location: location && {
       name: locationName(data, location),

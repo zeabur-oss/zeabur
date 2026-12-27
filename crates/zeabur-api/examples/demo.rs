@@ -1920,6 +1920,7 @@ fn state() -> State {
         .chain(alerting())
         .chain(cluster_issuers())
         .chain(edited_chart())
+        .chain(longhorn_install())
         .chain([helm_chart_config_crd()])
         .collect(),
         // The metrics store where Zeabur's recommendation installs it.
@@ -3468,7 +3469,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 })
                 .collect();
             let mut values = Vec::new();
-            let mut first_oom = None;
             for t in (start..=end).step_by(usize::try_from(step).unwrap_or(1)) {
                 if t < run.from || t > run.to || (!run.pod.ready && t > end - 40 * 60) {
                     continue;
@@ -3482,9 +3482,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 );
                 let cycle = (t + phase) / period;
                 let killed = leaks && (t - step + phase) / period != cycle;
-                if killed && first_oom.is_none() {
-                    first_oom = Some(t);
-                }
                 let value = if promql.contains("container_cpu_usage_seconds_total") {
                     cpu_request * cpu_share * walk * daily / 1000.0
                 } else if promql.contains("container_memory_working_set_bytes") {
@@ -3497,10 +3494,10 @@ fn store(path: &str) -> Result<Value, Status> {
                             * noise.next().mul_add(0.08, 0.9)
                             * daily.mul_add(0.05, 0.97)
                     }
-                } else if promql.contains("restarts_total") {
-                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
+                } else if promql.contains("OOMKilled") {
+                    f64::from(u8::from(killed))
                 } else {
-                    f64::from(u8::from(first_oom.is_some()))
+                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
                 };
                 values.push(json!([t, value.to_string()]));
             }
@@ -3964,6 +3961,44 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
         ]);
     }
     series
+}
+
+/// `ZEABUR_DEMO_LONGHORN`: a cluster that can keep more copies.
+fn longhorn_install() -> Vec<DynamicObject> {
+    use zeabur_catalog_engine::steps::{ChartRelease, chart_object, dynamic, label_release};
+
+    if std::env::var_os("ZEABUR_DEMO_LONGHORN").is_none() {
+        return Vec::new();
+    }
+    let catalog = zeabur_catalog::api::fixture().expect("demo catalog");
+    let file = catalog.components.get("longhorn").expect("Longhorn");
+    let release = file
+        .declaration
+        .release("longhorn")
+        .and_then(zeabur_catalog::format::component::Release::helm)
+        .expect("Longhorn chart");
+    let mut chart = chart_object(
+        &ChartRelease {
+            name: release.helm_name(),
+            namespace: &release.namespace,
+            chart: &release.chart,
+            repo: release.repo.as_deref(),
+            version: &release.version,
+        },
+        &release.values,
+    )
+    .expect("Longhorn values");
+    label_release(&mut chart.metadata, &file.id, &release.name);
+    vec![
+        from_typed(dynamic(&chart).expect("HelmChart")),
+        from(json!({
+            "apiVersion":"apps/v1","kind":"DaemonSet",
+            "metadata":{"namespace":release.namespace,"name":"longhorn-manager","labels":{"app":"longhorn-manager","app.kubernetes.io/instance":release.helm_name()}},
+            "spec":{"selector":{"matchLabels":{"app":"longhorn-manager"}},"template":{"spec":{
+                "containers":[{"name":"longhorn-manager"}],"tolerations":[{"operator":"Exists"}]
+            }}}
+        })),
+    ]
 }
 
 /// k3s's own pods in kube-system.

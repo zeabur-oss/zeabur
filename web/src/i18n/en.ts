@@ -202,6 +202,7 @@ export const en = {
   "refused.membership": "the projects that services belong to",
   "refused.servers": "servers",
   "refused.setupLinks": "setup links",
+  "refused.componentSettings": "cluster component settings",
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -3565,6 +3566,13 @@ export const en = {
   "gap.why.volume-without-backup":
     "If the disk fails or data is deleted by mistake, it can't be restored",
   "gap.nodeWarnings": (n: number) => `View ${plural(n, "warning", "warnings")}`,
+  "gap.why.longhorn-copies":
+    "If the server with the copy goes down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.why.traefik-replicas":
+    "If its server goes down, websites can't be reached until Traefik starts on another one.",
+  "gap.twoCopies":
+    "If both servers with a copy go down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.reviewSetting": "Review setting",
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",
@@ -3590,6 +3598,8 @@ export const en = {
   "reach.others": (n: number, s: string) =>
     `${n === 1 ? "Another network rule stays" : `${n} other network rules stay`} as written: ${s}. ${n === 1 ? "It" : "They"} can still decide who reaches a service.`,
   "reach.noRestart": "Nothing restarts",
+  "reach.noLabels": (name: string) =>
+    `Can't add a rule: the Pods of ${name} have no labels, and rules find Pods by label. Add one in the YAML first.`,
   "projectSettings.gib": "GiB",
   "projectSettings.cores": "cores",
   "reach.limited": "Partly",
@@ -3929,11 +3939,12 @@ export const en = {
   "clusterBackups.chosenProjects": "Chosen projects",
   "clusterBackups.chosenProjectsHint": "Only the projects you select.",
   "clusterBackups.volumes": "Disks",
-  "clusterBackups.fsOn": "Files on disks are copied",
-  "clusterBackups.fsOff": "Objects only; files on disks aren't copied",
+  "clusterBackups.fsOn": "File backup is on for mounted disks",
+  "clusterBackups.fsOff": "File backup isn't on for every disk",
   "clusterBackups.time": "Time",
   "clusterBackups.pickTime": "Choose a time",
   "clusterBackups.asSet": (words: string) => `As set: ${words}`,
+  "clusterBackups.keepCustom": "Leave empty to keep the current retention.",
   "clusterBackups.keep": "Keep, in days",
   "clusterBackups.pause": "Pause",
   "clusterBackups.resume": "Resume",
@@ -3950,8 +3961,6 @@ export const en = {
   "clusterBackups.keptUntil": (date: string) => `kept until ${date}`,
   "clusterBackups.errors": (n: number) => plural(n, "error", "errors"),
   "clusterBackups.warnings": (n: number) => plural(n, "warning", "warnings"),
-  "clusterBackups.failure.locationUnavailable":
-    "Velero couldn't reach the backup location. Check the bucket, endpoint, and keys.",
   "clusterBackups.failure.invalid": "Velero refused the backup's settings.",
   "clusterBackups.failure.itemsFailed":
     "Some objects or files on disks weren't copied. The rest is saved. Velero's logs for this backup name each one.",
@@ -4076,7 +4085,7 @@ export const en = {
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,
   "clusterBackups.form.recreate": (source: string) => `Make ${source} again under its own name`,
-  "clusterBackups.form.copy": "Restore its services, settings, and the files on its disks",
+  "clusterBackups.form.copy": "Restore its services, settings, and any files the backup contains",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
   "clusterBackups.form.domains": "Domains stay on the original project",
@@ -4085,6 +4094,7 @@ export const en = {
   "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
   "clusterBackups.form.missingBody": "It has no backup, so it is empty in the restored project.",
   "clusterBackups.form.noFiles": "The files on disks may not come back",
+  "clusterBackups.form.checkFiles": "Can't tell which disks' files are in this backup.",
   "clusterBackups.form.noFilesBody": "This backup wasn't set to copy the files on every disk.",
   "clusterBackups.form.partial": "This backup left some items out",
   "clusterBackups.done.running": (name: string) => `Restoring ${name}`,
@@ -4161,7 +4171,10 @@ export const en = {
   "notify.edit": "Edit",
   "notify.kept": "Unchanged",
   "notify.keptHint": "Leave empty to keep the saved value.",
-  "notify.topicWithServer": "Enter the topic too; it is saved with the server.",
+  "notify.tokenForDestination":
+    "Leave empty to keep the saved token. If you change where it sends, enter the token too.",
+  "notify.topicWithServer":
+    "To change where it sends, enter both the server and the topic, even for https://ntfy.sh. Leave both empty to keep them.",
   "notify.remove": "Remove",
   "notify.unmanaged": "Created outside Zeabur OSS. Change it where it was created.",
   "notify.events": "When to notify",
@@ -7133,6 +7146,10 @@ export const en = {
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
+  "bucketFiles.httpsOnly": "Files can't be opened here yet",
+  "bucketFiles.httpsOnlyText": "This object storage accepts only HTTPS, which isn't supported yet.",
+  "bucketFiles.httpsOnlyConnection":
+    "Can't show connection details yet. This object storage accepts only HTTPS, which isn't supported yet.",
   "bucketFiles.gone": (bucket: string) => `The bucket ${bucket} is gone`,
   "bucketFiles.goneText": "Choose another bucket to see its files.",
   "bucketFiles.choose": "Choose a bucket",

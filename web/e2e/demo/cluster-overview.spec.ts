@@ -85,6 +85,105 @@ test("a server that is not in the cluster says so", async ({ page }) => {
   await expect(page.getByText("The cluster has no server named gone.")).toBeVisible()
 })
 
+test.describe("with Longhorn", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_LONGHORN: "1" } })
+
+  test("reviewing a suggestion fills in the setting without saving", async ({ page }) => {
+    await page.goto("/cluster")
+    await expect(page.getByText(/Longhorn keeps 1 copy of each new volume/)).toBeVisible()
+    await page.getByRole("link", { name: "Review setting" }).click()
+    const copies = page.getByRole("textbox", { name: "Copies of each volume" })
+    await expect(copies).toHaveValue("2")
+    await expect(copies).toBeFocused()
+    expect(new URL(page.url()).searchParams.has("value")).toBe(false)
+    await page.reload()
+    await expect(copies).toHaveValue("2")
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await page.goto("/cluster")
+    await expect(page.getByText(/Longhorn keeps 1 copy of each new volume/)).toBeVisible()
+  })
+
+  test("a link cannot supply a missing suggestion", async ({ page }) => {
+    await page.route("**/api/v1/cluster/gaps", (route) =>
+      route.fulfill({ json: { items: [], errors: [] } }),
+    )
+    await page.goto("/cluster/components?component=longhorn&input=defaultReplicaCount&value=3")
+    await expect(page.getByRole("textbox", { name: "Copies of each volume" })).toHaveValue("1")
+  })
+
+  test("readers see who can change the setting", async ({ page }) => {
+    await page.route("**/api/v1/account/cluster-admin", (route) =>
+      route.fulfill({ json: { allowed: false } }),
+    )
+    await page.goto("/cluster")
+    const section = page.getByRole("region", { name: "Suggestions" })
+    await expect(section).toContainText("1 → 2")
+    await expect(section).toContainText("Ask a cluster administrator.")
+    await expect(section.getByRole("link", { name: "Review setting" })).toBeHidden()
+  })
+
+  test("a finished install leaves the suggestion open to review", async ({ page }) => {
+    await page.goto("/cluster/components?component=longhorn")
+    const copies = page.getByRole("textbox", { name: "Copies of each volume" })
+    await expect(copies).toHaveValue("1")
+    const plan = await page.request
+      .post("/api/v1/cluster/components/longhorn/plan", {
+        data: { action: "install" },
+      })
+      .then((response) => response.json())
+    await page.route("**/components/longhorn/apply", async (route) => {
+      await page.getByRole("dialog").waitFor({ state: "hidden" })
+      await route.fulfill({ json: { plan: { ...plan, done: true }, writes: [] } })
+    })
+    await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click()
+    await expect(page.getByRole("dialog").getByRole("status")).toContainText("You can close this")
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await expect(page.getByRole("status").filter({ hasText: "Installed" })).toBeVisible()
+    await page.getByRole("tab", { name: "Overview" }).click()
+    await page.getByRole("link", { name: "Review setting" }).click()
+    await expect(copies).toHaveValue("2")
+  })
+
+  test("confirming a conflict sends the same copies again", async ({ page }) => {
+    await page.goto("/cluster")
+    await page.getByRole("link", { name: "Review setting" }).click()
+    await expect(page.getByRole("textbox", { name: "Copies of each volume" })).toHaveValue("2")
+    const requests: unknown[] = []
+    await page.route("**/components/longhorn/plan", async (route) => {
+      requests.push(route.request().postDataJSON().values)
+      const response = await route.fetch()
+      const plan = await response.json()
+      plan.done = false
+      plan.steps.at(-1).writes.push({
+        kind: "HelmChart",
+        name: "longhorn",
+        namespace: "kube-system",
+        conflicts: [{ field: ".spec.version", manager: "kubectl", controller: false }],
+      })
+      await route.fulfill({ response, json: plan })
+    })
+    await page.getByRole("button", { name: "Continue" }).click()
+    await page.getByRole("button", { name: "Use Zeabur OSS settings" }).click()
+    const values = {
+      longhorn: { releases: { longhorn: { defaultSettings: { defaultReplicaCount: 2 } } } },
+    }
+    await expect.poll(() => requests).toEqual([values, values])
+  })
+})
+
+test("a refused suggestion read stays visible without findings", async ({ page }) => {
+  const errors = [{ code: 403, details: { kind: "helmchartconfigs", group: "helm.cattle.io" } }]
+  await page.route("**/api/v1/cluster/gaps", (route) =>
+    route.fulfill({ json: { items: [], errors } }),
+  )
+  await page.goto("/cluster")
+  await expect(page.getByRole("region", { name: "Suggestions" })).toContainText(
+    "cluster component settings",
+  )
+})
+
 test("project usage tells a failed read from an empty sample", async ({ page }) => {
   let code = 500
   await page.route("**/api/v1/projects/analytics/usage", async (route) => {

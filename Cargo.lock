@@ -4215,6 +4215,7 @@ dependencies = [
  "datatest-stable",
  "k8s-openapi",
  "kube",
+ "regex",
  "schemars",
  "serde",
  "serde-saphyr 3.0.0",

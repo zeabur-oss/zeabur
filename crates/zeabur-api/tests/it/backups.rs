@@ -1003,6 +1003,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn schedule_requires_five_valid_numeric_fields() {
+        let app = app(&with_shop());
+        for cron in ["99 3 * * *", "@daily", "0 */0 * * *", "0 3 * * 1,,2"] {
+            let (status, problem) = plan(&app, &json!({"op":"schedule","cron":cron})).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_checks_exclusions_and_resolves_patterns_from_inventory() {
+        let cluster = with_shop();
+        let _velero = backup_store(&cluster).await;
+        let request = json!({"op":"restore","backup":"zeabur-1","namespace":"shop","into":"copy"});
+        let filters = |spec| {
+            cluster.update(|s| {
+                s.dynamic
+                    .iter_mut()
+                    .find(|obj| obj.metadata.name.as_deref() == Some("zeabur-1"))
+                    .unwrap()
+                    .data["spec"] = spec;
+            });
+        };
+        filters(json!({"includedNamespaces":["*"],"excludedNamespaces":["shop"]}));
+        assert_eq!(
+            plan(&app(&cluster), &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        filters(json!({"includedResources":["configmaps"]}));
+        assert_eq!(
+            plan(&app(&cluster), &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        filters(json!({"includedNamespaces":["sh*"]}));
+        let (status, body) = plan(&app(&cluster), &request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["copy"]["inventory"].is_object());
+        for name in ["", "shop-absent"] {
+            let mut missing = request.clone();
+            missing["namespace"] = json!(name);
+            assert_eq!(
+                plan(&app(&cluster), &missing).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_backup_goes_into_a_new_project_while_the_original_runs() {
         let cluster = with_shop();
         let _velero = backup_store(&cluster).await;

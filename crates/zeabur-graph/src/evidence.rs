@@ -84,7 +84,7 @@ pub fn evidence(snapshot: &Snapshot) -> Evidence {
             .spec
             .as_ref()
             .map_or_else(Vec::new, |spec| {
-                let mut references = spec_references(spec, "spec");
+                let mut references = spec_references(spec, "spec", None);
                 references.extend(ephemeral_claims(name, spec));
                 references
             })
