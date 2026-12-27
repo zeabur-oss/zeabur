@@ -3770,7 +3770,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-engine"
 version = "0.8.0"
-source = "git+https://github.com/zeabur-oss/catalog?rev=ad188f193dc00334658f95f8b4ddec3c4c7b9b03#ad188f193dc00334658f95f8b4ddec3c4c7b9b03"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.8.0#ad188f193dc00334658f95f8b4ddec3c4c7b9b03"
 dependencies = [
  "base64 0.23.1",
  "k8s-openapi",
@@ -3788,7 +3788,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.8.0"
-source = "git+https://github.com/zeabur-oss/catalog?rev=ad188f193dc00334658f95f8b4ddec3c4c7b9b03#ad188f193dc00334658f95f8b4ddec3c4c7b9b03"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.8.0#ad188f193dc00334658f95f8b4ddec3c4c7b9b03"
 dependencies = [
  "json-patch 6.0.0",
  "regex",
