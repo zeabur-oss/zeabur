@@ -1256,9 +1256,17 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
             let first = matches.next();
             variable.refers = first.filter(|_| matches.next().is_none());
             let name = variable.name.to_ascii_uppercase();
-            if let Some(prefix) = ["HOST", "URL", "URI", "ENDPOINT", "ACCESS_KEY_ID"]
-                .iter()
-                .find_map(|suffix| name.strip_suffix(suffix))
+            if let Some(prefix) = [
+                "HOST",
+                "URL",
+                "URI",
+                "ENDPOINT",
+                "ACCESS_KEY_ID",
+                "ACCESS_KEY",
+            ]
+            .iter()
+            .find_map(|suffix| name.strip_suffix(suffix))
+            .filter(|_| !name.ends_with("SECRET_ACCESS_KEY"))
             {
                 let linked = connections.entry(prefix.to_owned()).or_default();
                 if let Some(reference) = &variable.refers
@@ -1659,6 +1667,42 @@ services:
             refers(app, "S3_SECRET_ACCESS_KEY"),
             Some(("minio".into(), Part::Password))
         );
+    }
+
+    #[test]
+    fn a_secret_key_follows_its_access_key_to_the_object_store() {
+        for (key, secret) in [
+            ("S3_ACCESS_KEY", "S3_SECRET_ACCESS_KEY"),
+            ("S3_ACCESS_KEY", "S3_SECRET_KEY"),
+            ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"),
+            ("ACCESS_KEY", "SECRET_KEY"),
+        ] {
+            let c = convert_yaml(
+                &format!(
+                    r"
+services:
+  app:
+    image: ghcr.io/acme/app:1
+    environment:
+      {key}: acme
+      {secret}: s3cret
+  minio:
+    image: minio/minio:RELEASE.2025-01-01T00-00-00Z
+    environment:
+      MINIO_ROOT_USER: acme
+      MINIO_ROOT_PASSWORD: s3cret
+"
+                ),
+                &[],
+            );
+            let app = find(&c, "app");
+            assert_eq!(refers(app, key), Some(("minio".into(), Part::User)));
+            assert_eq!(
+                refers(app, secret),
+                Some(("minio".into(), Part::Password)),
+                "{key} and {secret}"
+            );
+        }
     }
 
     #[test]
