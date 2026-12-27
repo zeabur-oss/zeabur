@@ -1,6 +1,6 @@
 //! Uploading a folder for a `Build`: Zeabur pushes what arrives to the registry as the artifact
 //! Zeabur Builder reads, with the token of the `Build`'s upload Secret and only to the registry
-//! that Secret names; nothing is pushed for a token the controller has not issued or for a
+//! an administrator set; nothing is pushed for a token the controller has not issued or for a
 //! person who may not read the `Build`; naming the digest is a plan like any other write.
 
 #[cfg(test)]
@@ -21,7 +21,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State as ClusterState};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, plan_and_apply};
+    use crate::common::plan_and_apply;
     use crate::support::{RegistryCatalog, TestApi};
 
     const TOKEN: &str = "registry-token-1";
@@ -175,6 +175,13 @@ mod tests {
         cluster
     }
 
+    /// The API over `cluster`, with the build registry `registry`.
+    fn app(cluster: &MemoryCluster, registry: &str) -> Router {
+        let mut settings = zeabur_api::Settings::default();
+        settings.builds.registry = Some(registry.to_owned());
+        TestApi::new(cluster).with_settings(settings).router()
+    }
+
     async fn post(app: &Router, uri: &str, body: Vec<u8>) -> (StatusCode, Value) {
         let request = Request::builder()
             .method("POST")
@@ -200,7 +207,7 @@ mod tests {
     #[tokio::test]
     async fn a_folder_is_pushed_as_the_artifact_builder_reads() {
         let (address, registry) = serve_registry().await;
-        let app = app(&cluster(&address, "u1"));
+        let app = app(&cluster(&address, "u1"), &address);
         let folder: Vec<u8> = (0..70_000_u32).flat_map(u32::to_le_bytes).collect();
         let (status, answer) = post(&app, UPLOAD, folder.clone()).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
@@ -249,7 +256,7 @@ mod tests {
     async fn nothing_is_pushed_without_an_issued_token_or_within_limits() {
         let (address, registry) = serve_registry().await;
         let cluster = cluster(&address, "u1");
-        let app = app(&cluster);
+        let app = app(&cluster, &address);
         let (status, _) = post(
             &app,
             "/api/v1/projects/shop/builds/site/source?request=u2",
@@ -282,7 +289,7 @@ mod tests {
         cluster.update(|s| {
             s.forbidden_namespaces.insert("shop".to_owned());
         });
-        let (status, _) = post(&app(&cluster), UPLOAD, vec![1; 10]).await;
+        let (status, _) = post(&app(&cluster, &address), UPLOAD, vec![1; 10]).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(heard(&registry), Vec::<String>::new());
     }
@@ -307,7 +314,12 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         tokio::spawn(async move { axum::serve(listener, redirecting).await });
-        let (status, _) = post(&app(&cluster(&address, "u1")), UPLOAD, vec![1; 10]).await;
+        let (status, _) = post(
+            &app(&cluster(&address, "u1"), &address),
+            UPLOAD,
+            vec![1; 10],
+        )
+        .await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(heard(&other), Vec::<String>::new());
     }
@@ -362,15 +374,60 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
+    /// The registry is the administrator's setting. A Secret that names another one, or one with a
+    /// path and a query, gets a refusal that names both, and neither registry hears anything.
+    #[tokio::test]
+    async fn an_upload_goes_only_to_the_registry_that_is_set() {
+        let (address, registry) = serve_registry().await;
+        let (elsewhere, other) = serve_registry().await;
+        for named in [
+            elsewhere.clone(),
+            format!("http://{elsewhere}"),
+            format!("http://{elsewhere}/v2/other?query=up"),
+        ] {
+            let app = app(&cluster(&named, "u1"), &address);
+            let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+            let detail = answer["detail"].as_str().unwrap();
+            assert!(
+                detail.contains(&named) && detail.contains(&address),
+                "{detail}"
+            );
+        }
+        assert_eq!(heard(&other), Vec::<String>::new());
+        assert_eq!(heard(&registry), Vec::<String>::new());
+
+        let named = cluster(&format!("http://{address}/v2/other?query=up"), "u1");
+        let (status, answer) = post(&app(&named, &address), UPLOAD, vec![1; 10]).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert!(!heard(&registry).is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_a_registry_set_nothing_is_uploaded() {
+        let (address, registry) = serve_registry().await;
+        let app = TestApi::new(&cluster(&address, "u1")).router();
+        let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert!(
+            answer["detail"]
+                .as_str()
+                .unwrap()
+                .contains("builds.registry")
+        );
+        assert_eq!(heard(&registry), Vec::<String>::new());
+    }
+
     /// `upload_address` (the port-forward of `zeaburctl up` in local mode) takes the push in place
-    /// of the host the Secret names.
+    /// of the registry's own address.
     #[tokio::test]
     async fn the_upload_address_takes_the_push() {
         let (forwarded, registry) = serve_registry().await;
-        let settings = zeabur_api::Settings {
+        let mut settings = zeabur_api::Settings {
             upload_address: Some(format!("http://{forwarded}")),
             ..zeabur_api::Settings::default()
         };
+        settings.builds.registry = Some("zot.zot.svc:5000".to_owned());
         let app = TestApi::new(&cluster("zot.zot.svc:5000", "u1"))
             .with_settings(settings)
             .router();
@@ -385,7 +442,7 @@ mod tests {
     async fn the_digest_is_named_by_a_plan() {
         let (address, _) = serve_registry().await;
         let cluster = cluster(&address, "u1");
-        let app = app(&cluster);
+        let app = app(&cluster, &address);
         let digest = format!("sha256:{}", "a".repeat(64));
         let (status, applied) = plan_and_apply(
             &app,
