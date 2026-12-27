@@ -21,6 +21,10 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant under zbus 5, through tauri-plugin-single-instance (desktop/)" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names under zbus 5, through tauri-plugin-single-instance (desktop/)" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive under zbus 5, through tauri-plugin-single-instance (desktop/)" },
+  # desktop/ on Linux: the plugin talks only to the session bus, so the sender is a program of the
+  # same person. If it happens, opening the app again may not show its window until a restart.
+  # zbus 6.9.0 fixes it. Remove this when the plugin uses zbus 6 (tauri-apps/plugins-workspace#3716).
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5 on the session bus, through tauri-plugin-single-instance (desktop/)" },
   # desktop/: Tauri and wry build cookie 0.18.2 with its default features. The affected
   # PrivateJar::add needs the `private` feature, so the code is not compiled in. 0.18.3 fixes it.
   { id = "RUSTSEC-2026-0594", reason = "cookie without the private feature, through Tauri (desktop/)" },
