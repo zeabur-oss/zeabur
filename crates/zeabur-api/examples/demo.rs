@@ -1813,7 +1813,7 @@ fn state() -> State {
                     "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"},
                         "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "local-path",
                             "resources": {"requests": {"storage": "10Gi"}}}}]},
-                "status": {"conditions": [{"type": "Initialized", "status": "True"},
+                "status": {"restoredTime":"2026-10-22T03:10:00Z", "conditions": [{"type": "Initialized", "status": "True"},
                     {"type": "Available", "status": "True"}, {"type": "Healthy", "status": "True"}],
                     "currentPrimaryIndex": 0, "syncedReplicas": 1}
             })),

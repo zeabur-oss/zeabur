@@ -358,3 +358,72 @@ test("database backup settings still accept a location if saved locations are un
   await form.getByRole("button", { name: "Location details" }).click()
   await expect(form.getByRole("textbox", { name: "Endpoint" })).toBeEditable()
 })
+
+test.describe("when clocks go back", () => {
+  test.use({ timezoneId: "America/New_York" })
+  for (const [offset, hour] of [
+    ["UTC-04:00", "05"],
+    ["UTC-05:00", "06"],
+  ] as const) {
+    test(`review and plan keep ${offset}`, async ({ page }) => {
+      await change(page, "getProjectDatabases", ["lab"], (data) => {
+        const pg = data.items.find((db) => db.name === "pg")
+        if (pg)
+          Object.assign(pg.backups.standing, {
+            anyTimeFrom: "2026-11-01T05:15:00Z",
+            restorableTo: "2026-11-01T06:45:00Z",
+          })
+        return data
+      })
+      await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+      await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+      const form = page.getByRole("dialog", { name: "Restore pg" })
+      const when = form.getByRole("textbox", { name: "Restore to when" })
+      await when.fill("2026-11-01T01:30")
+      const selected = form.getByRole("radio", { name: offset })
+      await selected.click()
+      await when.fill("2026-11-01T01:31")
+      await expect(selected).toBeChecked()
+      await when.fill("2026-11-01T01:30")
+      await expect(form).toContainText(`(${offset})`)
+      const endpoint = "**/databases/postgresql/pg/restore/plan"
+      const name = await form.getByRole("textbox", { name: "New database name" }).inputValue()
+      await page.route(endpoint, (route) =>
+        route.fulfill({
+          json: {
+            changes: [
+              {
+                op: "create",
+                object: {
+                  apiVersion: "postgresql.cnpg.io/v1",
+                  kind: "Cluster",
+                  metadata: { name, namespace: "lab" },
+                  spec: {
+                    instances: 1,
+                    storage: { size: "5Gi" },
+                    bootstrap: {
+                      recovery: {
+                        source: "pg",
+                        recoveryTarget: { targetTime: route.request().postDataJSON().from.at },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      )
+      const at = `2026-11-01T${hour}:30:00Z`
+      const request = page.waitForRequest(endpoint)
+      await form.getByRole("button", { name: "Start restore" }).click()
+      expect((await request).postDataJSON().from).toEqual({
+        type: "time",
+        at,
+      })
+      await expect(
+        page.getByRole("dialog", { name: /Restore pg to a new database/ }),
+      ).toContainText(at)
+    })
+  }
+})

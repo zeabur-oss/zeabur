@@ -158,6 +158,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_snapshot_listing_keeps_the_schedule_and_restore() {
+        let cluster = k8up(vec![
+            schedule("https://s3.test"),
+            restore("copy", &json!({"folder":{"claimName":"new"}}), "Succeeded"),
+        ]);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("snapshots.k8up.io".into());
+        });
+        let (_, body) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/volumes/data/restores",
+            None,
+        )
+        .await;
+        assert_eq!(body["schedule"], "data-backup", "{body}");
+        assert_eq!(body["restores"][0]["outcome"], "unknown");
+        assert_eq!(body["error"]["code"], 403);
+    }
+
+    #[tokio::test]
     async fn only_the_claims_own_snapshots_are_offered_and_a_restore_runs_like_its_backups() {
         let endpoint = "http://seaweedfs:8333";
         let repository = format!("s3:{endpoint}/backups/shop/data");

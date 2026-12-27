@@ -197,13 +197,15 @@ export const projectQuery = (project: string) =>
     select: withoutOwnedJobs,
   })
 
-type Store = Pick<Schemas.Database, "status" | "pods"> & Partial<Pick<Schemas.Database, "backups">>
+type Store = Pick<Schemas.Database, "status" | "pods"> &
+  Partial<Pick<Schemas.Database, "backups" | "restored">>
 
 /** Whether one of a project's databases or object stores is on its way: it changes, a member that
  * should run is not up, or a backup of it runs. As the server says it of services (`inProgress`). */
 export const starting = (stores: Store[] = []) =>
   stores.some(
-    ({ status, pods, backups }) =>
+    ({ status, pods, backups, restored }) =>
+      restored?.stage === "restoring" ||
       status.health === "progress" ||
       pods.some(
         (pod) =>

@@ -15,7 +15,7 @@ test("the backups of a project are a tab with an address, and each row has one a
   // The Disks tab's table can still be there while the new tab loads.
   const table = main(page).getByRole("tabpanel", { name: "Backups" }).getByRole("table")
   const disk = table.getByRole("row", { name: /old-uploads/ })
-  await expect(disk).toContainText("Included in the project backup")
+  await expect(disk).toContainText("File copy requested in the project backup")
   await expect(disk).toContainText("No separate disk backup")
   const schedule = table.getByRole("row", { name: /redis/ }).getByText(/^Every day at/)
   await expect(schedule).toBeVisible()

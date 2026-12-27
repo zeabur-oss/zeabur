@@ -442,7 +442,20 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(pageBar(developer).getByRole("status")).toContainText("Running", {
         timeout: 600_000,
       })
-      if (db.engine === "MongoDB") await restoreAgainIfFailed(developer, copy)
+      if (db.engine === "MongoDB") {
+        const image = (name: string) =>
+          kubectl([
+            "get",
+            "perconaservermongodbs.psmdb.percona.com",
+            name,
+            "-o",
+            "jsonpath={.spec.backup.image}",
+          ])
+        const original = await image(db.name)
+        expect(original).toBeTruthy()
+        expect(await image(copy)).toBe(original)
+        await restoreAgainIfFailed(developer, copy)
+      }
       await expect(async () => {
         expect(await run(developer, db, copy, db.read)).toBe(row)
       }).toPass({ timeout: 300_000 })

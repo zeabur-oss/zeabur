@@ -1028,7 +1028,21 @@ mod tests {
             s.forbidden_in_namespaces
                 .insert("events.events.k8s.io".to_owned());
         });
-        assert_eq!(maria_stages(&cluster, 1).await, unknown);
+        let (_, body) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        let copy = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|db| db["name"] == "copy")
+            .unwrap();
+        assert_eq!(copy["restored"]["stage"], "unknown");
+        assert_eq!(copy["restored"]["unread"]["code"], 403);
     }
 
     /// It names the bucket: the scheduled `Backup` counts as complete only when its last run

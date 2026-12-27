@@ -3776,7 +3776,7 @@ export const en = {
   "dataBackups.noRestorable": "No backup to restore",
   "dataBackups.stopped": "Automatic backups are stopped",
   "dataBackups.noSeparate": "No separate disk backup",
-  "dataBackups.inProject": "Included in the project backup",
+  "dataBackups.inProject": "File copy requested in the project backup",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",
@@ -3793,9 +3793,10 @@ export const en = {
   "dataBackups.canRestoreTo": (time: string) => `Can be restored to ${time}`,
   "dataBackups.wholeFailed": "The last backup didn't fully succeed.",
   "dataBackups.holds": "Includes services, settings, and domains.",
-  "dataBackups.holdsDisks": "Includes services, settings, domains, and the files on disks.",
+  "dataBackups.holdsDisks":
+    "File backup was requested for mounted disks. Check the files after restoring.",
   "dataBackups.holdsBut": (names: string) =>
-    `Includes services, settings, and domains, but not the files of ${names}.`,
+    `File backup wasn't requested for every disk. Check the files on ${names}.`,
   "dataBackups.databasesApart": "Restore databases on their own rows.",
   "dataBackups.restoreProject": "Restore project",
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
@@ -3815,7 +3816,8 @@ export const en = {
   "backups.settings.object": "Schedule",
   "backups.settings.provider": "Backup tool",
   "backups.settings.keys": "Storage keys",
-  "backups.volume.inProject": "The project backup also includes this disk.",
+  "backups.volume.inProject":
+    "The project backup requested files from mounted disks. Check the files after restoring.",
   "backups.paused": "Paused",
   "backups.succeeded": "Succeeded",
   "backups.partiallyFailed": "Partly failed",
@@ -3966,6 +3968,11 @@ export const en = {
   "clusterBackups.runs": "Runs",
   "clusterBackups.keeps": "Keeps",
   "clusterBackups.keepDays": (days: number) => plural(days, "day", "days"),
+  "clusterBackups.except": (scope: string, names: string) => `${scope} except ${names}`,
+  "clusterBackups.done.incomplete": (name: string) => `Only part of ${name} was restored`,
+  "restore.volume.unknown": (name: string) => `K8up hasn't confirmed the restore to ${name}`,
+  "restore.volume.check": (name: string) =>
+    `Check the files on ${name}. K8up didn't confirm the copy.`,
   "clusterBackups.covers": "Covers",
   "clusterBackups.wholeCluster": "Whole cluster",
   "clusterBackups.wholeClusterHint": "Every project and namespace, including ones added later.",
@@ -4124,8 +4131,9 @@ export const en = {
   "clusterBackups.form.domains": "Domains stay on the original project",
   "clusterBackups.form.domainsGone":
     "Domains stay off until you have checked it and bring them back",
-  "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
-  "clusterBackups.form.missingBody": "It has no backup, so it is empty in the restored project.",
+  "clusterBackups.form.missing": (names: string) => `No confirmed backup for ${names}`,
+  "clusterBackups.form.missingBody":
+    "The backup list can't confirm that this data was saved. Check the copy before using it.",
   "clusterBackups.form.noFiles": "The files on disks may not come back",
   "clusterBackups.form.checkFiles": "Can't tell which disks' files are in this backup.",
   "clusterBackups.form.noFilesBody": "This backup wasn't set to copy the files on every disk.",
@@ -5099,12 +5107,12 @@ export const en = {
   "restore.volume.filesFrom": (at: string) => `Files as of ${at}`,
   "restore.volume.done": (name: string) => `${name} is restored`,
   "restore.volume.doneOver": (service: string) => `The disk of ${service} is restored`,
-  "restore.volume.switchThenCheck": (service: string) =>
-    `${service} still uses the original disk. Switch, then check the files. You can switch back if something is wrong`,
+  "restore.volume.checkThenSwitch": (service: string) =>
+    `${service} still uses the original disk. Check the files before switching. You can switch back later`,
   "restore.volume.onlyOwn": (service: string) =>
     `${service} can only use its own disk. To get these files back, restore to the current disk`,
-  "restore.volume.startThenCheck": (service: string) =>
-    `${service} is still stopped. Start it, then check the files`,
+  "restore.volume.checkThenStart": (service: string) =>
+    `${service} is still stopped. Check the files before starting it`,
   "restore.volume.checkFiles": "check the files",
   "restore.volume.moveBack": "Switch back to the original disk",
   "restore.volume.originalKept": (claim: string) =>

@@ -29,11 +29,11 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
 use zeabur_model::kernel::names::REPLICAS;
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
-use zeabur_modules::NotReadable;
 use zeabur_modules::k8up::crd::Restore;
 use zeabur_modules::k8up::{
     self, JobSettings, REPOSITORY_ANNOTATION, RestoreInto, RestoreView, SnapshotView,
 };
+use zeabur_modules::{NotReadable, Reading};
 use zeabur_plan::{Change, Draft, Write};
 
 use super::backups::read_all;
@@ -59,8 +59,8 @@ const NAME_MAX: usize = 63;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeRestores {
-    /// Why K8up's objects could not be read: `404 NotFound` when K8up is not installed, the
-    /// refusal when the person may not read them. Absent when they were read.
+    /// Why restore points could not be determined. The schedule and restore history
+    /// are still shown when available. A missing K8up API gives 404.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Status>,
     /// The schedule of the claim's backups. Without one a restore uses `keys`.
@@ -97,25 +97,6 @@ pub struct SnapshotKeys {
     /// failed and `errors` says why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exists: Option<bool>,
-}
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "a module reads any kind through the generic list path"
-)]
-async fn k8up_objects(
-    cluster: &dyn Cluster,
-    project: &str,
-    unreadable: &mut Vec<Status>,
-) -> Result<Result<[Vec<DynamicObject>; 3], Status>, ApiError> {
-    read_all(
-        cluster,
-        [&k8up::SCHEDULES, &k8up::SNAPSHOTS, &k8up::RESTORES],
-        Some(project),
-        unreadable,
-    )
-    .await
-    .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))
 }
 
 fn annotation<'a>(
@@ -156,7 +137,7 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<VolumeRestores>, ApiError> {
-    let lists = lists(cluster.as_ref(), &project).await?;
+    let lists = lists(cluster.as_ref(), &project).await;
     Ok(Json(
         of_claim(cluster.as_ref(), &project, &claim, &lists).await,
     ))
@@ -203,7 +184,7 @@ pub(crate) async fn list(
         )));
     }
     let cluster = cluster.as_ref();
-    let lists = lists(cluster, &project).await?;
+    let lists = lists(cluster, &project).await;
     let mut items = Vec::new();
     for part in claims.into_iter().collect::<Vec<_>>().chunks(CONCURRENCY) {
         let reads = part
@@ -223,14 +204,40 @@ pub(crate) async fn list(
     reason = "K8up reads schedules, snapshots and restores through the generic list path"
 )]
 struct Lists {
-    found: Result<[Vec<DynamicObject>; 3], Status>,
+    schedules: Vec<DynamicObject>,
+    snapshots: Vec<DynamicObject>,
+    restores: Vec<DynamicObject>,
+    error: Option<Status>,
     sets: Vec<StatefulSet>,
     errors: Vec<Status>,
 }
 
-async fn lists(cluster: &dyn Cluster, project: &str) -> Result<Lists, ApiError> {
+async fn lists(cluster: &dyn Cluster, project: &str) -> Lists {
     let mut errors = Vec::new();
-    let found = k8up_objects(cluster, project, &mut errors).await?;
+    let read =
+        async |kind| match crate::cluster::modules::read_in(cluster, kind, Some(project)).await {
+            Ok(Reading::Objects(objects)) => Ok(objects),
+            Ok(Reading::NotInstalled(status) | Reading::Refused(status)) => Err(status),
+            Err(error) => Err(crate::views::status_of(error)),
+        };
+    let schedules = read(&k8up::SCHEDULES).await;
+    let snapshots = read(&k8up::SNAPSHOTS).await;
+    let error = schedules
+        .as_ref()
+        .err()
+        .or_else(|| snapshots.as_ref().err())
+        .cloned();
+    if let (Err(_), Err(other)) = (&schedules, &snapshots)
+        && !other.is_not_found()
+    {
+        errors.push(other.clone());
+    }
+    let restores = read(&k8up::RESTORES).await.unwrap_or_else(|status| {
+        if !status.is_not_found() || !error.as_ref().is_some_and(Status::is_not_found) {
+            errors.push(status);
+        }
+        Vec::new()
+    });
     let sets = match cluster.list::<StatefulSet>(Some(project)).await {
         Ok(sets) => sets,
         Err(error) => {
@@ -238,11 +245,14 @@ async fn lists(cluster: &dyn Cluster, project: &str) -> Result<Lists, ApiError> 
             Vec::new()
         }
     };
-    Ok(Lists {
-        found,
+    Lists {
+        schedules: schedules.unwrap_or_default(),
+        snapshots: snapshots.unwrap_or_default(),
+        restores,
+        error,
         sets,
         errors,
-    })
+    }
 }
 
 async fn of_claim(
@@ -252,7 +262,7 @@ async fn of_claim(
     lists: &Lists,
 ) -> VolumeRestores {
     let mut out = VolumeRestores {
-        error: None,
+        error: lists.error.clone(),
         schedule: None,
         over_claim: template_owner(&lists.sets, claim).map(stopped),
         snapshots: Vec::new(),
@@ -275,24 +285,32 @@ async fn of_claim(
         Ok(from) => out.restored_from = from,
         Err(error) => out.errors.push(crate::views::status_of(error)),
     }
-    match &lists.found {
-        Ok([schedules, snapshots, restores]) => {
-            let (restores, mut unread) = k8up::restores(restores, claim).partial();
-            out.restores = restores;
-            let (schedules, odd) = k8up::schedules(schedules).partial();
-            unread.extend(odd);
-            let schedule = k8up::schedule_of(schedules, claim);
-            let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
-            let (snapshots, odd) =
-                k8up::snapshots(snapshots, schedule.as_ref(), noted, claim).partial();
-            out.snapshots = snapshots;
-            unread.extend(odd);
-            out.schedule = schedule.and_then(|s| s.metadata.name);
-            out.errors.extend(unread.iter().map(NotReadable::status));
+    {
+        let Lists {
+            schedules,
+            snapshots,
+            restores,
+            ..
+        } = lists;
+        let (restores, mut unread) = k8up::restores(restores, claim).partial();
+        out.restores = restores;
+        let (schedules, odd) = k8up::schedules(schedules).partial();
+        let schedule = k8up::schedule_of(schedules, claim);
+        if schedule.is_none()
+            && let Some(reason) = odd.first()
+        {
+            out.error = Some(reason.status());
         }
-        Err(error) => out.error = Some(error.clone()),
+        unread.extend(odd);
+        let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
+        let (snapshots, odd) =
+            k8up::snapshots(snapshots, schedule.as_ref(), noted, claim).partial();
+        out.snapshots = snapshots;
+        unread.extend(odd);
+        out.schedule = schedule.and_then(|s| s.metadata.name);
+        out.errors.extend(unread.iter().map(NotReadable::status));
     }
-    if out.schedule.is_none() && !out.snapshots.is_empty() {
+    if out.error.is_none() && out.schedule.is_none() && !out.snapshots.is_empty() {
         let secret = k8up::schedule_name(claim);
         let exists = match cluster.find::<Secret>(Some(project), &secret).await {
             Ok(found) => Some(found.is_some()),
@@ -728,9 +746,15 @@ pub(crate) async fn draft(
         odd.first()
             .map_or_else(|| missing(what), |e| unread(e.status()))
     };
-    let [schedules, snapshots, _] = k8up_objects(cluster.as_ref(), &project, &mut unreadable)
-        .await?
-        .map_err(unread)?;
+    let [schedules, snapshots] = read_all(
+        cluster.as_ref(),
+        [&k8up::SCHEDULES, &k8up::SNAPSHOTS],
+        Some(&project),
+        &mut unreadable,
+    )
+    .await
+    .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))?
+    .map_err(unread)?;
     let (schedules, mut odd) = k8up::schedules(&schedules).partial();
     let schedule = k8up::schedule_of(schedules, &claim);
     // One that does not read may be the claim's.

@@ -75,6 +75,8 @@ Click **Edit** on the location again and wait for **Status** to show **Reachable
 
 Schedules created outside Zeabur OSS are marked as set up outside Zeabur. Edit them where they were created.
 
+Check the exclusions under **Covers**. A schedule can leave projects out even when it covers the whole cluster. In **History**, open **Details** to check the schedule and storage location for that run. A partial backup may be missing items. If a list could not be read, check the reported error before you assume there are no backups.
+
 ## Restore from a backup
 
 If the original project still exists, the backup restores to a new project while the original keeps running and keeps its domains. If the original project has been deleted, the backup restores under its original name, and you bring its domains back after you've checked it.

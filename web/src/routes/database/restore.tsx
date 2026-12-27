@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 
 import type { Schemas } from "@/api/client"
-import { databaseReadersQuery, databasesQuery } from "@/api/queries"
+import { databaseReadersQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { useStoreNames } from "@/components/add/taken"
 import { useTargets } from "@/components/connect"
@@ -135,10 +135,16 @@ function restoreNotes(
   return [...instant, ...copied]
 }
 
-/** The databases restored from this one: how far each is, and moving the services over. */
 /** The rows of the databases restored from `database`. */
-export function DatabaseRestores({ project, database }: { project: string; database: Database }) {
-  const all = useQuery(databasesQuery(project)).data?.items ?? []
+export function DatabaseRestores({
+  project,
+  database,
+  all,
+}: {
+  project: string
+  database: Database
+  all: Database[]
+}) {
   const { copies } = restoreKin(database, all)
   const { shown, hide } = useShownRestores(
     copies,
@@ -275,14 +281,20 @@ function useReaders(project: string, database: Database) {
   }
 }
 
+function unknownHint(t: Translate, copy: Database) {
+  return [copy.restored?.unread?.message, t("restore.db.unknownHint")]
+    .filter(Boolean)
+    .join(t("common.gap"))
+}
+
 /** What a finished copy says first. A restore nobody can confirm says so. */
 function finished(t: Translate, copy: Database) {
-  if (copy.restored?.stage !== "unknown")
+  if (copy.restored?.stage === "restored")
     return { tone: "ok", title: t("restore.db.done", copy.name) } as const
   return {
     tone: "warn",
     title: t("restore.db.unknown", copy.name),
-    hint: t("restore.db.unknownHint"),
+    hint: unknownHint(t, copy),
   } as const
 }
 
@@ -405,9 +417,16 @@ function MoveServices({
 }
 
 /** On a restored database's own page: where it came from and how the restore went. */
-export function Restored({ project, database }: { project: string; database: Database }) {
+export function Restored({
+  project,
+  database,
+  all,
+}: {
+  project: string
+  database: Database
+  all: Database[]
+}) {
   const t = useT()
-  const all = useQuery(databasesQuery(project)).data?.items ?? []
   const { source } = restoreKin(database, all)
   if (!database.restored) return null
   const props = { project, database, restored: database.restored, source }
@@ -472,7 +491,7 @@ function RestoredSteps({ project, database, restored, source }: RestoredProps) {
       </AlertTitle>
       <AlertDescription>
         <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-          {unknown ? <li>{t("restore.db.unknownHint")}</li> : null}
+          {unknown ? <li>{unknownHint(t, database)}</li> : null}
           {source ? <PointStep project={project} here={database} original={source} /> : null}
           <li>{t("db.restored.check", database.name)}</li>
           {source ? (

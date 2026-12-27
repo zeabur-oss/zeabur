@@ -16,7 +16,7 @@ import { formatDate, formatDayTime, capitalized } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
 import { reasonOf, unreadError } from "@/lib/status"
 import { historyOf, type HistoryEntry } from "@/model/cluster-backup-page"
-import { backupDownloadUrl, outcomeHealth } from "@/model/cluster-backups"
+import { backupDownloadUrl, outcomeHealth, scopeWords } from "@/model/cluster-backups"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
@@ -27,14 +27,6 @@ type Restore = Schemas.VeleroRestore
 
 const SHOWN = 4
 
-function useScope() {
-  const t = useT()
-  return (namespaces: string[]) =>
-    namespaces.length === 0 || namespaces.includes("*")
-      ? t("clusterBackups.history.allProjects")
-      : t("common.list", namespaces)
-}
-
 /** What went wrong, in everyday words. */
 function failureWords(t: Translate, backup: Backup): string | undefined {
   if (backup.failure) return t(`clusterBackups.failure.${backup.failure}`)
@@ -43,12 +35,18 @@ function failureWords(t: Translate, backup: Backup): string | undefined {
 
 function useBackupWords() {
   const t = useT()
-  const scope = useScope()
   return (backup: Backup): string => {
     if (backup.outcome === "succeeded")
-      return t("clusterBackups.history.backedUp", scope(backup.namespaces))
+      return t(
+        "clusterBackups.history.backedUp",
+        scopeWords(t, backup, t("clusterBackups.history.allProjects")),
+      )
     if (backup.outcome === "running") return t("clusterBackups.cause.running")
-    if (backup.outcome === "partiallyFailed") return t("clusterBackups.history.partial")
+    if (backup.outcome === "partiallyFailed")
+      return [
+        t("clusterBackups.history.partial"),
+        scopeWords(t, backup, t("clusterBackups.history.allProjects")),
+      ].join(t("common.sep"))
     return failureWords(t, backup) ?? t("clusterBackups.history.unknown")
   }
 }
@@ -142,7 +140,7 @@ const restorable = (backup: Backup) =>
 
 function toneOf(entry: HistoryEntry): Tone {
   if (entry.type === "backup") return outcomeHealth[entry.backup.outcome]
-  return entry.restore.outcome === "failed" ? "fail" : "idle"
+  return outcomeHealth[entry.restore.outcome]
 }
 
 function Entry({
@@ -286,15 +284,23 @@ function useProblems(item: { errors: number; warnings: number }) {
 
 function BackupFacts({ backup }: { backup: Backup }) {
   const { t, locale } = useI18n()
-  const scope = useScope()
   const size = useSize(backup)
   const problems = useProblems(backup)
+  if (backup.error) return null
   const kept = backup.expiresAt
     ? t("clusterBackups.keptUntil", formatDate(backup.expiresAt, locale))
     : undefined
   return (
     <>
-      <Words label={t("clusterBackups.covers")} value={scope(backup.namespaces)} />
+      <Words label={t("clusterBackups.schedule")} value={backup.schedule ?? undefined} />
+      <Words
+        label={t("clusterBackups.goesTo")}
+        value={backup.location ?? t("clusterBackups.locationUnread")}
+      />
+      <Words
+        label={t("clusterBackups.covers")}
+        value={scopeWords(t, backup, t("clusterBackups.history.allProjects"))}
+      />
       <Words
         label={t("clusterBackups.history.items")}
         value={backup.items != null && t("clusterBackups.items", backup.items, backup.totalItems)}

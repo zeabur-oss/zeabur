@@ -22,12 +22,17 @@ test("a deleted project is restored from its row, without naming a backup", asyn
   )
 })
 
-test("the restore form names the data that will not come back", async ({ page }) => {
+test("the restore form names the backup source and data without a confirmed backup", async ({
+  page,
+}) => {
   await page.goto("/cluster/backups")
   const projects = page.getByRole("region", { name: "Projects" })
   await expect(projects.getByRole("row", { name: /^shop/ })).toContainText("sessions")
   await projects.getByRole("button", { name: "Restore shop" }).click()
-  await expect(page.getByRole("dialog")).toContainText("The data of sessions won't come back")
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("No confirmed backup for sessions")
+  await expect(dialog).toContainText("default")
+  await expect(dialog).toContainText("Schedule zeabur")
 })
 
 test("a backup of the history can be downloaded and restored from", async ({ page }) => {
@@ -262,4 +267,21 @@ test("saved locations that fail to load leave manual entry available with or wit
   await page.reload()
   await expect(page.getByRole("region", { name: "Storage locations" })).toContainText(failed)
   await expect(page.getByRole("region", { name: "Turn on backups" })).toContainText(failed)
+})
+
+test("the schedule and each backup name the projects left out", async ({ page }) => {
+  await change(page, "getClusterBackups", [], (data) => {
+    if ("items" in data.schedules && "items" in data.backups) {
+      for (const item of [...data.schedules.items, ...data.backups.items]) {
+        item.namespaces = []
+        item.excluded = ["excluded-shop"]
+      }
+    }
+    return data
+  })
+  await page.goto("/cluster/backups")
+  await expect(page.getByRole("region", { name: "History" })).toContainText("except excluded-shop")
+  await expect(page.getByRole("region", { name: "Settings", exact: true })).toContainText(
+    "except excluded-shop",
+  )
 })

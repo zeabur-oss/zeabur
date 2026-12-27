@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { isUnread, type Schemas } from "@/api/client"
+import type { Schemas } from "@/api/client"
 import { volumeRestoresQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
@@ -91,15 +91,21 @@ export function NotRestorable({ stored }: { stored: StoredBackups | undefined })
 /** The restore form of a volume, once its stored backups are read; for a list, which does not
  * read them for each row. */
 export function RestoreVolumeDrawer({
+  read,
+  error,
   onClose,
   ...props
-}: VolumeProps & { mount?: Schemas.Mount; onClose: () => void }) {
+}: VolumeProps & {
+  mount?: Schemas.Mount
+  read?: Schemas.VolumeRestores
+  error: unknown
+  onClose: () => void
+}) {
   const t = useT()
-  const read = useQuery(volumeRestoresQuery(props.project, props.claim))
-  if (read.data && storedBackups(read.data).restorable.length > 0)
-    return <VolumeRestore {...props} read={read.data} onClose={onClose} />
-  if (read.isPending) return null
-  const unread = unreadError(read.data)
+  if (read && storedBackups(read).restorable.length > 0)
+    return <VolumeRestore {...props} read={read} onClose={onClose} />
+  if (!read && !error) return null
+  const unread = unreadError(read)
   return (
     <Drawer
       open
@@ -107,14 +113,14 @@ export function RestoreVolumeDrawer({
       title={t("restore.title", props.service?.name ?? props.claim)}
       closeLabel={t("common.close")}
     >
-      {isUnread(read) ? (
-        <Problem error={read.error} />
+      {error ? (
+        <Problem error={error} />
       ) : unread ? (
         <UnreadList error={unread} />
       ) : (
         <div className="flex flex-col gap-2">
           <p className="type-body text-secondary">{t("volumeRestore.noSnapshot")}</p>
-          <NotRestorable stored={read.data && storedBackups(read.data)} />
+          <NotRestorable stored={read && storedBackups(read)} />
         </div>
       )}
     </Drawer>
@@ -267,9 +273,14 @@ export function VolumeRestoreRows({
   const { shown, hide } = useShownRestores(restores, (r) => `${project}/${r.name}`)
   const original = data?.restoredFrom
   const moved = useShownRestores(original ? [original] : [], () => `${project}/${claim}/moved`)
-  if (!data || data.error) return null
+  if (!data) return null
   return (
     <>
+      {data.error && data.error.code !== 404 ? (
+        <li className="p-4">
+          <UnreadList error={data.error} />
+        </li>
+      ) : null}
       {data.errors?.length ? (
         <li className="p-4">
           <UnreadKinds errors={data.errors} />
@@ -310,9 +321,21 @@ type RowProps = VolumeProps & {
 
 function VolumeRow(props: RowProps) {
   const { restore, claim } = props
-  if (restore.outcome === "running" || restore.outcome === "unknown")
-    return <RunningRow {...props} />
-  if (restore.outcome !== "succeeded") return <FailedRow {...props} />
+  const t = useT()
+  if (restore.outcome === "running") return <RunningRow {...props} />
+  if (restore.outcome === "failed") return <FailedRow {...props} />
+  if (
+    restore.outcome === "partiallyFailed" ||
+    (restore.outcome === "unknown" && !restore.finishedAt)
+  ) {
+    return (
+      <RestoreRow
+        tone="warn"
+        title={t("restore.volume.unknown", restore.into ?? restore.name)}
+        sub={[restore.message]}
+      />
+    )
+  }
   return restore.into === claim ? <DoneOverRow {...props} /> : <DoneNewRow {...props} />
 }
 
@@ -354,20 +377,23 @@ function FailedRow({ project, service, claim, restore, onHide }: RowProps) {
   )
 }
 
+function newDiskHint(overClaim: Schemas.VolumeRestores["overClaim"]) {
+  if (overClaim === false) return "restore.volume.stopFirst"
+  return overClaim ? "restore.volume.onlyOwn" : "restore.volume.checkThenSwitch"
+}
+
 function DoneNewRow(props: RowProps) {
   const { project, service, claim, restore, read, onHide } = props
   const t = useT()
   const into = restore.into ?? restore.name
-  const next =
-    read.overClaim === false
-      ? "restore.volume.stopFirst"
-      : read.overClaim
-        ? "restore.volume.onlyOwn"
-        : "restore.volume.switchThenCheck"
+  const next = newDiskHint(read.overClaim)
   return (
     <RestoreRow
-      tone="ok"
-      title={t("restore.volume.done", into)}
+      tone={restore.outcome === "succeeded" ? "ok" : "warn"}
+      title={t(
+        restore.outcome === "succeeded" ? "restore.volume.done" : "restore.volume.check",
+        into,
+      )}
       sub={[useFilesFrom(props), service && t(next, service.name)]}
     >
       <HideButton onHide={onHide} />
@@ -423,11 +449,15 @@ function DoneOverRow(props: RowProps) {
   const stopped = !service.replicas?.desired
   return (
     <RestoreRow
-      tone="ok"
-      title={t("restore.volume.doneOver", service.name)}
+      tone={restore.outcome === "succeeded" ? "ok" : "warn"}
+      title={
+        restore.outcome === "succeeded"
+          ? t("restore.volume.doneOver", service.name)
+          : t("restore.volume.check", props.claim)
+      }
       sub={[
         filesFrom,
-        stopped ? t("restore.volume.startThenCheck", service.name) : t("restore.volume.checkFiles"),
+        stopped ? t("restore.volume.checkThenStart", service.name) : t("restore.volume.checkFiles"),
       ]}
     >
       {stopped ? (

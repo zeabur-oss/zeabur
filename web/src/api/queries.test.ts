@@ -121,6 +121,8 @@ test("a database is on its way until its members are up and its backups have end
   expect(on({ pods: [pod()] })).toBe(false)
   expect(on({ pods: [pod(), pod({ ready: false, health: "warn", phase: "Pending" })] })).toBe(true)
   expect(on({ pods: [pod({ ready: false, health: "fail", phase: "Failed" })] })).toBe(false)
+  expect(on({ restored: { from: "original", stage: "restoring" } })).toBe(true)
+  expect(on({ restored: { from: "original", stage: "unknown" } })).toBe(false)
   expect(on(run("running"))).toBe(true)
   expect(on(run("succeeded"))).toBe(false)
 })

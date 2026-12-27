@@ -360,6 +360,44 @@ fn holds(status: Option<&RunStatus>, kind: ConditionType) -> Option<&Condition> 
         .find(|c| c.kind == kind && c.status == ConditionStatus::True)
 }
 
+fn run_result(
+    status: Option<&RunStatus>,
+    success: Outcome,
+) -> (Outcome, Option<Timestamp>, Option<String>) {
+    let completed = holds(status, ConditionType::Completed);
+    let progress = status.and_then(|s| {
+        s.conditions
+            .iter()
+            .find(|c| c.kind == ConditionType::Progressing)
+    });
+    let outcome = match completed.map(|c| c.reason) {
+        Some(Reason::Succeeded) => success,
+        Some(Reason::Failed) => Outcome::Failed,
+        Some(Reason::Unknown) => Outcome::Unknown,
+        None => match progress.map(|c| c.status) {
+            Some(ConditionStatus::True) => Outcome::Running,
+            None if holds(status, ConditionType::Ready).is_some()
+                || status.is_none_or(|s| s.conditions.is_empty()) =>
+            {
+                Outcome::Running
+            }
+            _ => Outcome::Unknown,
+        },
+    };
+    let message = completed
+        .or(progress)
+        .filter(|c| {
+            c.reason != Reason::Succeeded && matches!(outcome, Outcome::Failed | Outcome::Unknown)
+        })
+        .map(|c| c.message.clone())
+        .filter(|m| !m.is_empty());
+    (
+        outcome,
+        completed.map(|c| c.last_transition_time.0),
+        message,
+    )
+}
+
 /// The rows of a `Schedule` that does not read: it may cover any annotated claim.
 ///
 /// Edge: the object does not read as a `Schedule`, so only its generic fields are known.
@@ -547,25 +585,9 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
             return row;
         }
     };
-    let status = backup.status.as_ref();
-    let completed = holds(status, ConditionType::Completed);
-    row.outcome = match completed.map(|c| c.reason) {
-        Some(Reason::Succeeded) => Outcome::Succeeded,
-        Some(Reason::Failed) => Outcome::Failed,
-        None if holds(status, ConditionType::Progressing).is_some()
-            || holds(status, ConditionType::Ready).is_some()
-            || status.is_none_or(|s| s.conditions.is_empty()) =>
-        {
-            Outcome::Running
-        }
-        Some(Reason::Unknown) | None => Outcome::Unknown,
-    };
+    (row.outcome, row.finished_at, row.message) =
+        run_result(backup.status.as_ref(), Outcome::Succeeded);
     row.targets = covered(&backup.spec.label_selectors, volumes);
-    row.finished_at = completed.map(|c| c.last_transition_time.0);
-    row.message = completed
-        .filter(|_| row.outcome == Outcome::Failed)
-        .map(|c| c.message.clone())
-        .filter(|m| !m.is_empty());
     row
 }
 
@@ -600,15 +622,15 @@ pub struct RestoreView {
     pub into: Option<String>,
     /// It deletes what the snapshot does not have.
     pub delete: bool,
-    /// How it went, as K8up reports it.
+    /// A completed folder restore is unknown until the files are checked.
     pub outcome: Outcome,
     /// When it was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,
-    /// When it finished.
+    /// When the Job ended. This does not confirm that the files were copied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<Timestamp>,
-    /// Why it failed.
+    /// Why the run failed or stopped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// The replicas to start the workload again with, which Zeabur notes on a restore into the
@@ -801,13 +823,9 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
     let mut out: Vec<RestoreView> = read
         .into_iter()
         .map(|o| {
-            let completed = holds(o.status.as_ref(), ConditionType::Completed);
-            let outcome = match completed.map(|c| c.reason) {
-                Some(Reason::Succeeded) => Outcome::Succeeded,
-                Some(Reason::Failed) => Outcome::Failed,
-                Some(Reason::Unknown) => Outcome::Unknown,
-                None => Outcome::Running,
-            };
+            // K8up up to v2.16.1 reports a folder restore as completed when restic fails
+            // (k8up-io/k8up@c1bcf337d fixes it).
+            let (outcome, finished_at, message) = run_result(o.status.as_ref(), Outcome::Unknown);
             RestoreView {
                 name: o.metadata.name.clone().unwrap_or_default(),
                 snapshot: filled(o.spec.snapshot.as_ref()).unwrap_or_default(),
@@ -820,11 +838,8 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
                 delete: o.spec.delete == Some(true),
                 outcome,
                 started_at: o.metadata.creation_timestamp.as_ref().map(|t| t.0),
-                finished_at: completed.map(|c| c.last_transition_time.0),
-                message: completed
-                    .filter(|_| outcome == Outcome::Failed)
-                    .map(|c| c.message.clone())
-                    .filter(|m| !m.is_empty()),
+                finished_at,
+                message,
                 replicas: o
                     .metadata
                     .annotations
@@ -1414,11 +1429,27 @@ mod tests {
         .partial();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "good");
-        assert_eq!(listed[0].outcome, Outcome::Succeeded);
+        assert_eq!(listed[0].outcome, Outcome::Unknown);
+        assert!(listed[0].finished_at.is_some());
         assert!(listed[0].delete);
         assert_eq!(listed[0].into.as_deref(), Some("uploads"));
         let names: Vec<&str> = unread.iter().map(|u| u.name.as_str()).collect();
         assert_eq!(names, ["odd", "no-reason", "no-spec"]);
+    }
+
+    #[test]
+    fn a_restore_that_stops_progressing_has_no_confirmed_result() {
+        let stopped = object(json!({
+            "apiVersion":"k8up.io/v1","kind":"Restore",
+            "metadata":{"name":"copy","labels":{VOLUME_LABEL:"uploads"}},
+            "spec":{"snapshot":"aaaaaaaa","restoreMethod":{"folder":{"claimName":"copy"}}},
+            "status":{"conditions":[{"type":"Progressing","status":"False","reason":"Stopped",
+                "message":"Waiting for the disk","lastTransitionTime":"2026-10-14T02:01:00Z"}]}
+        }));
+        let listed = restores(&[stopped], "uploads").complete().unwrap();
+        assert_eq!(listed[0].outcome, Outcome::Unknown);
+        assert_eq!(listed[0].message.as_deref(), Some("Waiting for the disk"));
+        assert_eq!(listed[0].finished_at, None);
     }
 
     #[test]

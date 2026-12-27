@@ -75,7 +75,7 @@ export function VolumeBackups({
   const rows = data.coverage.filter(
     (c) => c.target.kind === "volume" && claims.includes(c.target.name),
   )
-  const inProject = rows.some((r) => r.scheduledBy.some((s) => s.startsWith("velero:")))
+  const inProject = rows.some((r) => r.projectCopy)
   return (
     // The service can mount a volume that does not exist: then nothing goes under the title.
     <section

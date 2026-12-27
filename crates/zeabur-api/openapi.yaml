@@ -2520,9 +2520,8 @@ paths:
       - projects
       summary: |-
         Backups of a project: which claims, databases and the namespace a schedule covers, and how
-        the latest backups went, from every backup provider this build has (K8up, Velero,
-        CloudNativePG), read as the person. Outcomes are as each provider reports them; Zeabur does
-        not test restores.
+        the latest runs went, read as the person. A schedule describes what was requested.
+        A snapshot or operator result is separate evidence. Zeabur does not test restores.
       operationId: getProjectBackups
       parameters:
       - name: project
@@ -8701,7 +8700,9 @@ components:
       properties:
         backedUp:
           type: boolean
-          description: A finished backup of it exists, by any provider, also one older than `points`.
+          description: |-
+            A provider reported a successful backup, possibly older than `points`. A partial run alone
+            cannot confirm this target.
         errors:
           type: array
           items:
@@ -8716,6 +8717,13 @@ components:
           description: |-
             Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
             every unreadable one that names it.
+        projectCopy:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Whether the latest complete project backup requested files from this volume.
+            Absent without a project restore point, or for a different kind of target.
         restorableTo:
           type:
           - string
@@ -15006,6 +15014,11 @@ components:
           - "null"
           format: date-time
           description: When the backup was taken.
+        unread:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why the operator's restore result could not be read.
+          - type: "null"
     DatabaseShapeForm:
       type: object
       description: The members of a database, what each asks for, and its storage.
@@ -24595,7 +24608,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BackupTarget"
-          description: Claims and databases no active schedule covers.
+          description: Volumes and databases without a known active schedule.
     ProjectBuild:
       allOf:
       - $ref: "#/components/schemas/ZeaburBuilderBuild"
@@ -24742,7 +24755,7 @@ components:
       properties:
         backedUp:
           type: boolean
-          description: A finished backup of it exists, by any tool.
+          description: A provider reported a successful backup of this target.
         state:
           $ref: "#/components/schemas/BackupState"
           description: How its backups stand.
@@ -25343,10 +25356,22 @@ components:
           description: The backup.
         fsBackup:
           type: boolean
-          description: File-system backup was enabled for mounted volumes.
+          description: |-
+            The backup requested file copies and included pods and claims. File contents are
+            unverified.
+        location:
+          type:
+          - string
+          - "null"
+          description: The storage location named by this backup.
         partial:
           type: boolean
           description: Some items failed, so it may not bring everything back.
+        schedule:
+          type:
+          - string
+          - "null"
+          description: The schedule that made this backup, when recorded.
     ProjectRole:
       type: string
       description: What a member may do in one project.
@@ -31407,7 +31432,9 @@ components:
           description: When it finished.
         fsBackup:
           type: boolean
-          description: File-system backup is enabled for mounted volumes.
+          description: |-
+            The spec requests file copies and includes pods and claims. This does not confirm any file
+            copy.
         items:
           type:
           - integer
@@ -31427,7 +31454,7 @@ components:
           type: array
           items:
             type: string
-          description: The namespaces it covers; empty for every namespace.
+          description: The requested namespaces. Empty means all, subject to exclusions and filters.
         object:
           $ref: "#/components/schemas/ObjectReference"
           description: Where its object is on the Objects page.
@@ -31695,7 +31722,9 @@ components:
           description: The namespaces it leaves out.
         fsBackup:
           type: boolean
-          description: File-system backup is enabled for mounted volumes.
+          description: |-
+            The spec requests file copies and includes pods and claims. This does not confirm any file
+            copy.
         historyErrors:
           type: array
           items:
@@ -31744,7 +31773,7 @@ components:
           type: array
           items:
             type: string
-          description: The namespaces it covers; empty for every namespace.
+          description: The requested namespaces. Empty means all, subject to exclusions and filters.
         object:
           $ref: "#/components/schemas/ObjectReference"
           description: Where its object is on the Objects page.
@@ -31951,7 +31980,7 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it finished.
+          description: When the Job ended. This does not confirm that the files were copied.
         into:
           type:
           - string
@@ -31961,13 +31990,13 @@ components:
           type:
           - string
           - "null"
-          description: Why it failed.
+          description: Why the run failed or stopped.
         name:
           type: string
           description: Its name.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
-          description: How it went, as K8up reports it.
+          description: A completed folder restore is unknown until the files are checked.
         replicas:
           type:
           - integer
@@ -31997,8 +32026,8 @@ components:
           oneOf:
           - $ref: "#/components/schemas/Status"
             description: |-
-              Why K8up's objects could not be read: `404 NotFound` when K8up is not installed, the
-              refusal when the person may not read them. Absent when they were read.
+              Why restore points could not be determined. The schedule and restore history
+              are still shown when available. A missing K8up API gives 404.
           - type: "null"
         errors:
           type: array

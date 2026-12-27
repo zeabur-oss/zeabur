@@ -3409,7 +3409,7 @@ export const zhCN: Messages = {
   "dataBackups.noRestorable": "没有可以还原的备份",
   "dataBackups.stopped": "自动备份已经停止",
   "dataBackups.noSeparate": "这个磁盘没有单独备份",
-  "dataBackups.inProject": "项目备份已包含这个磁盘",
+  "dataBackups.inProject": "项目备份已请求复制文件",
   "dataBackups.disk": "磁盘",
   "dataBackups.filter": "筛选数据库和磁盘",
   "dataBackups.noMatch": "没有匹配的数据库或磁盘",
@@ -3426,8 +3426,9 @@ export const zhCN: Messages = {
   "dataBackups.canRestoreTo": (time: string) => `可还原到 ${time}`,
   "dataBackups.wholeFailed": "最近一次备份未完全成功。",
   "dataBackups.holds": "包括服务、设置和域名。",
-  "dataBackups.holdsDisks": "包括服务、设置、域名和磁盘里的文件。",
-  "dataBackups.holdsBut": (names: string) => `包括服务、设置和域名，但不包括 ${names} 的文件。`,
+  "dataBackups.holdsDisks": "备份时已请求复制挂载磁盘上的文件。还原后请核对文件。",
+  "dataBackups.holdsBut": (names: string) =>
+    `这份备份未要求复制所有磁盘的文件。请核对 ${names} 中的文件。`,
   "dataBackups.databasesApart": "数据库请在上面分别还原。",
   "dataBackups.restoreProject": "还原项目",
   "dataBackups.askAdmin": "需要还原时，请联系集群管理员。",
@@ -3446,7 +3447,7 @@ export const zhCN: Messages = {
   "backups.settings.object": "定时任务",
   "backups.settings.provider": "备份工具",
   "backups.settings.keys": "存储密钥",
-  "backups.volume.inProject": "备份项目时，也会备份这个磁盘。",
+  "backups.volume.inProject": "项目备份时已请求复制挂载磁盘上的文件。还原后请核对文件。",
   "backups.paused": "已暂停",
   "backups.succeeded": "成功",
   "backups.partiallyFailed": "部分失败",
@@ -3586,6 +3587,11 @@ export const zhCN: Messages = {
   "clusterBackups.runs": "执行时间",
   "clusterBackups.keeps": "保留",
   "clusterBackups.keepDays": (days) => `${days} 天`,
+  "clusterBackups.except": (scope: string, names: string) => `${scope}，但排除了 ${names}`,
+  "clusterBackups.done.incomplete": (name: string) => `${name} 仅恢复了部分内容`,
+  "restore.volume.unknown": (name: string) => `K8up 尚未确认是否已还原到 ${name}`,
+  "restore.volume.check": (name: string) =>
+    `K8up 无法确认文件是否复制成功。请检查 ${name} 中的文件。`,
   "clusterBackups.covers": "范围",
   "clusterBackups.wholeCluster": "整个集群",
   "clusterBackups.wholeClusterHint": "所有项目和 Namespace，包括之后新增的。",
@@ -3730,8 +3736,9 @@ export const zhCN: Messages = {
   "clusterBackups.form.pause": (step) => `${step}，定时任务先暂停`,
   "clusterBackups.form.domains": "域名留在原项目",
   "clusterBackups.form.domainsGone": "域名先不接上，等你检查后再接回",
-  "clusterBackups.form.missing": (names) => `${names} 的数据不会还原`,
-  "clusterBackups.form.missingBody": "这些数据没有备份，新项目里会是空的。",
+  "clusterBackups.form.missing": (names) => `无法确认是否备份了 ${names}`,
+  "clusterBackups.form.missingBody":
+    "备份列表里没有这些数据的完整备份记录。请先核对还原后的数据，再使用新项目。",
   "clusterBackups.form.noFiles": "磁盘里的文件可能不会还原",
   "clusterBackups.form.checkFiles": "无法确认这份备份里有哪些磁盘的文件。",
   "clusterBackups.form.noFilesBody": "这次备份没有设置要复制所有磁盘里的文件。",
@@ -4618,11 +4625,11 @@ export const zhCN: Messages = {
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}时的文件`,
   "restore.volume.done": (name) => `${name} 已还原完成`,
   "restore.volume.doneOver": (service) => `${service} 的磁盘已还原`,
-  "restore.volume.switchThenCheck": (service) =>
-    `${service} 仍在使用原来的磁盘。切换后再检查文件，有问题可以切换回来`,
+  "restore.volume.checkThenSwitch": (service) =>
+    `${service} 还在使用原磁盘。请先检查文件再切换，之后也可以切换回去`,
   "restore.volume.onlyOwn": (service) =>
     `${service} 只能使用自己的磁盘。要拿回这些文件，就还原到目前的磁盘`,
-  "restore.volume.startThenCheck": (service) => `${service} 还没重新启动。启动后再检查文件`,
+  "restore.volume.checkThenStart": (service) => `${service} 仍处于停止状态。请核对文件后再启动服务`,
   "restore.volume.checkFiles": "检查文件",
   "restore.volume.moveBack": "切换回原来的磁盘",
   "restore.volume.originalKept": (claim) =>

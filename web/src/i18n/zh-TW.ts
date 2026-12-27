@@ -3417,7 +3417,7 @@ export const zhTW: Messages = {
   "dataBackups.noRestorable": "沒有可以還原的備份",
   "dataBackups.stopped": "自動備份已經停止",
   "dataBackups.noSeparate": "這個磁碟沒有單獨備份",
-  "dataBackups.inProject": "專案備份已包含這個磁碟",
+  "dataBackups.inProject": "專案備份有要求複製檔案",
   "dataBackups.disk": "磁碟",
   "dataBackups.filter": "篩選資料庫和磁碟",
   "dataBackups.noMatch": "沒有符合的資料庫或磁碟",
@@ -3434,8 +3434,9 @@ export const zhTW: Messages = {
   "dataBackups.canRestoreTo": (time: string) => `可還原到 ${time}`,
   "dataBackups.wholeFailed": "最近一次備份未完全成功。",
   "dataBackups.holds": "包括服務、設定和網域。",
-  "dataBackups.holdsDisks": "包括服務、設定、網域和磁碟裡的檔案。",
-  "dataBackups.holdsBut": (names: string) => `包括服務、設定和網域，但不包括 ${names} 的檔案。`,
+  "dataBackups.holdsDisks": "備份時有要求複製已掛載磁碟上的檔案。還原後請檢查檔案。",
+  "dataBackups.holdsBut": (names: string) =>
+    `這次備份沒有要求複製所有磁碟的檔案。請檢查 ${names} 上的檔案。`,
   "dataBackups.databasesApart": "資料庫請在上面各自還原。",
   "dataBackups.restoreProject": "還原專案",
   "dataBackups.askAdmin": "需要還原時，請聯絡叢集管理員。",
@@ -3454,7 +3455,7 @@ export const zhTW: Messages = {
   "backups.settings.object": "排程",
   "backups.settings.provider": "備份工具",
   "backups.settings.keys": "儲存金鑰",
-  "backups.volume.inProject": "備份專案時，也會備份這個磁碟。",
+  "backups.volume.inProject": "這次專案備份有要求複製已掛載磁碟的檔案。還原後請檢查檔案。",
   "backups.paused": "已暫停",
   "backups.succeeded": "成功",
   "backups.partiallyFailed": "部分失敗",
@@ -3594,6 +3595,11 @@ export const zhTW: Messages = {
   "clusterBackups.runs": "執行時間",
   "clusterBackups.keeps": "保留",
   "clusterBackups.keepDays": (days) => `${days} 天`,
+  "clusterBackups.except": (scope: string, names: string) => `${scope}，不含 ${names}`,
+  "clusterBackups.done.incomplete": (name: string) => `${name} 只還原了部分內容`,
+  "restore.volume.unknown": (name: string) => `K8up 還沒確認是否已還原到 ${name}`,
+  "restore.volume.check": (name: string) =>
+    `K8up 沒有回報檔案是否複製完成。請檢查 ${name} 上的檔案。`,
   "clusterBackups.covers": "範圍",
   "clusterBackups.wholeCluster": "整個叢集",
   "clusterBackups.wholeClusterHint": "所有專案和 Namespace，包括之後新增的。",
@@ -3738,8 +3744,9 @@ export const zhTW: Messages = {
   "clusterBackups.form.pause": (step) => `${step}，排程工作先暫停`,
   "clusterBackups.form.domains": "網域留在原本的專案",
   "clusterBackups.form.domainsGone": "網域先不接上，等你檢查後再接回",
-  "clusterBackups.form.missing": (names) => `${names} 的資料不會還原`,
-  "clusterBackups.form.missingBody": "這些資料沒有備份，新專案裡會是空的。",
+  "clusterBackups.form.missing": (names) => `無法確認 ${names} 有沒有備份`,
+  "clusterBackups.form.missingBody":
+    "從備份清單看不出這些資料是否已備份。使用新專案前，請先檢查資料。",
   "clusterBackups.form.noFiles": "磁碟裡的檔案可能不會還原",
   "clusterBackups.form.checkFiles": "無法確認這份備份裡有哪些磁碟的檔案。",
   "clusterBackups.form.noFilesBody": "這次備份沒有設定要複製所有磁碟裡的檔案。",
@@ -4630,11 +4637,11 @@ export const zhTW: Messages = {
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}時的檔案`,
   "restore.volume.done": (name) => `${name} 已還原完成`,
   "restore.volume.doneOver": (service) => `${service} 的磁碟已還原`,
-  "restore.volume.switchThenCheck": (service) =>
-    `${service} 仍在使用原本的磁碟。切換後再檢查檔案，有問題可以切換回來`,
+  "restore.volume.checkThenSwitch": (service) =>
+    `${service} 仍在使用原本的磁碟。檢查檔案後再切換，之後也能切換回來`,
   "restore.volume.onlyOwn": (service) =>
     `${service} 只能使用自己的磁碟。要拿回這些檔案，就還原到目前的磁碟`,
-  "restore.volume.startThenCheck": (service) => `${service} 還沒重新啟動。啟動後再檢查檔案`,
+  "restore.volume.checkThenStart": (service) => `${service} 仍是停止狀態。請先檢查檔案再啟動服務`,
   "restore.volume.checkFiles": "檢查檔案",
   "restore.volume.moveBack": "切換回原本的磁碟",
   "restore.volume.originalKept": (claim) =>

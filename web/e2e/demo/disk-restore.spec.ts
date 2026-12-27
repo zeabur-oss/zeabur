@@ -118,7 +118,7 @@ test("after a restore into a new disk the service switches to it, and can switch
   await answer(page, "data-redis-0", { restores: [finished("redis-copy")] })
   await page.goto("/projects/shop/data?tab=backups")
   const restores = main(page).getByRole("region", { name: "Restore" })
-  await expect(restores).toContainText("Switch, then check the files")
+  await expect(restores).toContainText("Check the files before switching")
   await expect(restores.getByRole("button", { name: "Switch redis" })).toBeVisible()
 
   await answer(page, "data-redis-0", { restoredFrom: "redis-original" })
@@ -164,4 +164,20 @@ test("after a restore over its disk the stopped service is started from the same
   await page.reload()
   await expect(restores).toContainText("redis is still stopped")
   await expect(restores.getByRole("button", { name: "Start redis" })).toBeVisible()
+})
+
+test("a running copy and a Job that ended without file confirmation are distinct", async ({
+  page,
+}) => {
+  await answer(page, "data-redis-0", {
+    restores: [
+      { ...finished("running-copy"), outcome: "running" },
+      { ...finished("unchecked"), outcome: "unknown", finishedAt: "2026-10-25T04:00:00Z" },
+    ],
+  })
+  await page.goto("/projects/shop/data?tab=backups")
+  const restores = main(page).getByRole("region", { name: "Restore" })
+  await expect(restores).toContainText("running-copy")
+  await expect(restores).toContainText("Check the files on unchecked")
+  await expect(restores).not.toContainText("unchecked is restored")
 })

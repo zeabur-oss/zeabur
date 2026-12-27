@@ -340,8 +340,13 @@ pub struct Coverage {
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
     /// every unreadable one that names it.
     pub points: Vec<Run>,
-    /// A finished backup of it exists, by any provider, also one older than `points`.
+    /// A provider reported a successful backup, possibly older than `points`. A partial run alone
+    /// cannot confirm this target.
     pub backed_up: bool,
+    /// Whether the latest complete project backup requested files from this volume.
+    /// Absent without a project restore point, or for a different kind of target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_copy: Option<bool>,
     /// Why the schedules and runs that name it could not be read, or do not say whether they hold
     /// it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
     pub errors: Vec<Status>,
@@ -387,9 +392,26 @@ fn state(
     }
 }
 
-/// [`Coverage::restorable_to`], from every run of `target`: the last success may be older than
-/// the runs listed. For a claim its provider says it: a restore reads one storage only.
-fn restorable_to(target: &Target, findings: &[Findings], runs: &[Run]) -> Option<Timestamp> {
+/// Pick the project restore point before truncating the history.
+fn project_point(findings: &[Findings]) -> Option<(Timestamp, &Run)> {
+    findings
+        .iter()
+        .flat_map(|f| &f.runs)
+        .filter(|r| {
+            r.provider == crate::velero::MODULE.id
+                && r.error.is_none()
+                && r.outcome == Outcome::Succeeded
+                && r.targets.iter().any(|t| t.kind == TargetKind::Namespace)
+        })
+        .filter_map(|r| Some((r.finished_at.or(r.started_at)?, r)))
+        .max_by_key(|(at, _)| *at)
+}
+
+fn restorable_to(
+    target: &Target,
+    findings: &[Findings],
+    project: Option<(Timestamp, &Run)>,
+) -> Option<Timestamp> {
     match target.kind {
         TargetKind::Volume => findings
             .iter()
@@ -397,12 +419,9 @@ fn restorable_to(target: &Target, findings: &[Findings], runs: &[Run]) -> Option
             .filter(|(volume, _)| volume == target)
             .map(|(_, at)| *at)
             .max(),
-        TargetKind::Namespace => runs
-            .iter()
-            .filter(|r| r.provider == crate::velero::MODULE.id && r.error.is_none())
-            .filter(|r| r.outcome == Outcome::Succeeded)
-            .filter_map(|r| r.finished_at.or(r.started_at))
-            .max(),
+        TargetKind::Namespace => project
+            .filter(|(_, run)| run.targets.contains(target))
+            .map(|(at, _)| at),
         TargetKind::Database => None,
     }
 }
@@ -443,6 +462,7 @@ fn of_engine(provider: &str, target: &Target) -> bool {
 /// Combines the providers' findings into one coverage row per target, in the order given.
 #[must_use]
 pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
+    let project = project_point(findings);
     targets
         .iter()
         .map(|target| {
@@ -504,11 +524,10 @@ pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Ve
                 !errors.is_empty(),
                 timing,
             );
-            let restorable_to = restorable_to(target, findings, &points);
-            let backed_up = points.iter().any(|run| {
-                run.error.is_none()
-                    && matches!(run.outcome, Outcome::Succeeded | Outcome::PartiallyFailed)
-            });
+            let restorable_to = restorable_to(target, findings, project);
+            let backed_up = points
+                .iter()
+                .any(|run| run.error.is_none() && run.outcome == Outcome::Succeeded);
             newest(&mut points, POINTS);
             Coverage {
                 target: target.clone(),
@@ -517,6 +536,9 @@ pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Ve
                 restorable_to,
                 points,
                 backed_up,
+                project_copy: project
+                    .filter(|_| target.kind == TargetKind::Volume)
+                    .map(|(_, run)| run.targets.contains(target)),
                 errors,
             }
         })
@@ -969,6 +991,29 @@ mod tests {
     }
 
     #[test]
+    fn an_earlier_project_backup_keeps_its_file_scope_after_the_history_is_shortened() {
+        let targets = targets("shop", &["data".to_owned()], &[]);
+        let mut saved = run_of(&targets[1], "saved", Outcome::Succeeded, 1);
+        saved.provider = crate::velero::MODULE.id.to_owned();
+        saved.targets.push(targets[0].clone());
+        let mut runs = vec![saved];
+        runs.extend((2..40).map(|day| Run {
+            provider: crate::velero::MODULE.id.to_owned(),
+            ..run_of(&targets[1], "later", Outcome::PartiallyFailed, day)
+        }));
+        let rows = coverage(
+            Timestamp::UNIX_EPOCH,
+            &targets,
+            &[Findings {
+                runs,
+                ..Findings::default()
+            }],
+        );
+        assert_eq!(rows[0].project_copy, Some(true));
+        assert_eq!(rows[1].restorable_to, Timestamp::from_second(86_400).ok());
+    }
+
+    #[test]
     fn a_good_backup_older_than_the_runs_listed_still_counts() {
         let data = volume("data");
         let mut runs: Vec<Run> = (2..40)
@@ -1004,6 +1049,7 @@ mod tests {
             restorable_to: None,
             points: Vec::new(),
             backed_up: false,
+            project_copy: None,
             errors: Vec::new(),
         }];
         let db = WorkloadRef {
