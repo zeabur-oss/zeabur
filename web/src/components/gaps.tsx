@@ -42,7 +42,11 @@ const hasOwnTitle = (rule: Rule): rule is OwnTitle =>
   rule === "longhorn-copies" || rule === "traefik-replicas" || rule === "builds-permission"
 
 function ownDetail(t: Translate, rule: OwnTitle, message: Schemas.Gap["message"]) {
-  if (rule === "builds-permission") return message.params?.projects
+  if (rule === "builds-permission") {
+    // The title names a single project.
+    const names = message.params?.projects?.split(", ") ?? []
+    return names.length > 1 ? t("common.list", names) : undefined
+  }
   return rule === "longhorn-copies" && message.params?.current === "2"
     ? t("gap.twoCopies")
     : t(`gap.why.${rule}`)
