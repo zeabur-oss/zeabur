@@ -467,28 +467,32 @@ async fn forward_to(
                 ))
             }
         })?;
-    let right = target.right();
-    match person.review_access(&right).await {
-        Ok(true) => Ok(Forward {
-            cluster: Arc::clone(person),
-            target,
-        }),
-        Ok(false) => {
-            let mut problem = Problem::new(
-                Kind::Forbidden,
-                format!(
-                    "The cluster does not let you forward a port to the S3 gateway {name}, which Zeabur needs to open the store's files."
-                ),
-            );
-            problem.deny(right);
-            Err(problem.into())
+    for right in target.rights() {
+        match person.review_access(&right).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let mut problem = Problem::new(
+                    Kind::Forbidden,
+                    format!(
+                        "The cluster does not let you forward a port to the S3 gateway {name}, which Zeabur needs to open the store's files."
+                    ),
+                );
+                problem.deny(right);
+                return Err(problem.into());
+            }
+            Err(error) => {
+                return Err(read_problem(
+                    error,
+                    &format!("whether you may forward a port to the S3 gateway {name}"),
+                    right,
+                ));
+            }
         }
-        Err(error) => Err(read_problem(
-            error,
-            &format!("whether you may forward a port to the S3 gateway {name}"),
-            right,
-        )),
     }
+    Ok(Forward {
+        cluster: Arc::clone(person),
+        target,
+    })
 }
 
 /// Refused unless kube-apiserver says the person may update the `Bucket` object `name`, which

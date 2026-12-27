@@ -1168,25 +1168,25 @@ mod tests {
 
     #[tokio::test]
     async fn someone_who_may_not_forward_a_port_is_told_which_right_is_missing() {
-        let held = Held::default();
-        let cluster = store_at(&serve(Arc::clone(&held)).await);
-        cluster.update(|s| {
-            s.refused_rights
-                .insert("create pods/portforward".to_owned());
-        });
-        let (status, problem) =
-            json_of(&app(&cluster), "GET", &format!("{BASE}/objects"), None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
-        assert_eq!(problem["denied"]["verb"], "create", "{problem}");
-        assert_eq!(
-            problem["denied"]["resource"], "pods/portforward",
-            "{problem}"
-        );
-        assert_eq!(problem["denied"]["name"], "files-s3-0", "{problem}");
-        assert_eq!(problem["denied"]["namespace"], "lab", "{problem}");
-        assert!(
-            held.lock().unwrap().hosts.is_empty(),
-            "nothing reached the gateway"
-        );
+        for verb in ["get", "create"] {
+            let held = Held::default();
+            let cluster = store_at(&serve(Arc::clone(&held)).await);
+            cluster.update(|s| {
+                s.refused_rights.insert(format!("{verb} pods/portforward"));
+            });
+            let (status, problem) =
+                json_of(&app(&cluster), "GET", &format!("{BASE}/objects"), None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+            assert_eq!(
+                problem["denied"],
+                json!({"verb": verb, "group": "", "resource": "pods/portforward",
+                       "namespace": "lab", "name": "files-s3-0"}),
+                "{problem}"
+            );
+            assert!(
+                held.lock().unwrap().hosts.is_empty(),
+                "nothing reached the gateway"
+            );
+        }
     }
 }
