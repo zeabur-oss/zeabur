@@ -42,9 +42,12 @@ import {
   type Install,
   installOf,
   installs,
+  isRunning,
+  localPlan,
+  settingsLocked,
   settingsVersions,
   startInstall,
-} from "@/lib/installs"
+} from "@/model/installs"
 import { buttonOf } from "@/model/component-button"
 import {
   type ComponentEntry,
@@ -133,27 +136,32 @@ function Frame({
   )
 }
 
-/** Prefer this tab's install, then a checked plan, then the initial read. */
-function useCurrentPlan(
-  id: string,
-  installed: ComponentEntry["installed"],
-  manageable: boolean,
-  checked: Plan | undefined,
-) {
+const canManage = (entry: ComponentEntry, job?: Install) =>
+  (job || !notHere(entry)) && buttonOf(entry.installed?.installation) !== undefined
+
+/** A review belongs to the draft. A server read replaces only a run that ended before it. */
+function useCurrentPlan(entry: ComponentEntry, checked: Plan | undefined) {
+  const {
+    component: { id },
+    installed,
+  } = entry
   const { job, install, focus } = useJob(id)
-  const { data, error, isLoading, refetch } = useQuery({
+  const manageable = canManage(entry, job)
+  const { data, dataUpdatedAt, error, isLoading, refetch } = useQuery({
     ...progressQuery(id),
-    enabled: manageable && !job?.running,
+    enabled: manageable && !isRunning(job),
   })
   // Someone installed it without Zeabur, and Zeabur refuses to change it.
   const foreign = installed?.installation?.source === "other" && isStatus(error, 409)
-  const plan = install?.plan ?? checked ?? data
+  const review = settingsLocked(install) ? undefined : checked
+  const plan = review ?? localPlan(install, dataUpdatedAt) ?? data
   return {
     job,
     install,
     focus,
     plan,
     foreign,
+    manageable,
     loading: isLoading,
     error: foreign ? null : error,
     refetch,
@@ -170,7 +178,7 @@ function useDraft(
     install ? { values: install.values, base: install.base } : undefined,
   )
   // The finished plan holds the saved settings. Start any further edits without the submitted keys.
-  if (install?.plan?.done && edited?.base !== install.plan)
+  if (install?.plan.done && edited?.base !== install.plan)
     setEdited({ values: {}, base: install.plan })
   const base = edited?.base ?? plan
   const setDraft = (values: Values, from = base) => {
@@ -201,13 +209,15 @@ const changedBase = (base: Plan | undefined, error?: Error | null) =>
     : undefined
 
 /** Check the draft before applying it. */
-function useInstall({ component, installed }: ComponentEntry, manageable: boolean) {
+function useInstall(entry: ComponentEntry) {
+  const { component, installed } = entry
   const { id, displayName: name } = component
   // The last plan checked, and what the person let Zeabur take over in it.
   const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
-  const current = useCurrentPlan(id, installed, manageable, checked?.plan)
+  const current = useCurrentPlan(entry, checked?.plan)
   const { job, install, focus, plan } = current
-  const { base, draft, setDraft } = useDraft(id, focus, install, plan)
+  const { base: original, draft, setDraft } = useDraft(id, focus, install, plan)
+  const base = isRunning(install) ? plan : original
   const next = plan && nextOf(plan, installed, { changed: isChanged(plan, draft) })
   const check = useMutation({
     mutationFn: ({
@@ -223,14 +233,15 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
       }),
     onSuccess: (next, request) => {
       dismissInstall(id)
-      setChecked({ plan: next, takeOver: request.takeOver })
-      if (!request.reviewOnly && next.next && !needsDecision(next, plan))
+      if (!request.reviewOnly && next.next && !needsDecision(next, plan)) {
+        setChecked(undefined)
         startInstall({ id, name, action: "install", ...request }, next)
+      } else setChecked({ plan: next, takeOver: request.takeOver })
     },
   })
   /** Plans with the values as they are, and starts when the plan asks for nothing new. */
   const submit = (seen: Plan) => {
-    const taken = install?.takeOver ?? checked?.takeOver ?? []
+    const taken = checked?.takeOver ?? install?.takeOver ?? []
     setDraft(draft)
     setChecked({ plan: seen, takeOver: taken })
     check.mutate({
@@ -255,12 +266,14 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
   return {
     job,
     plan,
+    progress: job?.action === "remove" ? job.plan : plan,
     changed: useChanged(id, changedBase(base, error), job),
     review,
     next,
     retry: retry(),
     focus,
     foreign: current.foreign,
+    manageable: current.manageable,
     draft,
     setDraft,
     submit,
@@ -289,7 +302,7 @@ function useJob(id: string) {
   const focus = search?.component === id ? search.input : undefined
   const job = installOf(installs.useValue(), id)
   const [finished] = useState(() =>
-    focus && job?.plan?.done && !job.running && !job.error ? job : undefined,
+    focus && job?.plan.done && !isRunning(job) && !job.error ? job : undefined,
   )
   return { job, focus, install: job !== finished && job?.action === "install" ? job : undefined }
 }
@@ -305,9 +318,8 @@ function Opened({
   entries: ComponentEntry[]
   onClose: () => void
 }) {
-  const { component, installed } = entry
-  const manageable = !notHere(entry) && buttonOf(installed?.installation) !== undefined
-  const install = useInstall(entry, manageable)
+  const { component } = entry
+  const install = useInstall(entry)
   const { plan, draft, tried } = install
   const [other, setOther] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -336,7 +348,7 @@ function Opened({
         title={title}
         onClose={onClose}
         footer={
-          manageable && !install.foreign ? (
+          install.manageable && !install.foreign ? (
             <Footer
               entry={entry}
               install={install}
@@ -375,7 +387,7 @@ function Body({
   onClose: () => void
 }) {
   const { component } = entry
-  const plan = install.job?.running ? undefined : install.plan
+  const plan = settingsLocked(install.job) ? undefined : install.plan
   const installation = entry.installed?.installation
   const warnings = warningsOf(plan, installation !== undefined)
   const fields = useRef<HTMLDivElement>(null)
@@ -463,7 +475,7 @@ function InPlace({
 /** What is wrong, under way or to decide; nothing for a component that is fine. */
 function Standing({
   entry: { installed, component },
-  install: { job, plan, error, changed, draft },
+  install: { job, progress, plan, error, changed, draft },
   onSettings,
   nameOf,
 }: {
@@ -478,14 +490,14 @@ function Standing({
       <Refusals plan={plan} error={error} written={job?.written} />
       <Progress
         job={job}
-        checked={plan}
+        plan={progress}
         installed={installed}
         name={component.displayName}
         onSettings={onSettings}
         nameOf={nameOf}
       />
       {installed?.word === "down" ? <Down workload={installed.down} /> : null}
-      {plan && !job?.running ? (
+      {plan && !settingsLocked(job) ? (
         <Conflicts writes={conflictsOf(plan)} optional={Boolean(installed?.installation)} />
       ) : null}
     </>
@@ -562,7 +574,7 @@ function Settings({ install }: { install: Installing }) {
   const t = useT()
   const { job, plan, draft, tried } = install
   if (!plan) return install.loading ? <PlanLoading /> : null
-  if (job?.running) return null
+  if (settingsLocked(job)) return null
   const refused = tried && isMissing(plan)
   return (
     <>
@@ -586,24 +598,23 @@ function PlanLoading() {
 }
 
 /** The install or removal of this tab: its steps while it runs, why it stopped, or what a removal
- * left. `checked`: the plan that says how an earlier install stopped. */
+ * left. */
 function Progress({
   job,
-  checked,
+  plan,
   installed,
   name,
   onSettings,
   nameOf,
 }: {
   job: Install | undefined
-  checked: Plan | undefined
+  plan: Plan | undefined
   installed: ComponentEntry["installed"]
   name: string
   onSettings: () => void
   nameOf: (id: string) => string
 }) {
   const t = useT()
-  const plan = job ? job.plan : checked
   if (!plan) return null
   const title = progressTitle(
     t,
@@ -724,7 +735,7 @@ function Footer(props: FooterProps) {
   const { job } = props.install
   if (props.install.changed)
     return <KeepChanges {...props.install} changed={props.install.changed} />
-  if (job?.running) return <Running />
+  if (settingsLocked(job)) return <Running />
   return (
     <>
       <RemoveOrNote {...props} />

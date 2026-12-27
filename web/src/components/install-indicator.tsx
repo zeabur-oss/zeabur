@@ -5,7 +5,7 @@ import CaretUpIcon from "~icons/ph/caret-up"
 
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
-import { type Install, installs } from "@/lib/installs"
+import { type Install, installs, isRunning } from "@/model/installs"
 import { progressHealth, progressTitle } from "@/model/component-list"
 import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
@@ -101,8 +101,8 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
   const t = useT()
   const [open, setOpen] = useState(false)
   const { face, list, sizes } = useSizes()
-  const running = shown.filter((i) => i.running)
-  const stopped = shown.some((i) => !i.running && healthOf(i) !== "ok")
+  const running = shown.filter(isRunning)
+  const stopped = shown.some((i) => !isRunning(i) && healthOf(i) !== "ok")
   const normal = running.length ? "progress" : "ok"
   const health: Health = shown.some((i) => healthOf(i) === "fail")
     ? "fail"

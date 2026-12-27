@@ -1,7 +1,7 @@
 // The components page: which components are installed, the state of each, and the order.
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import type { Install } from "@/lib/installs"
+import type { Install } from "@/model/installs"
 import { needOf, updateOf } from "@/model/component-state"
 import type { Health } from "@/model/service"
 
@@ -137,13 +137,15 @@ function stateOf(
   job: Job | undefined,
 ): NonNullable<ComponentEntry["installed"]> {
   if (job === "unread") return { installation, word: job, health: healthOf[job] }
-  if (job && job.verdict !== "done")
+  if (job) {
+    if (job.verdict === "done") return { installation, word: "installed", health: "idle" }
     return {
       installation,
       progress: job,
       word: progressWord(job),
       health: progressHealth[job.verdict],
     }
+  }
   const word = wordOf(installation, health)
   return {
     installation,
@@ -165,7 +167,11 @@ export const entriesOf = (
       const installation = capability.installations.find(
         (i) => i.component === component.id && isInstalled(i),
       )
-      const job = jobs.get(component.id)
+      const progress = jobs.get(component.id)
+      const job =
+        progress !== "unread" && progress?.action === "remove" && progress.verdict === "done"
+          ? undefined
+          : progress
       if (!installation && !job) return { component, capability }
       const state = health?.find((h) => h.component === component.id)
       return { component, capability, installed: stateOf(installation, state, job) }

@@ -13,7 +13,7 @@ import {
 } from "react"
 
 import { InstallIndicator } from "@/components/install-indicator"
-import { installs } from "@/lib/installs"
+import { installs, isRunning } from "@/model/installs"
 
 const ComponentDrawer = lazy(() =>
   import("@/components/component-drawer").then((m) => ({ default: m.ComponentDrawer })),
@@ -49,7 +49,7 @@ export function ComponentInstalls({ children }: { children: ReactNode }) {
     if (search?.component)
       void navigate({ to: "/cluster/components", search: { q: search.q }, replace: true })
   }
-  const running = installs.useValue().some((i) => i.running)
+  const running = installs.useValue().some(isRunning)
   useEffect(() => {
     if (!running) return
     const ask = (event: BeforeUnloadEvent) => event.preventDefault()

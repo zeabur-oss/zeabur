@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { setImmediate } from "node:timers/promises"
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { buildsQuery, queryClient, templatesQuery } from "@/api/queries"
@@ -20,7 +21,8 @@ void mock.module("@/api/zeabur", () => ({
   },
 }))
 
-const { dismissInstall, installOf, installs, startInstall } = await import("@/lib/installs")
+const { dismissInstall, installOf, installs, isRunning, startInstall } =
+  await import("@/model/installs")
 
 const plan = (done: boolean, state: Schemas.ComponentStep["state"] = "ready") =>
   componentPlan({
@@ -53,7 +55,7 @@ const reviewed = componentPlan({
 const settled = () =>
   new Promise<void>((resolve) => {
     const stop = () => {
-      if (!installs.get().some((i) => i.running)) resolve()
+      if (!installs.get().some(isRunning)) resolve()
       else setTimeout(stop, 1)
     }
     stop()
@@ -91,7 +93,10 @@ describe("installs", () => {
         takeOver: job.takeOver,
       },
     ])
-    expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
+    expect(installOf(installs.get(), "velero")).toMatchObject({
+      finishedAt: expect.any(Number),
+      plan: plan(true),
+    })
     expect(installOf(installs.get(), "velero")?.values.velero?.secrets).toBeUndefined()
   })
 
@@ -220,6 +225,94 @@ describe("installs", () => {
     startInstall(job, reviewed)
     dismissInstall("velero")
     expect(applied).toHaveLength(1)
-    expect(installOf(installs.get(), "velero")?.running).toBe(true)
+    expect(isRunning(installOf(installs.get(), "velero"))).toBe(true)
   })
+})
+
+describe("the tab driving a retry", () => {
+  const retry = componentPlan({
+    progress: {
+      component: job.id,
+      action: "install",
+      verdict: "failedAndTryingAgain",
+      release: "velero/velero",
+      next: "changeSettings",
+    },
+  })
+  const location = {
+    ...reviewed.steps[0],
+    id: "velero/location",
+    release: "location",
+    writes: [{ ...chart, name: "location", takeOver: false }],
+  }
+  const both = { ...reviewed, steps: [...reviewed.steps, location] }
+  const remaining = componentPlan({ next: location.id, steps: [...plan(true).steps, location] })
+  const poll = async () => {
+    jest.advanceTimersByTime(3_000)
+    await setImmediate()
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    installs.set([])
+    applied.length = 0
+    read.length = 0
+    answer = () => Promise.resolve({ plan: retry })
+  })
+  afterEach(() => {
+    installs.set([])
+    jest.useRealTimers()
+  })
+
+  test("a retry resumes the reviewed steps even after a failed read between attempts", async () => {
+    now = () => {
+      now = () => Promise.resolve({ ...retry, progress: { ...retry.progress, verdict: "failed" } })
+      return Promise.reject(new Error("offline"))
+    }
+    startInstall(job, both)
+    await setImmediate()
+    await poll()
+    now = () => Promise.resolve(remaining)
+    answer = () => Promise.resolve({ plan: plan(true) })
+    await poll()
+    await poll()
+    expect(applied.map((r) => r.step)).toEqual([
+      { id: "velero/velero", writes: [chart] },
+      { id: location.id, writes: [{ ...chart, name: "location" }] },
+    ])
+    expect(installOf(installs.get(), job.id)?.plan?.done).toBe(true)
+  })
+
+  test("a replacement owns the result even if the old read returns another reviewed step", async () => {
+    let release!: (plan: Schemas.ComponentPlan) => void
+    now = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    startInstall(job, both)
+    await setImmediate()
+    await poll()
+    expect(release).toBeDefined()
+    answer = () => Promise.resolve({ plan: plan(true) })
+    startInstall({ ...job, values: {} }, reviewed)
+    await setImmediate()
+    const replacement = installOf(installs.get(), job.id)
+    expect(replacement?.plan?.done).toBe(true)
+    release(remaining)
+    await setImmediate()
+    await poll()
+    expect(installOf(installs.get(), job.id)).toBe(replacement)
+    expect(applied.map((r) => r.values)).toEqual([job.values, {}])
+  })
+
+  for (const due of [reviewed, remaining]) {
+    test(`does not send a repeated or unreviewed step (${due.next})`, async () => {
+      answer = () => Promise.resolve({ plan: due })
+      startInstall(job, reviewed)
+      await setImmediate()
+      await poll()
+      expect(applied.map((r) => r.step.id)).toEqual(["velero/velero"])
+      expect(isRunning(installOf(installs.get(), job.id))).toBe(false)
+    })
+  }
 })

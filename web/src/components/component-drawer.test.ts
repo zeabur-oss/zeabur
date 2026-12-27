@@ -11,8 +11,8 @@ import { createElement, Fragment, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { ApiError, localProblem, type Problem, type Schemas } from "@/api/client"
-import { capabilitiesQuery } from "@/api/queries"
-import { installs } from "@/lib/installs"
+import { capabilitiesQuery, componentPlanQuery } from "@/api/queries"
+import { installs } from "@/model/installs"
 import { componentPlan } from "@/test/fixtures"
 
 // A drawer renders into a portal, which a server render leaves out: it renders in place here.
@@ -89,7 +89,7 @@ const ended = (plan: Schemas.ComponentPlan, running = false) =>
       values: {},
       takeOver: [],
       plan,
-      running,
+      finishedAt: running ? undefined : 0,
     },
   ])
 
@@ -335,4 +335,21 @@ describe("The drawer", () => {
       .catch(() => undefined)
     expect(draw(client)).toContain("does not let you read")
   })
+})
+
+test("a current plan replaces the stopped install in the drawer", () => {
+  ended(
+    componentPlan({
+      progress: { component: "velero", action: "install", verdict: "failed", next: "check" },
+    }),
+  )
+  const client = new QueryClient()
+  client.setQueryData(capabilitiesQuery.queryKey, capabilities({}))
+  client.setQueryData(
+    componentPlanQuery("velero", { action: "install", takeOver: [] }).queryKey,
+    componentPlan({
+      progress: { component: "velero", action: "install", verdict: "waiting", next: "wait" },
+    }),
+  )
+  expect(draw(client)).toContain("Waiting for Velero to be ready")
 })

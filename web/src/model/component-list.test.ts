@@ -123,3 +123,19 @@ test("a component without a measurement adds nothing to the idle memory", () => 
   )
   expect(idleMemory(entries)).toBe(50)
 })
+
+test("a removal receipt cannot put a component back in the installed list", () => {
+  const empty = [capability("metrics", ["keel"])]
+  expect(words(empty, [], [["keel", { action: "remove", verdict: "done" }]])).toEqual([])
+})
+
+test("a completed install supersedes the old incomplete state until capabilities refresh", () => {
+  const old = installation("keel", { unstarted: ["keel/chart"] })
+  expect(
+    words(
+      [capability("metrics", ["keel"], [old])],
+      [],
+      [["keel", { action: "install", verdict: "done" }]],
+    ),
+  ).toEqual([["keel", "installed", "idle"]])
+})

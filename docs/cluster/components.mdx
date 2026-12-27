@@ -71,7 +71,7 @@ Open **Cluster** → **Components** and select the component. The panel shows wh
 
 - **Installing** or **Waiting for cert-manager to be ready**. Keep the tab open. For longer plans, the line at the bottom shows your place, such as **Step 2 of 5**. Click it to reopen the panel.
 - **Install failed**. Check the cause. Click **View logs** if available.
-- **Install failed, trying again automatically**. The cluster has started another attempt. You don't need to start one.
+- **Install failed, trying again automatically**. Keep this tab open. If the retry succeeds, the tab continues with the steps you already reviewed. To change a value while the cluster retries, click **Open settings**, edit the value and click **Review changes**. Applying the changes replaces the previous plan.
 - **Fill in the missing settings**. Click **Open settings** and complete the required fields.
 - **Can't confirm the installation finished**. Ask a cluster administrator who can read the missing information to check. Expand **Details** for the step, Helm release and object the step is waiting for.
 - **Changes to review**. Check the remaining steps and settings. If you didn't get a response last time, check which changes took effect. Then click **Continue** or **Apply changes** when offered.
@@ -224,6 +224,8 @@ Zeabur OSS reads and changes the list by running CrowdSec's own `cscli` in its P
 ## Remove components
 
 To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OSS first shows what the component is for, the databases or services that use it, and what stays, such as CRDs and keys. Click **Remove** to confirm. Zeabur OSS deletes the component's objects in the reverse order; deleting a chart makes helm-controller uninstall it. Zeabur OSS refuses while another installed component needs it, or while objects of its custom resources are still in use, and names them. Objects in use are ones Zeabur OSS wrote for another component, and others outside the component's own namespace.
+
+Once the cluster reports the component is gone, it leaves the **Installed** list even if the panel is closed.
 
 Remove a component Zeabur OSS didn't install through the same files or tools you used to install it, such as `kubectl delete -f`, `helm uninstall`, Flux, or Argo CD.
 

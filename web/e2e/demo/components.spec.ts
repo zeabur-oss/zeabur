@@ -6,7 +6,7 @@ import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 const installed = (page: Page) =>
-  page.getByRole("list", { name: "Installed" }).getByRole("listitem")
+  page.getByRole("list", { name: "Installed", exact: true }).getByRole("listitem")
 
 test("the installed components have the catalog's names and summaries, with their state", async ({
   page,
@@ -180,19 +180,23 @@ test("leaving a stored Secret blank sends no replacement", async ({ page }) => {
 })
 
 test("a failed install names the cause without offering a no-op retry", async ({ page }) => {
-  const { drawer, applied } = await openLogs(page, (plan, request) =>
-    request.url().endsWith("/apply")
-      ? withLast(plan, {
-          state: "failed",
-          chart: {
-            job: { name: "helm-install-logs", namespace: "kube-system", failure: "imagePull" },
-            workloads: 1,
-            readyWorkloads: 0,
-            deployedOutside: false,
-          },
-        })
-      : plan,
-  )
+  let failed = false
+  const { drawer, applied } = await openLogs(page, (plan, request) => {
+    if (request.url().endsWith("/apply")) {
+      failed = true
+      return withLast(plan, { state: "failed" })
+    }
+    if (!failed) return plan
+    return withLast(plan, {
+      state: "failed",
+      chart: {
+        job: { name: "helm-install-logs", namespace: "kube-system", failure: "imagePull" },
+        workloads: 1,
+        readyWorkloads: 0,
+        deployedOutside: false,
+      },
+    })
+  })
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
   await expect(drawer).toContainText("The installer couldn't pull its image")
   await expect(drawer).toContainText("can reach the image registry")
@@ -629,4 +633,101 @@ test.describe("component progress", () => {
       expect(writes).toEqual([])
     })
   }
+})
+
+test("during an automatic retry the person can review and apply different settings", async ({
+  page,
+}) => {
+  const saved = { uid: "logs", resourceVersion: "2", digest: "saved" }
+  let state: "new" | "retry" | "done" = "new"
+  const { drawer, applied } = await openLogs(page, (plan, request) => {
+    const body = request.postDataJSON() as Schemas.ComponentRequest
+    const edited = JSON.stringify(body.values)?.includes('"30d"')
+    if (request.url().endsWith("/apply")) state = edited ? "done" : "retry"
+    if (state === "new") return plan
+    if (state === "done") return { ...withLast(plan, { state: "ready" }), done: true }
+    const current = {
+      ...plan,
+      releases: plan.releases.map((r) =>
+        r.release === "logs" ? { ...r, settingsVersion: saved } : r,
+      ),
+    }
+    if (edited && body.settingsVersions?.["victoria-logs/logs"]?.digest === saved.digest)
+      return {
+        ...current,
+        next: "victoria-logs/logs",
+        progress: { ...plan.progress, completed: ["victoria-metrics-operator/operator"] },
+      }
+    const failed = withLast(current, { state: "failed" })
+    return {
+      ...failed,
+      progress: {
+        ...failed.progress,
+        release: "victoria-logs/logs",
+        verdict: "failedAndTryingAgain",
+        next: "changeSettings",
+      },
+    }
+  })
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect(drawer).toContainText("trying again automatically")
+  await drawer.getByRole("button", { name: "Open settings" }).click()
+  const keep = drawer.getByRole("combobox", { name: "Keep logs for" })
+  await expect(keep).toBeFocused()
+  await keep.click()
+  await page.getByRole("option", { name: "30 days" }).click()
+  await drawer.getByRole("button", { name: "Review changes" }).click()
+  await drawer.getByRole("button", { name: "Continue", exact: true }).click({ timeout: 5000 })
+  await expect(drawer).toContainText("Installed")
+  expect(
+    applied.map((request) => (request.postDataJSON() as Schemas.ComponentStepRequest).step.id),
+  ).toEqual(["victoria-metrics-operator/operator", "victoria-logs/logs"])
+  expect(applied.at(-1)?.postData()).toContain('"30d"')
+})
+
+test("a removal with the drawer closed returns the component to Can be installed", async ({
+  page,
+}) => {
+  await alreadyInstalled(page, "keda", "KEDA")
+  const plan = await installPlan(page, "keda")
+  const removal: Plan = {
+    ...plan,
+    action: "remove",
+    progress: { ...plan.progress, action: "remove" },
+    steps: plan.steps.map((step) => ({
+      ...step,
+      writes: step.writes.map((write) => ({ ...write, op: "delete", uid: "original" })),
+    })),
+  }
+  await page.route("**/api/v1/cluster/components/keda/plan", (route) =>
+    route.fulfill({
+      json:
+        route.request().postDataJSON().action === "remove"
+          ? removal
+          : { ...withLast(plan, { state: "ready" }), done: true },
+    }),
+  )
+  await page.route("**/api/v1/cluster/components/keda/apply", async (route) => {
+    await page.unroute("**/api/v1/cluster/capabilities")
+    await route.fulfill({
+      json: { plan: { ...withLast(removal, { state: "ready" }), done: true }, written: [] },
+    })
+  })
+  await page.goto("/cluster/components")
+  await installed(page).getByRole("button", { name: "KEDA", exact: true }).click()
+  await page
+    .getByRole("dialog", { name: "KEDA", exact: true })
+    .getByRole("button", { name: "Remove" })
+    .click()
+  await page
+    .getByRole("dialog", { name: "Remove KEDA" })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click()
+  await expect(page.getByRole("dialog")).toBeHidden()
+  await expect(page.getByRole("status").filter({ hasText: "Removed" })).toBeVisible()
+  await expect(
+    page
+      .getByRole("list", { name: "Can be installed" })
+      .getByRole("button", { name: "KEDA", exact: true }),
+  ).toBeVisible({ timeout: 5000 })
 })

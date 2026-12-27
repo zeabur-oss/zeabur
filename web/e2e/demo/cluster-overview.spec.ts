@@ -136,7 +136,9 @@ test.describe("with Longhorn", () => {
       .then((response) => response.json())
     await page.route("**/components/longhorn/apply", async (route) => {
       await page.getByRole("dialog").waitFor({ state: "hidden" })
-      await route.fulfill({ json: { plan: { ...plan, done: true }, writes: [] } })
+      const progress = { ...plan.progress, verdict: "done", next: undefined }
+      const installed = { ...plan, next: undefined, done: true, progress }
+      await route.fulfill({ json: { plan: installed, written: [] } })
     })
     await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click()
     await expect(page.getByRole("dialog").getByRole("status")).toContainText("You can close this")

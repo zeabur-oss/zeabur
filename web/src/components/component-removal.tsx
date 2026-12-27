@@ -12,7 +12,7 @@ import { UsedBy } from "@/components/component-users"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
-import { startInstall } from "@/lib/installs"
+import { startInstall } from "@/model/installs"
 import { conflictsOf, takeOverOf } from "@/model/component-plan"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {

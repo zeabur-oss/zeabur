@@ -5,6 +5,12 @@ import { updateOf } from "@/model/component-state"
 
 type Plan = Schemas.ComponentPlan
 
+/** With the retry policy, a failed release can wait between attempts. */
+export const canProgress = (progress: Schemas.ComponentProgress) =>
+  progress.next === "wait" ||
+  progress.verdict === "failedAndTryingAgain" ||
+  (progress.verdict === "failed" && progress.next === "changeSettings" && Boolean(progress.release))
+
 export type Values = Schemas.ComponentRequestValues
 
 /** What a plan asks for. */
