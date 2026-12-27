@@ -41,6 +41,8 @@ description: 將網域接到服務，設定 HTTPS 憑證、轉址與訪客密碼
 
 叢集管理員也可能設了 Gateway，也就是叢集共用的流量入口。Gateway 接受這個專案的網域時，表單會多一個**路由**。預設是 **Ingress（預設）**，也就是叢集原本的入口，也可以選某個 Gateway 的 listener，讓網域從那個入口進來。選了 Gateway 就不會出現簽發者，HTTPS 憑證由 Gateway 提供。只有能讀取叢集 Gateway 的帳號看得到這個選項，看不到時請叢集管理員幫忙。
 
+選 **Ingress（預設）** 就會使用 Ingress，即使其他網域走 Gateway 也一樣。透過 Gateway 的網域改名時，會跟新增時一樣檢查 listener 是否接受新名稱。
+
 </Step>
 <Step>
 

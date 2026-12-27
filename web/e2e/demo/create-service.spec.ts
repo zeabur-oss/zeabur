@@ -353,3 +353,17 @@ test("without a default storage class, an object store asks for one before it is
   await deploy(page, "Create")
   await expect(page.getByRole("heading", { level: 1, name: "media" })).toBeVisible()
 })
+
+test("Compose drops a domain when its port goes away", async ({ page }) => {
+  await page.goto(create + "/compose")
+  const file = main(page).getByRole("textbox", { name: "Compose file" })
+  const yaml = "services:\n  front:\n    image: nginx:1.29\n"
+  await file.fill(yaml + '    ports: ["8080:80"]\n')
+  await main(page).getByText("Open to the internet", { exact: true }).click()
+  const domain = main(page).getByRole("textbox", { name: "Open to the internet" })
+  await domain.fill("front.example.org")
+  await expect(created(page)).toContainText("front.example.org")
+  await file.fill(yaml)
+  await expect(domain).toBeHidden()
+  await expect(created(page)).not.toContainText("front.example.org")
+})

@@ -926,6 +926,10 @@ impl Change {
                 gateways: true,
                 ..none
             },
+            Self::RenameDomain { route, .. } => ChangeReads {
+                gateways: route.kind == RouteKind::HttpRoute,
+                ..none
+            },
             Self::KeepFile { .. } | Self::Data { .. } => ChangeReads {
                 config_reload: true,
                 ..none
@@ -962,7 +966,6 @@ impl Change {
             },
             Self::Env { .. }
             | Self::StopKeepingFile { .. }
-            | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
             | Self::Redirect(_)
             | Self::BasicAuth(_)
@@ -1496,11 +1499,11 @@ pub enum DataKind {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DataEdit {
-    /// `set` or `remove`.
+    /// `set`, `remove`, or `add` for a new Secret key.
     pub op: String,
     /// The key.
     pub key: String,
-    /// The value, for `set`; for a Secret, the plain text (Zeabur encodes it).
+    /// The value for `set` or `add`; for a Secret, the plain text (Zeabur encodes it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
 }
@@ -1519,9 +1522,11 @@ pub struct AddDomainChange {
     /// module).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certificate: Option<CertificateSource>,
-    /// The Gateway the hostname attaches to through an `HTTPRoute`. Absent: the hostname joins
-    /// the workload's route, else a new Ingress. Not together with `certificate`: the Gateway's
-    /// listener holds the certificate.
+    /// Use Ingress even if an existing HTTPRoute could serve the hostname.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ingress: bool,
+    /// The Gateway for an `HTTPRoute`. Incompatible with `ingress` or `certificate`.
+    /// Omit all three to join a compatible route or create an Ingress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<GatewayParent>,
 }
@@ -2223,6 +2228,8 @@ pub enum Warning {
     },
     /// The nodes could not be read, so a build limit was not checked against the largest node.
     NodeCapacityUnknown,
+    /// The Gateways could not be read to check the route's hostname.
+    GatewaysUnknown,
     /// The namespaces could not be read, so whether the cluster's own ones are marked is not
     /// known. The new project gets no `NetworkPolicy`.
     NetworkPolicyUnknown,

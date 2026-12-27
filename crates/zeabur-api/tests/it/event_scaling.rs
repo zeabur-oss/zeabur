@@ -62,6 +62,34 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn horizontal_scaling_names_its_target_without_keda() {
+        let cluster = cluster(vec![json!({
+            "apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+            "metadata": {"name": "queue-size", "namespace": "shop"},
+            "spec": {"maxReplicas": 5, "scaleTargetRef": {
+                "apiVersion": "apps/v1", "kind": "StatefulSet", "name": "queue"
+            }}
+        })]);
+        cluster.update(|s| s.served.clear());
+        let body = scaling(&cluster).await;
+        assert_eq!(
+            body["horizontal"],
+            json!([{"kind":"StatefulSet","name":"queue"}])
+        );
+    }
+
+    #[tokio::test]
+    async fn unreadable_horizontal_rules_are_reported() {
+        let cluster = cluster(Vec::new());
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("horizontalpodautoscalers.autoscaling".to_owned());
+        });
+        let body = scaling(&cluster).await;
+        assert_eq!(body["errors"][0]["code"], 403);
+    }
+
     /// Zeabur made the first one for `web`; Helm manages the other.
     #[tokio::test]
     async fn a_deleted_service_takes_the_rule_zeabur_made_along() {
@@ -196,31 +224,11 @@ mod tests {
             s.forbidden_resources.insert(AUTOSCALERS.to_owned());
             s.forbidden_in_namespaces.insert(AUTOSCALERS.to_owned());
         });
-        let unserved = on_a_queue(2);
-        unserved.update(|s| s.served.retain(|r| r.group != "autoscaling"));
-        for cluster in [on_a_queue(0), on_a_queue_read_at(2, 6), refused, unserved] {
+        for cluster in [on_a_queue(0), on_a_queue_read_at(2, 6), refused] {
             let body = scaling(&cluster).await;
             let rule = body["items"][0].as_object().unwrap();
             assert_eq!(rule["queue"], true);
             assert!(!rule.contains_key("waiting"), "{body}");
         }
-    }
-
-    /// The autoscalers never answer, so a read of them would not either.
-    #[tokio::test(start_paused = true)]
-    async fn the_autoscalers_are_not_read_without_a_queue() {
-        let asks = |cluster: MemoryCluster| async move {
-            cluster.update(|s| {
-                s.hanging.insert(AUTOSCALERS.to_owned());
-            });
-            let wait = std::time::Duration::from_secs(60);
-            tokio::time::timeout(wait, scaling(&cluster)).await.is_err()
-        };
-        assert!(asks(on_a_queue(2)).await);
-        let cron = scaled(
-            "web",
-            &json!({"scaleTargetRef": {"name": "web"}, "triggers": [{"type": "cron", "metadata": {}}]}),
-        );
-        assert!(!asks(cluster(vec![cron])).await);
     }
 }

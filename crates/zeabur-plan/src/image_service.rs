@@ -697,6 +697,22 @@ pub(crate) fn image_objects(
     cluster_issuer: Option<&str>,
     annotations: Option<BTreeMap<String, String>>,
 ) -> Result<Vec<Value>, PlanError> {
+    if let Some(port) = change.port
+        && let Some(runtime) = change
+            .variables
+            .iter()
+            .filter(|v| v.name == "PORT" && secretable(v))
+            .map(|v| v.value.parse::<u16>())
+            .find(|n| *n != Ok(port))
+    {
+        let value =
+            runtime.map_or_else(|_| "isn't a port number".to_owned(), |n| format!("is {n}"));
+        return Err(refused(
+            "port_mismatch",
+            &format!("PORT {value} and the service port is {port}. Use the same port for both."),
+            "variables",
+        ));
+    }
     let name = change.name.as_str();
     let labels = labels_of(name);
     let ports: Vec<i32> = change
