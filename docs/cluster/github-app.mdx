@@ -56,7 +56,7 @@ On the account row, select **Choose projects** and check the projects to grant. 
 
 Selecting **Connect GitHub** from **Deploy from Git** in a project follows the same steps to grant the account to that project.
 
-Projects you uncheck can no longer build from this account's repositories.
+Projects you uncheck can no longer build from this account's repositories. The account is granted to the project itself, so a project you delete and create again needs a new grant.
 
 ![The project list with shop checked, then Review changes and Apply](../images/shots/github-app-grant.avif)
 
@@ -92,7 +92,7 @@ stringData:
   webhook-secret: example-webhook-secret
 ```
 
-The ConfigMap `github-app-installations` in the same namespace specifies which projects can use each installation. The key is the installation ID (the number at the end of the GitHub installation page URL). The value is a comma-separated list of project names. `*` means every project:
+The ConfigMap `github-app-installations` in the same namespace specifies which projects can use each installation. The key is the installation ID (the number at the end of the GitHub installation page URL). The value is a comma-separated list of projects, each written as `<project>/<UID>`. `*` means every project. To get the UID of a project, run `kubectl get namespace shop -o jsonpath='{.metadata.uid}'`:
 
 ```yaml
 apiVersion: v1
@@ -101,7 +101,7 @@ metadata:
   name: github-app-installations
   namespace: builder-system
 data:
-  "87654321": shop, blog
+  "87654321": shop/3c1f7a52-8d0e-4b7e-9a35-6f2d1c0b9e48, blog/9e4b2d10-5c7a-4f3e-8b61-0a7d5e2c4f19
 ```
 
 Zeabur OSS also writes a config file `zeabur-github-app` (label `zeabur.com/github-app: "true"`) in each granted project. It records the repositories the App could read at that time, so members without permission to read `builder-system` can still pick a repository. Zeabur Builder doesn't read it. You can omit it when you set this up with kubectl. The list on screen is then empty, and you enter the repository URL yourself.
@@ -146,6 +146,8 @@ spec:
 | You can't select **Create GitHub App** | You don't have permission to write a secret in `builder-system`. Ask a cluster administrator. |
 | Back in Zeabur OSS, the page says GitHub didn't send back a code | Create the App again from the same page. |
 | **Installed on** can't be read | Zeabur OSS can't reach GitHub, or the App's private key is wrong. Generate a new private key on GitHub and update `private-key` in the secret. |
+| An account says "Check the list and save once" | Select **Choose projects**, check the projects, then select **Review changes** and **Apply**. |
+| The page says to update Zeabur Builder first | Choosing projects needs Zeabur Builder 0.4.0 or later. Update it in **Cluster** → **Components**. |
 | The repository doesn't appear in the project | The App installation doesn't include this repository, or the list is stale. Change the installation's repositories on GitHub, then apply again from **Choose projects**. |
 | A build starts a minute after the push | No webhook is set, so Zeabur Builder checks once a minute. |
 
