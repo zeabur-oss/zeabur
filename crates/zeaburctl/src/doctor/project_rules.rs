@@ -67,7 +67,16 @@ struct Chain {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct ErrorPages {
-    service: Named,
+    service: PageService,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct PageService {
+    #[serde(flatten)]
+    named: Named,
+    middlewares: Option<IgnoredAny>,
+    servers_transport: Option<IgnoredAny>,
 }
 
 #[derive(Default, Deserialize)]
@@ -96,8 +105,24 @@ struct Route {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct RouteRule {
+    matches: Vec<RouteMatch>,
     backend_refs: Vec<Backend>,
     filters: Vec<Filter>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct RouteMatch {
+    path: Text,
+    headers: Vec<Text>,
+    query_params: Vec<Text>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Text {
+    name: String,
+    value: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -223,12 +248,25 @@ fn of_middleware(middleware: &Middleware, namespace: &str) -> Vec<String> {
     {
         found.push("counts in Redis".to_owned());
     }
-    let chain = middleware.chain.iter().flat_map(|c| &c.middlewares);
-    let pages = middleware.errors.iter().map(|e| &e.service);
-    if chain.chain(pages).any(|name| name.leaves(namespace)) {
+    let mut chain = middleware.chain.iter().flat_map(|c| &c.middlewares);
+    if chain.any(|name| name.leaves(namespace)) {
         found.push("names an object of another namespace".to_owned());
     }
+    if middleware.errors.as_ref().is_some_and(|pages| {
+        let service = &pages.service;
+        service.named.leaves(namespace)
+            || !is_service(&service.named.kind)
+            || service.middlewares.is_some()
+            || service.servers_transport.is_some()
+    }) {
+        found.push("takes error pages from more than a Service of its namespace".to_owned());
+    }
     found
+}
+
+/// Whether the kind of a reference is a Service, which an absent kind means too.
+fn is_service(kind: &str) -> bool {
+    matches!(kind, "" | "Service")
 }
 
 fn of_ingress(ingress: &Ingress, namespace: &str) -> Vec<String> {
@@ -244,24 +282,80 @@ fn of_ingress(ingress: &Ingress, namespace: &str) -> Vec<String> {
         .collect()
 }
 
-fn of_route(route: &Route) -> Vec<String> {
+fn of_route(route: &Route) -> Option<String> {
     let mirrors = |filters: &[Filter]| {
         filters
             .iter()
             .filter_map(|f| f.request_mirror.as_ref())
-            .any(|m| m.backend_ref.kind == "TraefikService")
+            .any(|m| !is_service(&m.backend_ref.kind))
     };
     let leads = route.rules.iter().any(|rule| {
         mirrors(&rule.filters)
             || rule
                 .backend_refs
                 .iter()
-                .any(|b| b.kind == "TraefikService" || mirrors(&b.filters))
+                .any(|b| !is_service(&b.kind) || mirrors(&b.filters))
     });
-    leads
-        .then(|| "leads to a TraefikService".to_owned())
-        .into_iter()
-        .collect()
+    leads.then(|| "leads to an object that is no Service".to_owned())
+}
+
+/// Traefik writes a path into its rule between these.
+fn has_quote(text: &str) -> bool {
+    text.contains(['`', '"'])
+}
+
+const QUOTED: &str = "has a backtick or a quote in what it matches";
+const EVERY_DOMAIN: &str = "takes requests of every domain";
+
+/// What `zeabur-system-hosts` asks of an Ingress besides its domains.
+fn matches_of_ingress(ingress: &Ingress) -> Vec<String> {
+    let rules = || {
+        let spec = ingress.spec.iter();
+        spec.flat_map(|s| s.rules.iter().flatten())
+    };
+    let default = ingress
+        .spec
+        .as_ref()
+        .is_some_and(|s| s.default_backend.is_some());
+    let mut found = Vec::new();
+    if default || rules().any(|r| r.host.as_deref().unwrap_or_default().is_empty()) {
+        found.push(EVERY_DOMAIN.to_owned());
+    }
+    let mut paths = rules()
+        .filter_map(|r| r.http.as_ref())
+        .flat_map(|http| &http.paths)
+        .filter_map(|p| p.path.as_deref());
+    if paths.any(has_quote) {
+        found.push(QUOTED.to_owned());
+    }
+    found.extend(
+        annotations(&ingress.metadata)
+            .filter(|(key, value)| {
+                key == "traefik.ingress.kubernetes.io/router.pathmatcher"
+                    && !matches!(*value, "Path" | "PathPrefix" | "PathRegexp")
+            })
+            .map(|(key, _)| format!("has another matcher in the annotation {key}")),
+    );
+    found
+}
+
+/// What `zeabur-system-hosts` asks of an HTTPRoute besides its domains.
+fn matches_of_route(route: &Route) -> Vec<String> {
+    let mut found = Vec::new();
+    if route.hostnames.is_empty() {
+        found.push(EVERY_DOMAIN.to_owned());
+    }
+    let quoted = route.rules.iter().flat_map(|r| &r.matches).any(|m| {
+        has_quote(&m.path.value)
+            || m.headers.iter().any(|h| has_quote(&h.value))
+            || m.query_params
+                .iter()
+                .any(|q| has_quote(&q.name) || has_quote(&q.value))
+    });
+    if quoted {
+        found.push(QUOTED.to_owned());
+    }
+    found
 }
 
 fn of_pods(spec: Option<&PodSpec>) -> Vec<String> {
@@ -527,6 +621,8 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
             BTreeSet::new()
         }
     };
+    // Without `zeabur-system-hosts`, a route may take any domain.
+    let hosts = !system.is_empty();
     let taken = |names: &[String]| {
         system_domain(names, &domains_of_system)
             .map(|name| format!("names {name}, a domain of Zeabur's own services"))
@@ -540,6 +636,9 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
             &ResourceRef::of::<Ingress>(),
             |ingress: &Ingress, namespace| {
                 let mut found = of_ingress(ingress, namespace);
+                if hosts {
+                    found.extend(matches_of_ingress(ingress));
+                }
                 found.extend(taken(&domains(ingress)));
                 found
             },
@@ -553,7 +652,10 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
                 let Some(route) = &route.spec else {
                     return Vec::new();
                 };
-                let mut found = of_route(route);
+                let mut found: Vec<String> = of_route(route).into_iter().collect();
+                if hosts {
+                    found.extend(matches_of_route(route));
+                }
                 found.extend(taken(&route.hostnames));
                 found
             },
@@ -617,10 +719,14 @@ pub(super) async fn project_rules(cluster: &dyn Cluster) -> Check {
         .await;
     reader
         .pods_of(|p: &Pod| {
-            // A pod of a workload is named by its workload.
-            p.spec
-                .as_ref()
-                .filter(|_| controller_of(&p.metadata).is_none())
+            // A pod of a workload is named by its workload; one of an operator is not.
+            let of_workload = controller_of(&p.metadata).is_some_and(|owner| {
+                matches!(
+                    owner.kind.as_str(),
+                    "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job"
+                )
+            });
+            p.spec.as_ref().filter(|_| !of_workload)
         })
         .await;
 
@@ -659,6 +765,12 @@ mod tests {
 
     fn noted(mut object: Value, key: &str, value: &str) -> Value {
         object["metadata"]["annotations"] = json!({ key: value });
+        object
+    }
+
+    fn owned(mut object: Value, kind: &str) -> Value {
+        object["metadata"]["ownerReferences"] = json!([{"apiVersion": "example.com/v1",
+            "kind": kind, "name": "x", "uid": "1", "controller": true}]);
         object
     }
 
@@ -788,7 +900,62 @@ mod tests {
                     &json!({"hostnames": ["www.example.com"], "rules": [{"backendRefs":
                         [{"kind": "TraefikService", "name": "a"}]}]}),
                 ),
-                "HTTPRoute shop/x leads to a TraefikService",
+                "HTTPRoute shop/x leads to an object that is no Service",
+            ),
+            (
+                middleware(json!({"errors": {"service": {"name": "web", "middlewares": []}}})),
+                "Middleware shop/x takes error pages from more than a Service of its namespace",
+            ),
+            (
+                object(
+                    "networking.k8s.io/v1",
+                    "Ingress",
+                    "shop",
+                    &json!({"defaultBackend": {"service": {"name": "web"}}}),
+                ),
+                "Ingress shop/x takes requests of every domain",
+            ),
+            (
+                object(
+                    "networking.k8s.io/v1",
+                    "Ingress",
+                    "shop",
+                    &json!({"rules": [{"host": "www.example.com", "http": {"paths": [
+                        {"path": "/a`b", "pathType": "Prefix", "backend": {}}]}}]}),
+                ),
+                "Ingress shop/x has a backtick or a quote in what it matches",
+            ),
+            (
+                noted(
+                    ingress("www.example.com"),
+                    "traefik.ingress.kubernetes.io/router.pathmatcher",
+                    "Host",
+                ),
+                "Ingress shop/x has another matcher in the annotation \
+                 traefik.ingress.kubernetes.io/router.pathmatcher",
+            ),
+            (
+                object(
+                    "gateway.networking.k8s.io/v1",
+                    "HTTPRoute",
+                    "shop",
+                    &json!({"hostnames": ["www.example.com"], "rules": [{"matches":
+                        [{"headers": [{"name": "a", "value": "b`c"}]}]}]}),
+                ),
+                "HTTPRoute shop/x has a backtick or a quote in what it matches",
+            ),
+            (
+                object(
+                    "gateway.networking.k8s.io/v1",
+                    "HTTPRoute",
+                    "shop",
+                    &json!({"rules": []}),
+                ),
+                "HTTPRoute shop/x takes requests of every domain",
+            ),
+            (
+                owned(object("v1", "Pod", "shop", &pods), "Cluster"),
+                "Pod shop/x has the priority class system-node-critical",
             ),
             (
                 object(
@@ -856,6 +1023,15 @@ mod tests {
                 ),
                 "traefik.ingress.kubernetes.io/router.middlewares",
                 "shop-a@kubernetescrd",
+            ),
+            owned(
+                object(
+                    "v1",
+                    "Pod",
+                    "shop",
+                    &json!({"containers": [], "priorityClassName": "system-node-critical"}),
+                ),
+                "ReplicaSet",
             ),
         ]);
         let check = project_rules(&cluster(objects)).await;

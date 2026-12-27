@@ -81,6 +81,7 @@ if served middlewares.traefik.io; then
   refused $rule "$(middleware '{"chain": {"middlewares": [{"name": "x", "namespace": "other"}]}}')"
   refused $rule "$(middleware '{"errors": {"status": ["500"], "query": "/", "service": {"name": "api@internal", "kind": "TraefikService"}}}')"
   refused $rule "$(middleware '{"errors": {"status": ["500"], "query": "/", "service": {"name": "web", "namespace": "other", "port": 80}}}')"
+  refused $rule "$(middleware '{"errors": {"status": ["500"], "query": "/", "service": {"name": "web", "port": 80, "middlewares": [{"name": "other-x@kubernetescrd"}]}}}')"
   accepted "$(middleware '{"redirectRegex": {"regex": "^http://a", "replacement": "http://b"}}')"
   accepted "$(middleware '{"basicAuth": {"secret": "users"}}')"
   accepted "$(middleware '{"ipAllowList": {"sourceRange": ["192.0.2.0/24"]}}')"
