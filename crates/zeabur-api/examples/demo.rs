@@ -2637,7 +2637,8 @@ fn pg_backups() -> Vec<DynamicObject> {
         "endpointURL": "https://4f1c.r2.cloudflarestorage.com"}});
     let schedule = from(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
-        "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels},
+        "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels,
+            "creationTimestamp": minutes_ago(nights_ago(7))},
         "spec": {"schedule": "0 0 2 * * *", "cluster": {"name": "pg"}, "method": "plugin",
             "pluginConfiguration": plugin}
     }));
@@ -2645,7 +2646,8 @@ fn pg_backups() -> Vec<DynamicObject> {
         let started = nights_ago(night);
         from(json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
-            "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab", "labels": labels,
+            "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab",
+                "labels": {"zeabur.com/database": "pg", "cnpg.io/scheduled-backup": "pg-scheduled"},
                 "creationTimestamp": minutes_ago(started)},
             "spec": {"cluster": {"name": "pg"}, "method": "plugin", "pluginConfiguration": plugin},
             "status": {"phase": "completed", "startedAt": minutes_ago(started),
