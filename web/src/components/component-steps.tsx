@@ -64,6 +64,14 @@ export function ComponentSteps({
   )
 }
 
+/** Several steps of one component have the same name, so the release tells them apart. */
+function stepName(step: Schemas.ComponentStep, plan: Schemas.ComponentPlan, summary?: Summary) {
+  const { component, release } = step
+  const alone = plan.steps.filter((other) => other.component === component).length === 1
+  const name = summary?.nameOf(component) ?? component
+  return release === component || (summary && alone) ? [name] : [name, release]
+}
+
 function Step({
   index,
   step,
@@ -77,16 +85,12 @@ function Step({
 }) {
   const t = useT()
   const current = summary && plan.progress.step === step.id && !plan.progress.check
-  const sameComponent = plan.steps.filter((other) => other.component === step.component)
-  const name = [summary?.nameOf(step.component) ?? step.component]
-  if (step.release !== step.component && (!summary || sameComponent.length > 1))
-    name.push(step.release)
   return (
     <li className="flex flex-col gap-2 px-5 py-3 type-body">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="min-w-0 font-medium break-words text-main" translate="no">
           {summary ? `${index + 1}. ` : null}
-          {name.join(t("common.sep"))}
+          {stepName(step, plan, summary).join(t("common.sep"))}
         </span>
         <StatusPill
           health={current ? progressHealth[plan.progress.verdict] : health[step.state]}
