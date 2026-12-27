@@ -15,6 +15,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
+use zeabur_core::message::Message;
 use zeabur_core::problem::{AppliedObject, Denied, FailedWrite, Kind, Problem};
 use zeabur_identity_api::invitation::Invitation;
 use zeabur_identity_api::user::User;
@@ -26,7 +27,7 @@ use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, Role
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
 
 use super::access::{self, Binding, Holder, ProjectGrant, ProjectRole, RBAC_GROUP, Step};
-use super::directory::{IdentityKind, Named, setup_links};
+use super::directory::{IdentityKind, Named, Read, read, read_error, setup_links};
 use super::handlers::{directory, issuer_of};
 use super::tokens::{self, IssuedTokenView};
 use super::writes::{
@@ -447,7 +448,7 @@ async fn create_token(
             Kind::Conflict,
             format!("There is already an API token {name}."),
         );
-        problem.summary = zeabur_core::message::Message::new("apiTokens.taken");
+        problem.summary = Message::new("apiTokens.taken");
         return Err(ApiError::from(problem));
     }
     let account = api_token::service_account(name, person);
@@ -565,6 +566,37 @@ async fn token_access(
     Ok(())
 }
 
+/// Refuses a new member whose username an existing `User` with another object name has: the two
+/// would be one person to Kubernetes.
+async fn username_is_free(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    username: &str,
+) -> Result<(), ApiError> {
+    let kind = IdentityKind::User;
+    let users = match read::<User>(cluster, namespace, kind).await {
+        Ok(Read::Objects(users)) => users.objects,
+        Ok(Read::NotInstalled) => Vec::new(),
+        Err(error) => return Err(read_error(error, namespace, kind)),
+    };
+    let Some(user) = users.iter().find(|user| user.spec.username == username) else {
+        return Ok(());
+    };
+    let object = user.name();
+    let mut problem = Problem::new(
+        Kind::Conflict,
+        format!("The User {object} already has the username {username}."),
+    );
+    problem.summary = Message::new("members.usernameTaken")
+        .with("name", username)
+        .with("object", object);
+    problem.fix_for_occasion(
+        format!("Choose another username, or invite {object}."),
+        Message::new("members.usernameTaken.fix").with("object", object),
+    );
+    Err(ApiError::from(problem))
+}
+
 /// An invitation: the member made first when new, the `Invitation` with the hash of a token
 /// made now, then the member's earlier invitations deleted, so an older link stops working only
 /// once the new one exists. The invitation's owner is the member's `User`; the `uid` of one the
@@ -606,6 +638,7 @@ async fn invite(
         );
         user.metadata
     } else {
+        username_is_free(cluster, namespace, username).await?;
         computed.new_member = true;
         let user = new_user(namespace, username, display_name, admin);
         computed.create(

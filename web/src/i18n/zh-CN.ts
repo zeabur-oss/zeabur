@@ -5251,6 +5251,8 @@ export const zhCN: Messages = {
     `无法读取 ${p.name} 所有的登录方式和登录状态，所以没有移除任何东西`,
   "sentence.members.olderLink": (p) => `已生成给 ${p.name} 的新链接，但旧链接可能还能用`,
   "sentence.members.olderLink.fix": () => "再生成一次新链接，旧链接就会失效。",
+  "sentence.members.usernameTaken": (p) => `成员 ${p.object} 的用户名已经是 ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p) => `换一个用户名，或改成邀请 ${p.object}。`,
   "sentence.members.noIssuer": () => "未设置 Zeabur Identity 的地址",
   "sentence.members.noIssuer.fix": () => "启动 Zeabur 开源版时加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能移除自己的管理员权限",
