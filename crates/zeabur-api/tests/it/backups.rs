@@ -467,9 +467,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_component_location_must_be_handed_off_before_backups_edits_it() {
+        const BY_HAND: &str = "configuration:\n  backupStorageLocation:\n    - bucket: backups\n";
+
         let request = json!({"op": "location", "bucket": "other", "endpoint": "https://s3.example.com",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
-        const BY_HAND: &str = "configuration:\n  backupStorageLocation:\n    - bucket: backups\n";
         let settings = |spec: Value| {
             object(json!({
                 "apiVersion":"helm.cattle.io/v1", "kind":"HelmChartConfig",
