@@ -2681,7 +2681,8 @@ export const zhCN: Messages = {
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取服务器，所以没有和最大的服务器比对构建上限。",
   "warn.buildsUnknown": "无法确认这个服务有没有构建设置",
-  "warn.buildsUnknownHint": "你没有查看完整构建信息的权限。这个服务的构建设置可能会保留下来。",
+  "warn.buildsUnknownHint":
+    "你没有权限查看这个项目的所有构建，所以这个服务的构建设置可能会留下。如果有留下，请集群管理员删除。",
   "warn.gatewaysUnknown":
     "无法读取 Gateway，请确认这个域名使用的 Gateway 有监听器（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":

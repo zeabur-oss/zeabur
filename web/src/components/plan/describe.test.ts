@@ -22,8 +22,8 @@ test("when builds cannot be read the review explains what might stay", () => {
   const warnings: Schemas.PlanWarning[] = [{ type: "buildsUnknown" }]
   expect(warningsSaid(english, warnings)).toEqual([
     {
-      text: "Couldn't check for a build of this service",
-      hint: "You can't view all build details in this project. A build of this service may stay.",
+      text: "Couldn't check this service's build settings",
+      hint: "You don't have permission to view all builds in this project, so this service's build settings may stay. Ask a cluster administrator to delete any that are left.",
       health: "idle",
     },
   ])

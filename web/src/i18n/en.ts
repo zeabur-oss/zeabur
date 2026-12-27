@@ -2940,9 +2940,9 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
-  "warn.buildsUnknown": "Couldn't check for a build of this service",
+  "warn.buildsUnknown": "Couldn't check this service's build settings",
   "warn.buildsUnknownHint":
-    "You can't view all build details in this project. A build of this service may stay.",
+    "You don't have permission to view all builds in this project, so this service's build settings may stay. Ask a cluster administrator to delete any that are left.",
   "warn.gatewaysUnknown":
     "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
   "warn.networkPolicyUnknown":
