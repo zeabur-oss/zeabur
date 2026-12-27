@@ -424,7 +424,6 @@ pub fn findings(
         };
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            time_zone: None,
             error: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
             name: format!("{namespace}/{object_name}"),
@@ -439,6 +438,7 @@ pub fn findings(
                 .and_then(s3)
                 .map(|(endpoint, _)| endpoint.to_owned()),
             retention: retention(&schedule),
+            ..Schedule::default()
         });
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));

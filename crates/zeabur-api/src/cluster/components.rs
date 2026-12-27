@@ -1575,6 +1575,12 @@ fn read_failed(error: ClusterError, what: &str) -> ApiError {
     ApiError::from(error.into_problem(what))
 }
 
+pub(super) fn release_owns(meta: &ObjectMeta, name: &str, namespace: &str) -> bool {
+    let annotation = |key| meta.annotations.as_ref().and_then(|a| a.get(key));
+    annotation(HELM_RELEASE_NAME_ANNOTATION).is_some_and(|n| n == name)
+        && annotation(HELM_RELEASE_NAMESPACE_ANNOTATION).is_some_and(|n| n == namespace)
+}
+
 /// The [`ChartState`] of release `name` in `namespace`, from the chart's Job, the metadata of the
 /// Helm release Secrets in `namespace` and its workloads.
 fn chart_state(
@@ -1606,11 +1612,7 @@ fn chart_state(
             })
         })
         .max_by_key(|r| r.revision);
-    let ours = |m: &ObjectMeta| {
-        let annotation = |key| m.annotations.as_ref().and_then(|a| a.get(key));
-        annotation(HELM_RELEASE_NAME_ANNOTATION).is_some_and(|n| n == name)
-            && annotation(HELM_RELEASE_NAMESPACE_ANNOTATION).is_some_and(|n| n == namespace)
-    };
+    let ours = |m: &ObjectMeta| release_owns(m, name, namespace);
     let ready: Vec<bool> = (workloads.deployments.iter())
         .filter(|w| ours(&w.metadata))
         .map(|w| readiness::deployment(w).status == ReadyStatus::Current)

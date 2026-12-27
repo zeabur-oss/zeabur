@@ -10,6 +10,7 @@
 use axum::extract::{Path, State};
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_catalog::format::component::Release;
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::CronJob;
@@ -108,11 +109,11 @@ pub struct ComponentUsers {
     operation_id = "listComponentUsers", params(("id" = String, Path)),
     responses((status = 200, body = ComponentUsers), Problems<403>))]
 pub(crate) async fn list(
-    State(_): State<AppState>,
+    State(state): State<AppState>,
     Person(cluster): Person,
     Path(id): Path<String>,
 ) -> Result<Json<ComponentUsers>, ApiError> {
-    let found = users_of(cluster.as_ref(), &id)
+    let found = users_of(&state, cluster.as_ref(), &id)
         .await
         .map_err(|e| ApiError::from(e.into_problem("what uses the component")))?;
     let known = found.is_some();
@@ -123,6 +124,7 @@ pub(crate) async fn list(
 
 /// `None` for a component whose users Zeabur does not know.
 async fn users_of(
+    state: &AppState,
     cluster: &dyn Cluster,
     id: &str,
 ) -> Result<Option<Vec<ComponentUser>>, ClusterError> {
@@ -142,8 +144,7 @@ async fn users_of(
         "keda" => both(cluster, &SCALED_OBJECTS, &SCALED_JOBS).await,
         "keda-http-add-on" => both(cluster, &HTTP_ROUTES, &HTTP_SCALED_OBJECTS).await,
         "external-secrets" => both(cluster, &EXTERNAL_SECRETS, &PUSH_SECRETS).await,
-        "longhorn" => claims(cluster, "driver.longhorn.io").await,
-        "local-path-provisioner" => claims(cluster, "rancher.io/local-path").await,
+        "longhorn" | "local-path-provisioner" => return claims(state, cluster, id).await,
         "keel" => workloads(cluster, "keel.sh").await,
         "reloader" => workloads(cluster, "reloader.stakater.com").await,
         _ => return Ok(None),
@@ -186,29 +187,52 @@ async fn both(
     Ok(users)
 }
 
-/// The claims whose class has `provisioner`.
+/// A second class can use the same provisioner as the one the release created.
 async fn claims(
+    state: &AppState,
     cluster: &dyn Cluster,
-    provisioner: &str,
-) -> Result<Vec<ComponentUser>, ClusterError> {
+    id: &str,
+) -> Result<Option<Vec<ComponentUser>>, ClusterError> {
     let (classes, claims) = futures_util::try_join!(
         cluster.list::<StorageClass>(None),
         cluster.list::<PersistentVolumeClaim>(None),
     )?;
+    let provisioner = if id == "longhorn" {
+        "driver.longhorn.io"
+    } else {
+        let catalog = super::catalog::current(state).await;
+        let Some(file) = catalog.snapshot.as_ref().and_then(|s| s.components.get(id)) else {
+            return Ok(None);
+        };
+        let Some(class) = classes.iter().find(|class| {
+            file.declaration
+                .releases
+                .iter()
+                .filter_map(Release::helm)
+                .any(|r| {
+                    super::components::release_owns(&class.metadata, r.helm_name(), &r.namespace)
+                })
+        }) else {
+            return Ok(None);
+        };
+        class.provisioner.as_str()
+    };
     let provides = |name: &str| {
         classes
             .iter()
             .any(|c| c.provisioner == provisioner && c.metadata.name.as_deref() == Some(name))
     };
-    Ok(claims
-        .into_iter()
-        .filter(|claim| {
-            let spec = claim.spec.as_ref();
-            spec.and_then(|s| s.storage_class_name.as_deref())
-                .is_some_and(provides)
-        })
-        .filter_map(|claim| user(PersistentVolumeClaim::KIND, claim.metadata, None))
-        .collect())
+    Ok(Some(
+        claims
+            .into_iter()
+            .filter(|claim| {
+                let spec = claim.spec.as_ref();
+                spec.and_then(|s| s.storage_class_name.as_deref())
+                    .is_some_and(provides)
+            })
+            .filter_map(|claim| user(PersistentVolumeClaim::KIND, claim.metadata, None))
+            .collect(),
+    ))
 }
 
 /// Whether `meta` has a label or an annotation of `domain`, or of a name under it, that is not

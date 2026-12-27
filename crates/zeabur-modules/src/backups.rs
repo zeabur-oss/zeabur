@@ -194,6 +194,12 @@ pub struct Schedule {
     pub provider: String,
     /// The cron expression, as the provider writes it (CloudNativePG's has a seconds field).
     pub cron: String,
+    /// Runs before the schedule was created belong to an older schedule of the same name.
+    #[serde(skip)]
+    pub created_at: Option<Timestamp>,
+    /// Last start, including runs older than the ones shown.
+    #[serde(skip)]
+    pub last_run: Option<Timestamp>,
     /// The operator's time zone before a settings edit.
     #[serde(skip)]
     pub time_zone: Option<String>,

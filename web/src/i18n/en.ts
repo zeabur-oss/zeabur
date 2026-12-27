@@ -4954,6 +4954,7 @@ export const en = {
   "dbBackups.nothing": "No backup to restore",
   "dbBackups.next": (at: string) => `Next backup ${at}`,
   "dbBackups.scheduled": "Backups run on schedule",
+  "dbBackups.missedSince": (at: string) => `A scheduled backup has missed every run since ${at}`,
   "dbBackups.failing": "Backups are failing. Data written since then isn't backed up",
   "dbBackups.failingNone": "Backups are failing. The data isn't backed up",
   "dbBackups.stalled": "A backup is stuck, and no new backup can start until it ends or is removed",
@@ -5030,9 +5031,13 @@ export const en = {
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
   "restore.db.primaryChanged": (at: string) =>
-    `This time may not be reachable. The database moved to another replica on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
+    `The database switched replicas at ${at}. Some changes around that time may be missing.`,
   "restore.db.scheduleChanged": (at: string) =>
-    `This time may not be reachable. The backup settings changed on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
+    `The backup settings changed at ${at}. Some changes around that time may be missing.`,
+  "sentence.database.archiveGap": () => "The database log may be incomplete",
+  "sentence.database.restoreFrom": (p: P) => `After the gap, you can restore from ${p.at} onward.`,
+  "sentence.database.restoreAfterBackup": () =>
+    "A new backup must finish before you can restore to a later time.",
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
@@ -7249,6 +7254,8 @@ export const en = {
   "sentence.files.configMapReadOnly.fix": () => "Change them in the config file's editor.",
   "sentence.files.secretReadOnly": (p: P) => `These files come from secret ${p.object}.`,
   "sentence.files.secretReadOnly.fix": () => "Change them in the secret's editor.",
+  "sentence.crowdsec.exceptionLost": (p: P) => `${p.address} no longer has a CrowdSec exception`,
+  "sentence.crowdsec.exceptionLost.fix": () => "Unblock the address again.",
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
     "Check that all Pods in the crowdsec project are running, then try again.",

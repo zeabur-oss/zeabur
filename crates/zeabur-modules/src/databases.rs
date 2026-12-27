@@ -976,13 +976,15 @@ pub(crate) fn job_runs(
     target: &Target,
     jobs: &[Job],
     owners: &[String],
+    schedules: &mut [Schedule],
     place: impl Fn(&[&str]) -> Option<(Location, Option<Recorded>)>,
 ) -> Vec<Run> {
     jobs.iter()
-        .filter(|job| {
-            zeabur_graph::controller_of(&job.metadata).is_some_and(|r| owners.contains(&r.name))
+        .filter_map(|job| {
+            let owner = zeabur_graph::controller_of(&job.metadata)?;
+            owners.contains(&owner.name).then_some((job, owner))
         })
-        .map(|job| {
+        .map(|(job, owner)| {
             let status = job.status.as_ref();
             let finished = status.and_then(|s| s.completion_time.as_ref()).map(|t| t.0);
             let failed = job_condition(job, "Failed");
@@ -994,7 +996,7 @@ pub(crate) fn job_runs(
                 Outcome::Running
             };
             let (location, recorded) = command_lines(job).find_map(|line| place(&line)).unzip();
-            Run {
+            let run = Run {
                 error: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
                 provider: provider.to_owned(),
@@ -1013,9 +1015,28 @@ pub(crate) fn job_runs(
                 recorded: recorded.flatten(),
                 finished_at: finished,
                 object: None,
-            }
+            };
+            // MOCO has one policy per cluster. MariaDB names the Backup's CronJob.
+            let schedule = (target.engine == Some(Engine::Mariadb) && owner.kind == "CronJob")
+                .then_some(owner.name.as_str());
+            record_run(schedules, schedule, &run);
+            run
         })
         .collect()
+}
+
+/// Record starts before limiting the history shown. A run with no schedule counts for all.
+pub(crate) fn record_run(schedules: &mut [Schedule], name: Option<&str>, run: &Run) {
+    let Some(at) = run.time().filter(|_| run.error.is_none()) else {
+        return;
+    };
+    for schedule in schedules {
+        if name.is_none_or(|n| schedule.name.rsplit('/').next() == Some(n))
+            && schedule.created_at.is_none_or(|made| at >= made)
+        {
+            schedule.last_run = Some(at).max(schedule.last_run);
+        }
+    }
 }
 
 /// The command and arguments of each container of a Job.

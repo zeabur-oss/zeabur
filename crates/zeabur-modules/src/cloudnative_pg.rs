@@ -67,12 +67,10 @@
 //! - The `ObjectStore` points to another place and back. The segments of the time between are in
 //!   the other place. A write that changed only how long backups are kept counts too.
 //!
-//! A base backup that finished after such an event starts a complete archive, since it waits for
-//! its own segments. So a time before the end of the first one that began after the last event may
-//! not be reachable. It is offered, and says so: the restore makes a new database, so one that
-//! fails loses nothing. The new `Cluster` names
-//! the time as `recoveryTarget.targetTime` in RFC 3339, and CloudNativePG picks the newest backup
-//! that ended before it [cnpg-recovery].
+//! A base backup that begins after the event waits for its own segments. Restores by time
+//! stop one archive timeout before the event and resume when that backup finishes. The new
+//! `Cluster` names the time as `recoveryTarget.targetTime` in RFC 3339. CloudNativePG picks the
+//! newest backup that ended before it [cnpg-recovery].
 //!
 //! [cnpg-api]: https://cloudnative-pg.io/docs/devel/cloudnative-pg.v1
 //! [cnpg-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/backup_types.go
@@ -977,6 +975,7 @@ fn all_findings(
             name,
             provider: MODULE.id.to_owned(),
             cron: spec.schedule,
+            created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
             paused: spec.suspend.unwrap_or(false),
             targets: vec![target],
             note: None,
@@ -1004,7 +1003,7 @@ fn all_findings(
             .plugin_configuration
             .as_ref()
             .and_then(writes::recorded_location);
-        out.runs.push(Run {
+        let run = Run {
             name: object_name,
             provider: MODULE.id.to_owned(),
             targets: vec![target],
@@ -1023,7 +1022,11 @@ fn all_findings(
             location,
             object: link,
             error: None,
-        });
+        };
+        let labels = object.metadata.labels.as_ref();
+        let parent = labels.and_then(|l| l.get("cnpg.io/scheduled-backup"));
+        databases::record_run(&mut out.schedules, parent.map(String::as_str), &run);
+        out.runs.push(run);
     }
     out
 }

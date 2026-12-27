@@ -14540,14 +14540,20 @@ components:
           - string
           - "null"
           format: date-time
-          description: |-
-            Any time from this one to `restorable_to` can be restored; absent when only the times of
-            backups can.
+          description: >-
+            The first time available for a restore by time, excluding the gap in the
+            archive.
         archiveBreak:
           oneOf:
           - $ref: "#/components/schemas/DatabaseArchiveBreak"
-            description: Why a time may not be reachable, for the times before its `completeFrom`.
+            description: The event that interrupted the archive and when restores resume.
           - type: "null"
+        beforeBreakTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: The last safe time before the break, allowing for the archive lag.
         errors:
           type: array
           items:
@@ -14907,7 +14913,7 @@ components:
           at:
             type: string
             format: date-time
-            description: The time, between `anyTimeFrom` and `restorableTo` of `backups.standing`.
+            description: A time in the recovery window outside the gap in the archive.
           type:
             type: string
             enum:

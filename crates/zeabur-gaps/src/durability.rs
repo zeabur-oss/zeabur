@@ -5,21 +5,23 @@
 //! drain, starts empty. Only a PersistentVolumeClaim outlives it [k8s-pv].
 //!
 //! Zeabur does not read image configurations, so it cannot see the `VOLUME`s an image declares.
-//! It knows the data directories of the Docker official images that declare one, by repository
+//! It knows the data directories of a few official images by repository
 //! name, as each image's Dockerfile declares it [docker-postgres] [docker-mysql] [docker-mariadb]
 //! [docker-mongo] [docker-redis] [docker-valkey] [docker-rabbitmq]. `postgres` 18 and later keep
 //! their data under `/var/lib/postgresql`, earlier majors under `/var/lib/postgresql/data`;
 //! `PGDATA` moves it. An image from another publisher (`bitnami/postgresql`) keeps its data
-//! elsewhere and is not judged.
+//! elsewhere and is not judged. Valkey and Redis from 8.6 use `/data` without declaring a
+//! volume [redis-84] [docker-redis] [docker-valkey].
 //!
 //! The gap has no plan. A new disk starts empty and mounting it replaces the pod, so the change
 //! would lose the data it is meant to keep: a person exports the data first and imports it after.
 //! A StatefulSet's `volumeClaimTemplates` cannot change after it is created [k8s-sts-limitations],
 //! so there the person also creates the service again.
 //!
-//! A directory counts as kept when a persistent mount is at it or above it. A mount below it holds
-//! only a part: the files beside that mount go with the container.
+//! containerd mounts a private volume at each image volume unless a mount has that same
+//! destination [image-volumes]. It hides even a disk mounted on the parent directory.
 //!
+//! [image-volumes]: https://github.com/containerd/containerd/blob/v2.1.5/internal/cri/server/container_create.go#L479-L517
 //! [k8s-volumes]: https://kubernetes.io/docs/concepts/storage/volumes/
 //! [k8s-emptydir]: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
 //! [k8s-pv]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
@@ -28,10 +30,12 @@
 //! [docker-mysql]: https://github.com/docker-library/mysql
 //! [docker-mariadb]: https://github.com/MariaDB/mariadb-docker
 //! [docker-mongo]: https://github.com/docker-library/mongo
-//! [docker-redis]: https://github.com/docker-library/redis
-//! [docker-valkey]: https://github.com/valkey-io/valkey-container
+//! [redis-84]: https://github.com/redis/docker-library-redis/blob/v8.4.10/debian/Dockerfile#L112
+//! [docker-redis]: https://github.com/redis/docker-library-redis/blob/v8.6.0/debian/Dockerfile#L124
+//! [docker-valkey]: https://github.com/valkey-io/valkey-container/blob/mainline/8.1/debian/Dockerfile
 //! [docker-rabbitmq]: https://github.com/docker-library/rabbitmq
 
+use zeabur_model::adapters::images;
 use zeabur_model::{
     Citation, Container, Fix, Gap, GapRule, Message, MountCategory, Service, Severity, WorkloadKind,
 };
@@ -41,11 +45,8 @@ use crate::rules::{Input, Rule};
 /// Where an official image keeps its data, by repository; `None` for an image this rule does
 /// not know.
 fn data_directory(image: &str) -> Option<(&'static str, &'static str)> {
-    let (path, tag) = match image.rsplit_once(':') {
-        Some((path, tag)) if !tag.contains('/') => (path, tag),
-        _ => (image, ""),
-    };
-    let path = path.split('@').next().unwrap_or(path);
+    let path = images::repository(image);
+    let tag = images::tag(image).unwrap_or_default();
     let official = |name: &str| {
         [
             name.to_owned(),
@@ -82,16 +83,30 @@ fn data_directory(image: &str) -> Option<(&'static str, &'static str)> {
 fn directory_with<'a>(
     image: &str,
     mut env: impl Iterator<Item = (&'a str, Option<&'a str>)>,
-) -> Option<(&'static str, &'a str)> {
-    let (software, directory) = data_directory(image)?;
-    match env.find(|(name, _)| software == "postgres" && *name == "PGDATA") {
-        Some((_, moved)) => Some((software, moved?)),
-        None => Some((software, directory)),
-    }
+) -> Option<(&'static str, &'a str, Option<&'static str>)> {
+    let (software, default) = data_directory(image)?;
+    let mut version = images::tag(image).unwrap_or_default().split(['.', '-']);
+    let major = version.next().and_then(|s| s.parse::<u32>().ok());
+    let volume = match software {
+        "valkey" => None,
+        "redis" => {
+            let minor = version.next().and_then(|s| s.parse::<u32>().ok());
+            let declares =
+                matches!(major, Some(0..=7)) || (major == Some(8) && minor.is_some_and(|m| m < 6));
+            declares.then_some(default)
+        }
+        _ => Some(default),
+    };
+    let directory = match env.find(|(name, _)| software == "postgres" && *name == "PGDATA") {
+        Some((_, moved)) => moved?,
+        None if software == "postgres" && major == Some(18) => "/var/lib/postgresql/18/docker",
+        None => default,
+    };
+    Some((software, directory, volume))
 }
 
 /// [`directory_with`] of `container`.
-fn data_of(container: &Container) -> Option<(&'static str, &str)> {
+fn data_of(container: &Container) -> Option<(&'static str, &str, Option<&'static str>)> {
     let env = container.env.iter();
     directory_with(
         container.image.as_deref()?,
@@ -99,8 +114,12 @@ fn data_of(container: &Container) -> Option<(&'static str, &str)> {
     )
 }
 
-/// Whether a mount at `mount` holds all of `directory`.
-fn holds(mount: &str, directory: &str) -> bool {
+fn holds(mount: &str, directory: &str, volume: Option<&str>) -> bool {
+    contains(mount, directory)
+        && volume.is_none_or(|v| !contains(v, directory) || contains(v, mount))
+}
+
+fn contains(mount: &str, directory: &str) -> bool {
     directory
         .trim_end_matches('/')
         .strip_prefix(mount.trim_end_matches('/'))
@@ -108,12 +127,12 @@ fn holds(mount: &str, directory: &str) -> bool {
 }
 
 /// What keeps `directory` in `container`: a persistent mount, an `emptyDir`, or nothing.
-fn kept_by(container: &Container, directory: &str) -> Option<MountCategory> {
+fn kept_by(container: &Container, directory: &str, volume: Option<&str>) -> Option<MountCategory> {
     let at = |category: MountCategory| {
         container
             .mounts
             .iter()
-            .any(|m| m.category == category && holds(&m.mount_path, directory))
+            .any(|m| m.category == category && holds(&m.mount_path, directory, volume))
     };
     if at(MountCategory::Persistent) {
         Some(MountCategory::Persistent)
@@ -134,8 +153,8 @@ pub fn data_in_container<'a>(
     env: impl Iterator<Item = (&'a str, Option<&'a str>)>,
     mut mounts: impl Iterator<Item = &'a str>,
 ) -> Option<&'a str> {
-    let (_, directory) = directory_with(image, env)?;
-    (!mounts.any(|path| holds(path, directory))).then_some(directory)
+    let (_, directory, volume) = directory_with(image, env)?;
+    (!mounts.any(|path| holds(path, directory, volume))).then_some(directory)
 }
 
 /// A database whose data directory is on no persistent volume; see the module documentation.
@@ -171,10 +190,10 @@ impl Rule for EphemeralData {
         };
         for service in input.project.services.iter().filter(|s| !runs(s)) {
             for container in service.containers.iter().filter(|c| !c.init) {
-                let Some((software, directory)) = data_of(container) else {
+                let Some((software, directory, volume)) = data_of(container) else {
                     continue;
                 };
-                let kept = kept_by(container, directory);
+                let kept = kept_by(container, directory, volume);
                 if kept == Some(MountCategory::Persistent) {
                     continue;
                 }

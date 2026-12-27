@@ -40,7 +40,13 @@ const OUTLOOK = {
 
 /** The line under the headline. */
 function outlook(t: Translate, { backups }: Database, day: (iso: string) => string) {
-  const { state, restorableTo, nextAt } = backups.standing
+  const { state, restorableTo, nextAt, failingSince } = backups.standing
+  if (state === "failing" && failingSince && !backups.archiveFailure) {
+    const last = backups.runs.find((run) => run.outcome !== "running")
+    const failed = last?.outcome === "failed" || last?.outcome === "partiallyFailed"
+    if (!failed || last.startedAt !== failingSince)
+      return t("dbBackups.missedSince", day(failingSince))
+  }
   if (state !== "ok" && state !== "waiting") return t(OUTLOOK[state][restorableTo ? 0 : 1])
   if (!backups.ready) return t("db.backup.starting")
   return nextAt ? t("dbBackups.next", day(nextAt)) : t("dbBackups.scheduled")
