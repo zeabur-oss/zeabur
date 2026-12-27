@@ -1,5 +1,5 @@
 ---
-title: Prepare Velero, SeaweedFS and your own Catalog for v0.4.0
+title: Prepare your components and your own Catalog for v0.4.0
 description: Move Velero's storage location out of its settings, choose which projects can use SeaweedFS, and change the address of your own Zeabur Catalog, with kubectl and helm.
 ---
 
@@ -390,6 +390,8 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 ## Zeabur Builder
 
+If you need both parts, make both changes before you select **Update to …**.
+
 ### Keep the AI builder
 
 Only if you turned it on with `agent.enabled`. From Zeabur Builder 0.4 on, you create and edit the AI builder yourself. Helm would delete the one you have, so tell Helm to keep it before you update:
@@ -402,6 +404,8 @@ kubectl get clusterbuilder agent -o jsonpath='{.metadata.annotations.helm\.sh/re
 **Check:** it prints `keep`.
 
 Then open Zeabur Builder in **Cluster** → **Components**. Under **Other settings and YAML**, delete `agent`, and select **Update to …**. The Secrets with the model's API key stay as they are.
+
+When the update is done, check the AI builder:
 
 ```sh
 kubectl wait --for=condition=Ready clusterbuilder/agent --timeout=2m

@@ -5368,7 +5368,7 @@ export const zhCN: Messages = {
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一个同名的对象，你检查的那个已经不在了。`,
   "sentence.problem.summary.veleroLocation": () =>
-    "Velero 的备份存放位置还在用旧的设置，直接更新会让备份停止。请先按步骤移走，再更新。",
+    "Velero 的备份存放位置还在用旧的设置，直接更新会让备份停止。请先按步骤迁移存放位置，再更新。",
   "sentence.problem.summary.builderAgent": () =>
     "从这个版本起，AI 构建器改由你自己管理，直接更新会失败，或把它删除。请先按步骤保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>

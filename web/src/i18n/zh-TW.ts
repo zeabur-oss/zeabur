@@ -5384,7 +5384,7 @@ export const zhTW: Messages = {
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
   "sentence.problem.summary.veleroLocation": () =>
-    "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟移走，再更新。",
+    "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟搬移存放位置，再更新。",
   "sentence.problem.summary.builderAgent": () =>
     "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>

@@ -1,5 +1,5 @@
 ---
-title: 為 v0.4.0 調整 Velero、SeaweedFS 和自己架設的 Catalog
+title: 為 v0.4.0 調整元件和自己架設的 Catalog
 description: 用 kubectl 和 helm，把 Velero 的存放位置移出設定、選擇哪些專案能用 SeaweedFS，並更改自己架設的 Zeabur Catalog 網址。
 ---
 
@@ -9,7 +9,7 @@ Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。有四種情況可能要自�
 | --- | --- |
 | [Velero](#velero) 的存放位置寫在元件設定裡 | 升級 Zeabur 開源版之後、更新 Velero 之前 |
 | [SeaweedFS](#seaweedfs) 只能在自己的 Namespace 裡使用 | 想讓專案使用它時才需要 |
-| [Zeabur Builder](#zeabur-builder) 開啟過 AI 建置器，或改過建置快取的大小或儲存類別 | 更新 Zeabur Builder 的時候 |
+| [Zeabur Builder](#zeabur-builder) 開啟了 AI 建置器，或改過建置快取的大小或儲存類別 | 更新 Zeabur Builder 的時候 |
 | [自己架設 Zeabur Catalog](#自己架設的-catalog) | 和升級 Zeabur 開源版一起做 |
 
 你需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。不想用介面更新 Velero 或 SeaweedFS 的話，還需要一台連得到公開 Zeabur Catalog 的電腦，以及和 Zeabur 開源版同一版的 `zeaburctl`。
@@ -390,9 +390,11 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 ## Zeabur Builder
 
+如果兩個部分都需要，請把兩處都改好，再按**更新到 …**。
+
 ### 保留 AI 建置器
 
-只有用 `agent.enabled` 開啟過 AI 建置器才需要做。從 Zeabur Builder 0.4 開始，AI 建置器改由你自己建立和修改。直接更新的話，Helm 會刪掉現有的 AI 建置器，所以請先讓 Helm 保留它：
+只有用 `agent.enabled` 開啟了 AI 建置器才需要做。從 Zeabur Builder 0.4 開始，AI 建置器改由你自己建立和修改。直接更新的話，Helm 會刪掉現有的 AI 建置器，所以請先讓 Helm 保留它：
 
 ```sh
 kubectl annotate clusterbuilder agent helm.sh/resource-policy=keep
@@ -402,6 +404,8 @@ kubectl get clusterbuilder agent -o jsonpath='{.metadata.annotations.helm\.sh/re
 **檢查**：印出 `keep`。
 
 接著在**叢集** → **元件**打開 Zeabur Builder，在**其他設定和 YAML** 刪除 `agent`，再按**更新到 …**。存放模型 API 金鑰的 Secret 不會變動。
+
+更新完成後，檢查 AI 建置器：
 
 ```sh
 kubectl wait --for=condition=Ready clusterbuilder/agent --timeout=2m
