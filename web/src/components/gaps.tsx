@@ -35,11 +35,14 @@ type Unexplained = Extract<Rule, "no-network-policy" | "project-without-network-
 const explained = (rule: Rule): rule is Exclude<Rule, Unexplained> =>
   rule !== "no-network-policy" && rule !== "project-without-network-policy"
 
-function settingRisk(
-  t: Translate,
-  rule: "longhorn-copies" | "traefik-replicas",
-  message: Schemas.Gap["message"],
-) {
+/** The rules whose one gap says the title itself. */
+type OwnTitle = "longhorn-copies" | "traefik-replicas" | "builds-permission"
+
+const hasOwnTitle = (rule: Rule): rule is OwnTitle =>
+  rule === "longhorn-copies" || rule === "traefik-replicas" || rule === "builds-permission"
+
+function ownDetail(t: Translate, rule: OwnTitle, message: Schemas.Gap["message"]) {
+  if (rule === "builds-permission") return message.params?.projects
   return rule === "longhorn-copies" && message.params?.current === "2"
     ? t("gap.twoCopies")
     : t(`gap.why.${rule}`)
@@ -51,13 +54,9 @@ export function useRowText() {
   const t = useT()
   return (row: SuggestionRow): { title: string; why?: string } => {
     const { rule, names, noun } = row
-    if (rule === "builds-permission") {
+    if (hasOwnTitle(rule)) {
       const [gap] = row.gaps as [Schemas.ListedGap]
-      return { title: write(gap.message), why: gap.message.params?.projects }
-    }
-    if (rule === "longhorn-copies" || rule === "traefik-replicas") {
-      const [gap] = row.gaps as [Schemas.ListedGap]
-      return { title: write(gap.message), why: settingRisk(t, rule, gap.message) }
+      return { title: write(gap.message), why: ownDetail(t, rule, gap.message) }
     }
     const who = t("gap.who", names, noun)
     const why = explained(rule) ? t(`gap.why.${rule}`) : undefined
@@ -345,10 +344,33 @@ function Ways({
 export function ClusterGaps({ gaps }: { gaps: Schemas.ListedGap[] }) {
   return (
     <ul className="divide-y divide-v2-border">
-      {rowsOf(gaps).map((row) => (
-        <ClusterGapRow key={row.rule} row={row} />
-      ))}
+      {rowsOf(gaps).map((row) =>
+        row.rule === "builds-permission" ? (
+          <AllowBuildsRow key={row.rule} row={row} />
+        ) : (
+          <ClusterGapRow key={row.rule} row={row} />
+        ),
+      )}
     </ul>
+  )
+}
+
+function AllowBuildsRow({ row }: { row: SuggestionRow }) {
+  const t = useT()
+  const { title, why } = useRowText()(row)
+  const [open, setOpen] = useState(false)
+  const admin = useClusterAdmin()
+  return (
+    <AttentionRow title={title} detail={why}>
+      {admin ? (
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          {t("gap.allowBuilds")}
+        </Button>
+      ) : (
+        t("refused.ask")
+      )}
+      {open ? <BuildPermissionsDialog onClose={() => setOpen(false)} /> : null}
+    </AttentionRow>
   )
 }
 
@@ -364,19 +386,6 @@ function ClusterGapRow({ row }: { row: SuggestionRow }) {
       {t("gap.look")}
     </Button>
   )
-  if (fix.type === "allowBuilds")
-    return (
-      <AttentionRow title={title} detail={why}>
-        {admin ? (
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-            {t("gap.allowBuilds")}
-          </Button>
-        ) : (
-          t("refused.ask")
-        )}
-        {admin && open ? <BuildPermissionsDialog onClose={close} /> : null}
-      </AttentionRow>
-    )
   // A store's policy plans through its own endpoint, one store at a time.
   if (fix.type === "fenceStore" && row.gaps.length === 1)
     button = (

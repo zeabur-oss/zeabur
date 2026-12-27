@@ -1000,18 +1000,24 @@ function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
   return { text: warningSentence(t, warning), names: cut ? all : undefined }
 }
 
-type UnreadWarning = Extract<
+type PlainWarning = Extract<
   Schemas.PlanWarning,
   {
-    type: "nodeCapacityUnknown" | "networkPolicyUnknown" | "gatewaysUnknown" | "builderRoleUnknown"
+    type:
+      | "nodeCapacityUnknown"
+      | "networkPolicyUnknown"
+      | "gatewaysUnknown"
+      | "builderRoleUnknown"
+      | "buildsPermissionDenied"
   }
 >
 
-/** Part of the plan was not decided, because what decides it could not be read. */
-const isUnread = (warning: Schemas.PlanWarning): warning is UnreadWarning =>
+/** One sentence without a name in it. */
+const isPlain = (warning: Schemas.PlanWarning): warning is PlainWarning =>
   warning.type === "nodeCapacityUnknown" ||
   warning.type === "networkPolicyUnknown" ||
   warning.type === "builderRoleUnknown" ||
+  warning.type === "buildsPermissionDenied" ||
   warning.type === "gatewaysUnknown"
 
 function warningText(
@@ -1022,10 +1028,8 @@ function warningText(
   >,
 ): Said {
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
-  if (isUnread(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
+  if (isPlain(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
   switch (warning.type) {
-    case "buildsPermissionDenied":
-      return { text: t("warn.buildsPermissionDenied"), health: "warn" }
     case "deletesDependents":
       return namedText(
         t,
@@ -1103,12 +1107,11 @@ function warningSentence(
         | "deletesOwned"
         | "stays"
         | "rightsMissing"
-        | "buildsPermissionDenied"
         | "claimDataMayBeLost"
         | "recreated"
         | "deletesProject"
         | "removesFinalizers"
-        | UnreadWarning["type"]
+        | PlainWarning["type"]
     }
   >,
 ): string {
