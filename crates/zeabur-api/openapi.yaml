@@ -5988,7 +5988,8 @@ paths:
       - pods
       summary: |-
         A container's log as it is written, as Server-Sent Events: one `data` line per log line; an
-        `error` event with a problem (JSON) when the stream fails, after which it ends.
+        `error` event with a problem (JSON) when the stream fails, after which it ends. It also ends
+        when the person's session does.
       operationId: followPodLogs
       parameters:
       - name: project

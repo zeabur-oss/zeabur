@@ -185,6 +185,39 @@ impl Holder {
         }
     }
 
+    /// Whether a binding in `namespace` with `subjects` gives its role to the holder. A
+    /// `ClusterRoleBinding` has no namespace.
+    #[must_use]
+    pub fn named_in(&self, subjects: Option<&[Subject]>, namespace: Option<&str>) -> bool {
+        subjects
+            .into_iter()
+            .flatten()
+            .any(|s| self.is(s, namespace))
+    }
+
+    /// Whether `subject` is the holder. A token's ServiceAccount is also the user
+    /// `system:serviceaccount:<namespace>:<name>` [k8s-authn]. A ServiceAccount without a
+    /// namespace is in the `namespace` of the binding [k8s-rbac].
+    ///
+    /// [k8s-authn]: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#service-account-tokens
+    /// [k8s-rbac]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/registry/rbac/validation/rule.go
+    #[must_use]
+    pub fn is(&self, subject: &Subject, namespace: Option<&str>) -> bool {
+        match (self, subject.kind.as_str()) {
+            (Self::Member(username), "User") => {
+                subject.name.strip_prefix(USER_PREFIX) == Some(username.as_str())
+            }
+            (Self::Token(name), "User") => {
+                subject.name == format!("system:serviceaccount:{API_TOKENS_NAMESPACE}:{name}")
+            }
+            (Self::Token(name), "ServiceAccount") => {
+                subject.namespace.as_deref().or(namespace) == Some(API_TOKENS_NAMESPACE)
+                    && subject.name == *name
+            }
+            _ => false,
+        }
+    }
+
     /// The subject a binding names: the user, or the token's ServiceAccount.
     #[must_use]
     pub fn subjects(&self) -> Vec<Subject> {
@@ -261,7 +294,8 @@ pub struct Binding {
     pub name: String,
     /// The project (its namespace).
     pub project: String,
-    /// `None`: it names another role (edited by hand), so it is replaced like a changed one.
+    /// `None`: it names another role or not the holder (edited by hand), so it is replaced like a
+    /// changed one.
     pub role: Option<ProjectRole>,
     /// Its `uid`, for a deletion that holds only while it is the same object.
     pub uid: Option<String>,
@@ -278,9 +312,12 @@ pub fn bindings_of(objects: Vec<RoleBinding>) -> Vec<Binding> {
             if name == holder.registry_binding_name() {
                 return None;
             }
+            let project = object.metadata.namespace?;
+            let role = ProjectRole::of(&object.role_ref)
+                .filter(|_| holder.named_in(object.subjects.as_deref(), Some(&project)));
             Some(Binding {
-                project: object.metadata.namespace?,
-                role: ProjectRole::of(&object.role_ref),
+                project,
+                role,
                 uid: object.metadata.uid,
                 holder,
                 name,
@@ -353,22 +390,34 @@ pub enum Step {
 }
 
 /// The writes that take `holder`'s `current` bindings to `wanted`. Creates come first, so a
-/// refused one leaves the member what they had.
+/// refused one leaves the member what they had. Only a binding that has the name of a new one goes
+/// before it.
 #[must_use]
 pub fn steps(holder: &Holder, current: &[Binding], wanted: &[ProjectGrant]) -> Vec<Step> {
     let mine: Vec<&Binding> = current.iter().filter(|b| b.holder == *holder).collect();
     let gives = |binding: &Binding, grant: &ProjectGrant| {
         binding.project == grant.project && binding.role == Some(grant.role)
     };
-    let creates = wanted
+    let missing: Vec<&ProjectGrant> = wanted
         .iter()
         .filter(|grant| !mine.iter().any(|binding| gives(binding, grant)))
-        .map(|grant| Step::Create(grant.clone()));
-    let deletes = mine
-        .iter()
+        .collect();
+    let (first, last): (Vec<&Binding>, Vec<&Binding>) = mine
+        .into_iter()
         .filter(|binding| !wanted.iter().any(|grant| gives(binding, grant)))
-        .map(|binding| Step::Delete((*binding).clone()));
-    creates.chain(deletes).collect()
+        .partition(|binding| {
+            missing.iter().any(|grant| {
+                binding.project == grant.project
+                    && binding.name == holder.project_binding_name(grant.role)
+            })
+        });
+    let delete = |binding: &Binding| Step::Delete(binding.clone());
+    first
+        .into_iter()
+        .map(delete)
+        .chain(missing.into_iter().map(|grant| Step::Create(grant.clone())))
+        .chain(last.into_iter().map(delete))
+        .collect()
 }
 
 /// The wanted projects, checked: each a namespace name, each once.
@@ -654,7 +703,7 @@ mod tests {
                 "metadata": {"name": name, "namespace": "shop",
                              "labels": {MANAGED_BY: by, MEMBER_LABEL: label}},
                 "roleRef": {"apiGroup": RBAC_GROUP, "kind": "ClusterRole", "name": role},
-                "subjects": [],
+                "subjects": Holder::member(label).subjects(),
             }))
             .unwrap()
         };
@@ -705,6 +754,57 @@ mod tests {
                 vec![grant("shop", ProjectRole::Developer)]
             )])
         );
+    }
+
+    /// A `RoleBinding` gives its role to its subjects alone, whatever its labels say.
+    #[test]
+    fn a_binding_that_does_not_name_its_holder_gives_them_no_role_and_is_replaced() {
+        let ada = Holder::member("ada");
+        let developer = [grant("shop", ProjectRole::Developer)];
+        for subjects in [
+            None,
+            Some(Vec::new()),
+            Some(Holder::member("cy").subjects()),
+        ] {
+            let mut object = role_binding("shop", &ada, ProjectRole::Developer);
+            object.subjects = subjects;
+            let read = bindings_of(vec![object]);
+            assert_eq!(grants_of(&read, &ada), []);
+            assert_eq!(
+                steps(&ada, &read, &developer),
+                [
+                    Step::Delete(read[0].clone()),
+                    Step::Create(developer[0].clone())
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_binding_that_names_a_tokens_user_gives_the_token_its_role() {
+        let ci = Holder::token("ci");
+        let wanted = [grant("shop", ProjectRole::Developer)];
+        let mut object = role_binding("shop", &ci, ProjectRole::Developer);
+        object.subjects = Some(vec![Subject {
+            api_group: Some(RBAC_GROUP.to_owned()),
+            kind: "User".to_owned(),
+            name: "system:serviceaccount:zeabur-api-tokens:ci".to_owned(),
+            namespace: None,
+        }]);
+        let read = bindings_of(vec![object]);
+        assert_eq!(grants_of(&read, &ci), wanted);
+        assert_eq!(steps(&ci, &read, &wanted), []);
+    }
+
+    /// As `appliesToUser` in Kubernetes' RBAC authorizer.
+    #[test]
+    fn a_service_account_without_a_namespace_is_in_that_of_the_binding() {
+        let ci = Holder::token("ci");
+        let mut subject = ci.subjects().remove(0);
+        subject.namespace = None;
+        assert!(ci.is(&subject, Some(API_TOKENS_NAMESPACE)));
+        assert!(!ci.is(&subject, Some("shop")));
+        assert!(!ci.is(&subject, None));
     }
 
     #[test]
