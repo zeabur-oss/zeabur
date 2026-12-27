@@ -40,6 +40,13 @@ test("failed requests lead to the logs written during one, and back", async ({ p
   const lines = page.getByRole("log", { name: "Log lines" })
   await expect(lines).toContainText("checkout started")
   await expect(frame(page)).toContainText("Log lines from that time are highlighted")
+  // The request ran for 30 seconds: 10 before it, 10 after it.
+  const range = page.getByRole("combobox", { name: "Run", exact: true })
+  const [from = 0, to = 0] = ((await range.textContent()) ?? "")
+    .split(" to ")
+    .map((clock) => Date.parse(`2026-10-26T${clock}Z`) / 1000)
+  expect(to - from).toBeGreaterThanOrEqual(50)
+  expect(to - from).toBeLessThanOrEqual(51)
   await page.reload()
   await expect(lines).toContainText("payments did not answer")
 

@@ -14,6 +14,7 @@ import {
   volumesQuery,
 } from "@/api/queries"
 import { useStorage } from "@/components/storage-class"
+import { useAsOf } from "@/components/freshness"
 import { useI18n, useT } from "@/i18n"
 import { capitalized, formatAgo, formatDayTime, formatDuration } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -44,13 +45,7 @@ import {
 import { templateAmounts, type Range } from "@/model/usage"
 import { checkEvents } from "@/model/uptime"
 import { claimMounts, volumeFill } from "@/model/volume-use"
-import {
-  AmountChart,
-  useAmounts,
-  useAmountWords,
-  useAsOf,
-  useHasPast,
-} from "@/routes/service/amounts"
+import { AmountChart, useAmounts, useAmountWords, useHasPast } from "@/routes/service/amounts"
 import { useCheckTrend } from "@/routes/service/check-words"
 import { useScaling } from "@/routes/service/event-scaling"
 import { ChartRoom, NumbersBlock, type Figure } from "@/routes/service/numbers"

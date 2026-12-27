@@ -954,8 +954,6 @@ export const en = {
   "events.clearPod": "Show every replica",
   "domains.https": "HTTPS configured",
   "domains.gatewayHttps": "HTTPS decided by the Gateway",
-  "resource.unused": "Unused",
-  "resource.unusedCount": (n: number) => `${n} unused`,
 
   // Services table
   "table.status": "Status",
@@ -1580,7 +1578,6 @@ export const en = {
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
-  "logs.around": (time: string) => `Around ${time}`,
   "logs.duringRequest": (start: string, end: string) =>
     `From ${start} to ${end}. Log lines from that time are highlighted.`,
   "logs.backToRequests": "Back to requests",
@@ -2545,7 +2542,7 @@ export const en = {
   "pauseAll.stops": (n: number) => `${plural(n, "service", "services")} will stop.`,
   "pauseAll.stopsDomains": (n: number) =>
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
-  "pauseAll.keeps": "Data and settings stay",
+  "pauseAll.settingsStay": "Settings stay",
   "pauseAll.keepsHint": "Resume each service on its own page later.",
   "pauseAll.scheduled": (s: string, n: number) =>
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
@@ -2942,6 +2939,9 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
+  "warn.buildsUnknown": "Couldn't check this service's build settings",
+  "warn.buildsUnknownHint":
+    "You don't have permission to view all builds in this project, so this service's build settings may stay. Ask a cluster administrator to delete any that are left.",
   "warn.gatewaysUnknown":
     "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
   "warn.networkPolicyUnknown":

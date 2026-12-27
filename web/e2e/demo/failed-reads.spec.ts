@@ -196,6 +196,21 @@ const denial = {
   },
 }
 
+test("when the cluster stops answering its banner dates the last read", async ({ page }) => {
+  await page.clock.install()
+  await page.goto("/cluster/events")
+  const overview = page.getByRole("tab", { name: "Overview" })
+  await expect(overview).toBeVisible()
+  await page.route("**/api/v1/cluster", (route) => route.fulfill({ status: 502, json: {} }))
+  await page.clock.fastForward(61000)
+  await overview.click()
+  await expect(page.getByRole("list", { name: "Servers" })).toBeVisible()
+  const banner = page.getByRole("alert").filter({ hasText: /As of \d\d:\d\d/ })
+  await untilCounted(page, () => expect(banner).toBeVisible({ timeout: 500 }))
+  await expect(notice(page)).toBeHidden()
+  await expect(page.getByText("Nothing needs attention.", { exact: true })).toBeHidden()
+})
+
 test("Cluster waits for readiness and never says all clear alongside a failed check", async ({
   page,
 }) => {
@@ -233,6 +248,14 @@ test("Cluster waits for readiness and never says all clear alongside a failed ch
   await expect(clear).toBeHidden()
   release()
   await expect(clear).toBeVisible()
+  const usage = "**/api/v1/cluster/usage"
+  await page.route(usage, (route) => route.fulfill({ status: 500, json: {} }))
+  await page.clock.fastForward(31000)
+  await untilCounted(page, () => expect(notice(page)).toBeVisible({ timeout: 500 }))
+  await expect(clear).toBeHidden()
+  await page.unroute(usage)
+  await notice(page).getByRole("button", { name: "Refresh" }).click()
+  await expect(clear).toBeVisible()
   health = { ...healthy, failing: [{ name: "etcd", reason: "check timed out" }] }
   await page.clock.fastForward(31000)
   await expect(page.getByText("check timed out")).toBeVisible()
@@ -269,7 +292,8 @@ for (const [at, path, kept, refused] of [
   test(
     path + " keeps a stale result through a failed refresh and drops it on a denial",
     async ({ page }) => {
-      await page.clock.install()
+      await page.addInitScript(() => localStorage.setItem("zeabur.timeZone", JSON.stringify("utc")))
+      await page.clock.install({ time: new Date("2026-10-26T16:25:35Z") })
       let failure = 0
       await page.route("**/api/v1/" + path, async (route) => {
         if (route.request().method() !== "GET") return route.fallback()
@@ -290,6 +314,10 @@ for (const [at, path, kept, refused] of [
       await page.clock.fastForward(31000)
       await untilCounted(page, () => expect(notice(page)).toBeVisible({ timeout: 500 }))
       await expect(action).toBeVisible()
+      if (at === "/cluster") {
+        await expect(notice(page)).toContainText("As of 16:25")
+        await expect(main).not.toContainText("Nothing needs attention.")
+      }
       failure = 403
       await notice(page).getByRole("button", { name: "Refresh" }).click()
       await expect(main).toContainText(refused)

@@ -872,8 +872,6 @@ export const zhTW: Messages = {
   "events.clearPod": "顯示所有副本",
   "domains.https": "已設定 HTTPS",
   "domains.gatewayHttps": "HTTPS 由 Gateway 決定",
-  "resource.unused": "未使用",
-  "resource.unusedCount": (n) => `${n} 個未使用`,
 
   "table.status": "狀態",
   "table.domain": "網域",
@@ -1438,7 +1436,6 @@ export const zhTW: Messages = {
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
   "logs.source.app": "應用程式",
-  "logs.around": (time) => `${time} 前後`,
   "logs.duringRequest": (start, end) => `${start} 開始，${end} 結束。底色標出這段時間寫的日誌。`,
   "logs.backToRequests": "返回請求",
   "requests.time": "時間",
@@ -2320,7 +2317,7 @@ export const zhTW: Messages = {
   "projectSettings.deleteHint": "永久刪除所有服務、磁碟和設定。",
   "pauseAll.stops": (n) => `${n} 個服務會停止。`,
   "pauseAll.stopsDomains": (n) => `${n} 個服務會停止，這些服務的網域也無法開啟。`,
-  "pauseAll.keeps": "資料和設定會保留",
+  "pauseAll.settingsStay": "設定會保留",
   "pauseAll.keepsHint": "之後可以到各個服務恢復執行。",
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍會照排程執行`,
   "pauseAll.scheduledHint": "要停止服務，到服務的「設定」暫停排程。",
@@ -2690,6 +2687,9 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取伺服器，所以沒有和最大的伺服器比對建置上限。",
+  "warn.buildsUnknown": "無法確認這個服務有沒有建置設定",
+  "warn.buildsUnknownHint":
+    "你沒有權限檢視這個專案的所有建置，所以這個服務的建置設定可能會留下。如果有留下，請叢集管理員刪除。",
   "warn.gatewaysUnknown":
     "無法讀取 Gateway，請確認這個網域使用的 Gateway 有接聽程式（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":
