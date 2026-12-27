@@ -257,18 +257,23 @@ pub(crate) fn check(
             format!("The certificate is valid only from {not_before}."),
         ));
     }
-    let probe = hostname.strip_prefix("*.").map_or_else(
-        || hostname.to_owned(),
-        |rest| format!("zeabur-probe.{rest}"),
-    );
-    let name = ServerName::try_from(probe)
-        .map_err(|_error| ("certificate", format!("{hostname} is not a DNS name.")))?;
-    verify_server_name(&parsed, &name).map_err(|_error| {
-        (
+    // A wildcard covers just one label (RFC 9525 §6.3). Require the wildcard itself.
+    let covered = if hostname.starts_with("*.") {
+        webpki::EndEntityCert::try_from(leaf).is_ok_and(|cert| {
+            cert.valid_dns_names()
+                .any(|name| name.eq_ignore_ascii_case(hostname))
+        })
+    } else {
+        let name = ServerName::try_from(hostname)
+            .map_err(|_error| ("certificate", format!("{hostname} is not a DNS name.")))?;
+        verify_server_name(&parsed, &name).is_ok()
+    };
+    if !covered {
+        return Err((
             "certificate",
             format!("The certificate does not cover {hostname}."),
-        )
-    })?;
+        ));
+    }
     let private = PrivateKeyDer::from_pem_slice(key.as_bytes()).map_err(|_error| {
         (
             "key",
@@ -433,7 +438,26 @@ mod tests {
     }
 
     #[test]
+    fn a_single_probe_name_cannot_cover_a_wildcard() {
+        let probe = "zeabur-probe.apps.example.test";
+        let pair = rcgen::generate_simple_self_signed([probe.to_owned()]).unwrap();
+        let cert = pair.cert.pem();
+        let key = pair.signing_key.serialize_pem();
+        let now = "2026-06-01T00:00:00Z";
+        check(&cert, &key, probe, at(now)).unwrap();
+        assert_eq!(
+            refused(&cert, &key, "*.apps.example.test", now).0,
+            "certificate"
+        );
+    }
+
+    #[test]
     fn a_wildcard_host_needs_a_wildcard_name() {
+        check(CERT, KEY, "*.APPS.example.test", at("2026-06-01T00:00:00Z")).unwrap();
+        assert_eq!(
+            refused(CERT, KEY, "*.sub.apps.example.test", "2026-06-01T00:00:00Z").0,
+            "certificate"
+        );
         check(CERT, KEY, "*.apps.example.test", at("2026-06-01T00:00:00Z")).unwrap();
         let (field, _) = refused(CERT, KEY, "*.example.test", "2026-06-01T00:00:00Z");
         assert_eq!(field, "certificate");

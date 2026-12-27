@@ -209,6 +209,7 @@ mod tests {
                         .find(|d| d.metadata.name.as_deref() == Some("projected"))
                 })
                 .unwrap();
+            projected.metadata.uid = Some("u".to_owned());
             projected.metadata.annotations = Some(BTreeMap::from([(
                 "deployment.kubernetes.io/revision".to_owned(),
                 "2".to_owned(),

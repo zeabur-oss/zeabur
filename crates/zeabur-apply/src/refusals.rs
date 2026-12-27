@@ -241,7 +241,7 @@ pub fn already_exist(objects: &str, project: &str) -> Problem {
         .with("objects", objects)
         .with("namespace", project);
     problem.fix_for_occasion(
-        "Delete them first, or deploy into another project.",
+        "Use another project, or change the name if you can.",
         Message::new("problem.conflict.fix.alreadyExists"),
     );
     problem
