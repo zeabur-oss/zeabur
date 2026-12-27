@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { buildsQuery, queryClient, templatesQuery } from "@/api/queries"
 import { componentPlan, projectBuilds } from "@/test/fixtures"
 
 const applied: Schemas.ComponentStepRequest[] = []
@@ -20,6 +19,7 @@ void mock.module("@/api/zeabur", () => ({
   },
 }))
 
+const { buildsQuery, queryClient, templatesQuery } = await import("@/api/queries")
 const { dismissInstall, installOf, installs, startInstall } = await import("@/lib/installs")
 
 const plan = (done: boolean, state: Schemas.ComponentStep["state"] = "ready") =>

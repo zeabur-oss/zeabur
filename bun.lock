@@ -4,7 +4,7 @@
   "workspaces": {
     "": {
       "dependencies": {
-        "@zeabur-oss/release": "github:zeabur-oss/.github#04f6352ae505034516bbe14e08f1727367a897ec",
+        "@zeabur-oss/release": "github:zeabur-oss/.github#0a44550c8505667011a18ed5b763e1dbfa08da44",
       },
       "devDependencies": {
         "@tauri-apps/cli": "2.13.1",
@@ -731,7 +731,7 @@
 
     "@zeabur-oss/design-system": ["@zeabur-oss/design-system@0.1.8", "", { "peerDependencies": { "@base-ui/react": "^1.8.0", "class-variance-authority": "^0.7.1", "cn": "^0.4.0", "react": "^19.3.0", "react-dom": "^19.3.0", "recharts": "^3.8.0", "sonner": "^2.0.8", "tailwindcss": "^4.3.0" }, "optionalPeers": ["recharts", "sonner"] }, "sha512-TcoQwkSIDRxv19A+MHyFXgExbhUDZMz3QVCxkOd0vaDgUW3ITE6yHkYck+APxBkPDR0lnADNJ9PxsVkNS0aOfg=="],
 
-    "@zeabur-oss/release": ["@zeabur-oss/release@github:zeabur-oss/.github#04f6352", { "bin": { "zeabur-oss-release": "./release/cli.ts", "zeabur-oss-unsafe-report": "./checks/unsafe-report.ts", "zeabur-oss-levels": "./checks/levels.ts" } }, "zeabur-oss-.github-04f6352", "sha512-EY4VbD07IlZ6vnTElFNaJQNO2HMWFRwPpV1IUjH3v59eD1xYWLwYzNQUNaYE9Xg+qmGoPaj7Hj89vjVADoEFdw=="],
+    "@zeabur-oss/release": ["@zeabur-oss/release@github:zeabur-oss/.github#0a44550", { "bin": { "zeabur-oss-release": "./release/cli.ts", "zeabur-oss-unsafe-report": "./checks/unsafe-report.ts", "zeabur-oss-levels": "./checks/levels.ts" } }, "zeabur-oss-.github-0a44550", "sha512-muwZH1vESh4Kb7blmWsZlFxR/fNdxzls067tPWxil0kHM8EVNGpiGCHMeOvL6DuOGGlJdKTvYMWSwUbUnqyL6Q=="],
 
     "acorn": ["acorn@8.19.0", "", { "bin": { "acorn": "bin/acorn" } }, "sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw=="],
 
