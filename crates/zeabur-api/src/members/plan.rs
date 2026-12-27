@@ -159,7 +159,7 @@ impl Computed {
     fn baseline(&mut self, holder: &Holder, held: Option<&ClusterRoleBinding>) {
         let wanted = access::baseline_binding(holder);
         if held.is_some_and(|held| {
-            held.role_ref == wanted.role_ref && holder.named_in(held.subjects.as_deref())
+            held.role_ref == wanted.role_ref && holder.named_in(held.subjects.as_deref(), None)
         }) {
             return;
         }
@@ -216,7 +216,8 @@ impl Computed {
             let wanted = access::registry_binding(&registry.namespace, holder);
             let held = registry.held.as_ref();
             let gives = held.is_some_and(|held| {
-                held.role_ref == wanted.role_ref && holder.named_in(held.subjects.as_deref())
+                held.role_ref == wanted.role_ref
+                    && holder.named_in(held.subjects.as_deref(), Some(&registry.namespace))
             });
             if !gives {
                 if let Some(held) = held {

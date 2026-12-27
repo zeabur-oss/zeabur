@@ -289,7 +289,10 @@ impl Account {
     /// Adds the place of `binding` to `found` when it is for this account, and the binding when
     /// it names the account and Zeabur did not make it.
     fn note(&self, found: &mut BTreeMap<Option<String>, Found>, binding: &Bound<'_>) {
-        let named = binding.subjects.iter().any(|s| self.holder.is(s));
+        let named = binding
+            .subjects
+            .iter()
+            .any(|s| self.holder.is(s, binding.namespace()));
         let grouped = binding
             .subjects
             .iter()

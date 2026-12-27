@@ -869,6 +869,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_binding_beside_the_token_names_it_without_a_namespace() {
+        let cluster = with_a_viewer_token(vec![binding(
+            TOKENS,
+            "by-hand",
+            "reads-secrets",
+            &json!({"kind": "ServiceAccount", "name": "ci"}),
+        )])
+        .await;
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], TOKENS, "{body}");
+        assert_eq!(body["places"][0]["more"], json!(["readSecrets"]));
+        assert_eq!(body["places"][0]["outside"][0]["name"], "by-hand");
+    }
+
+    #[tokio::test]
     async fn a_token_bound_to_the_whole_cluster_by_hand_says_so_once() {
         let cluster =
             with_a_viewer_token(vec![binding("", "too-much", "cluster-admin", &ci())]).await;

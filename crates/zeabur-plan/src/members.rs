@@ -185,18 +185,24 @@ impl Holder {
         }
     }
 
-    /// Whether a binding with `subjects` gives its role to the holder.
+    /// Whether a binding in `namespace` with `subjects` gives its role to the holder. A
+    /// `ClusterRoleBinding` has no namespace.
     #[must_use]
-    pub fn named_in(&self, subjects: Option<&[Subject]>) -> bool {
-        subjects.into_iter().flatten().any(|s| self.is(s))
+    pub fn named_in(&self, subjects: Option<&[Subject]>, namespace: Option<&str>) -> bool {
+        subjects
+            .into_iter()
+            .flatten()
+            .any(|s| self.is(s, namespace))
     }
 
     /// Whether `subject` is the holder. A token's ServiceAccount is also the user
-    /// `system:serviceaccount:<namespace>:<name>` [k8s-authn].
+    /// `system:serviceaccount:<namespace>:<name>` [k8s-authn]. A ServiceAccount without a
+    /// namespace is in the `namespace` of the binding [k8s-rbac].
     ///
     /// [k8s-authn]: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#service-account-tokens
+    /// [k8s-rbac]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/registry/rbac/validation/rule.go
     #[must_use]
-    pub fn is(&self, subject: &Subject) -> bool {
+    pub fn is(&self, subject: &Subject, namespace: Option<&str>) -> bool {
         match (self, subject.kind.as_str()) {
             (Self::Member(username), "User") => {
                 subject.name.strip_prefix(USER_PREFIX) == Some(username.as_str())
@@ -205,7 +211,8 @@ impl Holder {
                 subject.name == format!("system:serviceaccount:{API_TOKENS_NAMESPACE}:{name}")
             }
             (Self::Token(name), "ServiceAccount") => {
-                subject.namespace.as_deref() == Some(API_TOKENS_NAMESPACE) && subject.name == *name
+                subject.namespace.as_deref().or(namespace) == Some(API_TOKENS_NAMESPACE)
+                    && subject.name == *name
             }
             _ => false,
         }
@@ -305,10 +312,12 @@ pub fn bindings_of(objects: Vec<RoleBinding>) -> Vec<Binding> {
             if name == holder.registry_binding_name() {
                 return None;
             }
+            let project = object.metadata.namespace?;
+            let role = ProjectRole::of(&object.role_ref)
+                .filter(|_| holder.named_in(object.subjects.as_deref(), Some(&project)));
             Some(Binding {
-                project: object.metadata.namespace?,
-                role: ProjectRole::of(&object.role_ref)
-                    .filter(|_| holder.named_in(object.subjects.as_deref())),
+                project,
+                role,
                 uid: object.metadata.uid,
                 holder,
                 name,
@@ -785,6 +794,17 @@ mod tests {
         let read = bindings_of(vec![object]);
         assert_eq!(grants_of(&read, &ci), wanted);
         assert_eq!(steps(&ci, &read, &wanted), []);
+    }
+
+    /// As `appliesToUser` in Kubernetes' RBAC authorizer.
+    #[test]
+    fn a_service_account_without_a_namespace_is_in_that_of_the_binding() {
+        let ci = Holder::token("ci");
+        let mut subject = ci.subjects().remove(0);
+        subject.namespace = None;
+        assert!(ci.is(&subject, Some(API_TOKENS_NAMESPACE)));
+        assert!(!ci.is(&subject, Some("shop")));
+        assert!(!ci.is(&subject, None));
     }
 
     #[test]
