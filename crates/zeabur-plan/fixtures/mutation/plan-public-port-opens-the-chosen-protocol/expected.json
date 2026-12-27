@@ -10,7 +10,7 @@
           "metadata": {
             "name": "dns-public-53-udp",
             "namespace": "demo",
-            "labels": {"app.kubernetes.io/name": "dns"}
+            "labels": {"app.kubernetes.io/name": "dns", "zeabur.com/service": "dns"}
           },
           "spec": {
             "type": "LoadBalancer",

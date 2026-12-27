@@ -140,9 +140,21 @@ describe("the disk behind a mount", () => {
     expect(diskOf(undefined, web, mount("web-data")).unlimited).toBe(false)
   })
 
+  test("growing a StatefulSet's plain claim leaves a similarly named disk alone", () => {
+    const db = service({ kind: "StatefulSet", name: "db" })
+    const read = storage([longhorn], [claim("shared"), claim("shared-db-0")])
+    const plain = mount("shared", { object: { kind: "PersistentVolumeClaim", name: "shared" } })
+    expect(smallerClaims(read, diskOf(read, db, plain).claims, "20Gi")).toEqual(["shared"])
+    const template = mount("shared", { name: "shared" })
+    expect(smallerClaims(read, diskOf(read, db, template).claims, "20Gi")).toEqual(["shared-db-0"])
+    expect(diskOf(storage([longhorn], [claim("shared")]), db, template).claims).toEqual([])
+  })
+
   test("is one for each replica of a StatefulSet, and no other service's", () => {
     const db = service({ kind: "StatefulSet", name: "db" })
-    const claims = ["data-db-0", "data-db-1", "data-db-extra-0"].map((name) => claim(name))
+    const claims = ["data", "data-db-0", "data-db-1", "data-db-01", "data-db-extra-0"].map((name) =>
+      claim(name),
+    )
     const data = mount("data", { object: { kind: "PersistentVolumeClaim", name: "data-db-0" } })
     expect(diskOf(storage([localPath], claims), db, data).claims).toEqual([
       "data-db-0",

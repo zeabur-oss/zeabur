@@ -10,7 +10,7 @@
           "metadata": {
             "name": "web-public-8080",
             "namespace": "demo",
-            "labels": {"app.kubernetes.io/name": "web"}
+            "labels": {"app.kubernetes.io/name": "web", "zeabur.com/service": "web"}
           },
           "spec": {
             "type": "LoadBalancer",
