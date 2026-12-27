@@ -7,10 +7,20 @@ HOME=$(mktemp -d)
 export HOME XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data" XDG_CACHE_HOME="$HOME/cache"
 export DO_NOT_TRACK=1 GDK_BACKEND=x11
 
+set -m
 "$app" &
 first=$!
-# WebKit's helpers can still write to $HOME after the app ends, so it stays in the temporary folder.
-trap 'kill "$first" 2>/dev/null || true; wait "$first" 2>/dev/null || true' EXIT
+set +m
+# WebKit's own processes outlive the app for a moment and still write to its cache.
+stop() {
+  kill -- -"$first" 2>/dev/null || true
+  for _ in {1..300}; do
+    kill -0 -- -"$first" 2>/dev/null || break
+    sleep 0.1
+  done
+  rm -rf "$HOME"
+}
+trap stop EXIT
 
 chooser() {
   timeout 60 xdotool search --sync --onlyvisible --name '^Zeabur$' | head -n 1

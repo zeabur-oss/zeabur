@@ -24,16 +24,22 @@ pub struct PodPort {
 }
 
 impl PodPort {
-    /// The right a port-forward to this pod needs: `create` on `pods/portforward`.
+    /// The rights a port-forward to this pod needs. It goes over a WebSocket, which starts as a
+    /// `GET`, so kube-apiserver asks for `get` on `pods/portforward`. Since 1.35 it asks for
+    /// `create` too [ws].
+    ///
+    /// [ws]: https://github.com/kubernetes/kubernetes/blob/v1.36.0/pkg/features/kube_features.go
     #[must_use]
-    pub fn right(&self) -> Denied {
-        Denied::new(
-            "create",
-            "",
-            "pods/portforward",
-            Some(&self.namespace),
-            Some(&self.pod),
-        )
+    pub fn rights(&self) -> [Denied; 2] {
+        ["get", "create"].map(|verb| {
+            Denied::new(
+                verb,
+                "",
+                "pods/portforward",
+                Some(&self.namespace),
+                Some(&self.pod),
+            )
+        })
     }
 }
 

@@ -229,7 +229,7 @@ pub(crate) async fn setup_link(
             ));
         }
         directory.all_read(namespace, &username)?;
-        clear(cluster.as_ref(), namespace, &directory, &username).await?;
+        clear(cluster.as_ref(), namespace, &username).await?;
     }
     let (url, name, expires_at) = issue(
         cluster.as_ref(),

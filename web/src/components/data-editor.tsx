@@ -166,19 +166,39 @@ function ValueInput({
   onEdit: (next: Edit | undefined) => void
 }) {
   const typed = edit?.op === "set" ? edit.value : undefined
-  const shown = typed ?? (hidden ? "" : current)
+  const shown = typed ?? current
+  const change = (value: string) => onEdit(editAfterTyping(current, value, hidden))
   return (
     <FormField label={name} hideLabel>
-      <Textarea
-        size="sm"
-        mono
-        className={cn(hidden && "text-covered")}
-        rows={Math.min(6, Math.max(1, shown.split("\n").length))}
-        value={shown}
-        placeholder={hidden && !edit ? "••••••••" : undefined}
-        disabled={disabled}
-        onChange={(event) => onEdit(editAfterTyping(current, event.target.value, hidden))}
-      />
+      {hidden ? (
+        <Input
+          size="sm"
+          mono
+          type="password"
+          autoComplete="new-password"
+          value={typed && !/[\r\n]/.test(typed) ? typed : ""}
+          placeholder={typed === "" ? undefined : "••••••••"}
+          disabled={disabled}
+          onChange={(event) => change(event.target.value)}
+          onPaste={(event) => {
+            // Password inputs strip line breaks before onChange.
+            const text = event.clipboardData.getData("text/plain")
+            if (!/[\r\n]/.test(text)) return
+            event.preventDefault()
+            const { value, selectionStart, selectionEnd } = event.currentTarget
+            change(value.slice(0, selectionStart ?? 0) + text + value.slice(selectionEnd ?? 0))
+          }}
+        />
+      ) : (
+        <Textarea
+          size="sm"
+          mono
+          rows={Math.min(6, Math.max(1, shown.split("\n").length))}
+          value={shown}
+          disabled={disabled}
+          onChange={(event) => change(event.target.value)}
+        />
+      )}
     </FormField>
   )
 }

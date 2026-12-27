@@ -1,7 +1,8 @@
 //! `zeabur`: the in-cluster server.
 //!
-//! **Memory.** The server aims to sit under 30 MiB at rest. A session keeps one connection pool to
-//! kube-apiserver.
+//! **Memory.** The server aims to sit under 30 MiB at rest. The requests of a session
+//! that run at the same time share one client. All clients share a pool of connections to
+//! kube-apiserver that holds no credential.
 //!
 //! **One replica.** Sessions are held in memory (see `zeabur_auth::session`), so the server runs
 //! as one replica; a restart signs everyone out.

@@ -99,9 +99,8 @@ pub struct Settings {
     pub trusted_ca: Option<Vec<u8>>,
     /// The GitHub the cluster's GitHub App is made on (see [`crate::cluster::github_app`]).
     pub github: GitHubSettings,
-    /// Where Zeabur reaches the registry to push an uploaded folder, as `host:port` or a URL,
-    /// when that is not the host the upload Secret names: the port-forward of `zeaburctl up` in
-    /// local mode.
+    /// Where Zeabur reaches the registry of `builds` to push an uploaded folder, as `host:port` or
+    /// a URL, when that is not its own address: the port-forward of `zeaburctl up` in local mode.
     pub upload_address: Option<String>,
     /// Zeabur's own Deployment in `namespace` (`ZEABUR_DEPLOYMENT`), read to tell how Zeabur was
     /// installed; `None`: not known.

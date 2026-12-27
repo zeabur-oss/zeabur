@@ -4861,12 +4861,15 @@ async fn fake_registry() -> std::io::Result<String> {
     Ok(address)
 }
 
+/// The build registry, which [`fake_registry`] plays.
+const REGISTRY: &str = "zot.zot.svc:5000";
+
 const UPLOAD_TOKEN_REQUEST: &str = "builder.zeabur.com/upload-token-request";
 
 /// Zeabur Builder's controller as far as uploaded folders go: it answers a token request with the
 /// upload Secret, then runs a build for the digest the `Build` names.
-fn upload_controller(cluster: MemoryCluster, registry: String) {
-    controller(cluster, 400, move |s| answer_uploads(s, &registry));
+fn upload_controller(cluster: MemoryCluster) {
+    controller(cluster, 400, answer_uploads);
 }
 
 /// Runs `pass` before it returns, so that the first page already shows what it does, then every
@@ -4898,7 +4901,7 @@ fn short_digest(digest: &str, len: usize) -> &str {
     digest.get(7..7 + len).unwrap_or_default()
 }
 
-fn answer_uploads(s: &mut State, registry: &str) {
+fn answer_uploads(s: &mut State) {
     let now = Timestamp::now();
     let mut secrets = Vec::new();
     let mut runs = Vec::new();
@@ -4938,7 +4941,7 @@ fn answer_uploads(s: &mut State, registry: &str) {
                 json!({"request": request, "secretName": format!("{name}-upload"),
                     "expiresAt": expires}),
             );
-            let config = json!({"auths": {registry: {"registrytoken": "demo-token"}}});
+            let config = json!({"auths": {REGISTRY: {"registrytoken": "demo-token"}}});
             secrets.push((
                 format!("{namespace}/{name}-upload"),
                 BTreeMap::from([
@@ -5465,7 +5468,7 @@ fn member(state: &mut State, projects: &str) {
 )]
 async fn main() -> std::io::Result<()> {
     let mut state = state();
-    object_storage_keys(&mut state);
+    object_storage(&mut state, fake_s3().await?);
     autoscalers(&mut state);
     scans(&mut state);
     alerts(&mut state);
@@ -5569,7 +5572,7 @@ async fn main() -> std::io::Result<()> {
         }
     });
     kubelet(cluster.clone());
-    upload_controller(cluster.clone(), fake_registry().await?);
+    upload_controller(cluster.clone());
     if !matches!(velero_mode().as_str(), "none" | "location") {
         backup_store(cluster.clone()).await?;
     }
@@ -5594,8 +5597,9 @@ async fn main() -> std::io::Result<()> {
             }
         },
         builds: zeabur_api::settings::BuildSettings {
-            registry: Some("zot.zot.svc:5000".to_owned()),
+            registry: Some(REGISTRY.to_owned()),
         },
+        upload_address: Some(format!("http://{}", fake_registry().await?)),
         github,
         ..zeabur_api::Settings::default()
     };
@@ -5609,7 +5613,6 @@ async fn main() -> std::io::Result<()> {
         sites: Some(Arc::new(FakeSites)),
         terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
-        s3_endpoint: Some(fake_s3().await?),
         own_terminal: own_terminal(),
         ..zeabur_api::Options::default()
     };
@@ -5655,8 +5658,20 @@ impl App for FakeApp {
     }
 }
 
-/// The keys of lab's `files` store, which Zeabur reads to reach the gateway [`fake_s3`] plays.
-fn object_storage_keys(s: &mut State) {
+/// The keys of lab's `files` store and the way to its gateway, which [`fake_s3`] plays at
+/// `gateway`.
+fn object_storage(s: &mut State, gateway: std::net::SocketAddr) {
+    const POD: &str = "files-s3-7d9f6c5b8-x2k4p";
+    s.dynamic.push(from(json!({
+        "apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
+        "metadata": {"name": "files-s3-k8w2d", "namespace": "lab",
+            "labels": {"kubernetes.io/service-name": "files-s3"}},
+        "addressType": "IPv4",
+        "ports": [{"name": "s3-http", "port": 8333, "protocol": "TCP"}],
+        "endpoints": [{"addresses": ["10.42.0.31"], "conditions": {"ready": true},
+            "targetRef": {"kind": "Pod", "name": POD, "namespace": "lab"}}]
+    })));
+    s.forwards.insert(format!("lab/{POD}:8333"), gateway);
     s.secret_values.insert(
         "lab/files-app".to_owned(),
         BTreeMap::from([
@@ -5677,7 +5692,7 @@ const PIXEL: &[u8] = &[
 
 /// Plays the S3 gateway of lab's `files` store, in memory: listings by folder in pages, reads,
 /// writes, copies and deletes. It takes any signature; uploads in parts are not played.
-async fn fake_s3() -> std::io::Result<String> {
+async fn fake_s3() -> std::io::Result<std::net::SocketAddr> {
     use std::fmt::Write as _;
     use std::sync::{Mutex, PoisonError};
 
@@ -5907,9 +5922,9 @@ async fn fake_s3() -> std::io::Result<String> {
         .route("/{*path}", axum::routing::any(gateway))
         .with_state(held);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}", listener.local_addr()?);
+    let address = listener.local_addr()?;
     tokio::spawn(async move { axum::serve(listener, router).await });
-    Ok(url)
+    Ok(address)
 }
 
 #[cfg(test)]
