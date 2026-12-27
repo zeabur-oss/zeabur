@@ -31,18 +31,18 @@ export function earlierPlace(database: Database, run: Schemas.BackupRun): string
   return [location.destination, sameHost ? undefined : location.endpoint].filter(Boolean).join(" ")
 }
 
-/** The times between which any one can be restored, for a database that archives its log. */
+/** The server accounts for the archive lag on both sides of a break. */
 export function recoveryRange(database: Database): TimeRange | undefined {
-  const { anyTimeFrom, restorableTo } = database.backups.standing
+  const { anyTimeFrom, restorableTo, archiveBreak, beforeBreakTo } = database.backups.standing
   if (!anyTimeFrom || !restorableTo) return undefined
-  return { from: new Date(anyTimeFrom), to: new Date(restorableTo) }
-}
-
-/** What may have left a gap in the log that a restore to `time` needs. */
-export function possibleGap(database: Database, time: Date) {
-  const found = database.backups.standing.archiveBreak
-  if (!found) return undefined
-  return found.completeFrom && time >= new Date(found.completeFrom) ? undefined : found
+  const from = new Date(anyTimeFrom)
+  const to = new Date(restorableTo)
+  if (!archiveBreak) return { from, to }
+  const end = beforeBreakTo && new Date(beforeBreakTo)
+  const earlier = end && end >= from ? { from, to: end < to ? end : to } : undefined
+  const start = archiveBreak.completeFrom && new Date(archiveBreak.completeFrom)
+  if (!start || start > to) return earlier
+  return { from: start > from ? start : from, to, earlier }
 }
 
 /** A time as RFC 3339 in UTC, to the second. */

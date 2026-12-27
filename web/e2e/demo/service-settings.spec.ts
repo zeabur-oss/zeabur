@@ -15,7 +15,8 @@ type PodTemplateSpec = {
   template: { spec: { containers: { securityContext?: Record<string, unknown> }[] } }
 }
 
-const review = (page: Page) => page.getByRole("button", { name: "Review changes", exact: true })
+const review = (page: Page) =>
+  page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true })
 
 test("edits wait in the bar by name, and leaving asks before they are lost", async ({ page }) => {
   // Other specs read the numbers of `web`, so what is saved here goes to `api`.
@@ -435,6 +436,17 @@ test("on a phone the bar has the names of the edits only", async ({ page }) => {
   await settings.getByRole("textbox", { name: "Maximum memory" }).fill("777Mi")
   const bar = page.locator("[data-slot=draft-bar]")
   await expect(bar.getByText("Maximum memory")).toBeVisible()
+  const buttons = bar.getByRole("button")
+  await expect(buttons).toHaveCount(3)
+  for (const button of await buttons.all()) await expect(button).toHaveCSS("height", "44px")
+  const row = await buttons.evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect()),
+  )
+  expect(new Set(row.map((r) => r.y)).size).toBe(1)
+  expect(row[0]?.y).toBeGreaterThan(
+    (await bar.getByText("Maximum memory").boundingBox())?.y ?? Infinity,
+  )
+  expect(row.reduce((width, r) => width + r.width, 0)).toBeGreaterThan(260)
   await expect(bar.getByText("→ 777 MiB")).toBeHidden()
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(bar.getByText("→ 777 MiB")).toBeVisible()

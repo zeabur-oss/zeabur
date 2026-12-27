@@ -550,6 +550,24 @@ mod tests {
         );
     }
 
+    /// Given a token renewed for a shorter time than the earlier one has left, then the list shows
+    /// when the earlier one expires, since that is when the last one stops working.
+    #[tokio::test]
+    async fn a_shorter_renewal_keeps_the_later_expiry_in_the_list() {
+        let cluster = signed_in("zeabur:ada");
+        let (status, ..) = change(&cluster, create("ci", &json!([]), 7200)).await;
+        assert_eq!(status, StatusCode::OK);
+        let listed = item(&tokens(&cluster).await, "ci").unwrap()["expiresAt"].clone();
+        let renew = json!({"op": "renewToken", "name": "ci", "expirationSeconds": 3600});
+        let (status, applied, _) = change(&cluster, renew).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_ne!(applied["issued"]["expiresAt"], listed);
+        assert_eq!(
+            item(&tokens(&cluster).await, "ci").unwrap()["expiresAt"],
+            listed
+        );
+    }
+
     #[tokio::test]
     async fn the_kubeconfig_of_a_token_has_the_api_server_the_admin_set() {
         let cluster = signed_in("zeabur:ada");
@@ -896,6 +914,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_binding_beside_the_token_names_it_without_a_namespace() {
+        let cluster = with_a_viewer_token(vec![binding(
+            TOKENS,
+            "by-hand",
+            "reads-secrets",
+            &json!({"kind": "ServiceAccount", "name": "ci"}),
+        )])
+        .await;
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], TOKENS, "{body}");
+        assert_eq!(body["places"][0]["more"], json!(["readSecrets"]));
+        assert_eq!(body["places"][0]["outside"][0]["name"], "by-hand");
+    }
+
+    #[tokio::test]
     async fn a_token_bound_to_the_whole_cluster_by_hand_says_so_once() {
         let cluster =
             with_a_viewer_token(vec![binding("", "too-much", "cluster-admin", &ci())]).await;
@@ -972,9 +1005,8 @@ mod tests {
         assert_eq!(body["places"][0]["more"], json!(["readSecrets"]), "{body}");
     }
 
-    /// The list of tokens still shows the role then.
     #[tokio::test]
-    async fn a_binding_that_no_longer_names_the_token_says_what_is_missing() {
+    async fn a_binding_that_no_longer_names_the_token_gives_it_no_role() {
         let cluster = with_a_viewer_token(vec![]).await;
         cluster.update(|s| {
             let binding = s
@@ -984,9 +1016,11 @@ mod tests {
                 .unwrap();
             binding.data["subjects"][0]["name"] = json!("another");
         });
+        let all = tokens(&cluster).await;
+        let listed = item(&all, "ci").unwrap();
+        assert_eq!(listed["projects"], json!([]), "{listed}");
         let (_, body) = rights(&cluster, "ci").await;
-        assert_eq!(body["places"][0]["namespace"], "blog", "{body}");
-        assert_eq!(body["places"][0]["missing"], json!(["see"]));
+        assert_eq!(body, json!({"places": [], "notChecked": 0}));
     }
 
     #[tokio::test]

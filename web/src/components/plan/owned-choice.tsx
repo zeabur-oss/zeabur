@@ -8,7 +8,7 @@ import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import type { PlanAsk } from "@/components/plan/planner"
+import type { Open } from "@/components/plan/shell"
 import {
   asChosen,
   offeredOf,
@@ -22,12 +22,15 @@ import {
  * The plan is made again for each choice; the last plan shows while the next one is made, with
  * the new choice already ticked. The plan's warnings leave out the offered objects, which
  * `OwnedChoice` lists. */
-export function useOwnedPlan(project: string, given: PlanAsk) {
+export function useOwnedPlan({ project, ask: given, initial, attempt }: Open) {
   const [chosen, choose] = useState<Schemas.ObjectName[]>()
   const ask = chosen ? { ...given, changes: withChosen(given.changes, chosen) } : given
   // Planning writes nothing, so it is a query.
+  const query = projectPlanQuery(project, ask)
   const plan = useQuery({
-    ...projectPlanQuery(project, ask),
+    ...query,
+    queryKey: initial ? [...query.queryKey, String(attempt)] : query.queryKey,
+    initialData: chosen ? undefined : initial,
     placeholderData: chosen ? keepPreviousData : undefined,
   })
   const offered = asChosen(offeredOf(ask.changes, plan.data), chosen)

@@ -7,6 +7,8 @@
 //! | keel, reloader | the workloads with a label or annotation of its |
 //! | keda, keda-http-add-on, external-secrets | the objects of its kinds |
 
+use std::collections::BTreeSet;
+
 use axum::extract::{Path, State};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -18,11 +20,12 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_modules::databases::{Engine, PROVIDERS};
-use zeabur_modules::{Read, seaweedfs};
+use zeabur_modules::{Read, longhorn, seaweedfs};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
+use crate::projects::storage;
 
 const SCALED_OBJECTS: Read = Read {
     group: "keda.sh",
@@ -108,11 +111,11 @@ pub struct ComponentUsers {
     operation_id = "listComponentUsers", params(("id" = String, Path)),
     responses((status = 200, body = ComponentUsers), Problems<403>))]
 pub(crate) async fn list(
-    State(_): State<AppState>,
+    State(state): State<AppState>,
     Person(cluster): Person,
     Path(id): Path<String>,
 ) -> Result<Json<ComponentUsers>, ApiError> {
-    let found = users_of(cluster.as_ref(), &id)
+    let found = users_of(&state, cluster.as_ref(), &id)
         .await
         .map_err(|e| ApiError::from(e.into_problem("what uses the component")))?;
     let known = found.is_some();
@@ -123,6 +126,7 @@ pub(crate) async fn list(
 
 /// `None` for a component whose users Zeabur does not know.
 async fn users_of(
+    state: &AppState,
     cluster: &dyn Cluster,
     id: &str,
 ) -> Result<Option<Vec<ComponentUser>>, ClusterError> {
@@ -142,8 +146,7 @@ async fn users_of(
         "keda" => both(cluster, &SCALED_OBJECTS, &SCALED_JOBS).await,
         "keda-http-add-on" => both(cluster, &HTTP_ROUTES, &HTTP_SCALED_OBJECTS).await,
         "external-secrets" => both(cluster, &EXTERNAL_SECRETS, &PUSH_SECRETS).await,
-        "longhorn" => claims(cluster, "driver.longhorn.io").await,
-        "local-path-provisioner" => claims(cluster, "rancher.io/local-path").await,
+        "longhorn" | "local-path-provisioner" => return claims(state, cluster, id).await,
         "keel" => workloads(cluster, "keel.sh").await,
         "reloader" => workloads(cluster, "reloader.stakater.com").await,
         _ => return Ok(None),
@@ -186,29 +189,43 @@ async fn both(
     Ok(users)
 }
 
-/// The claims whose class has `provisioner`.
+/// A second class can use the same provisioner as the one the release created.
 async fn claims(
+    state: &AppState,
     cluster: &dyn Cluster,
-    provisioner: &str,
-) -> Result<Vec<ComponentUser>, ClusterError> {
+    id: &str,
+) -> Result<Option<Vec<ComponentUser>>, ClusterError> {
     let (classes, claims) = futures_util::try_join!(
         cluster.list::<StorageClass>(None),
         cluster.list::<PersistentVolumeClaim>(None),
     )?;
-    let provides = |name: &str| {
-        classes
-            .iter()
-            .any(|c| c.provisioner == provisioner && c.metadata.name.as_deref() == Some(name))
+    let drivers = if id == "longhorn" {
+        BTreeSet::from([longhorn::DRIVER])
+    } else {
+        super::components::local_path_drivers(state, &classes).await
     };
-    Ok(claims
-        .into_iter()
-        .filter(|claim| {
-            let spec = claim.spec.as_ref();
-            spec.and_then(|s| s.storage_class_name.as_deref())
-                .is_some_and(provides)
-        })
-        .filter_map(|claim| user(PersistentVolumeClaim::KIND, claim.metadata, None))
-        .collect())
+    if drivers.is_empty() {
+        return Ok(None);
+    }
+    let mut users = Vec::new();
+    let mut unknown = false;
+    for claim in claims {
+        let Some(driver) = storage::provisioner(&claim, &classes) else {
+            unknown |= claim
+                .spec
+                .as_ref()
+                .and_then(|s| s.storage_class_name.as_deref())
+                .is_some_and(|name| !name.is_empty());
+            continue;
+        };
+        if drivers.contains(driver)
+            && let Some(item) = user(PersistentVolumeClaim::KIND, claim.metadata, None)
+        {
+            users.push(item);
+        }
+    }
+    // A missing class prevents a negative answer. Keep any confirmed users.
+    Ok((!unknown || !users.is_empty()).then_some(users))
 }
 
 /// Whether `meta` has a label or an annotation of `domain`, or of a name under it, that is not

@@ -171,7 +171,11 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
         ),
     ];
     let targets = backups::targets(namespace, &volumes(input)?, &databases);
-    Ok(backups::coverage(&targets, &findings))
+    Ok(backups::coverage(
+        k8s_openapi::jiff::Timestamp::UNIX_EPOCH,
+        &targets,
+        &findings,
+    ))
 }
 
 #[derive(Deserialize)]

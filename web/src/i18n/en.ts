@@ -954,8 +954,6 @@ export const en = {
   "events.clearPod": "Show every replica",
   "domains.https": "HTTPS configured",
   "domains.gatewayHttps": "HTTPS decided by the Gateway",
-  "resource.unused": "Unused",
-  "resource.unusedCount": (n: number) => `${n} unused`,
 
   // Services table
   "table.status": "Status",
@@ -1580,7 +1578,6 @@ export const en = {
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
-  "logs.around": (time: string) => `Around ${time}`,
   "logs.duringRequest": (start: string, end: string) =>
     `From ${start} to ${end}. Log lines from that time are highlighted.`,
   "logs.backToRequests": "Back to requests",
@@ -2025,6 +2022,8 @@ export const en = {
   "components.notHere": "Not supported on this cluster",
   "components.detail.version": "Version",
   "components.detail.from": "Installed by",
+  "components.detail.permissions": "Permissions",
+  "components.permissionsDetail": "View permissions",
   "components.detail.license": "License",
   "components.detail.evidence": "Detected by",
   "components.detail.homepage": "Project home page",
@@ -2066,6 +2065,7 @@ export const en = {
     "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
   "components.keepChanges": "Review with my changes",
   "components.notSaved": "Nothing was saved. Your changes are still here.",
+  "components.notSet": "Default",
   "components.yourValue": "Your value",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
@@ -2123,13 +2123,13 @@ export const en = {
   "components.memoryWork": (total: string, idle: string) =>
     `Uses about ${total} of memory while it works, ${idle} when idle.`,
   "components.packagedAnchor": "change-settings-of-built-in-components",
-  "components.required": "Required",
-  "components.needsValue": "Fill this in.",
-  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
-  "components.generatedSecret": "If you leave it blank, a random value is generated.",
+  "components.registryAddress": "Registry address",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
-  "components.notSet": "Default",
+  "components.generatedSecret": "If you leave it blank, a random value is generated.",
+  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
+  "components.moveLocation": "Move the storage location",
+  "components.keepAgent": "Keep the AI builder",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” isn't in the right format.`,
   "components.noNamespaces": "No namespaces to choose from.",
@@ -2545,7 +2545,7 @@ export const en = {
   "pauseAll.stops": (n: number) => `${plural(n, "service", "services")} will stop.`,
   "pauseAll.stopsDomains": (n: number) =>
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
-  "pauseAll.keeps": "Data and settings stay",
+  "pauseAll.settingsStay": "Settings stay",
   "pauseAll.keepsHint": "Resume each service on its own page later.",
   "pauseAll.scheduled": (s: string, n: number) =>
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
@@ -2893,8 +2893,7 @@ export const en = {
     n === 1
       ? "Data on the disk stays."
       : `Data stays on the disks of the ${n} services that have one.`,
-  "plan.cost.undo":
-    "After applying the change, select Undo in the notification to restore the previous replica count.",
+  "plan.cost.undo": "After applying the change, select Undo to restore the previous replica count.",
   "risk.interrupts": (names: string, n: number) =>
     `${names} may be down briefly while ${n === 1 ? "its" : "their"} replicas are replaced.`,
   "risk.scaleToZero": (names: string, n: number) =>
@@ -2942,6 +2941,9 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
+  "warn.buildsUnknown": "Couldn't check this service's build settings",
+  "warn.buildsUnknownHint":
+    "You don't have permission to view all builds in this project, so this service's build settings may stay. Ask a cluster administrator to delete any that are left.",
   "warn.gatewaysUnknown":
     "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
   "warn.networkPolicyUnknown":
@@ -3490,10 +3492,11 @@ export const en = {
   "data.hide": (key: string) => `Hide the value of ${key}`,
   "data.bytes": (n: number) => (n === 1 ? "1 byte" : `${n} bytes`),
   "data.download": (key: string) => `Download ${key}`,
+  "data.unavailable": "Couldn’t read the contents or their version. Reopen them to try again.",
   "data.binary": "Binary",
   "data.noChanges": "No changes.",
   "net.addDomain": "Add domain",
-  "net.addDomainLater": "The domain takes effect after you click Review changes and apply them.",
+  "net.addDomainLater": "The domain takes effect after you apply the changes.",
   "net.addDomainBody": "Use this domain, or replace it with your own.",
   "net.wholeDomain": "Enter a full domain, such as app.example.com.",
   "net.menu.copy": "Copy domain",
@@ -4482,7 +4485,6 @@ export const en = {
           : "Enter a whole number.",
   "add.templateInputLength": (n: number) => `Use at most ${n} characters.`,
   "add.templateInputUnset": "Not set",
-  "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateInputPick": "Choose one",
   "add.templateOptional": "Optional",
   "add.createTemplateSecrets": "Create template secrets",
@@ -4956,6 +4958,8 @@ export const en = {
   "dbBackups.nothing": "No backup to restore",
   "dbBackups.next": (at: string) => `Next backup ${at}`,
   "dbBackups.scheduled": "Backups run on schedule",
+  "dbBackups.missedSince": (name: string, at: string) =>
+    `Schedule ${name} has missed every run since ${at}`,
   "dbBackups.failing": "Backups are failing. Data written since then isn't backed up",
   "dbBackups.failingNone": "Backups are failing. The data isn't backed up",
   "dbBackups.stalled": "A backup is stuck, and no new backup can start until it ends or is removed",
@@ -5004,6 +5008,7 @@ export const en = {
   "restore.byTime": "Any time",
   "restore.byBackup": "A backup",
   "restore.range": (from: string, to: string) => `Any time from ${from} to ${to}`,
+  "restore.otherRange": (from: string, to: string) => `Use ${from} to ${to}`,
   "restore.outside": (from: string, to: string) => `Choose a time from ${from} to ${to}.`,
   "restore.thatTime": "the time of that backup",
   "restore.where": "Restore to where",
@@ -5032,9 +5037,13 @@ export const en = {
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
   "restore.db.primaryChanged": (at: string) =>
-    `This time may not be reachable. The database moved to another replica on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
+    `The database switched replicas at ${at}. Some changes around that time may be missing.`,
   "restore.db.scheduleChanged": (at: string) =>
-    `This time may not be reachable. The backup settings changed on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
+    `The backup settings changed at ${at}. Some changes around that time may be missing.`,
+  "sentence.database.archiveGap": () => "The database log may be incomplete",
+  "sentence.database.restoreFrom": (p: P) => `After the gap, you can restore from ${p.at} onward.`,
+  "sentence.database.restoreAfterBackup": () =>
+    "A new backup must finish before you can restore to a later time.",
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
@@ -5082,8 +5091,8 @@ export const en = {
   "restore.volume.stoppedKeys":
     "Automatic backups are stopped. The restore uses the keys they had.",
   "restore.volume.sourceKept": (claim: string) => `The files on ${claim} don't change`,
-  "restore.volume.keepsOwn": (service: string) =>
-    `${service} keeps running and keeps its original disk`,
+  "restore.volume.stopFirst": (service: string) =>
+    `${service} can only use its own disk. To restore to that disk, stop ${service} first`,
   "restore.volume.thenSwitch": (service: string) =>
     `When it's done, you decide whether ${service} switches to the new disk`,
   "restore.volume.thenStart": (service: string) => `When it's done, you start ${service}`,
@@ -5811,6 +5820,8 @@ export const en = {
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
+  "sentence.members.usernameTaken": (p: P) => `${p.object} already has the username ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p: P) => `Choose another username, or invite ${p.object}.`,
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
   "sentence.members.noIssuer.fix": () => "Start Zeabur OSS with --issuer-url.",
   "sentence.members.demoteSelf": () => "You can't take away your own administrator access",
@@ -5950,6 +5961,10 @@ export const en = {
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.replaced": (p: P) =>
     `${p.name} is another object with the same name. The one you reviewed is gone.`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero's storage location still uses the old settings, and this update would stop your backups. Follow the steps to move it, then update.",
+  "sentence.problem.summary.builderAgent": () =>
+    "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep it, then update.",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>
@@ -6721,7 +6736,11 @@ export const en = {
   "warn.passwordOverHttp": (hosts: string) =>
     `Without HTTPS on ${hosts}, the password travels over the network in plain text.`,
   "draft.add": "Add to changes",
-  "draft.pendingHere": "has changes waiting for review",
+  "draft.pendingHere": "has pending changes",
+  "draft.replacing": "Replacing replicas…",
+  "draft.leaveSafe": "You can leave this page. The rollout will continue.",
+  "draft.unread": "Can't read the rollout progress.",
+  "draft.progress": "View progress",
   "draft.count": (n: number) => plural(n, "change pending", "changes pending"),
   "draft.variables": (removed: string, added: string, changed: string) =>
     sentenceCase(
@@ -6733,8 +6752,14 @@ export const en = {
         ].filter(Boolean),
       ),
     ),
-  "draft.rolls": "Applying replaces the replicas one at a time.",
-  "draft.interrupts": "Applying interrupts the service briefly.",
+  "draft.rolls": (paths: string) =>
+    paths
+      ? `Applying replaces the replicas one at a time and empties ${paths}.`
+      : "Applying replaces the replicas one at a time.",
+  "draft.interrupts": (paths: string) =>
+    paths
+      ? `Applying briefly interrupts the service and empties ${paths}.`
+      : "Applying interrupts the service briefly.",
   "draft.nextRun": "Takes effect from the next run.",
   "draft.review": "Review changes",
   "draft.leaveTitle": "Leave without saving?",
@@ -7073,6 +7098,8 @@ export const en = {
   "sentence.files.file_parent.fix": () => "Enter the full path from the root folder.",
   "sentence.files.file_link": () => "Can't keep a folder, a link or a file inside a linked folder.",
   "sentence.files.file_link.fix": () => "Use the file's real path.",
+  "sentence.files.file_changed": () => "A newer version was saved while you were editing.",
+  "sentence.files.file_changed.fix": () => "Copy your edits, then reopen it and compare.",
   "sentence.files.file_taken": () => "Another file in this project would be overwritten.",
   "sentence.files.file_taken.fix": () => "Choose another path to keep both files.",
   "sentence.files.file_encoding": () => "Couldn't read the file contents.",
@@ -7240,6 +7267,7 @@ export const en = {
   "files.uploading": (n: number) => (n === 1 ? "Uploading 1 file" : `Uploading ${n} files`),
   "files.uploaded": "Uploaded",
   "files.waiting": "Waiting",
+  "files.unknown": "Unknown",
   "files.failed": "Failed",
   "files.of": (done: string, total: string) => `${done} of ${total}`,
   "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
@@ -7255,6 +7283,8 @@ export const en = {
   "sentence.files.configMapReadOnly.fix": () => "Change them in the config file's editor.",
   "sentence.files.secretReadOnly": (p: P) => `These files come from secret ${p.object}.`,
   "sentence.files.secretReadOnly.fix": () => "Change them in the secret's editor.",
+  "sentence.crowdsec.exceptionLost": (p: P) => `${p.address} no longer has a CrowdSec exception`,
+  "sentence.crowdsec.exceptionLost.fix": () => "Unblock the address again.",
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
     "Check that all Pods in the crowdsec project are running, then try again.",
@@ -7311,6 +7341,21 @@ export const en = {
   "sentence.files.changed": (p: P) => `${p.path} changed during the move.`,
   "sentence.files.changed.fix": (p: P) =>
     `What is there now was left alone. The version that was moved is at ${p.to}.`,
+  "sentence.files.copyUnknown": (p: P) => `It’s unclear whether the copy reached ${p.to}.`,
+  "sentence.files.copyUnknown.fix": () =>
+    "The original was kept. Refresh and check the destination before trying again.",
+  "sentence.files.copyRefused": () => "The store refused the copy.",
+  "sentence.files.copyRefused.fix": () =>
+    "The original was kept. Check the error details before trying again.",
+  "sentence.files.uploadUnknown": () => "The upload result is unknown.",
+  "sentence.files.uploadUnknown.fix": (p: P) =>
+    `Keep the original. Refresh and compare the files. Ask an administrator to check upload ID ${p.id}.`,
+  "sentence.files.uploadRefused": (p: P) => `The store refused to finish uploading ${p.path}.`,
+  "sentence.files.uploadRefused.fix": () => "Check the error details before uploading again.",
+  "sentence.files.reviewRestore": (p: P) =>
+    `Zeabur could not confirm that ${p.claim} is still safe to restore.`,
+  "sentence.files.reviewRestore.fix": () =>
+    "Check what uses the disk and confirm the StatefulSet has zero replicas. Review the restore again.",
   // files:end
 }
 

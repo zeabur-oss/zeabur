@@ -240,6 +240,7 @@ fn backups_of(
                 name: format!("{namespace}/{name}/{}", task.name),
                 provider: MODULE.id.to_owned(),
                 cron: cron.clone(),
+                created_at: parsed.metadata.creation_timestamp.as_ref().map(|t| t.0),
                 paused: !enabled || !task.enabled,
                 targets: vec![target.clone()],
                 note: None,
@@ -261,7 +262,15 @@ fn backups_of(
         });
     let mut runs: Vec<Run> = backups
         .iter()
-        .filter_map(|b| run(b, name, &target))
+        .filter_map(|b| {
+            let run = run(b, name, &target)?;
+            let task = b.metadata.labels.as_ref().and_then(|l| {
+                l.get("percona.com/backup-ancestor")
+                    .or_else(|| l.get("ancestor"))
+            });
+            databases::record_run(&mut schedules, task.map(String::as_str), &run);
+            Some(run)
+        })
         .collect();
     for run in &mut runs {
         run.check_place();

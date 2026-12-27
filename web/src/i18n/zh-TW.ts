@@ -872,8 +872,6 @@ export const zhTW: Messages = {
   "events.clearPod": "顯示所有副本",
   "domains.https": "已設定 HTTPS",
   "domains.gatewayHttps": "HTTPS 由 Gateway 決定",
-  "resource.unused": "未使用",
-  "resource.unusedCount": (n) => `${n} 個未使用`,
 
   "table.status": "狀態",
   "table.domain": "網域",
@@ -1438,7 +1436,6 @@ export const zhTW: Messages = {
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
   "logs.source.app": "應用程式",
-  "logs.around": (time) => `${time} 前後`,
   "logs.duringRequest": (start, end) => `${start} 開始，${end} 結束。底色標出這段時間寫的日誌。`,
   "logs.backToRequests": "返回請求",
   "requests.time": "時間",
@@ -1851,6 +1848,8 @@ export const zhTW: Messages = {
   "components.notHere": "這個叢集不支援",
   "components.detail.version": "版本",
   "components.detail.from": "安裝來源",
+  "components.detail.permissions": "權限",
+  "components.permissionsDetail": "檢視權限",
   "components.detail.license": "授權",
   "components.detail.evidence": "偵測依據",
   "components.detail.homepage": "專案首頁",
@@ -1888,6 +1887,7 @@ export const zhTW: Messages = {
   "components.conflictOptional": "更新會套用 Zeabur 開源版的設定。不更新也能繼續使用。",
   "components.keepChanges": "保留我的修改並重新檢查",
   "components.notSaved": "還沒儲存，你的修改都還在。",
+  "components.notSet": "使用預設值",
   "components.yourValue": "你改的值",
   "components.conflictNow": "目前的值",
   "components.conflictZeabur": "變更後的值",
@@ -1936,13 +1936,13 @@ export const zhTW: Messages = {
   "components.memoryLoad": (total, idle) => `有負載時約用 ${total} 記憶體，閒置時約 ${idle}。`,
   "components.memoryWork": (total, idle) => `工作時約用 ${total} 記憶體，閒置時約 ${idle}。`,
   "components.packagedAnchor": "修改內建元件的設定",
-  "components.required": "必填",
-  "components.needsValue": "填寫這一項。",
-  "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
-  "components.generatedSecret": "留空就會產生隨機值。",
+  "components.registryAddress": "映像檔倉庫位址",
   "components.yaml": "其他設定（YAML）",
   "components.useDefault": "恢復預設值",
-  "components.notSet": "使用預設值",
+  "components.generatedSecret": "留空就會產生隨機值。",
+  "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
+  "components.moveLocation": "移動存放位置",
+  "components.keepAgent": "保留 AI 建置器",
   "components.onePerLine": "每行一個。",
   "components.badItem": (item) => `「${item}」的格式不對。`,
   "components.noNamespaces": "沒有可以選擇的 Namespace。",
@@ -2320,7 +2320,7 @@ export const zhTW: Messages = {
   "projectSettings.deleteHint": "永久刪除所有服務、磁碟和設定。",
   "pauseAll.stops": (n) => `${n} 個服務會停止。`,
   "pauseAll.stopsDomains": (n) => `${n} 個服務會停止，這些服務的網域也無法開啟。`,
-  "pauseAll.keeps": "資料和設定會保留",
+  "pauseAll.settingsStay": "設定會保留",
   "pauseAll.keepsHint": "之後可以到各個服務恢復執行。",
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍會照排程執行`,
   "pauseAll.scheduledHint": "要停止服務，到服務的「設定」暫停排程。",
@@ -2649,7 +2649,7 @@ export const zhTW: Messages = {
   "plan.cost.dataStaysOne": (name, paths) => `${name} 在 ${paths} 的資料會保留在磁碟上。`,
   "plan.cost.dataStays": (n) =>
     n === 1 ? "磁碟上的資料會保留。" : `有磁碟的 ${n} 個服務，資料都會保留。`,
-  "plan.cost.undo": "套用後，可在通知中按「復原」調回原本的副本數。",
+  "plan.cost.undo": "套用後，可按「復原」調回原本的副本數。",
   "risk.interrupts": (names) => `${names} 更換副本時可能短暫中斷。`,
   "risk.scaleToZero": (names) => `${names} 會停止，再次調高副本數之前都不會提供服務。`,
   "risk.deletesKeys": "刪除的值無法在這裡復原。",
@@ -2690,6 +2690,9 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取伺服器，所以沒有和最大的伺服器比對建置上限。",
+  "warn.buildsUnknown": "無法確認這個服務有沒有建置設定",
+  "warn.buildsUnknownHint":
+    "你沒有權限檢視這個專案的所有建置，所以這個服務的建置設定可能會留下。如果有留下，請叢集管理員刪除。",
   "warn.gatewaysUnknown":
     "無法讀取 Gateway，請確認這個網域使用的 Gateway 有接聽程式（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":
@@ -3165,10 +3168,11 @@ export const zhTW: Messages = {
   "data.hide": (key) => `隱藏 ${key} 的值`,
   "data.bytes": (n) => `${n} 位元組`,
   "data.download": (key) => `下載 ${key}`,
+  "data.unavailable": "讀不到內容或版本，請重新開啟再試一次。",
   "data.binary": "二進位",
   "data.noChanges": "沒有變更。",
   "net.addDomain": "新增網域",
-  "net.addDomainLater": "按「檢查變更」並套用後，網域才會生效。",
+  "net.addDomainLater": "套用變更後，網域才會生效。",
   "net.addDomainBody": "可以直接使用這個網域，也可以換成你自己的。",
   "net.wholeDomain": "輸入完整的網域，例如 app.example.com。",
   "net.menu.copy": "複製網域",
@@ -4068,7 +4072,6 @@ export const zhTW: Messages = {
           : "填整數。",
   "add.templateInputLength": (n) => `最多 ${n} 個字元。`,
   "add.templateInputUnset": "不指定",
-  "add.templateInputDefault": (value) => `留空時使用 ${value}。`,
   "add.templateInputPick": "選一項",
   "add.templateOptional": "選填",
   "add.createTemplateSecrets": "建立範本機密變數",
@@ -4497,6 +4500,8 @@ export const zhTW: Messages = {
   "dbBackups.nothing": "沒有可以還原的備份",
   "dbBackups.next": (at) => `下次備份在${latinStart(at)}${at}`,
   "dbBackups.scheduled": "會依排程繼續備份",
+  "dbBackups.missedSince": (name, at) =>
+    `備份排程 ${name} 從${latinStart(at)}${at}${latinEnd(at)}起就沒再執行`,
   "dbBackups.failing": "備份失敗，之後的資料還沒有備份",
   "dbBackups.failingNone": "備份失敗，目前的資料沒有備份",
   "dbBackups.stalled": "有一筆備份卡住了，這筆備份結束或移除前，不會開始新的備份",
@@ -4542,6 +4547,8 @@ export const zhTW: Messages = {
   "restore.byBackup": "選擇備份",
   "restore.range": (from, to) =>
     `可以選${latinStart(from)}${from} 到${latinStart(to)}${to} 之間的任何時間`,
+  "restore.otherRange": (from, to) =>
+    `改選${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
   "restore.outside": (from, to) =>
     `選擇${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之間的時間。`,
   "restore.thatTime": "那次備份的時間",
@@ -4570,9 +4577,13 @@ export const zhTW: Messages = {
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
   "restore.db.primaryChanged": (at) =>
-    `不一定能還原到這個時間。資料庫在 ${at} 換過主要副本，那時的變更可能沒有完整備份。如果還原失敗，改選備份。`,
+    `資料庫在${latinStart(at)}${at}${latinEnd(at)}換過主要副本，當時的變更可能沒有完整備份。`,
   "restore.db.scheduleChanged": (at) =>
-    `不一定能還原到這個時間。備份設定在 ${at} 改過，那時的變更可能沒有完整備份。如果還原失敗，改選備份。`,
+    `備份設定在${latinStart(at)}${at}${latinEnd(at)}改過，當時的變更可能沒有完整備份。`,
+  "sentence.database.archiveGap": () => "資料庫日誌可能不完整",
+  "sentence.database.restoreFrom": (p) =>
+    `中斷後可從${latinStart(p.at)}${p.at}${latinEnd(p.at)}起選擇還原時間。`,
+  "sentence.database.restoreAfterBackup": () => "要先完成一次新備份，才能還原到更晚的時間。",
   "restore.db.open": "開啟資料庫",
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,
@@ -4612,7 +4623,8 @@ export const zhTW: Messages = {
   "restore.volume.over": "還原到目前的磁碟",
   "restore.volume.stoppedKeys": "自動備份已經停止，會用當時留下的金鑰讀取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的檔案不會變動`,
-  "restore.volume.keepsOwn": (service) => `${service} 照常運作，繼續使用原本的磁碟`,
+  "restore.volume.stopFirst": (service) =>
+    `${service} 只能使用自己的磁碟。要還原到這個磁碟，請先停止 ${service}`,
   "restore.volume.thenSwitch": (service) => `完成後，由你決定要不要讓 ${service} 改用新的磁碟`,
   "restore.volume.thenStart": (service) => `還原完成後，由你啟動 ${service}`,
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}時的檔案`,
@@ -5266,6 +5278,8 @@ export const zhTW: Messages = {
     `無法讀取 ${p.name} 所有的登入方式和登入狀態，所以沒有移除任何東西`,
   "sentence.members.olderLink": (p) => `已產生給 ${p.name} 的新連結，但舊連結可能還能用`,
   "sentence.members.olderLink.fix": () => "再產生一次新連結，舊連結就會失效。",
+  "sentence.members.usernameTaken": (p) => `成員 ${p.object} 的使用者名稱已經是 ${p.name}`,
+  "sentence.members.usernameTaken.fix": (p) => `換一個使用者名稱，或改成邀請 ${p.object}。`,
   "sentence.members.noIssuer": () => "未設定 Zeabur Identity 的網址",
   "sentence.members.noIssuer.fix": () => "啟動 Zeabur 開源版時加上 --issuer-url。",
   "sentence.members.demoteSelf": () => "你不能拿掉自己的管理員權限",
@@ -5381,6 +5395,10 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 在你檢查之後又有變更。` : "這個物件在你檢查之後又有變更。",
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟搬移存放位置，再更新。",
+  "sentence.problem.summary.builderAgent": () =>
+    "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留它，再更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
@@ -6088,14 +6106,20 @@ export const zhTW: Messages = {
     `連接埠 ${port} 會在伺服器的位址上開放。如果伺服器上已有其他程式占用這個連接埠，連接埠會保持關閉。`,
   "warn.passwordOverHttp": (hosts) => `${hosts} 沒有 HTTPS，密碼會以明文在網路上傳送。`,
   "draft.add": "加入變更",
-  "draft.pendingHere": "有等待檢查的變更",
+  "draft.pendingHere": "有尚未套用的變更",
+  "draft.replacing": "正在更換副本…",
+  "draft.leaveSafe": "可以離開這一頁，副本會繼續更換。",
+  "draft.unread": "無法讀取副本更換進度。",
+  "draft.progress": "檢視進度",
   "draft.count": (n) => `${n} 項變更待套用`,
   "draft.variables": (removed, added, changed) =>
     [removed && `移除 ${removed}`, changed && `修改 ${changed}`, added && `新增 ${added}`]
       .filter(Boolean)
       .join("，"),
-  "draft.rolls": "套用時會逐一更換副本。",
-  "draft.interrupts": "套用時會短暫中斷。",
+  "draft.rolls": (paths) =>
+    paths ? `套用時會逐一更換副本，並清空 ${paths}。` : "套用時會逐一更換副本。",
+  "draft.interrupts": (paths) =>
+    paths ? `套用時服務會短暫中斷，並清空 ${paths}。` : "套用時會短暫中斷。",
   "draft.nextRun": "從下次執行開始生效。",
   "draft.review": "檢查變更",
   "draft.leaveTitle": "不儲存就離開？",
@@ -6393,6 +6417,8 @@ export const zhTW: Messages = {
   "sentence.files.file_parent.fix": () => "請從根目錄開始填寫完整路徑。",
   "sentence.files.file_link": () => "無法保留資料夾、連結或連結指向的資料夾裡的檔案。",
   "sentence.files.file_link.fix": () => "請輸入檔案的實際路徑。",
+  "sentence.files.file_changed": () => "你修改的時候，已經有新版存進來了。",
+  "sentence.files.file_changed.fix": () => "請先複製你的修改，再重新開啟比對。",
   "sentence.files.file_taken": () => "繼續會覆寫專案裡的其他檔案。",
   "sentence.files.file_taken.fix": () => "請改用其他路徑，保留兩個檔案。",
   "sentence.files.file_encoding": () => "無法讀取檔案內容。",
@@ -6554,6 +6580,7 @@ export const zhTW: Messages = {
   "files.uploading": (n) => `正在上傳 ${n} 個檔案`,
   "files.uploaded": "已上傳",
   "files.waiting": "等待中",
+  "files.unknown": "結果不明",
   "files.failed": "失敗",
   "files.of": (done, total) => `${done}／${total}`,
   "bucketFiles.noBuckets": "先在「概覽」建立一個，再到這裡上傳檔案。",
@@ -6569,6 +6596,8 @@ export const zhTW: Messages = {
   "sentence.files.configMapReadOnly.fix": () => "在設定檔的編輯器裡修改。",
   "sentence.files.secretReadOnly": (p) => `這些檔案來自機密變數 ${p.object}。`,
   "sentence.files.secretReadOnly.fix": () => "在機密變數的編輯器裡修改。",
+  "sentence.crowdsec.exceptionLost": (p) => `${p.address} 的 CrowdSec 例外已失效`,
+  "sentence.crowdsec.exceptionLost.fix": () => "再解除一次這個位址的封鎖。",
   "sentence.crowdsec.failed": (p) => `無法執行 CrowdSec 的指令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "確認 crowdsec 專案裡的 Pod 都在執行，再試一次。",
   "sentence.databases.restoreSourceUnknown": () => "無法確認這個資料庫是從哪一份備份還原的。",
@@ -6619,5 +6648,18 @@ export const zhTW: Messages = {
   "sentence.files.left.fix": (p) => `部分檔案還在 ${p.left}。錯誤訊息：${p.message}`,
   "sentence.files.changed": (p) => `${p.path} 在移動時有變動。`,
   "sentence.files.changed.fix": (p) => `現在的內容保留在原處，移動的版本在 ${p.to}。`,
+  "sentence.files.copyUnknown": (p) => `無法確認是否已複製到 ${p.to}。`,
+  "sentence.files.copyUnknown.fix": () =>
+    "原檔還在。請重新整理，確認新位置的內容後再決定要不要重試。",
+  "sentence.files.copyRefused": () => "物件儲存沒有完成複製。",
+  "sentence.files.copyRefused.fix": () => "原檔還在。請查看錯誤詳情後再試。",
+  "sentence.files.uploadUnknown": () => "無法確認檔案是否已上傳。",
+  "sentence.files.uploadUnknown.fix": (p) =>
+    `請先保留原檔，重新整理並比對內容。請管理員用上傳編號 ${p.id} 查詢結果。`,
+  "sentence.files.uploadRefused": (p) => `物件儲存無法完成 ${p.path} 的上傳。`,
+  "sentence.files.uploadRefused.fix": () => "請查看錯誤詳情，排除問題後再上傳。",
+  "sentence.files.reviewRestore": (p) => `無法確認現在能否還原磁碟 ${p.claim}。`,
+  "sentence.files.reviewRestore.fix": () =>
+    "請檢查哪些服務正在使用磁碟，確認 StatefulSet 的副本數為 0，再核對還原計畫。",
   // files:end
 }

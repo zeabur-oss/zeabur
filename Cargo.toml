@@ -90,8 +90,8 @@ zeabur-embed = { path = "crates/zeabur-embed" }
 zeabur-telemetry = { path = "crates/zeabur-telemetry" }
 # The types of Zeabur Catalog's files and the engine that plans and applies them, from the catalog
 # release tag that flake.nix's `catalog` input names.
-zeabur-catalog-format = { git = "https://github.com/zeabur-oss/catalog", tag = "v0.7.22" }
-zeabur-catalog-engine = { git = "https://github.com/zeabur-oss/catalog", tag = "v0.7.22" }
+zeabur-catalog-format = { git = "https://github.com/zeabur-oss/catalog", tag = "v0.8.0" }
+zeabur-catalog-engine = { git = "https://github.com/zeabur-oss/catalog", tag = "v0.8.0" }
 
 # Third-party crates.
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "alloc", "ring-io"] }
@@ -127,6 +127,7 @@ hyper-timeout = "0.5"
 rusty-s3 = { version = "=0.12.0", default-features = false, features = ["aws-lc-rs", "full"] }
 # The S3 gateway's error answers; rusty-s3 already parses its other answers with it.
 instant-xml = "0.7"
+xmlparser = "0.13"
 # rusty-s3 takes the gateway's address as a URL.
 url = "2"
 # Counts the bytes a test body allocates (zeabur-test-support); a dev tool, never in a binary.

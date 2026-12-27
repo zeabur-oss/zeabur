@@ -5,13 +5,13 @@ description: Change the settings a service reads at startup, or let multiple ser
 
 When you finish this page, the service starts with the environment variables you set, such as `APP_URL` or `LOG_LEVEL`. When several services need the same values, put them in one config file or secret, and let each service choose which keys to read.
 
-<Figure label="A change waits in a draft, you review it, and only then is it applied to the cluster">
+<Figure label="Edit variables, apply them and follow the result in the bar">
 <FigFlow>
 <FigCard title="Edit" note="Changes wait in a draft" />
 <FigArrow />
-<FigCard accent title="Review changes" note="See every change first" />
+<FigCard accent title="Apply" note="The server checks the changes" />
 <FigArrow />
-<FigCard title="Apply" note="The cluster changes" />
+<FigCard title="Result" note="Follow the rollout in the bar" />
 </FigFlow>
 </Figure>
 
@@ -50,7 +50,7 @@ If Zeabur OSS can't read a line, **List** and **Add variable** return you to the
 
 ### Review and apply
 
-Nothing changes until you apply. The bar at the bottom of the page names the variables you changed and says whether replicas will be replaced gradually or the service may stop briefly. Click **Review changes**, confirm the variables and any other pending settings, then apply.
+The bar lists the variables you changed and says whether replacing replicas may interrupt the service. Select **Apply** to save all pending edits together. To check the changes and YAML first, select **Details**. The bar shows how many new replicas are ready.
 
 ![Review screen before changing NODE_ENV to staging](../images/shots/variables-review.avif)
 
@@ -84,16 +84,18 @@ When the same name comes from more than one source, only one value takes effect:
 
 Each config file and secret the service reads has its own group, with the variables that come from it. Click **Edit config file** or **Edit secret** at the top of the group to open its editor. The eye icon in a secret's group shows or hides its values. In the editor, each value stays hidden until you click its eye icon, and the copy button copies a value without showing it. For a binary value, the editor shows its size and a download button. You can also enter new values without showing the old ones. Use YAML to edit config file data marked **Binary**.
 
+Clearing what you typed while a value is hidden keeps the original. To set an empty value, show it first and then clear it. Unchanged keys stay as they are. If someone saves a newer version, reopen the editor and compare your changes before saving.
+
 First, check **Read by** at the top of the editor. For example, if both `web` and `worker` read `app-config`, changing its values from the editor opened in `web` changes the source for both services. The list also includes services that mount the source as a file.
 
-After editing a key or clicking **Add key**, submit the changes for review. When you open the source editor from a service page, it adds your changes to that service's draft. You still need to click **Review changes** at the bottom of the page and apply them.
+After editing a key or clicking **Add key**, submit the changes for review. When you open the source editor from a service page, it adds your changes to that service's draft. You still need to click **Apply** in the bar.
 
 ### Let running services read the new values
 
 After you edit a config file or secret, replicas that are already running keep reading the old values. The change review lists services that need a restart and services that may restart automatically.
 
 - To handle restarts manually, click **Restart** for each service that needs the new values, then check that its replicas are ready.
-- To handle restarts automatically, open the service's **Settings** → **How it runs**, enable **Restart when its config files or secrets change**, then select **Review changes** at the bottom of the page and apply. The cluster needs Stakater Reloader, the component that restarts services when their settings change. Without it, the option alone restarts nothing.
+- To handle restarts automatically, open the service's **Settings** → **How it runs**, enable **Restart when its config files or secrets change**, then select **Apply** in the bar. The cluster needs Stakater Reloader, the component that restarts services when their settings change. Without it, the option alone restarts nothing.
 - Once enabled, the service restarts when the source changes, whether you edit it in Zeabur OSS or with another tool. If every service that reads the source has this option enabled, they'll restart together.
 
 **May still use the old value until restarted** means the source changed after a replica started. The notice names an affected replica. Hover over the restart mark of a variable for its details. A completed Job doesn't run again when its source changes.

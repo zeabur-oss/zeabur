@@ -63,11 +63,13 @@ async fn may_forward(
     service: &ServiceAddress,
 ) -> Result<(), String> {
     // When the question cannot be asked, the forward tries and tells what it gets.
-    if matches!(client.review_access(&target.right()).await, Ok(false)) {
-        return Err(format!(
-            "Your kubeconfig is not allowed to forward a port to {service}: it needs `get` and `create` on `pods/portforward` in the namespace {}.",
-            service.namespace
-        ));
+    for right in target.rights() {
+        if matches!(client.review_access(&right).await, Ok(false)) {
+            return Err(format!(
+                "Your kubeconfig is not allowed to forward a port to {service}: it needs `get` and `create` on `pods/portforward` in the namespace {}.",
+                service.namespace
+            ));
+        }
     }
     Ok(())
 }

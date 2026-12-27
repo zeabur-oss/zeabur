@@ -208,6 +208,7 @@ pub(crate) fn changes_for(
             }))
             .collect();
         changes.push(Change::Data {
+            resource_version: None,
             kind: DataKind::Secret,
             name: secret,
             changes: edits,

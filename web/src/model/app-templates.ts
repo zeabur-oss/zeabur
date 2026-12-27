@@ -4,12 +4,11 @@
 import type { Schemas } from "@/api/client"
 import { secretName } from "@/model/env-sources"
 import { hostProblem } from "@/model/image-service"
-import { inputProblem, type TemplateInput } from "@/model/inputs"
+import { inputBlocks, inputProblem, type TemplateInput } from "@/model/inputs"
 
 type Change = Schemas.Change
 export type AppTemplate = Schemas.TemplateView
 export type TemplateRisk = Schemas.TemplateRisk
-export type TemplateGroup = Schemas.TemplateGroup
 
 /** The page server of the error pages, which a domain's settings deploy. */
 const ELSEWHERE = new Set(["error-pages"])
@@ -41,31 +40,15 @@ const shownInputs = (template: AppTemplate) => template.inputs.filter((i) => !i.
 export const isCopyName = (input: TemplateInput) =>
   input.name === "name" && !input.generate && !input.namesSecret
 
-/** Inputs under one heading: a group of the template, or none. */
-type InputBlock = { group?: TemplateGroup; inputs: TemplateInput[] }
-
 /** What the deploy form asks for: the install's name when the template takes one, what a deploy
  * must give, and the rest in the template's groups, those without a group first. */
 export function formInputs(template: AppTemplate) {
   const inputs = shownInputs(template)
   const rest = inputs.filter((i) => !i.required && !isCopyName(i))
-  const block = (group?: TemplateGroup): InputBlock => ({
-    group,
-    inputs: rest.filter((i) => (i.group ?? undefined) === group?.name),
-  })
   return {
     copyName: inputs.find(isCopyName),
     required: inputs.filter((i) => i.required && !isCopyName(i)),
-    optional: [block(), ...(template.groups ?? []).map(block)].filter((b) => b.inputs.length > 0),
-  }
-}
-
-/** A group's label and description in `locale`, else in English. */
-export function groupWords(group: TemplateGroup, locale: string) {
-  const local = group.locales?.[locale]
-  return {
-    label: local?.label ?? group.label,
-    description: local?.description ?? group.description,
+    optional: inputBlocks(rest, template.groups),
   }
 }
 

@@ -13,7 +13,6 @@ import { useComponentEntries, useSummaryOf } from "@/components/component-entrie
 import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
 import {
   keepEdits,
-  isFieldRefused,
   isOtherRefused,
   MainInputs,
   suggestedDraft,
@@ -25,6 +24,7 @@ import {
   Failures,
   LogsLink,
   NotReady,
+  UpgradeWarning,
   Warnings,
 } from "@/components/component-notices"
 import { Leftovers, RemovalDialog } from "@/components/component-removal"
@@ -50,12 +50,15 @@ import {
   conflictsOf,
   isChanged,
   isMissing,
+  isUpgrade,
   needsDecision,
   type Next,
   nextOf,
   takeOverOf,
   touchesOthers,
+  upgradesOf,
   type Values,
+  warningsOf,
 } from "@/model/component-plan"
 import { updateOf } from "@/model/component-state"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -144,7 +147,10 @@ function useDraft(
   const [edited, setEdited] = useState(() =>
     install ? { values: install.values, base: install.base } : undefined,
   )
-  const base = install?.plan?.done ? install.plan : (edited?.base ?? plan)
+  // The finished plan holds the saved settings. Start any further edits without the submitted keys.
+  if (install?.plan?.done && edited?.base !== install.plan)
+    setEdited({ values: {}, base: install.plan })
+  const base = edited?.base ?? plan
   const setDraft = (values: Values, from = base) => {
     if (from) setEdited({ values, base: from })
   }
@@ -262,7 +268,7 @@ function useJob(id: string) {
 
 /** How the values compare with what the cluster holds, and how the last install went. */
 const attemptOf = (plan: Plan, draft: Values, install: Install | undefined) => ({
-  changed: !(install?.plan?.done && install.values === draft) && isChanged(plan, draft),
+  changed: isChanged(plan, draft),
   stopped: Boolean(install?.error),
 })
 
@@ -346,35 +352,44 @@ function Body({
   onOther: () => void
   onClose: () => void
 }) {
-  const t = useT()
   const { component } = entry
+  const plan = install.job?.running ? undefined : install.plan
   const installation = entry.installed?.installation
+  const warnings = warningsOf(plan, installation !== undefined)
   return (
     <>
       <Standing entry={entry} install={install} />
       <Purpose component={component} />
       {installation ? <InPlace installation={installation} foreign={install.foreign} /> : null}
-      <Settings install={install} fresh={!installation} nameOf={nameOf} />
+      <Warnings warnings={warnings} component={component} nameOf={nameOf} />
+      <Settings install={install} />
       {installation ? <InUse id={component.id} onClose={onClose} /> : null}
-      <ComponentFacts entry={entry} />
-      <div className="flex flex-wrap gap-2">
-        <a
-          href={component.homepage}
-          target="_blank"
-          rel="noreferrer noopener"
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-        >
-          {t("components.detail.homepage")}
-          <ArrowSquareOutIcon aria-hidden="true" />
-          <span className="sr-only">{t("settings.opensInNewTab")}</span>
-        </a>
-        {install.plan && !install.job?.running ? (
-          <Button variant="ghost" size="sm" onClick={onOther}>
-            {t("components.other")}
-          </Button>
-        ) : null}
-      </div>
+      <ComponentFacts entry={entry} plan={install.plan} warnings={warnings} />
+      <Links component={component} onOther={plan && onOther} />
     </>
+  )
+}
+
+function Links({ component, onOther }: { component: Schemas.Component; onOther?: () => void }) {
+  const t = useT()
+  return (
+    <div className="flex flex-wrap gap-2">
+      <a
+        href={component.homepage}
+        target="_blank"
+        rel="noreferrer noopener"
+        className={buttonVariants({ variant: "ghost", size: "sm" })}
+      >
+        {t("components.detail.homepage")}
+        <ArrowSquareOutIcon aria-hidden="true" />
+        <span className="sr-only">{t("settings.opensInNewTab")}</span>
+      </a>
+      {onOther ? (
+        <Button variant="ghost" size="sm" onClick={onOther}>
+          {t("components.other")}
+        </Button>
+      ) : null}
+    </div>
   )
 }
 
@@ -422,12 +437,25 @@ function Standing({
   if (changed) return <ChangedSettings {...changed} draft={draft} />
   return (
     <>
-      {error ? <Problem error={error} /> : null}
+      <Refusals plan={plan} error={error} />
       <Progress job={job} checked={plan} />
       {installed?.word === "down" ? <Down workload={installed.down} /> : null}
       {plan && !job?.running ? (
         <Conflicts writes={conflictsOf(plan)} optional={Boolean(installed?.installation)} />
       ) : null}
+    </>
+  )
+}
+
+/** What keeps the plan from running: the steps an update needs first, else the error. */
+function Refusals({ plan, error }: Pick<Installing, "plan" | "error">) {
+  const problem = error && toProblem(error)
+  return (
+    <>
+      {upgradesOf(plan, problem).map((summary) => (
+        <UpgradeWarning key={summary.key} summary={summary} />
+      ))}
+      {problem && !isUpgrade(problem) ? <Problem error={error} /> : null}
     </>
   )
 }
@@ -446,28 +474,14 @@ function Purpose({ component }: { component: Schemas.Component }) {
   )
 }
 
-/** What an install writes that needs a word first, and what to choose for it. */
-function Settings({
-  install,
-  fresh,
-  nameOf,
-}: {
-  install: Installing
-  /** It is not installed: only then are its rights and tests a decision. */
-  fresh: boolean
-  nameOf: (id: string) => string
-}) {
+function Settings({ install }: { install: Installing }) {
   const t = useT()
   const { job, plan, draft, tried } = install
   if (!plan) return install.loading ? <PlanLoading /> : null
   if (job?.running) return null
   const refused = tried && isMissing(plan)
-  const warnings = plan.done
-    ? []
-    : plan.warnings.filter((w) => fresh || (w.type !== "privileged" && w.type !== "untested"))
   return (
     <>
-      <Warnings warnings={warnings} nameOf={nameOf} />
       {refused && isOtherRefused(plan, draft) ? (
         <p className="type-body text-pretty text-destructive">{t("components.otherRefused")}</p>
       ) : null}
@@ -525,8 +539,7 @@ function Down({ workload }: { workload: Schemas.ObjectReference | undefined }) {
   )
 }
 
-/** The rare settings, the values as YAML, and the steps that an install takes. "Apply" gives the
- * values to the drawer, unless a field refuses its value. */
+/** The values as YAML and the steps an install takes. */
 function OtherSettings({
   title,
   plan,
@@ -546,11 +559,10 @@ function OtherSettings({
 }) {
   const t = useT()
   const [values, setValues] = useState(draft)
-  const [refused, setRefused] = useState(false)
-  const apply = () => (isFieldRefused(plan, values) ? setRefused(true) : onApply(values))
+  const apply = () => onApply(values)
   return (
     <Frame title={title} onClose={onClose} footer={<OtherFooter onBack={onBack} onApply={apply} />}>
-      <OtherInputs fields={plan} values={values} checked={tried || refused} onChange={setValues} />
+      <OtherInputs fields={plan} values={values} checked={tried} onChange={setValues} />
       <Collapsible>
         <CollapsibleTrigger variant="disclosure">
           <CaretRightIcon aria-hidden="true" />

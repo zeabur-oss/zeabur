@@ -173,7 +173,8 @@ pub(crate) async fn project(
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
     let gateways = gateways?;
     let http_routes = objects.http_routes.clone();
-    let (snapshot, mut unreadable) = crate::projects::snapshot(objects, (state.clock)());
+    let now = (state.clock)();
+    let (snapshot, mut unreadable) = crate::projects::snapshot(objects, now);
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
     let projection = zeabur_graph::project(&snapshot);
@@ -189,6 +190,7 @@ pub(crate) async fn project(
         }
     };
     let mut found = module_findings(
+        now,
         cluster,
         &crate::cluster::catalog::current(&state).await.components,
         &project,
@@ -252,6 +254,7 @@ pub(crate) async fn project(
 /// no backup schedule covers. Their reads are the person's; a refused read is named in `unreadable`
 /// and its rule has nothing to say.
 async fn module_findings(
+    now: zeabur_kube::k8s_openapi::jiff::Timestamp,
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
     project: &str,
@@ -279,7 +282,7 @@ async fn module_findings(
         .iter()
         .any(|u| u.resource() == "persistentvolumeclaims")
     {
-        let backups = crate::projects::backups::read(cluster, catalogue, project).await?;
+        let backups = crate::projects::backups::read(cluster, catalogue, project, now).await?;
         let installed = |module: &str| {
             backups
                 .providers
@@ -664,10 +667,12 @@ async fn workload(
     }
 }
 
-fn release_input(file: &ComponentFile, rule: ServerSetting) -> Option<(&HelmRelease, &ChartInput)> {
-    file.declaration.releases.iter().find_map(|release| {
+fn release_input(file: &ComponentFile, rule: ServerSetting) -> Option<(&HelmRelease, ChartInput)> {
+    let component = &file.declaration;
+    component.releases.iter().find_map(|release| {
         let chart = release.helm()?;
-        let input = chart.inputs.iter().find(|i| i.name == rule.input)?;
+        let input = (component.release_inputs(release.name()?).into_iter())
+            .find(|i| i.name == rule.input)?;
         Some((chart, input))
     })
 }
@@ -749,18 +754,6 @@ async fn current_setting(
         || chart.spec.version.as_deref() != Some(release.version.as_str())
         || chart.spec.set.is_some()
         || chart.spec.values_secrets.is_some()
-    {
-        return None;
-    }
-    if let Some(old) = chart
-        .metadata
-        .annotations
-        .as_ref()
-        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
-        && serde_json::from_str::<Values>(old)
-            .inspect_err(|_error| errors.push(invalid_chart(name, "metadata.annotations")))
-            .ok()?
-            .contains_key(&input.name)
     {
         return None;
     }
@@ -864,7 +857,7 @@ async fn server_settings(
         if meta.name.as_deref() != Some(release.helm_name()) {
             continue;
         }
-        let Some(current) = current_setting(cluster, rule, release, input, errors).await else {
+        let Some(current) = current_setting(cluster, rule, release, &input, errors).await else {
             continue;
         };
         candidates.push((rule, current, input, file, release));
@@ -891,7 +884,7 @@ async fn server_settings(
                 .filter(|node| eligible(node, &pod, replicas.is_none()))
                 .count();
             let value = rule.target(current, servers)?;
-            (replicas.is_none_or(|n| i64::from(n) < value) && accepts(input, value))
+            (replicas.is_none_or(|n| i64::from(n) < value) && accepts(&input, value))
                 .then_some((rule, current, servers))
         })
         .collect()

@@ -22,6 +22,20 @@ const env = (...pairs: [string, string][]): Change => ({
 })
 
 describe("draft", () => {
+  test("edits from different reads keep their own versions through review", () => {
+    const data = (resourceVersion: string, key: string): Change => ({
+      op: "data",
+      kind: "Secret",
+      name: "keys",
+      resourceVersion,
+      changes: [{ key, op: "set", value: "" }],
+    })
+    const first = data("v1", "a")
+    const next = data("v2", "b")
+    expect(mergeChanges([first], [next])).toEqual([first, next])
+    expect(leftAfter([data("v2", "a")], [first])).toEqual([data("v2", "a")])
+  })
+
   test("each edit belongs to one part of Configure", () => {
     expect(partOf(env(["A", "1"]))).toBe("variables")
     expect(partOf({ op: "scale", workload, replicas: 2 } as Change)).toBe("compute")

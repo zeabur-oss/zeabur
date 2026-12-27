@@ -39,7 +39,10 @@ test("one tick keeps a service on a reserved server, and the draft says what fol
   await expect(drawer.getByText("kubernetes.io/hostname")).toBeVisible()
   await drawer.getByRole("button", { name: "Add to changes" }).click()
   await expect(page.getByText("Runs only on vps-3")).toBeVisible()
-  await page.getByRole("button", { name: "Review changes" }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   await expect(page.getByRole("dialog").getByText("web will run only on vps-3.")).toBeVisible()
 })
 

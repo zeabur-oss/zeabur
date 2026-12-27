@@ -130,7 +130,7 @@ function PauseRow({ project }: { project: string }) {
         action: t("projectSettings.pauseAll"),
         rows: ({ dataLoss }) => [
           ...(dataLoss.length === 0
-            ? [{ title: t("pauseAll.keeps"), hint: t("pauseAll.keepsHint") }]
+            ? [{ title: t("pauseAll.settingsStay"), hint: t("pauseAll.keepsHint") }]
             : []),
           ...leftRunning(t, now),
         ],

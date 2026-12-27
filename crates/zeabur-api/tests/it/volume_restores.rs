@@ -596,6 +596,24 @@ mod tests {
         );
         assert_eq!(restore["spec"]["podSecurityContext"]["runAsUser"], 1000);
         assert_eq!(restore["spec"].get("delete"), None);
+        let request = reviewed(&cluster, &body).await;
+        let (status, result) = send(
+            &app(&cluster),
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&request),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{result}");
+        assert!(
+            cluster
+                .inspect(|state| state
+                    .dynamic
+                    .iter()
+                    .any(|o| o.data.pointer("/spec/restoreMethod/folder/claimName")
+                        == Some(&json!("data-copy"))))
+                .unwrap()
+        );
     }
 
     /// The claim that the StatefulSet `db` made for its first pod from its template `files`.
@@ -620,9 +638,11 @@ mod tests {
             let objects = s.objects.get_mut("shop").unwrap();
             let claim = &mut objects.persistent_volume_claims[0];
             claim.metadata.name = Some(OWN.to_owned());
+            claim.metadata.resource_version = Some("7".to_owned());
             objects.stateful_sets = vec![
                 serde_json::from_value(json!({
-                    "metadata": {"name": "db", "namespace": "shop", "uid": "u-db"},
+                    "metadata": {"name": "db", "namespace": "shop", "uid": "u-db", "resourceVersion": "8",
+                                 "annotations": {"zeabur.com/replicas": "3"}},
                     "spec": {"replicas": replicas, "serviceName": "db",
                              "selector": {"matchLabels": {"app": "db"}},
                              "template": {"spec": {"containers": [{"name": "db", "image": "db"}]}},
@@ -652,13 +672,142 @@ mod tests {
 
     /// The plan of a restore into the claim itself, and what the claim's users are said to be.
     async fn in_place(cluster: &MemoryCluster) -> (StatusCode, Value, Value) {
-        let form = json!({"snapshot": "aaaaaaaa1111", "into": {"type": "claim", "replicas": 3}});
+        let form = json!({"snapshot": "aaaaaaaa1111", "into": {"type": "claim"}});
         let url = format!("/api/v1/projects/shop/volumes/{OWN}");
         let app = app(cluster);
         let (status, body) = send(&app, "POST", &format!("{url}/restores/plan"), Some(&form)).await;
         let (read, users) = send(&app, "GET", &format!("{url}/users"), None).await;
         assert_eq!(read, StatusCode::OK, "{users}");
         (status, body, users)
+    }
+
+    async fn reviewed(cluster: &MemoryCluster, draft: &Value) -> Value {
+        let changes = &draft["changes"];
+        let (status, plan) = send(
+            &app(cluster),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes": changes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        crate::common::apply_body(changes, &plan)
+    }
+
+    #[tokio::test]
+    async fn a_reviewed_restore_checks_the_disk_and_its_users_at_apply() {
+        for change in [
+            "mounted",
+            "replaced",
+            "edited",
+            "started",
+            "set replaced",
+            "set edited",
+            "set gone",
+            "disk gone",
+            "pods",
+            "statefulsets.apps",
+            "persistentvolumeclaims",
+            "idle",
+        ] {
+            let cluster = stateful(0);
+            let (status, draft, _) = in_place(&cluster).await;
+            assert_eq!(status, StatusCode::OK, "{draft}");
+            let request = reviewed(&cluster, &draft).await;
+            if change == "mounted" {
+                add_pod(
+                    &cluster,
+                    &json!({"name":"writer","namespace":"shop"}),
+                    "Running",
+                );
+            }
+            cluster.update(|state| {
+                let objects = state.objects.get_mut("shop").unwrap();
+                let disk = &mut objects.persistent_volume_claims[0].metadata;
+                match change {
+                    "replaced" => disk.uid = Some("replacement".to_owned()),
+                    "edited" => disk.resource_version = Some("9".to_owned()),
+                    "set replaced" => {
+                        objects.stateful_sets[0].metadata.uid = Some("other".to_owned());
+                    }
+                    "set edited" => {
+                        objects.stateful_sets[0].metadata.resource_version = Some("9".to_owned());
+                    }
+                    "set gone" => objects.stateful_sets.clear(),
+                    "disk gone" => objects.persistent_volume_claims.clear(),
+                    "started" => objects.stateful_sets[0].spec.as_mut().unwrap().replicas = Some(1),
+                    "pods" | "statefulsets.apps" | "persistentvolumeclaims" => {
+                        state.forbidden_resources.insert(change.to_owned());
+                        state.forbidden_in_namespaces.insert(change.to_owned());
+                    }
+                    _ => {}
+                }
+            });
+            let (status, body) = send(
+                &app(&cluster),
+                "POST",
+                "/api/v1/projects/shop/apply",
+                Some(&request),
+            )
+            .await;
+            let saved = cluster
+                .inspect(|state| {
+                    state
+                        .dynamic
+                        .iter()
+                        .find(|o| {
+                            o.metadata.name.as_deref()
+                                == draft["changes"][0]["object"]["metadata"]["name"].as_str()
+                        })
+                        .cloned()
+                })
+                .unwrap();
+            if change == "idle" {
+                assert_eq!(status, StatusCode::OK, "{body}");
+                assert_eq!(
+                    saved.unwrap().data["spec"]["restoreMethod"]["folder"]["claimName"],
+                    OWN
+                );
+            } else {
+                assert!(saved.is_none(), "{change}: {body}");
+                assert_eq!(status, StatusCode::CONFLICT, "{change}: {body}");
+                assert_eq!(body["summary"]["key"], "files.reviewRestore");
+                assert_eq!(body["summary"]["params"]["claim"], OWN);
+                assert_eq!(body["fixKey"]["key"], "files.reviewRestore.fix");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stale_restore_stops_the_whole_plan() {
+        let cluster = stateful(0);
+        let (_, draft, _) = in_place(&cluster).await;
+        let other = json!({"op": "create", "object": {
+            "apiVersion": "k8up.io/v1", "kind": "Backup", "metadata": {"name": "before-restore"}, "spec": {}
+        }});
+        let request = reviewed(&cluster, &json!({"changes": [other, draft["changes"][0]]})).await;
+        add_pod(
+            &cluster,
+            &json!({"name": "writer", "namespace": "shop"}),
+            "Running",
+        );
+        let (status, body) = send(
+            &app(&cluster),
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&request),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["summary"]["key"], "files.reviewRestore");
+        assert!(
+            !cluster
+                .inspect(|state| state
+                    .dynamic
+                    .iter()
+                    .any(|o| o.metadata.name.as_deref() == Some("before-restore")))
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -692,6 +841,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stop_notes_the_replicas_and_a_start_removes_the_note() {
+        let scale = |cluster: MemoryCluster, replicas: i32| async move {
+            let changes = json!([{"op": "scale", "replicas": replicas,
+                                  "workload": {"kind": "StatefulSet", "name": "db"}}]);
+            let apply = reviewed(&cluster, &json!({"changes": changes})).await;
+            let url = "/api/v1/projects/shop/apply";
+            let (status, body) = send(&app(&cluster), "POST", url, Some(&apply)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let set = cluster
+                .inspect(|s| s.objects["shop"].stateful_sets[0].clone())
+                .unwrap();
+            assert_eq!(set.spec.unwrap().replicas, Some(replicas));
+            set.metadata.annotations.unwrap_or_default()
+        };
+        // The count of the last stop replaces the one of an earlier stop.
+        let stopped = scale(stateful(2), 0).await;
+        assert_eq!(stopped["zeabur.com/replicas"], "2");
+        assert!(scale(stateful(0), 3).await.is_empty());
+    }
+
+    #[tokio::test]
     async fn only_a_claim_a_stateful_sets_template_made_can_be_restored_over() {
         let over = |claim: &'static str, cluster: MemoryCluster| async move {
             let app = app(&cluster);
@@ -704,6 +874,12 @@ mod tests {
         };
         let (said, status, plan) = over(OWN, stateful(0)).await;
         assert_eq!((said, status), (json!(true), StatusCode::OK), "{plan}");
+        let (said, status, plan) = over(OWN, stateful(1)).await;
+        assert_eq!(
+            (said, status),
+            (json!(false), StatusCode::CONFLICT),
+            "{plan}"
+        );
         let url = format!("/api/v1/projects/shop/volumes/{OWN}/restores/plan");
         let form =
             json!({"snapshot": "aaaaaaaa1111", "into": {"type": "newClaim", "name": "copy"}});

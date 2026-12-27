@@ -306,7 +306,7 @@ async fn compute_changes(
     };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let (mut objects, runs) =
+    let (mut objects, runs, builds_refused) =
         edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
@@ -329,6 +329,7 @@ async fn compute_changes(
                 releases: &releases,
                 objects: &objects,
                 build_runs: runs.as_deref(),
+                builds_refused,
                 reclaim_policies: &reclaim_policies,
                 issuers: &issuers,
                 certificates: &certificates,
@@ -562,12 +563,11 @@ async fn build_plan(
     claim_edits(&mut plan, ownership);
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
-    let from_yaml = creations::from_yaml(&opened);
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
     let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
     plan.warnings.extend(unproven);
     let risk = risk::weigh_plan(&opened.changes, &plan.objects, &preview);
-    let gaps = if from_yaml {
+    let gaps = if creations::from_yaml(&opened) {
         creations::gaps(project, &plan)
     } else {
         Vec::new()
@@ -575,6 +575,7 @@ async fn build_plan(
     if let Some(candidate) = candidate {
         plan.objects.splice(0..0, candidate.record);
     }
+    secrets::hide_edits(&mut plan, &request)?;
     Ok(PlanResponse {
         plan,
         preview,
@@ -696,6 +697,8 @@ async fn apply_writes(
     in_scope(cluster.as_ref(), project, &writes).await?;
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &changes, &mut writes).await?;
+    super::volume_restores::check_restores(cluster.as_ref(), project, &writes, (state.clock)())
+        .await?;
     let (project, person) = (project.to_owned(), person.to_owned());
     let (state, via) = (state.clone(), request.via);
     to_end(async move {
@@ -938,6 +941,11 @@ async fn fill(
         let mut values = Vec::new();
         for fill in &reviewed.fills {
             match fill {
+                Fill::EditedKey { change, key } => {
+                    let value =
+                        secrets::edited_key(&reviewed.target, changes.changes.get(*change), key)?;
+                    values.push((key.clone(), value));
+                }
                 Fill::KeptFile { change } => {
                     files::fill(
                         &reviewed.target,

@@ -236,7 +236,7 @@ pub(crate) async fn setup_link(
     let (url, name, expires_at) = zeabur_apply::to_end(async move {
         let cluster = cluster.as_ref();
         if link.reset {
-            clear(cluster, &namespace, &directory, &member).await?;
+            clear(cluster, &namespace, &member).await?;
         }
         issue(cluster, &namespace, &issuer, &user, now, seconds).await
     })

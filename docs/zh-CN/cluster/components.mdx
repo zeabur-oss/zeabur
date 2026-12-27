@@ -45,9 +45,9 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 在组件旁点击**安装**，会打开组件的面板，说明它负责什么，以及比较常改的设置，例如日志保留多久。多数集群用默认值就可以。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
-其余的设置在**其他设置和 YAML**，例如内存上限；**安装步骤**会列出每个步骤要写入的对象，点击对象可以查看 YAML。组件的每个 chart 也有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur 开源版会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，再次安装组件时会保留。如果编辑时有人改了设置，点击**保留我的修改并重新检查**。你改过的值会保留，其他设置会更新。核对后再保存。必填的 Secret 值在面板上各有一个字段，选填的收在这里。
+**其他设置和 YAML** 用 YAML 列出你为每个 chart 设置的值。表单里没有的设置，例如 Longhorn 的 `csi.attacherReplicaCount`，就在这里填写。**安装步骤**会列出要写入的对象，点击对象可以查看 YAML。如果编辑时有人改了设置，点击**保留我的修改并重新检查**。你改过的值会保留，其他设置会更新。核对后再保存。
 
-表单中的设置，修改的是和 YAML 字段同一份设置值。很少有人会改的设置，例如 Longhorn 的 `csi.attacherReplicaCount`，放在**其他设置和 YAML**，名称和 chart 中的一样。是非设置是开关；只有几种选择的设置是下拉菜单；Namespace 列表（例如 SeaweedFS Operator 的 `watchNamespaces`）会列出各个 Namespace 供你勾选；其他列表（例如 CrowdSec 永不封禁的地址）是文本框，每行填一个。点击**恢复默认值**会改回 Zeabur Catalog 的值。
+表单和 YAML 修改的是同一份设置值，也就是同名 `HelmChartConfig` 的 `spec.values`。清空字段或点击**恢复默认值**，就会改回 Zeabur Catalog 的值。你在 YAML 里或用 `kubectl` 添加的值会保留。已经设置过的密钥，字段会是空的。留空会沿用原来的密钥，粘贴新的就会替换。
 
 组件的命名空间会设置为 Zeabur Catalog 为组件声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
 
@@ -203,13 +203,15 @@ Zeabur OSS 会用你的账号，在 CrowdSec 的 Pod 里运行它的 `cscli` 命
 
 不是 Zeabur 开源版安装的组件，请用当初安装的文件或工具移除，例如 `kubectl delete -f`、`helm uninstall`、Flux 或 Argo CD。
 
+准备移除 Local Path Provisioner 时，先查看哪些磁盘还在使用它。不同存储类的磁盘可能共用这个组件。如果页面提示无法确认，先检查磁盘和存储类的配置。
+
 移除前先确认没有东西还在使用它，例如仍有该组件的自定义资源、仍有 Longhorn 的卷，或仍有副本从 zot 拉取镜像。Longhorn 这类保存数据的组件，移除时会连数据一起删除，先备份。
 
 移除后，组件的 Namespace 和卷会保留。有些 Chart 会连 CRD 和这些 CRD 的所有对象一起删除，其他 CRD 会保留。确定用不到留下的内容后，再手动删除。
 
 ## 目录从哪里下载
 
-Zeabur 开源版从 `https://oss-catalog.zeabur.com/v3/` 下载 Zeabur Catalog，手上的版本超过 10 分钟就重新下载。最后下载的版本保存在 Zeabur 开源版所在 Namespace 的 ConfigMap `zeabur-catalog` 中，重启或目录暂时无法访问时仍可使用。组件页会显示当前使用的版本和下载时间。
+Zeabur 开源版从 `https://oss-catalog.zeabur.com/v4/` 下载 Zeabur Catalog，手上的版本超过 10 分钟就重新下载。最后下载的版本保存在 Zeabur 开源版所在 Namespace 的 ConfigMap `zeabur-catalog` 中，重启或目录暂时无法访问时仍可使用。组件页会显示当前使用的版本和下载时间。
 
 如果 Zeabur 开源版下载不到目录，也没有保存的版本，页面会说明原因，并提供**重试**。已安装的组件和所有服务照常运行，只有安装组件时才需要目录。
 
@@ -217,15 +219,15 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v3/` 下载 Zeabur Catalog�
 
 集群无法访问互联网时，自行通过 HTTPS 提供一份目录：
 
-1. 从 [Zeabur Catalog 的发布版本](https://github.com/zeabur-oss/catalog/releases)下载 `api-v3.tar.gz` 并解压，里面是 `v3` 文件夹。
-2. 用任意 Web 服务器提供包含 `v3` 的文件夹，使用 HTTPS，且集群要信任服务器的证书。使用私有 CA 时，参见[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
+1. 从 [Zeabur Catalog 的发布版本](https://github.com/zeabur-oss/catalog/releases)下载 `api-v4.tar.gz` 并解压，里面是 `v4` 文件夹。
+2. 用任意 Web 服务器提供包含 `v4` 的文件夹，使用 HTTPS，且集群要信任服务器的证书。使用私有 CA 时，参见[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
 3. 让 Zeabur 开源版改从镜像下载：
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <版本> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v3/
+     --set catalog.url=https://catalog.example.internal/v4/
    ```
 
 地址必须以 `https://` 开头。目录只说明要安装哪些 Chart 和镜像，helm-controller 和节点仍会从原来的镜像仓库拉取，所以这些也需要准备镜像。
