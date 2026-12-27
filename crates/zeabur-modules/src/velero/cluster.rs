@@ -2042,13 +2042,10 @@ mod tests {
                 .as_deref(),
             Some("default")
         );
-        let short = run(
-            "Completed",
-            json!({"progress":{"itemsBackedUp":2,"totalItems":3}}),
-        );
+        let stale = json!({"progress": {"itemsBackedUp": 2, "totalItems": 3}});
         assert_eq!(
-            backup(&short, &bytes, &[]).outcome,
-            Outcome::PartiallyFailed
+            backup(&run("Completed", stale), &bytes, &[]).outcome,
+            Outcome::Succeeded
         );
         assert_eq!(done.schedule.as_deref(), Some("zeabur"));
         assert_eq!(done.namespaces, Vec::<String>::new());

@@ -136,17 +136,11 @@ fn may_hold(read: &Read, name: &str, targets: Vec<Target>) -> Unread {
     }
 }
 
-/// A finished backup can still have skipped objects.
+/// A finished backup can still have errors. `status.progress` is no evidence: it can be stale.
 fn backup_outcome(backup: &Backup) -> Outcome {
     let status = backup.status.as_ref();
-    let progress = status.and_then(|s| s.progress.as_ref());
-    let short = progress
-        .and_then(|p| p.items_backed_up.zip(p.total_items))
-        .is_some_and(|(done, total)| done < total);
     match status.and_then(|s| s.phase.as_ref()) {
-        Some(BackupPhase::Completed)
-            if short || status.and_then(|s| s.errors).unwrap_or_default() > 0 =>
-        {
+        Some(BackupPhase::Completed) if status.and_then(|s| s.errors).unwrap_or_default() > 0 => {
             Outcome::PartiallyFailed
         }
         Some(BackupPhase::Completed) => Outcome::Succeeded,
