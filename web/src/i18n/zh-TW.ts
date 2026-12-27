@@ -984,6 +984,7 @@ export const zhTW: Messages = {
   "builds.word.cancelled": "建置已取消",
   "builds.word.none": "尚未建置",
   "builds.word.sourceFailed": "無法取得程式碼",
+  "builds.word.notAllowed": "還不能建置",
   "builds.word.builderMissing": "找不到建置器",
   "builds.word.retrying": "重試中",
   "builds.rejected.deployKey":
@@ -1149,6 +1150,8 @@ export const zhTW: Messages = {
     "建置器無法登入映像檔倉庫。請叢集管理員補上倉庫的認證資訊。",
   "builds.reason.Timeout": "建置逾時，已中止。可以重新建置，如果仍然逾時，就減少建置的內容。",
   "builds.reason.BuildFailed": "建置過程中發生錯誤。展開詳細資料，檢視出錯的步驟。",
+  "builds.reason.NamespaceNotAllowed":
+    "要先由管理員在叢集頁的「建議」允許這個專案建置，再重新建置。",
   "builds.reason.InfraError": "建置中途中斷，可以重新建置。",
   "builds.reason.BuildkitdNotStarted":
     "建置引擎未能啟動，現在重新建置也不會成功。原因請見下方詳細資料。",
@@ -1526,6 +1529,8 @@ export const zhTW: Messages = {
   "clusterTools.about":
     "終端機內含 kubectl 和 helm，會以你的身分操作整個叢集。kubectl 預設使用 default Namespace。終端機在暫時的容器中執行，用完後容器會被刪除。",
   "clusterTools.tab": "叢集",
+  "buildPermissions.lead": "允許 Zeabur Builder 在下列專案建置。叢集層級的權限會維持原樣。",
+  "buildPermissions.done": "沒有需要補上建置權限的專案。",
   "storeFence.title": "只讓儲存服務自己的元件、Zeabur 開源版和 Zeabur Proxy 連線",
   "storeFence.what": "規劃儲存服務的連線規則（NetworkPolicy）",
   "storeFence.lead":
@@ -2093,6 +2098,10 @@ export const zhTW: Messages = {
   "confirm.createProject": "建立專案的 Namespace。其中的服務可以用 root 身分執行，但無法存取主機。",
   "confirm.adopt": "為 Namespace 加上專案標籤，其中的物件都不會改變。",
   "confirm.unadopt": "這個 Namespace 不再顯示為專案，其中的物件都不會刪除。",
+  "confirm.allowBuilds": "允許 Zeabur Builder 在這個專案建置。",
+  "confirm.adoptWithBuilds": "為 Namespace 加上專案標籤，並允許 Zeabur Builder 在這個專案建置。",
+  "confirm.unadoptWithBuilds":
+    "移除專案標籤和 zeabur-builder RoleBinding。Namespace 裡的服務和資料都會保留。",
   "confirm.deleteProject":
     "刪除專案的 Namespace 及其中所有內容，效果與 kubectl delete namespace 相同。刪除後無法復原。",
   "confirm.forceDeleteProject":
@@ -2695,6 +2704,8 @@ export const zhTW: Messages = {
     "你沒有權限檢視這個專案的所有建置，所以這個服務的建置設定可能會留下。如果有留下，請叢集管理員刪除。",
   "warn.gatewaysUnknown":
     "無法讀取 Gateway，請確認這個網域使用的 Gateway 有接聽程式（listener）可以接收它的流量。",
+  "warn.builderRoleUnknown": "無法確認 Zeabur Builder 的權限，這次會維持原樣。",
+  "warn.buildsPermissionDenied": "需要管理員允許這個專案建置。",
   "warn.networkPolicyUnknown":
     "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3202,6 +3213,7 @@ export const zhTW: Messages = {
       ? `${names.length} 個${{ service: "服務", project: "專案", object: "物件" }[noun]}`
       : names.join("、"),
   "gap.names": (names, why) => `${names}：${why}`,
+  "gap.allowBuilds": "允許建置",
   "gap.limitConnections": "限制連線",
   "gap.turnOn": "開啟檢查",
   "gap.look": "檢視",

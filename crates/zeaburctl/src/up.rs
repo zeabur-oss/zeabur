@@ -632,9 +632,15 @@ async fn wait_for_token(
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(Failure::failed(
-                "Zeabur Builder did not answer the upload token request.",
-            ));
+            let not_allowed = named(&builds, service)
+                .and_then(|b| b.build.problem.as_ref())
+                .is_some_and(|p| p.reason.as_deref() == Some("NamespaceNotAllowed"));
+            return Err(Failure::failed(if not_allowed {
+                "An administrator must allow builds in this project first, under Suggestions on \
+                 the cluster page. Then upload again."
+            } else {
+                "Zeabur Builder did not answer the upload token request."
+            }));
         }
         tokio::time::sleep(timing.poll).await;
     }
@@ -922,6 +928,35 @@ mod tests {
                 | WriteBody::Delete(_) => None,
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn an_upload_to_a_project_without_build_permission_says_who_can_allow_it() {
+        let cluster = cluster();
+        with_build(&cluster, &json!({"type": "archive", "archive": {}}));
+        cluster.update(|s| {
+            let build = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.data["spec"]["builderRef"] == "railpack");
+            build.unwrap().data["status"] = json!({"conditions": [{"type": "SourceReady",
+                "status": "False", "reason": "NamespaceNotAllowed", "message": "bind the role",
+                "lastTransitionTime": "2026-12-18T00:00:00Z"}]});
+        });
+        let timing = Timing {
+            poll: Duration::from_millis(5),
+            wait: Duration::from_millis(20),
+        };
+        let refused = wait_for_token(&local(&cluster), "shop", "site", "up-2", timing)
+            .await
+            .unwrap_err();
+        assert!(
+            refused
+                .detail
+                .contains("An administrator must allow builds"),
+            "{}",
+            refused.detail
+        );
     }
 
     /// The digest is applied before the run is looked up, so a read that fails then leaves the

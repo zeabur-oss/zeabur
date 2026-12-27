@@ -225,7 +225,7 @@ export function notReadyMessage(build: Build): string | undefined {
 }
 
 export interface SourceTrouble {
-  as: "retrying" | "builderMissing" | "sourceFailed" | "notReady"
+  as: "retrying" | "builderMissing" | "notAllowed" | "sourceFailed" | "notReady"
   /** The key the Git host refused. */
   refused?: NonNullable<Build["rejectedCredentials"]>
   message?: string
@@ -243,9 +243,16 @@ export function sourceTrouble(build: Build, latest?: BuildRun): SourceTrouble | 
 }
 
 function troubleKind(problem: NonNullable<Build["problem"]>): SourceTrouble["as"] {
+  if (problem.reason === NOT_ALLOWED) return "notAllowed"
   if (!problem.lasting) return "retrying"
   return problem.condition === "BuilderReady" ? "builderMissing" : "sourceFailed"
 }
+
+/** Zeabur Builder has no permission in the project yet. */
+const NOT_ALLOWED = "NamespaceNotAllowed"
+
+/** A Build that waits for a folder it can't take yet. */
+export const uploadBlocked = (build: Build) => build.problem?.reason === NOT_ALLOWED
 
 const REASON_KEYS = {
   PlanFailed: "builds.reason.PlanFailed",
@@ -253,6 +260,7 @@ const REASON_KEYS = {
   RegistryCredentialsMissing: "builds.reason.RegistryCredentialsMissing",
   Timeout: "builds.reason.Timeout",
   BuildFailed: "builds.reason.BuildFailed",
+  NamespaceNotAllowed: "builds.reason.NamespaceNotAllowed",
   InfraError: "builds.reason.InfraError",
   BuildkitdNotStarted: "builds.reason.BuildkitdNotStarted",
   QuotaExceeded: "builds.reason.QuotaExceeded",

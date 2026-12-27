@@ -984,6 +984,7 @@ export const zhCN: Messages = {
   "builds.word.cancelled": "构建已取消",
   "builds.word.none": "尚未构建",
   "builds.word.sourceFailed": "无法获取源代码",
+  "builds.word.notAllowed": "还不能构建",
   "builds.word.builderMissing": "找不到构建器",
   "builds.word.retrying": "重试中",
   "builds.rejected.deployKey":
@@ -1148,6 +1149,8 @@ export const zhCN: Messages = {
     "构建器无法登录镜像仓库。请集群管理员补上仓库的凭证。",
   "builds.reason.Timeout": "构建超时，已中止。可以重新构建，如果仍然超时，就减少构建的内容。",
   "builds.reason.BuildFailed": "构建过程中出错。展开详细信息，查看出错的步骤。",
+  "builds.reason.NamespaceNotAllowed":
+    "需要管理员先在集群页的“建议”中允许这个项目构建，再重新构建。",
   "builds.reason.InfraError": "构建中途中断，可以重新构建。",
   "builds.reason.BuildkitdNotStarted":
     "构建引擎未能启动，现在重新构建也不会成功。原因见下方详细信息。",
@@ -1524,6 +1527,8 @@ export const zhCN: Messages = {
   "clusterTools.about":
     "终端内含 kubectl 和 helm，会以你的身份操作整个集群。kubectl 默认使用 default Namespace。终端在临时容器中运行，用完后容器会被删除。",
   "clusterTools.tab": "集群",
+  "buildPermissions.lead": "允许 Zeabur Builder 在以下项目中构建。集群级权限保持不变。",
+  "buildPermissions.done": "没有需要补充构建权限的项目。",
   "storeFence.title": "只让存储服务自己的组件、Zeabur 开源版和 Zeabur Proxy 连接",
   "storeFence.what": "规划存储服务的连接规则（NetworkPolicy）",
   "storeFence.lead":
@@ -2088,6 +2093,10 @@ export const zhCN: Messages = {
   "confirm.createProject": "创建项目的 Namespace。其中的服务可以用 root 身份运行，但无法访问主机。",
   "confirm.adopt": "为 Namespace 加上项目标签，其中的对象都不会改变。",
   "confirm.unadopt": "这个 Namespace 不再显示为项目，其中的对象都不会删除。",
+  "confirm.allowBuilds": "允许 Zeabur Builder 在这个项目中构建。",
+  "confirm.adoptWithBuilds": "为 Namespace 添加项目标签，并允许 Zeabur Builder 在这个项目中构建。",
+  "confirm.unadoptWithBuilds":
+    "移除项目标签和 zeabur-builder RoleBinding。Namespace 中的服务和数据都会保留。",
   "confirm.deleteProject":
     "删除项目的 Namespace 及其中的所有内容，效果与 kubectl delete namespace 相同。删除后无法恢复。",
   "confirm.forceDeleteProject":
@@ -2687,6 +2696,8 @@ export const zhCN: Messages = {
     "你没有权限查看这个项目的所有构建，所以这个服务的构建设置可能会留下。如果有留下，请集群管理员删除。",
   "warn.gatewaysUnknown":
     "无法读取 Gateway，请确认这个域名使用的 Gateway 有监听器（listener）可以接收它的流量。",
+  "warn.builderRoleUnknown": "无法确认 Zeabur Builder 的权限，这次会保持原样。",
+  "warn.buildsPermissionDenied": "需要管理员允许这个项目构建。",
   "warn.networkPolicyUnknown":
     "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3194,6 +3205,7 @@ export const zhCN: Messages = {
       ? `${names.length} 个${{ service: "服务", project: "项目", object: "对象" }[noun]}`
       : names.join("、"),
   "gap.names": (names, why) => `${names}：${why}`,
+  "gap.allowBuilds": "允许构建",
   "gap.limitConnections": "限制连接",
   "gap.turnOn": "开启检查",
   "gap.look": "查看",

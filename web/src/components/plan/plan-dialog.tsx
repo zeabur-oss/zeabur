@@ -98,7 +98,7 @@ function sayPlan(
   const description = describe(t, ask, plan, podsOf, mountsOf, startOf)
   const deletion = projectDeletionOf(plan.warnings)
   const intro = ask.summary?.rows
-    ? (ask.summary.intro?.(plan.preview) ?? ask.summary.lines.join(t("common.gap")))
+    ? (ask.summary.intro?.(plan) ?? ask.summary.lines.join(t("common.gap")))
     : deletion && t("deletion.intro")
   if (intro === undefined) return { description }
   const { action } = ask.summary ?? description
@@ -980,15 +980,24 @@ function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
   return { text: warningSentence(t, warning), names: cut ? all : undefined }
 }
 
-type UnreadWarning = Extract<
+type PlainWarning = Extract<
   Schemas.PlanWarning,
-  { type: "nodeCapacityUnknown" | "networkPolicyUnknown" | "gatewaysUnknown" }
+  {
+    type:
+      | "nodeCapacityUnknown"
+      | "networkPolicyUnknown"
+      | "gatewaysUnknown"
+      | "builderRoleUnknown"
+      | "buildsPermissionDenied"
+  }
 >
 
-/** Part of the plan was not decided, because what decides it could not be read. */
-const isUnread = (warning: Schemas.PlanWarning): warning is UnreadWarning =>
+/** One sentence without a name in it. */
+const isPlain = (warning: Schemas.PlanWarning): warning is PlainWarning =>
   warning.type === "nodeCapacityUnknown" ||
   warning.type === "networkPolicyUnknown" ||
+  warning.type === "builderRoleUnknown" ||
+  warning.type === "buildsPermissionDenied" ||
   warning.type === "gatewaysUnknown"
 
 function warningText(
@@ -999,7 +1008,7 @@ function warningText(
   >,
 ): Said {
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
-  if (isUnread(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
+  if (isPlain(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
   switch (warning.type) {
     case "deletesDependents":
       return namedText(
@@ -1083,7 +1092,7 @@ function warningSentence(
         | "recreated"
         | "deletesProject"
         | "removesFinalizers"
-        | UnreadWarning["type"]
+        | PlainWarning["type"]
     }
   >,
 ): string {
