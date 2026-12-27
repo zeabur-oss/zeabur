@@ -1278,7 +1278,7 @@ export const en = {
   "builds.reason.stopped.ModelKeyMissing":
     "This project has no key for the AI provider. An administrator can add it.",
   "builds.reason.stopped.ModelFailed":
-    "The request to the AI provider failed, so AI couldn't write a Dockerfile. Build again, and if it still fails, ask an administrator to check the model and the API address.",
+    "The request to the AI provider failed, so AI couldn't write a Dockerfile. Build again, and if it still fails, ask an administrator to check the model, the API address and the provider's usage limits.",
   "builds.reason.stopped.NoAppFound":
     "AI found no app to build here. Check the root directory in Build settings, or add a Dockerfile to the project.",
   "builds.reason.stopped.SeveralApps":

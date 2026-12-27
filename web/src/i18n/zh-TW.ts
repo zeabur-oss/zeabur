@@ -1170,7 +1170,7 @@ export const zhTW: Messages = {
   "builds.reason.OutOfMemory": "建置時記憶體不足。調高專案的建置記憶體，或減少需要建置的內容。",
   "builds.reason.stopped.ModelKeyMissing": "這個專案沒有 AI 服務商的金鑰，可以請管理員加入。",
   "builds.reason.stopped.ModelFailed":
-    "向 AI 服務商傳送的要求失敗，AI 無法寫出 Dockerfile。可以重新建置，如果仍然失敗，就請管理員確認模型和 API 位址。",
+    "向 AI 服務商傳送的要求失敗，AI 無法寫出 Dockerfile。可以重新建置，如果仍然失敗，就請管理員確認模型、API 位址，以及服務商的用量上限。",
   "builds.reason.stopped.NoAppFound":
     "AI 找不到可以建置的應用程式。確認建置設定裡的根目錄，或在專案中加入 Dockerfile。",
   "builds.reason.stopped.SeveralApps": "這裡有多個應用程式。在建置設定的根目錄填入要建置的資料夾。",

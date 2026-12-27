@@ -1169,7 +1169,7 @@ export const zhCN: Messages = {
   "builds.reason.OutOfMemory": "构建时内存不足。调高项目的构建内存，或减少需要构建的内容。",
   "builds.reason.stopped.ModelKeyMissing": "这个项目没有 AI 服务商的密钥，可以请管理员添加。",
   "builds.reason.stopped.ModelFailed":
-    "向 AI 服务商发送的请求失败，AI 无法写出 Dockerfile。可以重新构建，如果仍然失败，就请管理员确认模型和 API 地址。",
+    "向 AI 服务商发送的请求失败，AI 无法写出 Dockerfile。可以重新构建，如果仍然失败，就请管理员确认模型、API 地址，以及服务商的用量上限。",
   "builds.reason.stopped.NoAppFound":
     "AI 找不到可以构建的应用。确认构建设置里的根目录，或在项目中添加 Dockerfile。",
   "builds.reason.stopped.SeveralApps": "这里有多个应用。在构建设置的根目录填入要构建的文件夹。",
