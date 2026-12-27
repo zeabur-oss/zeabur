@@ -95,6 +95,24 @@ impl Https {
         Self { client, reach }
     }
 
+    /// [`Self::new`] for hosts that a person types, such as an image's registry.
+    ///
+    /// In the cluster, every failed connection to an address that is not public gives the same
+    /// answer after the same time, and the reason goes to the log. On the person's own computer
+    /// each failure says its reason.
+    #[must_use]
+    pub fn for_typed_hosts(reach: Reach, tls: &Arc<rustls::ClientConfig>) -> Self {
+        let connector = connector_with(reach, tls, Proxies::from_env());
+        let connector = match reach {
+            Reach::Any => connector,
+            Reach::Public => connector.alike(connect::ALIKE),
+        };
+        Self {
+            client: pooled(connector, IDLE),
+            reach,
+        }
+    }
+
     /// Which addresses this client may connect to.
     #[must_use]
     pub const fn reach(&self) -> Reach {

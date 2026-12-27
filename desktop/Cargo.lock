@@ -6822,6 +6822,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
+ "tracing",
 ]
 
 [[package]]

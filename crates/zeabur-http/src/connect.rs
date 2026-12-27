@@ -7,6 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use http::Uri;
 use hyper::rt::{Read, ReadBufCursor, Write};
@@ -20,10 +21,10 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::site::private;
-use crate::{DEADLINE, Reach, allowed, counted};
+use crate::{DEADLINE, Reach, allowed, counted, describe};
 
 /// How long an address has to connect before the next one is tried alongside it.
-const STAGGER: std::time::Duration = std::time::Duration::from_millis(250);
+const STAGGER: Duration = Duration::from_millis(250);
 
 /// How much of a proxy's answer to `CONNECT` is read before giving up.
 const PROXY_HEAD_LIMIT: usize = 16 * 1024;
@@ -62,7 +63,7 @@ impl Proxies {
 
 /// How long a tunnel has to open, with the target's name resolved. Less than [`DEADLINE`], so that
 /// a proxy that is late is known as the reason.
-const TUNNEL: std::time::Duration = std::time::Duration::from_secs(4);
+const TUNNEL: Duration = Duration::from_secs(4);
 
 /// The proxy did not open a tunnel, which says nothing about the target.
 #[derive(Debug)]
@@ -110,7 +111,18 @@ pub struct Connector {
     /// Where a site is served, by address or name. When given, `Reach::Public` allows a private
     /// address only when it is one of these.
     served: Option<Arc<[String]>>,
+    /// How long a failed connection to an address that is not public takes. When given, all of
+    /// them fail with [`UNREAD`] after this time.
+    alike: Option<Duration>,
 }
+
+/// How long each failed connection of [`Connector::alike`] takes. This is less than [`DEADLINE`],
+/// so that the caller's own limit does not answer first.
+pub(crate) const ALIKE: Duration = Duration::from_secs(4);
+
+/// What a failed connection of [`Connector::alike`] says.
+pub(crate) const UNREAD: &str =
+    "Zeabur could not read from this address. The reason is in the log of Zeabur's server.";
 
 /// A connector that connects where `reach` allows, trusts what `tls` trusts, and uses the proxy
 /// the environment names.
@@ -132,6 +144,7 @@ pub fn connector_with(
         proxies,
         resolve: system_resolver(),
         served: None,
+        alike: None,
     }
 }
 
@@ -153,6 +166,13 @@ impl Connector {
     /// to it now.
     pub(crate) fn served_on(mut self, served: Vec<String>) -> Self {
         self.served = Some(served.into());
+        self
+    }
+
+    /// Makes every failed connection to an address that is not public look the same: it says
+    /// [`UNREAD`] after `time`, and the reason goes to the log. For hosts that a person types.
+    pub(crate) const fn alike(mut self, time: Duration) -> Self {
+        self.alike = Some(time);
         self
     }
 
@@ -222,7 +242,46 @@ impl Connector {
             .map(|h| h.trim_start_matches('[').trim_end_matches(']').to_owned())
             .ok_or_else(|| io::Error::other("the URL has no host"))?;
         let port = uri.port_u16().unwrap_or(if https { 443 } else { 80 });
-        let tcp = match self.route(&host, &uri) {
+        let Some(time) = self.alike else {
+            return self.open_to(&uri, https, host, port).await;
+        };
+        let targets = self.targets(&host, port).await?;
+        let public = targets.iter().all(|a| is_public(a.ip()));
+        // The name is resolved once, so the addresses looked at here are the ones connected to.
+        let this = self.clone().resolved(host.clone(), targets);
+        if public {
+            return this.open_to(&uri, https, host, port).await;
+        }
+        let end = Instant::now() + time;
+        let opened = tokio::time::timeout_at(end, this.open_to(&uri, https, host.clone(), port));
+        let reason = match opened.await {
+            Ok(Ok(connection)) => return Ok(connection),
+            Ok(Err(error)) => describe(&error),
+            Err(_elapsed) => "no answer in time".to_owned(),
+        };
+        tracing::info!(%host, port, %reason, "could not connect to a host that a person named");
+        tokio::time::sleep_until(end).await;
+        Err(io::Error::other(UNREAD))
+    }
+
+    /// Answers `host` with `addresses`, and asks the resolver for any other name, such as the
+    /// proxy's.
+    fn resolved(mut self, host: String, addresses: Vec<SocketAddr>) -> Self {
+        let other = Arc::clone(&self.resolve);
+        self.resolve = Arc::new(move |name, port| {
+            if name == host {
+                let addresses = addresses.clone();
+                Box::pin(async move { Ok(addresses) })
+            } else {
+                other(name, port)
+            }
+        });
+        self
+    }
+
+    /// The connection to `host`, with TLS for `https`.
+    async fn open_to(&self, uri: &Uri, https: bool, host: String, port: u16) -> io::Result<Conn> {
+        let tcp = match self.route(&host, uri) {
             None => self.dial(&host, port).await?,
             Some(proxy) => self.tunnel(&proxy, &host, port).await?,
         };
@@ -385,6 +444,11 @@ fn late(message: String) -> io::Error {
 
 fn refused(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, message)
+}
+
+/// Whether `ip` is an address on the public internet, as far as Zeabur tells them apart.
+const fn is_public(ip: IpAddr) -> bool {
+    allowed(Reach::Public, ip) && !private(ip)
 }
 
 /// Whether `host` names this machine or its link: a name under `localhost`, or a loopback,

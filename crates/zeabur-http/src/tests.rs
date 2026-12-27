@@ -817,3 +817,74 @@ async fn a_redirect_of_a_site_is_its_answer() {
     let url = format!("https://{address}/to/file");
     assert_eq!(ask(&sites, &url, &[]).await, Ok(302));
 }
+
+/// What a request to `https://registry.test:<port>` says when it fails, and how long that took. The
+/// name leads to this machine, which is not a public address.
+async fn failure_at(port: u16, alike: Option<Duration>) -> (String, Duration) {
+    let connector = connector_with(Reach::Any, &tls(None).unwrap(), Proxies::none())
+        .resolving(resolving_to("127.0.0.1"));
+    let connector = match alike {
+        Some(time) => connector.alike(time),
+        None => connector,
+    };
+    let client = Https {
+        client: pooled(connector, IDLE),
+        reach: Reach::Any,
+    };
+    let request = Request::get(format!("https://registry.test:{port}/v2/"))
+        .body(Full::default())
+        .unwrap();
+    let start = std::time::Instant::now();
+    let error = client.exchange(request, 1024).await.unwrap_err();
+    (error, start.elapsed())
+}
+
+/// A closed port, one that accepts and says nothing, one that does not speak TLS, and a certificate
+/// that is not trusted.
+#[tokio::test]
+async fn failed_connections_to_a_typed_private_host_look_the_same() {
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plain = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plain_port = plain.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = plain.accept().await {
+            let _sent = stream.write_all(b"220 ready\r\n").await;
+        }
+    });
+    let untrusted = zeabur_test_support::tls::serve().await.port();
+    let time = Duration::from_millis(400);
+    for port in [
+        closed,
+        silent.local_addr().unwrap().port(),
+        plain_port,
+        untrusted,
+    ] {
+        let (error, took) = failure_at(port, Some(time)).await;
+        assert_eq!(error, connect::UNREAD);
+        assert!(took >= time, "answered after {took:?}");
+    }
+    let (told, _) = failure_at(closed, None).await;
+    assert_ne!(told, connect::UNREAD);
+}
+
+/// The name is resolved once: an answer that changes between two lookups changes nothing.
+#[tokio::test]
+async fn a_typed_host_is_connected_to_where_it_was_looked_at() {
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    let resolve: Resolver = Arc::new(move |_host, port| {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move { Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))]) })
+    });
+    let connector = connector_with(Reach::Any, &tls(None).unwrap(), Proxies::none())
+        .resolving(resolve)
+        .alike(Duration::from_millis(50));
+    let client: Client<_, Full<Bytes>> = pooled(connector, IDLE);
+    let uri = "https://registry.test:1/v2/".parse().unwrap();
+    assert!(client.get(uri).await.is_err());
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

@@ -22,6 +22,7 @@ rustls-platform-verifier.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "time", "io-util"] }
 tokio-rustls.workspace = true
 tower.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 zeabur-test-support = { workspace = true, features = ["tls"] }

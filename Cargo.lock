@@ -4090,6 +4090,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
+ "tracing",
  "zeabur-test-support",
 ]
 

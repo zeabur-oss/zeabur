@@ -15,6 +15,9 @@
 //! that the catalog component providing it names in `provides.registry.ca`, read as the person.
 //! Only connections to that registry's host trust it.
 //!
+//! A failed connection to a registry on a private network always gives the same answer (see
+//! [`zeabur_http::Https::for_typed_hosts`]).
+//!
 //! A registry that cannot be read is an answer, not an error: deploying never waits on it.
 //! Answers are kept for a few minutes, per credential.
 
@@ -104,7 +107,7 @@ impl Inspector {
         trusted_ca: Option<Vec<u8>>,
     ) -> Self {
         let transport: Arc<dyn Transport> = match tls {
-            Ok(tls) => Arc::new(zeabur_http::Https::new(reach, tls)),
+            Ok(tls) => Arc::new(zeabur_http::Https::for_typed_hosts(reach, tls)),
             Err(error) => Arc::new(Broken(error.clone())),
         };
         let mut insecure: Vec<String> = Vec::new();
@@ -138,7 +141,7 @@ impl Inspector {
         match zeabur_http::tls(Some(&bundle)) {
             Ok(tls) => Some(Pinned {
                 host: reference.api_host().to_ascii_lowercase(),
-                trusting: zeabur_http::Https::new(self.reach, &tls),
+                trusting: zeabur_http::Https::for_typed_hosts(self.reach, &tls),
                 other: Arc::clone(&self.transport),
             }),
             Err(error) => {
