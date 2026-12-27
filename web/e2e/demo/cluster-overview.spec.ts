@@ -54,7 +54,7 @@ test("the list of servers stays chosen after a reload", async ({ page }) => {
   await page.reload()
   await expect(page.getByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true")
   const servers = page.getByRole("list", { name: "Servers" })
-  await expect(servers.getByRole("button", { name: "Server terminal on vps-1" })).toBeVisible()
+  await expect(servers.getByRole("button", { name: "Actions for vps-1" })).toBeVisible()
 })
 
 test("a figure that was not read is not zero", async ({ page }) => {
