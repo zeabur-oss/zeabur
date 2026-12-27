@@ -167,10 +167,13 @@ async fn issued_target(
 ) -> Result<Target, ApiError> {
     let registry = BuildRegistry::of(&state.settings, state.pusher.reach())
         .ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::Conflict,
-                "Zeabur has no registry to upload to. Ask an administrator to set builds.registry.",
-            ))
+            // Zeabur on the person's computer keeps no settings of its own.
+            let detail = if state.settings.namespace.is_none() {
+                "Zeabur found no build registry in the ConfigMap zeabur-info in the namespace kube-public. Ask an administrator to set builds.registry, and check that you can read that ConfigMap."
+            } else {
+                "Zeabur has no registry to upload to. Ask an administrator to set builds.registry."
+            };
+            ApiError::from(Problem::new(Kind::Conflict, detail))
         })?
         .map_err(|error| {
             ApiError::from(Problem::new(

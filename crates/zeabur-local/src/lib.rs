@@ -234,7 +234,6 @@ fn app(
         zeabur_api::Options {
             settings,
             used: telemetry.used(),
-            gateway_route: zeabur_api::cluster::s3::Route::PortForward,
             own_terminal,
             ..zeabur_api::Options::default()
         },

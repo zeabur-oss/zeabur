@@ -128,9 +128,7 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 - 資料夾一次顯示 1,000 個檔案，按**載入更多**可以讀取其餘檔案。搜尋只會找已載入的檔案。
 - 資料夾選單的**刪除**會先算出裡面有多少檔案，再全部刪除。
 
-金鑰存在機密變數裡，所以瀏覽檔案需要讀取機密變數的權限；修改檔案還需要修改儲存貯體的權限。缺少其中一項時，分頁會寫出缺少哪個權限。
-
-在 Zeabur Desktop 和 `zeaburctl ui` 裡，Zeabur 開源版跑在你的電腦上，連不到閘道的叢集位址，所以會經由 Kubernetes API 轉發連接埠，就像 `kubectl port-forward`。這還需要專案裡的 `get services`、`list endpointslices` 和 `create pods/portforward` 權限，開發者都有。
+Zeabur 開源版會用你自己的權限，經由 Kubernetes API 連到閘道，就像 `kubectl port-forward`，所以瀏覽檔案需要專案裡的 `get services`、`list endpointslices` 和 `create pods/portforward` 權限。金鑰存在機密變數裡，因此也需要讀取機密變數的權限。修改檔案還需要修改儲存貯體的權限。這些權限開發者都有，缺少其中一項時，分頁會寫出缺少哪個權限。
 
 ## 保留檔案與修改設定
 

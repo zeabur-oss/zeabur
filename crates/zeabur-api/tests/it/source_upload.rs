@@ -403,18 +403,25 @@ mod tests {
         assert!(!heard(&registry).is_empty());
     }
 
+    /// In the cluster the setting is missing. On the person's computer Zeabur reads it from
+    /// `zeabur-info`, so the answer names that ConfigMap.
     #[tokio::test]
     async fn without_a_registry_set_nothing_is_uploaded() {
         let (address, registry) = serve_registry().await;
-        let app = TestApi::new(&cluster(&address, "u1")).router();
-        let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-        assert!(
-            answer["detail"]
-                .as_str()
-                .unwrap()
-                .contains("builds.registry")
-        );
+        for (namespace, named) in [(Some("zeabur"), false), (None, true)] {
+            let settings = zeabur_api::Settings {
+                namespace: namespace.map(str::to_owned),
+                ..zeabur_api::Settings::default()
+            };
+            let app = TestApi::new(&cluster(&address, "u1"))
+                .with_settings(settings)
+                .router();
+            let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+            let detail = answer["detail"].as_str().unwrap();
+            assert!(detail.contains("builds.registry"), "{detail}");
+            assert_eq!(detail.contains("zeabur-info"), named, "{detail}");
+        }
         assert_eq!(heard(&registry), Vec::<String>::new());
     }
 
