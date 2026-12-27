@@ -165,7 +165,16 @@
             nativeBuildInputs =
               old.nativeBuildInputs
               ++ [ pkgs.cargo-tauri ]
-              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (
+                with pkgs;
+                [
+                  pkg-config
+                  # scripts/ci/desktop-launch.sh starts the app on a display and a bus of its own.
+                  dbus
+                  xdotool
+                  xvfb-run
+                ]
+              );
             buildInputs =
               old.buildInputs
               ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (

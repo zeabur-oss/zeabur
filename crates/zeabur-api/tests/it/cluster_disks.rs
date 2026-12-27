@@ -295,6 +295,26 @@ mod tests {
         );
     }
 
+    /// A mounted claim is that claim alone, and a claim template is its replicas' claims alone.
+    #[tokio::test]
+    async fn claims_with_similar_names_stay_separate_disks() {
+        let cluster = shop(&["data", "data-db-0", "shared", "shared-web-0"]);
+        add(&cluster, stateful_set("db", "postgres:18", None));
+        let mut web = stateful_set("web", "nginx", None);
+        web["spec"]["volumeClaimTemplates"] = json!([]);
+        web["spec"]["template"] = template("shared");
+        add(&cluster, web);
+        assert_eq!(
+            uses(&answer(&cluster).await),
+            found(&[
+                ("shop", "data-db-0", "service"),
+                ("shop", "shared", "service"),
+                ("shop", "data", "other"),
+                ("shop", "shared-web-0", "other"),
+            ])
+        );
+    }
+
     #[tokio::test]
     async fn a_disk_without_a_service_says_whether_an_unfinished_pod_mounts_it() {
         let cluster = shop(&["data"]);

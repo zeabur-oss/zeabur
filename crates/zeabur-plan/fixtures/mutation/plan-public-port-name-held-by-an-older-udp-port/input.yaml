@@ -31,7 +31,7 @@ metadata:
   name: dns-public-53
   namespace: demo
   resourceVersion: "7"
-  labels: {app.kubernetes.io/name: dns}
+  labels: {app.kubernetes.io/name: dns, zeabur.com/service: dns}
 spec:
   type: LoadBalancer
   selector: {app: dns}
