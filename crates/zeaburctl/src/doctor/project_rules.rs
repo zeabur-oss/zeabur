@@ -494,20 +494,18 @@ impl Reader<'_> {
     /// Names each TLS Secret of a project whose certificate is for a domain of the system.
     async fn certificates(&mut self, system: &BTreeSet<String>) {
         let secrets = ResourceRef::of::<Secret>();
-        let projects = &self.projects;
-        let read = self
-            .cluster
-            .list_reduced(&secrets, None, LIMIT, |secret: SecretName| {
-                let namespace = secret.metadata.namespace?;
-                (secret.type_ == "kubernetes.io/tls" && projects.contains(&namespace))
-                    .then_some((namespace, secret.metadata.name?))
-            })
-            .await;
-        let names = match read {
-            Ok(read) => read.unwrap_or_default().items,
+        let read = self.cluster.list_raw(&secrets, None).await;
+        let read = match read.and_then(|list| list.typed::<SecretName>()) {
+            Ok(read) => read,
             Err(error) => return self.missed(&secrets, error),
         };
-        for (namespace, name) in names.into_iter().flatten() {
+        let names: Vec<_> = read
+            .into_iter()
+            .filter(|secret| secret.type_ == "kubernetes.io/tls")
+            .filter_map(|secret| Some((secret.metadata.namespace?, secret.metadata.name?)))
+            .filter(|(namespace, _)| self.projects.contains(namespace))
+            .collect();
+        for (namespace, name) in names {
             let values = match self.cluster.reveal_secret(&namespace, &name).await {
                 Ok(values) => values,
                 Err(error) if error.is_not_found() => continue,

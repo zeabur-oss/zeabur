@@ -124,11 +124,18 @@ fi
 # An administrator may, and what is there already stays.
 jq --arg ns "$project" '.metadata = {name: "old", namespace: $ns}' \
   <<<"$(service '{"externalIPs": ["192.0.2.1"]}')" | kubectl apply -f - >/dev/null
+keys=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=e2e -addext subjectAltName=DNS:zeabur.localhost \
+  -keyout "$keys/tls.key" -out "$keys/tls.crt" 2>/dev/null
+kubectl -n "$project" create secret tls old --cert="$keys/tls.crt" --key="$keys/tls.key" >/dev/null
+rm -r "$keys"
 "$root/target/debug/zeaburctl" doctor --output json >"${TMPDIR:-/tmp}/project-rules.json" || true
-jq -e --arg found "Service $project/old has externalIPs" \
-  'any(.checks[]; .name == "project-rules" and .status == "warning" and (.findings | index($found)))' \
+jq -e --arg service "Service $project/old has externalIPs" --arg secret "Secret $project/old has a certificate" \
+  '.checks[] | select(.name == "project-rules") | .status == "warning"
+    and (.findings | index($service) and any(startswith($secret)) and all(contains("could not read") | not))' \
   "${TMPDIR:-/tmp}/project-rules.json" >/dev/null || {
-  echo "error: zeaburctl doctor doesn't name the older Service" >&2
+  echo "error: zeaburctl doctor doesn't name the older Service and certificate" >&2
+  cat "${TMPDIR:-/tmp}/project-rules.json" >&2
   exit 1
 }
 kubectl "${developer[@]}" label service old zeabur.com/e2e=kept >/dev/null

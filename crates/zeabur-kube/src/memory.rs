@@ -1611,6 +1611,12 @@ impl Cluster for MemoryCluster {
         each: &'a mut EachObject<'a>,
     ) -> Answer<'a, Option<bool>> {
         Box::pin(async move {
+            // As a real cluster's: this read does not hide the values.
+            if resource.is_secret() {
+                return Err(ClusterError::Decode(
+                    "Secrets are read with their values hidden".to_owned(),
+                ));
+            }
             // StorageClasses are served without being among the built-in kinds.
             let class = resource.group == "storage.k8s.io";
             if !class && !self.lock()?.serves(&resource.api_version()) {
