@@ -37,6 +37,9 @@ mod tests {
         unsigned: usize,
         /// Copies, then breaks off the answer to `CopyObject` halfway.
         broken_copy: bool,
+        unfinished: Option<&'static str>,
+        lost_completion: bool,
+        copy_reply: Option<&'static str>,
         /// Answers `HeadObject` with a 503.
         broken_head: bool,
         /// Answers a listing with this status and a body longer than `MAX_ANSWER`.
@@ -209,6 +212,9 @@ mod tests {
                         .unwrap()
                         .1
                         .into_owned();
+                    if let Some(reply) = held.copy_reply {
+                        return xml(reply.to_owned());
+                    }
                     let object = held.objects[&source].clone();
                     held.objects.insert(key.to_owned(), object);
                     if held.broken_copy {
@@ -224,7 +230,7 @@ mod tests {
                         return Body::from_stream(half).into_response();
                     }
                     return xml(
-                        "<CopyObjectResult><ETag>\"x\"</ETag></CopyObjectResult>".to_owned()
+                        "<?xml version='1.0'?>\n<s:CopyObjectResult xmlns:s='http://s3.amazonaws.com/doc/2006-03-01/'><s:ETag>&quot;x&quot;</s:ETag></s:CopyObjectResult>".to_owned()
                     );
                 }
                 let kind = headers
@@ -344,6 +350,9 @@ mod tests {
             parts.insert(number, body.to_vec());
             return ([("etag", format!("\"etag-{number}\""))], "").into_response();
         }
+        if let Some(reply) = held.unfinished {
+            return xml(reply.to_owned());
+        }
         let Some(parts) = held.uploads.remove(id) else {
             return no_such_upload();
         };
@@ -355,8 +364,14 @@ mod tests {
             (bytes, "application/octet-stream".to_owned()),
         );
         held.assembled.push(key.to_owned());
+        if held.lost_completion {
+            return Body::from_stream(futures_util::stream::once(async {
+                Err::<Bytes, _>(std::io::Error::other("lost reply"))
+            }))
+            .into_response();
+        }
         xml(
-            "<CompleteMultipartUploadResult><ETag>\"x\"</ETag></CompleteMultipartUploadResult>"
+            "  <CompleteMultipartUploadResult xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><ETag>&quot;x&quot;</ETag></CompleteMultipartUploadResult>"
                 .to_owned(),
         )
     }
@@ -782,6 +797,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_move_requires_the_copy_result_before_deleting_the_source() {
+        for reply in [
+            "",
+            "<CopyObjectResult>",
+            "<CopyObjectResult><ETag>x</ETag>",
+            "<x:CopyObjectResult><ETag>x</ETag></x:CopyObjectResult>",
+            "<CopyObjectResult/>",
+            "<CopyObjectResult><ETag> </ETag></CopyObjectResult>",
+            "<CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>",
+            "<CopyObjectResult xmlns='urn:other'><ETag>x</ETag></CopyObjectResult>",
+            "<CopyObjectResult><ETag xmlns='urn:other'>x</ETag></CopyObjectResult>",
+            "<CopyObjectResult><ETag>x</ETag></CopyObjectResult><Error/>",
+            "<CopyObjectResult><ETag>x</ETag></CopyObjectResult>junk",
+            "<CopyObjectResult><ETag>x</ETag><Error/></CopyObjectResult>",
+            "<Error><Code>InternalError</Code></Error>",
+            "<s:Error xmlns:s='http://s3.amazonaws.com/doc/2006-03-01/'><s:Code>InternalError</s:Code></s:Error>",
+        ] {
+            let (held, app) = filled().await;
+            held.lock().unwrap().copy_reply = Some(reply);
+            let (status, problem) = json_of(
+                &app,
+                "POST",
+                &format!("{BASE}/moves"),
+                Some(json!({"from": "docs/readme.txt", "to": "new"})),
+            )
+            .await;
+            let store = held.lock().unwrap();
+            assert!(!store.objects.contains_key("new"));
+            assert_eq!(
+                store.objects.get("docs/readme.txt").map(|o| o.0.as_slice()),
+                Some(b"hello".as_slice()),
+                "{reply:?}"
+            );
+            assert_eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{reply:?} {problem}"
+            );
+            let refused = reply.starts_with("<Error") || reply.starts_with("<s:Error");
+            assert_eq!(
+                problem["summary"]["key"],
+                if refused {
+                    "files.copyRefused"
+                } else {
+                    "files.copyUnknown"
+                },
+                "{reply:?} {problem}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_rename_keeps_the_source_when_the_gateway_is_unsure() {
         let (held, app) = filled().await;
         held.lock().unwrap().broken_head = true;
@@ -809,7 +876,10 @@ mod tests {
             moved["detail"].as_str().unwrap().contains("broke off"),
             "{moved}"
         );
-        assert!(held.lock().unwrap().objects.contains_key("docs/readme.txt"));
+        assert_eq!(moved["summary"]["key"], "files.copyUnknown");
+        let store = held.lock().unwrap();
+        assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+        assert_eq!(store.objects["docs/README.md"].0, b"hello");
     }
 
     /// Two people upload one name at the same time, and Zeabur saw it free for both.
@@ -885,6 +955,87 @@ mod tests {
             json_of(&app, "GET", &format!("{BASE}/objects?prefix=long/"), None).await;
         assert_eq!(status, StatusCode::OK, "{page}");
         assert_eq!(page["objects"].as_array().unwrap().len(), 1000);
+    }
+
+    #[tokio::test]
+    async fn an_unconfirmed_upload_keeps_the_object_and_any_pending_parts() {
+        let part = zeabur_api::projects::bucket_files::PART;
+        for reply in [
+            Some(""),
+            Some("<CompleteMultipartUploadResult><ETag>x</ETag>"),
+            Some("<CompleteMultipartUploadResult><ETag>x</Bad></CompleteMultipartUploadResult>"),
+            Some("<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"),
+            Some(
+                "<CompleteMultipartUploadResult xmlns='urn:other'><ETag>x</ETag></CompleteMultipartUploadResult>",
+            ),
+            None,
+        ] {
+            let (held, app) = filled().await;
+            {
+                let mut store = held.lock().unwrap();
+                store.unfinished = reply;
+                store.lost_completion = reply.is_none();
+            }
+            let bytes = vec![b'a'; part + 1];
+            let (status, _, answer) = call(
+                &app,
+                "PUT",
+                &format!("{BASE}/object?key=docs/readme.txt&replace=true"),
+                Body::from(bytes.clone()),
+                &[],
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{reply:?} {answer:?}"
+            );
+            let problem: Value = serde_json::from_slice(&answer).unwrap();
+            assert_eq!(problem["summary"]["key"], "files.uploadUnknown");
+            assert_eq!(problem["fixKey"]["params"]["id"], "upload-1");
+            assert!(problem["detail"].as_str().unwrap().contains("upload-1"));
+            let store = held.lock().unwrap();
+            if reply.is_some() {
+                assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+                assert!(
+                    store.uploads["upload-1"]
+                        .values()
+                        .flatten()
+                        .eq(bytes.iter())
+                );
+            } else {
+                assert!(store.objects["docs/readme.txt"].0 == bytes);
+                assert!(store.uploads.is_empty());
+            }
+            assert!(
+                store.aborted.is_empty(),
+                "an unknown upload must not be aborted"
+            );
+            drop(store);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_completion_aborts_only_the_pending_upload() {
+        let (held, app) = filled().await;
+        held.lock().unwrap().unfinished = Some(
+            "<Error xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Code>InvalidPart</Code></Error>",
+        );
+        let (status, _, answer) = call(
+            &app,
+            "PUT",
+            &format!("{BASE}/object?key=docs/readme.txt&replace=true"),
+            Body::from(vec![b'a'; zeabur_api::projects::bucket_files::PART + 1]),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer:?}");
+        let problem: Value = serde_json::from_slice(&answer).unwrap();
+        assert_eq!(problem["summary"]["key"], "files.uploadRefused");
+        let store = held.lock().unwrap();
+        assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+        assert!(store.uploads.is_empty());
+        assert_eq!(store.aborted, ["upload-1"]);
     }
 
     #[tokio::test]

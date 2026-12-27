@@ -133,7 +133,7 @@ function stepsOf(t: Translate, claim: string, service: string | undefined, own: 
         t("restore.volume.thenStart", service),
       ]
     return own
-      ? [created, t("restore.volume.keepsOwn", service)]
+      ? [created, t("restore.volume.stopFirst", service)]
       : [created, t("restore.volume.unchanged", service), t("restore.volume.thenSwitch", service)]
   }
 }
@@ -154,11 +154,11 @@ function usePlaces(project: string, claim: string, own: Service | undefined) {
   return { places, dialog }
 }
 
-function usePlan(project: string, claim: string, replicas: number | undefined) {
+function usePlan(project: string, claim: string) {
   const t = useT()
   return async ({ backup, into }: RestoreChoice) => {
     const target: Schemas.RestoreTarget =
-      into.type === "new" ? { type: "newClaim", name: into.name } : { type: "claim", replicas }
+      into.type === "new" ? { type: "newClaim", name: into.name } : { type: "claim" }
     const { changes } = await zeabur.planVolumeRestore(project, claim, {
       snapshot: backup?.id ?? "",
       into: target,
@@ -198,15 +198,13 @@ function VolumeRestore({
 }) {
   const t = useT()
   const { restorable, earlier } = storedBackups(read)
-  // Over its own disk only when the page knows which service to stop and start again.
   const own = read.overClaim ? service : undefined
   const { places, dialog } = usePlaces(project, claim, own)
-  // Stopping the service here must not lose how many replicas it had.
-  const [replicas] = useState(service?.replicas?.desired)
-  const plan = usePlan(project, claim, replicas)
+  const plan = usePlan(project, claim)
   return (
     <>
       <RestoreForm
+        key={read.overClaim ? "stopped" : "new"}
         project={project}
         name={service?.name ?? claim}
         moments={restorable.map(momentOf)}
@@ -216,7 +214,7 @@ function VolumeRestore({
           moments: snapshots.map(momentOf),
         }))}
         start={start}
-        into={into}
+        into={own ? into : undefined}
         places={places}
         source={() => (read.schedule ? null : <StoppedSource read={read} />)}
         newName={{
@@ -226,7 +224,7 @@ function VolumeRestore({
           problem: (name) =>
             fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
         }}
-        steps={stepsOf(t, claim, service?.name, !!own)}
+        steps={stepsOf(t, claim, service?.name, read.overClaim != null)}
         missing={(place) =>
           t(place === "current" ? "restore.volume.lost" : "restore.volume.missing")
         }
@@ -360,7 +358,12 @@ function DoneNewRow(props: RowProps) {
   const { project, service, claim, restore, read, onHide } = props
   const t = useT()
   const into = restore.into ?? restore.name
-  const next = read.overClaim ? "restore.volume.onlyOwn" : "restore.volume.switchThenCheck"
+  const next =
+    read.overClaim === false
+      ? "restore.volume.stopFirst"
+      : read.overClaim
+        ? "restore.volume.onlyOwn"
+        : "restore.volume.switchThenCheck"
   return (
     <RestoreRow
       tone="ok"
@@ -368,7 +371,7 @@ function DoneNewRow(props: RowProps) {
       sub={[useFilesFrom(props), service && t(next, service.name)]}
     >
       <HideButton onHide={onHide} />
-      {!service ? null : read.overClaim ? (
+      {!service || read.overClaim === false ? null : read.overClaim ? (
         <RestoreOver {...props} />
       ) : (
         <Swap

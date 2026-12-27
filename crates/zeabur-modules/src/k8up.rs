@@ -63,6 +63,7 @@ use serde_json::Value;
 use zeabur_kube::{DynamicObject, Listed};
 use zeabur_model::Status;
 use zeabur_model::adapters::selector::matches;
+use zeabur_model::kernel::names::REPLICAS;
 
 use self::crd::{
     Backend, Backup, BackupSpec, Condition, ConditionStatus, ConditionType, FolderRestore, Reason,
@@ -424,7 +425,6 @@ pub fn findings(
         };
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            time_zone: None,
             error: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
             name: format!("{namespace}/{object_name}"),
@@ -439,6 +439,7 @@ pub fn findings(
                 .and_then(s3)
                 .map(|(endpoint, _)| endpoint.to_owned()),
             retention: retention(&schedule),
+            ..Schedule::default()
         });
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
@@ -615,9 +616,6 @@ pub struct RestoreView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replicas: Option<i32>,
 }
-
-/// The annotation Zeabur puts on a restore into the claim itself: the replicas the workload had.
-pub const REPLICAS: &str = "zeabur.com/replicas";
 
 /// Each of `objects` as a `K`.
 ///
@@ -841,15 +839,15 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
 }
 
 /// Where a `Restore` writes a snapshot of a claim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RestoreInto<'a> {
     /// A new claim of this name. The files of the claim itself stay.
     NewClaim(&'a str),
-    /// The claim itself: restic deletes the files the snapshot does not have. The workload had
-    /// `replicas`, which the `Restore` notes ([`REPLICAS`]) to start it again with.
+    /// The claim itself: restic deletes the files the snapshot does not have.
     Claim {
-        /// The replicas of the workload before the restore.
-        replicas: i32,
+        /// What the `Restore` notes: the versions reviewed before replacing the files, and the
+        /// replicas to start the workload again with ([`REPLICAS`]).
+        annotations: BTreeMap<String, String>,
     },
 }
 
@@ -884,14 +882,7 @@ pub fn restore(
     let claim = owner.name.as_str();
     let (target, delete, annotations) = match into {
         RestoreInto::NewClaim(target) => (target, None, None),
-        RestoreInto::Claim { replicas } => (
-            claim,
-            Some(true),
-            Some(BTreeMap::from([(
-                REPLICAS.to_owned(),
-                replicas.to_string(),
-            )])),
-        ),
+        RestoreInto::Claim { annotations } => (claim, Some(true), Some(annotations)),
     };
     serde_json::to_value(Restore {
         metadata: ObjectMeta {
@@ -1081,7 +1072,9 @@ mod tests {
                 &uploads,
                 "r",
                 "abc",
-                RestoreInto::Claim { replicas: 2 }
+                RestoreInto::Claim {
+                    annotations: BTreeMap::from([(REPLICAS.to_owned(), "2".to_owned())])
+                }
             )
             .unwrap(),
             json!({
@@ -1156,7 +1149,7 @@ mod tests {
             name: "cache".to_owned(),
             engine: None,
         };
-        let covered = crate::backups::coverage(&[cache], &[found]);
+        let covered = crate::backups::coverage(Timestamp::UNIX_EPOCH, &[cache], &[found]);
         assert_eq!(covered[0].state, crate::backups::CoverageState::Failing);
     }
 

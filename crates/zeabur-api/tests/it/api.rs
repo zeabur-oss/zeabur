@@ -1690,12 +1690,20 @@ mod tests {
         let cluster = cluster();
         let binary = vec![0xFF, 0x00, 0x80, b'\n'];
         cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().secrets[0]
+                .secret
+                .metadata
+                .resource_version = Some("v-read".to_owned());
             s.secret_values
                 .get_mut("shop/db")
                 .unwrap()
                 .insert("blob".to_owned(), binary.clone());
         });
         let secret = get(&cluster, "/api/v1/projects/shop/objects/core/v1/secrets/db").await;
+        assert_eq!(
+            secret.pointer("/origin/resourceVersion"),
+            Some(&json!("v-read"))
+        );
         assert!(secret.get("status").is_none(), "a Secret has no status");
         let yaml = secret["yaml"].as_str().unwrap();
         let value = |key: &str| {

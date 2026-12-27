@@ -35,6 +35,10 @@ pub const LABEL_NOTIFICATION_TEST: &str = "zeabur.com/notification-test";
 /// tools write too, does not tell that Zeabur made it.
 pub const LABEL_SERVICE: &str = "zeabur.com/service";
 
+/// Annotation with the replicas a workload had before it was stopped. The stop writes it, and the
+/// next start removes it. A restore notes the same number.
+pub const REPLICAS: &str = "zeabur.com/replicas";
+
 /// Which container and path a file belongs to.
 pub const KEPT_FILE: &str = "zeabur.com/kept-file";
 

@@ -24,20 +24,26 @@ const Code = lazy(() => import("@/components/files/code").then((m) => ({ default
 
 /** What was typed, beside the text it was typed over; nothing while the file is as it was read. */
 export function useDraft() {
-  const [draft, setDraft] = useState<{ original: string; text: string }>()
+  const [draft, setDraft] = useState<{ original: string; text: string; replaced?: string }>()
   return {
     original: draft?.original,
     text: draft?.text,
+    /** Whether `file`, as read now, is not what was typed over. Right after a save, the read can
+     * still be the text that the save replaced. */
+    stale: (file: string) =>
+      draft !== undefined && file !== draft.original && file !== draft.replaced,
     type: (original: string, text: string) =>
       setDraft((was) => {
         const over = was?.original ?? original
-        return text === toLineFeeds(over) ? undefined : { original: over, text }
+        return text === toLineFeeds(over) ? undefined : { ...was, original: over, text }
       }),
     drop: () => setDraft(undefined),
     /** `text` is now the file's; what was typed since then stays. */
     saved: (text: string, file: string) =>
       setDraft((was) =>
-        was && was.text !== text ? { original: file, text: was.text } : undefined,
+        was && was.text !== text
+          ? { original: file, text: was.text, replaced: was.original }
+          : undefined,
       ),
   }
 }
@@ -77,6 +83,7 @@ export function DocumentShell({
     button?: ReactNode
     label: string
     busy: boolean
+    disabled?: boolean
     run: (original: string, text: string) => void
   }
   /** Said above the text. */
@@ -101,7 +108,11 @@ export function DocumentShell({
                   {t("plan.cancel")}
                 </Button>
                 {save.button ?? (
-                  <Button size="sm" disabled={save.busy} onClick={() => save.run(original, text)}>
+                  <Button
+                    size="sm"
+                    disabled={save.busy || save.disabled}
+                    onClick={() => save.run(original, text)}
+                  >
                     {save.label}
                   </Button>
                 )}

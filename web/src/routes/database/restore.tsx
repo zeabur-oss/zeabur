@@ -19,7 +19,6 @@ import { databaseLink } from "@/lib/place"
 import {
   pointInTime,
   pointServices,
-  possibleGap,
   recoveryRange,
   restoredName,
   restoreKin,
@@ -69,9 +68,14 @@ export function DatabaseRestore({
       place={database.backups.store?.destination ?? undefined}
       range={recoveryRange(database)}
       start={start}
-      note={(_backup, time) => {
-        const gap = time && possibleGap(database, time)
-        return gap && t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
+      note={(backup) => {
+        const gap = database.backups.standing.archiveBreak
+        if (backup || !gap) return undefined
+        const why = t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
+        // Otherwise the form already offers the times after the gap.
+        return gap.completeFrom
+          ? why
+          : [why, t("sentence.database.restoreAfterBackup")].join(t("common.gap"))
       }}
       source={(backup) =>
         backup?.place ? (

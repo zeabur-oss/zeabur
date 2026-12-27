@@ -86,11 +86,18 @@ pub enum Change {
         kind: DataKind,
         /// Its name.
         name: String,
+        /// The version read by the editor. Omit only for changes without a prior read.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resource_version: Option<String>,
         /// The keys to set or remove.
         changes: Vec<DataEdit>,
     },
     /// Keep one file across restarts.
+    #[serde(rename_all = "camelCase")]
     KeepFile {
+        /// The version of the kept file to replace. Omit to create a new file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resource_version: Option<String>,
         /// The service.
         workload: WorkloadRef,
         /// The container that reads it.
@@ -1979,6 +1986,13 @@ pub enum RandomEncoding {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fill {
+    /// The value typed for a Secret key in the editor.
+    EditedKey {
+        /// Index of the change in the request.
+        change: usize,
+        /// Name of the key in that change.
+        key: String,
+    },
     /// The file contents from a secret keepFile change.
     KeptFile {
         /// Index in the request.

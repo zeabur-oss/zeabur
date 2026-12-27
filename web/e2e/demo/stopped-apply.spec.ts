@@ -3,6 +3,7 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { en } from "../../src/i18n/en"
 import { expect, test } from "../fixtures"
 
@@ -202,7 +203,10 @@ async function saveVariable(page: Page, reached: boolean) {
   await panel.getByRole("textbox", { name: "Name", exact: true }).fill(name)
   await panel.getByRole("textbox", { name: `Value of ${name}` }).fill("1")
   await panel.getByRole("textbox", { name: `Value of ${name}` }).press("Enter")
-  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   await page
     .getByRole("dialog", { name: "Save changes to api" })
     .getByRole("button", { name: "Save variables", exact: true })
@@ -226,10 +230,20 @@ test("a new plan says whether the change with the lost answer reached the cluste
 
   // The page that asked learns that its edit is saved.
   await page.unrouteAll()
+  // The demo has no controller to finish the replacement.
+  await change(page, "getServiceRollout", ["shop", "deployment", "api"], (rollout) => ({
+    ...rollout,
+    status: "done" as const,
+    updatedReady: rollout.desired,
+    updated: rollout.desired,
+    old: 0,
+  }))
   await again.getByRole("button", { name: "Apply the rest", exact: true }).click()
   await expect(page.getByText("Applied", { exact: true })).toBeVisible()
   await expect(again).toBeHidden()
-  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeHidden()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
+  ).toBeHidden()
 })
 
 test("a new plan that fails says there is still no way to tell", async ({ page }) => {

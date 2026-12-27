@@ -176,7 +176,8 @@ pub(crate) async fn project(
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
     let gateways = gateways?;
     let http_routes = objects.http_routes.clone();
-    let (snapshot, mut unreadable) = crate::projects::snapshot(objects, (state.clock)());
+    let now = (state.clock)();
+    let (snapshot, mut unreadable) = crate::projects::snapshot(objects, now);
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
     let projection = zeabur_graph::project(&snapshot);
@@ -192,6 +193,7 @@ pub(crate) async fn project(
         }
     };
     let mut found = module_findings(
+        now,
         cluster,
         &crate::cluster::catalog::current(&state).await.components,
         &project,
@@ -255,6 +257,7 @@ pub(crate) async fn project(
 /// no backup schedule covers. Their reads are the person's; a refused read is named in `unreadable`
 /// and its rule has nothing to say.
 async fn module_findings(
+    now: zeabur_kube::k8s_openapi::jiff::Timestamp,
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
     project: &str,
@@ -282,7 +285,7 @@ async fn module_findings(
         .iter()
         .any(|u| u.resource() == "persistentvolumeclaims")
     {
-        let backups = crate::projects::backups::read(cluster, catalogue, project).await?;
+        let backups = crate::projects::backups::read(cluster, catalogue, project, now).await?;
         let installed = |module: &str| {
             backups
                 .providers

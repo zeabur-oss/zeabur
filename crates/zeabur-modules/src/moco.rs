@@ -194,6 +194,7 @@ fn with_jobs(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) 
 /// A `BackupPolicy`, read. One that does not read keeps its name and labels, so the cluster that
 /// names it still has a store, and its gap leaves the backups unknown.
 struct PolicyRead {
+    created_at: Option<k8s_openapi::jiff::Timestamp>,
     time_zone: Option<String>,
     name: Option<String>,
     labels_database: Option<String>,
@@ -225,6 +226,7 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
             let read = PolicyRead {
                 name,
                 labels_database,
+                created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
                 schedule: filled(Some(&policy.spec.schedule)),
                 time_zone: policy.spec.time_zone,
                 bucket: filled(Some(&config.bucket_config.bucket_name)),
@@ -248,6 +250,7 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
             let read = PolicyRead {
                 name,
                 labels_database,
+                created_at: None,
                 schedule: None,
                 time_zone: None,
                 bucket: None,
@@ -332,10 +335,11 @@ fn backups_of(
         name: name.to_owned(),
         engine: Some(Engine::Mysql),
     };
-    let schedules = policy
+    let mut schedules: Vec<_> = policy
         .and_then(|p| p.schedule.clone())
         .map(|cron| Schedule {
             name: format!("{namespace}/{wanted}"),
+            created_at: policy.and_then(|p| p.created_at),
             provider: MODULE.id.to_owned(),
             cron,
             paused: named.is_none(),
@@ -347,7 +351,7 @@ fn backups_of(
         .into_iter()
         .collect();
     let owners = [format!("moco-backup-{name}")];
-    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &owners, place);
+    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &owners, &mut schedules, place);
     let stored = runs.iter().any(Run::stored) || last_backup.is_some();
     newest(&mut runs, 20);
     // The newest backup's binary logs are not in the bucket yet, so it restores to the time of

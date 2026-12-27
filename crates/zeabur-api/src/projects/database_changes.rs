@@ -440,6 +440,7 @@ fn key_writes(
         Vec::new()
     } else {
         vec![Change::Data {
+            resource_version: None,
             kind: DataKind::Secret,
             name,
             changes,

@@ -719,7 +719,16 @@ impl<'a> Planner<'a> {
                 path,
                 content,
                 secret,
-            } => self.keep_file(workload, container, path, content, *secret, index),
+                resource_version,
+            } => self.keep_file(
+                workload,
+                container,
+                path,
+                content,
+                *secret,
+                index,
+                resource_version.as_deref(),
+            ),
             Change::StopKeepingFile {
                 workload,
                 container,
@@ -729,7 +738,8 @@ impl<'a> Planner<'a> {
                 kind,
                 name,
                 changes,
-            } => self.data(*kind, name, changes),
+                resource_version,
+            } => self.data(*kind, name, changes, resource_version.as_deref()),
             Change::AddDomain(add) => self.add_domain(add),
             Change::Certificate(change) => {
                 self.certificate(&change.route, &change.hostname, &change.certificate)

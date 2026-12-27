@@ -418,6 +418,7 @@ pub(crate) async fn get(
         cluster.as_ref(),
         &crate::cluster::catalog::current(&state).await.components,
         &project,
+        (state.clock)(),
     )
     .await
     .map(Json)
@@ -429,14 +430,16 @@ pub(crate) async fn read(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
     project: &str,
+    now: Timestamp,
 ) -> Result<ProjectBackups, ApiError> {
-    read_with_velero(cluster, catalogue, project, None).await
+    read_with_velero(cluster, catalogue, project, now, None).await
 }
 
 pub(crate) async fn read_with_velero(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
     project: &str,
+    now: Timestamp,
     shared: Option<&VeleroLists>,
 ) -> Result<ProjectBackups, ApiError> {
     let project = project.to_owned();
@@ -477,7 +480,7 @@ pub(crate) async fn read_with_velero(
         .map_err(failed)?;
 
     let targets = backups::targets(&project, &volumes, &databases);
-    let coverage = backups::coverage(&targets, &findings);
+    let coverage = backups::coverage(now, &targets, &findings);
     let unscheduled = backups::unscheduled(&coverage)
         .into_iter()
         .map(|c| c.target.clone())

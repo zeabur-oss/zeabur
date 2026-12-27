@@ -124,9 +124,11 @@ Open the object storage's **Files** tab, or click **Browse files** in a bucket's
 - Files open, move, copy and rename as in the [Files tab of a service](../configure/logs-terminal.mdx#browse-files), with the same keys and menus. S3 has no folders of its own, so a folder can be created and deleted, but not renamed, moved, copied or downloaded.
 - Text up to 1 MB can be viewed and edited, and PNG, JPEG, GIF, WebP and AVIF images up to 1 MB can be viewed. Download other files.
 - Drop files on the list to upload them. Files larger than 16 MiB are sent in parts. When a name is already in use, you choose to skip the file, keep both, or replace the existing one.
-- Renaming or moving a file copies it to the new key, then deletes the old one. A large file takes a while, and the page shows that it's still running until the storage answers.
+- If a copy, move or rename is unconfirmed, keep the original, refresh the list and compare both files before retrying.
 - A folder shows 1,000 files at a time. Click **Load more** to read the rest. The search looks only at the files already loaded.
 - **Delete** in a folder's menu first counts the files in it, then deletes all of them.
+
+If a multipart upload is unconfirmed, compare the files and ask an administrator to use the upload ID to cancel only a stopped upload you no longer need.
 
 Zeabur OSS reaches the gateway through the Kubernetes API with your own permissions, like `kubectl port-forward`. To browse files, you need `get services`, `list endpointslices`, and both `get` and `create` on `pods/portforward` in the project. The keys are in a secret, so you also need permission to read secrets. To change files, you also need permission to change the bucket. Developers have all of these. If one is missing, the tab says which.
 

@@ -495,7 +495,7 @@ fn not_found(project: &str, what: &str) -> ApiError {
            ("resource" = String, Path, description = "The plural resource name, such as `deployments`, or the kind, such as `Deployment`"),
            ("name" = String, Path)),
     responses((status = 200, body = ObjectDocument), Problems<403>,
-               Problems<404>))]
+               Problems<404>, Problems<409>))]
 #[expect(
     clippy::disallowed_methods,
     reason = "an object of any kind shown as YAML"
@@ -544,7 +544,7 @@ pub(crate) async fn get(
     let is_secret = reference.is_secret();
     let secret_data = if is_secret {
         let values = cluster
-            .reveal_secret(&project, &name)
+            .reveal_versioned_secret(&project, &name)
             .await
             .map_err(|error| {
                 if error.is_not_found() {
@@ -553,7 +553,14 @@ pub(crate) async fn get(
                     read_problem(error, &what, get_read("", "secrets", Some(&project), &name))
                 }
             })?;
-        show_data(&mut value, &values)
+        if values.resource_version != object.metadata.resource_version {
+            return Err(Problem::new(
+                Kind::Conflict,
+                "The secret changed while it was being read. Open it again.",
+            )
+            .into());
+        }
+        show_data(&mut value, &values.values)
     } else {
         None
     };
@@ -582,6 +589,7 @@ pub(crate) async fn get(
         secret_data,
         origin: ObjectReference {
             uid: object.metadata.uid.clone(),
+            resource_version: object.metadata.resource_version.clone(),
             ..ObjectReference::complete(
                 &reference.api_version(),
                 &reference.kind,

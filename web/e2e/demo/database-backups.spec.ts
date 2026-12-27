@@ -6,27 +6,31 @@ import { change } from "../api"
 
 const backups = (page: Page) => page.getByRole("region", { name: "Backups" })
 
-test("a restore over a volume waits until its service has stopped, then for the person's word", async ({
+test("a running service gets its files in a new disk and is told to stop for its own", async ({
   page,
 }) => {
-  const users = "**/api/v1/projects/shop/volumes/*/users"
+  await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings")
+  await page.getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore redis" })
+  await expect(form).toContainText("To restore to that disk, stop redis first")
+  await expect(form.getByRole("radio")).toHaveCount(0)
+})
+
+test("a restore over a disk waits until the last pod is gone, then for the person's word", async ({
+  page,
+}) => {
+  const claim = "data-redis-0"
+  await change(page, "getVolumeRestores", ["shop", claim], (read) => ({ ...read, overClaim: true }))
+  const items = [{ kind: "StatefulSet", name: "redis", replicas: 0 }]
+  await page.route("**/api/v1/projects/shop/volumes/*/users", (route) =>
+    route.fulfill({ json: { items, errors: [] } }),
+  )
   await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings")
   await page.getByRole("button", { name: "Restore", exact: true }).click()
   const form = page.getByRole("dialog", { name: "Restore redis" })
   await expect(form.getByRole("radio", { name: /A new disk/ })).toBeChecked()
-  await expect(form).toContainText("redis can't switch to this disk")
   await form.getByRole("radio", { name: /The current disk/ }).click()
   const start = form.getByRole("button", { name: "Clear and restore" })
-  await expect(form).toContainText("redis uses this disk. Stop it before you restore.")
-  await expect(form.getByRole("checkbox")).toHaveCount(0)
-  await expect(start).toBeDisabled()
-
-  await form.getByRole("button", { name: "Stop redis" }).click()
-  const plan = page.getByRole("dialog", { name: "Stop redis" })
-  await plan.getByRole("button", { name: "Pause" }).click()
-  await expect(form.getByRole("button", { name: "Stop redis" })).toHaveCount(0)
-  const items = [{ kind: "StatefulSet", name: "redis", replicas: 0 }]
-  await page.route(users, (route) => route.fulfill({ json: { items, errors: [] } }))
   await expect(form).toContainText("redis is stopping")
   await expect(start).toBeDisabled()
 
@@ -178,13 +182,16 @@ test("each engine offers only what its operator can do", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Any time" })).toHaveCount(0)
 })
 
-test("a time that may not be reachable says so, and can still be tried", async ({ page }) => {
+test("a time with missing changes can't be restored, and the times around it can", async ({
+  page,
+}) => {
   await page.route("**/api/v1/projects/lab/databases", async (route) => {
     const response = await route.fetch()
     const list = (await response.json()) as Schemas.ProjectDatabases
     const standing: Partial<Schemas.DatabaseBackupStanding> = {
       anyTimeFrom: "2026-10-20T03:00:00Z",
       restorableTo: "2026-10-28T10:00:00Z",
+      beforeBreakTo: "2026-10-24T20:00:00Z",
       archiveBreak: {
         reason: "primaryChanged",
         at: "2026-10-24T20:00:00Z",
@@ -202,13 +209,14 @@ test("a time that may not be reachable says so, and can still be tried", async (
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
   await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
   const form = page.getByRole("dialog", { name: "Restore pg" })
-  const gap = form.getByText("may not be backed up")
+  const when = form.getByRole("textbox", { name: "Restore to when" })
   const start = form.getByRole("button", { name: "Start restore" })
-  await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-23T12:00:05")
-  await expect(gap).toBeVisible()
+  await expect(form.getByText("Some changes around that time may be missing")).toBeVisible()
+  await when.fill("2026-10-23T12:00:05")
   await expect(start).toBeEnabled()
-  await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-27T12:00:05")
-  await expect(gap).toHaveCount(0)
+  await when.fill("2026-10-25T07:00:05")
+  await expect(start).toBeDisabled()
+  await when.fill("2026-10-27T12:00:05")
   await expect(start).toBeEnabled()
 })
 

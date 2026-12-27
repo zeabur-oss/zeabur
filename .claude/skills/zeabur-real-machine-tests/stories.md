@@ -95,7 +95,7 @@ yellow, fix it, review and apply; set a daily database backup.
 ## Multi-node
 
 **S19 A growing team.** Three servers. Load-test `api` and watch traffic on the canvas; `api` turns
-red, set CPU and memory, review the change, apply, it turns green; scale replicas from 1/1 to 3/3
+red, set CPU and memory, open Details in the bar, apply, it turns green; scale replicas from 1/1 to 3/3
 across the three servers; deploy a broken version and roll it back.
 - Done when: three replicas run on three servers and the rollback restores service.
 - Watch: how traffic shows, why a node is red and what the suggested fix is, how long the rollback
