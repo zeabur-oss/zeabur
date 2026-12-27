@@ -20,8 +20,8 @@
 //!
 //! An upload streams through the server. An object larger than [`PART`] bytes goes to the gateway
 //! in parts of that size [s3-multipart], so the server holds at most one part of an upload. An
-//! upload that does not end, also when the client goes away, is aborted, so the gateway keeps no
-//! parts of it.
+//! upload interrupted before completion is aborted. If the completion reply is lost, the store
+//! may have assembled the parts already.
 //!
 //! [s3-folders]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-folders.html
 //! [s3-delete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
@@ -50,7 +50,9 @@ use zeabur_kube::Cluster;
 use zeabur_kube::forward::{NoPod, ready_pod};
 use zeabur_modules::seaweedfs;
 
-use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER, Route, Said, Signed};
+use crate::cluster::s3::{
+    Failed, Forward, Gateway, Keys, MAX_ANSWER, Route, Said, Signed, WriteResult,
+};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -575,6 +577,16 @@ async fn read_keys(
 /// [s3-errors]: https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
 fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
     let (kind, detail) = match error {
+        Failed::UploadUnknown(id) => {
+            return refuse(
+                Kind::Unavailable,
+                &format!(
+                    "The result of {what} is unknown. Check the destination and upload ID {id} before trying again."
+                ),
+                "uploadUnknown",
+                &[("id", id)],
+            );
+        }
         Failed::Unreached(e) => (
             Kind::Unavailable,
             format!("The store's S3 gateway could not be reached: {e}"),
@@ -915,10 +927,24 @@ pub(crate) async fn upload(
     }
     upload.close().await.map_err(|e| {
         if unmet(&e) {
-            place.taken(key)
-        } else {
-            refused(e)
+            return place.taken(key);
         }
+        if matches!(
+            e,
+            Failed::Refused {
+                status: StatusCode::OK,
+                ..
+            }
+        ) {
+            let problem = refused(e).0;
+            return refuse(
+                problem.kind,
+                &problem.detail,
+                "uploadRefused",
+                &[("path", key)],
+            );
+        }
+        refused(e)
     })?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1016,7 +1042,7 @@ impl Upload {
     }
 
     /// Sends the object whole, or completes the upload in its own task, so a dropped request
-    /// cannot stop it halfway. An upload the gateway does not complete is aborted.
+    /// cannot stop it halfway.
     async fn close(mut self) -> Result<(), Failed> {
         let rest = self.held.take(self.held.len);
         let Some(mut started) = self.started.take() else {
@@ -1032,7 +1058,10 @@ impl Upload {
         let replace = self.replace;
         let closing = tokio::spawn(async move {
             let completed = complete(&gateway, &key, &mut started, rest, replace).await;
-            if completed.is_err() {
+            if completed
+                .as_ref()
+                .is_err_and(|e| !matches!(e, Failed::UploadUnknown(_)))
+            {
                 abort(&gateway, &key, &started.id).await;
             }
             completed
@@ -1100,11 +1129,22 @@ async fn complete(
     only_new(&mut complete, replace);
     let signed = Signed::new(complete.clone());
     let body = complete.body();
-    let (_, answer) = gateway.read(signed, vec![body.into()]).await?;
+    let reply = gateway.read(signed, vec![body.into()]).await;
     // S3 can answer a completion that fails with 200 and an `<Error>` [s3-complete].
     //
     // [s3-complete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
-    refused_in(&answer)
+    match reply {
+        Ok((_, answer)) => match WriteResult::read(&answer) {
+            Some(WriteResult::Completed) => Ok(()),
+            Some(WriteResult::Error(said)) => Err(Failed::Refused {
+                status: StatusCode::OK,
+                said,
+            }),
+            Some(WriteResult::Copied) | None => Err(Failed::UploadUnknown(started.id.clone())),
+        },
+        Err(e @ Failed::Refused { .. }) => Err(e),
+        Err(_) => Err(Failed::UploadUnknown(started.id.clone())),
+    }
 }
 
 /// Aborts the upload `id` of `key`; a failure is logged.
@@ -1113,16 +1153,6 @@ async fn abort(gateway: &Gateway, key: &str, id: &str) {
     if let Err(e) = gateway.read(Signed::new(abort), Vec::new()).await {
         tracing::warn!(key, error = %e, "the gateway kept the parts of a failed upload");
     }
-}
-
-/// The error in a 200 answer, when it is S3's `<Error>`.
-fn refused_in(answer: &[u8]) -> Result<(), Failed> {
-    Said::in_error(answer).map_or(Ok(()), |said| {
-        Err(Failed::Refused {
-            status: StatusCode::OK,
-            said,
-        })
-    })
 }
 
 /// Makes a folder: the empty object `<prefix>`.
@@ -1243,7 +1273,6 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     if !request.replace {
         place.free(&request.to).await?;
     }
-    let refused = place.refused(&format!("object {}", request.from));
     // `x-amz-copy-source` is `/<bucket>/<key>`, URL-encoded [s3-copy]: the path of the source's
     // path-style address.
     let source = place.gateway.bucket.object_url(&request.from);
@@ -1255,19 +1284,48 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     copy.headers_mut()
         .insert("x-amz-copy-source", source.path().to_owned());
     only_new(&mut copy, request.replace);
-    place
+    let reply = place
         .gateway
         .read(Signed::new(copy).wait(COPY_TIME), Vec::new())
-        .await
-        // S3 can answer a copy that fails with 200 and an `<Error>` [s3-copy].
-        .and_then(|(_, answer)| refused_in(&answer))
-        .map_err(|e| {
-            if unmet(&e) {
-                place.taken(&request.to)
-            } else {
-                refused(e)
+        .await;
+    let error = match reply {
+        Ok((_, answer)) => match WriteResult::read(&answer) {
+            Some(WriteResult::Copied) => return Ok(()),
+            Some(WriteResult::Error(said)) => Failed::Refused {
+                status: StatusCode::OK,
+                said,
+            },
+            Some(WriteResult::Completed) | None => {
+                Failed::Garbled("missing or invalid copy result".to_owned())
             }
-        })
+        },
+        Err(e) => e,
+    };
+    if unmet(&error) {
+        return Err(place.taken(&request.to));
+    }
+    let problem = s3_problem(&error, &place.bucket, &format!("object {}", request.from));
+    let to = &request.to;
+    if let Failed::Refused { status, .. } = error {
+        if status != StatusCode::OK {
+            return Err(problem);
+        }
+        return Err(refuse(
+            problem.0.kind,
+            &problem.0.detail,
+            "copyRefused",
+            &[],
+        ));
+    }
+    Err(refuse(
+        Kind::Unavailable,
+        &format!(
+            "The copy result is unknown. The original was kept. Check {to} before trying again. {}",
+            problem.0.detail
+        ),
+        "copyUnknown",
+        &[("to", to)],
+    ))
 }
 
 /// Deletes an object (`key`) or a folder and everything under it (`prefix`).

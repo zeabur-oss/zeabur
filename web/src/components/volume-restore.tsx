@@ -198,15 +198,14 @@ function VolumeRestore({
 }) {
   const t = useT()
   const { restorable, earlier } = storedBackups(read)
-  // Over its own disk only when the page knows which service to stop and start again.
   const own = read.overClaim ? service : undefined
   const { places, dialog } = usePlaces(project, claim, own)
-  // Stopping the service here must not lose how many replicas it had.
   const [replicas] = useState(service?.replicas?.desired)
   const plan = usePlan(project, claim, replicas)
   return (
     <>
       <RestoreForm
+        key={read.overClaim ? "stopped" : "new"}
         project={project}
         name={service?.name ?? claim}
         moments={restorable.map(momentOf)}
@@ -216,7 +215,7 @@ function VolumeRestore({
           moments: snapshots.map(momentOf),
         }))}
         start={start}
-        into={into}
+        into={own ? into : undefined}
         places={places}
         source={() => (read.schedule ? null : <StoppedSource read={read} />)}
         newName={{
@@ -226,7 +225,7 @@ function VolumeRestore({
           problem: (name) =>
             fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
         }}
-        steps={stepsOf(t, claim, service?.name, !!own)}
+        steps={stepsOf(t, claim, service?.name, read.overClaim != null)}
         missing={(place) =>
           t(place === "current" ? "restore.volume.lost" : "restore.volume.missing")
         }
@@ -360,7 +359,7 @@ function DoneNewRow(props: RowProps) {
   const { project, service, claim, restore, read, onHide } = props
   const t = useT()
   const into = restore.into ?? restore.name
-  const next = read.overClaim ? "restore.volume.onlyOwn" : "restore.volume.switchThenCheck"
+  const next = read.overClaim != null ? "restore.volume.onlyOwn" : "restore.volume.switchThenCheck"
   return (
     <RestoreRow
       tone="ok"
@@ -368,7 +367,7 @@ function DoneNewRow(props: RowProps) {
       sub={[useFilesFrom(props), service && t(next, service.name)]}
     >
       <HideButton onHide={onHide} />
-      {!service ? null : read.overClaim ? (
+      {!service || read.overClaim === false ? null : read.overClaim ? (
         <RestoreOver {...props} />
       ) : (
         <Swap

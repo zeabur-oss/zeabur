@@ -138,10 +138,12 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**. The files go to a new disk, and the original disk stays as it is. When the restore is done, click **Switch** in the same place to move the service to the new disk, then check the files. If something is wrong, click **Switch back to the original disk**.
 
-A StatefulSet can only use the disks it made for itself. For such a disk, choose where the files go:
+For a disk created by a StatefulSet, scale the StatefulSet to zero replicas to see both options.
 
 - **A new disk** keeps the current files, but the service can't switch to it.
-- **The current disk** clears the files there now, then puts the backup in their place. The cleared files can't be recovered. Stop the service first, tick the confirmation, then click **Clear and restore**. When the restore is done, start the service and check the files.
+- **The current disk** clears the files there now, then puts the backup in their place. The cleared files can't be recovered. Tick the confirmation, then click **Clear and restore**. When the restore is done, start the service and check the files.
+
+There is a short delay before K8up opens the disk after confirmation, so keep the disk idle until the restore finishes.
 
 You can still restore a disk after you stop its backups. Keep its backup secret, because the restore reads the backups with the keys in it. Backups in an earlier storage location are listed, but can't be restored yet.
 

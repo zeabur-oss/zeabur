@@ -4612,7 +4612,7 @@ export const zhTW: Messages = {
   "restore.volume.over": "還原到目前的磁碟",
   "restore.volume.stoppedKeys": "自動備份已經停止，會用當時留下的金鑰讀取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的檔案不會變動`,
-  "restore.volume.keepsOwn": (service) => `${service} 照常運作，繼續使用原本的磁碟`,
+  "restore.volume.keepsOwn": (service) => `${service} 會保留原本的磁碟`,
   "restore.volume.thenSwitch": (service) => `完成後，由你決定要不要讓 ${service} 改用新的磁碟`,
   "restore.volume.thenStart": (service) => `還原完成後，由你啟動 ${service}`,
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}時的檔案`,
@@ -4621,7 +4621,7 @@ export const zhTW: Messages = {
   "restore.volume.switchThenCheck": (service) =>
     `${service} 仍在使用原本的磁碟。切換後再檢查檔案，有問題可以切換回來`,
   "restore.volume.onlyOwn": (service) =>
-    `${service} 只能使用自己的磁碟。要拿回這些檔案，就還原到目前的磁碟`,
+    `${service} 只能使用自己的磁碟。要還原到這顆磁碟，請先停止服務`,
   "restore.volume.startThenCheck": (service) => `${service} 還沒重新啟動。啟動後再檢查檔案`,
   "restore.volume.checkFiles": "檢查檔案",
   "restore.volume.moveBack": "切換回原本的磁碟",
@@ -6554,6 +6554,7 @@ export const zhTW: Messages = {
   "files.uploading": (n) => `正在上傳 ${n} 個檔案`,
   "files.uploaded": "已上傳",
   "files.waiting": "等待中",
+  "files.unknown": "結果不明",
   "files.failed": "失敗",
   "files.of": (done, total) => `${done}／${total}`,
   "bucketFiles.noBuckets": "先在「概覽」建立一個，再到這裡上傳檔案。",
@@ -6619,5 +6620,18 @@ export const zhTW: Messages = {
   "sentence.files.left.fix": (p) => `部分檔案還在 ${p.left}。錯誤訊息：${p.message}`,
   "sentence.files.changed": (p) => `${p.path} 在移動時有變動。`,
   "sentence.files.changed.fix": (p) => `現在的內容保留在原處，移動的版本在 ${p.to}。`,
+  "sentence.files.copyUnknown": (p) => `無法確認是否已複製到 ${p.to}。`,
+  "sentence.files.copyUnknown.fix": () =>
+    "原檔還在。請重新整理，確認新位置的內容後再決定要不要重試。",
+  "sentence.files.copyRefused": () => "物件儲存沒有完成複製。",
+  "sentence.files.copyRefused.fix": () => "原檔還在。請查看錯誤詳情後再試。",
+  "sentence.files.uploadUnknown": () => "無法確認檔案是否已上傳。",
+  "sentence.files.uploadUnknown.fix": (p) =>
+    `請先保留原檔，重新整理並比對內容。請管理員用上傳編號 ${p.id} 查詢結果。`,
+  "sentence.files.uploadRefused": (p) => `物件儲存無法完成 ${p.path} 的上傳。`,
+  "sentence.files.uploadRefused.fix": () => "請查看錯誤詳情，排除問題後再上傳。",
+  "sentence.files.reviewRestore": (p) => `無法確認現在能否還原磁碟 ${p.claim}。`,
+  "sentence.files.reviewRestore.fix": () =>
+    "請檢查哪些服務正在使用磁碟，確認 StatefulSet 的副本數為 0，再核對還原計畫。",
   // files:end
 }

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{Controller, Stage, Workload};
+use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{
     LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret,
@@ -28,10 +29,11 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
 use zeabur_modules::NotReadable;
+use zeabur_modules::k8up::crd::Restore;
 use zeabur_modules::k8up::{
     self, JobSettings, REPOSITORY_ANNOTATION, RestoreInto, RestoreView, SnapshotView,
 };
-use zeabur_plan::{Change, Draft};
+use zeabur_plan::{Change, Draft, Write};
 
 use super::backups::read_all;
 use super::database_changes::unread;
@@ -63,11 +65,10 @@ pub struct VolumeRestores {
     /// The schedule of the claim's backups. Without one a restore uses `keys`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
-    /// The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-    /// it, so its service cannot use a new one. Every claim can be restored into a new claim, and
-    /// the others only so.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub over_claim: bool,
+    /// For a StatefulSet's own disk, whether the set is scaled to zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub over_claim: Option<bool>,
     /// The snapshots of the claim, newest first. Only these times can be restored, except from a
     /// repository the claim's backups no longer go to.
     pub snapshots: Vec<SnapshotView>,
@@ -249,7 +250,7 @@ async fn of_claim(
     let mut out = VolumeRestores {
         error: None,
         schedule: None,
-        over_claim: from_template(&lists.sets, claim),
+        over_claim: template_owner(&lists.sets, claim).map(stopped),
         snapshots: Vec::new(),
         keys: None,
         restores: Vec::new(),
@@ -458,9 +459,12 @@ fn users_of(snapshot: &zeabur_graph::Snapshot, claim: &str) -> Vec<ClaimUser> {
     all.into_iter().collect()
 }
 
-/// Whether a claim template of one of `sets` made `claim`.
-fn from_template(sets: &[StatefulSet], claim: &str) -> bool {
-    sets.iter().any(|set| {
+fn stopped(set: &StatefulSet) -> bool {
+    set.spec.as_ref().and_then(|spec| spec.replicas) == Some(0)
+}
+
+fn template_owner<'a>(sets: &'a [StatefulSet], claim: &str) -> Option<&'a StatefulSet> {
+    sets.iter().find(|set| {
         let name = set.metadata.name.as_deref().unwrap_or_default();
         set.spec
             .iter()
@@ -517,8 +521,9 @@ async fn can_restore_over(
     cluster: &dyn Cluster,
     project: &str,
     claim: &str,
+    disk: &ObjectMeta,
     now: Timestamp,
-) -> Result<(), ApiError> {
+) -> Result<BTreeMap<String, String>, ApiError> {
     let (snapshot, errors) = around_claim(cluster, project, claim, now).await?;
     if let Some(status) = errors.first() {
         return Err(ApiError::from(Problem::new(
@@ -529,7 +534,7 @@ async fn can_restore_over(
             ),
         )));
     }
-    if !from_template(&snapshot.stateful_sets, claim) {
+    let Some(set) = template_owner(&snapshot.stateful_sets, claim) else {
         return Err(ApiError::from(Problem::new(
             Kind::Invalid,
             format!(
@@ -537,19 +542,101 @@ async fn can_restore_over(
                  made for itself can. Restore into a new disk, then switch the service to it."
             ),
         )));
-    }
+    };
     let users = users_of(&snapshot, claim);
-    if users.is_empty() {
-        return Ok(());
+    if !users.is_empty() {
+        let names: Vec<_> = users.into_iter().map(|user| user.name).collect();
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!(
+                "The disk {claim} is still in use by {}. Stop it and wait until it has ended.",
+                names.join(", ")
+            ),
+        )));
     }
-    let names: Vec<_> = users.into_iter().map(|user| user.name).collect();
-    Err(ApiError::from(Problem::new(
-        Kind::Conflict,
-        format!(
-            "The disk {claim} is still in use by {}. Stop it and wait until it has ended.",
-            names.join(", ")
+    let unverified = || review_again(claim, "The disk or service could not be verified.");
+    if !stopped(set) || disk.uid.as_deref().is_none_or(str::is_empty) {
+        return Err(unverified());
+    }
+    [
+        ("zeabur.com/claim-version", &disk.resource_version),
+        ("zeabur.com/statefulset-uid", &set.metadata.uid),
+        (
+            "zeabur.com/statefulset-version",
+            &set.metadata.resource_version,
         ),
-    )))
+    ]
+    .into_iter()
+    .map(|(key, value)| {
+        let value = value
+            .as_ref()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(unverified)?;
+        Ok((key.to_owned(), value.clone()))
+    })
+    .collect()
+}
+
+fn review_again(claim: &str, reason: &str) -> ApiError {
+    crate::pods::files::refuse(
+        Kind::Conflict,
+        &format!(
+            "{reason} Review disk {claim}, what uses it and its StatefulSet again before restoring."
+        ),
+        "reviewRestore",
+        &[("claim", claim)],
+    )
+}
+
+/// A create checks only the new Restore. Check its disk before the first write of the plan.
+pub(super) async fn check_restores(
+    cluster: &dyn Cluster,
+    project: &str,
+    writes: &[super::writes::ReviewedWrite],
+    now: Timestamp,
+) -> Result<(), ApiError> {
+    for write in writes {
+        if write.target.kind != k8up::RESTORES.kind
+            || write.target.api_version != k8up::RESTORES.resource().api_version()
+        {
+            continue;
+        }
+        let Write::Create { body } = &write.write else {
+            continue;
+        };
+        let restore: Restore = zeabur_plan::json::read(body)?;
+        let Some(folder) = restore.spec.restore_method.and_then(|m| m.folder) else {
+            continue;
+        };
+        let claim = folder.claim_name;
+        let owner = restore
+            .metadata
+            .owner_references
+            .iter()
+            .flatten()
+            .find(|o| o.kind == PersistentVolumeClaim::KIND && o.name == claim);
+        if owner.is_none() && restore.spec.delete != Some(true) {
+            continue;
+        }
+        let again = || review_again(&claim, "The disk or service no longer matches the plan.");
+        let disk = cluster
+            .find::<PersistentVolumeClaim>(Some(project), &claim)
+            .await
+            .map_err(|error| review_again(&claim, &error.to_string()))?
+            .ok_or_else(again)?;
+        let versions = can_restore_over(cluster, project, &claim, &disk.metadata, now)
+            .await
+            .map_err(|error| review_again(&claim, &error.0.detail))?;
+        let reviewed = restore.metadata.annotations.ok_or_else(again)?;
+        if owner.map(|o| &o.uid) != disk.metadata.uid.as_ref()
+            || versions
+                .iter()
+                .any(|(key, version)| reviewed.get(key) != Some(version))
+        {
+            return Err(again());
+        }
+    }
+    Ok(())
 }
 
 /// Whether a pod of `workload` runs or can start on its own. A Job that finished, and a suspended
@@ -708,9 +795,10 @@ pub(crate) async fn draft(
             ]
         }
         RestoreTarget::Claim { replicas } => {
-            can_restore_over(cluster.as_ref(), &project, &claim, now).await?;
+            let versions =
+                can_restore_over(cluster.as_ref(), &project, &claim, &source.metadata, now).await?;
             let replicas = replicas.filter(|r| *r > 0).unwrap_or(1);
-            vec![restore(RestoreInto::Claim { replicas })?]
+            vec![restore(RestoreInto::Claim { replicas, versions })?]
         }
     };
     Ok(Json(Draft::of(changes)))

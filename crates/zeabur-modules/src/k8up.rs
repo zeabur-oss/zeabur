@@ -841,7 +841,7 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
 }
 
 /// Where a `Restore` writes a snapshot of a claim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RestoreInto<'a> {
     /// A new claim of this name. The files of the claim itself stay.
     NewClaim(&'a str),
@@ -850,6 +850,8 @@ pub enum RestoreInto<'a> {
     Claim {
         /// The replicas of the workload before the restore.
         replicas: i32,
+        /// The versions reviewed before replacing the files.
+        versions: BTreeMap<String, String>,
     },
 }
 
@@ -884,14 +886,13 @@ pub fn restore(
     let claim = owner.name.as_str();
     let (target, delete, annotations) = match into {
         RestoreInto::NewClaim(target) => (target, None, None),
-        RestoreInto::Claim { replicas } => (
-            claim,
-            Some(true),
-            Some(BTreeMap::from([(
-                REPLICAS.to_owned(),
-                replicas.to_string(),
-            )])),
-        ),
+        RestoreInto::Claim {
+            replicas,
+            mut versions,
+        } => {
+            versions.insert(REPLICAS.to_owned(), replicas.to_string());
+            (claim, Some(true), Some(versions))
+        }
     };
     serde_json::to_value(Restore {
         metadata: ObjectMeta {
@@ -1081,7 +1082,10 @@ mod tests {
                 &uploads,
                 "r",
                 "abc",
-                RestoreInto::Claim { replicas: 2 }
+                RestoreInto::Claim {
+                    replicas: 2,
+                    versions: BTreeMap::new()
+                }
             )
             .unwrap(),
             json!({
