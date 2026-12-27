@@ -62,7 +62,7 @@ A StatefulSet's disks are fixed at creation (`volumeClaimTemplates` can't change
 
 ## Expand capacity or change mounts
 
-In **Disks and schedules**, click **Edit** on the disk's row. To expand the disk, increase **Size**, click **Add to changes**, then click **Review changes** at the bottom of the page and apply. Only storage classes that support expansion can grow, and disks can't shrink. If the drawer has no **Size**, it says why. If multiple services mount the same disk, they all share the expanded space.
+In **Disks and schedules**, click **Edit** on the disk's row. To expand the disk, increase **Size**, click **Add to changes**, then click **Details** at the bottom of the page and apply. Only storage classes that support expansion can grow, and disks can't shrink. If the drawer has no **Size**, it says why. If multiple services mount the same disk, they all share the expanded space.
 
 You can also change **Mount path**, or **Read-only** under **Advanced**. Changing the path only changes where the data appears in the container. Update the data path in the application's configuration too. If the path is set in an [environment variable](./variables.mdx), you can review the variable and mount changes together in the same draft.
 

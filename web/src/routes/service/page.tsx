@@ -14,9 +14,8 @@ import { isStatus, type Schemas, isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
-import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
-import { DraftEdits } from "@/components/plan/draft-edits"
-import { DraftProvider, useDraftState, type Draft, type SaidEdit } from "@/components/plan/draft"
+import { PendingChanges } from "@/routes/service/pending-changes"
+import { DraftProvider, useDraftState } from "@/components/plan/draft"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import {
@@ -30,9 +29,6 @@ import { useNameEdit, type Renaming } from "@/components/rename"
 import { ServiceBarState } from "@/components/status"
 import { ServiceIcon } from "@/components/service-icon"
 import { LeaveDialog } from "@/components/leave-dialog"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
-import { usePresence } from "@zeabur-oss/design-system/components/presence"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
@@ -239,8 +235,6 @@ function ServiceView({
     void navigate({ search: (now) => ({ ...now, ...change }), replace: true })
   const unreadable = data.errors
   const draft = useDraftState()
-  const pending = usePresence<HTMLDivElement>(draft.count > 0 || draft.blocked !== undefined)
-  const reviewer = usePlanner(project, draft.applied, true)
   const deleter = usePlanner(
     project,
     () =>
@@ -394,24 +388,8 @@ function ServiceView({
         tabsLabel={t("service.tabs")}
         onTab={setTab}
       >
-        {pending.mounted ? (
-          <PendingChanges
-            project={project}
-            service={service}
-            draft={draft}
-            presence={pending.props}
-            onReview={() =>
-              reviewer.plan({
-                title: t("draft.title", service.name),
-                changes: draft.withHeld(),
-                notes: draft.notes.length > 0 ? draft.notes : undefined,
-                service: { kind: service.kind, name: service.name },
-              })
-            }
-          />
-        ) : null}
+        <PendingChanges project={project} service={service} draft={draft} onTab={go} />
         {deleter.dialog}
-        {reviewer.dialog}
         <Unsaved count={draft.count} />
       </StoreShell>
     </DraftProvider>
@@ -432,61 +410,5 @@ function Unsaved({ count }: { count: number }) {
     <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
       {t("draft.leaveBody", count)}
     </LeaveDialog>
-  )
-}
-
-/** `value`, or while `current` is false what it was when that was last true. */
-function useLast<T extends Record<string, unknown>>(value: T, current: boolean): T {
-  const [last, setLast] = useState(value)
-  if (current && JSON.stringify(value) !== JSON.stringify(last)) setLast(value)
-  return last
-}
-
-function DraftDetail({ edits, effect }: { edits: SaidEdit[]; effect?: string }) {
-  return (
-    <>
-      <DraftEdits edits={edits} />
-      {effect ? <span className="block whitespace-normal">{effect}</span> : null}
-    </>
-  )
-}
-
-function PendingChanges({
-  project,
-  service,
-  draft,
-  presence,
-  onReview,
-}: {
-  project: string
-  service: Service
-  draft: Draft
-  presence: ReturnType<typeof usePresence<HTMLDivElement>>["props"]
-  onReview: () => void
-}) {
-  const t = useT()
-  const { label, edits } = describeDraft(t, draft, service)
-  const effect = useDraftEffect(project, service, draft)
-  // While it fades out after Discard or Apply, it keeps saying what it held.
-  const shown = useLast({ label, edits, effect }, draft.count > 0 || draft.blocked !== undefined)
-  // The wrapper sticks in the bar's place, so it can fade the bar in and out.
-  return (
-    <div {...presence} className="sticky bottom-3 z-10 mt-6 overlay-motion">
-      <DraftBar
-        label={shown.label ?? <DraftEdits edits={shown.edits} />}
-        detail={<DraftDetail edits={shown.label ? shown.edits : []} effect={shown.effect} />}
-        blocked={draft.blocked}
-        actions={
-          <>
-            <Button variant="ghost" size="sm" onClick={draft.discard}>
-              {t("draft.discard")}
-            </Button>
-            <Button size="sm" onClick={onReview} disabled={draft.blocked !== undefined}>
-              {t("draft.review")}
-            </Button>
-          </>
-        }
-      />
-    </div>
   )
 }

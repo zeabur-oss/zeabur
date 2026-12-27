@@ -2893,8 +2893,7 @@ export const en = {
     n === 1
       ? "Data on the disk stays."
       : `Data stays on the disks of the ${n} services that have one.`,
-  "plan.cost.undo":
-    "After applying the change, select Undo in the notification to restore the previous replica count.",
+  "plan.cost.undo": "After applying the change, select Undo to restore the previous replica count.",
   "risk.interrupts": (names: string, n: number) =>
     `${names} may be down briefly while ${n === 1 ? "its" : "their"} replicas are replaced.`,
   "risk.scaleToZero": (names: string, n: number) =>
@@ -3496,7 +3495,7 @@ export const en = {
   "data.binary": "Binary",
   "data.noChanges": "No changes.",
   "net.addDomain": "Add domain",
-  "net.addDomainLater": "The domain takes effect after you click Review changes and apply them.",
+  "net.addDomainLater": "The domain takes effect after you apply the changes.",
   "net.addDomainBody": "Use this domain, or replace it with your own.",
   "net.wholeDomain": "Enter a full domain, such as app.example.com.",
   "net.menu.copy": "Copy domain",
@@ -6729,7 +6728,11 @@ export const en = {
   "warn.passwordOverHttp": (hosts: string) =>
     `Without HTTPS on ${hosts}, the password travels over the network in plain text.`,
   "draft.add": "Add to changes",
-  "draft.pendingHere": "has changes waiting for review",
+  "draft.pendingHere": "has pending changes",
+  "draft.replacing": "Replacing replicas…",
+  "draft.leaveSafe": "You can leave this page. The rollout will continue.",
+  "draft.unread": "Can't read the rollout progress.",
+  "draft.progress": "View progress",
   "draft.count": (n: number) => plural(n, "change pending", "changes pending"),
   "draft.variables": (removed: string, added: string, changed: string) =>
     sentenceCase(
@@ -6741,8 +6744,14 @@ export const en = {
         ].filter(Boolean),
       ),
     ),
-  "draft.rolls": "Applying replaces the replicas one at a time.",
-  "draft.interrupts": "Applying interrupts the service briefly.",
+  "draft.rolls": (paths: string) =>
+    paths
+      ? `Applying replaces the replicas one at a time and empties ${paths}.`
+      : "Applying replaces the replicas one at a time.",
+  "draft.interrupts": (paths: string) =>
+    paths
+      ? `Applying briefly interrupts the service and empties ${paths}.`
+      : "Applying interrupts the service briefly.",
   "draft.nextRun": "Takes effect from the next run.",
   "draft.review": "Review changes",
   "draft.leaveTitle": "Leave without saving?",

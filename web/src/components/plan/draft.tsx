@@ -147,6 +147,10 @@ export function useDraftState(): Draft {
     },
     applied: () => {
       setChanges((staged) => leftAfter(staged, changes))
+      // Drop the submitted edits before the forms report their next values.
+      setHolds((current) =>
+        Object.fromEntries(Object.entries(current).filter(([key, value]) => value !== holds[key])),
+      )
       for (const { applied } of held) applied()
     },
     blocked: held.find((h) => h.blocked)?.blocked,

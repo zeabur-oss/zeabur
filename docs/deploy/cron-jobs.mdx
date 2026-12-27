@@ -101,7 +101,7 @@ Volume mounts point to the same disk (PVC). The scheduled job doesn’t get a co
 
 ## Edit or pause a schedule
 
-In the scheduled job’s **Settings**, find **Schedule** under **Disks and schedules** and click **Edit**. In the drawer, change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Add to changes**. Click **Review changes** at the bottom of the page and apply. The new settings take effect on the next run. Any run already in progress continues. Clear the command to run the image's own. A job with several containers has no **Command** field; change its commands in YAML.
+In the scheduled job’s **Settings**, find **Schedule** under **Disks and schedules** and click **Edit**. In the drawer, change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Add to changes**. Click **Apply** in the bar. The new settings take effect on the next run. Any run already in progress continues. Clear the command to run the image's own. A job with several containers has no **Command** field; change its commands in YAML.
 
 To pause automatic scheduling, click **Pause schedule** at the top of the page, then review and apply. **Run now** remains available while the schedule is paused. To resume, click **Resume schedule** in the same location.
 

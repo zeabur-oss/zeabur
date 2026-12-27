@@ -35,12 +35,12 @@ export function useDomainProblems(
 }
 
 /** The release under way, read while `asks`. After that, the last answer no longer holds. */
-function useRollout(project: string, service: Service, asks: boolean) {
-  const { data, isPending } = useQuery({
+export function useRollout(project: string, service: Service, asks: boolean) {
+  const { data, isPending, dataUpdatedAt, error } = useQuery({
     ...rolloutQuery(project, service.kind, service.name),
     enabled: asks,
   })
-  return { rollout: asks ? data : undefined, pending: asks && isPending }
+  return { dataUpdatedAt, error, rollout: asks ? data : undefined, pending: asks && isPending }
 }
 
 export function useStanding(project: string, service: Service) {
