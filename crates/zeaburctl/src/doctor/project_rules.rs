@@ -6,10 +6,11 @@
 //! `scripts/e2e-project-rules.sh` sends one object to both, for each rule. The ports that an
 //! administrator reserves in the chart's values are not known here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::fmt;
 
-use serde::Deserialize;
-use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::de::{DeserializeOwned, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use zeabur_api::projects::writes::covers;
 use zeabur_graph::controller_of;
 use zeabur_kube::k8s_openapi::api::admissionregistration::v1::ValidatingAdmissionPolicyBinding;
@@ -91,8 +92,30 @@ struct Middleware {
     errors: Option<ErrorPages>,
     #[serde(rename = "rateLimit")]
     rate_limit: Option<RateLimit>,
-    #[serde(flatten)]
-    other: BTreeMap<String, serde_json::Value>,
+    /// The names of the other fields: each type of Middleware is a field.
+    #[serde(flatten, deserialize_with = "keys")]
+    other: BTreeSet<String>,
+}
+
+/// The keys of a map, without its values.
+fn keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeSet<String>, D::Error> {
+    struct Keys;
+    impl<'de> Visitor<'de> for Keys {
+        type Value = BTreeSet<String>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a map")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut found = BTreeSet::new();
+            while let Some((key, IgnoredAny)) = map.next_entry()? {
+                found.insert(key);
+            }
+            Ok(found)
+        }
+    }
+    deserializer.deserialize_map(Keys)
 }
 
 #[derive(Default, Deserialize)]
@@ -237,7 +260,7 @@ fn of_service(service: &Service, namespace: &str) -> Vec<String> {
 fn of_middleware(middleware: &Middleware, namespace: &str) -> Vec<String> {
     let mut found: Vec<String> = middleware
         .other
-        .keys()
+        .iter()
         .filter(|kind| !MIDDLEWARES.contains(&kind.as_str()))
         .map(|kind| format!("is of the type {kind}"))
         .collect();
