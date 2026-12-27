@@ -1,4 +1,5 @@
 // The labels people give a server. Services choose servers by them.
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useMutation } from "@tanstack/react-query"
 import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
@@ -93,13 +94,7 @@ export function LabelsDrawer({
           ))}
           <p className="type-meta text-secondary">{t("labels.example")}</p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-start"
-          onClick={() => add()}
-        >
+        <Button type="button" variant="secondary" className="self-start" onClick={() => add()}>
           {t("labels.add")}
         </Button>
         {save.isError ? <Problem error={save.error} /> : null}
@@ -118,8 +113,7 @@ function Elsewhere({
   const t = useT()
   if (labels.length === 0) return null
   return (
-    <section aria-label={t("labels.elsewhere")} className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium text-main">{t("labels.elsewhere")}</h3>
+    <Section level={3} title={t("labels.elsewhere")}>
       <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
         {labels.map(([key, value]) => {
           const text = labelText(key, value)
@@ -127,8 +121,7 @@ function Elsewhere({
             <Button
               key={text}
               type="button"
-              variant="outline"
-              size="xs"
+              variant="secondary"
               aria-label={t("labels.addOne", text)}
               onClick={() => onAdd(key, value)}
             >
@@ -140,7 +133,7 @@ function Elsewhere({
           )
         })}
       </div>
-    </section>
+    </Section>
   )
 }
 
@@ -159,7 +152,7 @@ function Row({
 }) {
   const t = useT()
   const note = problem ? `label-problem-${row.id}` : undefined
-  const field = { mono: true, size: "sm", autoComplete: "off", spellCheck: false } as const
+  const field = { mono: true, autoComplete: "off", spellCheck: false } as const
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -184,7 +177,7 @@ function Row({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          icon
           aria-label={t("labels.remove", n)}
           onClick={onRemove}
         >

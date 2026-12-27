@@ -56,8 +56,8 @@ export function TabRow({
       <div className="min-w-0 flex-1">{children}</div>
       {overflow === "none" ? null : (
         <Button
-          variant="muted"
-          size="icon-sm"
+          variant="ghost"
+          icon
           aria-label={t("service.moreTabs")}
           className={cn(overflow === "end" && "invisible")}
           onClick={() => {

@@ -1,7 +1,9 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 // The question before a component is removed: what stops, who uses it, and what stays.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { componentPlanQuery, componentUsersQuery } from "@/api/queries"
@@ -73,19 +75,18 @@ export function RemovalDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
           {conflicts.length > 0 ? (
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
               onClick={() => setTakeOver([...takeOver, ...takeOverOf(conflicts)])}
             >
               {t("components.takeOver")}
             </Button>
           ) : error ? null : (
-            <Button variant="destructive" size="sm" disabled={!plan} onClick={remove}>
+            <Button variant="destructive" disabled={!plan} onClick={remove}>
               {t("settings.removeCommand")}
             </Button>
           )}
@@ -119,10 +120,7 @@ function RemovalPlan({
       ) : null}
       <Leftovers items={plan.leftovers} />
       <Collapsible>
-        <CollapsibleTrigger variant="disclosure">
-          <CaretRightIcon aria-hidden="true" />
-          {t("components.removalSteps")}
-        </CollapsibleTrigger>
+        <CollapsibleTrigger variant="disclosure">{t("components.removalSteps")}</CollapsibleTrigger>
         <CollapsibleContent>
           <div className="pt-3">
             <ComponentSteps plan={plan} />
@@ -138,14 +136,14 @@ export function Leftovers({ items }: { items: string[] }) {
   const t = useT()
   if (items.length === 0) return null
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="type-body font-medium text-main">{t("components.leftovers")}</h3>
-      <p className="type-body text-pretty text-secondary">{t("components.leftoversWhy")}</p>
-      <ul className="flex flex-col gap-1 type-mono break-all" translate="no">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </section>
+    <Section level={3} title={t("components.leftovers")} note={t("components.leftoversWhy")}>
+      <Card>
+        <ul translate="no">
+          {items.map((item) => (
+            <ListRow key={item} title={<span className="type-mono break-all">{item}</span>} />
+          ))}
+        </ul>
+      </Card>
+    </Section>
   )
 }

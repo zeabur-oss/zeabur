@@ -1,3 +1,5 @@
+import { Alert } from "@zeabur-oss/design-system/components/alert"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { useForm } from "@tanstack/react-form"
 import { useState, type Ref } from "react"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
@@ -7,7 +9,6 @@ import EyeSlashIcon from "~icons/ph/eye-slash"
 import GitBranchIcon from "~icons/ph/git-branch"
 import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
-import XIcon from "~icons/ph/x"
 
 import { ReviewWord } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
@@ -20,12 +21,7 @@ import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from "@zeabur-oss/design-system/components/dialog"
+import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 import { useT } from "@/i18n"
@@ -95,10 +91,10 @@ function ValueActions({
   if (bytes)
     return (
       <>
-        <span className="type-meta text-muted-foreground">{t("data.bytes", bytes.length)}</span>
+        <span className="type-meta text-secondary">{t("data.bytes", bytes.length)}</span>
         <Button
-          variant="muted"
-          size="icon-xs"
+          variant="ghost"
+          icon
           aria-label={t("data.download", name)}
           title={t("data.download", name)}
           onClick={() => download(name, bytes)}
@@ -111,7 +107,7 @@ function ValueActions({
   const label = hidden ? t("data.show", name) : t("data.hide", name)
   return (
     <>
-      <Button variant="muted" size="icon-xs" aria-label={label} title={label} onClick={onToggle}>
+      <Button variant="ghost" icon aria-label={label} title={label} onClick={onToggle}>
         {hidden ? <EyeIcon aria-hidden="true" /> : <EyeSlashIcon aria-hidden="true" />}
       </Button>
       <CopyButton value={current} />
@@ -134,8 +130,8 @@ function RemoveButton({
   const label = removed ? t("edit.undo", name) : t("edit.remove", name)
   return (
     <Button
-      variant="muted"
-      size="icon-xs"
+      variant="ghost"
+      icon
       disabled={locked}
       aria-label={label}
       title={label}
@@ -170,7 +166,6 @@ function ValueInput({
   return (
     <FormField label={name} hideLabel>
       <Textarea
-        size="sm"
         mono
         className={cn(hidden && "text-covered")}
         rows={Math.min(6, Math.max(1, shown.split("\n").length))}
@@ -286,60 +281,63 @@ export function DataEditor({
     })
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent variant="panel">
-        <div className="flex items-center gap-2 border-b px-6 py-3">
-          <DialogTitle className="flex min-w-0 flex-1 items-baseline">
-            <span className="truncate font-mono" translate="no">
-              {name}
+    <Drawer
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      closeLabel={t("common.close")}
+      footer={
+        <form.Subscribe selector={(s) => dataChangesOf(s.values).length}>
+          {(count) => (
+            <span className="ml-auto flex items-center gap-2">
+              {count === 0 ? (
+                <span className="type-meta text-secondary">{t("data.noChanges")}</span>
+              ) : null}
+              <Button disabled={count === 0 || locked} onClick={() => void form.handleSubmit()}>
+                <ReviewWord />
+              </Button>
             </span>
-            <span className="ml-2 shrink-0 type-meta font-normal text-muted-foreground">
-              {kind}
-            </span>
-          </DialogTitle>
+          )}
+        </form.Subscribe>
+      }
+      title={
+        <span className="flex min-w-0 items-baseline">
+          <span className="truncate font-mono" translate="no">
+            {name}
+          </span>
+          <span className="ml-2 shrink-0 type-meta font-normal text-secondary">{kind}</span>
+
           {managed ? (
-            <Badge variant="outline">
+            <Badge>
               <GitBranchIcon aria-hidden="true" />
               {t("common.managedBy", managed)}
             </Badge>
           ) : null}
-          <DialogClose
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="-mr-1"
-                aria-label={t("common.close")}
-              />
-            }
-          >
-            <XIcon aria-hidden="true" />
-          </DialogClose>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
-          {readers.length > 0 ? (
-            <p className="flex flex-wrap items-center gap-1.5 type-meta text-muted-foreground">
-              {t("data.readers")}
-              {readers.map((w) => (
-                <Badge key={`${w.kind}/${w.name}`} variant="outline" translate="no">
-                  {w.name}
-                </Badge>
-              ))}
-            </p>
-          ) : null}
-          {managed ? (
-            <p className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
-              {t("ops.managedEdit", managed)}
-            </p>
-          ) : (
-            <GateNote gate={gate} />
-          )}
-          {pending ? (
-            <LoadingRows label={t("common.loading")} rows={4} />
-          ) : error ? (
-            <Problem error={error} />
-          ) : (
-            <ul className="flex flex-col divide-y rounded-lg border" aria-label={`${kind} ${name}`}>
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {readers.length > 0 ? (
+          <p className="flex flex-wrap items-center gap-1.5 type-meta text-secondary">
+            {t("data.readers")}
+            {readers.map((w) => (
+              <Badge key={`${w.kind}/${w.name}`} translate="no">
+                {w.name}
+              </Badge>
+            ))}
+          </p>
+        ) : null}
+        {managed ? (
+          <Alert role="note">{t("ops.managedEdit", managed)}</Alert>
+        ) : (
+          <GateNote gate={gate} />
+        )}
+        {pending ? (
+          <LoadingRows label={t("common.loading")} rows={4} />
+        ) : error ? (
+          <Problem error={error} />
+        ) : (
+          <Card>
+            <ul aria-label={`${kind} ${name}`}>
               <form.Field name="edits">
                 {(f) =>
                   keys.map((key) => {
@@ -372,7 +370,7 @@ export function DataEditor({
                   <span className="min-w-0 flex-1 truncate font-mono text-xs" translate="no">
                     {key}
                   </span>
-                  <span className="type-meta text-muted-foreground">{t("data.binary")}</span>
+                  <span className="type-meta text-secondary">{t("data.binary")}</span>
                 </li>
               ))}
               <form.Field name="added" mode="array">
@@ -384,7 +382,6 @@ export function DataEditor({
                           {(f) => (
                             <FormField label={t("data.key")} hideLabel className="flex-1">
                               <Input
-                                size="sm"
                                 mono
                                 placeholder={t("data.key")}
                                 value={f.state.value}
@@ -394,8 +391,8 @@ export function DataEditor({
                           )}
                         </form.Field>
                         <Button
-                          variant="muted"
-                          size="icon-xs"
+                          variant="ghost"
+                          icon
                           aria-label={t("edit.remove", row.key)}
                           onClick={() => rows.removeValue(index)}
                         >
@@ -406,7 +403,6 @@ export function DataEditor({
                         {(f) => (
                           <FormField label={t("vars.value")} hideLabel>
                             <Textarea
-                              size="sm"
                               mono
                               placeholder={t("vars.value")}
                               rows={1}
@@ -421,39 +417,20 @@ export function DataEditor({
                 }
               </form.Field>
             </ul>
-          )}
-          <div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={locked}
-              onClick={() => form.pushFieldValue("added", newRow())}
-            >
-              <PlusIcon aria-hidden="true" data-icon="inline-start" />
-              {t("data.addKey")}
-            </Button>
-          </div>
+          </Card>
+        )}
+        <div>
+          <Button
+            variant="secondary"
+            disabled={locked}
+            onClick={() => form.pushFieldValue("added", newRow())}
+          >
+            <PlusIcon aria-hidden="true" data-icon="inline-start" />
+            {t("data.addKey")}
+          </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-3 border-t px-6 py-3">
-          <form.Subscribe selector={(s) => dataChangesOf(s.values).length}>
-            {(count) => (
-              <span className="ml-auto flex items-center gap-2">
-                {count === 0 ? (
-                  <span className="type-meta text-muted-foreground">{t("data.noChanges")}</span>
-                ) : null}
-                <Button
-                  size="sm"
-                  disabled={count === 0 || locked}
-                  onClick={() => void form.handleSubmit()}
-                >
-                  <ReviewWord />
-                </Button>
-              </span>
-            )}
-          </form.Subscribe>
-        </div>
-        {planner.dialog}
-      </DialogContent>
-    </Dialog>
+      </div>
+      {planner.dialog}
+    </Drawer>
   )
 }

@@ -12,7 +12,6 @@ export function PodSelect({ project, root, pod }: { project: string; root: Root;
   const navigate = useNavigate()
   return (
     <Select
-      size="sm"
       translate="no"
       aria-label={t("objects.replica")}
       value={pod}

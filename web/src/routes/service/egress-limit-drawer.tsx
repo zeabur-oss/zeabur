@@ -63,7 +63,7 @@ export default function EgressLimitDrawer({
     >
       <ReviewForm onReview={review}>
         <div className="flex items-center gap-2">
-          <Switch id="ip-on" size="sm" checked={on} onCheckedChange={setOn} />
+          <Switch id="ip-on" checked={on} onCheckedChange={setOn} />
           <Label htmlFor="ip-on">{t("ip.out.switch")}</Label>
         </div>
         {on ? (

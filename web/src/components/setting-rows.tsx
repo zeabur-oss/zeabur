@@ -7,7 +7,7 @@ import { useAnchor } from "@/components/part-nav"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { useT } from "@/i18n"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+import { CardBody, CardRow } from "@zeabur-oss/design-system/components/card"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 
 /** Whether the settings show as text: another tool manages them, or the person may not change them. */
@@ -15,31 +15,11 @@ const ReadOnly = createContext(false)
 export const ReadOnlySettings = ReadOnly.Provider
 export const useReadOnly = () => useContext(ReadOnly)
 
-export function SettingsGroup({
-  title,
-  action,
-  children,
-}: {
-  title: string
-  action?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-3">
-      <div className="flex h-5 items-center justify-between gap-3">
-        <h2 className="type-body font-medium text-main">{title}</h2>
-        {action}
-      </div>
-      <Card variant="list">{children}</Card>
-    </section>
-  )
-}
-
 /** The rows of one setting, with the anchor its links scroll to. */
 export function SettingRows({ id, children }: { id: string; children: ReactNode }) {
   const ref = useAnchor<HTMLDivElement>(id)
   return (
-    <div ref={ref} id={id} className="scroll-mt-6 divide-y divide-v2-border empty:hidden">
+    <div ref={ref} id={id} className="scroll-mt-6 divide-y divide-rule empty:hidden">
       {children}
     </div>
   )
@@ -73,7 +53,6 @@ export function SettingRow({
   )
   return (
     <CardRow
-      className="*:last:empty:hidden max-sm:*:last:w-full"
       label={
         container ? (
           <>
@@ -145,9 +124,9 @@ export function GatedSettings({
   return (
     <ReadOnlySettings value={readOnly || !gate.open}>
       {readOnly || gate.open ? null : (
-        <div className="px-5 py-3">
+        <CardBody>
           <GateNote gate={gate} />
-        </div>
+        </CardBody>
       )}
       {children}
     </ReadOnlySettings>
@@ -166,7 +145,7 @@ export function SettingButton({
   onClick: () => void
 }) {
   return (
-    <Button variant="outline" size="sm" aria-label={label} onClick={onClick}>
+    <Button variant="secondary" aria-label={label} onClick={onClick}>
       {children}
     </Button>
   )
@@ -212,7 +191,7 @@ export function SettingDrawer<T>({
       onClose={onClose}
       footer={
         fixed ? (
-          <Button variant="outline" size="sm" className="ml-auto" onClick={onClose}>
+          <Button variant="secondary" className="ml-auto" onClick={onClose}>
             {t("common.close")}
           </Button>
         ) : (

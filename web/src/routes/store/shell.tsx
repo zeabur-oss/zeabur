@@ -13,7 +13,6 @@ import { projectQuery } from "@/api/queries"
 import type { Act } from "@/components/act"
 import { useGates, type Gate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { PageTabsList } from "@/components/page-tabs"
 import { RenameItem, type NameEdit } from "@/components/rename"
 
 import { RefreshItem } from "@/components/freshness"
@@ -42,7 +41,7 @@ import {
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-import { Tabs, TabsContent, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsList, TabsContent, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 
 /** One tab: its trigger, and what its panel shows while it is the tab shown. */
 export type ShellTab<Tab extends string> = {
@@ -101,25 +100,29 @@ export function StoreShell<Tab extends string>({
       variant="page"
       className={cn("flex flex-1 flex-col", wide && "min-h-0")}
     >
-      <header className="shrink-0 border-b border-main bg-card">
+      <header className="shrink-0 border-b border-border bg-card">
         <PageColumn width="content">
-          <PageBar
-            icon={icon}
-            edit={edit}
-            state={state}
-            since={since}
-            address={address}
-            failing={failing}
-          >
-            {actions}
-          </PageBar>
-          <ShellTabList tabs={shown} label={tabsLabel} />
+          <div>
+            <PageBar
+              icon={icon}
+              edit={edit}
+              state={state}
+              since={since}
+              address={address}
+              failing={failing}
+            >
+              {actions}
+            </PageBar>
+            <ShellTabList tabs={shown} label={tabsLabel} />
+          </div>
         </PageColumn>
       </header>
       <PageColumn width="content" className={cn("mt-4", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
-        {banner ? <div className="mb-3 flex flex-col gap-2 empty:hidden">{banner}</div> : null}
-        <ShellPanels tab={tab} tabs={shown} />
-        {children}
+        <div className="flex min-h-0 flex-1 flex-col">
+          {banner ? <div className="mb-3 flex flex-col gap-2 empty:hidden">{banner}</div> : null}
+          <ShellPanels tab={tab} tabs={shown} />
+          {children}
+        </div>
       </PageColumn>
     </Tabs>
   )
@@ -212,9 +215,7 @@ export function StoreMenu({
   const copyName = () => copyText(copy, () => toast.success(t("common.copied")))
   return (
     <Menu>
-      <MenuTrigger
-        render={<Button variant="secondary" size="icon" aria-label={t("service.more")} />}
-      >
+      <MenuTrigger render={<Button variant="secondary" icon aria-label={t("service.more")} />}>
         <DotsThreeIcon aria-hidden="true" />
       </MenuTrigger>
       <MenuContent align="end" className="w-72">
@@ -249,7 +250,7 @@ function ShellTabList<Tab extends string>({
 }) {
   return (
     <TabRow names={tabs.map((tab) => tab.label).join()}>
-      <PageTabsList label={label}>
+      <TabsList aria-label={label}>
         {tabs.map(({ id, icon: TabIcon, label, mark }) => (
           <TabsTrigger key={id} value={id}>
             <TabIcon
@@ -264,7 +265,7 @@ function ShellTabList<Tab extends string>({
             </span>
           </TabsTrigger>
         ))}
-      </PageTabsList>
+      </TabsList>
     </TabRow>
   )
 }

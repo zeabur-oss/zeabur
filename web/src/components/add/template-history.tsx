@@ -28,7 +28,6 @@ export function ReleaseSettings({
       {history.length ? (
         <FormField label={t("add.releaseAction")}>
           <Select
-            size="sm"
             value={String(restore)}
             onValueChange={(value) => onRestore(Number(value))}
             items={[

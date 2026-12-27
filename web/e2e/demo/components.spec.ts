@@ -4,7 +4,7 @@ import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 const installed = (page: Page) =>
-  page.getByRole("list", { name: "Installed" }).getByRole("listitem")
+  page.getByRole("table", { name: "Installed" }).locator("tbody").getByRole("row")
 
 test("the installed components have the catalog's names and summaries, with their state", async ({
   page,

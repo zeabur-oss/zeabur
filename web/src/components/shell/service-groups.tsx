@@ -1,3 +1,6 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { EmptyLine } from "@zeabur-oss/design-system/components/empty"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import {
   DndContext,
   KeyboardSensor,
@@ -56,7 +59,7 @@ export function GroupButton({ project, services }: { project: string; services: 
   const button = (
     <Button
       variant="ghost"
-      size="icon-xs"
+      icon
       aria-label={t("group.edit")}
       data-testid="group-services"
       onClick={() => setOpen(true)}
@@ -160,7 +163,6 @@ function GroupDialog({
     // Escape during a drag cancels the drag only.
     <Dialog open onOpenChange={(next) => (next || dragging ? undefined : onClose())}>
       <DialogContent
-        className="sm:max-w-lg"
         // The popup stops the arrow keys; dnd-kit reads them on the document during a drag.
         onKeyDown={(event) => {
           if (dragging) event.preventBaseUIHandler()
@@ -184,7 +186,7 @@ function GroupDialog({
               onDragEnd={drop}
             >
               {sections.map((section) => (
-                <Section key={section.name} section={section} label={label(section.name)} />
+                <ServiceGroup key={section.name} section={section} label={label(section.name)} />
               ))}
             </DndContext>
             <NewGroup
@@ -194,10 +196,10 @@ function GroupDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("edit.cancel")}
           </Button>
-          <Button size="sm" disabled={moves.length === 0} onClick={() => onSave(moves)}>
+          <Button disabled={moves.length === 0} onClick={() => onSave(moves)}>
             {t("edit.review")}
           </Button>
         </DialogFooter>
@@ -206,31 +208,32 @@ function GroupDialog({
   )
 }
 
-function Section({ section, label }: { section: GroupSection; label: string }) {
+function ServiceGroup({ section, label }: { section: GroupSection; label: string }) {
   const t = useT()
   const { setNodeRef, isOver } = useDroppable({ id: sectionId(section.name) })
   return (
-    <section
-      ref={setNodeRef}
-      aria-label={label}
-      className={cn(
-        "flex flex-col gap-1 rounded-xl border border-v2-border p-2 transition-colors",
-        isOver && "border-v2-border-strong bg-v2-surface-hover",
-      )}
-    >
-      <h3 className="flex items-center gap-2 px-1 py-1 text-xs font-medium text-secondary">
-        <FolderSimpleIcon aria-hidden="true" className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate" translate={section.name ? "no" : undefined}>
-          {label}
-        </span>
-        <span className="type-nano text-tertiary">{section.services.length}</span>
-      </h3>
-      {section.services.length === 0 ? (
-        <p className="px-1 py-2 text-xs text-tertiary">{t("group.empty")}</p>
-      ) : (
-        section.services.map((service) => <Row key={serviceId(service)} service={service} />)
-      )}
-    </section>
+    <div ref={setNodeRef} className={cn(isOver && "rounded-lg ring-1 ring-brand")}>
+      <Card
+        className="overflow-visible"
+        role="region"
+        aria-label={label}
+        count={section.services.length}
+        title={
+          <h3 className="flex items-center gap-2">
+            <FolderSimpleIcon aria-hidden="true" className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate" translate={section.name ? "no" : undefined}>
+              {label}
+            </span>
+          </h3>
+        }
+      >
+        {section.services.length === 0 ? (
+          <EmptyLine>{t("group.empty")}</EmptyLine>
+        ) : (
+          section.services.map((service) => <Row key={serviceId(service)} service={service} />)
+        )}
+      </Card>
+    </div>
   )
 }
 
@@ -255,23 +258,34 @@ function Row({ service }: { service: Service }) {
           : undefined
       }
       className={cn(
-        "flex h-10 items-center gap-2 rounded-lg border border-v2-border bg-card px-2 type-body",
+        "bg-card",
         managed ? "text-tertiary" : "cursor-grab touch-manipulation",
         transform && "translate-x-(--drag-x) translate-y-(--drag-y)",
         isDragging && "relative z-10 cursor-grabbing shadow-lg",
       )}
     >
-      <DotsSixVerticalIcon
-        aria-hidden="true"
-        className={cn("size-4 shrink-0 text-tertiary", managed && "invisible")}
+      <ListRow
+        as="div"
+        leading={
+          <span className="flex items-center gap-2">
+            <DotsSixVerticalIcon
+              aria-hidden="true"
+              className={cn("size-4 shrink-0 text-tertiary", managed && "invisible")}
+            />
+            <ServiceIcon service={service} size="sm" />
+          </span>
+        }
+        title={
+          <span className="min-w-0 flex-1 truncate" translate="no">
+            {serviceTitle(service)}
+          </span>
+        }
+        meta={
+          managed ? (
+            <span className="shrink-0 text-xs text-tertiary">{t("common.managedBy", managed)}</span>
+          ) : null
+        }
       />
-      <ServiceIcon service={service} size="sm" />
-      <span className="min-w-0 flex-1 truncate" translate="no">
-        {serviceTitle(service)}
-      </span>
-      {managed ? (
-        <span className="shrink-0 text-xs text-tertiary">{t("common.managedBy", managed)}</span>
-      ) : null}
     </div>
   )
 }
@@ -282,8 +296,7 @@ function NewGroup({ taken, onAdd }: { taken: string[]; onAdd: (name: string) => 
   if (typed === undefined)
     return (
       <Button
-        variant="outline"
-        size="sm"
+        variant="secondary"
         className="self-start"
         data-testid="group-new"
         onClick={() => setTyped("")}
@@ -314,7 +327,6 @@ function NewGroup({ taken, onAdd }: { taken: string[]; onAdd: (name: string) => 
         className="min-w-0 flex-1"
       >
         <Input
-          size="sm"
           autoFocus
           value={typed}
           placeholder={t("group.placeholder")}
@@ -328,7 +340,7 @@ function NewGroup({ taken, onAdd }: { taken: string[]; onAdd: (name: string) => 
           }}
         />
       </FormField>
-      <Button type="submit" size="sm" variant="outline" disabled={!name || invalid}>
+      <Button type="submit" variant="secondary" disabled={!name || invalid}>
         {t("group.add")}
       </Button>
     </form>

@@ -43,7 +43,7 @@ export function ZeaburVersionBadges() {
   if (!zeabur) return null
   return (
     <>
-      <span className="type-mono text-muted-foreground" translate="no">
+      <span className="type-mono text-secondary" translate="no">
         {t("timeline.tool.zeabur")} v{zeabur.version}
       </span>
       {newer ? (
@@ -64,7 +64,7 @@ export function OutLink({ href, children }: { href: string; children: string }) 
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 text-foreground hover:underline"
+      className="inline-flex items-center gap-1 text-main hover:underline"
     >
       {children}
       <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
@@ -81,20 +81,12 @@ export const HOW = {
 } as const satisfies Record<Schemas.InstallMethod, string>
 
 /** "How to upgrade", opening the steps for the way Zeabur was installed. */
-export function UpgradeButton({
-  zeabur,
-  newer,
-  size = "sm",
-}: {
-  zeabur: Schemas.ZeaburVersion
-  newer: Newer
-  size?: "xs" | "sm"
-}) {
+export function UpgradeButton({ zeabur, newer }: { zeabur: Schemas.ZeaburVersion; newer: Newer }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="outline" size={size} onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         {t("update.guide")}
       </Button>
       {open ? <UpgradeDialog zeabur={zeabur} newer={newer} onClose={() => setOpen(false)} /> : null}
@@ -153,7 +145,7 @@ function UpgradeDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.close")}
           </Button>
         </DialogFooter>

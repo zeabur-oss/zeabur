@@ -98,12 +98,12 @@ export function SuspectRow({
       {workload ? (
         <Link
           {...serviceLink(project, workload, { tab: "findings" })}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
+          className={buttonVariants({ variant: "secondary" })}
         >
           {t("components.view")}
         </Link>
       ) : (
-        <Button variant="outline" size="sm" onClick={() => view(name)}>
+        <Button variant="secondary" onClick={() => view(name)}>
           {t("components.view")}
         </Button>
       )}

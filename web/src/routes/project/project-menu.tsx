@@ -1,4 +1,5 @@
 // The project page's menu: restart all services, and the lists the page does not show.
+import { RefreshItem } from "@/components/freshness"
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
@@ -9,6 +10,7 @@ import { DisabledMenuItem, GatedMenuItem, useGates } from "@/components/gate"
 import { useRestart } from "@/components/plan/restart-projects"
 import { refusedAmong, resourceName } from "@/components/refused"
 import { useT } from "@/i18n"
+import { PHONE, useMedia } from "@/lib/media"
 import { restartable } from "@/model/service-actions"
 import type { Project } from "@/model/service"
 import { refusedPlaces, restartKinds, useProjectEvents } from "@/routes/project/data"
@@ -23,12 +25,15 @@ export function ProjectMenu({
   project,
   data,
   unreadable,
+  updatedAt,
 }: {
   project: string
   data: Project
   unreadable: Schemas.Status[]
+  updatedAt: number
 }) {
   const t = useT()
+  const phone = useMedia(PHONE)
   const [open, setOpen] = useState<Part>()
   const events = useProjectEvents(project)
   const routes = refusedAmong(unreadable, refusedPlaces.routes)
@@ -66,12 +71,11 @@ export function ProjectMenu({
   return (
     <>
       <Menu>
-        <MenuTrigger
-          render={<Button variant="outline" size="icon-sm" aria-label={t("project.menu")} />}
-        >
+        <MenuTrigger render={<Button variant="secondary" icon aria-label={t("project.menu")} />}>
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end">
+          {phone ? <RefreshItem project={project} updatedAt={updatedAt} /> : null}
           {missing.size ? (
             <DisabledMenuItem
               reason={t("projectSettings.restartUnread", t("common.list", [...missing]))}
@@ -97,7 +101,6 @@ export function ProjectMenu({
         }}
         title={shown?.title}
         closeLabel={t("common.close")}
-        size="xl"
       >
         {shown?.body()}
       </Drawer>

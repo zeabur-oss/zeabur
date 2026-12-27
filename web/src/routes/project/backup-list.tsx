@@ -1,11 +1,12 @@
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
 // One list of what a project keeps: a table, and on a narrow screen rows with the same actions.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Link } from "@tanstack/react-router"
 import DatabaseIcon from "~icons/ph/database"
 import HardDriveIcon from "~icons/ph/hard-drive"
 
 import * as zeabur from "@/api/zeabur"
 import { GateTip, useGate } from "@/components/gate"
-import { GroupRow } from "@/components/group"
 import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { Schedule } from "@/components/schedule"
@@ -28,7 +29,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableHeader,
   TableRow,
@@ -51,8 +51,8 @@ export function BackupList({ rows, ...props }: ListProps) {
   const t = useT()
   return (
     <>
-      <TableContainer className="max-lg:hidden">
-        <Table variant="ruled">
+      <Card className="max-lg:hidden">
+        <Table>
           <TableHeader>
             <TableRow>
               <TableHead>{t("data.name")}</TableHead>
@@ -94,8 +94,8 @@ export function BackupList({ rows, ...props }: ListProps) {
             ))}
           </TableBody>
         </Table>
-      </TableContainer>
-      <Card variant="list" className="lg:hidden">
+      </Card>
+      <Card className="lg:hidden">
         {rows.map((row) => (
           <Item key={row.key} {...props} row={row} />
         ))}
@@ -108,11 +108,12 @@ function Item(props: OneProps) {
   const { t, locale } = useI18n()
   const { row } = props
   return (
-    <GroupRow
-      lead={<StatusDot health={healthOf(row)} className="shrink-0" />}
-      title={<Name {...props} />}
-      sub={
-        <span className="flex flex-col">
+    <ListRow
+      as="div"
+      leading={<StatusDot health={healthOf(row)} className="shrink-0" />}
+      title={<Name {...props} rowLink />}
+      description={
+        <span className="flex flex-col gap-0.5">
           <Kind row={row} />
           {row.restorableTo ? (
             <span>{t("dataBackups.canRestoreTo", formatDayTime(row.restorableTo, locale))}</span>
@@ -123,9 +124,8 @@ function Item(props: OneProps) {
           <Note {...props} />
         </span>
       }
-    >
-      <Action {...props} />
-    </GroupRow>
+      actions={<Action {...props} />}
+    />
   )
 }
 
@@ -146,7 +146,7 @@ function Icon({ row }: { row: Row }) {
 }
 
 /** The name, which opens what keeps the data. */
-function Name({ project, row }: OneProps) {
+function Name({ project, row, rowLink }: OneProps & { rowLink?: boolean }) {
   const link =
     row.kind === "database"
       ? databaseLink(project, row.database, "backups")
@@ -154,7 +154,12 @@ function Name({ project, row }: OneProps) {
         ? serviceLink(project, row.disk.users[0], { tab: "storage" })
         : undefined
   return link ? (
-    <Link {...link} className="font-medium wrap-anywhere hover:underline" translate="no">
+    <Link
+      {...link}
+      data-slot={rowLink ? "row-link" : undefined}
+      className={rowLink ? listRowLinkVariants() : "font-medium wrap-anywhere hover:underline"}
+      translate="no"
+    >
       {row.name}
     </Link>
   ) : (
@@ -249,7 +254,7 @@ function DatabaseAction(props: OneProps & { row: DatabaseRow }) {
     return <Restore project={project} row={row} onOpen={onOpen} action="changeDatabases" />
   if (offer === "setUp") return <StartDatabase {...props} />
   return offer === "now" ? (
-    <BackUpNow project={project} database={row.database} size="sm" name={row.name} />
+    <BackUpNow project={project} database={row.database} name={row.name} />
   ) : null
 }
 
@@ -280,7 +285,7 @@ function Restore({
     <GateTip gate={gate}>
       <Button
         variant="ghost"
-        size="sm"
+        className={row.offers.length === 1 ? "-me-3" : undefined}
         aria-label={`${t("restore.action")} ${row.name}`}
         onClick={() => onOpen(row, "restore")}
       >
@@ -308,7 +313,6 @@ function StartDatabase({ project, row, onOpen }: OneProps & { row: DatabaseRow }
       <GateTip gate={gate}>
         <Button
           variant="secondary"
-          size="sm"
           disabled={!known}
           aria-label={`${t("dbBackups.start")} ${row.name}`}
           onClick={press}
@@ -332,7 +336,6 @@ function SetUpDisk({
     <GateTip gate={gate}>
       <Button
         variant="secondary"
-        size="sm"
         aria-label={`${t("dbBackups.start")} ${row.name}`}
         onClick={() => onOpen(row, "settings")}
       >
@@ -361,7 +364,6 @@ function DiskNow({ project, row }: { project: string; row: DiskRow }) {
       <GateTip gate={gate}>
         <Button
           variant="secondary"
-          size="sm"
           aria-label={`${t("db.backup.now")} ${row.name}`}
           onClick={press}
         >

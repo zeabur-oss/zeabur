@@ -1,5 +1,8 @@
 // Needs attention: what services did, the server's list of what is wrong, the failing backups, and the
 // suggestions.
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { Collapsible, CollapsibleTrigger } from "@zeabur-oss/design-system/components/collapsible"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -13,7 +16,6 @@ import { useDatabases } from "@/components/databases"
 import { GapRow, useRowText } from "@/components/gaps"
 import { useGate } from "@/components/gate"
 import { UnreadKinds } from "@/components/refused"
-import { Section } from "@/components/section"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { PHONE, useMedia } from "@/lib/media"
@@ -26,7 +28,7 @@ import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { SuspectRow, useSuspects } from "@/routes/project/suspects"
 import { useBackupRows } from "@/routes/project/use-backup-rows"
-import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 /** Problems the list shows before "Show all". */
@@ -201,27 +203,29 @@ function Attention({ className, ...props }: Props & Checked & Backups) {
   if (nothing && !unchecked) return null
   const section = (
     <Section id="project-problems" title={t("attention.title")}>
-      <Rows project={project} problems={problems} services={services} backups={backups}>
-        {suspects.map((suspect) => (
-          <SuspectRow key={suspect.key} project={project} suspect={suspect} services={services} />
-        ))}
-      </Rows>
-      <ul className="divide-y divide-v2-border empty:hidden">
-        {broken.map((row) => (
-          <GapRow key={row.rule} row={row} project={project} editable={editable} health="warn" />
-        ))}
-        {suggestions.length > 0 ? <Suggestions project={project} rows={suggestions} /> : null}
-      </ul>
-      {missed.length > 0 ? (
-        <div className="px-4 py-3">
-          <UnreadKinds errors={missed} />
-        </div>
-      ) : null}
-      {unchecked ? (
-        <div className="px-4 py-3">
-          <ProblemsUnchecked />
-        </div>
-      ) : null}
+      <Card>
+        <Rows project={project} problems={problems} services={services} backups={backups}>
+          {suspects.map((suspect) => (
+            <SuspectRow key={suspect.key} project={project} suspect={suspect} services={services} />
+          ))}
+        </Rows>
+        <ul className="empty:hidden">
+          {broken.map((row) => (
+            <GapRow key={row.rule} row={row} project={project} editable={editable} health="warn" />
+          ))}
+          {suggestions.length > 0 ? <Suggestions project={project} rows={suggestions} /> : null}
+        </ul>
+        {missed.length > 0 ? (
+          <CardBody>
+            <UnreadKinds errors={missed} />
+          </CardBody>
+        ) : null}
+        {unchecked ? (
+          <CardBody>
+            <ProblemsUnchecked />
+          </CardBody>
+        ) : null}
+      </Card>
     </Section>
   )
   return className ? <PageColumn className={className}>{section}</PageColumn> : section
@@ -249,7 +253,7 @@ function Rows({
   const shown = all || problems.length <= limit + 1 ? problems : problems.slice(0, limit)
   return (
     <>
-      <ul className="divide-y divide-v2-border empty:hidden">
+      <ul className="empty:hidden">
         {children}
         {shown.map((problem) =>
           problem.project ? (
@@ -271,7 +275,7 @@ function Rows({
               to="/projects/$project/data"
               params={{ project }}
               search={{ tab: "backups" }}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={buttonVariants({ variant: "secondary" })}
             >
               {t("project.viewBackups")}
             </Link>
@@ -279,11 +283,11 @@ function Rows({
         ))}
       </ul>
       {shown.length < problems.length || all ? (
-        <div className="px-2 py-1.5">
-          <Button variant="ghost" size="xs" onClick={() => setAll(!all)}>
+        <Collapsible open={all} onOpenChange={setAll}>
+          <CollapsibleTrigger variant="row">
             {all ? t("services.showFewer") : t("services.showAll", problems.length)}
-          </Button>
-        </div>
+          </CollapsibleTrigger>
+        </Collapsible>
       ) : null}
     </>
   )
@@ -302,7 +306,7 @@ function Suggestions({ project, rows }: { project: string; rows: SuggestionRow[]
       <Link
         to="/projects/$project/suggestions"
         params={{ project }}
-        className={buttonVariants({ variant: "ghost", size: "sm" })}
+        className={buttonVariants({ variant: "ghost", className: "-me-3" })}
       >
         {t("project.viewSuggestions")}
       </Link>

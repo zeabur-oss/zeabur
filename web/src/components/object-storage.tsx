@@ -1,3 +1,5 @@
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import PlusIcon from "~icons/ph/plus"
@@ -22,7 +24,7 @@ export const useObjectStorage = (project: string) => useQuery(objectStorageQuery
 function ObjectStorageState({ store }: { store: ObjectStorage }) {
   const t = useT()
   return (
-    <StatusPill health={store.status.health} size="sm">
+    <StatusPill health={store.status.health}>
       {store.status.word === "ready"
         ? t(dbWord(store.status))
         : `${t(dbWord(store.status))}${t("common.sep")}${t("db.membersReady", store.ready, store.members)}`}
@@ -33,23 +35,26 @@ function ObjectStorageState({ store }: { store: ObjectStorage }) {
 export function ObjectStorageRow({ project, store }: { project: string; store: ObjectStorage }) {
   const t = useT()
   return (
-    <li className="flex items-center gap-2.5 border-t border-rule py-2.75">
-      <div className="flex min-w-0 flex-1 flex-col">
+    <ListRow
+      title={
         <Link
           {...objectStorageLink(project, store)}
-          className="truncate type-mono hover:underline"
+          className={listRowLinkVariants()}
+          data-slot="row-link"
           translate="no"
         >
-          {storeTitle(store)}
+          <span className="type-mono">{storeTitle(store)}</span>
         </Link>
-        <span className="truncate type-meta text-muted-foreground">
+      }
+      description={
+        <span className="truncate type-meta text-secondary">
           {t("s3.engine")}
           {t("common.sep")}
           {t("s3.bucketCount", store.buckets.length)}
         </span>
-      </div>
-      <ObjectStorageState store={store} />
-    </li>
+      }
+      meta={<ObjectStorageState store={store} />}
+    />
   )
 }
 
@@ -57,17 +62,13 @@ export function ObjectStorageRow({ project, store }: { project: string; store: O
 export function ObjectStorageNotes({ data }: { data: Data }) {
   const t = useT()
   if (isRefused(data.error))
-    return (
-      <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-        {t("s3.refused")}
-      </p>
-    )
+    return <p className="border-t border-rule py-2.5 type-meta text-secondary">{t("s3.refused")}</p>
   if (!isNotInstalled(data.error)) return null
   return (
-    <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+    <p className="border-t border-rule py-2.5 type-meta text-secondary">
       {t("s3.noOperator")}
       {t("common.gap")}
-      <Link to="/cluster/components" className="text-foreground hover:underline">
+      <Link to="/cluster/components" className="text-main hover:underline">
         {t("backups.seeComponents")}
       </Link>
     </p>
@@ -75,22 +76,14 @@ export function ObjectStorageNotes({ data }: { data: Data }) {
 }
 
 /** Opens the form of new object storage, when the operator is installed. */
-export function NewObjectStorageButton({
-  project,
-  data,
-  size = "xs",
-}: {
-  project: string
-  data: Data
-  size?: "xs" | "sm"
-}) {
+export function NewObjectStorageButton({ project, data }: { project: string; data: Data }) {
   const t = useT()
   const open = useOpenAdd()
   const gate = useGate(project, "changeObjectStorage")
   if (data.error) return null
   return (
     <GateTip gate={gate}>
-      <Button variant="outline" size={size} onClick={() => open(project, "objectStorage")}>
+      <Button variant="secondary" onClick={() => open(project, "objectStorage")}>
         <PlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("s3.new")}
       </Button>

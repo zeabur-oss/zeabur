@@ -92,7 +92,7 @@ export function DomainStatus(props: Props) {
 function Dns({ host, check, suffixes, state }: Props & { check: Schemas.DomainCheck }) {
   if (!host) return null
   return (
-    <div className="border-t border-main p-4">
+    <div className="border-t border-rule p-4">
       <DnsBlock
         id="domain-dns"
         host={host}

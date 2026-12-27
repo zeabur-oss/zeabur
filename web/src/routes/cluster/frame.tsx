@@ -1,3 +1,4 @@
+import { PageState } from "@/components/page-state"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
@@ -5,10 +6,9 @@ import type { ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { clusterQuery, upgradesQuery } from "@/api/queries"
 import { OpenClusterKubectl } from "@/components/dock/open-in-terminal"
-import { PageTabsList } from "@/components/page-tabs"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
-import { Tabs, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 import { useT } from "@/i18n"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
@@ -40,20 +40,22 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
       className="flex flex-col"
     >
       <header className="pt-6 md:pt-8">
-        <PageColumn gap="sm">
-          <Heading />
-          <PageTabsList label={t("cluster.tabs")} ruled>
-            <TabsTrigger value="overview">{t("cluster.overview")}</TabsTrigger>
-            <TabsTrigger value="events">{t("clusterEvents.title")}</TabsTrigger>
-            <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
-            <TabsTrigger value="backups">{t("cluster.backups")}</TabsTrigger>
-            <TabsTrigger value="security">{t("findings.title")}</TabsTrigger>
-            <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
-            <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>
-          </PageTabsList>
+        <PageColumn>
+          <div className="flex flex-col gap-3">
+            <Heading />
+            <TabsList aria-label={t("cluster.tabs")} ruled>
+              <TabsTrigger value="overview">{t("cluster.overview")}</TabsTrigger>
+              <TabsTrigger value="events">{t("clusterEvents.title")}</TabsTrigger>
+              <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
+              <TabsTrigger value="backups">{t("cluster.backups")}</TabsTrigger>
+              <TabsTrigger value="security">{t("findings.title")}</TabsTrigger>
+              <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
+              <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>
+            </TabsList>
+          </div>
         </PageColumn>
       </header>
-      <PageColumn gap="lg" className="mt-6 mb-12">
+      <PageColumn className="mt-6 mb-12">
         <UnreachableBanner />
         {children}
       </PageColumn>
@@ -84,7 +86,7 @@ function Heading() {
   const name = useReachability().name
   return (
     <PageHeader title={t("cluster.title")} actions={<OpenClusterKubectl />}>
-      <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 type-meta text-secondary">
+      <PageState>
         {name ? (
           <span className={cluster.data ? "font-medium text-main" : "font-medium"} translate="no">
             {name}
@@ -95,7 +97,7 @@ function Heading() {
         <ZeaburVersionBadges />
         {data?.patch ? <span>{t("cluster.patch", data.patch)}</span> : null}
         {data?.nextMinor ? <span>{t("cluster.nextMinor", data.nextMinor)}</span> : null}
-      </div>
+      </PageState>
       {plansRefused ? (
         <Forbidden
           what={t("cluster.whatUpgrades")}

@@ -1,9 +1,9 @@
 // One setting of the cluster: a row that says what is true now, and the drawer that changes it.
+import { CardRow } from "@zeabur-oss/design-system/components/card"
 import type { UseMutationResult } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
 import { isStatus, unreadWhy, type Schemas } from "@/api/client"
-import { GroupRow } from "@/components/group"
 import { useAnchor } from "@/components/part-nav"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
@@ -73,16 +73,19 @@ export function SettingLine({
   const t = useT()
   const [open, setOpen] = useState(startOpen)
   const row = (
-    <GroupRow
-      title={title}
-      sub={<span className="wrap-anywhere">{now}</span>}
-      lead={health ? <StatusDot health={health} /> : undefined}
+    <CardRow
+      label={
+        <span className="flex items-center gap-2">
+          {health ? <StatusDot health={health} /> : undefined}
+          {title}
+        </span>
+      }
+      description={<span className="wrap-anywhere">{now}</span>}
     >
       {children}
       {drawer ? (
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
           aria-label={
             button || typeof title !== "string" ? undefined : t("projectSettings.editOf", title)
           }
@@ -92,7 +95,7 @@ export function SettingLine({
         </Button>
       ) : null}
       {open ? drawer?.(() => setOpen(false)) : null}
-    </GroupRow>
+    </CardRow>
   )
   return id ? <Anchor id={id}>{row}</Anchor> : row
 }
@@ -142,8 +145,7 @@ export function SaveDrawer<T>({
           <div>
             <Button
               type="button"
-              size="sm"
-              variant="outline"
+              variant="secondary"
               disabled={save.isPending}
               onClick={() => send(reset.value)}
             >

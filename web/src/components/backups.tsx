@@ -1,3 +1,4 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
@@ -23,8 +24,6 @@ const outcomeHealth: Record<Outcome, Health> = {
   running: "progress",
   unknown: "idle",
 }
-
-const row = "flex items-center gap-2.5 border-t border-rule py-2.5"
 
 /** A backup object's name, linked to the object on the Objects page when the server names it. */
 export function ObjectName({
@@ -69,19 +68,15 @@ export const failingCoverage = (coverage: Coverage[]) =>
 export function CoverageState({ coverage }: { coverage: Coverage }) {
   const t = useT()
   const badge = stateBadge(t, coverage)
-  if (!badge.pill)
-    return <span className="shrink-0 type-meta text-muted-foreground">{badge.label}</span>
+  if (!badge.pill) return <span className="shrink-0 type-meta text-secondary">{badge.label}</span>
   const finished = finishedOf(coverage)
   return (
     <span className="flex shrink-0 items-center gap-2">
-      <StatusPill health={badge.health} size="sm" dot={badge.dot}>
+      <StatusPill health={badge.health} dot={badge.dot}>
         {badge.label}
       </StatusPill>
       {finished ? (
-        <Ago
-          iso={finished.finishedAt ?? finished.startedAt}
-          className="type-meta text-muted-foreground"
-        />
+        <Ago iso={finished.finishedAt ?? finished.startedAt} className="type-meta text-secondary" />
       ) : null}
     </span>
   )
@@ -101,22 +96,22 @@ export function CoverageRow({
   const providers = toolsOf(coverage)
   const unreadable = coverage.errors.length > 0
   return (
-    <li className={cn(row, "flex-wrap")}>
-      <div className={cn("flex min-w-0 flex-1 flex-col", action && "min-w-48")}>
+    <ListRow
+      title={
         <span className="truncate type-mono" translate="no">
           {coverage.target.kind === "namespace" ? t("backups.namespace") : coverage.target.name}
         </span>
-        <span
-          className={cn("type-meta text-muted-foreground", !detail && !unreadable && "truncate")}
-        >
+      }
+      description={
+        <span className={cn("type-meta text-secondary", !detail && !unreadable && "truncate")}>
           {unreadable
             ? t("backups.unreadable", coverage.errors.map(subjectOf).join(", "))
             : (detail ?? (providers.length > 0 ? providers.join(", ") : t("backups.unscheduled")))}
         </span>
-      </div>
-      <CoverageState coverage={coverage} />
-      {action}
-    </li>
+      }
+      meta={<CoverageState coverage={coverage} />}
+      actions={action}
+    />
   )
 }
 
@@ -138,7 +133,7 @@ export function PointList({
 }) {
   if (points.length === 0) return null
   return (
-    <ul className="flex flex-col pl-3">
+    <ul className="divide-y divide-rule">
       {points.map((r) => (
         <PointRow
           key={`${r.provider}:${r.name}`}
@@ -161,16 +156,16 @@ function PointRow({
   action?: ReactNode
 }) {
   return (
-    <li className={cn(row, stalled && "flex-wrap")}>
-      <span className="shrink-0 type-meta">
+    <ListRow
+      title={
         <ObjectName link={run.object}>
           <Ago iso={run.finishedAt ?? run.startedAt} />
         </ObjectName>
-      </span>
-      <PointNote run={run} stalled={stalled} />
-      <PointOutcome run={run} stalled={stalled} />
-      {action}
-    </li>
+      }
+      description={<PointNote run={run} stalled={stalled} />}
+      meta={<PointOutcome run={run} stalled={stalled} />}
+      actions={action}
+    />
   )
 }
 
@@ -180,10 +175,7 @@ function PointNote({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean 
   const note = stalled ? t("db.backup.stalledNote") : (run.error?.message ?? run.message ?? "")
   return (
     <span
-      className={cn(
-        "min-w-0 flex-1 type-meta text-muted-foreground",
-        stalled ? "min-w-40" : "truncate",
-      )}
+      className={cn("min-w-0 flex-1 type-meta text-secondary", stalled ? "min-w-40" : "truncate")}
       title={note}
     >
       {note}
@@ -194,7 +186,7 @@ function PointNote({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean 
 function PointOutcome({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean }) {
   const t = useT()
   return (
-    <StatusPill health={stalled ? "warn" : outcomeHealth[run.outcome]} size="sm">
+    <StatusPill health={stalled ? "warn" : outcomeHealth[run.outcome]}>
       {stalled ? t("db.backup.stalled") : t(`backups.${run.outcome}`)}
     </StatusPill>
   )

@@ -221,7 +221,7 @@ const axisTopOf = ({ lines, guides, unit, most = Infinity }: ChartProps) =>
 
 const TipRow = ({ name, value }: { name: ReactNode; value: string }) => (
   <span className="flex w-full items-center justify-between gap-4">
-    <span className="font-mono text-muted-foreground" translate="no">
+    <span className="font-mono text-secondary" translate="no">
       {name}
     </span>
     <span className="font-mono tabular-nums">{value}</span>

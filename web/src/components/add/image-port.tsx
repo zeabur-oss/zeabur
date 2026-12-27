@@ -71,7 +71,7 @@ export function PortNoteHint({
       {note.ports
         .filter((p) => String(p) !== port.trim())
         .map((p) => (
-          <Button key={p} type="button" variant="ghost" size="xs" onClick={() => onPick(String(p))}>
+          <Button key={p} type="button" variant="ghost" onClick={() => onPick(String(p))}>
             {t("add.portUse", String(p))}
           </Button>
         ))}

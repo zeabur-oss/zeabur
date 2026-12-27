@@ -112,7 +112,7 @@ function LockedOut({ form: { mine, problem, cidrs, setRows } }: { form: Form }) 
     <Alert variant="warn">
       <AlertDescription>
         <p>{t("domainAccess.lockedOut", mine)}</p>
-        <Button variant="outline" size="xs" onClick={() => setRows([...cidrs, mine])}>
+        <Button variant="secondary" onClick={() => setRows([...cidrs, mine])}>
           {t("domainAccess.addMine")}
         </Button>
       </AlertDescription>
@@ -131,7 +131,6 @@ function AddressRows({ form: { rows, setRows: onChange, mine, tried } }: { form:
           // eslint-disable-next-line react/no-array-index-key -- the rows have no identity but their place
           <div key={i} className="flex w-full flex-wrap items-center gap-2">
             <Input
-              size="sm"
               mono
               className="min-w-0 flex-1"
               aria-label={t("domainAccess.address", i + 1)}
@@ -150,7 +149,7 @@ function AddressRows({ form: { rows, setRows: onChange, mine, tried } }: { form:
             ) : null}
             <Button
               variant="ghost"
-              size="icon-sm"
+              icon
               aria-label={t("domainAccess.removeAddress", row || String(i + 1))}
               onClick={() => onChange(rows.toSpliced(i, 1))}
             >
@@ -164,7 +163,7 @@ function AddressRows({ form: { rows, setRows: onChange, mine, tried } }: { form:
           </div>
         )
       })}
-      <Button variant="secondary" size="sm" onClick={() => onChange([...rows, ""])}>
+      <Button variant="secondary" onClick={() => onChange([...rows, ""])}>
         <PlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("domainAccess.addAddress")}
       </Button>

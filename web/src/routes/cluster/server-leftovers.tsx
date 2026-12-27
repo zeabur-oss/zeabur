@@ -1,5 +1,9 @@
+import { EmptyLine } from "@/components/empty-page"
 // The maintenance of a server on its page: whether its replicas stay or leave, which are still
 // leaving, and what waits for a server.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { FoldedRows, FoldedNames } from "@/components/folded"
+import { StatusDot } from "@/components/status"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
@@ -7,7 +11,6 @@ import { isUnread, type Schemas } from "@/api/client"
 import { nodeDrainQuery } from "@/api/queries"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { Entry, FoldedNames, FoldedRows } from "@/components/section"
 import { useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { hasServicePage } from "@/model/drain"
@@ -41,10 +44,17 @@ export function Maintenance({ node, issue }: { node: Schemas.NodeView; issue: Sc
   const leaving = issue.kind === "draining" ? (drain?.services ?? []) : []
   return (
     <>
-      <Entry health={issue.health} title={t("server.noNew")}>
-        <p className="text-pretty text-secondary">{maintenanceText(t, node, issue.kind)}</p>
-        {leaving.length > 0 ? <FoldedNames names={leaving.map(nameOf)} /> : null}
-      </Entry>
+      <ListRow
+        as="div"
+        leading={<StatusDot health={issue.health} />}
+        title={t("server.noNew")}
+        description={
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p className="text-pretty text-secondary">{maintenanceText(t, node, issue.kind)}</p>
+            {leaving.length > 0 ? <FoldedNames names={leaving.map(nameOf)} /> : null}
+          </div>
+        }
+      />
       <FoldedRows
         items={drain?.waiting ?? []}
         limit={SERVICES_SHOWN}
@@ -52,9 +62,7 @@ export function Maintenance({ node, issue }: { node: Schemas.NodeView; issue: Sc
       >
         {(waiting) => <Waiting waiting={waiting} />}
       </FoldedRows>
-      {drain?.waitingPartial ? (
-        <p className="px-5 py-4 type-body text-secondary">{t("maint.waiting.partial")}</p>
-      ) : null}
+      {drain?.waitingPartial ? <EmptyLine>{t("maint.waiting.partial")}</EmptyLine> : null}
     </>
   )
 }
@@ -62,25 +70,28 @@ export function Maintenance({ node, issue }: { node: Schemas.NodeView; issue: Sc
 function Waiting({ waiting: { workload, message } }: { waiting: Schemas.WaitingPod }) {
   const t = useT()
   return (
-    <Entry
-      health="warn"
+    <ListRow
+      leading={<StatusDot health="warn" />}
       title={<Name of={workload} />}
-      action={
+      actions={
         hasServicePage(workload) ? (
           <Link
             {...serviceLink(workload.namespace, workload)}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={buttonVariants({ variant: "secondary" })}
           >
             {t("maint.waiting.view")}
           </Link>
         ) : null
       }
-    >
-      <p className="text-pretty text-secondary">{t("maint.waiting")}</p>
-      <p className="type-meta wrap-anywhere text-secondary" translate="no">
-        {message}
-      </p>
-    </Entry>
+      description={
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-pretty text-secondary">{t("maint.waiting")}</p>
+          <p className="type-meta wrap-anywhere text-secondary" translate="no">
+            {message}
+          </p>
+        </div>
+      }
+    />
   )
 }
 

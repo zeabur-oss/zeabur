@@ -1,3 +1,6 @@
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
@@ -11,7 +14,6 @@ import { GapRow, SkippedRow, useSkip } from "@/components/gaps"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { Section, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { aboutOne, suggestionsOf } from "@/model/suggestions"
 import { serviceId, serviceTitle } from "@/model/service"
@@ -26,12 +28,12 @@ export function SuggestionsPage() {
   const { project } = route.useParams()
   const gaps = useQuery(projectGapsQuery(project))
   return (
-    <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+    <PageColumn width="content" className="my-6 md:my-8">
       <div className="flex flex-col items-start gap-3">
         <Link
           to="/projects/$project"
           params={{ project }}
-          className="flex items-center gap-1.5 type-body text-secondary hover:text-main"
+          className={buttonVariants({ variant: "ghost", className: "-ms-3" })}
         >
           <ArrowLeftIcon className="size-4" aria-hidden="true" />
           {t("project.entry.overview")}
@@ -70,27 +72,29 @@ function Suggestions({ list }: { list: Schemas.GapList }) {
       {skip.dialog}
       {service ? <OnlyOne project={project} document={document} service={service} /> : null}
       {rows.length > 0 ? (
-        <Sheet>
-          <ul className="divide-y divide-v2-border">
+        <Card>
+          <ul>
             {rows.map((row) => (
               <GapRow key={row.rule} row={row} project={project} editable={editable} skip={skip} />
             ))}
           </ul>
-        </Sheet>
+        </Card>
       ) : (
         <Nothing />
       )}
       {skipped.length > 0 ? (
         <Section id="suggestions-skipped" title={t("suggestions.skipped")}>
-          <ul className="divide-y divide-v2-border">
-            {skipped.map((row) => (
-              <SkippedRow key={row.rule} row={row} editable={editable} skip={skip} />
-            ))}
-          </ul>
+          <Card>
+            <ul>
+              {skipped.map((row) => (
+                <SkippedRow key={row.rule} row={row} editable={editable} skip={skip} />
+              ))}
+            </ul>
+          </Card>
         </Section>
       ) : null}
       {list.errors.length > 0 ? (
-        <p className="type-meta text-muted-foreground">{t("gap.unreadable")}</p>
+        <p className="type-meta text-secondary">{t("gap.unreadable")}</p>
       ) : null}
     </>
   )

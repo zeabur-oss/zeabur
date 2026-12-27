@@ -55,16 +55,14 @@ export function EntryTile({
     >
       <TileIcon aria-hidden="true" />
       <span className="flex max-w-full min-w-0 flex-col gap-1">
-        <span className={cn(entry.why !== undefined && "text-muted-foreground")}>
-          {entry.label}
-        </span>
+        <span className={cn(entry.why !== undefined && "text-secondary")}>{entry.label}</span>
         {detail ? (
           <span className="type-mono break-all text-secondary" translate="no">
             {detail}
           </span>
         ) : null}
         {detail && entry.why === undefined ? null : (
-          <span className="type-meta font-normal text-muted-foreground">
+          <span className="type-meta font-normal text-secondary">
             {entry.why ?? t(`add.card.${entry.what}`)}
           </span>
         )}

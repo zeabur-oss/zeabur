@@ -258,7 +258,6 @@ function RestartProjects(props: Props) {
       title={title}
       plan={plan}
       apply={apply}
-      wide={false}
       action={t("ops.restart")}
       destructive={loss}
       ready={(data) => !!data && !failed && (!loss || accepted)}

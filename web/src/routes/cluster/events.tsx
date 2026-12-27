@@ -175,7 +175,7 @@ function Whose({ event: { service, regarding } }: { event: ClusterEvent }) {
 /** Opens the service, the servers, or the object the event is about. */
 function RowLink({ event, children }: { event: ClusterEvent; children: ReactNode }) {
   const { service, regarding } = event
-  const className = cn(eventRowClass, "focus-inset hover:bg-v2-surface-hover")
+  const className = cn(eventRowClass, "focus-inset hover:bg-hover")
   const content = (
     <>
       {children}
@@ -257,7 +257,6 @@ function Whom({
   const servers = kind === "Node" || choices?.kinds.includes("Node")
   return (
     <Select
-      size="sm"
       value={kind === "Node" ? SERVERS : (namespace ?? ANY)}
       onValueChange={(next) =>
         onChange({

@@ -1,10 +1,16 @@
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { CardRow, Card } from "@zeabur-oss/design-system/components/card"
 import { useEffect, useId, useMemo, useState, lazy, Suspense } from "react"
 import { previewTemplate, type TemplateView, type TemplateChange } from "@/api/zeabur"
 import { DocsLink } from "@/components/docs-link"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
-import { Sheet } from "@/components/section"
-import { SettingRow, SettingRows } from "@/components/settings-rows"
+
 import { useT } from "@/i18n"
 import type { Target, Overrides, Rendered, renderDraft } from "@/model/template-draft"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -17,10 +23,10 @@ function SettingsFooter({ state, id }: { state: ObjectDraft; id: string }) {
   const t = useT()
   return (
     <div className="flex w-full justify-end gap-2">
-      <Button size="sm" variant="ghost" onClick={state.close}>
+      <Button variant="ghost" onClick={state.close}>
         {t("edit.cancel")}
       </Button>
-      <Button size="sm" form={id} disabled={state.waiting} type="submit">
+      <Button form={id} disabled={state.waiting} type="submit">
         {t("link.done")}
       </Button>
     </div>
@@ -117,7 +123,7 @@ function PreviewProblem({ state }: { state: ObjectDraft }) {
   return (
     <>
       <Problem error={state.error} />
-      <Button type="button" variant="outline" size="sm" onClick={state.retry}>
+      <Button type="button" variant="secondary" onClick={state.retry}>
         {t("common.retry")}
       </Button>
     </>
@@ -206,16 +212,15 @@ export function ServiceSettings({
     draft?.services ?? template.services.map((s) => ({ title: s.name, keys: [] }))
   if (!services.length) return null
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium">{t("add.deployServices")}</h3>
+    <Section level={3} title={t("add.deployServices")}>
       {state.pending ? state.error ? <PreviewProblem state={state} /> : <Loading /> : null}
-      <SettingRows>
+      <div className="divide-y divide-rule">
         {services.map((service) => {
           const label = serviceLabel(service.title, template)
           const notes = service.keys.flatMap((key) => draft?.notes[key] ?? [])
           const conflict = service.keys.some((key) => draft?.conflicts.includes(key))
           return (
-            <SettingRow
+            <CardRow
               className="max-sm:flex-row max-sm:items-center"
               key={service.keys[0] ?? service.title}
               label={
@@ -233,8 +238,7 @@ export function ServiceSettings({
             >
               <Button
                 type="button"
-                size="sm"
-                variant="outline"
+                variant="secondary"
                 disabled={conflict}
                 aria-label={t("add.configureService", label)}
                 onClick={() => {
@@ -243,11 +247,11 @@ export function ServiceSettings({
               >
                 {t("tab.settings")}
               </Button>
-            </SettingRow>
+            </CardRow>
           )
         })}
-      </SettingRows>
-    </section>
+      </div>
+    </Section>
   )
 }
 
@@ -259,11 +263,11 @@ export function ObjectList({ state }: { state: ObjectDraft }) {
   if (!draft) return <Loading />
   return (
     <div className="flex flex-col gap-4">
-      <Sheet>
+      <Card>
         {Object.keys(draft.objects).map((key) => (
-          <SettingRow
+          <CardRow
             key={key}
-            className="px-5 max-sm:flex-row max-sm:items-center"
+            className="max-sm:flex-row max-sm:items-center"
             label={
               <span translate="no" className="break-all">
                 {key.split("/").slice(-2).join("/")}
@@ -273,17 +277,17 @@ export function ObjectList({ state }: { state: ObjectDraft }) {
           >
             <Button
               type="button"
-              size="sm"
               variant="ghost"
+              className="-me-3"
               onClick={() =>
                 state.open({ title: key, label: t("add.editYaml"), keys: [key], yaml: true })
               }
             >
               {t("add.editYaml")}
             </Button>
-          </SettingRow>
+          </CardRow>
         ))}
-      </Sheet>
+      </Card>
       <DocsLink page="deploy/templates" anchor={t("add.exportDocsAnchor")}>
         {t("add.exportDocs")}
       </DocsLink>
@@ -305,18 +309,19 @@ export function Conflicts({ state }: { state: ObjectDraft }) {
         <p className="text-fail-strong">
           {exists ? t("add.changedObject") : t("add.removedObject")}
         </p>
-        <details>
-          <summary>{t("add.previousYaml")}</summary>
-          <pre className="overflow-auto" translate="no">
-            {state.overrides[key].text}
-          </pre>
-        </details>
+        <Collapsible>
+          <CollapsibleTrigger>{t("add.previousYaml")}</CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre className="overflow-auto" translate="no">
+              {state.overrides[key].text}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
         <div className="flex gap-2">
           {exists && (
             <Button
               type="button"
-              size="sm"
-              variant="outline"
+              variant="secondary"
               onClick={() =>
                 state.open({ title: key, label: t("add.editYaml"), keys: [key], yaml: true })
               }
@@ -326,7 +331,6 @@ export function Conflicts({ state }: { state: ObjectDraft }) {
           )}
           <Button
             type="button"
-            size="sm"
             variant="ghost"
             onClick={() => {
               const next = { ...state.overrides }

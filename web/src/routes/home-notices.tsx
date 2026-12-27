@@ -18,7 +18,7 @@ export interface Notices {
   partial: boolean
 }
 
-const button = buttonVariants({ variant: "outline", size: "sm" })
+const button = buttonVariants({ variant: "secondary" })
 
 export function useNotices(): Notices {
   const t = useT()

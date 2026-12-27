@@ -43,7 +43,7 @@ export function Forbidden({
     ) : (
       <div className="flex flex-wrap items-center gap-2">
         <p className="type-meta text-secondary">{t("cluster.roleUnread")}</p>
-        <Button variant="outline" size="sm" onClick={() => void ask.refetch()}>
+        <Button variant="secondary" onClick={() => void ask.refetch()}>
           {t("common.retry")}
         </Button>
       </div>
@@ -81,7 +81,7 @@ function CopyRole({
         </p>
       ) : null}
       <div>
-        <Button variant="outline" size="sm" onClick={onCopy}>
+        <Button variant="secondary" onClick={onCopy}>
           {copied ? (
             <CheckIcon aria-hidden="true" data-icon="inline-start" />
           ) : (

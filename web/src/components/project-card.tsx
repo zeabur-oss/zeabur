@@ -1,6 +1,18 @@
+import { IconBox } from "@zeabur-oss/design-system/components/icon-box"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import {
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from "@zeabur-oss/design-system/components/table"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import SquaresFourIcon from "~icons/ph/squares-four"
@@ -10,7 +22,7 @@ import { projectsUsageQuery } from "@/api/queries"
 import { OpenComponentButton } from "@/components/component-installs"
 import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
-import { ColumnNames, Sheet } from "@/components/section"
+
 import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -42,7 +54,7 @@ import {
 } from "@zeabur-oss/design-system/components/segmented-bar"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
-import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Segmented } from "@/components/bits"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type ProjectItem = Schemas.ProjectSummary
@@ -133,13 +145,13 @@ function Address({ domain }: { domain: Schemas.ProjectDomain }) {
 export function Tile({ project }: { project: ProjectItem }) {
   const [first = ""] = projectTitle(project, project.name)
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-v2-border bg-v2-surface-hover text-sm font-medium text-main">
+    <IconBox>
       {project.icon ? (
-        <ProjectGlyph icon={project.icon} className="text-main" />
+        <ProjectGlyph icon={project.icon} />
       ) : (
         <span aria-hidden="true">{first.toLocaleUpperCase()}</span>
       )}
-    </span>
+    </IconBox>
   )
 }
 
@@ -156,7 +168,11 @@ function Identity({ project }: { project: ProjectItem }) {
         <Link
           to="/projects/$project"
           params={{ project: project.name }}
-          className="truncate text-sm font-medium text-main outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+          data-slot="row-link"
+          className={cn(
+            listRowLinkVariants(),
+            "truncate text-sm font-medium text-main outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
+          )}
           translate="no"
         >
           {projectTitle(project, project.name)}
@@ -171,15 +187,6 @@ function Identity({ project }: { project: ProjectItem }) {
           <span>{t("problems.services", services)}</span>
         )}
       </div>
-    </div>
-  )
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 items-center justify-between gap-4">
-      <dt className="shrink-0 text-secondary">{label}</dt>
-      <dd className="min-w-0 text-main">{children}</dd>
     </div>
   )
 }
@@ -259,49 +266,50 @@ function UseFact({
   const used = usage.use?.get(project.name)
   const whole = usage.total ? amountOf(usage.total, resource) : 0
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      <dt className="w-14 shrink-0 text-secondary">{t(`cluster.${resource}`)}</dt>
-      <dd className="flex min-w-0 flex-1 items-center justify-end gap-3">
-        {whole === 0 ? null : used ? (
-          <UseBar
-            project={project}
-            resource={resource}
-            value={amountOf(used, resource)}
-            whole={whole}
-          />
-        ) : (
-          <span className="min-w-0 flex-1">
-            <ShareBar />
-          </span>
-        )}
-        <span className="min-w-18 shrink-0 text-right whitespace-nowrap text-main tabular-nums">
-          <Amount project={project} resource={resource} usage={usage} />
+    <Fact label={t(`cluster.${resource}`)}>
+      {whole === 0 ? null : used ? (
+        <UseBar
+          project={project}
+          resource={resource}
+          value={amountOf(used, resource)}
+          whole={whole}
+        />
+      ) : (
+        <span className="min-w-0 flex-1">
+          <ShareBar />
         </span>
-      </dd>
-    </div>
+      )}
+      <span className="min-w-18 shrink-0 text-right whitespace-nowrap text-main tabular-nums">
+        <Amount project={project} resource={resource} usage={usage} />
+      </span>
+    </Fact>
   )
 }
 
 function ProjectCard({ project, usage }: { project: ProjectItem; usage?: Usage }) {
   const t = useT()
   return (
-    <div className="relative flex h-full min-w-0 flex-col justify-between gap-5 rounded-xl border border-v2-border bg-card p-4 transition-colors hover:border-foreground/25">
-      <Identity project={project} />
-      <dl className="flex flex-col gap-2.5 type-body">
-        <Fact label={t("projects.state")}>
-          <State project={project} />
-        </Fact>
-        <Fact label={t("projects.lastChange")}>
-          <LastChange project={project} />
-        </Fact>
-        {usage ? (
-          <>
-            <UseFact project={project} resource="cpu" usage={usage} />
-            <UseFact project={project} resource="memory" usage={usage} />
-          </>
-        ) : null}
-      </dl>
-    </div>
+    <Card className="relative h-full">
+      <div>
+        <CardBody>
+          <Identity project={project} />
+        </CardBody>
+        <Facts compact className="-mt-3 sm:-mt-4">
+          <Fact label={t("projects.state")}>
+            <State project={project} />
+          </Fact>
+          <Fact label={t("projects.lastChange")}>
+            <LastChange project={project} />
+          </Fact>
+          {usage ? (
+            <>
+              <UseFact project={project} resource="cpu" usage={usage} />
+              <UseFact project={project} resource="memory" usage={usage} />
+            </>
+          ) : null}
+        </Facts>
+      </div>
+    </Card>
   )
 }
 
@@ -341,35 +349,31 @@ export function ProjectCards({
 function ProjectRow({ project, usage }: { project: ProjectItem; usage?: Usage }) {
   const t = useT()
   return (
-    <li
-      className={cn(
-        "relative grid grid-cols-project-phone items-center gap-x-2 gap-y-2 px-4 py-3 type-body hover:bg-v2-surface-hover @2xl:gap-x-6",
-        usage ? "@2xl:grid-cols-project" : "@2xl:grid-cols-project-plain",
-      )}
-    >
-      <div className="col-span-3 min-w-0 @2xl:col-span-1">
+    <TableRow className="relative @max-2xl:grid @max-2xl:grid-cols-3">
+      <TableCell className="@max-2xl:col-span-3">
         <Identity project={project} />
-      </div>
-      <State project={project} />
+      </TableCell>
+      <TableCell>
+        <State project={project} />
+      </TableCell>
       {usage ? (
         <>
           {(["cpu", "memory"] as const).map((resource) => (
-            <span key={resource} className="text-right whitespace-nowrap tabular-nums">
-              <span className="sr-only">{t(`cluster.${resource}`)} </span>
-              <Amount project={project} resource={resource} usage={usage} />
-            </span>
+            <TableCell key={resource}>
+              <span className="block text-right tabular-nums">
+                <span className="sr-only">{t(`cluster.${resource}`)} </span>
+                <Amount project={project} resource={resource} usage={usage} />
+              </span>
+            </TableCell>
           ))}
         </>
       ) : null}
-      <span
-        className={cn(
-          "text-right text-secondary",
-          usage ? "@max-2xl:hidden" : "@max-2xl:col-span-2",
-        )}
-      >
-        <LastChange project={project} />
-      </span>
-    </li>
+      <TableCell className={usage ? "@max-2xl:hidden" : "@max-2xl:col-span-2"}>
+        <span className="block text-right text-secondary">
+          <LastChange project={project} />
+        </span>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -384,29 +388,34 @@ function ProjectRows({
 }) {
   const t = useT()
   return (
-    <Sheet>
-      <ColumnNames
-        className={cn(
-          "hidden px-4 @2xl:grid",
-          usage ? "@2xl:grid-cols-project" : "@2xl:grid-cols-project-plain",
-        )}
-      >
-        <span>{t("projects.columnName")}</span>
-        <span>{t("projects.state")}</span>
-        {usage ? (
-          <>
-            <span className="text-right">{t("cluster.cpu")}</span>
-            <span className="text-right">{t("cluster.memory")}</span>
-          </>
-        ) : null}
-        <span className="text-right">{t("projects.lastChange")}</span>
-      </ColumnNames>
-      <ul aria-label={label} className="divide-y divide-v2-border">
-        {projects.map((project) => (
-          <ProjectRow key={project.name} project={project} usage={usage} />
-        ))}
-      </ul>
-    </Sheet>
+    <Card>
+      <Table aria-label={label} className="table-fixed @max-2xl:block">
+        <TableHeader className="@max-2xl:hidden">
+          <TableRow>
+            <TableHead className={usage ? "w-1/3" : "w-1/2"}>{t("projects.columnName")}</TableHead>
+            <TableHead>{t("projects.state")}</TableHead>
+            {usage ? (
+              <>
+                <TableHead>
+                  <span className="block text-right">{t("cluster.cpu")}</span>
+                </TableHead>
+                <TableHead>
+                  <span className="block text-right">{t("cluster.memory")}</span>
+                </TableHead>
+              </>
+            ) : null}
+            <TableHead>
+              <span className="block text-right">{t("projects.lastChange")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="@max-2xl:block">
+          {projects.map((project) => (
+            <ProjectRow key={project.name} project={project} usage={usage} />
+          ))}
+        </TableBody>
+      </Table>
+    </Card>
   )
 }
 
@@ -414,16 +423,23 @@ function ProjectViewSwitch() {
   const t = useT()
   const list = projectsAsList.useValue()
   return (
-    <Tabs value={list ? "list" : "grid"} onValueChange={(v) => projectsAsList.set(v === "list")}>
-      <TabsList aria-label={t("projects.view")}>
-        <TabsTrigger value="grid" aria-label={t("projects.viewGrid")}>
-          <SquaresFourIcon aria-hidden="true" />
-        </TabsTrigger>
-        <TabsTrigger value="list" aria-label={t("projects.viewList")}>
-          <ListBulletsIcon aria-hidden="true" />
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
+    <Segmented
+      value={list ? "list" : "grid"}
+      onChange={(v) => projectsAsList.set(v === "list")}
+      label={t("projects.view")}
+      options={[
+        {
+          value: "grid",
+          icon: <SquaresFourIcon aria-hidden="true" />,
+          label: t("projects.viewGrid"),
+        },
+        {
+          value: "list",
+          icon: <ListBulletsIcon aria-hidden="true" />,
+          label: t("projects.viewList"),
+        },
+      ]}
+    />
   )
 }
 

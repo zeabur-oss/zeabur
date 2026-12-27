@@ -60,12 +60,12 @@ export function Unread({
       {running || source ? (
         <div className="flex flex-wrap justify-center gap-2">
           {running ? (
-            <Button size="sm" variant="secondary" onClick={running.open}>
+            <Button variant="secondary" onClick={running.open}>
               {t("files.seeReplica", running.name)}
             </Button>
           ) : null}
           {source ? (
-            <Button size="sm" variant="secondary" onClick={() => onEdit(source)}>
+            <Button variant="secondary" onClick={() => onEdit(source)}>
               {t("files.edit", source.name)}
             </Button>
           ) : null}
@@ -115,7 +115,7 @@ export function DebugOffer({
     <>
       {problem ? <Problem problem={problem} /> : null}
       <p className="max-w-prose">{t("files.addDebugBody")}</p>
-      <Button variant="secondary" size="sm" onClick={start}>
+      <Button variant="secondary" onClick={start}>
         <CubeIcon aria-hidden="true" data-icon="inline-start" />
         {t("files.addDebug")}
       </Button>

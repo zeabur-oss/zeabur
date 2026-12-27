@@ -1,3 +1,4 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
@@ -24,7 +25,7 @@ import { formatAgo } from "@/lib/format"
 import { shortPodName, type Pod } from "@/model/service"
 import { terminalUrl, toolsTerminalUrl } from "@/model/terminal"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { SectionLabel } from "@zeabur-oss/design-system/components/card"
+
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { databaseKind } from "@/lib/place"
 
@@ -155,7 +156,6 @@ function PodShell({
           </span>
           {pods.length > 1 ? (
             <Select
-              size="sm"
               value={pod.name}
               onValueChange={(name) => updateShell(tab.id, { pod: name })}
               aria-label={t("terminal.pod")}
@@ -168,7 +168,6 @@ function PodShell({
           )}
           {several ? (
             <Select
-              size="sm"
               value={chosen}
               onValueChange={(container) => updateShell(tab.id, { container })}
               aria-label={t("logs.container")}
@@ -248,9 +247,7 @@ function DebugOffer({
         {waiting && !problem && !ended ? (
           <output className="text-sm text-secondary">{t("terminal.debugStarting")}</output>
         ) : (
-          <Button size="sm" onClick={start}>
-            {t("action.openDebugTerminal")}
-          </Button>
+          <Button onClick={start}>{t("action.openDebugTerminal")}</Button>
         )}
         {dialog}
       </EmptyPage>
@@ -397,7 +394,7 @@ function RootNotice({ server, pod }: { server?: string; pod?: { stopsAt?: string
   const { locale } = useI18n()
   if (server === undefined) return null
   return (
-    <p className="flex shrink-0 flex-wrap justify-between gap-x-4 border-b border-main px-4 py-2 type-meta text-secondary">
+    <p className="flex shrink-0 flex-wrap justify-between gap-x-4 border-b border-rule px-4 py-2 type-meta text-secondary">
       <span className="text-pretty">{t("nodeShell.notice", server)}</span>
       {pod?.stopsAt ? <span>{t("tools.stopsAt", formatAgo(pod.stopsAt, locale))}</span> : null}
     </p>
@@ -415,7 +412,7 @@ function StartTools({
 }) {
   const t = useT()
   const button = (action: string) => (
-    <Button size="sm" onClick={onStart} disabled={starting}>
+    <Button onClick={onStart} disabled={starting}>
       {starting ? t("tools.starting") : action}
     </Button>
   )
@@ -462,10 +459,7 @@ export function ToolsPods({
     onSettled: () => refresh(toolsOf(project)),
   })
   return (
-    <section className="flex flex-col gap-2">
-      <div className="px-2.5 pt-1.5">
-        <SectionLabel>{t("tools.yours")}</SectionLabel>
-      </div>
+    <Section level={3} title={t("tools.yours")}>
       {pods.map((pod) => {
         const stopping = stop.isPending && stop.variables === pod.name
         const connect = () => {
@@ -478,12 +472,7 @@ export function ToolsPods({
             key={pod.name}
             onConnect={pod.ready ? connect : undefined}
             action={
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={stopping}
-                onClick={() => stop.mutate(pod.name)}
-              >
+              <Button variant="ghost" disabled={stopping} onClick={() => stop.mutate(pod.name)}>
                 {t("tools.stop")}
               </Button>
             }
@@ -497,6 +486,6 @@ export function ToolsPods({
         )
       })}
       {stop.isError ? <Problem error={stop.error} /> : null}
-    </section>
+    </Section>
   )
 }

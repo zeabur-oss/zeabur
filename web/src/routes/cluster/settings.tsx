@@ -1,6 +1,7 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { usePages } from "@/components/gate"
 import { Notifications } from "@/components/notifications"
-import { SettingsGroup } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { ClusterName } from "@/routes/cluster/cluster-name"
 import { NewServiceDomain } from "@/routes/cluster/domains"
@@ -20,11 +21,13 @@ export function ClusterSettingsPage() {
   return (
     <ClusterFrame tab="settings">
       <ClusterName />
-      <SettingsGroup title={t("clusterSettings.addresses")}>
-        <NewServiceDomain />
-        <Certificates />
-        <PublicAddress />
-      </SettingsGroup>
+      <Section title={t("clusterSettings.addresses")}>
+        <Card>
+          <NewServiceDomain />
+          <Certificates />
+          <PublicAddress />
+        </Card>
+      </Section>
       {github ? <GitHubSettings /> : null}
       {notifications ? (
         <Anchor id="cluster-notifications">
@@ -32,10 +35,12 @@ export function ClusterSettingsPage() {
         </Anchor>
       ) : null}
       <SignIn />
-      <SettingsGroup title={t("projectSettings.advanced")}>
-        <KubectlAddress />
-        <MetricsStoreRow />
-      </SettingsGroup>
+      <Section title={t("projectSettings.advanced")}>
+        <Card>
+          <KubectlAddress />
+          <MetricsStoreRow />
+        </Card>
+      </Section>
     </ClusterFrame>
   )
 }

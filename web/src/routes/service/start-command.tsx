@@ -165,7 +165,7 @@ function OwnCommand({ own, used, onUse }: { own?: Own; used: boolean; onUse: () 
       {used ? (
         <p>{t("start.ownRuns")}</p>
       ) : (
-        <Button type="button" variant="outline" size="sm" onClick={onUse}>
+        <Button type="button" variant="secondary" onClick={onUse}>
           {t("start.useOwn")}
         </Button>
       )}

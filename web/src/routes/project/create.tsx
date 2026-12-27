@@ -1,6 +1,8 @@
 // Objects written as YAML, created through a plan: the editor with templates, what the server
 // refuses pointed at its line, the order of creation beside it, and after a refusal part way, what
 // was created with a plan to delete exactly that.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
@@ -121,57 +123,59 @@ export function CreatePage() {
           <PageHeader title={t("create.title", project)} />
         </PageColumn>
       </header>
-      <PageColumn gap="sm" className="mb-20">
-        <DocumentToolbar
-          kinds={kinds}
-          unread={isUnread(creatable)}
-          count={docs.length}
-          onAdd={(kind) => {
-            const next = appended(text, templateOf(kind))
-            editor.current?.replace(next)
-            setText(next)
-            window.setTimeout(() => jump(next.split("\n").length - 1), 0)
-          }}
-        />
-        <div className="flex gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <div className="flex min-h-96 flex-col">
-              <Suspense fallback={null}>
-                <YamlEditor
-                  initial={text}
-                  label={t("create.editor")}
-                  onChange={setText}
-                  marks={marks}
-                  onReady={(handle) => {
-                    editor.current = handle
-                  }}
-                />
-              </Suspense>
+      <PageColumn className="mb-20">
+        <div className="flex flex-col gap-3">
+          <DocumentToolbar
+            kinds={kinds}
+            unread={isUnread(creatable)}
+            count={docs.length}
+            onAdd={(kind) => {
+              const next = appended(text, templateOf(kind))
+              editor.current?.replace(next)
+              setText(next)
+              window.setTimeout(() => jump(next.split("\n").length - 1), 0)
+            }}
+          />
+          <div className="flex gap-4">
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              <div className="flex min-h-96 flex-col">
+                <Suspense fallback={null}>
+                  <YamlEditor
+                    initial={text}
+                    label={t("create.editor")}
+                    onChange={setText}
+                    marks={marks}
+                    onReady={(handle) => {
+                      editor.current = handle
+                    }}
+                  />
+                </Suspense>
+              </div>
+              {docs.length === 0 ? (
+                <p className="type-meta text-secondary">{t("create.empty")}</p>
+              ) : null}
+              {found.length > 0 ? <FoundList project={project} found={found} jump={jump} /> : null}
             </div>
-            {docs.length === 0 ? (
-              <p className="type-meta text-muted-foreground">{t("create.empty")}</p>
-            ) : null}
-            {found.length > 0 ? <FoundList project={project} found={found} jump={jump} /> : null}
+            <Order ordered={docs} found={found} jump={jump} />
           </div>
-          <Order ordered={docs} found={found} jump={jump} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="type-meta text-muted-foreground">
-            {found.length > 0 ? t("create.notes", found.length) : null}
-          </span>
-          <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            <Link
-              to="/projects/$project/objects"
-              params={{ project }}
-              className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-            >
-              {t("plan.cancel")}
-            </Link>
-            <Button size="sm" disabled={docs.length === 0} onClick={review}>
-              {t("create.review")}
-              <CaretRightIcon aria-hidden="true" data-icon="inline-end" />
-            </Button>
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="type-meta text-secondary">
+              {found.length > 0 ? t("create.notes", found.length) : null}
+            </span>
+            <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              <Link
+                to="/projects/$project/objects"
+                params={{ project }}
+                className={cn(buttonVariants({ variant: "ghost" }))}
+              >
+                {t("plan.cancel")}
+              </Link>
+              <Button disabled={docs.length === 0} onClick={review}>
+                {t("create.review")}
+                <CaretRightIcon aria-hidden="true" data-icon="inline-end" />
+              </Button>
+            </span>
+          </div>
         </div>
       </PageColumn>
       {planner.dialog}
@@ -195,7 +199,7 @@ function Templates({
   ].filter((s) => s.kinds.length > 0)
   return (
     <Menu>
-      <MenuTrigger disabled={sections.length === 0} render={<Button variant="outline" size="sm" />}>
+      <MenuTrigger disabled={sections.length === 0} render={<Button variant="secondary" />}>
         <PlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("create.templateAdd")}
         <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
@@ -209,7 +213,7 @@ function Templates({
               <MenuItem key={`${kind.group}/${kind.kind}`} onClick={() => onAdd(kind)}>
                 <span translate="no">{kind.kind}</span>
                 {kind.group ? (
-                  <span className="ml-auto type-meta text-muted-foreground" translate="no">
+                  <span className="ml-auto type-meta text-secondary" translate="no">
                     {kind.group}
                   </span>
                 ) : null}
@@ -233,23 +237,22 @@ function FoundList({
 }) {
   const t = useT()
   return (
-    <ul
-      className="flex shrink-0 flex-col rounded-xl border bg-card"
-      aria-label={t("create.notes", found.length)}
-    >
-      {found.map((f) => (
-        <li
-          key={f.line}
-          className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b px-4 py-2.5 text-sm last:border-b-0"
-        >
-          <StatusDot health="warn" className="mt-1.5" />
-          <span className="min-w-0 flex-1">{t("create.found.rights", f.kind, project)}</span>
-          <Button variant="ghost" size="xs" onClick={() => jump(f.line)}>
-            {t("create.docLine", f.document + 1, f.line)}
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <Card className="shrink-0">
+      <ul aria-label={t("create.notes", found.length)}>
+        {found.map((f) => (
+          <ListRow
+            key={f.line}
+            leading={<StatusDot health="warn" />}
+            title={t("create.found.rights", f.kind, project)}
+            actions={
+              <Button variant="ghost" className="-me-3" onClick={() => jump(f.line)}>
+                {t("create.docLine", f.document + 1, f.line)}
+              </Button>
+            }
+          />
+        ))}
+      </ul>
+    </Card>
   )
 }
 
@@ -266,38 +269,38 @@ function Order({
   const toneOf = (d: YamlDocument) =>
     found.some((f) => f.document === d.index) ? "warn" : undefined
   return (
-    <aside className="hidden w-64 shrink-0 flex-col self-start rounded-xl border bg-card lg:flex">
-      <header className="flex h-10 items-center gap-1.5 border-b px-4">
-        <h2 className="text-sm font-medium">{t("create.inOrder")}</h2>
-        <Hint label={t("create.inOrder")}>{t("create.inOrderHint")}</Hint>
-      </header>
-      <ol className="flex flex-col py-1">
-        {ordered.map((d, i) => {
-          const tone = toneOf(d)
-          return (
-            <li key={d.index}>
-              <button
-                type="button"
-                onClick={() => jump(d.line)}
-                className="flex w-full items-center gap-2 px-4 py-1.5 text-left outline-none hover:bg-v2-surface-hover focus-visible:bg-v2-surface-hover"
-              >
-                <span className="w-4 shrink-0 type-meta text-muted-foreground tabular-nums">
-                  {i + 1}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="type-meta text-muted-foreground" translate="no">
-                    {d.kind ?? "?"}
-                  </span>
-                  <span className="truncate font-mono text-xs" translate="no">
-                    {d.name ?? "?"}
-                  </span>
-                </span>
-                {tone ? <StatusDot health={tone} /> : null}
-              </button>
-            </li>
-          )
-        })}
-      </ol>
+    <aside className="hidden w-64 shrink-0 self-start lg:block">
+      <Card
+        title={<h2>{t("create.inOrder")}</h2>}
+        action={<Hint label={t("create.inOrder")}>{t("create.inOrderHint")}</Hint>}
+      >
+        <ol>
+          {ordered.map((d, i) => {
+            const tone = toneOf(d)
+            return (
+              <ListRow
+                key={d.index}
+                leading={<span className="type-meta text-secondary tabular-nums">{i + 1}</span>}
+                title={
+                  <button
+                    type="button"
+                    onClick={() => jump(d.line)}
+                    className="flex min-w-0 w-full flex-col text-left hover:underline after:absolute after:inset-0"
+                  >
+                    <span className="type-meta text-secondary" translate="no">
+                      {d.kind ?? "?"}
+                    </span>
+                    <span className="truncate font-mono text-xs" translate="no">
+                      {d.name ?? "?"}
+                    </span>
+                  </button>
+                }
+                meta={tone ? <StatusDot health={tone} /> : null}
+              />
+            )
+          })}
+        </ol>
+      </Card>
     </aside>
   )
 }
@@ -320,7 +323,7 @@ function DocumentToolbar({
       {unread ? (
         <span className="type-meta text-secondary">{t("create.examplesUnread")}</span>
       ) : null}
-      <span className="ml-auto type-meta text-muted-foreground tabular-nums">
+      <span className="ml-auto type-meta text-secondary tabular-nums">
         {t("create.documents", count)}
       </span>
     </div>

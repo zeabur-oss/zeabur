@@ -31,7 +31,7 @@ export function ChangedFields({
   return (
     <section className="mt-4 flex flex-col gap-2">
       <h3 className="type-label">{t("plan.differentFields")}</h3>
-      <p className="type-meta text-muted-foreground">{t("plan.differentFieldsBody")}</p>
+      <p className="type-meta text-secondary">{t("plan.differentFieldsBody")}</p>
       <ul className="flex flex-col divide-y rounded-md border">
         {fields.map((field) => (
           <li
@@ -55,13 +55,13 @@ export function ChangedFields({
                   {t("plan.fieldTemplate", field.conflict.zeabur.trim())}
                 </p>
               ) : null}
-              <p className="type-meta text-muted-foreground">
+              <p className="type-meta text-secondary">
                 {field.taken
                   ? t("plan.fieldTaken", field.conflict.manager)
                   : t("plan.fieldKept", field.conflict.manager)}
               </p>
             </div>
-            <Button variant="outline" size="xs" onClick={() => toggle(field)}>
+            <Button variant="secondary" onClick={() => toggle(field)}>
               {field.taken ? t("plan.keepCurrent") : t("plan.useTemplate")}
             </Button>
           </li>
@@ -70,12 +70,12 @@ export function ChangedFields({
       {fields.length > 1 ? (
         <div className="flex flex-wrap gap-2">
           {taken.length < fields.length ? (
-            <Button variant="ghost" size="sm" onClick={() => take(fields)}>
+            <Button variant="ghost" onClick={() => take(fields)}>
               {t("plan.useTemplateAll")}
             </Button>
           ) : null}
           {taken.length > 0 ? (
-            <Button variant="ghost" size="sm" onClick={() => take([])}>
+            <Button variant="ghost" onClick={() => take([])}>
               {t("plan.keepCurrentAll")}
             </Button>
           ) : null}

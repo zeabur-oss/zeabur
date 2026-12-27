@@ -1,15 +1,18 @@
 // Cluster → Disks: which server runs out of space, and which disks are on it.
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
 import { hashKey, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
 
 import { toProblem, isUnread, shownData, type Schemas } from "@/api/client"
 import { clusterDisksQuery, nodesQuery, projectsQuery } from "@/api/queries"
-import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { FoldedRows, Section } from "@/components/section"
 import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
 import { unreadError } from "@/lib/status"
@@ -121,12 +124,17 @@ function DiskTable({
   const measurable = disks.filter(({ disk }) => !disk.unlimited).map(({ disk }) => disk.fill)
   const usage = read.usageError ? { error: read.usageError } : { items: [] }
   return (
-    <section aria-labelledby="disk-all" className="flex min-w-0 flex-col gap-3">
-      <DiskFilters
-        servers={servers}
-        withoutPod={podsRead(disks) ? disks.filter(withoutPod).length : undefined}
-        search={search}
-      />
+    <Section
+      id="disk-all"
+      title={t("disk.cluster.all")}
+      action={
+        <DiskFilters
+          servers={servers}
+          withoutPod={podsRead(disks) ? disks.filter(withoutPod).length : undefined}
+          search={search}
+        />
+      }
+    >
       <Unread read={read} />
       <DiskResults
         total={disks.length}
@@ -159,7 +167,7 @@ function DiskTable({
           onClose={() => setSelected({ ...selected, open: false })}
         />
       ) : null}
-    </section>
+    </Section>
   )
 }
 
@@ -190,22 +198,25 @@ function ByProject() {
         <LoadingRows label={t("common.loading")} rows={2} />
       ) : projects.length > 0 ? (
         <Section id="disk-projects" title={t("disk.cluster.byProject")}>
-          <FoldedRows items={projects} limit={PROJECTS} keyOf={(project) => project.name}>
-            {(project) => (
-              <GroupRow
-                title={
-                  <Link
-                    to="/projects/$project/data"
-                    params={{ project: project.name }}
-                    className="hover:underline"
-                    translate="no"
-                  >
-                    {projectTitle(project, project.name)}
-                  </Link>
-                }
-              />
-            )}
-          </FoldedRows>
+          <Card>
+            <FoldedRows items={projects} limit={PROJECTS} keyOf={(project) => project.name}>
+              {(project) => (
+                <ListRow
+                  title={
+                    <Link
+                      to="/projects/$project/data"
+                      params={{ project: project.name }}
+                      data-slot="row-link"
+                      className={listRowLinkVariants()}
+                      translate="no"
+                    >
+                      {projectTitle(project, project.name)}
+                    </Link>
+                  }
+                />
+              )}
+            </FoldedRows>
+          </Card>
         </Section>
       ) : null}
     </>

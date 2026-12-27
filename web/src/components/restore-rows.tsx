@@ -1,11 +1,13 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import type { ReactNode } from "react"
 
-import { ListRow } from "@/components/list-row"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { useT } from "@/i18n"
 import { hiddenRestores, hideRestore } from "@/lib/stores"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Container } from "@zeabur-oss/design-system/components/container"
-import type { Tone } from "@zeabur-oss/design-system/variants/tone"
+
+import { toneDot, type Tone } from "@zeabur-oss/design-system/variants/tone"
 
 /** The restores still worth a look: each until the person hides it. */
 export function useShownRestores<T>(restores: T[], keyOf: (restore: T) => string) {
@@ -21,14 +23,11 @@ export function useShownRestores<T>(restores: T[], keyOf: (restore: T) => string
 export function RestoreRows({ children }: { children: ReactNode }) {
   const t = useT()
   return (
-    <Container
-      title={t("restore.action")}
-      aria-label={t("restore.action")}
-      variant="list"
-      className="not-has-[li]:hidden"
-    >
-      <ul className="flex flex-col divide-y divide-main">{children}</ul>
-    </Container>
+    <Section title={t("restore.action")} className="not-has-[li]:hidden">
+      <Card>
+        <ul className="flex flex-col divide-y divide-rule">{children}</ul>
+      </Card>
+    </Section>
   )
 }
 
@@ -50,24 +49,25 @@ export function RestoreRow({
   const t = useT()
   return (
     <ListRow
-      tone={tone}
+      leading={
+        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${toneDot[tone]}`} />
+      }
       title={title}
-      sub={
+      description={
         <>
           {note ? <span className="block">{note}</span> : null}
           {sub.filter(Boolean).join(t("common.sep"))}
         </>
       }
-    >
-      {children}
-    </ListRow>
+      actions={children}
+    />
   )
 }
 
 export function HideButton({ onHide }: { onHide: () => void }) {
   const t = useT()
   return (
-    <Button variant="ghost" size="sm" onClick={onHide}>
+    <Button variant="ghost" onClick={onHide}>
       {t("restore.hide")}
     </Button>
   )

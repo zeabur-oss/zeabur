@@ -23,6 +23,8 @@ import { PublicDomains } from "@/routes/service/public-domains"
 import { Reachability } from "@/routes/service/reachability"
 import { ServiceAddresses } from "@/routes/service/service-addresses"
 
+import { EmptyLine } from "@zeabur-oss/design-system/components/empty"
+
 const page = getRouteApi("/projects/$project/services/$kind/$name")
 
 interface Props {
@@ -169,10 +171,10 @@ function refusedAddresses(unreadable: Schemas.Status[], endpoints: ReturnType<ty
 function NoPrivateAddress({ service, children }: { service: Service; children: ReactNode }) {
   const t = useT()
   return (
-    <div className="px-4 py-3 type-body text-secondary">
+    <EmptyLine>
       <p>{t("net.privateEmpty", service.name)}</p>
       {children}
-    </div>
+    </EmptyLine>
   )
 }
 

@@ -28,7 +28,7 @@ export function ActButton({
   name,
   className,
   ...look
-}: Pick<ComponentProps<typeof Button>, "variant" | "size"> & {
+}: Pick<ComponentProps<typeof Button>, "variant"> & {
   act: Act
   iconOnly?: boolean
   /** Named to a screen reader, where a page has several of these. */
@@ -39,6 +39,7 @@ export function ActButton({
   const button = (
     <Button
       {...look}
+      icon={iconOnly}
       className={className}
       disabled={blocked !== undefined || waits}
       aria-label={said}

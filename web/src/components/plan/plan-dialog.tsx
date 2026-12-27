@@ -4,7 +4,6 @@ import { Fragment, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import ArrowsClockwiseIcon from "~icons/ph/arrows-clockwise"
 import CaretLeftIcon from "~icons/ph/caret-left"
-import CaretRightIcon from "~icons/ph/caret-right"
 import WarningFillIcon from "~icons/ph/warning-fill"
 import XIcon from "~icons/ph/x"
 
@@ -128,11 +127,11 @@ function RefusedPlan({
   const t = useT()
   return (
     <div className="flex flex-col gap-3">
-      {where ? <p className="type-meta text-muted-foreground">{where}</p> : null}
+      {where ? <p className="type-meta text-secondary">{where}</p> : null}
       {children}
       {where ? (
         <div>
-          <Button variant="outline" size="xs" onClick={onShow}>
+          <Button variant="secondary" onClick={onShow}>
             {t("create.showInYaml")}
           </Button>
         </div>
@@ -324,7 +323,6 @@ function usePlan(props: PlanProps, bare = false) {
     />
   )
   return {
-    compact: light || intro !== undefined,
     title,
     intro,
     cancel,
@@ -518,7 +516,6 @@ function ApplyButton({
   if (plan.isError) return null
   return (
     <Button
-      size="sm"
       variant={high ? "destructive" : "default"}
       disabled={!plan.data || plan.isFetching || unconfirmed}
       onClick={onClick}
@@ -530,19 +527,17 @@ function ApplyButton({
 
 export function PlanDialog(props: PlanProps) {
   const t = useT()
-  const { compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
+  const { title, intro, cancel, conclusion, content, action } = usePlan(props)
   const { first } = props.open.ask
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
-      <DialogContent variant={compact ? "compact" : "wide"}>
+      <DialogContent>
         <div className="flex items-center gap-2 border-b px-5 py-3">
           <div className="min-w-0 flex-1 break-words">
             <DialogTitle>{title}</DialogTitle>
             {intro ? <DialogDescription>{intro}</DialogDescription> : null}
           </div>
-          <DialogClose
-            render={<Button variant="ghost" size="icon-sm" aria-label={t("common.close")} />}
-          >
+          <DialogClose render={<Button variant="ghost" icon aria-label={t("common.close")} />}>
             <XIcon aria-hidden="true" />
           </DialogClose>
         </div>
@@ -550,11 +545,11 @@ export function PlanDialog(props: PlanProps) {
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{content}</div>
         <div className="flex flex-wrap items-center gap-2 border-t px-5 py-3">
           <span className="ml-auto flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={cancel}>
+            <Button variant="ghost" onClick={cancel}>
               {t("plan.cancel")}
             </Button>
             {first ? (
-              <Button variant="outline" size="sm" onClick={first.onClick}>
+              <Button variant="secondary" onClick={first.onClick}>
                 {first.label}
               </Button>
             ) : null}
@@ -578,7 +573,7 @@ export function PlanStep({ footer, ...props }: PlanProps & { footer: HTMLElement
       {footer
         ? createPortal(
             <div className="flex w-full flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={cancel}>
+              <Button variant="secondary" onClick={cancel}>
                 <CaretLeftIcon aria-hidden="true" data-icon="inline-start" />
                 {t("plan.back")}
               </Button>
@@ -638,7 +633,7 @@ function Conclusion({
         </p>
       ) : null}
       {grouped && description.cost ? (
-        <p className="text-sm text-muted-foreground">{description.cost}</p>
+        <p className="text-sm text-secondary">{description.cost}</p>
       ) : null}
     </div>
   )
@@ -689,7 +684,6 @@ function Line({ said, className }: { said: Said; className?: string }) {
       <Collapsible>
         <p>{said.text}</p>
         <CollapsibleTrigger variant="disclosure" className="mt-1">
-          <CaretRightIcon aria-hidden="true" />
           {t("plan.showAll", said.names.length)}
         </CollapsibleTrigger>
         <CollapsibleContent>
@@ -740,8 +734,7 @@ function Readers({
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button
-        variant="outline"
-        size="sm"
+        variant="secondary"
         onClick={() => reopen({ ...ask, changes: [...ask.changes, ...restarts] })}
       >
         {t("plan.alsoRestart", waiting.length)}
@@ -749,7 +742,6 @@ function Readers({
       {waiting.length === 1 ? (
         <Button
           variant="ghost"
-          size="sm"
           onClick={() =>
             go(
               `/projects/${encodeURIComponent(project)}/services/${one.kind}/${encodeURIComponent(one.name)}?tab=settings#compute`,
@@ -850,10 +842,7 @@ function Sentences({
       <CommandDiff change={commands[first]} />
       {rest.map((line) => (
         <Fragment key={line}>
-          <Line
-            said={{ text: line, names: more[line] }}
-            className="text-sm text-muted-foreground"
-          />
+          <Line said={{ text: line, names: more[line] }} className="text-sm text-secondary" />
           <CommandDiff change={commands[line]} />
         </Fragment>
       ))}
@@ -883,12 +872,12 @@ function PlanBody({
     <>
       <Sentences description={description} alerted={alerted} warnings={plan.warnings} />
       {[...notes, ...generatedNote(t, plan)].map((note) => (
-        <p key={note} className="text-sm text-muted-foreground">
+        <p key={note} className="text-sm text-secondary">
           {note}
         </p>
       ))}
       {!grouped && description.cost ? (
-        <p className="text-sm text-muted-foreground">{description.cost}</p>
+        <p className="text-sm text-secondary">{description.cost}</p>
       ) : null}
       <PlanPreview
         preview={plan.preview}
@@ -925,7 +914,7 @@ function TypeNameLabel({ name, onFill }: { name: string; onFill: () => void }) {
         type="button"
         translate="no"
         title={t("plan.fillName")}
-        className="cursor-pointer font-mono text-foreground underline decoration-dotted underline-offset-2 hover:decoration-solid"
+        className="cursor-pointer font-mono text-main underline decoration-dotted underline-offset-2 hover:decoration-solid"
         onClick={onFill}
       >
         {name}

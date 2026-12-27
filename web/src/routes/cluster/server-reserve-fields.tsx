@@ -1,6 +1,9 @@
+import { EmptyLine } from "@/components/empty-page"
 // The fields of the form that says who can use a server.
+import { FoldedRows } from "@/components/folded"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { CardRow, Card } from "@zeabur-oss/design-system/components/card"
 import type { Schemas } from "@/api/client"
-import { FoldedRows, Sheet } from "@/components/section"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import {
@@ -74,15 +77,15 @@ export function Services({ services, form, onChange }: FormProps & { services: S
   const choosable = rows.filter((s) => !s.fixed)
   const ticked = choosable.filter((s) => isTicked(s, form)).length
   return (
-    <section aria-label={t("reserve.services")} className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h3 className="text-sm font-medium text-main">{t("reserve.services")}</h3>
-        {choosable.length > 1 ? (
-          <div className="-mr-2.5 flex">
+    <Section
+      level={3}
+      title={t("reserve.services")}
+      action={
+        choosable.length > 1 ? (
+          <div className="-me-3 flex">
             <Button
               type="button"
               variant="ghost"
-              size="xs"
               disabled={ticked === choosable.length}
               onClick={() => onChange(allowAll(services, form, true))}
             >
@@ -91,19 +94,19 @@ export function Services({ services, form, onChange }: FormProps & { services: S
             <Button
               type="button"
               variant="ghost"
-              size="xs"
               disabled={ticked === 0}
               onClick={() => onChange(allowAll(services, form, false))}
             >
               {t("reserve.clearAll")}
             </Button>
           </div>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       {more.length > 0 ? (
         <AddService services={more} onAdd={(s) => onChange(add(form, s.workload))} />
       ) : null}
-      <Sheet>
+      <Card>
         {rows.length > 0 ? (
           <FoldedRows
             items={rows}
@@ -119,10 +122,10 @@ export function Services({ services, form, onChange }: FormProps & { services: S
             )}
           </FoldedRows>
         ) : (
-          <p className="px-5 py-4 type-body text-secondary">{t("reserve.services.none")}</p>
+          <EmptyLine>{t("reserve.services.none")}</EmptyLine>
         )}
-      </Sheet>
-    </section>
+      </Card>
+    </Section>
   )
 }
 
@@ -154,27 +157,30 @@ function ServiceRow({
   const id = `reserve-${workloadKey(workload)}`
   const fixed = fixedText(t, service)
   return (
-    <div className="flex items-start gap-3 px-5 py-3">
-      <span className="flex h-5 items-center">
-        <Checkbox
-          id={id}
-          checked={ticked}
-          disabled={fixed !== undefined}
-          onCheckedChange={(on) => onTick(on === true)}
-          aria-describedby={`${id}-about`}
-        />
-      </span>
-      <label htmlFor={id} className="flex min-w-0 flex-1 flex-col type-body">
-        <span className="font-medium break-words text-main" translate="no">
-          {workload.name}
-        </span>
-        <span id={`${id}-about`} className="type-meta text-pretty text-secondary">
-          <span translate="no">{workload.namespace}</span>
-          {here ? `${t("common.sep")}${t("reserve.here")}` : null}
-          {fixed ? <span className="block">{fixed}</span> : null}
-        </span>
-      </label>
-    </div>
+    <CardRow
+      as="li"
+      className="flex-row"
+      label={
+        <label htmlFor={id} className="flex min-w-0 flex-1 flex-col type-body">
+          <span className="font-medium break-words text-main" translate="no">
+            {workload.name}
+          </span>
+          <span id={`${id}-about`} className="type-meta text-pretty text-secondary">
+            <span translate="no">{workload.namespace}</span>
+            {here ? `${t("common.sep")}${t("reserve.here")}` : null}
+            {fixed ? <span className="block">{fixed}</span> : null}
+          </span>
+        </label>
+      }
+    >
+      <Checkbox
+        id={id}
+        checked={ticked}
+        disabled={fixed !== undefined}
+        onCheckedChange={(on) => onTick(on === true)}
+        aria-describedby={`${id}-about`}
+      />
+    </CardRow>
   )
 }
 
@@ -194,7 +200,6 @@ function AddService({
       itemToStringLabel={({ workload: w }: Service) => `${w.name} ${w.namespace}`}
     >
       <ComboboxInput
-        size="sm"
         aria-label={t("reserve.add")}
         placeholder={t("reserve.add")}
         spellCheck={false}

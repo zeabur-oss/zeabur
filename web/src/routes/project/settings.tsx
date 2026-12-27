@@ -1,3 +1,5 @@
+import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -13,7 +15,6 @@ import { useAnchor } from "@/components/part-nav"
 import { LoadingRows } from "@/components/page"
 import { bounded } from "@/components/plan/groups"
 import { Problem } from "@/components/problem"
-import { SettingsGroup } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
 import { isRefused, listItems, unreadError } from "@/lib/status"
@@ -24,7 +25,6 @@ import { BuildDrawer } from "@/routes/project/build-limits"
 import { ProjectDetails } from "@/routes/project/details"
 import { ReachDrawer, reachText } from "@/routes/project/network-settings"
 import { StopProject } from "@/routes/project/stop"
-import { GroupRow } from "@/components/group"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -39,7 +39,7 @@ export function ProjectSettingsPage() {
   const deleting = useProjectSummary(project)?.deleting
   if (deleting) return <Navigate to="/projects/$project" params={{ project }} replace />
   return (
-    <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+    <PageColumn width="content" className="my-6 md:my-8">
       <PageHeader title={t("project.entry.settings")} />
       {namespace.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
@@ -68,25 +68,31 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
       <div ref={notifications} id="project-notifications" className="scroll-mt-6">
         <Notifications project={project} title={t("projectSettings.notify")} />
       </div>
-      <SettingsGroup title={t("projectSettings.advanced")}>
-        <ConnectionsRow project={project} asked={asked === "connections"} />
-        <EditRow
-          title={t("projectSettings.build")}
-          sub={buildText(t, namespace)}
-          editable={mayAdopt(namespace)}
-          asked={asked === "builds"}
-        >
-          {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
-        </EditRow>
-        <NamespaceRow name={project} />
-        {namespace.system ? (
-          <GroupRow title={t("projectSettings.shown")} sub={t("projectSettings.system")}>
-            {namespace.adopted ? (
-              <AdoptButton namespace={project} adopted label={t("projectSettings.removeAction")} />
-            ) : null}
-          </GroupRow>
-        ) : null}
-      </SettingsGroup>
+      <Section title={t("projectSettings.advanced")}>
+        <Card>
+          <ConnectionsRow project={project} asked={asked === "connections"} />
+          <EditRow
+            title={t("projectSettings.build")}
+            sub={buildText(t, namespace)}
+            editable={mayAdopt(namespace)}
+            asked={asked === "builds"}
+          >
+            {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
+          </EditRow>
+          <NamespaceRow name={project} />
+          {namespace.system ? (
+            <CardRow label={t("projectSettings.shown")} description={t("projectSettings.system")}>
+              {namespace.adopted ? (
+                <AdoptButton
+                  namespace={project}
+                  adopted
+                  label={t("projectSettings.removeAction")}
+                />
+              ) : null}
+            </CardRow>
+          ) : null}
+        </Card>
+      </Section>
       {namespace.system || namespace.deleting ? null : <StopProject project={project} />}
     </>
   )
@@ -98,7 +104,7 @@ function ReadOnlyNote({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   return (
     <p className="flex flex-wrap items-center gap-2 text-sm text-secondary">
       {t("projectSettings.readOnly")}
-      <Button size="sm" variant="link" onClick={() => setHelp(true)}>
+      <Button variant="ghost" onClick={() => setHelp(true)}>
         {t("projectSettings.getAccess")}
       </Button>
       {help ? (
@@ -130,32 +136,36 @@ function MembersCard({ project, data }: { project: string; data?: Schemas.Member
   const members = listItems(data?.items)
   const people = members && projectPeople(members, project)
   return (
-    <SettingsGroup title={t("projectSettings.who")}>
-      <GroupRow
-        title={
-          people ? t("projectSettings.members", people.length) : t("projectSettings.membersUnread")
-        }
-        sub={
-          people &&
-          bounded(
-            t,
-            people.map(({ member }) => memberName(member)),
-          ).text
-        }
-      >
-        <Link
-          to="/projects/$project/settings/members"
-          params={{ project }}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
+    <Section title={t("projectSettings.who")}>
+      <Card>
+        <CardRow
+          label={
+            people
+              ? t("projectSettings.members", people.length)
+              : t("projectSettings.membersUnread")
+          }
+          description={
+            people &&
+            bounded(
+              t,
+              people.map(({ member }) => memberName(member)),
+            ).text
+          }
         >
-          {t(
-            data?.canManage?.denied
-              ? "projectSettings.seeMembers"
-              : "projectSettings.manageMembers",
-          )}
-        </Link>
-      </GroupRow>
-    </SettingsGroup>
+          <Link
+            to="/projects/$project/settings/members"
+            params={{ project }}
+            className={buttonVariants({ variant: "secondary" })}
+          >
+            {t(
+              data?.canManage?.denied
+                ? "projectSettings.seeMembers"
+                : "projectSettings.manageMembers",
+            )}
+          </Link>
+        </CardRow>
+      </Card>
+    </Section>
   )
 }
 
@@ -205,30 +215,32 @@ function EditRow({
 }) {
   const t = useT()
   const [open, setOpen] = useState(asked && editable)
-  if (!editable) return <GroupRow title={title} sub={sub} />
+  if (!editable) return <CardRow label={title} description={sub} />
   return (
-    <GroupRow title={title} sub={sub}>
+    <CardRow label={title} description={sub}>
       <Button
-        variant="outline"
-        size="sm"
+        variant="secondary"
         aria-label={t("projectSettings.editOf", title)}
         onClick={() => setOpen(true)}
       >
         {t("projectSettings.edit")}
       </Button>
       {open ? children(() => setOpen(false)) : null}
-    </GroupRow>
+    </CardRow>
   )
 }
 
 function NamespaceRow({ name }: { name: string }) {
   const t = useT()
   return (
-    <GroupRow title={t("projectSettings.namespace")} sub={t("projectSettings.namespaceHint")}>
+    <CardRow
+      label={t("projectSettings.namespace")}
+      description={t("projectSettings.namespaceHint")}
+    >
       <span className="flex shrink-0 items-center gap-1 type-mono text-main" translate="no">
         {name}
         <CopyButton value={name} of={t("projectSettings.namespace")} />
       </span>
-    </GroupRow>
+    </CardRow>
   )
 }

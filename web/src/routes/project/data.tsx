@@ -14,7 +14,6 @@ import {
 } from "@/api/queries"
 import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows, MissingProject } from "@/components/page"
-import { PageTabsList } from "@/components/page-tabs"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { usePlace } from "@/lib/place"
@@ -24,7 +23,7 @@ import { projectTitle } from "@/model/project"
 import type { Event, Project } from "@/model/service"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { Tabs, TabsContent, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsList, TabsContent, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 
 const noEvents: Event[] = []
 
@@ -57,7 +56,7 @@ export function ProjectData({
   // A failed refresh keeps what was read; the header's freshness says it failed.
   if (!data || !folded)
     return (
-      <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+      <PageColumn width="content" className="my-6 md:my-8">
         <Unread project={project} error={view.error} />
       </PageColumn>
     )
@@ -125,10 +124,10 @@ export function DataTabs({
           void navigate({ search: { tab: next === "backups" ? next : undefined } })
         }
       >
-        <PageTabsList ruled>
+        <TabsList ruled>
           <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
           <TabsTrigger value="backups">{t("backups.title")}</TabsTrigger>
-        </PageTabsList>
+        </TabsList>
         {children}
       </Tabs>
     </>

@@ -62,14 +62,12 @@ export function CopyFacts({ copy }: { copy: Copy }) {
         />
       )}
       {copy.error ? (
-        <p className="type-meta text-muted-foreground">
+        <p className="type-meta text-secondary">
           {t("clusterBackups.copy.unread", reasonOf(copy.error))}
         </p>
       ) : null}
       {copy.sameName ? null : (
-        <p className="type-meta text-muted-foreground">
-          {t("clusterBackups.copy.webhooks", copy.source)}
-        </p>
+        <p className="type-meta text-secondary">{t("clusterBackups.copy.webhooks", copy.source)}</p>
       )}
     </div>
   )
@@ -84,7 +82,7 @@ export function AttachFacts({ plan, project: to }: { plan: Schemas.BackupsPlan; 
     return (
       <div className="flex flex-col gap-2">
         <p>{t("clusterBackups.attach.hosts", t("common.list", hosts), to)}</p>
-        <p className="type-meta text-muted-foreground">{t("clusterBackups.attach.brief")}</p>
+        <p className="type-meta text-secondary">{t("clusterBackups.attach.brief")}</p>
       </div>
     )
   const projects = [...new Set(held.map((h) => h.project))]

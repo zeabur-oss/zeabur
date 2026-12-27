@@ -103,14 +103,14 @@ export function ReviewFooter({
 }) {
   const t = useT()
   const review = (
-    <Button size="sm" disabled={disabled} onClick={onReview}>
+    <Button disabled={disabled} onClick={onReview}>
       {label ?? t("edit.review")}
     </Button>
   )
   return (
     <div className="flex items-center justify-end gap-2">
-      {note ? <span className="mr-auto type-meta text-muted-foreground">{note}</span> : null}
-      <Button variant="ghost" size="sm" onClick={onCancel}>
+      {note ? <span className="mr-auto type-meta text-secondary">{note}</span> : null}
+      <Button variant="ghost" onClick={onCancel}>
         {t("edit.cancel")}
       </Button>
       {gate ? <GateTip gate={gate}>{review}</GateTip> : review}

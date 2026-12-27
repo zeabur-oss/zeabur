@@ -187,7 +187,7 @@ export function PublicFields({
   error: string[]
 }) {
   const t = useT()
-  if (!canPublish) return <p className="type-meta text-muted-foreground">{t("add.noPublicUrl")}</p>
+  if (!canPublish) return <p className="type-meta text-secondary">{t("add.noPublicUrl")}</p>
   const ready = domains.suffixes?.some((suffix) => host.endsWith(`.${suffix}`))
   return (
     <div className="flex flex-col gap-3">
@@ -207,7 +207,6 @@ export function PublicFields({
           errors={error}
         >
           <TrimmedInput
-            size="sm"
             mono
             inputMode="url"
             value={host}

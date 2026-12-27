@@ -1,8 +1,8 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import CaretRightIcon from "~icons/ph/caret-right"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
@@ -78,13 +78,7 @@ export function VolumeBackups({
   const inProject = rows.some((r) => r.scheduledBy.some((s) => s.startsWith("velero:")))
   return (
     // The service can mount a volume that does not exist: then nothing goes under the title.
-    <section
-      aria-labelledby="storage-backups"
-      className="flex flex-col gap-3 not-has-[li,p]:hidden"
-    >
-      <h2 id="storage-backups" className="flex items-baseline gap-1.5 text-sm font-medium">
-        {t("backups.title")}
-      </h2>
+    <Section id="storage-backups" title={t("backups.title")} className="not-has-[li,p]:hidden">
       <div className="flex flex-col gap-3">
         <RestoreRows>
           {claims.map((c) => (
@@ -107,29 +101,29 @@ export function VolumeBackups({
           </ul>
         ) : null}
         {inProject ? (
-          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+          <p className="border-t border-rule py-2.5 type-meta text-secondary">
             {t("backups.volume.inProject")}
           </p>
         ) : null}
         {state === "not-installed" ? (
-          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+          <p className="border-t border-rule py-2.5 type-meta text-secondary">
             {t("backups.volume.notInstalled")}
             {k8up ? (
               <>
                 {t("common.gap")}
-                <OpenComponentButton id={k8up.id} className="text-foreground hover:underline">
+                <OpenComponentButton id={k8up.id} className="text-main hover:underline">
                   {t("backups.volume.openK8up")}
                 </OpenComponentButton>
               </>
             ) : null}
           </p>
         ) : state === "refused" ? (
-          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+          <p className="border-t border-rule py-2.5 type-meta text-secondary">
             {t("backups.refused", "k8up")}
           </p>
         ) : null}
       </div>
-    </section>
+    </Section>
   )
 }
 
@@ -228,8 +222,7 @@ function ScheduleActions({
       {schedule.error ? null : (
         <GateTip gate={gate}>
           <Button
-            variant="outline"
-            size="xs"
+            variant="secondary"
             onClick={() =>
               ask(zeabur.planVolumeBackupNow(project, claim), {
                 title: t("backups.volume.planNow", claim),
@@ -244,8 +237,7 @@ function ScheduleActions({
       {ownSchedule(schedule, claim) ? (
         <GateTip gate={gate}>
           <Button
-            variant="ghost"
-            size="xs"
+            variant="secondary-destructive"
             onClick={() =>
               ask(zeabur.planStopVolumeBackups(project, claim), {
                 title: t("backups.volume.planStop", claim),
@@ -277,13 +269,11 @@ function SetUpBackups({
   const [open, setOpen] = useState(false)
   const gate = useGate(project, "backUpVolumes")
   if (!labelable(claim))
-    return (
-      <span className="w-full type-meta text-muted-foreground">{t("backups.volume.long")}</span>
-    )
+    return <span className="w-full type-meta text-secondary">{t("backups.volume.long")}</span>
   return (
     <>
       <GateTip gate={gate}>
-        <Button variant="outline" size="xs" onClick={() => setOpen(true)}>
+        <Button variant="secondary" onClick={() => setOpen(true)}>
           <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
           {t("backups.volume.set")}
         </Button>
@@ -340,7 +330,7 @@ export function ScheduleDrawer({
   }
   const count = (key: "keepLast" | "keepDays" | "keepWeekly", label: string) => (
     <FormField label={label} errors={key === "keepDays" ? errors("keep") : []}>
-      <NumberInput size="sm" value={target[key]} onValue={(value) => set({ [key]: value })} />
+      <NumberInput value={target[key]} onValue={(value) => set({ [key]: value })} />
     </FormField>
   )
   return (
@@ -367,23 +357,23 @@ export function ScheduleDrawer({
                   document.getElementById("security")?.scrollIntoView({ block: "start" })
                   history.replaceState(history.state, "", "#security")
                 }}
-                className="text-foreground hover:underline"
+                className="text-main hover:underline"
               >
                 {t("backups.volume.openSecurity")}
               </a>
             </AlertDescription>
           </Alert>
         ) : (
-          <p className="type-meta text-muted-foreground">{userNote(t, user)}</p>
+          <p className="type-meta text-secondary">{userNote(t, user)}</p>
         )}
-        <p className="type-meta text-muted-foreground">
+        <p className="type-meta text-secondary">
           {t("backups.volume.liveFiles")}
           {t("common.gap")}
           <a
             href={BACKUP_COMMAND}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-foreground hover:underline"
+            className="inline-flex items-center gap-1 text-main hover:underline"
           >
             <span translate="no">k8up.io/backupcommand</span>
             <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
@@ -413,25 +403,22 @@ function ScheduleSettings({ schedule, from }: { schedule: Schemas.BackupSchedule
   const t = useT()
   return (
     <Collapsible className="ml-3">
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("backups.settings")}
-      </CollapsibleTrigger>
+      <CollapsibleTrigger variant="disclosure">{t("backups.settings")}</CollapsibleTrigger>
       <CollapsibleContent>
         <ul className="flex flex-col gap-1 py-1.5 type-meta">
           <li className="flex gap-4">
-            <span className="text-muted-foreground">{t("backups.settings.object")}</span>
+            <span className="text-secondary">{t("backups.settings.object")}</span>
             <span className="min-w-0 truncate type-mono" translate="no">
               <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
             </span>
           </li>
           <li className="flex gap-4">
-            <span className="text-muted-foreground">{t("backups.settings.provider")}</span>
+            <span className="text-secondary">{t("backups.settings.provider")}</span>
             <span translate="no">{schedule.provider}</span>
           </li>
           {from ? (
             <li className="flex gap-4">
-              <span className="text-muted-foreground">{t("backups.settings.keys")}</span>
+              <span className="text-secondary">{t("backups.settings.keys")}</span>
               <span>{t("s3d.from", from)}</span>
             </li>
           ) : null}

@@ -3,8 +3,9 @@ import CaretDownIcon from "~icons/ph/caret-down"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { podRuns, type Pod } from "@/model/service"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
+import { Menu, MenuTrigger, MenuContent, MenuItem } from "@zeabur-oss/design-system/components/menu"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 /** Whose files are shown: the replica, and the container when it has several. */
@@ -36,8 +37,7 @@ export function ReplicaPicker({
             render={
               <Button
                 variant="ghost"
-                size="sm"
-                className="@2xl:justify-start"
+                className="min-w-0 shrink @2xl:justify-start"
                 aria-label={pod ? `${t("files.replica")} ${pod.name}` : undefined}
                 title={pod?.name}
               />
@@ -46,24 +46,29 @@ export function ReplicaPicker({
             {pod ? (
               <>
                 <StatusDot health={pod.health} />
-                <span className="truncate type-mono" translate="no">
+                <span className="truncate font-mono" translate="no">
                   {nameOf(pod)}
                 </span>
               </>
             ) : (
               t("files.chooseReplica")
             )}
-            <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
+            <CaretDownIcon aria-hidden="true" />
           </MenuTrigger>
           <MenuContent align="start">
             {pods.map((p) => (
-              <MenuItem key={p.name} onClick={() => onPod(p.name)}>
+              <MenuItem
+                key={p.name}
+                onClick={() => onPod(p.name)}
+                description={
+                  <span translate={podRuns(p) ? "no" : undefined}>
+                    {podRuns(p) ? p.node : t("files.notRunning")}
+                  </span>
+                }
+              >
                 <StatusDot health={p.health} />
-                <span className="flex-1 type-mono" translate="no">
+                <span className="font-mono" translate="no">
                   {nameOf(p)}
-                </span>
-                <span className="type-meta" translate={podRuns(p) ? "no" : undefined}>
-                  {podRuns(p) ? p.node : t("files.notRunning")}
                 </span>
               </MenuItem>
             ))}
@@ -89,7 +94,6 @@ function ContainerSelect({
   const t = useT()
   return (
     <Select
-      size="sm"
       value={container ?? ""}
       items={[
         ...(container ? [] : [{ value: "", label: t("files.chooseContainer") }]),

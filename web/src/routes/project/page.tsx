@@ -17,7 +17,7 @@ import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { BuildWarning, refusedAmong, RefusedKinds, UnreadKinds } from "@/components/refused"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useT } from "@/i18n"
 import { useHistoryIndex, useLocationText } from "@/lib/history"
 import { PHONE } from "@/lib/media"
@@ -168,6 +168,43 @@ function NoServices({ project }: { project: string }) {
   )
 }
 
+function ViewSwitch({
+  view,
+  onChange,
+}: {
+  view: ProjectView
+  onChange: (next: ProjectView) => void
+}) {
+  const t = useT()
+  return (
+    <Segmented
+      label={t("project.view")}
+      value={view}
+      onChange={onChange}
+      options={[
+        {
+          value: "map",
+          label: (
+            <>
+              <TreeStructureIcon aria-hidden="true" />
+              {t("project.viewMap")}
+            </>
+          ),
+        },
+        {
+          value: "list",
+          label: (
+            <>
+              <ListBulletsIcon aria-hidden="true" />
+              {t("project.viewList")}
+            </>
+          ),
+        },
+      ]}
+    />
+  )
+}
+
 function Header({
   project,
   data,
@@ -179,7 +216,6 @@ function Header({
   unreadable: Schemas.Status[]
   view?: ProjectView
 }) {
-  const t = useT()
   const navigate = route.useNavigate()
   const document = useQuery(projectQuery(project))
   const details = useProjectSummary(project)
@@ -198,7 +234,7 @@ function Header({
           title={<span translate="no">{projectTitle(details, project)}</span>}
           badges={
             details?.displayName ? (
-              <span className="type-meta text-muted-foreground" translate="no">
+              <span className="type-meta text-secondary" translate="no">
                 {project}
               </span>
             ) : undefined
@@ -211,36 +247,15 @@ function Header({
           actions={
             <span className="flex flex-wrap items-center gap-3">
               <Freshness project={project} updatedAt={document.dataUpdatedAt} />
-              {view ? (
-                <Segmented
-                  label={t("project.view")}
-                  value={view}
-                  onChange={choose}
-                  options={[
-                    {
-                      value: "map",
-                      label: (
-                        <>
-                          <TreeStructureIcon aria-hidden="true" />
-                          {t("project.viewMap")}
-                        </>
-                      ),
-                    },
-                    {
-                      value: "list",
-                      label: (
-                        <>
-                          <ListBulletsIcon aria-hidden="true" />
-                          {t("project.viewList")}
-                        </>
-                      ),
-                    },
-                  ]}
-                />
-              ) : null}
+              {view ? <ViewSwitch view={view} onChange={choose} /> : null}
               <span className="flex items-center gap-3">
                 {added && view ? <CreateServiceButton project={project} /> : null}
-                <ProjectMenu project={project} data={data} unreadable={unreadable} />
+                <ProjectMenu
+                  project={project}
+                  data={data}
+                  unreadable={unreadable}
+                  updatedAt={document.dataUpdatedAt}
+                />
               </span>
             </span>
           }
@@ -298,14 +313,13 @@ function ListView({
   // The domain column is empty where routes may not be listed.
   const refused = refusedAmong(unreadable, [...refusedPlaces.services, ...refusedPlaces.routes])
   return (
-    <PageColumn gap="lg" className="mb-12">
+    <PageColumn className="mb-12">
       <NeedsAttention project={project} data={data} unreadable={unreadable} />
-      <section aria-labelledby="project-services" className="flex flex-col gap-3">
-        <SectionHeader
-          id="project-services"
-          title={t("project.services")}
-          count={data.services.length + databases.length}
-        />
+      <Section
+        id="project-services"
+        title={t("project.services")}
+        count={data.services.length + databases.length}
+      >
         <RefusedKinds errors={refused} />
         <ServicesTable
           key={entry}
@@ -314,7 +328,7 @@ function ListView({
           databases={databases}
           typed={typed}
         />
-      </section>
+      </Section>
     </PageColumn>
   )
 }

@@ -261,7 +261,9 @@ function Replicas({ project, database, onTab, onLogs }: Shown & { onLogs: (pod: 
               {t("db.noRedundancy", !asksForBackups(database))}
             </p>
           ) : null}
-          <More onClick={() => onTab("settings")}>{t("overview.replicaSettings")}</More>
+          <More edge="start" onClick={() => onTab("settings")}>
+            {t("overview.replicaSettings")}
+          </More>
         </div>
       </ReplicaCount>
     </OverviewFact>
@@ -332,8 +334,7 @@ function RseqNote({ project, database }: { project: string; database: Database }
           <p>{t("db.rseq.missing")}</p>
           <GateTip gate={gate}>
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
               onClick={() =>
                 planner.ask(zeabur.planPerThreadCaches(project, database.engine, database.name), {
                   title: t("db.rseq.plan", database.name),

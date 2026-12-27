@@ -1,8 +1,14 @@
 // What the security components found: the services to look at, the attacks they block, and the ones
 // of them that can still be installed.
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { CardBody, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
+import { StatusDot } from "@/components/status"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { useId, useState } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnread, type Schemas } from "@/api/client"
@@ -17,7 +23,6 @@ import { FindingsLine } from "@/components/findings"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { Entry, FoldedRows, Section } from "@/components/section"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { type ComponentEntry, installableOf, securityComponents } from "@/model/component-list"
@@ -89,41 +94,49 @@ function Services({
   const waiting = states[0] === "read" && !scans.scannedAt
   return (
     <Section id="security-services" title={t("project.services")}>
-      {stopped.map((id) => (
-        <Entry
-          key={id}
-          health="fail"
-          title={t(`findings.stopped.${id}`)}
-          action={
-            <Button variant="outline" size="sm" onClick={() => open(id)}>
-              {t("crowdsec.open")}
-            </Button>
-          }
-        >
-          <p className="text-pretty text-secondary">{t(`findings.stopped.${id}.why`)}</p>
-        </Entry>
-      ))}
-      {items.length > 0 ? (
-        <FoldedRows items={items} limit={SHOWN} keyOf={keyOf}>
-          {(item) => <ServiceRow item={item} />}
-        </FoldedRows>
-      ) : errors.length + stopped.length === 0 ? (
-        <EmptyLine className="px-5">
-          {t(absent ? "findings.absent" : waiting ? "findings.waiting" : "findings.none")}
-        </EmptyLine>
-      ) : null}
-      {errors.length > 0 ? (
-        <div className="flex flex-col gap-2 px-5 py-4 type-body">
-          <UnreadKinds errors={errors} />
-          <p className="text-secondary">{t("findings.ownServices")}</p>
-        </div>
-      ) : null}
-      {scans.scannedAt ? (
-        <p className="px-5 py-3 type-meta text-secondary">
-          {t("findings.scanned", scans.services)}
-          <Ago iso={scans.scannedAt} />
-        </p>
-      ) : null}
+      <Card>
+        {stopped.map((id) => (
+          <ListRow
+            as="div"
+            key={id}
+            leading={<StatusDot health="fail" />}
+            title={t(`findings.stopped.${id}`)}
+            actions={
+              <Button variant="secondary" onClick={() => open(id)}>
+                {t("crowdsec.open")}
+              </Button>
+            }
+            description={
+              <p className="text-pretty text-secondary">{t(`findings.stopped.${id}.why`)}</p>
+            }
+          />
+        ))}
+        {items.length > 0 ? (
+          <FoldedRows items={items} limit={SHOWN} keyOf={keyOf}>
+            {(item) => <ServiceRow item={item} />}
+          </FoldedRows>
+        ) : errors.length + stopped.length === 0 ? (
+          <EmptyLine>
+            {t(absent ? "findings.absent" : waiting ? "findings.waiting" : "findings.none")}
+          </EmptyLine>
+        ) : null}
+        {errors.length > 0 ? (
+          <CardBody>
+            <div className="flex flex-col gap-2 type-body">
+              <UnreadKinds errors={errors} />
+              <p className="text-secondary">{t("findings.ownServices")}</p>
+            </div>
+          </CardBody>
+        ) : null}
+        {scans.scannedAt ? (
+          <CardBody>
+            <div className="type-meta text-secondary">
+              {t("findings.scanned", scans.services)}
+              <Ago iso={scans.scannedAt} />
+            </div>
+          </CardBody>
+        ) : null}
+      </Card>
     </Section>
   )
 }
@@ -131,38 +144,53 @@ function Services({
 function ServiceRow({ item }: { item: Schemas.ServiceFindings }) {
   const { namespace, workload, pod } = item
   const [open, setOpen] = useState(false)
-  const row = (
-    <>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2" translate="no">
-          <span className="font-medium break-all text-main">{workload?.name ?? pod}</span>
-          <span className="type-meta text-secondary">{namespace}</span>
-        </span>
-        <span className="type-meta text-secondary">
-          <FindingsLine findings={item} />
-        </span>
-      </span>
-      <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
-    </>
+  const id = useId()
+  const label = id + "-name " + id + "-findings"
+  const name = (
+    <span
+      id={id + "-name"}
+      className="flex min-w-0 flex-wrap items-baseline gap-x-2"
+      translate="no"
+    >
+      <span className="break-all">{workload?.name ?? pod}</span>
+      <span className="type-meta text-secondary">{namespace}</span>
+    </span>
   )
-  const look =
-    "flex min-h-14 w-full items-center gap-3 px-5 py-2.5 text-left type-body focus-inset hover:bg-v2-surface-hover"
-  // A pod of no service has no page.
-  if (!workload)
-    return (
-      <>
-        <button type="button" onClick={() => setOpen(true)} className={look}>
-          {row}
-        </button>
-        {open ? (
-          <PodAlertsDrawer project={namespace} pod={pod ?? ""} onClose={() => setOpen(false)} />
-        ) : null}
-      </>
-    )
   return (
-    <Link {...serviceLink(namespace, workload, { tab: "findings" })} className={look}>
-      {row}
-    </Link>
+    <>
+      <ListRow
+        title={
+          workload ? (
+            <Link
+              {...serviceLink(namespace, workload, { tab: "findings" })}
+              data-slot="row-link"
+              aria-labelledby={label}
+              className={listRowLinkVariants()}
+            >
+              {name}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              aria-labelledby={label}
+              onClick={() => setOpen(true)}
+              className={listRowLinkVariants()}
+            >
+              {name}
+            </button>
+          )
+        }
+        description={
+          <span id={id + "-findings"}>
+            <FindingsLine findings={item} />
+          </span>
+        }
+        meta={<CaretRightIcon aria-hidden="true" className="size-4 text-secondary" />}
+      />
+      {open ? (
+        <PodAlertsDrawer project={namespace} pod={pod ?? ""} onClose={() => setOpen(false)} />
+      ) : null}
+    </>
   )
 }
 
@@ -172,21 +200,22 @@ function Installable({ entries }: { entries: ComponentEntry[] }) {
   const open = useOpenComponent()
   return (
     <Section id="security-installable" title={t("components.can")}>
-      <ul className="divide-y divide-v2-border">
-        {entries.map(({ component }) => (
-          <li key={component.id} className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="font-medium text-main" translate="no">
-                {component.displayName}
-              </span>
-              <span className="type-meta text-pretty text-secondary">{summaryOf(component)}</span>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => open(component.id)}>
-              {t(component.unsupported ? "components.howToInstall" : "settings.installCommand")}
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <Card>
+        <ul>
+          {entries.map(({ component }) => (
+            <ListRow
+              key={component.id}
+              title={<span translate="no">{component.displayName}</span>}
+              description={summaryOf(component)}
+              actions={
+                <Button variant="secondary" onClick={() => open(component.id)}>
+                  {t(component.unsupported ? "components.howToInstall" : "settings.installCommand")}
+                </Button>
+              }
+            />
+          ))}
+        </ul>
+      </Card>
     </Section>
   )
 }

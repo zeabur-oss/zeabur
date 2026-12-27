@@ -96,7 +96,9 @@ test("a claim's files are listed, previewed, downloaded, changed and taken back"
   await panel(page).getByRole("button", { name: "Up one folder" }).click()
 
   await panel(page).getByRole("button", { name: "Search files" }).click()
-  await panel(page).getByRole("textbox", { name: "Search this folder" }).fill("upload me.txt")
+  const search = panel(page).getByRole("searchbox", { name: "Search this folder", exact: true })
+  await expect(search).toBeFocused()
+  await search.fill("upload me.txt")
   await expect(row(page, "--upload me.txt")).toHaveCount(2)
   await panel(page).getByRole("button", { name: "Close search" }).click()
 

@@ -11,7 +11,6 @@ import TrashIcon from "~icons/ph/trash"
 import { isUnread, type Schemas } from "@/api/client"
 import { DnsHint } from "@/components/domain-setup"
 import { useGate, useGateReason } from "@/components/gate"
-import { Group } from "@/components/group"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { copyText } from "@/lib/copy"
@@ -27,7 +26,9 @@ import { PendingDomain, Targets } from "@/routes/service/domain-row"
 import { DomainSettings } from "@/routes/service/domain-settings"
 import { useDomainStates, type DomainState } from "@/routes/service/domain-states"
 import { DomainStatus } from "@/routes/service/domain-status"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import {
   Menu,
   MenuContent,
@@ -36,6 +37,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 const page = getRouteApi("/projects/$project/services/$kind/$name")
 
@@ -68,7 +70,7 @@ export function DomainPage(props: Props) {
     <div className="flex min-w-0 flex-col gap-5">
       <Link
         {...serviceLink(project, service, { tab: "networking" })}
-        className={buttonVariants({ variant: "ghost", size: "sm", className: "-ml-3 self-start" })}
+        className={buttonVariants({ variant: "ghost", className: "-ms-3 self-start" })}
       >
         <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
         {t("tab.networking")}
@@ -81,7 +83,7 @@ export function DomainPage(props: Props) {
               href={url}
               target="_blank"
               rel="noreferrer noopener"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={buttonVariants({ variant: "secondary" })}
             >
               {t("domainPage.open")}
               <ArrowUpRightIcon aria-hidden="true" data-icon="inline-end" />
@@ -94,11 +96,13 @@ export function DomainPage(props: Props) {
         </div>
       </header>
       {edit ? (
-        <Group id="domain-staged" title={t("domainPage.staged")}>
-          <ul>
-            <PendingDomain edit={edit} />
-          </ul>
-        </Group>
+        <Section id="domain-staged" title={t("domainPage.staged")}>
+          <Card>
+            <ul>
+              <PendingDomain edit={edit} />
+            </ul>
+          </Card>
+        </Section>
       ) : null}
       <DomainStatus
         shown={props.shown}
@@ -173,8 +177,8 @@ function PageMenu(props: MenuProps) {
         <MenuTrigger
           render={
             <Button
-              variant="outline"
-              size="icon-sm"
+              variant="secondary"
+              icon
               aria-label={t("net.actionsFor", host)}
               data-testid="domain-menu"
             />
@@ -255,7 +259,7 @@ function EditItems({
         <PencilSimpleIcon aria-hidden="true" />
         {t("net.menu.edit")}
       </MenuItem>
-      <MenuItem disabled={disabled} onClick={onRemove}>
+      <MenuItem tone="destructive" disabled={disabled} onClick={onRemove}>
         <TrashIcon aria-hidden="true" />
         {owner && last ? t("net.menu.removeWithRoute", owner.name) : t("net.menu.remove")}
       </MenuItem>

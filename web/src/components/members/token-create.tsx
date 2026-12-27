@@ -84,7 +84,6 @@ function TokenForm({
         errors={tried && !validName(name) ? [t("apiTokens.nameProblem")] : []}
       >
         <TrimmedInput
-          size="sm"
           value={name}
           autoComplete="off"
           spellCheck={false}

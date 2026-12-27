@@ -33,7 +33,7 @@ export function NewProjectButton({
   if (canCreate?.denied) return null
   return (
     <>
-      <Button size="sm" data-testid="new-project" onClick={() => setOpen(true)}>
+      <Button data-testid="new-project" onClick={() => setOpen(true)}>
         <PlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("projects.new")}
       </Button>
@@ -130,10 +130,10 @@ function NewProjectDialog({ taken, onClose }: { taken: string[]; onClose: () => 
               </div>
             </DialogBody>
             <DialogFooter>
-              <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+              <Button type="button" variant="ghost" onClick={onClose}>
                 {t("edit.cancel")}
               </Button>
-              <Button type="submit" size="sm" loading={deployment.deploying}>
+              <Button type="submit" loading={deployment.deploying}>
                 {t("projects.create")}
               </Button>
             </DialogFooter>

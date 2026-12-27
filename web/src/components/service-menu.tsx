@@ -250,9 +250,9 @@ export function ServiceMenuButton({
   const t = useT()
   return (
     <Button
-      className="relative"
+      className="relative -mx-2 -my-1.5"
       variant="ghost"
-      size="icon-sm"
+      icon
       aria-haspopup="menu"
       aria-label={t("notify.more", name)}
       onClick={onClick}

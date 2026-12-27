@@ -46,7 +46,6 @@ export function RegistryLoginFields({
       {names.length > 0 ? (
         <FormField label={t("registry.login")} hideLabel>
           <Select
-            size="sm"
             value={secret ?? NEW}
             disabled={disabled}
             onValueChange={(name) => onChange(name === NEW ? newLogin(server) : { secret: name })}
@@ -64,7 +63,6 @@ export function RegistryLoginFields({
             errors={tried && !loginComplete(value) ? [t("add.problem.registry")] : []}
           >
             <Input
-              size="sm"
               mono
               value={value.server}
               placeholder="ghcr.io"
@@ -75,7 +73,6 @@ export function RegistryLoginFields({
           </FormField>
           <FormField label={t("add.registryUser")}>
             <Input
-              size="sm"
               value={value.username}
               autoComplete="off"
               disabled={disabled}
@@ -84,7 +81,6 @@ export function RegistryLoginFields({
           </FormField>
           <FormField label={t("add.registryPassword")}>
             <Input
-              size="sm"
               type="password"
               value={value.password}
               autoComplete="new-password"

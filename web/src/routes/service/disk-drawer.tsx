@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 
 import { AmountInput } from "@/components/amount-input"
 import { useDiskBackup } from "@/components/disks/backup"
-import { DiskFacts, Fact } from "@/components/disks/facts"
+import { DiskFacts } from "@/components/disks/facts"
 import { FormField } from "@/components/form-field"
 import { useReplaceDowntime } from "@/components/plan/draft-words"
 import { FormDrawer } from "@/components/plan/plan-drawer"
@@ -18,7 +18,9 @@ import { someGrow, type ProjectStorage } from "@/model/storage"
 import type { VolumeProblem, VolumeRow } from "@/model/volume-edit"
 import type { MissingReason } from "@/model/volume-use"
 import { Advanced, DiskPathField, type SetRow, useProblems } from "@/routes/service/disk-fields"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 
 export interface Shown {
@@ -43,14 +45,14 @@ export function DiskView({ onClose, ...shown }: Shown & { onClose: () => void })
       onClose={onClose}
       footer={
         <div className="flex justify-end">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.close")}
           </Button>
         </div>
       }
     >
       <div className="flex flex-col gap-4">
-        <Facts {...shown} onLeave={onClose} />
+        <DiskDetails {...shown} onLeave={onClose} />
         <Advanced>
           <Kept disk={shown.disk} />
         </Advanced>
@@ -94,7 +96,7 @@ export function DiskEdit({
         const problem = problemOf(value)
         return (
           <>
-            <Facts {...shown} onLeave={onClose} />
+            <DiskDetails {...shown} onLeave={onClose} />
             <SizeField disk={disk} storage={storage} value={value} problem={problem} set={set} />
             <DiskPathField
               row={value}
@@ -113,22 +115,17 @@ export function DiskEdit({
               <Kept disk={disk} />
             </Advanced>
             {onUnmount || onDelete ? (
-              <div className="flex flex-col gap-3 border-t border-v2-border pt-4 type-body">
+              <div className="flex flex-col gap-3 border-t border-rule pt-4 type-body">
                 {onUnmount ? (
                   <Leave hint={t("storage.unmountHint")}>
-                    <Button type="button" variant="outline" size="sm" onClick={onUnmount}>
+                    <Button type="button" variant="secondary" onClick={onUnmount}>
                       {t("storage.unmount")}
                     </Button>
                   </Leave>
                 ) : null}
                 {onDelete ? (
                   <Leave hint={t("disk.delete.hint")}>
-                    <Button
-                      type="button"
-                      variant="secondary-destructive"
-                      size="sm"
-                      onClick={onDelete}
-                    >
+                    <Button type="button" variant="secondary-destructive" onClick={onDelete}>
                       {t("disk.delete")}
                     </Button>
                   </Leave>
@@ -149,7 +146,7 @@ const Leave = ({ hint, children }: { hint: string; children: ReactNode }) => (
   </div>
 )
 
-function Facts({
+function DiskDetails({
   project,
   service,
   disk,
@@ -169,9 +166,9 @@ function Facts({
     >
       {backup ? (
         <Fact label={t("backups.title")}>
-          <button
-            type="button"
-            className="text-left underline-offset-2 hover:underline"
+          <Button
+            variant="ghost"
+
             onClick={() => {
               onLeave()
               if (onBackups) return onBackups()
@@ -181,7 +178,7 @@ function Facts({
             {backup.latest
               ? t("disk.latestBackup", formatDayTime(backup.latest, locale))
               : t("backups.none")}
-          </button>
+          </Button>
         </Fact>
       ) : null}
     </DiskFacts>
@@ -230,7 +227,7 @@ export function Kept({ disk: { claims, storageClass } }: { disk: Disk }) {
   const t = useT()
   const reclaimPolicy = storageClass?.reclaimPolicy
   return (
-    <dl className="type-body">
+    <Facts>
       <Fact label={t("disk.fact.names")}>
         {claims.map((claim) => (
           <span key={claim} className="block type-mono" translate="no">
@@ -248,6 +245,6 @@ export function Kept({ disk: { claims, storageClass } }: { disk: Disk }) {
           ) : null}
         </Fact>
       ) : null}
-    </dl>
+    </Facts>
   )
 }

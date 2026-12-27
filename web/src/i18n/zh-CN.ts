@@ -361,7 +361,6 @@ export const zhCN: Messages = {
   "node.noRoom.fix": "调低上面服务的预留量，或增加服务器。",
   "node.facts": (facts) => `${facts.join("，")}。`,
   "node.also": (facts) => `另外，${facts.join("，")}。`,
-  "node.words": (words) => words.join("，"),
   "node.view": (node) => `查看 ${node}`,
   "node.notFound": (node) => `集群中没有名为 ${node} 的服务器。`,
   "addServer.title": "添加服务器",

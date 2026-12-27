@@ -70,7 +70,9 @@ export function useNotices(shown: Shown): ReactNode {
       {domains}
       {more > 0 ? (
         <div className="px-5 py-2">
-          <More onClick={() => setAll(true)}>{t("common.more", more)}</More>
+          <More edge="start" onClick={() => setAll(true)}>
+            {t("common.more", more)}
+          </More>
         </div>
       ) : null}
       {opened ? (

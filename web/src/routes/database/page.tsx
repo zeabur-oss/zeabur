@@ -290,7 +290,7 @@ function ExportItem({ project, database }: { project: string; database: Database
       <DownloadSimpleIcon aria-hidden="true" />
       <span className="flex min-w-0 flex-col">
         {t("db.export")}
-        <span className="type-meta text-muted-foreground">{t("db.exportHint", tool)}</span>
+        <span className="type-meta text-secondary">{t("db.exportHint", tool)}</span>
       </span>
     </MenuItem>
   )

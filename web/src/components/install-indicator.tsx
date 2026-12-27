@@ -1,3 +1,4 @@
+import { Button } from "@zeabur-oss/design-system/components/button"
 // The installs this tab runs while their dialog is closed. One install is one capsule; several are
 // one summary capsule that opens a list. A capsule fills as the install goes.
 import { useLayoutEffect, useRef, useState } from "react"
@@ -66,47 +67,30 @@ export function InstallIndicator({
   )
 }
 
-function Capsule({
-  health,
-  share,
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"button"> & { health: Health; share: number }) {
+function One({ install, onOpen }: { install: Install; onOpen: () => void }) {
+  const t = useT()
   return (
-    <button
-      type="button"
-      className={cn(
-        "pointer-events-auto relative flex h-9 items-center gap-2 overflow-hidden rounded-full border border-main bg-card px-3.5 text-sm whitespace-nowrap shadow-md hover:border-foreground/20 motion-safe:transition-all motion-safe:duration-fast motion-safe:ease-emphasized",
-        className,
-      )}
-      {...props}
+    <Button
+      variant="secondary"
+      className="pointer-events-auto relative overflow-hidden"
+      onClick={onOpen}
     >
       <span
         aria-hidden="true"
         className={cn(
           "absolute inset-y-0 left-0 w-(--share) motion-safe:transition-all motion-safe:duration-500",
-          fill[health],
+          fill[healthOf(install)],
         )}
-        style={{ "--share": `${share * 100}%` }}
+        style={{ "--share": `${doneShare(install) * 100}%` }}
       />
-      <StatusDot health={health} className="relative" />
-      {children}
-    </button>
-  )
-}
-
-function One({ install, onOpen }: { install: Install; onOpen: () => void }) {
-  const t = useT()
-  return (
-    <Capsule health={healthOf(install)} share={doneShare(install)} onClick={onOpen}>
+      <StatusDot health={healthOf(install)} className="relative" />
       <span className="relative font-medium" translate="no">
         {install.name}
       </span>
-      <span className="relative text-muted-foreground tabular-nums" role="status">
+      <span className="relative text-secondary tabular-nums" role="status">
         {stateOf(t, install)}
       </span>
-    </Capsule>
+    </Button>
   )
 }
 
@@ -144,28 +128,31 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
     // the 2px is the border.
     <div
       data-open={open ? "" : undefined}
-      className="pointer-events-auto relative overflow-hidden border border-main bg-card shadow-md not-data-open:hover:border-foreground/20 data-open:shadow-lg morph-motion"
-      style={{ "--closed-w": `${sizes.face + 2}px`, "--open-h": `${sizes.list + 36}px` }}
+      className="pointer-events-auto relative overflow-hidden border border-border bg-card shadow-md not-data-open:hover:border-foreground/20 data-open:shadow-lg morph-motion"
+      style={{
+        "--closed-w": `${sizes.face + 2}px`,
+        "--open-h": `calc(${sizes.list}px + var(--spacing-control))`,
+      }}
     >
       <ul
         ref={list}
         id="install-list"
         inert={!open}
-        className="absolute bottom-8.5 left-1/2 flex w-80 -translate-x-1/2 flex-col gap-1 p-2 morph-content-motion"
+        className="absolute bottom-(--face-height) left-1/2 flex w-80 -translate-x-1/2 flex-col gap-1 p-2 morph-content-motion"
       >
         {shown.map((install) => (
           <li key={install.id}>
             <button
               type="button"
               onClick={() => onOpen(install.id)}
-              className="flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted"
+              className="flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-hover"
             >
               <span className="flex w-full items-center gap-2">
                 <StatusDot health={healthOf(install)} />
                 <span className="truncate font-medium" translate="no">
                   {install.name}
                 </span>
-                <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+                <span className="ml-auto shrink-0 text-secondary tabular-nums">
                   {stateOf(t, install, true)}
                 </span>
               </span>
@@ -187,7 +174,7 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
         aria-expanded={open}
         aria-controls="install-list"
         onClick={() => setOpen(!open)}
-        className="group absolute inset-x-0 bottom-0 flex h-8.5 justify-center text-sm whitespace-nowrap"
+        className="group absolute inset-x-0 bottom-0 flex h-(--face-height) justify-center type-body whitespace-nowrap"
         data-open={open ? "" : undefined}
       >
         <span
@@ -198,14 +185,14 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
           )}
           style={{ "--share": `${share * 100}%` }}
         />
-        <span ref={face} className="relative flex w-max items-center gap-2 px-3.5">
+        <span ref={face} className="relative flex w-max items-center gap-1.5 px-3">
           <StatusDot health={health} />
           <span className="font-medium" role="status">
             {summary}
           </span>
           <CaretUpIcon
             aria-hidden="true"
-            className="size-3.5 text-muted-foreground group-data-open:rotate-180 motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-emphasized"
+            className="size-3.5 text-secondary group-data-open:rotate-180 motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-emphasized"
           />
         </span>
       </button>

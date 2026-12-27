@@ -1,10 +1,12 @@
 // Cluster → Settings → GitHub: the App Zeabur Builder builds private GitHub repositories with, made through
 // GitHub's manifest flow, and which projects may use each installation.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Fact, Facts } from "@zeabur-oss/design-system/components/facts"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import CaretRightIcon from "~icons/ph/caret-right"
 import GithubLogoIcon from "~icons/ph/github-logo"
 import WarningIcon from "~icons/ph/warning"
 
@@ -21,7 +23,6 @@ import { FormField } from "@/components/form-field"
 import { GitHubAppPlanDialog } from "@/components/github-app-plan"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
-import { SettingsGroup } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { useOpenAdd } from "@/components/add/open-add"
 import {
@@ -32,11 +33,10 @@ import {
   webhookProblem,
 } from "@/model/github-app"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { Section } from "@/routes/cluster/section"
 import { Anchor, SettingLine, useUnread } from "@/routes/cluster/setting-row"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
+import { CardBody, CardRow, Card } from "@zeabur-oss/design-system/components/card"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Collapsible,
@@ -50,23 +50,13 @@ import { resourceOf } from "@/lib/status"
 type Installation = Schemas.GitHubInstallation
 type Grant = { installation: Installation; namespaces: string[] }
 
-const formBox = "flex flex-col gap-4 rounded-xl border border-main bg-card p-5"
-
-function External({
-  href,
-  size = "sm",
-  children,
-}: {
-  href: string
-  size?: "xs" | "sm"
-  children: string
-}) {
+function External({ href, children }: { href: string; children: string }) {
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer"
-      className={buttonVariants({ size, variant: size === "xs" ? "ghost" : "outline" })}
+      className={buttonVariants({ variant: "secondary" })}
     >
       {children}
       <ArrowSquareOutIcon aria-hidden="true" data-icon="inline-end" />
@@ -85,18 +75,20 @@ function DeployFromGitHub({ project, asked }: { project?: string; asked: boolean
   if (!data && !unread) return null
   return (
     <Anchor id="github-app">
-      <SettingsGroup
+      <Section
         title={t("clusterSettings.github")}
         action={data ? <AddAccount data={data} /> : null}
       >
-        {!data || unread ? (
-          <SettingLine title={t("clusterSettings.github.app")} now={unread} />
-        ) : data.app ? (
-          <Accounts data={data} app={data.app} editable={!data.canChange.denied} />
-        ) : (
-          <NoApp project={project} asked={asked} editable={!data.canChange.denied} />
-        )}
-      </SettingsGroup>
+        <Card>
+          {!data || unread ? (
+            <SettingLine title={t("clusterSettings.github.app")} now={unread} />
+          ) : data.app ? (
+            <Accounts data={data} app={data.app} editable={!data.canChange.denied} />
+          ) : (
+            <NoApp project={project} asked={asked} editable={!data.canChange.denied} />
+          )}
+        </Card>
+      </Section>
     </Anchor>
   )
 }
@@ -109,11 +101,7 @@ function AddAccount({ data }: { data: Schemas.GitHubApp }) {
   const t = useT()
   const href = data.app?.installUrl
   if (!href || data.canChange.denied || !data.installations?.length) return null
-  return (
-    <External href={href} size="xs">
-      {t("clusterSettings.github.add")}
-    </External>
-  )
+  return <External href={href}>{t("clusterSettings.github.add")}</External>
 }
 
 function NoApp({
@@ -226,7 +214,6 @@ function NameAndWebhook({
   return (
     <Collapsible>
       <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
         {t("clusterSettings.github.more")}
       </CollapsibleTrigger>
       <CollapsibleContent>
@@ -273,9 +260,9 @@ function Accounts({
   return (
     <>
       {data.installationsProblem ? (
-        <div className="p-4">
+        <CardBody>
           <Problem problem={data.installationsProblem} />
-        </div>
+        </CardBody>
       ) : data.installations?.length === 0 ? (
         <NotInstalled href={editable ? app.installUrl : undefined} />
       ) : (
@@ -352,7 +339,7 @@ function AccountRow({
         health="warn"
       >
         {editable ? (
-          <Button size="sm" variant="outline" onClick={() => onReview([])}>
+          <Button variant="secondary" onClick={() => onReview([])}>
             {t("githubApp.revoke")}
           </Button>
         ) : null}
@@ -411,19 +398,22 @@ function GrantDrawer({
         <p id={legend} className="text-sm text-secondary">
           {t("clusterSettings.github.grantHint")}
         </p>
-        <Card variant="list" role="group" aria-labelledby={legend}>
+        <Card role="group" aria-labelledby={legend}>
           {choices.map((name) => (
-            <label
-              key={name}
-              className="flex min-w-0 items-center gap-3 px-4 py-3 type-body text-main"
-            >
-              <Checkbox
-                checked={chosen.includes(name)}
-                onCheckedChange={(on) => toggle(name, on)}
-              />
-              <span className="min-w-0 truncate" translate="no">
-                {name}
-              </span>
+            <label key={name} className="block">
+              <CardRow
+                className="flex-row items-center"
+                label={
+                  <span className="min-w-0 truncate" translate="no">
+                    {name}
+                  </span>
+                }
+              >
+                <Checkbox
+                  checked={chosen.includes(name)}
+                  onCheckedChange={(on) => toggle(name, on)}
+                />
+              </CardRow>
             </label>
           ))}
         </Card>
@@ -506,21 +496,23 @@ function BackToProject({ project }: { project: string }) {
   const t = useT()
   const open = useOpenAdd()
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-main bg-card px-3 py-2.5">
-      <p className="min-w-0 flex-1 type-meta text-muted-foreground">
-        {t("githubApp.return.body", project)}
-      </p>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          rememberProject(undefined)
-          open(project, "git")
-        }}
-      >
-        {t("githubApp.return.action")}
-      </Button>
-    </div>
+    <Card>
+      <ListRow
+        as="div"
+        title={t("githubApp.return.body", project)}
+        actions={
+          <Button
+            variant="secondary"
+            onClick={() => {
+              rememberProject(undefined)
+              open(project, "git")
+            }}
+          >
+            {t("githubApp.return.action")}
+          </Button>
+        }
+      />
+    </Card>
   )
 }
 
@@ -535,15 +527,17 @@ export function GitHubAppContinuePage() {
   const expired = state === "" || (form.error instanceof ApiError && form.error.status === 400)
   return (
     <ClusterFrame tab="settings">
-      <Section id="github-app" title={t("githubApp.title")}>
-        {expired ? (
-          <Expired />
-        ) : isUnread(form) ? (
-          <Problem error={form.error} />
-        ) : form.data ? (
-          <ManifestForm form={form.data} />
-        ) : null}
-      </Section>
+      <div id="github-app" className="scroll-mt-6">
+        <Section id="github-app-title" title={t("githubApp.title")}>
+          {expired ? (
+            <Expired />
+          ) : isUnread(form) ? (
+            <Problem error={form.error} />
+          ) : form.data ? (
+            <ManifestForm form={form.data} />
+          ) : null}
+        </Section>
+      </div>
     </ClusterFrame>
   )
 }
@@ -551,24 +545,30 @@ export function GitHubAppContinuePage() {
 function ManifestForm({ form }: { form: Schemas.GitHubManifestForm }) {
   const t = useT()
   return (
-    <form method="post" action={form.action} className={formBox}>
-      <p className="type-body">{t("githubApp.handoff.body")}</p>
-      <dl className="grid grid-cols-pairs gap-x-6 gap-y-1.5 type-body">
-        <dt className="text-muted-foreground">{t("githubApp.field.name")}</dt>
-        <dd className="truncate">{form.name}</dd>
-        <dt className="text-muted-foreground">{t("githubApp.handoff.account")}</dt>
-        <dd className="truncate">{form.organization || t("githubApp.handoff.personal")}</dd>
-      </dl>
-      <input type="hidden" name="manifest" value={form.manifest} />
-      <div className="flex justify-end gap-2">
-        <a href={CALLBACK_PATH} className={buttonVariants({ size: "sm", variant: "ghost" })}>
-          {t("clusterBackups.cancel")}
-        </a>
-        <Button size="sm" type="submit">
-          <GithubLogoIcon aria-hidden="true" data-icon="inline-start" />
-          {t("githubApp.continue")}
-        </Button>
-      </div>
+    <form method="post" action={form.action}>
+      <Card>
+        <CardBody>
+          <p className="type-body">{t("githubApp.handoff.body")}</p>
+        </CardBody>
+        <Facts>
+          <Fact label={t("githubApp.field.name")}>{form.name}</Fact>
+          <Fact label={t("githubApp.handoff.account")}>
+            {form.organization || t("githubApp.handoff.personal")}
+          </Fact>
+        </Facts>
+        <input type="hidden" name="manifest" value={form.manifest} />
+        <CardBody>
+          <div className="flex justify-end gap-2">
+            <a href={CALLBACK_PATH} className={buttonVariants({ variant: "ghost" })}>
+              {t("clusterBackups.cancel")}
+            </a>
+            <Button type="submit">
+              <GithubLogoIcon aria-hidden="true" data-icon="inline-start" />
+              {t("githubApp.continue")}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
     </form>
   )
 }
@@ -578,7 +578,7 @@ function Expired() {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="type-body">{t("githubApp.handoff.expired")}</p>
-      <a href={CALLBACK_PATH} className={buttonVariants({ size: "sm", variant: "outline" })}>
+      <a href={CALLBACK_PATH} className={buttonVariants({ variant: "secondary" })}>
         {t("githubApp.create")}
       </a>
     </div>

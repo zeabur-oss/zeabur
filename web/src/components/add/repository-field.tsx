@@ -122,7 +122,6 @@ export function RepositoryField({
         <RepositoryPicker github={github} />
       ) : (
         <Input
-          size="sm"
           mono
           type="url"
           value={url}
@@ -149,7 +148,7 @@ function RepositoryPicker({ github }: { github: GitHubSource }) {
         a.installationId === b.installationId && a.fullName === b.fullName
       }
     >
-      <ComboboxInput size="sm" placeholder={t("add.githubSearch")} autoFocus spellCheck={false} />
+      <ComboboxInput placeholder={t("add.githubSearch")} autoFocus spellCheck={false} />
       <ComboboxContent>
         <ComboboxEmpty>{t("add.githubEmpty")}</ComboboxEmpty>
         <ComboboxList>
@@ -169,7 +168,7 @@ export function GitHubAccess({ listedAt }: { listedAt?: string }) {
   const t = useT()
   const { locale } = useI18n()
   return (
-    <p className="type-meta text-muted-foreground">
+    <p className="type-meta text-secondary">
       <span className="block">{t("add.githubAccess")}</span>
       {listedAt ? (
         <span className="block">{t("add.githubListed", formatDate(listedAt, locale))}</span>

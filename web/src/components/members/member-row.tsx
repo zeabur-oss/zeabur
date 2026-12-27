@@ -25,7 +25,7 @@ export function MemberRow({
     <RowFrame
       who={
         <RowName
-          icon={<Avatar size="sm" shape="circle" name={name} />}
+          icon={<Avatar shape="circle" name={name} />}
           name={name}
           note={member.you ? t("members.you") : undefined}
           sub={name === member.username ? undefined : <span translate="no">{member.username}</span>}

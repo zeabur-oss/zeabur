@@ -1,3 +1,5 @@
+import { CardBody, CardRow, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { useId } from "react"
 import DesktopIcon from "~icons/ph/desktop"
@@ -8,8 +10,6 @@ import { accountQuery } from "@/api/members"
 import { publicAddressesQuery } from "@/api/queries"
 import { Command, Segmented } from "@/components/bits"
 import { DocsLink } from "@/components/docs-link"
-import { GroupRow } from "@/components/group"
-import { SettingsGroup } from "@/components/setting-rows"
 import { localeName, locales, useI18n, useT } from "@/i18n"
 import { docsMarkdownUrl } from "@/lib/docs"
 import { timeZoneChoice } from "@/lib/stores"
@@ -25,11 +25,13 @@ export function SettingsPage() {
   const t = useT()
   const account = useQuery(accountQuery)
   return (
-    <PageColumn width="content" gap="md" className="my-6 md:my-8">
-      <PageHeader title={t("settings.title")} />
-      <AccountPanels />
-      {account.data?.manageSignInUrl ? <Terminal /> : null}
-      <Preferences />
+    <PageColumn width="content" className="my-6 md:my-8">
+      <div className="flex flex-col gap-4">
+        <PageHeader title={t("settings.title")} />
+        <AccountPanels />
+        {account.data?.manageSignInUrl ? <Terminal /> : null}
+        <Preferences />
+      </div>
     </PageColumn>
   )
 }
@@ -47,50 +49,55 @@ function Preferences() {
   ]
   const browserZone = new Intl.DateTimeFormat().resolvedOptions().timeZone
   return (
-    <SettingsGroup title={t("settings.preferences")}>
-      <GroupRow
-        title={<label htmlFor={languageId}>{t("settings.language")}</label>}
-        sub={t("settings.languageHint")}
-      >
-        <Select
-          id={languageId}
-          value={locale}
-          onValueChange={setLocale}
-          items={locales.map((value) => ({
-            value,
-            label: localeName(value),
-            lang: value,
-          }))}
-        />
-      </GroupRow>
-      <GroupRow title={t("settings.theme")}>
-        <Segmented
-          label={t("settings.theme")}
-          value={theme}
-          onChange={setTheme}
-          options={themes.map(([value, ThemeIcon]) => ({
-            value,
-            label: (
-              <>
-                <ThemeIcon aria-hidden="true" />
-                {t(`theme.${value}`)}
-              </>
-            ),
-          }))}
-        />
-      </GroupRow>
-      <GroupRow title={t("settings.timeZone")} sub={t("settings.timeZoneHint", browserZone)}>
-        <Segmented
+    <Section title={t("settings.preferences")}>
+      <Card>
+        <CardRow
+          label={<label htmlFor={languageId}>{t("settings.language")}</label>}
+          description={t("settings.languageHint")}
+        >
+          <Select
+            id={languageId}
+            value={locale}
+            onValueChange={setLocale}
+            items={locales.map((value) => ({
+              value,
+              label: localeName(value),
+              lang: value,
+            }))}
+          />
+        </CardRow>
+        <CardRow label={t("settings.theme")}>
+          <Segmented
+            label={t("settings.theme")}
+            value={theme}
+            onChange={setTheme}
+            options={themes.map(([value, ThemeIcon]) => ({
+              value,
+              label: (
+                <>
+                  <ThemeIcon aria-hidden="true" />
+                  {t(`theme.${value}`)}
+                </>
+              ),
+            }))}
+          />
+        </CardRow>
+        <CardRow
           label={t("settings.timeZone")}
-          value={zone}
-          onChange={timeZoneChoice.set}
-          options={[
-            { value: "browser", label: t("settings.timeZoneDevice") },
-            { value: "utc", label: "UTC" },
-          ]}
-        />
-      </GroupRow>
-    </SettingsGroup>
+          description={t("settings.timeZoneHint", browserZone)}
+        >
+          <Segmented
+            label={t("settings.timeZone")}
+            value={zone}
+            onChange={timeZoneChoice.set}
+            options={[
+              { value: "browser", label: t("settings.timeZoneDevice") },
+              { value: "utc", label: "UTC" },
+            ]}
+          />
+        </CardRow>
+      </Card>
+    </Section>
   )
 }
 
@@ -107,18 +114,22 @@ function Terminal() {
     apiServer ?? undefined,
   )
   return (
-    <SettingsGroup title={t("settings.terminal")}>
-      <div className="flex flex-col gap-3 p-4">
-        <p className="text-sm text-muted-foreground">{t("settings.terminalLead")}</p>
-        <Command text={prompt} />
-        {apiServer ? (
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm text-muted-foreground">{t("settings.terminalApiServer")}</p>
-            <Command text={apiServer} />
+    <Section title={t("settings.terminal")}>
+      <Card>
+        <CardBody>
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-secondary">{t("settings.terminalLead")}</p>
+            <Command text={prompt} />
+            {apiServer ? (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm text-secondary">{t("settings.terminalApiServer")}</p>
+                <Command text={apiServer} />
+              </div>
+            ) : null}
+            <DocsLink page="deploy/from-outside">{t("settings.terminalSteps")}</DocsLink>
           </div>
-        ) : null}
-        <DocsLink page="deploy/from-outside">{t("settings.terminalSteps")}</DocsLink>
-      </div>
-    </SettingsGroup>
+        </CardBody>
+      </Card>
+    </Section>
   )
 }

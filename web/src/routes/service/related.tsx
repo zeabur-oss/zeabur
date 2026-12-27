@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
 
-import { Group } from "@/components/group"
 import { FactValue, OverviewFact } from "@/components/overview-card"
 import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot, useStatusWord } from "@/components/status"
@@ -13,7 +12,12 @@ import { cn } from "@/lib/utils"
 import { edgesOf, isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import { needsAttention, serviceId, statusOf, type Project, type Service } from "@/model/service"
+
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
 
 const SHOWN = 4
 
@@ -122,17 +126,19 @@ export function RelatedServices({
     const reader = data.services.find((s) => serviceId(s) === edge.from)
     const DirectionIcon = direction === "out" ? ArrowRightIcon : ArrowLeftIcon
     return (
-      <div
+      <ListRow
+        as="div"
         key={edge.id}
-        className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm"
-      >
-        <DirectionIcon className="size-3.5 shrink-0 text-tertiary" aria-hidden="true" />
-        <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
+        leading={<DirectionIcon className="text-tertiary" aria-hidden="true" />}
+        title={
           <span className="flex min-w-0 flex-wrap items-center gap-x-2">
             {other ? (
               <Link
                 {...serviceLink(project, other)}
-                className="flex min-w-0 items-center gap-1.5 rounded font-medium hover:underline"
+                data-slot="row-link"
+                className={listRowLinkVariants({
+                  className: "flex min-w-0 items-center gap-1.5 hover:underline",
+                })}
                 translate="no"
               >
                 <ServiceIcon service={other} size="sm" />
@@ -147,27 +153,33 @@ export function RelatedServices({
               {t(direction === "out" ? "connections.to" : "connections.from")}
             </span>
           </span>
-          <span className="flex flex-wrap gap-x-3 type-meta text-secondary">
+        }
+        description={
+          <span className="flex flex-wrap gap-x-3">
             <span className="wrap-anywhere">{edgeText(edge, t)}</span>
             {edge.inferred ? <span>{t("edge.inferred")}</span> : null}
           </span>
-        </div>
-        {reader ? (
-          <Link
-            {...serviceLink(project, reader, { tab: "variables" })}
-            aria-label={t("connections.variablesOf", reader.name)}
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            {t("connections.variables")}
-          </Link>
-        ) : null}
-      </div>
+        }
+        actions={
+          reader ? (
+            <Link
+              {...serviceLink(project, reader, { tab: "variables" })}
+              aria-label={t("connections.variablesOf", reader.name)}
+              className={buttonVariants({ variant: "ghost", className: "-me-3" })}
+            >
+              {t("connections.variables")}
+            </Link>
+          ) : null
+        }
+      />
     )
   }
   return (
-    <Group id="related" title={t("connections.title")}>
-      {downstream.map((edge) => row(edge, "out"))}
-      {upstream.map((edge) => row(edge, "in"))}
-    </Group>
+    <Section id="related" title={t("connections.title")}>
+      <Card>
+        {downstream.map((edge) => row(edge, "out"))}
+        {upstream.map((edge) => row(edge, "in"))}
+      </Card>
+    </Section>
   )
 }

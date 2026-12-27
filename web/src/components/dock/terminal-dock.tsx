@@ -203,7 +203,7 @@ function NewTerminal() {
   const t = useT()
   return (
     <Tooltip content={t("dock.new")}>
-      <Button variant="muted" size="icon-xs" aria-label={t("dock.new")} onClick={openPicker}>
+      <Button variant="ghost" icon aria-label={t("dock.new")} onClick={openPicker}>
         <PlusIcon aria-hidden="true" />
       </Button>
     </Tooltip>
@@ -222,8 +222,8 @@ function HideDock() {
       }
     >
       <Button
-        variant="muted"
-        size="icon-xs"
+        variant="ghost"
+        icon
         aria-label={t("dock.hide")}
         aria-keyshortcuts="Control+`"
         onClick={() => showDock(false)}

@@ -110,7 +110,6 @@ function MissingBucket({
       text={unread ? undefined : t("bucketFiles.goneText")}
     >
       <Select
-        size="sm"
         aria-label={t("bucketFiles.choose")}
         value=""
         onValueChange={(next) => onOpen({ bucket: next })}
@@ -127,7 +126,7 @@ function NoBuckets({ onOverview }: { onOverview: () => void }) {
   const t = useT()
   return (
     <EmptyPage icon={HardDrivesIcon} title={t("s3.noBuckets")} text={t("bucketFiles.noBuckets")}>
-      <Button variant="outline" size="sm" onClick={onOverview}>
+      <Button variant="secondary" onClick={onOverview}>
         {t("bucketFiles.openOverview")}
       </Button>
     </EmptyPage>

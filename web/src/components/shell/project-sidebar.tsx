@@ -189,9 +189,7 @@ function AboutProject({ project }: { project: string }) {
   const description = useProjectSummary(project)?.description
   return (
     <>
-      {outside && !outside.system ? (
-        <Badge variant="outline">{t("projects.notAdded")}</Badge>
-      ) : null}
+      {outside && !outside.system ? <Badge>{t("projects.notAdded")}</Badge> : null}
       {description ? (
         <p className="truncate text-xs text-tertiary" title={description}>
           {description}
@@ -423,7 +421,7 @@ function GroupMenu({ group, children }: { group: ListedGroup; children: React.Re
       <Button
         className="absolute top-1 right-1"
         variant="ghost"
-        size="icon-xs"
+        icon
         aria-haspopup="menu"
         aria-label={t("notify.more", group.name ?? t("project.ungrouped"))}
         onClick={menu.button}
@@ -723,7 +721,7 @@ function OtherObjects({ project, data }: { project: string; data: Project }) {
           }
           trailing={
             r.attribution.ownership === "orphan" ? (
-              <StatusPill health="warn" size="sm" dot={false}>
+              <StatusPill health="warn" dot={false}>
                 {t("resource.unused")}
               </StatusPill>
             ) : (

@@ -4,7 +4,9 @@ import { expect, test } from "./fixtures.ts"
 test("readme-home", async ({ page, shot }) => {
   await page.goto("/", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await shot({ clip: "main", until: 'section[aria-labelledby="home-problems"]' })
+  const problems = 'section[aria-label="Needs attention"]'
+  await expect(page.locator(problems).getByRole("listitem").first()).toBeVisible()
+  await shot({ clip: "main", until: problems })
 })
 test("readme-project", async ({ page, shot }) => {
   await page.goto("/projects/shop", { waitUntil: "networkidle" })

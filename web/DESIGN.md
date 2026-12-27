@@ -6,7 +6,7 @@ preview them in its Storybook). Build from its components and their variants rat
 look-alikes; `src/styles/app.css` imports it and adds only this interface's layout tokens.
 
 - **Tokens**: zGray surfaces and text (`text-main`, `text-secondary`, `text-tertiary`,
-  `bg-surface-page`, `border-main`, `*-v2-*`), Zeabur OSS violet for actions and the current place,
+  `bg-surface-page`, `border-border`, `border-rule` between rows), Zeabur OSS violet for actions and the current place,
   orange-red for danger, and shadcn/ui's theme variables mapped onto them, light and dark.
 - **Status**: `ok`, `progress`, `warn`, `fail`, `idle`, each with `-soft` (pill fill) and
   `-strong` (pill text). A pill (Badge, dot and one word) where there is room, a bare dot in
@@ -20,17 +20,23 @@ look-alikes; `src/styles/app.css` imports it and adds only this interface's layo
 - **Replicas** are said in words first, "2/3" (ready out of desired).
 - **Bars** are `Meter` (a value on a track, a request as a mark) or `MeterStack` (parts of a
   whole); no bar of its own.
-- **Tabs** of a page are a `PageTabsList` (`components/page-tabs.tsx`): words on the page, the chosen
-  one underlined. A switch inside a page is the segmented `TabsList`. A service's tabs each have an icon (none on a phone, where the tabs also tighten so short labels fit; a row
-  that still overflows scrolls with its far edge faded), no counts. Vertical tabs are sidebar rows; a long page's parts are a
+- **Tabs** of a page are a `TabsList` with `ruled`: words on the page, the chosen one underlined. A
+  switch inside a page is the segmented `TabsList`. A service's tabs each have an icon (none on a
+  phone, where the tabs also tighten so short labels fit; a row that still overflows scrolls with
+  its far edge faded), no counts. Vertical tabs are sidebar rows; a long page's parts are a
   `SectionNav` beside it.
-- **Sections** (`components/section.tsx`) are how a page is divided: a `Section` is a title on
-  the page, with its count and one action at the right, over one white `Sheet`. A sheet never
-  holds another. Its rows are `Facts` (label, value, action) or `Entry` (a state's dot, a title,
-  what to do). A long list folds with `FoldedRows`. Where the title belongs in a grey header, with
-  the link to the full list at its right, use `Group`.
-- **Rows with an outcome** (a backup, a restore, a cause) are `ListRow` in a
-  `Container variant="list"`: a dot, a title, one line, its buttons at the end.
+- **One form**: every button, link that looks like one, field, select, switch row and tab of the
+  same kind has one height, `h-control` (32 px); there is no `size`. A small or a large one says
+  nothing a reader can use. A row takes its height from what it holds (`min-h-*`).
+- **Titles**: a part of a page has its title on the page, above its card (`Section`). A grey bar
+  inside a card (`Card title`) is only for one of several cards of the same kind under one title,
+  such as the backups of each database. A card never holds another card.
+- **Cards and rows**: a `Card` is the only frame. It holds settings as `CardRow` (label, one line,
+  control), facts as `Facts`, and things that open or have an outcome as `ListRow` (a dot or an icon,
+  a title, one line, its buttons at the end). A long list folds with `FoldedRows`.
+- **On a phone** (below 640 px) one button, switch or select stays at the right of its row; a field
+  or two buttons take the next line at full width. A row that would need more keeps the most used
+  one and puts the others in its ⋯ menu.
 - **Facts on an overview** are one line each, label beside value (above it on a phone in English).
   A value that leads somewhere is a `LineButton`, any other a `FactValue`.
 - **Needs attention** is the only section that says something is wrong. It comes first, worst
@@ -38,10 +44,10 @@ look-alikes; `src/styles/app.css` imports it and adds only this interface's layo
   a quiet button. The rest of the page shows a state, not advice.
 - **Explain**: a word a first-time reader may not know has a dotted underline and opens one
   sentence. Use it for the term's first place on a page.
-- **Columns**: a service's page in `max-w-content`; Home, Projects and the project's lists in
-  `max-w-6xl`; project settings in `max-w-4xl`; the project's map takes the whole pane.
+- **Columns** are a `PageColumn`: `width="content"` for a service and for settings, the wide one for
+  lists, and `full` for the project's map.
 - **Pages** start with `PageHeader`. An overview puts its key figures under it in a `StatGroup`;
-  lists are tables in a bordered card with Table `ruled`; where one does not fit a phone, it
+  lists are tables in a `Card`; where one does not fit a phone, it
   becomes rows with the same facts. A name, a namespace or an object
   truncates rather than wrapping, with the whole of it in `title`.
 - **An empty page**, tab or list is an `EmptyPage` (`components/empty-page.tsx`): an icon in a small
@@ -56,7 +62,9 @@ look-alikes; `src/styles/app.css` imports it and adds only this interface's layo
   its unlayered rule beats a utility, so `outline-none` on a link or button hides nothing and stays
   off. `focus-inset` draws that outline inside a row that fills a clipped card. A control that draws its own cue (a field's edge, `focus-within:border-ring`; a list or menu's
   highlighted row) may set `outline-none`. Tab order, Esc and arrow keys work.
-- **Not used** (`bun run lint` fails on them, rules `ui/no-banned-class` and `ui/no-middle-dot`): `uppercase` and wide tracking,
+- **Not used** (`bun run lint` fails on them, rules `ui/no-banned-class`, `ui/no-middle-dot`,
+  `ui/no-own-control-height` and `ui/no-own-frame`): a control's own height, a frame built from its
+  border and background, `uppercase` and wide tracking,
   `bg-gradient-*`, backdrop blur, Phosphor `duotone`,
   glow rings (`focus-visible:ring-*`, `focus-visible:outline-*`), middle-dot strings, bordered
   pills for facts; also no hover lifts, no icon tiles outside an empty page, no `→` after link text (see Copy).
@@ -72,8 +80,8 @@ the design system's components by their import (`componentImports` in `.oxlintrc
 - **Variant over restyle** (`no-restyle`, layout allowed): a page may place and size a component
   (`flex`, `w-24`, `mt-2`, `relative`) but not change its colour, type, spacing or shape. A
   treatment used more than once becomes a variant or size in the design system in shadcn/ui's
-  style (cva): Badge's status tones, Table `ruled`, Card `list`, Tabs `page`, ToggleGroup
-  `segmented`, PopoverTrigger `ghost`/`plain`, Skeleton `card`. A one-off goes on a wrapper
+  style (cva): Badge's status tones, TabsList `ruled`, ToggleGroup
+  `segmented`, PopoverTrigger `ghost`/`plain`. A one-off goes on a wrapper
   element.
 - **Tokens, not arbitrary values** (`no-arbitrary-values`, `no-raw-colors`, `no-unknown-classes`):
   the `type-*` roles (plus `type-nano` 10/14 for counts, axes and key hints), the spacing scale

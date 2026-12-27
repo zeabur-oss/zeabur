@@ -1,3 +1,13 @@
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "@zeabur-oss/design-system/components/table"
+import { Collapsible, CollapsibleTrigger } from "@zeabur-oss/design-system/components/collapsible"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -12,7 +22,6 @@ import { ServiceMenuButton, ServiceMenus, useServiceMenu } from "@/components/se
 import { useServiceSelection } from "@/components/service-selection"
 
 import { ServiceStatus, useStatusWord } from "@/components/status"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { useT } from "@/i18n"
 import { useMedia, WIDE, WIDER } from "@/lib/media"
@@ -187,67 +196,62 @@ function Listing({
 }) {
   const t = useT()
   return (
-    <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
-      <div className="relative max-h-frame overflow-auto">
-        <table className="w-full table-fixed text-sm" aria-label={t("project.services")}>
-          <thead className="sticky top-0 z-10 bg-card">
-            <tr>
-              <SortHead order={order} by="name" label={t("data.name")} className="pl-4" />
-              <SortHead order={order} by="status" label={t("table.status")} />
-              {columns.map((key) => (
-                <SortHead
-                  key={key}
-                  order={order}
-                  by={key}
-                  label={t(numberLabels[key])}
-                  className="w-28 text-right"
-                />
-              ))}
+    <Card>
+      <Table
+        className="table-fixed"
+        scrollClassName="md:max-h-(--height-frame)"
+        aria-label={t("project.services")}
+      >
+        <TableHeader sticky>
+          <TableRow>
+            <SortHead order={order} by="name" label={t("data.name")} />
+            <SortHead order={order} by="status" label={t("table.status")} />
+            {columns.map((key) => (
               <SortHead
+                key={key}
                 order={order}
-                by="domain"
-                label={t("table.domain")}
-                className="pr-4 max-sm:hidden"
+                by={key}
+                label={t(numberLabels[key])}
+                className="w-28 text-right"
               />
-              <th className="w-11 shadow-rule" aria-label={t("service.more")} />
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {shown.map((row) =>
-              row.database ? (
-                <DatabaseLine key={rowKey(row)} project={project} database={row.database}>
-                  {cells(row)}
-                </DatabaseLine>
-              ) : (
-                <ServiceLine
-                  key={rowKey(row)}
-                  project={project}
-                  data={data}
-                  service={row.service}
-                  selection={selection}
-                >
-                  {cells(row)}
-                </ServiceLine>
-              ),
-            )}
-          </tbody>
-        </table>
-      </div>
+            ))}
+            <SortHead
+              order={order}
+              by="domain"
+              label={t("table.domain")}
+              className="max-sm:hidden"
+            />
+            <TableHead className="w-12" aria-label={t("service.more")} />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {shown.map((row) =>
+            row.database ? (
+              <DatabaseLine key={rowKey(row)} project={project} database={row.database}>
+                {cells(row)}
+              </DatabaseLine>
+            ) : (
+              <ServiceLine
+                key={rowKey(row)}
+                project={project}
+                data={data}
+                service={row.service}
+                selection={selection}
+              >
+                {cells(row)}
+              </ServiceLine>
+            ),
+          )}
+        </TableBody>
+      </Table>
       {more > 0 ? (
-        // The padding leaves room for the focus outline inside the clipped card.
-        <div className="border-t p-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
+        <Collapsible open={expanded} onOpenChange={setExpanded}>
+          <CollapsibleTrigger variant="row">
             {expanded ? t("services.showFewer") : t("services.showMore", more)}
-          </Button>
-        </div>
+          </CollapsibleTrigger>
+        </Collapsible>
       ) : null}
-    </div>
+    </Card>
   )
 }
 
@@ -360,7 +364,6 @@ function Tools({
       />
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
         <Select
-          size="sm"
           value={type ?? NONE}
           onValueChange={(next) => set({ type: next === NONE ? undefined : (next as RowType) })}
           aria-label={t("services.type")}
@@ -371,7 +374,6 @@ function Tools({
         />
         {wide ? null : (
           <Select
-            size="sm"
             value={isNumberSort(sort) ? sort : NONE}
             onValueChange={(next) =>
               set({ sort: next === NONE ? undefined : (next as NumberSort), desc: undefined })
@@ -446,14 +448,14 @@ function Cells({
   const under = underState && text(underState)
   return (
     <>
-      <td className="px-3 py-3">
+      <TableCell>
         {row.database ? (
           <DatabaseState database={row.database} />
         ) : (
-          <ServiceStatus status={statusOf(row.service)} size="sm" />
+          <ServiceStatus status={statusOf(row.service)} />
         )}
         {underState && under !== null ? (
-          <span className="block type-meta text-muted-foreground tabular-nums">
+          <span className="block type-meta text-secondary tabular-nums">
             {underState === "restarts" ? (
               t("pod.restarts", rowRestarts(row))
             ) : (
@@ -463,32 +465,28 @@ function Cells({
             )}
           </span>
         ) : null}
-      </td>
+      </TableCell>
       {columns.map((key) => {
         const value = text(key)
         return (
-          <td
-            key={key}
-            className={cn(
-              "px-3 py-3 text-right tabular-nums",
-              value === "0" && "text-muted-foreground",
-            )}
-          >
-            {value === undefined ? <Unmeasured /> : value}
-          </td>
+          <TableCell key={key} className="text-right">
+            <span className={cn("tabular-nums", value === "0" && "text-secondary")}>
+              {value === undefined ? <Unmeasured /> : value}
+            </span>
+          </TableCell>
         )
       })}
     </>
   )
 }
 
-const dash = <span className="text-xs text-muted-foreground">—</span>
+const dash = <span className="text-xs text-secondary">—</span>
 
 /** A number that was not read, which is not zero. */
 function Unmeasured() {
   const t = useT()
   return (
-    <span className="text-xs text-muted-foreground" title={t("services.notMeasured")}>
+    <span className="text-xs text-secondary" title={t("services.notMeasured")}>
       <span aria-hidden="true">—</span>
       <span className="sr-only">{t("services.notMeasured")}</span>
     </span>
@@ -507,14 +505,14 @@ function NameCell({
   children: ReactNode
 }) {
   return (
-    <td className="py-3 pr-3 pl-4">
+    <TableCell>
       <Link {...link} className="flex min-w-0 items-center gap-2.5 rounded-md" title={title}>
         {icon}
         <span className="truncate font-medium hover:underline" translate="no">
           {children}
         </span>
       </Link>
-    </td>
+    </TableCell>
   )
 }
 
@@ -534,12 +532,13 @@ function ServiceLine({
   const row = selection.row(service)
   const menu = useServiceMenu(row.target)
   return (
-    <tr
+    <TableRow
       {...menu.handlers}
       aria-selected={row.checked}
-      className={cn("group/row relative", row.checked ? "bg-(--brand-soft)" : "hover:bg-hover")}
+      data-state={row.checked ? "selected" : undefined}
+      className="group/row relative"
     >
-      <td className="py-3 pr-3 pl-4">
+      <TableCell>
         <div className="flex min-w-0 items-center gap-2.5">
           {row.icon}
           <Link
@@ -553,13 +552,13 @@ function ServiceLine({
             </span>
           </Link>
         </div>
-      </td>
+      </TableCell>
       {children}
       <DomainCell hosts={domainsOf(data, service).map((d) => d.host)} />
-      <td className="pr-2">
+      <TableCell>
         <ServiceMenuButton name={row.control} onClick={menu.button} />
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -568,14 +567,14 @@ function DomainCell({ hosts }: { hosts: string[] }) {
   const t = useT()
   const [first, ...others] = hosts
   return (
-    <td className="py-3 pr-4 pl-3 max-sm:hidden">
+    <TableCell className="max-sm:hidden">
       {first ? (
         <span className="flex min-w-0 flex-col">
-          <span className="truncate type-mono text-muted-foreground" translate="no" title={first}>
+          <span className="truncate type-mono text-secondary" translate="no" title={first}>
             {first}
           </span>
           {others.length > 0 ? (
-            <span className="type-meta text-muted-foreground" title={others.join("\n")}>
+            <span className="type-meta text-secondary" title={others.join("\n")}>
               {t("services.moreDomains", others.length)}
             </span>
           ) : null}
@@ -583,7 +582,7 @@ function DomainCell({ hosts }: { hosts: string[] }) {
       ) : (
         dash
       )}
-    </td>
+    </TableCell>
   )
 }
 
@@ -598,13 +597,13 @@ function DatabaseLine({
   children: ReactNode
 }) {
   return (
-    <tr className="hover:bg-hover">
+    <TableRow>
       <NameCell
         link={databaseLink(project, database)}
         title={database.name}
         icon={
           <span className="grid size-5 shrink-0 place-items-center">
-            <DatabaseIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            <DatabaseIcon aria-hidden="true" className="size-3.5 text-secondary" />
           </span>
         }
       >
@@ -612,8 +611,8 @@ function DatabaseLine({
       </NameCell>
       {children}
       <DomainCell hosts={[]} />
-      <td />
-    </tr>
+      <TableCell />
+    </TableRow>
   )
 }
 

@@ -18,7 +18,7 @@ export function LoadingRows({
   delay?: ComponentProps<typeof Skeleton>["delay"]
 }) {
   return (
-    <output className="flex flex-col gap-2" aria-live="polite">
+    <output className="flex flex-col gap-2">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} delay={delay} className="h-10 w-full" />
@@ -36,7 +36,7 @@ function Missing({ title, back }: { title: string; back: ReactNode }) {
   )
 }
 
-const back = buttonVariants({ variant: "outline" })
+const back = buttonVariants({ variant: "secondary" })
 
 export function MissingProject({ project }: { project: string }) {
   const t = useT()

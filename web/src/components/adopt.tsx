@@ -1,5 +1,4 @@
 import { useState } from "react"
-import XIcon from "~icons/ph/x"
 
 import { namespaceQuery, queryClient } from "@/api/queries"
 import { NamespaceAccess } from "@/components/namespace-access"
@@ -7,7 +6,8 @@ import { usePlanner } from "@/components/plan/planner"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Dialog,
-  DialogClose,
+  DialogHeader,
+  DialogBody,
   DialogContent,
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
@@ -72,19 +72,19 @@ function useAdopt(namespace: string, adopted: boolean) {
 export function AdoptButton({
   namespace,
   adopted,
-  variant = "outline",
+  variant = "secondary",
   label,
 }: {
   namespace: string
   adopted: boolean
-  variant?: "default" | "outline" | "destructive"
+  variant?: "default" | "secondary" | "destructive"
   label?: string
 }) {
   const t = useT()
   const adopt = useAdopt(namespace, adopted)
   return (
     <>
-      <Button size="sm" variant={variant} disabled={adopt.checking} onClick={adopt.start}>
+      <Button variant={variant} disabled={adopt.checking} onClick={adopt.start}>
         {label ?? (adopted ? t("action.unadopt") : t("action.adopt"))}
       </Button>
       {adopt.dialogs}
@@ -106,20 +106,13 @@ export function AccessDialog({
   const t = useT()
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent variant="wide">
-        <div className="flex items-center gap-2 border-b px-5 py-3">
-          <div className="min-w-0 flex-1 truncate">
-            <DialogTitle>{t("access.title", namespace)}</DialogTitle>
-          </div>
-          <DialogClose
-            render={<Button variant="ghost" size="icon-sm" aria-label={t("common.close")} />}
-          >
-            <XIcon aria-hidden="true" />
-          </DialogClose>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+      <DialogContent>
+        <DialogHeader closeLabel={t("common.close")}>
+          <DialogTitle>{t("access.title", namespace)}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
           <NamespaceAccess namespace={namespace} manage={manage} guarded={guarded} />
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   )

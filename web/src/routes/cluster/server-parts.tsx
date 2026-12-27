@@ -1,17 +1,21 @@
+import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
+import { useCopied } from "@/lib/copy"
 // What a server's card, its row in the list and its page have in common.
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { Fact } from "@zeabur-oss/design-system/components/facts"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { nodeManifestQuery } from "@/api/node-manifest"
-import { Frame } from "@/components/members/frame"
+import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { ServerTerminal } from "@/components/server-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
-import { useCopied } from "@/lib/copy"
+import { CopyButton } from "@/components/bits"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import { barLimits, fillHealth, nodeFill, type Fill } from "@/model/node-health"
@@ -23,7 +27,6 @@ import {
 } from "@/routes/cluster/node-maintenance"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type NodeView = Schemas.NodeView
 
@@ -35,8 +38,10 @@ export function ServerLink({ name, className }: { name: string; className?: stri
     <Link
       to="/cluster/servers/$server"
       params={{ server: name }}
+      data-slot="row-link"
       className={cn(
-        "min-w-0 truncate font-medium text-main outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
+        listRowLinkVariants(),
+        "min-w-0 truncate font-medium text-main outline-none after:rounded-lg focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
         className,
       )}
       translate="no"
@@ -62,7 +67,11 @@ export function ServerActions({
   const close = () => setOpen(undefined)
   return (
     <div className={cn("relative flex shrink-0 items-center", onPage && "gap-2")}>
-      <ServerTerminal server={node.name} compact={compact} variant={onPage ? "outline" : "ghost"} />
+      <ServerTerminal
+        server={node.name}
+        compact={compact}
+        variant={onPage ? "secondary" : "ghost"}
+      />
       {onPage ? <MaintainButton node={node} onOpen={setOpen} /> : null}
       <NodeMenu
         node={node}
@@ -82,12 +91,15 @@ function ServerYaml({ server, onClose }: { server: string; onClose: () => void }
   const t = useT()
   const read = useQuery(nodeManifestQuery(server))
   return (
-    <Frame
-      wide
+    <Drawer
+      open
+      closeLabel={t("common.close")}
       title={t("node.yamlOf", server)}
-      onClose={onClose}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
       footer={
-        <Button variant="outline" size="sm" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose}>
           {t("common.close")}
         </Button>
       }
@@ -99,11 +111,11 @@ function ServerYaml({ server, onClose }: { server: string; onClose: () => void }
       ) : (
         <YamlBlock yaml={read.data.yaml} label={t("node.yamlOf", server)} />
       )}
-    </Frame>
+    </Drawer>
   )
 }
 
-/** An address that one click copies. */
+/** The address is the button: a click copies it. */
 export function CopyAddress({ address }: { address: string }) {
   const t = useT()
   const { copied, copy } = useCopied()
@@ -120,6 +132,26 @@ export function CopyAddress({ address }: { address: string }) {
         {address}
       </button>
     </Tooltip>
+  )
+}
+
+export function AddressFact({ address }: { address?: string | null }) {
+  const t = useT()
+  return (
+    <Fact
+      label={t("node.address")}
+      action={
+        address ? <CopyButton className="relative" value={address} of={address} /> : undefined
+      }
+    >
+      {address ? (
+        <span className="type-mono" translate="no">
+          {address}
+        </span>
+      ) : (
+        <NotMeasured />
+      )}
+    </Fact>
   )
 }
 

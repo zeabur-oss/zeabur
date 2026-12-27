@@ -1,6 +1,5 @@
-import { copyText } from "@/lib/copy"
-import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { useRef, useState, type RefObject } from "react"
 import { toast } from "sonner"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
@@ -18,6 +17,7 @@ import { useOpening, useOpenTerminal, useOwnTerminal } from "@/components/open-t
 import { usePlanner } from "@/components/plan/planner"
 import { plainReason, StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
+import { copyText } from "@/lib/copy"
 import { formatAgo } from "@/lib/format"
 import { podLogsLink, podObjectLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -35,7 +35,10 @@ import {
 } from "@/model/service"
 import { measured, nearLimit, templateAmounts, type Measured } from "@/model/usage"
 import type { ServicePlace } from "@/routes/search"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { EmptyLine } from "@zeabur-oss/design-system/components/empty"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import {
   Popover,
@@ -148,9 +151,9 @@ export function ReplicasMenu({
               onRestart={(pod) => leave(() => restart(pod))()}
             />
             {statusOf(service).unchecked ? (
-              <div className="flex flex-col items-start gap-1 border-t border-v2-border px-4 py-3 type-meta text-secondary">
+              <div className="flex flex-col items-start gap-1 border-t border-rule px-4 py-3 type-meta text-secondary">
                 <p>{t("status.uncheckedWhy")}</p>
-                <More onClick={leave(() => onTab("health-checks"))}>
+                <More edge="start" onClick={leave(() => onTab("health-checks"))}>
                   {t("status.addTrafficCheck")}
                 </More>
               </div>
@@ -193,27 +196,21 @@ function ReplicaList({
   const usage = useQuery(usageQuery(project)).data
   const samples = new Map(measured(service, usage).map((sample) => [sample.pod.name, sample]))
   const { limits } = templateAmounts(service)
-  if (pods.length === 0)
-    return (
-      <p className="border-t border-v2-border px-4 py-3 type-body text-secondary">
-        {t("pod.none")}
-      </p>
-    )
+  if (pods.length === 0) return <EmptyLine>{t("pod.none")}</EmptyLine>
   return (
-    <ul className="max-h-96 divide-y divide-v2-border overflow-y-auto border-t border-v2-border">
+    <ul className="max-h-96 divide-y divide-rule overflow-y-auto border-t border-rule">
       {pods.map((pod) => {
         const name = shortPodName(service, pod)
         return (
-          <li key={pod.name} className="flex flex-col gap-1 px-4 py-2.5">
-            <div className="flex min-h-7 min-w-0 items-center gap-2">
-              <StatusDot health={pod.health} />
-              <span
-                className="min-w-0 truncate font-mono text-sm font-medium text-main"
-                translate="no"
-                title={pod.name}
-              >
+          <ListRow
+            key={pod.name}
+            leading={<StatusDot health={pod.health} />}
+            title={
+              <span className="block truncate font-mono" translate="no" title={pod.name}>
                 {name}
               </span>
+            }
+            actions={
               <ReplicaActions
                 project={project}
                 service={service}
@@ -221,10 +218,18 @@ function ReplicaList({
                 onLeave={onLeave}
                 onRestart={() => onRestart(pod)}
               />
-            </div>
-            <ReplicaFacts pod={pod} sample={samples.get(pod.name)} memoryLimit={limits.memory} />
-            <LastRestart project={project} service={service} pod={pod} onLeave={onLeave} />
-          </li>
+            }
+            description={
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <ReplicaFacts
+                  pod={pod}
+                  sample={samples.get(pod.name)}
+                  memoryLimit={limits.memory}
+                />
+                <LastRestart project={project} service={service} pod={pod} onLeave={onLeave} />
+              </div>
+            }
+          />
         )
       })}
     </ul>
@@ -244,7 +249,7 @@ function ReplicaFacts({
   const { locale } = useI18n()
   const word = plainReason(t, pod.cause) ?? t(pod.ready ? "pod.ready" : "pod.notReady")
   return (
-    <p className="flex flex-wrap gap-x-3 pl-4 type-meta text-secondary tabular-nums">
+    <p className="flex flex-wrap gap-x-3 type-meta text-secondary tabular-nums">
       <span className={pod.health === "ok" ? "sr-only" : "text-main"}>{word}</span>
       {pod.node ? <span translate="no">{pod.node}</span> : null}
       {pod.createdAt ? (
@@ -299,7 +304,7 @@ function LastRestart({
   const stop = lastStop(pod)
   const ago = stop?.finished ? formatAgo(stop.finished, locale) : undefined
   return (
-    <div className="flex flex-col items-start gap-1 pl-4 type-meta text-secondary">
+    <div className="flex flex-col items-start gap-1 type-meta text-secondary">
       <p>
         {stop
           ? t(
@@ -317,10 +322,10 @@ function LastRestart({
             container: stop?.container,
           })}
           onClick={onLeave}
-          className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
+          className={buttonVariants({ variant: "ghost", className: "-ms-3" })}
         >
           {t("replicas.previousLogs")}
-          <CaretRightIcon className="size-3.5" aria-hidden="true" />
+          <CaretRightIcon aria-hidden="true" />
         </Link>
       ) : null}
     </div>
@@ -348,12 +353,12 @@ function ReplicaActions({
   const change = useGate(project, "changeServices")
   const copyName = () => copyText(pod.name, () => toast.success(t("common.copied")))
   return (
-    <span className="-mr-2 ml-auto flex shrink-0 items-center">
+    <span className="flex min-w-0 flex-wrap items-center">
       {logs ? (
         <Link
           {...podLogsLink(project, service, pod.name)}
           onClick={onLeave}
-          className={buttonVariants({ variant: "ghost", size: "xs" })}
+          className={buttonVariants({ variant: "ghost" })}
           aria-label={t("pod.logsOf", pod.name)}
         >
           {t("tab.logs")}
@@ -372,16 +377,14 @@ function ReplicaActions({
       <Link
         {...serviceLink(project, service, { tab: "files", pod: pod.name })}
         onClick={onLeave}
-        className={buttonVariants({ variant: "ghost", size: "xs" })}
+        className={buttonVariants({ variant: "ghost" })}
         aria-label={t("pod.filesOf", pod.name)}
       >
         {t("tab.files")}
       </Link>
       <Menu>
         <MenuTrigger
-          render={
-            <Button variant="muted" size="icon-xs" aria-label={t("replicas.more", pod.name)} />
-          }
+          render={<Button variant="ghost" icon aria-label={t("replicas.more", pod.name)} />}
         >
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
@@ -420,7 +423,6 @@ function TerminalButton({
   const asks = useOwnTerminal() === "app" && pod.containers.length > 1
   const look = {
     variant: "ghost",
-    size: "xs",
     "aria-label": t("pod.terminalOf", pod.name),
     loading: useOpening("container", pod.name),
   } as const

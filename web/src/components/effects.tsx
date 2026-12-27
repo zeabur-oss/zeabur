@@ -1,5 +1,8 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { FoldedRows } from "@/components/folded"
 import type { Problem, Schemas } from "@/api/client"
-import { FoldedRows, Sheet } from "@/components/section"
+
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
@@ -20,10 +23,10 @@ export function Effects({ problem }: { problem: Problem }) {
   const { done, refused, uncertain } = effects
   return (
     <section aria-label={t("effects.list")}>
-      <Sheet>
+      <Card>
         <FoldedRows items={done} limit={LIMIT} keyOf={keyOf}>
           {(object) => (
-            <Row health="ok" object={object} said={t(`effects.done.${verbOf(object)}`)} />
+            <Row as="li" health="ok" object={object} said={t(`effects.done.${verbOf(object)}`)} />
           )}
         </FoldedRows>
         {refused ? (
@@ -34,17 +37,19 @@ export function Effects({ problem }: { problem: Problem }) {
             {t("effects.uncertainNext")}
           </Row>
         ) : null}
-      </Sheet>
+      </Card>
     </section>
   )
 }
 
 function Row({
+  as = "div",
   health,
   object,
   said,
   children,
 }: {
+  as?: "div" | "li"
   health: Health
   object: Schemas.AppliedObject
   said: string
@@ -52,22 +57,21 @@ function Row({
 }) {
   const t = useT()
   return (
-    <div className="flex min-w-0 gap-3 px-5 py-2.5 type-body">
-      <span className="flex h-5 shrink-0 items-center">
-        <StatusDot health={health} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-          <p className="min-w-0 text-main">
+    <ListRow
+      as={as}
+      leading={<StatusDot health={health} />}
+      title={
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <span>
             {kindName(t, object.kind)}{" "}
             <span className="font-mono text-xs break-all" translate="no">
               {[object.namespace, object.name].filter(Boolean).join("/")}
             </span>
-          </p>
-          <p className="text-secondary">{said}</p>
+          </span>
+          <span className="font-normal text-secondary">{said}</span>
         </div>
-        {children ? <p className="text-pretty text-secondary">{children}</p> : null}
-      </div>
-    </div>
+      }
+      description={children}
+    />
   )
 }

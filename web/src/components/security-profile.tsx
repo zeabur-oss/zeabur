@@ -30,7 +30,6 @@ export function SecurityProfileField({
     <div className="flex flex-col gap-2">
       <FormField label={t("part.security")} hint={picked ? `${picked} ${about}` : about}>
         <Select
-          size="sm"
           value={value}
           onValueChange={(profile) => onChange(profile as Profile)}
           items={profiles.map((p) => ({ value: p, label: t(`security.profile.${p}`) }))}
@@ -51,7 +50,7 @@ export function ProjectRestricted({
 }) {
   const t = useT()
   return profile === "baseline" && enforced === "restricted" ? (
-    <p className="type-meta text-muted-foreground">{t("security.projectRestricted")}</p>
+    <p className="type-meta text-secondary">{t("security.projectRestricted")}</p>
   ) : null
 }
 

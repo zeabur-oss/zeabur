@@ -4,7 +4,6 @@ import { useNavigate } from "@tanstack/react-router"
 import { useT } from "@/i18n"
 import { FilterBox } from "@/routes/project/filter-box"
 import type { ClusterDisksSearch } from "@/routes/search"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 
@@ -34,51 +33,47 @@ export function DiskFilters({
       server: next?.startsWith("server:") ? next.slice("server:".length) : undefined,
     })
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <SectionHeader id="disk-all" title={t("disk.cluster.all")} />
-      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-        <FilterBox
-          value={search.q ?? ""}
-          onChange={(q) => set({ q: q || undefined })}
-          label={t("disk.cluster.search")}
-          slash
-          className="w-40"
-        />
-        <div className="max-w-full overflow-x-auto">
-          <ToggleGroup
-            variant="segmented"
-            aria-label={t("disk.cluster.filter")}
-            value={[value]}
-            onValueChange={([next]) => show(next)}
-          >
-            <ToggleGroupItem value="all">{t("common.all")}</ToggleGroupItem>
-            {withoutPod === undefined ? null : (
-              <ToggleGroupItem value="withoutPod">
-                {t("disk.cluster.withoutPod", withoutPod)}
-              </ToggleGroupItem>
-            )}
-            {few
-              ? several.map((server) => (
-                  <ToggleGroupItem key={server} value={`server:${server}`} translate="no">
-                    {server}
-                  </ToggleGroupItem>
-                ))
-              : null}
-          </ToggleGroup>
-        </div>
-        {few ? null : (
-          <Select
-            value={search.server ?? ""}
-            translate="no"
-            aria-label={t("disk.cluster.server")}
-            onValueChange={(server) => show(server ? `server:${server}` : undefined)}
-            items={[
-              { value: "", label: t("disk.cluster.server") },
-              ...several.map((server) => ({ value: server, label: server })),
-            ]}
-          />
-        )}
+    <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+      <FilterBox
+        value={search.q ?? ""}
+        onChange={(q) => set({ q: q || undefined })}
+        label={t("disk.cluster.search")}
+        slash
+        className="sm:w-40"
+      />
+      <div className="max-w-full overflow-x-auto">
+        <ToggleGroup
+          aria-label={t("disk.cluster.filter")}
+          value={[value]}
+          onValueChange={([next]) => show(next)}
+        >
+          <ToggleGroupItem value="all">{t("common.all")}</ToggleGroupItem>
+          {withoutPod === undefined ? null : (
+            <ToggleGroupItem value="withoutPod">
+              {t("disk.cluster.withoutPod", withoutPod)}
+            </ToggleGroupItem>
+          )}
+          {few
+            ? several.map((server) => (
+                <ToggleGroupItem key={server} value={`server:${server}`} translate="no">
+                  {server}
+                </ToggleGroupItem>
+              ))
+            : null}
+        </ToggleGroup>
       </div>
+      {few ? null : (
+        <Select
+          value={search.server ?? ""}
+          translate="no"
+          aria-label={t("disk.cluster.server")}
+          onValueChange={(server) => show(server ? `server:${server}` : undefined)}
+          items={[
+            { value: "", label: t("disk.cluster.server") },
+            ...several.map((server) => ({ value: server, label: server })),
+          ]}
+        />
+      )}
     </div>
   )
 }

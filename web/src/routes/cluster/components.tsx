@@ -1,5 +1,16 @@
 // The components of the cluster under their names in Zeabur Catalog: the installed ones and how they
 // are, then the ones that can be installed.
+import {
+  TableBody,
+  TableCell,
+  TableRow,
+  TableHeader,
+  TableHead,
+  Table,
+} from "@zeabur-oss/design-system/components/table"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -13,7 +24,6 @@ import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { ColumnNames, Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
@@ -29,7 +39,6 @@ import {
 } from "@/model/component-list"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 const route = getRouteApi("/cluster/components")
@@ -121,20 +130,22 @@ function InstalledSection({
   const format = useQuantityFormat()
   if (entries.length === 0) return null
   return (
-    <Section
-      id="components-installed"
-      title={t("settings.installed")}
-      action={
-        memory > 0 ? (
-          <span className="type-meta text-secondary tabular-nums">
-            {t("components.idleTotal", format.memory(memory))}
-          </span>
-        ) : undefined
-      }
-    >
-      {unread ? <p className="type-meta text-secondary">{t("components.healthUnread")}</p> : null}
-      <InstalledList entries={entries} />
-    </Section>
+    <div id="components-installed" className="scroll-mt-6">
+      <Section
+        id="components-installed-title"
+        title={t("settings.installed")}
+        action={
+          memory > 0 ? (
+            <span className="type-meta text-secondary tabular-nums">
+              {t("components.idleTotal", format.memory(memory))}
+            </span>
+          ) : undefined
+        }
+      >
+        {unread ? <p className="type-meta text-secondary">{t("components.healthUnread")}</p> : null}
+        <InstalledList entries={entries} />
+      </Section>
+    </div>
   )
 }
 
@@ -142,21 +153,23 @@ function InstallableSection({ entries }: { entries: ComponentEntry[] }) {
   const t = useT()
   if (entries.length === 0) return null
   return (
-    <Section
-      id="components-available"
-      title={t("components.can")}
-      description={t("components.canWhy")}
-    >
-      <div className="@container">
-        <Sheet>
-          <ul aria-label={t("components.can")} className="divide-y divide-v2-border">
-            {entries.map((entry) => (
-              <InstallableRow key={entry.component.id} entry={entry} />
-            ))}
-          </ul>
-        </Sheet>
-      </div>
-    </Section>
+    <div id="components-available" className="scroll-mt-6">
+      <Section
+        id="components-available-title"
+        title={t("components.can")}
+        note={t("components.canWhy")}
+      >
+        <div className="@container">
+          <Card>
+            <ul aria-label={t("components.can")}>
+              {entries.map((entry) => (
+                <InstallableRow key={entry.component.id} entry={entry} />
+              ))}
+            </ul>
+          </Card>
+        </div>
+      </Section>
+    </div>
   )
 }
 
@@ -169,12 +182,14 @@ function Named({ component }: { component: Schemas.Component }) {
       <button
         type="button"
         onClick={() => open(component.id)}
-        className="max-w-full text-left text-sm font-medium break-words text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+        className="max-w-full text-left font-medium break-words text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
         translate="no"
       >
         {component.displayName}
       </button>
-      <span className="type-meta text-pretty text-secondary">{summaryOf(component)}</span>
+      <span className="block type-meta font-normal text-pretty text-secondary">
+        {summaryOf(component)}
+      </span>
     </>
   )
 }
@@ -183,19 +198,23 @@ function InstalledList({ entries }: { entries: Installed[] }) {
   const t = useT()
   return (
     <div className="@container">
-      <Sheet>
-        <ColumnNames className="hidden @3xl:grid @3xl:grid-cols-component">
-          <span>{t("components.column.component")}</span>
-          <span>{t("components.column.state")}</span>
-          <span className="text-right">{t("components.column.memory")}</span>
-          <span />
-        </ColumnNames>
-        <ul aria-label={t("settings.installed")} className="divide-y divide-v2-border">
-          {entries.map((entry) => (
-            <InstalledRow key={entry.component.id} entry={entry} />
-          ))}
-        </ul>
-      </Sheet>
+      <Card>
+        <Table aria-label={t("settings.installed")} className="table-fixed @max-3xl:block">
+          <TableHeader className="@max-3xl:hidden">
+            <TableRow>
+              <TableHead className="w-2/5">{t("components.column.component")}</TableHead>
+              <TableHead>{t("components.column.state")}</TableHead>
+              <TableHead className="text-right">{t("components.column.memory")}</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody className="@max-3xl:block">
+            {entries.map((entry) => (
+              <InstalledRow key={entry.component.id} entry={entry} />
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   )
 }
@@ -205,20 +224,28 @@ function InstalledRow({ entry }: { entry: Installed }) {
   const { component, installed } = entry
   const idle = component.memory?.idle.memoryBytes
   return (
-    <li className="relative flex min-h-14 items-center gap-x-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover @3xl:grid @3xl:grid-cols-component @3xl:gap-x-6">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <Named component={component} />
-        <State installed={installed} className="type-meta @3xl:hidden" />
-      </div>
-      <State installed={installed} className="hidden @3xl:flex" />
-      <span className="hidden text-right text-secondary tabular-nums @3xl:block">
-        {idle === undefined ? "—" : memory(idle)}
-      </span>
-      <span className="relative z-1 flex shrink-0 items-center justify-end gap-2">
-        <RowAction entry={entry} />
-        <CaretRightIcon aria-hidden="true" className="size-3.5 text-secondary max-sm:hidden" />
-      </span>
-    </li>
+    <TableRow className="relative @max-3xl:flex @max-3xl:items-center">
+      <TableCell className="min-w-0 whitespace-normal @max-3xl:flex-1">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          <Named component={component} />
+          <State installed={installed} className="type-meta @3xl:hidden" />
+        </div>
+      </TableCell>
+      <TableCell className="whitespace-normal @max-3xl:hidden">
+        <State installed={installed} />
+      </TableCell>
+      <TableCell className="text-right @max-3xl:hidden">
+        <span className="text-secondary tabular-nums">
+          {idle === undefined ? "—" : memory(idle)}
+        </span>
+      </TableCell>
+      <TableCell>
+        <span className="relative z-1 flex shrink-0 items-center justify-end gap-2">
+          <RowAction entry={entry} />
+          <CaretRightIcon aria-hidden="true" className="size-3.5 text-secondary max-sm:hidden" />
+        </span>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -228,7 +255,7 @@ function State({
   className,
 }: {
   installed: Installed["installed"]
-  className: string
+  className?: string
 }) {
   const t = useT()
   return (
@@ -254,7 +281,7 @@ function RowAction({ entry: { component, installed } }: { entry: Installed }) {
   const label = nextStep[installed.word]
   if (!label) return null
   return (
-    <Button variant="outline" size="sm" onClick={() => install(component.id)}>
+    <Button variant="secondary" onClick={() => install(component.id)}>
       {t(label)}
     </Button>
   )
@@ -273,29 +300,23 @@ function InstallableRow({ entry }: { entry: ComponentEntry }) {
       ? undefined
       : t("components.about", memory(idle))
   return (
-    <li className="relative flex min-h-14 items-center gap-x-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover @3xl:gap-x-6">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <Named component={component} />
-        {note ? <span className="type-meta text-secondary @3xl:hidden">{note}</span> : null}
-      </div>
-      {note ? (
-        <span className="hidden shrink-0 text-right text-secondary tabular-nums @3xl:block">
-          {note}
-        </span>
-      ) : null}
-      {away ? (
-        <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="relative z-1"
-          onClick={() => install(component.id)}
-        >
-          {t(component.unsupported ? "components.howToInstall" : "settings.installCommand")}
-        </Button>
-      )}
-    </li>
+    <ListRow
+      title={<Named component={component} />}
+      meta={note}
+      actions={
+        away ? (
+          <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
+        ) : (
+          <Button
+            variant="secondary"
+            className="relative z-1"
+            onClick={() => install(component.id)}
+          >
+            {t(component.unsupported ? "components.howToInstall" : "settings.installCommand")}
+          </Button>
+        )
+      }
+    />
   )
 }
 
@@ -305,30 +326,35 @@ function Offline() {
   const catalog = useQuery(catalogQuery)
   if (!catalog.data || catalog.data.version) return null
   return (
-    <Section id="components-available" title={t("components.can")}>
-      <Sheet>
-        <Entry
-          health="warn"
-          title={t("components.catalogUnreachable")}
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              loading={catalog.isFetching}
-              onClick={() => void catalog.refetch()}
-            >
-              {t("common.retry")}
-            </Button>
-          }
-        >
-          <p className="text-secondary">{t("components.catalogUnaffected")}</p>
-          <p className="type-mono break-all text-secondary" translate="no">
-            {catalog.data.url}
-            {catalog.data.error ? `: ${catalog.data.error}` : ""}
-          </p>
-        </Entry>
-      </Sheet>
-    </Section>
+    <div id="components-available" className="scroll-mt-6">
+      <Section id="components-available-title" title={t("components.can")}>
+        <Card>
+          <ListRow
+            as="div"
+            leading={<StatusDot health="warn" />}
+            title={t("components.catalogUnreachable")}
+            actions={
+              <Button
+                variant="secondary"
+                loading={catalog.isFetching}
+                onClick={() => void catalog.refetch()}
+              >
+                {t("common.retry")}
+              </Button>
+            }
+            description={
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <p className="text-secondary">{t("components.catalogUnaffected")}</p>
+                <p className="type-mono break-all text-secondary" translate="no">
+                  {catalog.data.url}
+                  {catalog.data.error ? `: ${catalog.data.error}` : ""}
+                </p>
+              </div>
+            }
+          />
+        </Card>
+      </Section>
+    </div>
   )
 }
 
@@ -352,12 +378,7 @@ function CatalogVersion() {
           : ""}
       </p>
       {catalog.error ? (
-        <Button
-          variant="outline"
-          size="xs"
-          loading={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
+        <Button variant="secondary" loading={query.isFetching} onClick={() => void query.refetch()}>
           {t("common.retry")}
         </Button>
       ) : null}

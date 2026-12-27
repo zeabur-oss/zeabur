@@ -17,6 +17,8 @@ import { failedRunOf } from "@/model/recent"
 import type { Service } from "@/model/service"
 import { parseLine } from "@/routes/service/log-lines"
 
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+
 const LINES = 6
 
 type Run = NonNullable<ReturnType<typeof failedRunOf>>
@@ -50,7 +52,7 @@ export function LogTail({
             container: run.container,
             previous,
           })}
-          className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
+          className={buttonVariants({ variant: "ghost", className: "-me-3" })}
         >
           {t("overview.seeAll")}
           <CaretRightIcon className="size-3.5" aria-hidden="true" />
@@ -89,8 +91,7 @@ function Lines({ project, run }: { project: string; run: Run }) {
       </p>
     )
   const lines = logs.data.lines.filter((line) => line.trim() !== "").slice(-LINES)
-  if (lines.length === 0)
-    return <EmptyLine className="px-5 py-2.5">{t("overview.lastLinesNone")}</EmptyLine>
+  if (lines.length === 0) return <EmptyLine>{t("overview.lastLinesNone")}</EmptyLine>
   return (
     <ol className="flex flex-col pt-1 pb-4 type-mono" translate="no">
       {lines.map((raw, i) => {

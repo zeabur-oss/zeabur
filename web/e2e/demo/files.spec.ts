@@ -258,9 +258,9 @@ test("a move can be taken back, and a copy keeps what is put in it", async ({ pa
 test("the search reads the folders below", async ({ page }) => {
   await page.goto(`${web}?tab=files`)
   await panel(page).getByRole("button", { name: "Search files" }).click()
-  await page.getByRole("textbox", { name: "Search this folder" }).fill("handler")
+  await page.getByRole("searchbox", { name: "Search this folder" }).fill("handler")
   await expect(row(page, "handler.js")).toContainText("/app/src")
-  await page.getByRole("textbox", { name: "Search this folder" }).fill("nothing-like-this")
+  await page.getByRole("searchbox", { name: "Search this folder" }).fill("nothing-like-this")
   await expect(panel(page).getByText("Nothing matches “nothing-like-this”")).toBeVisible()
 })
 

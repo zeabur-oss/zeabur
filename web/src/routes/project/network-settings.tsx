@@ -18,7 +18,7 @@ import {
   type ReachChoice,
   type ReachEdit,
 } from "@/model/project-reach"
-import { Card } from "@zeabur-oss/design-system/components/card"
+import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 
@@ -147,14 +147,23 @@ function AllowedProjects({
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-2 type-body font-medium text-main">{t("reach.allowed")}</legend>
       {names.length > 0 ? (
-        <Card variant="list">
+        <Card>
           {names.map((name) => (
-            <label
+            <CardRow
               key={name}
-              className="flex items-center gap-3 px-4 py-3 text-sm font-medium wrap-anywhere text-main"
-              translate="no"
+              label={
+                <label
+                  className="after:absolute after:inset-0"
+                  translate="no"
+                  htmlFor={`reach-${name}`}
+                >
+                  {name}
+                </label>
+              }
+              className="relative"
             >
               <Checkbox
+                id={`reach-${name}`}
                 aria-label={name}
                 checked={from.includes(name)}
                 disabled={disabled}
@@ -162,8 +171,7 @@ function AllowedProjects({
                   onChange(on === true ? [...from, name] : from.filter((n) => n !== name))
                 }
               />
-              {name}
-            </label>
+            </CardRow>
           ))}
         </Card>
       ) : null}

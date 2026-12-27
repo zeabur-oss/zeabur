@@ -51,7 +51,7 @@ function RemovableDisk(props: FactsProps) {
     <>
       {props.open ? (
         <FactsDrawer {...props}>
-          <Button variant="outline" size="sm" onClick={remove}>
+          <Button variant="secondary-destructive" onClick={remove}>
             {t("disk.delete")}
           </Button>
         </FactsDrawer>
@@ -145,13 +145,13 @@ function FactsDrawer({
       onClose={onClose}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.close")}
           </Button>
           {database ? (
             <Link
               {...databaseLink(project, database)}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={buttonVariants({ variant: "secondary" })}
             >
               {t("data.openDatabase")}
             </Link>

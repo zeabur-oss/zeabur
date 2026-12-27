@@ -60,8 +60,7 @@ export function Comparison({ release, current }: { release: Release; current: Re
       {release.templateYaml === current.templateYaml ? null : (
         <Button
           variant="ghost"
-          size="sm"
-          className="-ml-2"
+          className="-ms-3"
           aria-expanded={yaml}
           onClick={() => setYaml(!yaml)}
         >

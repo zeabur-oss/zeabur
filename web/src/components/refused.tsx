@@ -1,5 +1,5 @@
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
 import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 import WarningCircleIcon from "~icons/ph/warning-circle"
 
@@ -58,7 +58,7 @@ export function Refused({
     >
       <Collapsible>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <p className="flex min-w-0 items-start gap-2 text-muted-foreground">
+          <p className="flex min-w-0 items-start gap-2 text-secondary">
             <LockSimpleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             <span>
               {sentence} {t("refused.ask")}
@@ -128,12 +128,7 @@ function detailsOf(
 
 function DetailsTrigger() {
   const t = useT()
-  return (
-    <CollapsibleTrigger variant="disclosure">
-      <CaretRightIcon aria-hidden="true" />
-      {t("refused.details")}
-    </CollapsibleTrigger>
-  )
+  return <CollapsibleTrigger variant="disclosure">{t("refused.details")}</CollapsibleTrigger>
 }
 
 function Details({ rules, sentences, status, children }: RefusalDetails) {
@@ -141,34 +136,39 @@ function Details({ rules, sentences, status, children }: RefusalDetails) {
   return (
     <CollapsibleContent>
       <div className="flex flex-col gap-3 pt-3 text-left">
-        <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs">
+        <Facts>
           {rules.length > 0 ? (
             <>
-              <dt className="text-muted-foreground">{t("refused.missing")}</dt>
-              <dd className="wrap-anywhere" translate="no">
-                {rules.join(", ")}
-              </dd>
+              <Fact label={t("refused.missing")}>
+                <span className="wrap-anywhere" translate="no">
+                  {rules.join(", ")}
+                </span>
+              </Fact>
             </>
           ) : null}
           {sentences.length > 0 ? (
             <>
-              <dt className="text-muted-foreground">{t("problem.detail")}</dt>
-              <dd className="break-words" lang="en">
-                {sentences.join(" ")}
-              </dd>
+              <Fact label={t("problem.detail")}>
+                <span className="break-words" lang="en">
+                  {sentences.join(" ")}
+                </span>
+              </Fact>
             </>
           ) : null}
           {status ? (
             <>
-              <dt className="text-muted-foreground">{t("problem.code")}</dt>
-              <dd>{status.code}</dd>
-              <dt className="text-muted-foreground">{t("problem.reason")}</dt>
-              <dd>{status.reason}</dd>
-              <dt className="text-muted-foreground">{t("problem.message")}</dt>
-              <dd className="break-words">{status.message}</dd>
+              <Fact label={t("problem.code")}>
+                <span>{status.code}</span>
+              </Fact>
+              <Fact label={t("problem.reason")}>
+                <span>{status.reason}</span>
+              </Fact>
+              <Fact label={t("problem.message")}>
+                <span className="break-words">{status.message}</span>
+              </Fact>
             </>
           ) : null}
-        </dl>
+        </Facts>
         {children}
       </div>
     </CollapsibleContent>
@@ -323,7 +323,7 @@ export function RefusedSome({ errors }: { errors: readonly Schemas.Status[] }) {
 
 function KubernetesAnswers({ errors }: { errors: readonly Schemas.Status[] }) {
   return (
-    <ul className="flex flex-col gap-1 font-mono text-xs text-muted-foreground">
+    <ul className="flex flex-col gap-1 font-mono text-xs text-secondary">
       {errors.map((e) => (
         <li key={resourceOf(e)} className="break-words">
           {!e.denied && resourceOf(e) ? resourceOf(e) + " " : null}
@@ -343,17 +343,14 @@ export function Unusable({ errors }: { errors: readonly Schemas.Status[] | undef
     <div data-unusable="" className="text-sm">
       <Collapsible>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <p className="flex min-w-0 items-start gap-2 text-muted-foreground">
+          <p className="flex min-w-0 items-start gap-2 text-secondary">
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             <span>{t("unusable.line")}</span>
           </p>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("refused.details")}
-          </CollapsibleTrigger>
+          <CollapsibleTrigger variant="disclosure">{t("refused.details")}</CollapsibleTrigger>
         </div>
         <CollapsibleContent>
-          <ul className="flex flex-col gap-1 pt-3 font-mono text-xs text-muted-foreground">
+          <ul className="flex flex-col gap-1 pt-3 font-mono text-xs text-secondary">
             {failed.map((e) => (
               <li key={invalidText(e)} className="break-words" lang="en">
                 {invalidText(e)}

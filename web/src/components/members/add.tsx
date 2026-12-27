@@ -83,11 +83,10 @@ export function AddMemberDrawer({
       <div className="flex flex-col gap-6">
         <MemberPicker members={addableTo(members, project)} member={member} onMember={setMember} />
         <RolePicker role={role} onRole={setRole} />
-        <div className="flex items-center justify-between gap-3 border-t border-v2-border pt-4 text-sm">
+        <div className="flex items-center justify-between gap-3 border-t border-rule pt-4 text-sm">
           <p className="text-pretty text-secondary">{t("projectMembers.notYet")}</p>
           <Button
-            size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={linkState(data.setupLinks) !== "ready"}
             onClick={() => setInviting(true)}
           >
@@ -123,7 +122,7 @@ function MemberPicker({
         itemToStringLabel={label}
         isItemEqualToValue={(a: Member, b: Member) => a.username === b.username}
       >
-        <ComboboxInput size="sm" placeholder={t("projectMembers.pick")} spellCheck={false} />
+        <ComboboxInput placeholder={t("projectMembers.pick")} spellCheck={false} />
         <ComboboxContent>
           <ComboboxEmpty>{t("projectMembers.noMatch")}</ComboboxEmpty>
           <ComboboxList>

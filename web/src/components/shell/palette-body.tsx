@@ -234,24 +234,24 @@ export function PaletteBody() {
       keepHighlight
     >
       <div className="flex items-center gap-2.5 border-b px-4">
-        <MagnifyingGlassIcon className="size-4.5 text-muted-foreground" aria-hidden="true" />
+        <MagnifyingGlassIcon className="size-4.5 text-secondary" aria-hidden="true" />
         <Autocomplete.Input
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the palette exists to be typed into
           autoFocus
           aria-label={t("palette.search")}
-          className="h-13 w-full bg-transparent type-heading font-normal outline-none placeholder:text-muted-foreground"
+          className="h-13 w-full bg-transparent text-base sm:text-sm outline-none placeholder:text-secondary"
         />
-        <kbd className="rounded border bg-muted px-1.5 type-nano leading-normal text-muted-foreground">
+        <kbd className="rounded border bg-muted px-1.5 type-nano leading-normal text-secondary">
           esc
         </kbd>
       </div>
-      <Autocomplete.Empty className="px-3 py-6 text-center text-sm text-muted-foreground empty:hidden">
+      <Autocomplete.Empty className="px-3 py-6 text-center text-sm text-secondary empty:hidden">
         {t("palette.empty")}
       </Autocomplete.Empty>
       <Autocomplete.List className="flex max-h-palette flex-col overflow-y-auto p-1.5 empty:hidden">
         {(group: Group) => (
           <Autocomplete.Group key={group.label} items={group.items}>
-            <Autocomplete.GroupLabel className="px-2.5 pt-2.5 pb-1 type-meta font-medium text-muted-foreground">
+            <Autocomplete.GroupLabel className="px-2.5 pt-2.5 pb-1 type-meta font-medium text-secondary">
               {group.label}
             </Autocomplete.GroupLabel>
             <Autocomplete.Collection>
@@ -262,12 +262,12 @@ export function PaletteBody() {
                     key={item.id}
                     value={item}
                     onClick={() => choose(item)}
-                    className="group flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none data-highlighted:bg-selected"
+                    className="group flex min-h-control cursor-default items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none data-highlighted:bg-selected"
                   >
                     {item.node ?? (
                       <>
                         {ItemIcon ? (
-                          <ItemIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+                          <ItemIcon className="size-4 text-secondary" aria-hidden="true" />
                         ) : null}
                         <span className="truncate" translate="no">
                           {item.label}
@@ -275,13 +275,13 @@ export function PaletteBody() {
                       </>
                     )}
                     {item.hint ? (
-                      <span className="ml-auto truncate pl-3 type-micro leading-4 text-muted-foreground">
+                      <span className="ml-auto truncate pl-3 type-micro leading-4 text-secondary">
                         {item.hint}
                       </span>
                     ) : null}
                     <ArrowRightIcon
                       className={cn(
-                        "hidden size-3.5 text-muted-foreground group-data-highlighted:block",
+                        "hidden size-3.5 text-secondary group-data-highlighted:block",
                         !item.hint && "ml-auto",
                       )}
                       aria-hidden="true"
@@ -293,7 +293,7 @@ export function PaletteBody() {
           </Autocomplete.Group>
         )}
       </Autocomplete.List>
-      <div className="flex items-center gap-3 border-t bg-muted/40 px-4 py-2 type-micro leading-normal text-muted-foreground">
+      <div className="flex items-center gap-3 border-t bg-muted/40 px-4 py-2 type-micro leading-normal text-secondary">
         <span>↑↓ {t("palette.move")}</span>
         <span>↵ {t("palette.open")}</span>
       </div>

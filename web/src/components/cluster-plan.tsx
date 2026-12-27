@@ -1,3 +1,5 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
 // The pieces of a plan dialog: its writes, and a footer that applies the plan, until it runs out
 // when it has an expiry.
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query"
@@ -23,7 +25,6 @@ export function PlanFrame<P extends object>({
   destructive,
   ready = (data) => data !== undefined,
   what,
-  wide = true,
   other,
   onClose,
   children,
@@ -36,7 +37,6 @@ export function PlanFrame<P extends object>({
   /** The plan has something to apply. */
   ready?: (data: P | undefined) => boolean
   what?: string
-  wide?: boolean
   /** Another way to go, beside the action. */
   other?: ReactNode
   onClose: () => void
@@ -46,7 +46,6 @@ export function PlanFrame<P extends object>({
   return (
     <Frame
       title={title}
-      wide={wide}
       onClose={onClose}
       footer={
         <PlanFooter
@@ -109,19 +108,18 @@ function PlanFooter({
   const expired = left !== undefined && left <= 0
   return (
     <div className="flex w-full flex-wrap items-center gap-2">
-      <Button variant="ghost" size="sm" onClick={onCancel}>
+      <Button variant="ghost" onClick={onCancel}>
         {t("plan.cancel")}
       </Button>
       {ready ? <Expiry left={left} /> : null}
       <span className="ml-auto flex flex-wrap justify-end gap-2">
         {other}
         {expired ? (
-          <Button size="sm" variant="outline" onClick={onReplan}>
+          <Button variant="secondary" onClick={onReplan}>
             {t("plan.replan")}
           </Button>
         ) : (
           <Button
-            size="sm"
             variant={destructive ? "destructive" : "default"}
             disabled={!ready}
             loading={applying}
@@ -139,7 +137,7 @@ function Expiry({ left }: { left: number | undefined }) {
   const t = useT()
   if (left === undefined || left >= COUNTDOWN_FROM_SECONDS) return null
   return (
-    <span className="type-meta text-muted-foreground tabular-nums">
+    <span className="type-meta text-secondary tabular-nums">
       {left <= 0 ? t("plan.expired") : t("plan.expiresIn", clock(left))}
     </span>
   )
@@ -245,21 +243,23 @@ export function WrittenList({
   return (
     <ul className="flex flex-col gap-1.5 text-sm">
       {items.map((item) => (
-        <li
+        <ListRow
           key={`${item.state}:${item.place ?? ""}/${item.kind}/${item.name}`}
-          className="flex min-w-0 flex-wrap items-baseline gap-x-2"
-        >
-          <span>{kindName(t, item.kind)}</span>
-          <span className="min-w-0 font-mono break-all" translate="no">
-            {item.name}
-          </span>
-          <span className="type-meta text-muted-foreground">{item.state}</span>
-          {item.place ? (
-            <span className="type-meta text-muted-foreground" translate="no">
-              {item.place}
-            </span>
-          ) : null}
-        </li>
+          title={
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span>{kindName(t, item.kind)}</span>
+              <span className="min-w-0 font-mono break-all" translate="no">
+                {item.name}
+              </span>
+              <span className="type-meta text-secondary">{item.state}</span>
+              {item.place ? (
+                <span className="type-meta text-secondary" translate="no">
+                  {item.place}
+                </span>
+              ) : null}
+            </div>
+          }
+        />
       ))}
     </ul>
   )
@@ -275,12 +275,17 @@ function WriteSection({
   children: ReactNode
 }) {
   return (
-    <section aria-label={label} className="flex min-w-0 flex-col gap-2">
-      <span className="min-w-0 font-mono text-sm font-medium break-all" translate="no">
-        {label}
-        <span className="ml-2 font-sans font-normal type-meta text-muted-foreground">{meta}</span>
-      </span>
+    <Card
+      role="region"
+      aria-label={label}
+      title={
+        <span className="min-w-0 font-mono text-sm font-medium break-all" translate="no">
+          {label}
+          <span className="ml-2 font-sans font-normal type-meta text-secondary">{meta}</span>
+        </span>
+      }
+    >
       {children}
-    </section>
+    </Card>
   )
 }

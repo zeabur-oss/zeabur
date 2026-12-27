@@ -91,7 +91,7 @@ function Waiting({ name, open, onClose, children }: Props & { children?: ReactNo
       onClose={onClose}
       footer={
         <div className="flex justify-end">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.close")}
           </Button>
         </div>

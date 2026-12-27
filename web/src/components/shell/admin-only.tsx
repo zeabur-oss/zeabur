@@ -33,7 +33,7 @@ function AdminOnly() {
   return (
     <Column>
       <EmptyPage icon={LockSimpleIcon} title={t("shell.adminOnly")} text={t("shell.adminOnlyHint")}>
-        <Link to="/projects" className={cn(buttonVariants({ variant: "outline" }))}>
+        <Link to="/projects" className={cn(buttonVariants({ variant: "secondary" }))}>
           {t("common.backToProjects")}
         </Link>
       </EmptyPage>

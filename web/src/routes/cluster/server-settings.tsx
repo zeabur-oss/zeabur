@@ -1,4 +1,5 @@
 // What a person sets on a server: which services can use it, and its labels.
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -8,7 +9,6 @@ import { useClusterGate } from "@/components/gate"
 import { SettingButton, SettingRow } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { labelText } from "@/model/reservation"
-import { Section } from "@/routes/cluster/section"
 import { LabelsDrawer } from "@/routes/cluster/server-labels"
 import { ReserveDrawer } from "@/routes/cluster/server-reserve"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -22,43 +22,45 @@ export function ServerSettings({ node, servers }: { node: NodeView; servers: Nod
   const close = () => setOpen(undefined)
   const labels = Object.entries(node.labels).map(([key, value]) => labelText(key, value))
   return (
-    <Section id="server-settings" title={t("server.settings")}>
-      <Card variant="list">
-        <SettingRow label={t("reserve.who")} hint={<Who node={node} />}>
-          {change ? (
-            <SettingButton
-              label={t("server.settings.edit", t("reserve.who"))}
-              onClick={() => setOpen("who")}
-            >
-              {t("common.edit")}
-            </SettingButton>
-          ) : null}
-        </SettingRow>
-        <SettingRow
-          label={t("labels.title")}
-          hint={
-            labels.length > 0 ? (
-              <span className="type-mono wrap-anywhere" translate="no">
-                {labels.join(t("common.sep"))}
-              </span>
-            ) : (
-              t("labels.none")
-            )
-          }
-        >
-          {change ? (
-            <SettingButton
-              label={t("server.settings.edit", t("labels.title"))}
-              onClick={() => setOpen("labels")}
-            >
-              {t("common.edit")}
-            </SettingButton>
-          ) : null}
-        </SettingRow>
-      </Card>
-      {open === "who" ? <ReserveDrawer node={node} onClose={close} /> : null}
-      {open === "labels" ? <LabelsDrawer node={node} servers={servers} onClose={close} /> : null}
-    </Section>
+    <div id="server-settings" className="scroll-mt-6">
+      <Section id="server-settings-title" title={t("server.settings")}>
+        <Card>
+          <SettingRow label={t("reserve.who")} hint={<Who node={node} />}>
+            {change ? (
+              <SettingButton
+                label={t("server.settings.edit", t("reserve.who"))}
+                onClick={() => setOpen("who")}
+              >
+                {t("common.edit")}
+              </SettingButton>
+            ) : null}
+          </SettingRow>
+          <SettingRow
+            label={t("labels.title")}
+            hint={
+              labels.length > 0 ? (
+                <span className="type-mono wrap-anywhere" translate="no">
+                  {labels.join(t("common.sep"))}
+                </span>
+              ) : (
+                t("labels.none")
+              )
+            }
+          >
+            {change ? (
+              <SettingButton
+                label={t("server.settings.edit", t("labels.title"))}
+                onClick={() => setOpen("labels")}
+              >
+                {t("common.edit")}
+              </SettingButton>
+            ) : null}
+          </SettingRow>
+        </Card>
+        {open === "who" ? <ReserveDrawer node={node} onClose={close} /> : null}
+        {open === "labels" ? <LabelsDrawer node={node} servers={servers} onClose={close} /> : null}
+      </Section>
+    </div>
   )
 }
 

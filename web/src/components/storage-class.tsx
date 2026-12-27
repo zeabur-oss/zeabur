@@ -115,7 +115,6 @@ export function StorageClassField({
   return (
     <FormField label={fieldLabel} hint={hint} errors={errors}>
       <Select
-        size="sm"
         value={chosen?.name ?? ""}
         disabled={disabled || (chosen !== undefined && classes.length < 2)}
         onValueChange={onChange}

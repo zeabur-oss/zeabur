@@ -1,3 +1,4 @@
+import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { useState, type KeyboardEvent, type ReactNode } from "react"
 import DownloadIcon from "~icons/ph/download-simple"
@@ -14,7 +15,6 @@ import { formatAgo } from "@/lib/format"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Dialog,
-  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -117,12 +117,11 @@ export function DeleteDialog({
       onClose={() => (busy ? undefined : onClose())}
       actions={
         <>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             {t("plan.cancel")}
           </Button>
           <Button
             variant="destructive"
-            size="sm"
             disabled={busy || !counted.ready}
             onClick={() => void run()}
           >
@@ -151,14 +150,14 @@ export function TakenDialog({ question: { names, folder, answer } }: { question:
       onClose={() => answer(undefined)}
       actions={
         <>
-          <Button variant="ghost" size="sm" onClick={() => answer("skip")}>
+          <Button variant="ghost" onClick={() => answer("skip")}>
             {t("files.skip")}
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => answer("both")}>
+          <Button variant="secondary" onClick={() => answer("both")}>
             {t("files.keepBoth")}
           </Button>
           {folder ? null : (
-            <Button variant="destructive" size="sm" onClick={() => answer("replace")}>
+            <Button variant="destructive" onClick={() => answer("replace")}>
               {t("files.replace")}
             </Button>
           )}
@@ -213,45 +212,44 @@ export function PreviewDialog({
     step()
   }
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-2xl" onKeyDown={onKeyDown}>
-        <DialogHeader closeLabel={t("common.close")}>
-          <DialogTitle className="wrap-anywhere">{entry.name}</DialogTitle>
-          <DialogDescription>{t("files.about", about)}</DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <div className="h-80 overflow-auto rounded-md border border-main bg-muted/30">
-            {shows ? (
-              <Contents name={entry.name} body={body}>
-                {(text) => (
-                  <pre className="p-4 type-mono leading-relaxed text-main" translate="no">
-                    {text}
-                  </pre>
-                )}
-              </Contents>
-            ) : (
-              <p className="flex h-full items-center justify-center p-6 text-center text-sm text-secondary">
-                {t("files.previewHidden")}
-              </p>
-            )}
-          </div>
-        </DialogBody>
-        <DialogFooter>
-          {href ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              render={<a href={href} download={entry.name} aria-label={t("files.download")} />}
-            >
-              <DownloadIcon aria-hidden="true" />
-              {t("files.download")}
-            </Button>
-          ) : null}
-          <Button size="sm" onClick={onOpen}>
-            {t("files.open")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <div className="contents" onKeyDownCapture={onKeyDown}>
+      <Drawer
+        open
+        onOpenChange={(open) => (open ? undefined : onClose())}
+        title={entry.name}
+        description={t("files.about", about)}
+        closeLabel={t("common.close")}
+        footer={
+          <>
+            {href ? (
+              <Button
+                variant="ghost"
+                render={<a href={href} download={entry.name} aria-label={t("files.download")} />}
+              >
+                <DownloadIcon aria-hidden="true" />
+                {t("files.download")}
+              </Button>
+            ) : null}
+            <Button onClick={onOpen}>{t("files.open")}</Button>
+          </>
+        }
+      >
+        <div className="h-80 overflow-auto rounded-md bg-muted/30">
+          {shows ? (
+            <Contents name={entry.name} body={body}>
+              {(text) => (
+                <pre className="p-4 type-mono leading-relaxed text-main" translate="no">
+                  {text}
+                </pre>
+              )}
+            </Contents>
+          ) : (
+            <p className="flex h-full items-center justify-center p-6 text-center text-sm text-secondary">
+              {t("files.previewHidden")}
+            </p>
+          )}
+        </div>
+      </Drawer>
+    </div>
   )
 }

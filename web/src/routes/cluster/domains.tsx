@@ -21,7 +21,7 @@ import {
   isSslip,
   recordsFor,
 } from "@/model/domains"
-import { RemoveRowButton } from "@/routes/cluster/section"
+import { RemoveRowButton } from "@/routes/cluster/form-parts"
 import { mayChange, SaveDrawer, SettingLine, useUnread } from "@/routes/cluster/setting-row"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -238,7 +238,6 @@ function OwnDomains({
       <div>
         <Button
           type="button"
-          size="sm"
           variant="ghost"
           onClick={() => setRows((list) => [...list, newRow()])}
         >
@@ -313,11 +312,7 @@ function NumberedDomain({ index }: { index: number }) {
   return (
     <span className="flex items-center gap-2">
       {t("domains.suffix", index + 1)}
-      {index === 0 ? (
-        <Badge size="sm" variant="outline">
-          {t("domains.default")}
-        </Badge>
-      ) : null}
+      {index === 0 ? <Badge>{t("domains.default")}</Badge> : null}
     </span>
   )
 }

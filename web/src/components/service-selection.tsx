@@ -1,5 +1,6 @@
 import { useState, useEffect, type MouseEvent as ReactMouseEvent } from "react"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import XIcon from "~icons/ph/x"
 import { editing, rangeOf, toggled } from "@/components/row-selection"
@@ -175,24 +176,31 @@ function SelectionBar({
     .filter((a) => a.id === "move" || a.id === "restart")
     .reverse()
   return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2 shadow-sm">
-      <span role="status" className="px-1 text-sm font-medium">
-        {t("serviceMenu.selected", chosen.length)} {hidden ? t("serviceMenu.hidden", hidden) : null}
-      </span>
-      <Button size="sm" variant="ghost" onClick={all}>
-        {t("files.selectAll")}
-      </Button>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        {actions.map((action) => (
-          <Button key={action.id} variant="outline" size="sm" onClick={action.run}>
-            <action.icon aria-hidden="true" />
-            {action.label}
-          </Button>
-        ))}
-        <Button variant="ghost" size="icon-sm" aria-label={t("serviceMenu.clear")} onClick={clear}>
-          <XIcon aria-hidden="true" />
-        </Button>
-      </div>
+    <div className="sticky bottom-0 z-10">
+      <Card
+        footer={
+          <>
+            <span role="status" className="px-1 text-sm font-medium">
+              {t("serviceMenu.selected", chosen.length)}{" "}
+              {hidden ? t("serviceMenu.hidden", hidden) : null}
+            </span>
+            <Button variant="ghost" onClick={all}>
+              {t("files.selectAll")}
+            </Button>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {actions.map((action) => (
+                <Button key={action.id} variant="secondary" onClick={action.run}>
+                  <action.icon aria-hidden="true" />
+                  {action.label}
+                </Button>
+              ))}
+              <Button variant="ghost" icon aria-label={t("serviceMenu.clear")} onClick={clear}>
+                <XIcon aria-hidden="true" />
+              </Button>
+            </div>
+          </>
+        }
+      />
     </div>
   )
 }

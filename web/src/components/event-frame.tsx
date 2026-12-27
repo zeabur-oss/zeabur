@@ -1,3 +1,5 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { FoldedRows } from "@/components/folded"
 // The events of a service, a database, an object store or the cluster: one row for each cause in
 // one frame, which ends with how long Kubernetes keeps them.
 import { useQuery } from "@tanstack/react-query"
@@ -13,7 +15,7 @@ import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
-import { FoldedRows } from "@/components/section"
+
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { serviceEventRows, eventWord, type EventRow } from "@/model/events"
@@ -40,24 +42,23 @@ export function EventFrame({
 }) {
   const t = useT()
   return (
-    <section
+    <Card
+      role="region"
       aria-label={t("tab.events")}
-      className="@container flex min-h-0 flex-col overflow-hidden rounded-xl border border-v2-border bg-card max-lg:shrink-0"
+      className="@container flex min-h-0 flex-col max-lg:shrink-0"
     >
       {toolbar ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-main p-3">
-          {toolbar}
-        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 p-3">{toolbar}</div>
       ) : null}
       <div className="flex min-h-0 flex-col overflow-y-auto">{children}</div>
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 border-t border-main px-3 py-1 text-xs text-secondary">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 px-3 py-1 text-xs text-secondary">
         <span className="min-w-0 flex-1">{note}</span>
-        <Button variant="ghost" size="xs" onClick={onRefresh} disabled={busy} aria-busy={busy}>
+        <Button variant="ghost" onClick={onRefresh} disabled={busy} aria-busy={busy}>
           <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
           {t("logs.refresh")}
         </Button>
       </div>
-    </section>
+    </Card>
   )
 }
 
@@ -70,7 +71,7 @@ export function EventRows({
 }) {
   return (
     <FoldedRows items={rows} limit={SHOWN} keyOf={(row) => row.event.id}>
-      {children}
+      {(row) => <li>{children(row)}</li>}
     </FoldedRows>
   )
 }
@@ -238,18 +239,13 @@ function OnlyPod({ pod, onClear }: { pod: string; onClear: () => void }) {
     <span className="flex min-w-0 items-center gap-2 text-sm">
       <span className="shrink-0 text-secondary">{t("events.forPod")}</span>
       <span
-        className="inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted/50 py-0.5 pr-1 pl-2.5 type-mono"
+        className="inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted/50 pl-2.5 type-mono"
         translate="no"
       >
         <span className="truncate">{pod}</span>
-        <button
-          type="button"
-          onClick={onClear}
-          aria-label={t("events.clearPod")}
-          className="flex size-5 shrink-0 items-center justify-center rounded-md text-secondary hit-area hover:bg-muted hover:text-main"
-        >
-          <XIcon className="size-3" aria-hidden="true" />
-        </button>
+        <Button variant="ghost" icon onClick={onClear} aria-label={t("events.clearPod")}>
+          <XIcon aria-hidden="true" />
+        </Button>
       </span>
     </span>
   )

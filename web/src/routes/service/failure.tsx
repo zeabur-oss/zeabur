@@ -1,7 +1,6 @@
 // What is known of a failure while nothing tells why: what changed before it began, and what was
 // looked at.
 import { useQuery } from "@tanstack/react-query"
-import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { logHistoryQuery, serviceFailureQuery } from "@/api/queries"
@@ -13,7 +12,10 @@ import { topicOf } from "@/model/failure"
 import { versionsOf } from "@/model/project-changes"
 import type { Service } from "@/model/service"
 import { writerOf } from "@/routes/project/side"
-import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 type Failure = Schemas.ServiceFailure
 
@@ -50,70 +52,58 @@ export function FailureFacts({
   )
   return (
     <>
-      <Facts title={t("failure.changes")}>
-        {failure.justBefore === "nothing" ? <CardRow label={t("failure.nothingBefore")} /> : null}
-        {failure.changes.map((change) => {
-          const who = writerOf(t, change.writer)
-          return (
-            <CardRow
-              key={`${change.at}/${change.object?.name ?? ""}`}
-              label={words(change)}
-              description={
-                <span className="flex flex-col">
-                  {(change.images ?? []).map((image) => (
-                    <span key={image.before} className="type-mono break-all" translate="no">
-                      {versionsOf(image).join(" → ")}
+      <Section level={3} title={t("failure.changes")}>
+        <Card>
+          <ul>
+            {failure.justBefore === "nothing" ? (
+              <ListRow title={t("failure.nothingBefore")} />
+            ) : null}
+            {failure.changes.map((change) => {
+              const who = writerOf(t, change.writer)
+              return (
+                <ListRow
+                  key={`${change.at}/${change.object?.name ?? ""}`}
+                  title={words(change)}
+                  description={
+                    <span className="flex flex-col gap-0.5">
+                      {(change.images ?? []).map((image) => (
+                        <span key={image.before} className="type-mono break-all" translate="no">
+                          {versionsOf(image).join(" → ")}
+                        </span>
+                      ))}
+                      <span>
+                        <Ago iso={change.at} />
+                        {who ? `${t("common.sep")}${who}` : null}
+                      </span>
                     </span>
-                  ))}
-                  <span>
-                    <Ago iso={change.at} />
-                    {who ? `${t("common.sep")}${who}` : null}
-                  </span>
-                </span>
-              }
-            />
-          )
-        })}
-      </Facts>
-      <Facts title={t("failure.checks")}>
-        {failure.checks.map((check) => (
-          <CardRow
-            key={check.message.key}
-            label={
-              <Topic health={check.outcome === "fine" ? "ok" : "idle"}>
-                {t(`failure.topic.${topicOf(check)}`)}
-              </Topic>
-            }
-            description={<span className="block pl-4">{write(check.message)}</span>}
-          />
-        ))}
-        {isNotInstalled(unreadError(history.data?.lines)) ? (
-          <CardRow
-            label={<Topic health="idle">{t("failure.topic.history")}</Topic>}
-            description={<span className="block pl-4">{t("failure.historyOff")}</span>}
-          />
-        ) : null}
-      </Facts>
+                  }
+                />
+              )
+            })}
+          </ul>
+        </Card>
+      </Section>
+      <Section level={3} title={t("failure.checks")}>
+        <Card>
+          <ul>
+            {failure.checks.map((check) => (
+              <ListRow
+                key={check.message.key}
+                leading={<StatusDot health={check.outcome === "fine" ? "ok" : "idle"} />}
+                title={t(`failure.topic.${topicOf(check)}`)}
+                description={write(check.message)}
+              />
+            ))}
+            {isNotInstalled(unreadError(history.data?.lines)) ? (
+              <ListRow
+                leading={<StatusDot health="idle" />}
+                title={t("failure.topic.history")}
+                description={t("failure.historyOff")}
+              />
+            ) : null}
+          </ul>
+        </Card>
+      </Section>
     </>
-  )
-}
-
-function Topic({ health, children }: { health: "ok" | "idle"; children: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      <StatusDot health={health} />
-      {children}
-    </span>
-  )
-}
-
-function Facts({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-3">
-      <h3 className="type-body font-medium text-main">{title}</h3>
-      <Card variant="list">
-        <div className="divide-y divide-v2-border">{children}</div>
-      </Card>
-    </section>
   )
 }

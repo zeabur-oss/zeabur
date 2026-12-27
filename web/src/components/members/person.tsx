@@ -1,3 +1,5 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { Card } from "@zeabur-oss/design-system/components/card"
 // One member in one drawer: their rights, how they sign in, and removing them.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
@@ -21,7 +23,7 @@ import { useLinkShown, useNewLink } from "@/components/members/link"
 import { MemberPlan, useMemberPlan } from "@/components/members/member-plan"
 import { ReviewFooter } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
-import { Sheet } from "@/components/section"
+
 import { useT } from "@/i18n"
 import {
   accessChanged,
@@ -129,10 +131,10 @@ function Remove({
   const [asking, setAsking] = useState(false)
   const name = memberName(member)
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-v2-border pt-4 text-sm">
+    <div className="flex items-center justify-between gap-3 border-t border-rule pt-4 text-sm">
       <p className="text-secondary">{t("remove.stays")}</p>
       <GateTip gate={manage}>
-        <Button size="sm" variant="secondary-destructive" onClick={() => setAsking(true)}>
+        <Button variant="secondary-destructive" onClick={() => setAsking(true)}>
           {t("members.remove")}
         </Button>
       </GateTip>
@@ -188,15 +190,14 @@ function RightsShown({ member }: { member: Member }) {
   const lines = useAccessLines()(member)
   const projects = member.projects ?? []
   return (
-    <section className="flex flex-col gap-3 text-sm">
-      <h3 className="font-medium">{t("roles.legend")}</h3>
+    <Section level={3} title={t("roles.legend")}>
       {projects.length > 0 ? (
         <ProjectRoles projects={projects} />
       ) : (
         lines.map((line) => <p key={line}>{line}</p>)
       )}
       {member.you ? <p className="type-meta text-secondary">{t("roles.ownKept")}</p> : null}
-    </section>
+    </Section>
   )
 }
 
@@ -217,12 +218,11 @@ function SignIn({
   const ways = signInMethods(member)
   const ready = linkState(setupLinks) === "ready"
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium">{t("members.signIn")}</h3>
+    <Section level={3} title={t("members.signIn")}>
       {member.disabled ? (
         <p className="type-body text-secondary">{t("members.disabledHint")}</p>
       ) : null}
-      <Sheet>
+      <Card>
         <SignInWays member={member} />
         {ways === 0 && links.length === 0 ? <SignInRow title={t("members.notSetUp")} /> : null}
         {links.map((invitation) => (
@@ -238,10 +238,10 @@ function SignIn({
         {member.you || (ways === 0 && member.sessions === 0) ? null : (
           <Reset member={member} ready={ready} manage={manage} onLink={onLink} />
         )}
-      </Sheet>
+      </Card>
       <LinksUnavailable links={setupLinks} />
       <LastSignIn member={member} />
-    </section>
+    </Section>
   )
 }
 
@@ -297,8 +297,7 @@ function NewLink({
     >
       <GateTip gate={member.you ? open : manage}>
         <Button
-          size="sm"
-          variant="outline"
+          variant="secondary"
           disabled={!ready}
           loading={create.isPending}
           onClick={() => create.mutate(member.username)}
@@ -335,12 +334,7 @@ function Reset({
   return (
     <SignInRow title={t("members.lost")} about={t("members.lostHint")}>
       <GateTip gate={manage}>
-        <Button
-          size="sm"
-          variant="secondary-destructive"
-          disabled={!ready}
-          onClick={() => setAsking(true)}
-        >
+        <Button variant="secondary-destructive" disabled={!ready} onClick={() => setAsking(true)}>
           {t("reset.action")}
         </Button>
       </GateTip>

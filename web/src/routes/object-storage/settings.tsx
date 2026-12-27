@@ -1,17 +1,13 @@
 // An object store's settings on one page: its version, its disk, the way to its YAML, its
 // name and deletion.
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
 import type { Renaming } from "@/components/rename"
-import {
-  ReadOnlySettings,
-  SettingButton,
-  SettingRow,
-  SettingRows,
-  SettingsGroup,
-} from "@/components/setting-rows"
+import { ReadOnlySettings, SettingButton, SettingRow, SettingRows } from "@/components/setting-rows"
 import { YamlRow } from "@/components/yaml-row"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -88,9 +84,11 @@ export function ObjectStorageSettings({
           value={value.storage}
           onChange={(storage) => change({ storage })}
         />
-        <SettingsGroup title={t("settings.group.advanced")}>
-          <YamlRow project={project} root={storeRef(store)} />
-        </SettingsGroup>
+        <Section title={t("settings.group.advanced")}>
+          <Card>
+            <YamlRow project={project} root={storeRef(store)} />
+          </Card>
+        </Section>
         <NameAndDeletion
           renaming={renaming}
           createdAt={store.createdAt}
@@ -122,33 +120,35 @@ function Version({ project, store }: { project: string; store: ObjectStorage }) 
   if (!version) return null
   const label = patchVersion ? t("components.updateTo", patchVersion) : ""
   return (
-    <SettingsGroup title={t("db.field.version")}>
-      <SettingRows id="version">
-        <SettingRow
-          label={`${t("s3.engine")} ${version}`}
-          hint={patchVersion ? t("s3.updateRestarts") : undefined}
-        >
-          {patchVersion ? (
-            <SettingButton
-              onClick={() =>
-                planner.ask(
-                  zeabur.planStoreUpdate(project, store.name, { version: patchVersion }),
-                  {
-                    title: label,
-                    summary: {
-                      lines: [t("s3.updateRestarts"), t("s3.updateNoReturn", version)],
-                      action: label,
+    <Section title={t("db.field.version")}>
+      <Card>
+        <SettingRows id="version">
+          <SettingRow
+            label={`${t("s3.engine")} ${version}`}
+            hint={patchVersion ? t("s3.updateRestarts") : undefined}
+          >
+            {patchVersion ? (
+              <SettingButton
+                onClick={() =>
+                  planner.ask(
+                    zeabur.planStoreUpdate(project, store.name, { version: patchVersion }),
+                    {
+                      title: label,
+                      summary: {
+                        lines: [t("s3.updateRestarts"), t("s3.updateNoReturn", version)],
+                        action: label,
+                      },
                     },
-                  },
-                )
-              }
-            >
-              {label}
-            </SettingButton>
-          ) : null}
-        </SettingRow>
-      </SettingRows>
-      {planner.dialog}
-    </SettingsGroup>
+                  )
+                }
+              >
+                {label}
+              </SettingButton>
+            ) : null}
+          </SettingRow>
+        </SettingRows>
+        {planner.dialog}
+      </Card>
+    </Section>
   )
 }

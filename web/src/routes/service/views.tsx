@@ -19,9 +19,7 @@ const RequestLog = lazy(() =>
 const LogsTab = lazy(() => import("@/routes/service/logs").then((m) => ({ default: m.LogsTab })))
 
 const frame = (child: ReactNode) => (
-  <Suspense fallback={<Skeleton variant="card" className="min-h-96 w-full flex-1" />}>
-    {child}
-  </Suspense>
+  <Suspense fallback={<Skeleton className="min-h-96 w-full flex-1" />}>{child}</Suspense>
 )
 
 type Source = "app" | "requests" | "events"

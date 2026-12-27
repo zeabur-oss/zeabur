@@ -15,7 +15,7 @@ export function OpenClusterKubectl() {
   const tools = useQuery({ ...clusterToolsQuery, enabled: admin })
   if (!tools.data?.available) return null
   return (
-    <Button variant="outline" size="sm" onClick={() => openClusterKubectl()}>
+    <Button variant="secondary" onClick={() => openClusterKubectl()}>
       <TerminalWindowIcon aria-hidden="true" data-icon="inline-start" />
       {t("action.openToolsTerminal")}
     </Button>

@@ -115,6 +115,13 @@ async function openService(page: Page) {
   return sections.getByRole("link", { name: new RegExp(`^${failing}\\b`) })
 }
 
+const evidence = (page: Page) =>
+  page
+    .getByRole("dialog", { name: "Diagnosis" })
+    .getByRole("button", { name: /^Evidence/ })
+    .first()
+const evidencePanel = '[data-slot="drawer"] [data-slot="collapsible-content"]'
+
 const palette = '[role="dialog"]'
 const quickLook = 'aside[aria-label^="Quick look"]'
 
@@ -240,10 +247,9 @@ test("a popover and a disclosure move on the popup and collapse timings", async 
 
   await page.goto(`${project}/services/Deployment/${failing}`)
   await page.getByRole("button", { name: "See the diagnosis" }).click()
-  const trigger = page.locator('[data-slot="collapsible-trigger"]').first()
+  const trigger = evidence(page)
   await expect(trigger).toBeVisible()
-  const panel = '[data-slot="collapsible-content"]'
-  const expanding = await frames(page, panel, () => trigger.click())
+  const expanding = await frames(page, evidencePanel, () => trigger.click())
   expect(timings(expanding)).toEqual(
     expect.arrayContaining([`height 250 ${curve}`, `opacity 250 ${curve}`]),
   )
@@ -284,7 +290,7 @@ test("Home does not shift as it loads", async ({ page }) => {
     }).observe({ type: "layout-shift", buffered: true })
   })
   await page.goto("/")
-  await expect(page.getByRole("list", { name: "Projects" })).toBeVisible()
+  await expect(page.getByRole("list", { name: "Recent projects", exact: true })).toBeVisible()
   // Every request answered and fonts in, then two frames so the observer has every shift.
   await page.waitForLoadState("networkidle")
   await page.evaluate(async () => {
@@ -319,7 +325,7 @@ for (const scheme of ["dark", "light"] as const) {
       requestAnimationFrame(tick)
     })
     await page.goto("/")
-    await expect(page.getByRole("list", { name: "Projects" })).toBeVisible()
+    await expect(page.getByRole("list", { name: "Recent projects", exact: true })).toBeVisible()
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 })
     const { backgrounds, transitions } = await page.evaluate(() => {
       return { backgrounds: window.backgrounds, transitions: window.transitions }
@@ -378,9 +384,9 @@ test.describe("with reduced motion", () => {
 
     await page.goto(`${project}/services/Deployment/${failing}`)
     await page.getByRole("button", { name: "See the diagnosis" }).click()
-    const trigger = page.locator('[data-slot="collapsible-trigger"]').first()
+    const trigger = evidence(page)
     await expect(trigger).toBeVisible()
-    const expanding = await frames(page, '[data-slot="collapsible-content"]', () => trigger.click())
+    const expanding = await frames(page, evidencePanel, () => trigger.click())
     expect(present(expanding.at(-1)).present).toBe(true)
     expect(properties(expanding).size).toBe(0)
   })

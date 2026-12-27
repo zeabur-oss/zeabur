@@ -39,7 +39,6 @@ export function StartFields({
     <>
       <FormField label={title ?? t("start.type")} hint={t(`start.about.${value.type}`)}>
         <Select<StartText["type"]>
-          size="sm"
           value={value.type}
           onValueChange={(type) => set({ type })}
           items={(["shell", "program"] as const).map((type) => ({
@@ -94,7 +93,6 @@ function CommandArea({
 }) {
   return (
     <Textarea
-      size="sm"
       mono
       className="max-h-96"
       // For browsers without `field-sizing`.

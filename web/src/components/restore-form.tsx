@@ -1,3 +1,4 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
 // The form that restores a database or a volume: when to go back to, where to, and what happens.
 import { useState, type ReactNode } from "react"
 
@@ -193,15 +194,10 @@ function StartFooter({
   const clears = into === "current"
   return (
     <div className="flex items-center justify-end gap-2">
-      <Button variant="ghost" size="sm" onClick={onCancel}>
+      <Button variant="ghost" onClick={onCancel}>
         {t("edit.cancel")}
       </Button>
-      <Button
-        size="sm"
-        variant={clears ? "destructive" : "default"}
-        disabled={disabled}
-        onClick={onStart}
-      >
+      <Button variant={clears ? "destructive" : "default"} disabled={disabled} onClick={onStart}>
         {t(clears ? "restore.clearAndStart" : "restore.start")}
       </Button>
     </div>
@@ -276,7 +272,6 @@ function TimeField({
       errors={outside ? [t("restore.outside", from, to)] : []}
     >
       <Input
-        size="sm"
         type="datetime-local"
         step={1}
         min={inputTime(range.from, utc)}
@@ -325,14 +320,13 @@ function WhereField({
 export function Steps({ lines, missing }: { lines: string[]; missing?: ReactNode }) {
   const t = useT()
   return (
-    <section aria-label={t("restore.happens")} className="flex flex-col gap-2">
-      <span className="type-body font-medium text-main">{t("restore.happens")}</span>
+    <Section level={3} title={t("restore.happens")}>
       <ol className="flex list-decimal flex-col gap-2 pl-5 type-body text-main marker:text-tertiary">
         {lines.map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ol>
       {missing ? <p className="type-meta text-secondary">{missing}</p> : null}
-    </section>
+    </Section>
   )
 }

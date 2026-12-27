@@ -100,9 +100,7 @@ export function ObjectMenu({
   return (
     <>
       <Menu>
-        <MenuTrigger
-          render={<Button variant="outline" size="icon-sm" aria-label={t("service.more")} />}
-        >
+        <MenuTrigger render={<Button variant="secondary" icon aria-label={t("service.more")} />}>
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end" className="w-56">

@@ -366,7 +366,6 @@ export const en = {
   "node.noRoom.fix": "Lower what the services there reserve, or add a server.",
   "node.facts": (facts: string[]) => `${capital(listEn(facts))}.`,
   "node.also": (facts: string[]) => `Also, ${listEn(facts)}.`,
-  "node.words": (words: string[]) => capital(words.join(", ").toLowerCase()),
   "node.view": (node: string) => `View ${node}`,
   "node.notFound": (node: string) => `The cluster has no server named ${node}.`,
   "addServer.title": "Add server",

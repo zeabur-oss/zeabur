@@ -1,5 +1,10 @@
 // The keys of an object store for tools outside Zeabur: what each reaches, its values, making one
 // and revoking one.
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
+import { Collapsible, CollapsibleTrigger } from "@zeabur-oss/design-system/components/collapsible"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
@@ -8,11 +13,10 @@ import PlusIcon from "~icons/ph/plus"
 import { EmptyLine } from "@/components/empty-page"
 import { FormField, NameField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
-import { Group, GroupAction } from "@/components/group"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
-import { CardRow, CardRows } from "@/components/store-detail"
+
 import { useT, type Translate } from "@/i18n"
 import { objectKey } from "@/lib/objects"
 import {
@@ -67,38 +71,40 @@ export function Keys({ project, store }: { project: string; store: ObjectStorage
     })
   }
   return (
-    <Group
+    <Section
       id="s3-keys"
       title={t("s3.keys")}
       action={
         open ? (
-          <GroupAction onClick={() => setAdding(true)}>
-            <PlusIcon aria-hidden="true" className="size-3.5" />
+          <Button variant="secondary" onClick={() => setAdding(true)}>
+            <PlusIcon aria-hidden="true" />
             {t("s3.newKey")}
-          </GroupAction>
+          </Button>
         ) : null
       }
     >
-      {keys.length === 0 ? (
-        <EmptyLine>{t("s3.keysEmpty")}</EmptyLine>
-      ) : (
-        <ul className="divide-y divide-main">
-          {keys.map((key) => (
-            <KeyRow
-              key={key.name}
-              project={project}
-              store={store}
-              accessKey={key}
-              onRevoke={open ? revoke : undefined}
-            />
-          ))}
-        </ul>
-      )}
+      <Card>
+        {keys.length === 0 ? (
+          <EmptyLine>{t("s3.keysEmpty")}</EmptyLine>
+        ) : (
+          <ul>
+            {keys.map((key) => (
+              <KeyRow
+                key={key.name}
+                project={project}
+                store={store}
+                accessKey={key}
+                onRevoke={open ? revoke : undefined}
+              />
+            ))}
+          </ul>
+        )}
+      </Card>
       {adding ? (
         <NewKeyDrawer project={project} store={store} onClose={() => setAdding(false)} />
       ) : null}
       {planner.dialog}
-    </Group>
+    </Section>
   )
 }
 
@@ -119,49 +125,46 @@ function KeyRow({
   const { name, revocation } = accessKey
   const connection = keyConnection(store, accessKey)
   return (
-    <li className="flex min-w-0 flex-col">
-      <div className="flex min-h-14 min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
-        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
-          <span className="type-mono font-medium wrap-anywhere text-main" translate="no">
+    <Collapsible open={open} onOpenChange={setOpen} render={<li />}>
+      <ListRow
+        as="div"
+        title={
+          <span className="type-mono" translate="no">
             {name}
           </span>
-          <KeyAccess project={project} accessKey={accessKey} />
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <KeyPhase phase={accessKey.phase} />
-          {connection ? (
-            <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-              {t(open ? "s3.keyHide" : "s3.keyShow")}
-            </Button>
-          ) : null}
-          {revocation.type === "deletes" && onRevoke ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("connect.actionsFor", name)}
-                  />
-                }
-              >
-                <DotsThreeIcon aria-hidden="true" />
-              </MenuTrigger>
-              <MenuContent align="end">
-                <MenuItem onClick={() => onRevoke(accessKey, revocation)}>
-                  {t("s3.revoke")}
-                </MenuItem>
-              </MenuContent>
-            </Menu>
-          ) : null}
-        </div>
-      </div>
+        }
+        description={<KeyAccess project={project} accessKey={accessKey} />}
+        meta={<KeyPhase phase={accessKey.phase} />}
+        actions={
+          <>
+            {connection ? (
+              <CollapsibleTrigger>{t(open ? "s3.keyHide" : "s3.keyShow")}</CollapsibleTrigger>
+            ) : null}
+            {revocation.type === "deletes" && onRevoke ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button variant="ghost" icon aria-label={t("connect.actionsFor", name)} />
+                  }
+                >
+                  <DotsThreeIcon aria-hidden="true" />
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem onClick={() => onRevoke(accessKey, revocation)}>
+                    {t("s3.revoke")}
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            ) : null}
+          </>
+        }
+      />
       {open && connection ? (
-        <div className="border-t border-main">
+        <div className="border-t border-rule">
           <Credentials project={project} connection={connection} accessKey={accessKey.id} />
         </div>
       ) : null}
-    </li>
+    </Collapsible>
   )
 }
 
@@ -180,11 +183,7 @@ function keptWords(t: Translate, revocation: AccessKey["revocation"]): string | 
 
 function KeyPhase({ phase }: { phase: AccessKey["phase"] }) {
   if (!phase || phase === "Ready") return null
-  return (
-    <StatusPill health={phase === "Failed" ? "fail" : "progress"} size="sm">
-      {phase}
-    </StatusPill>
-  )
+  return <StatusPill health={phase === "Failed" ? "fail" : "progress"}>{phase}</StatusPill>
 }
 
 function NewKeyDrawer({
@@ -241,21 +240,20 @@ function NewKeyDrawer({
           errors={tried && problem === "noBuckets" ? [t("s3.key.noBuckets")] : []}
         >
           {store.buckets.length === 0 ? (
-            <p className="type-meta text-muted-foreground">{t("s3.keyNoBucketsYet")}</p>
+            <p className="type-meta text-secondary">{t("s3.keyNoBucketsYet")}</p>
           ) : (
-            <CardRows>
+            <Facts>
               {store.buckets.map((bucket) => (
-                <CardRow key={bucket.name} label={bucket.s3Name}>
+                <Fact key={bucket.name} label={bucket.s3Name}>
                   <Select
-                    size="sm"
                     aria-label={t("s3.keyAccessOf", bucket.s3Name)}
                     value={grants[bucket.s3Name] ?? "none"}
                     onValueChange={(access) => choose(bucket.s3Name, access)}
                     items={options}
                   />
-                </CardRow>
+                </Fact>
               ))}
-            </CardRows>
+            </Facts>
           )}
         </FormField>
       </ReviewForm>
@@ -326,9 +324,9 @@ function Grants({ grants }: { grants: Record<string, BucketAccess> }) {
   return (
     <span className="flex flex-wrap gap-1">
       {Object.entries(grants).map(([bucket, granted]) => (
-        <Badge key={bucket} variant="outline">
+        <Badge key={bucket}>
           <span translate="no">{bucket}</span>
-          <span className="text-muted-foreground">{t(`s3.keyAccess.${granted}`)}</span>
+          <span className="text-secondary">{t(`s3.keyAccess.${granted}`)}</span>
         </Badge>
       ))}
     </span>

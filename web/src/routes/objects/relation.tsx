@@ -21,7 +21,7 @@ export function Relation({ placement, of, root }: { placement: Placement; of: Re
       <span className="min-w-0 flex-1 wrap-anywhere">{first}</span>
       {words.length > 1 ? (
         <Popover>
-          <PopoverTrigger render={<Button variant="ghost" size="xs" className="ml-auto min-w-0" />}>
+          <PopoverTrigger render={<Button variant="ghost" className="ml-auto min-w-0" />}>
             {t("objects.relations", words.length)}
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80">

@@ -68,7 +68,7 @@ export function ChooseSource({ project, service, choice }: Props) {
   if (service.provenance.tool || !gate.open) return null
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         {t(choice.build ? "builds.changeChoice" : "builds.choose")}
       </Button>
       {open ? (
@@ -175,7 +175,7 @@ export function SourceDialog(props: DialogProps) {
   )
   return (
     <Dialog open onOpenChange={(next) => !next && !save.isPending && close()}>
-      <DialogContent variant="compact">
+      <DialogContent>
         <DialogHeader closeLabel={t("common.close")}>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{t("builds.chooseHint", choice.candidates.length)}</DialogDescription>
@@ -201,14 +201,14 @@ export function SourceDialog(props: DialogProps) {
         </DialogBody>
         <DialogFooter className="flex-wrap">
           {plan.data ? (
-            <Button variant="ghost" size="sm" className="mr-auto" onClick={() => showYaml(!yaml)}>
+            <Button variant="ghost" className="mr-auto" onClick={() => showYaml(!yaml)}>
               {t(yaml ? "describe.describe" : "tab.yaml")}
             </Button>
           ) : null}
-          <DialogClose render={<Button variant="ghost" size="sm" disabled={save.isPending} />}>
+          <DialogClose render={<Button variant="ghost" disabled={save.isPending} />}>
             {t("plan.cancel")}
           </DialogClose>
-          <Button size="sm" disabled={!ready} onClick={() => ready && save.mutate(ready)}>
+          <Button disabled={!ready} onClick={() => ready && save.mutate(ready)}>
             {t(rebuild ? "builds.useRebuild" : "builds.useSource")}
           </Button>
         </DialogFooter>

@@ -4,7 +4,8 @@ import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 
 import { useT } from "@/i18n"
 import { MarkShape, type TrendProps } from "@/routes/service/trend-mark"
-import { Container } from "@zeabur-oss/design-system/components/container"
+
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 const TrendChart = lazy(() => import("@/routes/service/trend-chart"))
@@ -21,20 +22,17 @@ export function TrendCard({
   children: ReactNode
 }) {
   return (
-    <Container
-      title={title}
-      aria-label={title}
-      className="flex min-w-0 flex-col"
-      contentClassName="flex-1"
-    >
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        {figure === undefined ? null : (
-          <span className="type-figure text-main tabular-nums">{figure}</span>
-        )}
-        <span className="type-meta text-secondary tabular-nums">{note}</span>
-      </div>
-      {children}
-    </Container>
+    <Card role="region" title={title} aria-label={title} className="flex min-w-0 flex-col">
+      <CardBody className="flex-1">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          {figure === undefined ? null : (
+            <span className="type-figure text-main tabular-nums">{figure}</span>
+          )}
+          <span className="type-meta text-secondary tabular-nums">{note}</span>
+        </div>
+        {children}
+      </CardBody>
+    </Card>
   )
 }
 
@@ -75,7 +73,7 @@ function PickableChart({ pick, ...props }: TrendProps & Required<Pick<TrendProps
         {...props}
         hint={
           pointed ? (
-            <span key="hint" className="block font-normal text-muted-foreground">
+            <span key="hint" className="block font-normal text-secondary">
               {pick.hint}
             </span>
           ) : null

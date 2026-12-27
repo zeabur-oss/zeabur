@@ -37,7 +37,7 @@ export function PendingMark({ pending }: { pending: Schemas.PendingRestart }) {
 export function Masked() {
   return (
     // oxlint-disable-next-line ui/no-banned-class -- the bullets are spaced so their count reads at a glance
-    <span className="type-mono tracking-widest text-muted-foreground" translate="no">
+    <span className="type-mono tracking-widest text-secondary" translate="no">
       ••••••••
     </span>
   )
@@ -102,8 +102,8 @@ export function SecretToggle({
   if (state?.values)
     return (
       <Button
-        variant="muted"
-        size="icon-xs"
+        variant="ghost"
+        icon
         aria-label={t("vars.hide", name)}
         title={t("vars.hide", name)}
         onClick={onHide}
@@ -120,8 +120,8 @@ export function SecretToggle({
   return (
     <GateTip gate={gate}>
       <Button
-        variant="muted"
-        size="icon-xs"
+        variant="ghost"
+        icon
         aria-label={t("vars.reveal", name)}
         title={t("vars.reveal", name)}
         disabled={state?.pending}

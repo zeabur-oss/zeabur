@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react"
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import CornersOutIcon from "~icons/ph/corners-out"
@@ -79,7 +88,7 @@ export function ProjectMap({
   const presence = usePresence(Boolean(selected && open))
 
   return (
-    <div data-map-row className="relative flex min-h-140 flex-1 border-t border-main">
+    <div data-map-row className="relative flex min-h-140 flex-1 border-t border-rule">
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <Graph project={project} data={data} selected={selected} onOpen={onSelect} />
       </div>
@@ -281,8 +290,6 @@ function Graph({
   const active = hoverNode ?? selected
   const related = (edge: LaidEdge) => !active || edge.from === active || edge.to === active
   const hovered = graph.edges.find((e) => e.id === hoverEdge)
-  const control =
-    "flex size-8 items-center justify-center text-muted-foreground focus-inset hover:bg-muted hover:text-foreground"
 
   return (
     <div
@@ -307,7 +314,7 @@ function Graph({
         {graph.frames.map((frame) => (
           <div
             key={frame.lane}
-            className="absolute top-(--y) left-(--x) h-(--h) w-(--w) rounded-2xl border border-dashed border-foreground/12 bg-background/35"
+            className="absolute top-(--y) left-(--x) h-(--h) w-(--w) rounded-lg border border-dashed border-foreground/12 bg-background/35"
             style={{
               "--x": px(frame.x),
               "--y": px(frame.y),
@@ -315,7 +322,7 @@ function Graph({
               "--h": px(frame.h),
             }}
           >
-            <div className="flex h-7.5 items-center gap-2 px-3 type-meta font-medium text-muted-foreground">
+            <div className="flex h-7.5 items-center gap-2 px-3 type-meta font-medium text-secondary">
               {t(laneTitle[frame.lane])}
               <span className="flex items-center gap-1 tracking-normal normal-case">
                 <StatusDot health={frame.health} className="size-1.5" />
@@ -417,7 +424,7 @@ function Graph({
 
         {hovered ? (
           <div
-            className="pointer-events-none absolute top-(--y) left-(--x) z-10 -translate-x-1/2 -translate-y-tooltip rounded-lg border border-border-popover bg-popover px-2 py-1 type-micro font-medium whitespace-nowrap text-popover-foreground shadow-xs"
+            className="pointer-events-none absolute top-(--y) left-(--x) z-10 -translate-x-1/2 -translate-y-tooltip rounded-lg border border-border bg-popover px-2 py-1 type-micro font-medium whitespace-nowrap text-popover-foreground shadow-xs"
             style={{ "--x": px(hovered.mid.x), "--y": px(hovered.mid.y) }}
           >
             <span className="mr-1.5 opacity-60">
@@ -433,76 +440,113 @@ function Graph({
         ) : null}
       </div>
 
-      <div className="absolute top-3 left-3 z-10 flex flex-col overflow-hidden rounded-lg border bg-background shadow-xs">
-        <button
-          type="button"
-          className={control}
+      <Card className="absolute top-3 left-3 z-10 flex flex-col overflow-visible">
+        <Button
+          icon
+          variant="ghost"
           onClick={() => zoom(1.2)}
           aria-label={t("canvas.zoomIn")}
           title={t("canvas.zoomIn")}
         >
           <PlusIcon className="size-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={cn(control, "border-t")}
+        </Button>
+        <Button
+          icon
+          variant="ghost"
           onClick={() => zoom(1 / 1.2)}
           aria-label={t("canvas.zoomOut")}
           title={t("canvas.zoomOut")}
         >
           <MinusIcon className="size-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={cn(control, "border-t")}
+        </Button>
+        <Button
+          icon
+          variant="ghost"
           onClick={fit}
           aria-label={t("canvas.fit")}
           title={t("canvas.fit")}
         >
           <CornersOutIcon className="size-4" aria-hidden="true" />
-        </button>
-      </div>
-      <div className="absolute bottom-3 left-3 z-10 flex items-center gap-3 rounded-lg border bg-background px-3 py-1.5 type-micro text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <svg width="20" height="6" aria-hidden="true">
-            <line x1="0" x2="20" y1="3" y2="3" className="stroke-foreground/60" strokeWidth="1.5" />
-          </svg>
-          {t("edge.declared")}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <svg width="20" height="6" aria-hidden="true">
-            <line
-              x1="0"
-              x2="20"
-              y1="3"
-              y2="3"
-              className="stroke-foreground/60"
-              strokeWidth="1.5"
-              strokeDasharray="4 3"
-            />
-          </svg>
-          {t("edge.inferred")}
-        </span>
-        {graph.edges.some((e) => e.access === "blocked") ? (
+        </Button>
+      </Card>
+      <Card className="absolute bottom-3 left-3 z-10">
+        <div className="flex items-center gap-3 px-3 py-1.5 type-micro text-secondary">
           <span className="flex items-center gap-1.5">
             <svg width="20" height="6" aria-hidden="true">
               <line
-                x1="1"
-                x2="19"
+                x1="0"
+                x2="20"
                 y1="3"
                 y2="3"
-                className="stroke-fail"
+                className="stroke-foreground/60"
                 strokeWidth="1.5"
-                strokeDasharray="1 4"
-                strokeLinecap="round"
               />
             </svg>
-            {t("reach.blocked")}
+            {t("edge.declared")}
           </span>
-        ) : null}
-        <Hint label={t("canvas.legend")}>{t("canvas.legendHint")}</Hint>
-        <span className="hidden tabular-nums sm:inline">{Math.round(view.k * 100)}%</span>
-      </div>
+          <span className="flex items-center gap-1.5">
+            <svg width="20" height="6" aria-hidden="true">
+              <line
+                x1="0"
+                x2="20"
+                y1="3"
+                y2="3"
+                className="stroke-foreground/60"
+                strokeWidth="1.5"
+                strokeDasharray="4 3"
+              />
+            </svg>
+            {t("edge.inferred")}
+          </span>
+          {graph.edges.some((e) => e.access === "blocked") ? (
+            <span className="flex items-center gap-1.5">
+              <svg width="20" height="6" aria-hidden="true">
+                <line
+                  x1="1"
+                  x2="19"
+                  y1="3"
+                  y2="3"
+                  className="stroke-fail"
+                  strokeWidth="1.5"
+                  strokeDasharray="1 4"
+                  strokeLinecap="round"
+                />
+              </svg>
+              {t("reach.blocked")}
+            </span>
+          ) : null}
+          <Hint label={t("canvas.legend")}>{t("canvas.legendHint")}</Hint>
+          <span className="hidden tabular-nums sm:inline">{Math.round(view.k * 100)}%</span>
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+/** A node's place on the map. */
+function OnMap({
+  node,
+  faded,
+  onHover,
+  children,
+}: {
+  node: LaidNode
+  faded: boolean
+  onHover: (on: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <div
+      data-node
+      className={cn(
+        "absolute top-(--y) left-(--x) w-(--w) transition-opacity",
+        faded && "opacity-55",
+      )}
+      style={{ "--x": px(node.x), "--y": px(node.y), "--w": px(node.w) }}
+      onPointerEnter={() => onHover(true)}
+      onPointerLeave={() => onHover(false)}
+    >
+      {children}
     </div>
   )
 }
@@ -531,16 +575,9 @@ function ServiceCard({
   const status = statusOf(service)
   const volumes = volumesOf(service)
   return (
-    <div
-      data-node
-      className={cn(
-        "absolute top-(--y) left-(--x) w-(--w) transition-opacity",
-        faded && "opacity-55",
-      )}
-      style={{ "--x": px(node.x), "--y": px(node.y), "--w": px(node.w) }}
-      onPointerEnter={() => onHover(true)}
-      onPointerLeave={() => onHover(false)}
-    >
+    <OnMap node={node} faded={faded} onHover={onHover}>
+      {/* A box of the map, not a card of a page. */}
+      {/* oxlint-disable-next-line ui/no-own-frame */}
       <button
         type="button"
         onClick={onOpen}
@@ -559,7 +596,7 @@ function ServiceCard({
             </span>
             {host || service.image ? (
               <span
-                className="truncate font-mono type-micro leading-tight text-muted-foreground"
+                className="truncate font-mono type-micro leading-tight text-secondary"
                 translate="no"
               >
                 {host ?? imageTag(service.image)}
@@ -568,7 +605,7 @@ function ServiceCard({
           </span>
           {service.provenance.tool ? (
             <GitBranchIcon
-              className="size-3.5 text-muted-foreground"
+              className="size-3.5 text-secondary"
               aria-label={service.provenance.tool}
             />
           ) : null}
@@ -580,7 +617,7 @@ function ServiceCard({
             {word(status)}
           </span>
           {status.desired !== undefined ? (
-            <span className="ml-auto text-muted-foreground tabular-nums">
+            <span className="ml-auto text-secondary tabular-nums">
               {status.ready}/{status.desired}
             </span>
           ) : null}
@@ -590,7 +627,7 @@ function ServiceCard({
       {volumes.map((m) => (
         <VolumeChip key={claimOf(m)} name={claimOf(m)} size={m.size} />
       ))}
-    </div>
+    </OnMap>
   )
 }
 
@@ -604,7 +641,7 @@ function CardBadges({ service }: { service: Service }) {
   if (!first && !scheduled) return null
   return (
     <span className="flex min-w-0 gap-1">
-      {scheduled ? <Badge variant="secondary">{t("lane.scheduled")}</Badge> : null}
+      {scheduled ? <Badge>{t("lane.scheduled")}</Badge> : null}
       {first ? (
         <Badge variant={first.severity}>{t(`origin.${originOf(first).origin}`)}</Badge>
       ) : null}
@@ -615,7 +652,7 @@ function CardBadges({ service }: { service: Service }) {
 /** A volume under its card: its name and size. */
 function VolumeChip({ name, size }: { name: string; size?: string | null }) {
   return (
-    <div className="relative mx-2 -mt-2 flex h-9.5 items-end gap-2 rounded-b-xl border border-t-0 bg-muted/70 px-3 pb-2 type-micro leading-normal text-muted-foreground">
+    <div className="relative mx-2 -mt-2 flex h-9.5 items-end gap-2 rounded-b-xl border border-t-0 bg-muted/70 px-3 pb-2 type-micro leading-normal text-secondary">
       <HardDriveIcon className="size-3.5" aria-hidden="true" />
       <span className="truncate font-mono" translate="no">
         {name}
@@ -642,16 +679,7 @@ function DatabaseCard({
 }) {
   const t = useT()
   return (
-    <div
-      data-node
-      className={cn(
-        "absolute top-(--y) left-(--x) w-(--w) transition-opacity",
-        faded && "opacity-55",
-      )}
-      style={{ "--x": px(node.x), "--y": px(node.y), "--w": px(node.w) }}
-      onPointerEnter={() => onHover(true)}
-      onPointerLeave={() => onHover(false)}
-    >
+    <OnMap node={node} faded={faded} onHover={onHover}>
       <Link
         {...databaseLink(project, database)}
         className={cn(
@@ -660,12 +688,12 @@ function DatabaseCard({
         )}
       >
         <span className="flex items-center gap-2.5">
-          <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-secondary" />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className="truncate text-sm leading-tight font-semibold" translate="no">
               {storeTitle(database)}
             </span>
-            <span className="truncate type-micro leading-tight text-muted-foreground">
+            <span className="truncate type-micro leading-tight text-secondary">
               <EngineVersion database={database} />
             </span>
           </span>
@@ -675,7 +703,7 @@ function DatabaseCard({
           <span className={cn("truncate font-medium", health === "fail" && "text-fail")}>
             {t(dbWord(database.status))}
           </span>
-          <span className="ml-auto text-muted-foreground tabular-nums">
+          <span className="ml-auto text-secondary tabular-nums">
             {database.ready}/{database.members}
           </span>
         </span>
@@ -684,6 +712,6 @@ function DatabaseCard({
       {volumes.map((volume) => (
         <VolumeChip key={volume.name} name={volume.name} size={volume.size} />
       ))}
-    </div>
+    </OnMap>
   )
 }

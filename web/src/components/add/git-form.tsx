@@ -55,7 +55,7 @@ function KeyToAdd({
         host={git.keyHost}
         page={git.repo?.deployKeyPage ?? undefined}
       />
-      <Button size="sm" className="self-start" onClick={onOpen}>
+      <Button className="self-start" onClick={onOpen}>
         {t("quickLook.open")}
       </Button>
     </FieldCard>

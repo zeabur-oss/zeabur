@@ -18,9 +18,7 @@ test.beforeAll(() => {
 
 const widths = [1440, 390]
 
-/** The services: a table, or on a phone one line each. */
-const services = (page: Page) =>
-  page.getByRole("table", { name: "Services" }).or(page.getByRole("list", { name: "Services" }))
+const servicesTable = (page: Page) => page.getByRole("table", { name: "Services", exact: true })
 
 /** The left and right edges of every page column in <main>, rounded to the pixel. */
 const columnEdges = (page: Page) =>
@@ -45,7 +43,7 @@ const pages = [
   {
     name: "the project list",
     path: `${project}?view=list`,
-    ready: services,
+    ready: servicesTable,
   },
   {
     name: "a service",
@@ -144,7 +142,8 @@ test.describe("in a project with many services", () => {
     }) => {
       await page.setViewportSize({ width, height: 800 })
       await page.goto(`/projects/${encodeURIComponent(crowded)}?view=list`)
-      await expect(services(page)).toBeVisible()
+      const services = servicesTable(page)
+      await expect(services).toBeVisible()
       const documentHeight = () =>
         page.evaluate(() => [
           (document.scrollingElement ?? document.documentElement).scrollHeight,
@@ -154,11 +153,11 @@ test.describe("in a project with many services", () => {
       expect(height).toBe(inner)
       expect(await mainOverflows(page)).toBe(false)
 
-      // A table scrolls inside its own frame; on a phone, once all its rows are listed, main
+      // The table scrolls inside its own frame; on a phone, once all its rows are listed, main
       // scrolls.
       let scroller = page.locator("main")
       if (width < 768) await page.getByRole("button", { name: /^Show \d+ more services$/ }).click()
-      else scroller = services(page).locator("..")
+      else scroller = services.locator("..")
       await scroller.hover()
       await page.mouse.wheel(0, 2000)
       await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)

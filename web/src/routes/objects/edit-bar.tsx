@@ -57,7 +57,7 @@ export function EditBar({
         {more.blocked ? <span className="ml-2 text-warn-strong">{more.blocked}</span> : null}
       </div>
       <div className="ml-auto flex min-w-0 flex-wrap justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={edits.discard}>
+        <Button variant="ghost" onClick={edits.discard}>
           {t(count > 1 ? "draft.discardAll" : "draft.discard")}
         </Button>
         {action}
@@ -65,15 +65,9 @@ export function EditBar({
     </>
   )
   const goTo = (object: string, line: number) => (
-    <Button size="sm" onClick={() => onGoTo(object, line)}>
-      {t("yaml.goToLine", line)}
-    </Button>
+    <Button onClick={() => onGoTo(object, line)}>{t("yaml.goToLine", line)}</Button>
   )
-  const review = (
-    <Button size="sm" onClick={edits.review}>
-      {t("draft.review")}
-    </Button>
-  )
+  const review = <Button onClick={edits.review}>{t("draft.review")}</Button>
   if (matter.type === "refused") {
     const { key, line, message } = matter.refused
     return bar(t("yaml.lineIs", line, t("yaml.refused")), goTo(key, line), { blocked: message })
@@ -102,7 +96,6 @@ export function EditBar({
   return bar(
     title,
     <Button
-      size="sm"
       // The place is known for the text as it was checked.
       disabled={!edits.isSettled(object)}
       onClick={() => editor.current?.correct(problem.from, problem.to, correction)}

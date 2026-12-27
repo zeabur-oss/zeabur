@@ -1,8 +1,11 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 // An object's status and events, the way `kubectl describe` lists them.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isUnread } from "@/api/client"
 import { objectEventsQuery, type ObjectAddress } from "@/api/queries"
@@ -51,19 +54,23 @@ export function ObjectOverview({
   return (
     <div className="flex flex-col gap-6">
       {parts.conditions.length > 0 ? (
-        <Section id="object-conditions" title={t("object.conditions")}>
-          <ol className="flex flex-col" aria-labelledby="object-conditions">
-            {parts.conditions.map((condition) => (
-              <ConditionRow key={condition.type} condition={condition} failed={failed} />
-            ))}
-          </ol>
+        <Section level={3} id="object-conditions" title={t("object.conditions")}>
+          <Card>
+            <ol className="flex flex-col" aria-labelledby="object-conditions">
+              {parts.conditions.map((condition) => (
+                <ConditionRow key={condition.type} condition={condition} failed={failed} />
+              ))}
+            </ol>
+          </Card>
         </Section>
       ) : null}
       <StatusSection parts={parts} name={address.name} />
       <Controls project={project} controls={controls} />
       {address.resource === "events" ? null : (
-        <Section id="object-events" title={t("project.events")}>
-          <ObjectEvents project={project} kind={kind} name={address.name} />
+        <Section level={3} id="object-events" title={t("project.events")}>
+          <Card>
+            <ObjectEvents project={project} kind={kind} name={address.name} />
+          </Card>
         </Section>
       )}
     </div>
@@ -75,30 +82,33 @@ function StatusSection({ parts, name }: { parts: StatusParts; name: string }) {
   const t = useT()
   const reported = parts.conditions.length > 0 || parts.fields.length > 0 || parts.nested
   return !reported ? (
-    <Section id="object-status" title={t("object.status")}>
-      <p className="py-3 text-sm text-muted-foreground">{t("object.noStatus")}</p>
+    <Section level={3} id="object-status" title={t("object.status")}>
+      <p className="py-3 text-sm text-secondary">{t("object.noStatus")}</p>
     </Section>
   ) : parts.fields.length > 0 || parts.nested ? (
-    <Section id="object-status" title={t("object.status")}>
-      <div className="flex flex-col gap-3 border-t border-rule pt-3">
+    <Section level={3} id="object-status" title={t("object.status")}>
+      <Card>
         {parts.fields.length > 0 ? (
-          <dl className="grid grid-cols-pairs gap-x-6 gap-y-1.5 text-sm">
+          <Facts>
             {parts.fields.map(([key, value]) => (
-              <div key={key} className="contents">
-                <dt className="font-mono text-muted-foreground" translate="no">
-                  {key}
-                </dt>
-                <dd className="min-w-0 font-mono break-all" translate="no">
+              <Fact
+                key={key}
+                label={
+                  <span className="font-mono" translate="no">
+                    {key}
+                  </span>
+                }
+              >
+                <span className="font-mono break-all" translate="no">
                   {value}
-                </dd>
-              </div>
+                </span>
+              </Fact>
             ))}
-          </dl>
+          </Facts>
         ) : null}
         {parts.nested ? (
           <Collapsible>
             <CollapsibleTrigger variant="disclosure">
-              <CaretRightIcon aria-hidden="true" />
               {t("object.moreStatus", Object.keys(parts.nested).join(", "))}
             </CollapsibleTrigger>
             <CollapsibleContent>
@@ -110,7 +120,7 @@ function StatusSection({ parts, name }: { parts: StatusParts; name: string }) {
             </CollapsibleContent>
           </Collapsible>
         ) : null}
-      </div>
+      </Card>
     </Section>
   ) : null
 }
@@ -120,62 +130,48 @@ function Controls({ project, controls }: { project: string; controls: Service[] 
   const t = useT()
   if (controls.length === 0) return null
   return (
-    <Section id="object-controls" title={t("object.controls")}>
-      <ul className="flex flex-col" aria-labelledby="object-controls">
-        {controls.map((service) => (
-          <li
-            key={`${service.kind}/${service.name}`}
-            className="flex items-center gap-2.5 border-t border-rule py-2.5 text-sm"
-          >
-            <Link
-              {...serviceLink(project, service)}
-              className="min-w-0 truncate type-mono hover:underline"
-              translate="no"
-            >
-              {service.name}
-            </Link>
-            <span className="shrink-0 type-meta text-muted-foreground">
-              {kindName(t, service.kind)}
-            </span>
-            <ServiceStatus status={statusOf(service)} size="sm" className="ml-auto shrink-0" />
-          </li>
-        ))}
-      </ul>
+    <Section level={3} id="object-controls" title={t("object.controls")}>
+      <Card>
+        <ul className="flex flex-col" aria-labelledby="object-controls">
+          {controls.map((service) => (
+            <ListRow
+              key={`${service.kind}/${service.name}`}
+              title={
+                <Link
+                  {...serviceLink(project, service)}
+                  data-slot="row-link"
+                  className={listRowLinkVariants()}
+                  translate="no"
+                >
+                  {service.name}
+                </Link>
+              }
+              description={kindName(t, service.kind)}
+              meta={<ServiceStatus status={statusOf(service)} />}
+            />
+          ))}
+        </ul>
+      </Card>
     </Section>
-  )
-}
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2" aria-labelledby={id}>
-      <h3 id={id} className="type-meta font-medium text-muted-foreground">
-        {title}
-      </h3>
-      {children}
-    </section>
   )
 }
 
 function ConditionRow({ condition, failed }: { condition: Condition; failed?: string | null }) {
   return (
-    <li className="grid grid-cols-event gap-x-3 border-t border-rule py-3">
-      <StatusDot health={conditionHealth(condition, failed)} className="mt-1.5" />
-      <div className="flex min-w-0 flex-col gap-0.5">
+    <ListRow
+      leading={<StatusDot health={conditionHealth(condition, failed)} />}
+      title={
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm" translate="no">
           <span className="font-semibold">{condition.type}</span>
-          <span className="type-meta text-muted-foreground">{condition.status}</span>
+          <span className="type-meta text-secondary">{condition.status}</span>
           {condition.reason ? (
-            <span className="min-w-0 truncate type-mono text-muted-foreground">
-              {condition.reason}
-            </span>
+            <span className="min-w-0 truncate type-mono text-secondary">{condition.reason}</span>
           ) : null}
         </div>
-        {condition.message ? (
-          <p className="text-sm break-words text-muted-foreground">{condition.message}</p>
-        ) : null}
-      </div>
-      <Ago iso={condition.lastTransitionTime} className="type-meta text-muted-foreground" />
-    </li>
+      }
+      description={condition.message}
+      meta={<Ago iso={condition.lastTransitionTime} />}
+    />
   )
 }
 

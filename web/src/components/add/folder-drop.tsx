@@ -196,10 +196,10 @@ function DropBody({ folder, over }: { folder: Folder; over: boolean }) {
             {t("upload.ready", state.packed.files, formatSize(state.packed.blob.size, locale))}
           </p>
           {state.packed.left > 0 ? (
-            <p className="type-meta text-muted-foreground">{t("upload.left", state.packed.left)}</p>
+            <p className="type-meta text-secondary">{t("upload.left", state.packed.left)}</p>
           ) : null}
         </div>
-        <Button type="button" variant="ghost" size="sm" onClick={folder.clear}>
+        <Button type="button" variant="ghost" onClick={folder.clear}>
           {t("upload.change")}
         </Button>
       </>
@@ -209,7 +209,7 @@ function DropBody({ folder, over }: { folder: Folder; over: boolean }) {
       <ZipIcon aria-hidden="true" className="size-6 text-secondary" />
       <div className="flex max-w-prose flex-col gap-1">
         <p className="text-sm">{over ? t("upload.dropActive") : t("upload.drop")}</p>
-        <p className="type-meta text-muted-foreground">{t("upload.dropNote")}</p>
+        <p className="type-meta text-secondary">{t("upload.dropNote")}</p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <Picker
@@ -243,7 +243,7 @@ function Picker({
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={() => input.current?.click()}>
+      <Button type="button" variant="secondary" onClick={() => input.current?.click()}>
         {icon}
         {label}
       </Button>

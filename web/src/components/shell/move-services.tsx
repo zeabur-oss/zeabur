@@ -86,10 +86,10 @@ export function MoveServices({
           {refusal ? <Problem problem={refusal} /> : null}
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={close}>
+          <Button variant="ghost" onClick={close}>
             {t("edit.cancel")}
           </Button>
-          <Button size="sm" disabled={!ready} onClick={() => void deploy({ title, changes })}>
+          <Button disabled={!ready} onClick={() => void deploy({ title, changes })}>
             {deploying ? <Spinner /> : null}
             {action}
           </Button>

@@ -31,7 +31,11 @@ import { refusedPlaces } from "@/routes/project/data"
 import { rootUnread, type Roots } from "@/routes/objects/roots"
 import { unplacedWords } from "@/routes/objects/words"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
 
 const route = getRouteApi("/projects/$project/objects")
 
@@ -44,11 +48,7 @@ export function CreateObject({ project }: { project: string }) {
   )
     return null
   return (
-    <Link
-      to="/projects/$project/create/yaml"
-      params={{ project }}
-      className={buttonVariants({ size: "sm" })}
-    >
+    <Link to="/projects/$project/create/yaml" params={{ project }} className={buttonVariants()}>
       <PlusIcon aria-hidden="true" data-icon="inline-start" />
       {t("create.button")}
     </Link>
@@ -84,7 +84,7 @@ export function ServicesPage({
         description={t("objects.pick")}
         actions={<CreateObject project={project} />}
       />
-      <PageColumn gap="md" className="mb-16">
+      <PageColumn className="mb-16">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <FilterBox
             value={query}
@@ -174,14 +174,16 @@ function Services({
       <Unusable errors={unread} />
       {services.length === 0 && unread.length > 0 ? null : (
         <Rows id="objects-services" title={t("objects.services")}>
-          {services.length === 0 ? <EmptyLine>{t("objects.noObjects")}</EmptyLine> : null}
+          {services.length === 0 ? (
+            <li>
+              <EmptyLine>{t("objects.noObjects")}</EmptyLine>
+            </li>
+          ) : null}
           {services.map(({ object, key, title, icon, kinds, count }) => (
             <Row
               key={refId(object)}
               link={key ? objectLink(project, key, object) : objectsLink(project, object)}
-              lead={
-                icon ?? <CubeIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-              }
+              lead={icon ?? <CubeIcon aria-hidden="true" className="size-4 text-secondary" />}
               title={title}
               sub={<span translate="no">{t("common.list", kinds)}</span>}
               end={t("objects.count", count)}
@@ -266,14 +268,11 @@ function ObjectRow({
 
 function Rows({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <h2 id={id} className="text-sm font-medium text-main">
-        {title}
-      </h2>
-      <div className="flex flex-col divide-y divide-v2-border overflow-hidden rounded-lg border border-v2-border bg-card">
-        {children}
-      </div>
-    </section>
+    <Section id={id} title={title}>
+      <Card>
+        <ul>{children}</ul>
+      </Card>
+    </Section>
   )
 }
 
@@ -290,22 +289,20 @@ function Row({
   sub: ReactNode
   end: ReactNode
 }) {
-  const inside = (
-    <>
-      {lead}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-sm font-medium text-main">{title}</span>
-        <span className="text-xs wrap-anywhere text-secondary">{sub}</span>
-      </span>
-      <span className="shrink-0 text-xs text-secondary tabular-nums">{end}</span>
-    </>
-  )
-  const row = "flex min-h-14 items-center gap-3 px-4 py-2.5"
-  return link ? (
-    <Link {...link} className={`${row} focus-inset hover:bg-v2-surface-hover`}>
-      {inside}
-    </Link>
-  ) : (
-    <div className={row}>{inside}</div>
+  return (
+    <ListRow
+      leading={lead}
+      title={
+        link ? (
+          <Link {...link} data-slot="row-link" className={listRowLinkVariants()}>
+            {title}
+          </Link>
+        ) : (
+          title
+        )
+      }
+      description={sub}
+      meta={end}
+    />
   )
 }

@@ -2,8 +2,8 @@ import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { EmptyLine } from "@/components/empty-page"
 import { DnsHint } from "@/components/domain-setup"
+import { EmptyLine } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { useGate } from "@/components/gate"
 import type { PlanAsk } from "@/components/plan/planner"
@@ -14,12 +14,14 @@ import { domainEntries, filterDomains, plainFirst, type DomainEntry } from "@/mo
 import type { stagedDomains } from "@/model/draft"
 import { isLongList } from "@/model/lists"
 import { endpointsOf, publicRoutesOf, type Network, type Service } from "@/model/service"
-import { Group, GroupAction, GroupRow } from "@/components/group"
 import { HostDialog } from "@/routes/service/domain-form"
 import { DomainRow, PendingDomain } from "@/routes/service/domain-row"
 import { useDomainStates } from "@/routes/service/domain-states"
 import { Managed } from "@/routes/service/managed"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 interface Props {
   /** Whether the page is the open one: only then the domains are followed. */
@@ -55,19 +57,21 @@ export function PublicDomains(props: Props) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <RefusedKinds errors={refused} />
-      <Group
+      <Section
         id="net-public"
         title={t("net.publicTitle")}
         action={listed > 0 ? <AddButton {...props} inHeader /> : undefined}
       >
-        {isUnread(trace) ? (
-          <div className="px-4 py-2.5">
-            <Problem error={trace.error} />
-          </div>
-        ) : null}
-        {listed === 0 ? <NoDomain {...props} /> : null}
-        {listed > 0 ? <DomainList {...props} entries={entries} stateOf={states.of} /> : null}
-      </Group>
+        <Card>
+          {isUnread(trace) ? (
+            <CardBody>
+              <Problem error={trace.error} />
+            </CardBody>
+          ) : null}
+          {listed === 0 ? <NoDomain {...props} /> : null}
+          {listed > 0 ? <DomainList {...props} entries={entries} stateOf={states.of} /> : null}
+        </Card>
+      </Section>
       {adding === undefined ? null : (
         <HostDialog
           value={adding}
@@ -104,12 +108,12 @@ function AddButton({
   return (
     <Managed tool={managed} gate={gate}>
       {inHeader ? (
-        <GroupAction disabled={disabled} onClick={onAdd}>
-          <PlusIcon aria-hidden="true" className="size-3.5" />
+        <Button variant="secondary" disabled={disabled} onClick={onAdd}>
+          <PlusIcon aria-hidden="true" />
           {t("net.addDomain")}
-        </GroupAction>
+        </Button>
       ) : (
-        <Button variant="secondary" size="sm" disabled={disabled} onClick={onAdd}>
+        <Button variant="secondary" disabled={disabled} onClick={onAdd}>
           {t("net.addDomain")}
         </Button>
       )}
@@ -137,11 +141,11 @@ function DomainList({
   return (
     <>
       {long ? (
-        <div className="px-4 py-3">
+        <CardBody>
           <FilterField value={query} onChange={setQuery} label={t("net.filter")} />
-        </div>
+        </CardBody>
       ) : null}
-      <ul className="divide-y divide-main" aria-label={t("net.publicTitle")}>
+      <ul className="divide-y divide-rule" aria-label={t("net.publicTitle")}>
         {shown.length === 0 && entries.length > 0 ? (
           <li>
             <EmptyLine>{t("net.noMatch")}</EmptyLine>
@@ -162,14 +166,8 @@ function NoDomain(props: Props) {
   const t = useT()
   const reachable = endpointsOf(props.network, props.service).length > 0
   return (
-    <GroupRow
-      title={
-        <span className="font-normal text-secondary">
-          {reachable ? t("net.publicEmpty") : t("net.publicNeedsPrivate")}
-        </span>
-      }
-    >
-      {reachable ? <AddButton {...props} /> : null}
-    </GroupRow>
+    <EmptyLine action={reachable ? <AddButton {...props} /> : null}>
+      {reachable ? t("net.publicEmpty") : t("net.publicNeedsPrivate")}
+    </EmptyLine>
   )
 }

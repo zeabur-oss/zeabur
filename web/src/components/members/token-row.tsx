@@ -38,8 +38,7 @@ export function TokenRow({
       action={
         manage && expired(token.expiresAt, Date.now()) ? (
           <Button
-            size="xs"
-            variant="outline"
+            variant="secondary"
             className="relative z-1"
             aria-label={t("apiTokens.renewTitle", token.name)}
             onClick={onOpen}

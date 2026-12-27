@@ -1,6 +1,6 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { useState, type ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
-import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
+import { FilterField } from "@/components/filter-field"
 
 import {
   countRows,
@@ -14,7 +14,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
-import { TableContainer } from "@zeabur-oss/design-system/components/table"
+
 import { useT, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -63,20 +63,9 @@ export function PlanGroups({
   return (
     <div className="flex flex-col gap-3">
       {total >= FILTER_FROM ? (
-        <label className="flex h-8 w-full items-center gap-2 rounded-lg border bg-background px-2.5 focus-within:border-ring sm:w-64">
-          <MagnifyingGlassIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("plan.filter")}
-            className="w-full bg-transparent text-sm outline-none"
-          />
-        </label>
+        <FilterField value={query} onChange={setQuery} label={t("plan.filter")} />
       ) : null}
-      {shown.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("plan.noMatch")}</p>
-      ) : null}
+      {shown.length === 0 ? <p className="text-sm text-secondary">{t("plan.noMatch")}</p> : null}
       {shown.map((group) => {
         const heading = group.object !== lastObject ? group.object : undefined
         lastObject = group.object
@@ -99,9 +88,8 @@ export function PlanGroups({
               }
             >
               <CollapsibleTrigger variant="disclosure">
-                <CaretRightIcon aria-hidden="true" />
                 <span className="font-medium text-main">{group.title}</span>
-                <span className="ml-1 text-muted-foreground tabular-nums">{group.meta}</span>
+                <span className="ml-1 text-secondary tabular-nums">{group.meta}</span>
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="pt-2">
@@ -119,7 +107,7 @@ export function PlanGroups({
 function RowsTable({ head, rows, joiner }: { head: string[]; rows: Row[]; joiner?: ReactNode }) {
   const columns = head.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
   return (
-    <TableContainer>
+    <Card>
       <div role="table" className="max-h-80 overflow-y-auto text-sm">
         <div
           role="row"
@@ -146,7 +134,7 @@ function RowsTable({ head, rows, joiner }: { head: string[]; rows: Row[]; joiner
                 <span role="cell" className="flex min-w-0 items-baseline gap-1.5">
                   {first}
                 </span>
-                <div className="flex min-w-0 items-baseline gap-2 text-muted-foreground sm:contents sm:text-main">
+                <div className="flex min-w-0 items-baseline gap-2 text-secondary sm:contents sm:text-main">
                   {rest.map((cell, i) => (
                     <span key={i} className="contents">
                       {i > 0 && joiner ? (
@@ -165,22 +153,21 @@ function RowsTable({ head, rows, joiner }: { head: string[]; rows: Row[]; joiner
           })}
         </div>
       </div>
-    </TableContainer>
+    </Card>
   )
 }
 
 const sign: Record<RowKind, string> = { removed: "−", changed: "~", added: "+" }
 const signTone: Record<RowKind, string> = {
   removed: "text-warn-strong",
-  changed: "text-muted-foreground",
+  changed: "text-secondary",
   added: "text-ok-strong",
 }
 
 function Value({ value }: { value?: string }) {
   const t = useT()
-  if (value === undefined) return <span className="text-muted-foreground">—</span>
-  if (value === HIDDEN)
-    return <span className="text-muted-foreground italic">{t("plan.hidden")}</span>
+  if (value === undefined) return <span className="text-secondary">—</span>
+  if (value === HIDDEN) return <span className="text-secondary italic">{t("plan.hidden")}</span>
   return (
     <span className="font-mono text-xs" translate="no" title={value}>
       {value === "" ? '""' : value}

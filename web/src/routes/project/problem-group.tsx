@@ -1,3 +1,4 @@
+import { Collapsible, CollapsibleTrigger } from "@zeabur-oss/design-system/components/collapsible"
 import { Link } from "@tanstack/react-router"
 import { Fragment, useState } from "react"
 
@@ -49,7 +50,7 @@ export function ProblemGroupRow({
     >
       <Link
         {...actionLink(project, first, { ...action, pod })}
-        className={buttonVariants({ variant: "outline", size: "sm" })}
+        className={buttonVariants({ variant: "secondary" })}
       >
         {t(action.label)}
       </Link>
@@ -69,7 +70,7 @@ function ServiceNames({ project, services }: { project: string; services: Servic
           {i > 0 ? t("common.sep") : null}
           <Link
             {...serviceLink(project, service)}
-            className="hover:text-foreground hover:underline"
+            className="hover:text-main hover:underline"
             translate="no"
           >
             {serviceTitle(service)}
@@ -77,14 +78,15 @@ function ServiceNames({ project, services }: { project: string; services: Servic
         </Fragment>
       ))}
       {hidden > 0 ? (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          aria-label={t("attention.moreOf", hidden)}
-          className="ml-1.5 rounded hover:text-foreground hover:underline"
+        <Collapsible
+          open={expanded}
+          onOpenChange={setExpanded}
+          render={<span className="inline-flex" />}
         >
-          {t("attention.more", hidden)}
-        </button>
+          <CollapsibleTrigger aria-label={t("attention.moreOf", hidden)}>
+            {t("attention.more", hidden)}
+          </CollapsibleTrigger>
+        </Collapsible>
       ) : null}
     </span>
   )

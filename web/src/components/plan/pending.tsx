@@ -1,6 +1,7 @@
 // What a review shows while its code loads (plan-dialog.tsx is a chunk of its own), so Save
 // answers at once, and the code's preload for when the page is idle.
 import { createPortal } from "react-dom"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
 import { Spinner } from "@zeabur-oss/design-system/components/spinner"
 import { useEffect } from "react"
 
@@ -18,12 +19,10 @@ export function PlanDialogPending({ title, onClose }: { title: string; onClose: 
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
-          <Button size="sm" disabled>
-            {t("plan.apply")}
-          </Button>
+          <Button disabled>{t("plan.apply")}</Button>
         </>
       }
     >
@@ -37,7 +36,7 @@ export function RestartPending({ point }: { point?: { x: number; y: number } }) 
   return createPortal(
     <div
       role="status"
-      className="fixed z-popup flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-lg border bg-card p-2 type-meta shadow-sm left-(--x) top-(--y)"
+      className="fixed z-popup -translate-x-1/2 -translate-y-1/2 left-(--x) top-(--y)"
       style={{
         "--x":
           Math.max(100, Math.min(window.innerWidth - 100, point?.x ?? window.innerWidth / 2)) +
@@ -47,8 +46,14 @@ export function RestartPending({ point }: { point?: { x: number; y: number } }) 
           "px",
       }}
     >
-      <Spinner />
-      {t("plan.planning")}
+      <Card>
+        <CardBody>
+          <span className="flex items-center gap-2 type-meta">
+            <Spinner />
+            {t("plan.planning")}
+          </span>
+        </CardBody>
+      </Card>
     </div>,
     document.body,
   )

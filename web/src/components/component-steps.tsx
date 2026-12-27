@@ -1,9 +1,18 @@
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { Card } from "@zeabur-oss/design-system/components/card"
 // What an install or a removal writes, step by step, and its health checks.
 import { useEffect, useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { KubeWarnings } from "@/components/plan/kube-warnings"
-import { Sheet } from "@/components/section"
+
 import { StatusPill } from "@/components/status"
 import { YamlBlock } from "@/components/yaml"
 import { useI18n, useT } from "@/i18n"
@@ -23,27 +32,25 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
   const t = useT()
   return (
     <div className="flex flex-col gap-5">
-      <section className="flex flex-col gap-2">
-        <h3 className="type-body font-medium text-main">{t("components.steps")}</h3>
-        <Sheet>
-          <ol className="divide-y divide-v2-border">
+      <Section level={3} title={t("components.steps")}>
+        <Card>
+          <ol className="divide-y divide-rule">
             {plan.steps.map((step) => (
               <Step key={step.id} step={step} removal={plan.action === "remove"} />
             ))}
           </ol>
-        </Sheet>
-      </section>
+        </Card>
+      </Section>
       {plan.checks.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <h3 className="type-body font-medium text-main">{t("components.checks")}</h3>
-          <Sheet>
-            <ul className="divide-y divide-v2-border">
+        <Section level={3} title={t("components.checks")}>
+          <Card>
+            <ul className="divide-y divide-rule">
               {plan.checks.map((check) => (
                 <Check key={`${check.component}/${check.name}`} check={check} />
               ))}
             </ul>
-          </Sheet>
-        </section>
+          </Card>
+        </Section>
       ) : null}
     </div>
   )
@@ -52,31 +59,35 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
 function Step({ step, removal }: { step: Schemas.ComponentStep; removal: boolean }) {
   const t = useT()
   return (
-    <li className="flex flex-col gap-2 px-5 py-3 type-body">
-      <div className="flex items-center justify-between gap-3">
-        <span className="min-w-0 font-medium break-words text-main" translate="no">
-          {step.component}
-          {step.component === step.release ? null : t("common.sep") + step.release}
-        </span>
-        <StatusPill health={health[step.state]} size="sm">
-          {t(`components.state.${step.state}`)}
-        </StatusPill>
-      </div>
-      {step.message ? (
-        <p className="type-meta text-pretty break-words text-destructive">{step.message}</p>
-      ) : null}
-      <StepProgress step={step} removal={removal} />
-      {step.chart ? <ChartState chart={step.chart} /> : null}
-      <ul className="flex flex-col gap-1 text-secondary">
-        {step.writes.map((write) => (
-          <StepWrite
-            key={`${write.namespace ?? ""}/${write.kind}/${write.name}`}
-            write={write}
-            removal={removal}
-          />
-        ))}
-      </ul>
-    </li>
+    <ListRow
+      title={
+        <div className="flex items-center justify-between gap-3">
+          <span className="min-w-0 font-medium break-words text-main" translate="no">
+            {step.component}
+            {step.component === step.release ? null : t("common.sep") + step.release}
+          </span>
+          <StatusPill health={health[step.state]}>{t(`components.state.${step.state}`)}</StatusPill>
+        </div>
+      }
+      description={
+        <div className="flex flex-col gap-1">
+          {step.message ? (
+            <p className="type-meta text-pretty break-words text-destructive">{step.message}</p>
+          ) : null}
+          <StepProgress step={step} removal={removal} />
+          {step.chart ? <ChartState chart={step.chart} /> : null}
+          <ul className="flex flex-col gap-1 text-secondary">
+            {step.writes.map((write) => (
+              <StepWrite
+                key={`${write.namespace ?? ""}/${write.kind}/${write.name}`}
+                write={write}
+                removal={removal}
+              />
+            ))}
+          </ul>
+        </div>
+      }
+    />
   )
 }
 
@@ -106,12 +117,14 @@ function StepWrite({ write, removal }: { write: Schemas.ObjectWrite; removal: bo
   return (
     <li className="flex flex-col gap-1">
       {write.yaml ? (
-        <details>
-          <summary className="cursor-pointer">
+        <Collapsible>
+          <CollapsibleTrigger>
             <Written write={write} removal={removal} />
-          </summary>
-          <YamlBlock yaml={write.yaml} label={`${write.kind}/${write.name}`} className="mt-2" />
-        </details>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <YamlBlock yaml={write.yaml} label={`${write.kind}/${write.name}`} className="mt-2" />
+          </CollapsibleContent>
+        </Collapsible>
       ) : (
         <span>
           <Written write={write} removal={removal} />
@@ -152,26 +165,22 @@ function ChartState({
 }) {
   const { t, locale } = useI18n()
   return (
-    <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 type-meta">
+    <Facts>
       {job ? (
-        <>
-          <dt className="text-secondary">{t("components.chart.job")}</dt>
-          <dd>
-            <span className="type-mono break-all" translate="no">
-              {job.name}
-            </span>
-            {job.failedAt ? t("common.sep") + formatTime(job.failedAt, locale) : null}
-          </dd>
-        </>
+        <Fact label={t("components.chart.job")}>
+          <span className="type-mono break-all" translate="no">
+            {job.name}
+          </span>
+          {job.failedAt ? t("common.sep") + formatTime(job.failedAt, locale) : null}
+        </Fact>
       ) : null}
       {release ? <ReleaseStatus release={release} /> : null}
       {workloads > 0 ? (
-        <>
-          <dt className="text-secondary">{t("components.chart.workloads")}</dt>
-          <dd>{t("components.chart.ready", readyWorkloads, workloads)}</dd>
-        </>
+        <Fact label={t("components.chart.workloads")}>
+          {t("components.chart.ready", readyWorkloads, workloads)}
+        </Fact>
       ) : null}
-    </dl>
+    </Facts>
   )
 }
 
@@ -186,16 +195,13 @@ function ReleaseStatus({ release }: { release: Schemas.HelmRecord }) {
   const { t, locale } = useI18n()
   const { status, changedAt, revision } = release
   return (
-    <>
-      <dt className="text-secondary">{t("components.chart.release")}</dt>
-      <dd>
-        {[
-          t("components.chart.revision", revision),
-          known(status) ? t(releaseWords[status]) : status,
-          ...(changedAt ? [t("components.chart.changedAt", formatTime(changedAt, locale))] : []),
-        ].join(t("common.sep"))}
-      </dd>
-    </>
+    <Fact label={t("components.chart.release")}>
+      {[
+        t("components.chart.revision", revision),
+        known(status) ? t(releaseWords[status]) : status,
+        ...(changedAt ? [t("components.chart.changedAt", formatTime(changedAt, locale))] : []),
+      ].join(t("common.sep"))}
+    </Fact>
   )
 }
 
@@ -212,24 +218,30 @@ function Check({ check }: { check: Schemas.ComponentCheck }) {
   const late =
     waiting && waitingSince !== undefined && now - waitingSince > check.timeoutSeconds * 1000
   return (
-    <li className="flex flex-col gap-1 px-5 py-3">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 type-mono" translate="no">
-          {check.name}
-        </span>
-        <StatusPill health={health[check.state]} size="sm">
-          {t(`components.state.${check.state}`)}
-        </StatusPill>
-      </div>
-      {check.message ? (
-        <p className="type-meta text-pretty break-words text-destructive" translate="no">
-          {check.message}
-        </p>
-      ) : null}
-      <WaitsFor awaited={check.waitsFor} />
-      {late || check.state === "failed" ? (
-        <p className="type-meta text-pretty text-secondary">{check.advice}</p>
-      ) : null}
-    </li>
+    <ListRow
+      title={
+        <div className="flex items-center justify-between gap-3">
+          <span className="min-w-0 flex-1 type-mono" translate="no">
+            {check.name}
+          </span>
+          <StatusPill health={health[check.state]}>
+            {t(`components.state.${check.state}`)}
+          </StatusPill>
+        </div>
+      }
+      description={
+        <div className="flex flex-col gap-1">
+          {check.message ? (
+            <p className="type-meta text-pretty break-words text-destructive" translate="no">
+              {check.message}
+            </p>
+          ) : null}
+          <WaitsFor awaited={check.waitsFor} />
+          {late || check.state === "failed" ? (
+            <p className="type-meta text-pretty text-secondary">{check.advice}</p>
+          ) : null}
+        </div>
+      }
+    />
   )
 }

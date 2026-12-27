@@ -14,40 +14,6 @@ import { formatAgo, formatTime } from "@/lib/format"
 import { useCopied } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 
-export function Panel({
-  title,
-  action,
-  children,
-  className,
-  bodyClassName,
-  id,
-}: {
-  title: ReactNode
-  action?: ReactNode
-  children: ReactNode
-  className?: string
-  bodyClassName?: string
-  id?: string
-}) {
-  return (
-    <section
-      aria-labelledby={id}
-      className={cn(
-        "flex min-w-0 flex-col overflow-hidden rounded-xl border border-v2-border bg-card",
-        className,
-      )}
-    >
-      <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-v2-border px-5 py-2">
-        <h2 id={id} className="max-w-full shrink-0 truncate text-sm font-medium">
-          {title}
-        </h2>
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">{action}</div>
-      </header>
-      <div className={cn("flex-1 px-5 py-4", bodyClassName)}>{children}</div>
-    </section>
-  )
-}
-
 export function Ago({ iso, className }: { iso?: string | null; className?: string }) {
   const { locale } = useI18n()
   if (!iso) return <span className={className}>—</span>
@@ -77,8 +43,8 @@ export function CopyButton({
   const text = async () => (typeof value === "string" ? value : await value())
   return (
     <Button
-      variant="muted"
-      size="icon-xs"
+      variant="ghost"
+      icon
       className={className}
       onClick={(event) => {
         event.stopPropagation()
@@ -106,7 +72,7 @@ export function Hint({
       <button
         type="button"
         aria-label={label}
-        className="inline-flex size-4 shrink-0 cursor-help hit-area items-center justify-center rounded-md align-glyph-middle text-muted-foreground hover:text-foreground"
+        className="inline-flex size-4 shrink-0 cursor-help hit-area items-center justify-center rounded-md align-glyph-middle text-secondary hover:text-main"
       >
         <Icon className="size-3.5" aria-hidden="true" />
       </button>
@@ -161,7 +127,7 @@ export function Histogram({
         })}
       </div>
       {labels ? (
-        <div className="flex justify-between type-nano text-muted-foreground tabular-nums">
+        <div className="flex justify-between type-nano text-secondary tabular-nums">
           <span>{labels[0]}</span>
           <span>{labels[1]}</span>
         </div>
@@ -177,7 +143,8 @@ export function Segmented<T extends string>({
   label,
 }: {
   value: T
-  options: { value: T; label: ReactNode }[]
+  /** An option with an `icon` shows only that, and its label is what a screen reader says. */
+  options: ({ value: T } & ({ label: ReactNode } | { icon: ReactNode; label: string }))[]
   onChange: (value: T) => void
   label: string
 }) {
@@ -190,15 +157,25 @@ export function Segmented<T extends string>({
         const choice = options.find((option) => option.value === next[0])
         if (choice) onChange(choice.value)
       }}
-      variant="segmented"
-      spacing={0}
       className="shrink-0"
     >
-      {options.map((option) => (
-        <ToggleGroupItem key={option.value} value={option.value} size="sm" className="h-6.5">
-          {option.label}
-        </ToggleGroupItem>
-      ))}
+      {options.map((option) =>
+        "icon" in option ? (
+          <ToggleGroupItem
+            key={option.value}
+            value={option.value}
+            icon
+            aria-label={option.label}
+            title={option.label}
+          >
+            {option.icon}
+          </ToggleGroupItem>
+        ) : (
+          <ToggleGroupItem key={option.value} value={option.value}>
+            {option.label}
+          </ToggleGroupItem>
+        ),
+      )}
     </ToggleGroup>
   )
 }
@@ -226,7 +203,7 @@ export function ManagedTip({
 /** A shell command to copy. */
 export function Command({ text }: { text: string }) {
   return (
-    <div className="relative min-w-0 rounded-lg border bg-muted/30">
+    <div className="relative min-w-0 rounded-md bg-muted/30">
       <CopyButton value={text} className="absolute top-2 right-2" />
       <CommandText text={text} className="pr-12" />
     </div>
@@ -246,15 +223,25 @@ export function CommandText({ text, className }: { text: string; className?: str
 }
 
 /** A small link-like button to the rest of something, such as another tab. */
-export function More({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+export function More({
+  onClick,
+  render,
+  edge = "end",
+  children,
+}: {
+  edge?: "start" | "end"
+  children: ReactNode
+} & ({ onClick: () => void; render?: never } | { render: ReactElement; onClick?: never })) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      className={edge === "start" ? "-ms-3" : "-me-3"}
+      nativeButton={!render}
+      render={render}
       onClick={onClick}
-      className="flex shrink-0 items-center gap-0.5 rounded text-xs font-medium whitespace-nowrap text-secondary hover:text-main"
     >
       {children}
-      <CaretRightIcon className="size-3.5" aria-hidden="true" />
-    </button>
+      <CaretRightIcon aria-hidden="true" />
+    </Button>
   )
 }

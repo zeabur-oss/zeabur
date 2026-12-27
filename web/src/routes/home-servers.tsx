@@ -1,7 +1,9 @@
+import { CardBody, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
 import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
-import { FoldedRows, Section } from "@/components/section"
 import { ServerState } from "@/components/server-state"
 import { useT } from "@/i18n"
 import { barLimits, nodeFill } from "@/model/node-health"
@@ -33,23 +35,27 @@ export function HomeServers({ nodes }: { nodes: readonly NodeView[] }) {
         </Link>
       }
     >
-      <div className="@container">
+      <Card className="@container">
         <FoldedRows items={byRoom(nodes)} limit={SERVERS_SHOWN} keyOf={(node) => node.id}>
           {(node) => <ServerRow node={node} />}
         </FoldedRows>
-      </div>
+      </Card>
     </Section>
   )
 }
 
 function ServerRow({ node }: { node: NodeView }) {
   return (
-    <div className="relative grid grid-cols-2 items-center gap-x-6 gap-y-2 px-5 py-3 type-body hover:bg-v2-surface-hover @3xl:grid-cols-home-server">
-      <ServerLink name={node.name} />
-      <ServerState node={node} className="justify-self-end @3xl:justify-self-start" />
-      <Meter node={node} room="memory" />
-      <Meter node={node} room="disk" />
-    </div>
+    <li className="relative hover:bg-hover">
+      <CardBody>
+        <div className="grid grid-cols-2 items-center gap-x-6 gap-y-2 type-body @3xl:grid-cols-home-server">
+          <ServerLink name={node.name} />
+          <ServerState node={node} className="justify-self-end @3xl:justify-self-start" />
+          <Meter node={node} room="memory" />
+          <Meter node={node} room="disk" />
+        </div>
+      </CardBody>
+    </li>
   )
 }
 
@@ -70,7 +76,7 @@ function Meter({ node, room }: { node: NodeView; room: "memory" | "disk" }) {
             to="/cluster/servers/$server"
             params={{ server: node.name }}
             aria-label={`${label}${t("common.colon")}${text.amounts(room, fill)}`}
-            className="relative z-1 flex h-5 min-w-0 flex-1 items-center rounded"
+            className="relative z-1 flex min-w-0 flex-1 items-center rounded"
           >
             {bar}
           </Link>

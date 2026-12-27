@@ -19,7 +19,7 @@ export function DocsLink({
       href={docsUrl(locale, page, anchor)}
       target="_blank"
       rel="noreferrer noopener"
-      className="inline-flex items-center gap-1 self-start type-meta text-muted-foreground hover:text-foreground"
+      className="inline-flex items-center gap-1 self-start type-meta text-secondary hover:text-main"
     >
       {children}
       <ArrowSquareOutIcon className="size-3" aria-hidden="true" />

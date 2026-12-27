@@ -42,6 +42,7 @@ import { Since, useNewVersion, useRollBack } from "@/routes/service/status-card"
 import { useTaskActions, zoned } from "@/routes/service/task-runs"
 import { BarAddress, BarAside, BarButton, PhoneItems } from "@/routes/store/bar"
 import { YamlItem } from "@/routes/store/shell"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,
@@ -111,13 +112,13 @@ export function ServiceAddress({
       />
       {more.length > 0 ? (
         <BarAside>
-          <button
-            type="button"
-            className="rounded-sm hover:text-main hover:underline"
+          <Button
+            variant="ghost"
+
             onClick={() => onTab("networking")}
           >
             {t("services.moreDomains", more.length)}
-          </button>
+          </Button>
         </BarAside>
       ) : null}
     </>
@@ -316,7 +317,7 @@ function ServiceMenu({
             <Button
               ref={button}
               variant="secondary"
-              size="icon"
+              icon
               className="max-sm:order-last"
               aria-label={t("service.more")}
             />
@@ -398,7 +399,7 @@ function DeleteItem({
   const { tool } = service.provenance
   if (!gate.open) return null
   const item = (
-    <MenuItem disabled={Boolean(tool)} onClick={onDelete}>
+    <MenuItem tone="destructive" disabled={Boolean(tool)} onClick={onDelete}>
       <TrashIcon aria-hidden="true" />
       {t("service.delete")}
     </MenuItem>

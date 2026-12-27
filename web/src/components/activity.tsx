@@ -91,11 +91,11 @@ function Row({ item: { at, title, meta, kind } }: { item: Happened }) {
       </span>
       <span
         aria-hidden="true"
-        className="relative flex w-6 shrink-0 justify-center before:absolute before:top-6 before:-bottom-4 before:border-l before:border-main group-last/row:before:hidden"
+        className="relative flex w-6 shrink-0 justify-center before:absolute before:top-6 before:-bottom-4 before:border-l before:border-rule group-last/row:before:hidden"
       >
         <span
           className={cn(
-            "flex size-6 items-center justify-center rounded-full border border-main bg-card text-secondary",
+            "flex size-6 items-center justify-center rounded-full border border-border bg-card text-secondary",
             className,
           )}
         >

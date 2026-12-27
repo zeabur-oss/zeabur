@@ -1,3 +1,6 @@
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { StatusDot } from "@/components/status"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
@@ -5,7 +8,7 @@ import { useLogsReadable } from "@/api/logs-access"
 import { Reach } from "@/components/cluster-problem"
 import { actionLink, diagnosisAction } from "@/components/diagnoses"
 import { FixerLine } from "@/components/origin"
-import { Entry } from "@/components/section"
+
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useSentence, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
@@ -25,36 +28,44 @@ export function ServiceProblem({ problem, title }: { problem: ListedProblem; tit
   const { origin, fixer } = originOf(problem.diagnosis)
   const many = problem.services.length > 1
   return (
-    <Entry
-      health={problem.diagnosis.severity}
+    <ListRow
+      as="div"
+      leading={<StatusDot health={problem.diagnosis.severity} />}
       title={
         many ? (
           problemCause(t, problem)
         ) : (
-          <Link {...serviceLink(project, first)} className="hover:underline">
+          <Link
+            {...serviceLink(project, first)}
+            data-slot="row-link"
+            className={listRowLinkVariants()}
+          >
             {problemCause(t, problem)}
           </Link>
         )
       }
-      action={<ProblemStep diagnosis={problem.diagnosis} service={first} />}
-    >
-      <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 type-meta text-secondary">
-        <Link
-          to="/projects/$project"
-          params={{ project }}
-          className="max-w-full truncate hover:text-main hover:underline"
-          translate="no"
-        >
-          {title}
-        </Link>
-        <span className="line-clamp-2">
-          {origin === "unknown" ? write(problem.diagnosis.why) : t(`origin.${origin}`)}
-        </span>
-        {!many && first.restarts > 0 ? <span>{t("pod.restarts", first.restarts)}</span> : null}
-        <FixerLine fixer={fixer} />
-      </p>
-      {many ? <Reach problem={problem} showProject={false} /> : null}
-    </Entry>
+      actions={<ProblemStep diagnosis={problem.diagnosis} service={first} />}
+      description={
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+            <Link
+              to="/projects/$project"
+              params={{ project }}
+              className="max-w-full truncate hover:text-main hover:underline"
+              translate="no"
+            >
+              {title}
+            </Link>
+            <span className="line-clamp-2">
+              {origin === "unknown" ? write(problem.diagnosis.why) : t(`origin.${origin}`)}
+            </span>
+            {!many && first.restarts > 0 ? <span>{t("pod.restarts", first.restarts)}</span> : null}
+            <FixerLine fixer={fixer} />
+          </p>
+          {many ? <Reach problem={problem} showProject={false} /> : null}
+        </div>
+      }
+    />
   )
 }
 
@@ -72,7 +83,7 @@ function ProblemStep({
   return (
     <Link
       {...actionLink(project, service, step)}
-      className={buttonVariants({ variant: "outline", size: "sm" })}
+      className={buttonVariants({ variant: "secondary" })}
     >
       {t(step.label)}
     </Link>

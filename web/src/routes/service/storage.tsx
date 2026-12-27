@@ -335,7 +335,7 @@ function DiskRow(props: DiskRowProps) {
       }
     >
       {row.removed ? (
-        <Button variant="ghost" size="sm" onClick={onUndo}>
+        <Button variant="ghost" className="-me-3" onClick={onUndo}>
           {t("vars.undo")}
         </Button>
       ) : (
@@ -422,9 +422,7 @@ function DiskLines({ row, mount, disk }: { row: VolumeRow; mount: Mount; disk: D
       <DraftLine row={row} />
       <span>{t("disk.about", about)}</span>
       {mount.status && mount.status !== "Bound" ? (
-        <StatusPill health="warn" size="sm">
-          {phaseWord(mount.status, t)}
-        </StatusPill>
+        <StatusPill health="warn">{phaseWord(mount.status, t)}</StatusPill>
       ) : null}
       {missing ? <span className="text-warn-strong">{missing}</span> : null}
       {note ? (

@@ -2,7 +2,11 @@
 // first page load.
 import { lazy, Suspense, useEffect } from "react"
 
-import { Dialog, DialogContent, DialogTitle } from "@zeabur-oss/design-system/components/dialog"
+import {
+  Dialog,
+  CommandDialogContent,
+  DialogTitle,
+} from "@zeabur-oss/design-system/components/dialog"
 import { useT } from "@/i18n"
 import { palette } from "@/lib/stores"
 
@@ -37,12 +41,12 @@ export function CommandPalette() {
 
   return (
     <Dialog open={open} onOpenChange={(next) => palette.set(next)}>
-      <DialogContent aria-describedby={undefined} position="top">
+      <CommandDialogContent aria-describedby={undefined}>
         <DialogTitle className="sr-only">{t("palette.title")}</DialogTitle>
         <Suspense fallback={<PaletteFallback />}>
           <PaletteBody />
         </Suspense>
-      </DialogContent>
+      </CommandDialogContent>
     </Dialog>
   )
 }

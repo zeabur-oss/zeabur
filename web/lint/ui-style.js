@@ -1,6 +1,7 @@
 // The styles and copy patterns the web interface has given up (web/DESIGN.md): all-caps labels,
 // wide letter-spacing, gradients, glass, Phosphor's `duotone` weight, focus rings and second
-// focus outlines; a Kubernetes kind after a heading (`kube=`); a middle dot that joins facts.
+// focus outlines; a Kubernetes kind after a heading (`kube=`); a middle dot that joins facts; a
+// height or a card that is not the design system's.
 
 const BANNED = /^(uppercase|tracking-wider|tracking-widest|bg-gradient-.*|backdrop-blur.*)$/
 const FOCUS_RING = /(^|:)(focus-visible|focus|focus-within):-?(ring|outline)(-|$)/
@@ -82,6 +83,7 @@ function definitionOf(context, node) {
   return undefined
 }
 
+// The plain name of an attribute or an element.
 function attributeName(node) {
   return node.name.type === "JSXIdentifier" ? node.name.name : null
 }
@@ -150,6 +152,65 @@ const noBannedClass = {
       TemplateElement: checkText,
       "Program:exit"() {
         for (const identifier of named) textNodesIn(context, identifier).forEach(report)
+      },
+    }
+  },
+}
+
+// The tokens of an element's `className`, without their `sm:` or `hover:` part.
+function classesOf(context, node) {
+  const attribute = node.attributes.find(
+    (a) => a.type === "JSXAttribute" && attributeName(a) === "className",
+  )
+  return textNodesIn(context, attribute?.value)
+    .flatMap((text) => textOf(text).split(/\s+/))
+    .map((token) => token.slice(token.lastIndexOf(":") + 1))
+}
+
+const CONTROLS = new Set(["a", "button", "input", "Link", "select", "textarea"])
+const CONTROL_HEIGHT = /^h-(control|[6-9]|1[0-2])(\.5)?$/
+
+const noOwnControlHeight = {
+  meta: {
+    type: "problem",
+    docs: { description: "Disallow a height of its own on a link, a button or a field." },
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (!CONTROLS.has(node.name.name)) return
+        const height = classesOf(context, node).find((token) => CONTROL_HEIGHT.test(token))
+        if (height && height !== "h-control")
+          context.report({
+            node,
+            message: `\`${height}\`: every control is \`h-control\` high. Use the design system's component, or \`h-control\` (web/DESIGN.md).`,
+          })
+      },
+    }
+  },
+}
+
+const isHtml = (node) => /^[a-z]/.test(attributeName(node) ?? "")
+
+const isFrame = (classes) =>
+  classes.includes("border") &&
+  classes.includes("bg-card") &&
+  classes.some((token) => /^rounded(-(?!full$)|$)/.test(token))
+
+const noOwnFrame = {
+  meta: {
+    type: "problem",
+    docs: { description: "Disallow a card built from its border, corners and background." },
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (isHtml(node) && isFrame(classesOf(context, node)))
+          context.report({
+            node,
+            message:
+              "Use `Card` of the design system instead of a frame of its own (web/DESIGN.md).",
+          })
       },
     }
   },
@@ -246,6 +307,8 @@ export default {
     "no-banned-class": noBannedClass,
     "no-kube-heading": noKubeHeading,
     "no-middle-dot": noMiddleDot,
+    "no-own-control-height": noOwnControlHeight,
+    "no-own-frame": noOwnFrame,
     "no-translation-key-suffix": noTranslationKeySuffix,
   },
 }

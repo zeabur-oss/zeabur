@@ -1,6 +1,7 @@
+import { CollapsibleTrigger, Collapsible } from "@zeabur-oss/design-system/components/collapsible"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import SquaresFourIcon from "~icons/ph/squares-four"
 
@@ -18,11 +19,8 @@ import { remembered } from "@/lib/stores"
 import { diskShare, memoryUsed } from "@/model/node-health"
 import { Forbidden, NotListed } from "@/routes/cluster/forbidden"
 import { ApiServerRow } from "@/routes/cluster/health"
-import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
 import { ServerCards, ServerList } from "@/routes/cluster/server-card"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 
 type NodeView = Schemas.NodeView
 
@@ -37,27 +35,29 @@ export function ServersSection() {
   const nodes = useQuery(nodesQuery)
   const several = nodes.data && nodes.data.items.length > 1 ? nodes.data : undefined
   return (
-    <Section
-      id="cluster-nodes"
-      title={t("cluster.nodes")}
-      count={several && <Together data={several} />}
-      action={
-        nodes.data && (
-          <div className="flex items-center gap-2">
-            {several ? <ViewSwitch /> : null}
-            <AddServer nodes={nodes.data.items} />
-          </div>
-        )
-      }
-    >
-      {nodes.isPending ? (
-        <LoadingRows label={t("common.loading")} rows={2} />
-      ) : isUnread(nodes) ? (
-        <NotListed error={nodes.error} what={t("cluster.whatNodes")} resource="nodes" />
-      ) : (
-        <Servers data={nodes.data} />
-      )}
-    </Section>
+    <div id="cluster-nodes" className="scroll-mt-6">
+      <Section
+        id="cluster-nodes-title"
+        title={t("cluster.nodes")}
+        count={several && <Together data={several} />}
+        action={
+          nodes.data && (
+            <div className="flex items-center gap-2">
+              {several ? <ViewSwitch /> : null}
+              <AddServer nodes={nodes.data.items} />
+            </div>
+          )
+        }
+      >
+        {nodes.isPending ? (
+          <LoadingRows label={t("common.loading")} rows={2} />
+        ) : isUnread(nodes) ? (
+          <NotListed error={nodes.error} what={t("cluster.whatNodes")} resource="nodes" />
+        ) : (
+          <Servers data={nodes.data} />
+        )}
+      </Section>
+    </div>
   )
 }
 
@@ -77,16 +77,23 @@ function ViewSwitch() {
   const t = useT()
   const list = asList.useValue()
   return (
-    <Tabs value={list ? "list" : "cards"} onValueChange={(v) => asList.set(v === "list")}>
-      <TabsList aria-label={t("cluster.serversView")}>
-        <TabsTrigger value="cards" aria-label={t("cluster.viewCards")}>
-          <SquaresFourIcon aria-hidden="true" />
-        </TabsTrigger>
-        <TabsTrigger value="list" aria-label={t("cluster.viewList")}>
-          <ListBulletsIcon aria-hidden="true" />
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
+    <Segmented
+      label={t("cluster.serversView")}
+      value={list ? "list" : "cards"}
+      onChange={(v) => asList.set(v === "list")}
+      options={[
+        {
+          value: "cards",
+          icon: <SquaresFourIcon aria-hidden="true" />,
+          label: t("cluster.viewCards"),
+        },
+        {
+          value: "list",
+          icon: <ListBulletsIcon aria-hidden="true" />,
+          label: t("cluster.viewList"),
+        },
+      ]}
+    />
   )
 }
 
@@ -142,12 +149,11 @@ function ManyServers({ data }: { data: Schemas.NodeList }) {
         <Shown nodes={all ? found : found.slice(0, ROWS_SHOWN)} />
       )}
       {found.length > ROWS_SHOWN ? (
-        <div>
-          <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
-            <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
+        <Collapsible open={all} onOpenChange={setAll}>
+          <CollapsibleTrigger>
             {all ? t("cluster.fewer") : t("cluster.more", found.length - ROWS_SHOWN)}
-          </Button>
-        </div>
+          </CollapsibleTrigger>
+        </Collapsible>
       ) : null}
     </>
   )

@@ -14,15 +14,15 @@ export function ConnectButton({ gate, onClick }: { gate: Gate; onClick: () => vo
   return (
     <>
       <GateTip gate={gate} className="max-sm:hidden">
-        <Button variant="outline" size="sm" className="max-sm:hidden" onClick={onClick}>
+        <Button variant="secondary" className="max-sm:hidden" onClick={onClick}>
           <PlugsConnectedIcon aria-hidden="true" data-icon="inline-start" />
           {t("connect.addToService")}
         </Button>
       </GateTip>
       <GateTip gate={gate} className="sm:hidden">
         <Button
-          variant="outline"
-          size="icon-sm"
+          variant="secondary"
+          icon
           className="sm:hidden"
           aria-label={t("connect.addToService")}
           onClick={onClick}
@@ -50,7 +50,7 @@ export function FromDatabase({
       {...databaseLink(project, database)}
       className="inline-flex min-w-0 items-center gap-1 truncate type-meta text-secondary hover:underline"
     >
-      <PlugsConnectedIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <PlugsConnectedIcon className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
       <span className="truncate">{t("vars.fromDatabase", database.name)}</span>
     </Link>
   )

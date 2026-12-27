@@ -1,3 +1,4 @@
+import { CardRow } from "@zeabur-oss/design-system/components/card"
 import { useMutation } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
@@ -29,13 +30,9 @@ export function SignInRow({
   children?: ReactNode
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-sm">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="font-medium break-words text-main">{title}</p>
-        {about ? <div className="type-meta text-pretty text-secondary">{about}</div> : null}
-      </div>
+    <CardRow label={title} description={about}>
       {children}
-    </div>
+    </CardRow>
   )
 }
 
@@ -94,8 +91,7 @@ function PasskeyRow({ member, passkey }: { member: Member; passkey: Passkey }) {
   const name = passkey.label ?? t("passkey.unnamed")
   const remove = (
     <Button
-      size="xs"
-      variant="ghost"
+      variant="secondary-destructive"
       disabled={passkeyKept(member) !== undefined}
       onClick={() => setRemoving(true)}
     >
@@ -153,7 +149,7 @@ function LinkedRow({ member, linked }: { member: Member; linked: Member["linked"
         />
       }
     >
-      <Button size="xs" variant="ghost" onClick={() => setRemoving(true)}>
+      <Button variant="secondary-destructive" onClick={() => setRemoving(true)}>
         {t("linked.remove")}
       </Button>
       {removing ? (
@@ -206,7 +202,12 @@ export function RevokeLink({ name }: { name: string }) {
   })
   return (
     <div className="flex flex-col items-end gap-2">
-      <Button size="xs" variant="ghost" loading={revoke.isPending} onClick={() => revoke.mutate()}>
+      <Button
+        variant="ghost"
+        className="-me-3"
+        loading={revoke.isPending}
+        onClick={() => revoke.mutate()}
+      >
         {t("members.revoke")}
       </Button>
       {revoke.isError ? <Problem error={revoke.error} /> : null}

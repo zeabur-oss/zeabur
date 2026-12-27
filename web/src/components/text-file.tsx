@@ -49,12 +49,7 @@ export function TextFile({
           onChange={(event) => onChange(event.target.value)}
         />
         <input ref={input} type="file" accept={accept} hidden onChange={read} />
-        <Button
-          variant="outline"
-          size="sm"
-          className="self-start"
-          onClick={() => input.current?.click()}
-        >
+        <Button variant="secondary" className="self-start" onClick={() => input.current?.click()}>
           {upload}
         </Button>
       </div>

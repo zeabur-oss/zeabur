@@ -1,12 +1,15 @@
 import type { ClipboardEvent } from "react"
 
 import { useT } from "@/i18n"
+import { cn } from "@/lib/utils"
 import { pastedLines, type EnvRow } from "@/model/env-edit"
 import { useVariables } from "@/routes/service/variable-context"
 import { sourceWords } from "@/routes/service/variable-sources"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { listRowVariants } from "@zeabur-oss/design-system/variants/list-row"
 
 /** A row being typed: its name and value. */
 export function VariableForm({ row }: { row: EnvRow }) {
@@ -23,7 +26,10 @@ export function VariableForm({ row }: { row: EnvRow }) {
   return (
     <li>
       <form
-        className="grid grid-cols-variable-phone items-start gap-x-4 gap-y-2 px-4 py-2 sm:grid-cols-variable"
+        className={cn(
+          listRowVariants(),
+          "grid grid-cols-variable-phone items-start sm:grid-cols-variable",
+        )}
         onSubmit={(event) => {
           event.preventDefault()
           editor.close()
@@ -32,7 +38,6 @@ export function VariableForm({ row }: { row: EnvRow }) {
         <span className="flex min-w-0 flex-col gap-1 max-sm:col-span-2">
           {multi && !row.was ? (
             <Select
-              size="sm"
               value={row.container}
               onValueChange={(container) => editor.update({ ...row, container })}
               aria-label={t("vars.container")}
@@ -40,7 +45,6 @@ export function VariableForm({ row }: { row: EnvRow }) {
             />
           ) : null}
           <Input
-            size="sm"
             mono
             placeholder={t("vars.namePlaceholder")}
             aria-label={t("vars.name")}
@@ -64,7 +68,6 @@ export function VariableForm({ row }: { row: EnvRow }) {
         </span>
         <span className="flex min-w-0 flex-col gap-1">
           <Input
-            size="sm"
             mono
             placeholder={t("vars.value")}
             aria-label={t("vars.valueOf", row.was?.name || row.name || t("vars.name"))}
@@ -77,7 +80,7 @@ export function VariableForm({ row }: { row: EnvRow }) {
             <span className="truncate text-xs text-secondary">{sourceWords(t, row.from)}</span>
           ) : null}
         </span>
-        <Button type="submit" variant="secondary" size="sm">
+        <Button type="submit" variant="secondary">
           {t("vars.done")}
         </Button>
       </form>

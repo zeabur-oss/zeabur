@@ -1,5 +1,8 @@
 // Adding a server. Zeabur has no access to either machine: the person, or their agent, runs
 // Zeatend's steps, and this drawer waits for the new Node.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { CardRow, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -10,7 +13,6 @@ import { clusterQuery } from "@/api/queries"
 import { Command, Segmented } from "@/components/bits"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { FormDrawer } from "@/components/plan/plan-drawer"
-import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { docsPrefix, useI18n, useT, type Locale } from "@/i18n"
 import { memoryOf, millicoresOf } from "@/lib/amount"
@@ -42,7 +44,7 @@ export function AddServer({ nodes }: { nodes: readonly NodeView[] }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         <PlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("addServer.title")}
       </Button>
@@ -66,7 +68,7 @@ function AddServerDrawer({ nodes, onClose }: { nodes: readonly NodeView[]; onClo
       footer={
         <div className="flex w-full items-center justify-between gap-3">
           <Arrival name={joined?.name} ready={ready} />
-          <Button size="sm" variant={ready ? "default" : "ghost"} onClick={onClose}>
+          <Button variant={ready ? "default" : "ghost"} onClick={onClose}>
             {t(ready ? "addServer.done" : "common.close")}
           </Button>
         </div>
@@ -91,36 +93,6 @@ function Arrival({ name, ready }: { name?: string; ready: boolean }) {
         ? t("addServer.waiting")
         : t(ready ? "addServer.joined" : "addServer.starting", name)}
     </output>
-  )
-}
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-3">
-      <h3 className="text-sm font-medium text-main">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
-/** One line of what to prepare or what comes next. */
-function Line({
-  title,
-  action,
-  children,
-}: {
-  title: string
-  action?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-x-6 gap-y-3 px-5 py-4 sm:flex-row sm:items-center">
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5 type-body">
-        <p className="text-sm font-medium text-main">{title}</p>
-        {children}
-      </div>
-      {action}
-    </div>
   )
 }
 
@@ -201,10 +173,10 @@ function WithZeatend({
         needsEtcd={distribution === "k3s" && !nodes.some((n) => n.roles.includes("etcd"))}
       />
       {agent ? (
-        <Part title={t("addServer.prompt")}>
+        <Section level={3} title={t("addServer.prompt")}>
           <Command text={joinPrompt(join)} />
           <p className="type-meta text-secondary">{t("addServer.prompt.where")}</p>
-        </Part>
+        </Section>
       ) : (
         <Commands join={join} server={server} />
       )}
@@ -224,25 +196,29 @@ function Prepare({
   const t = useT()
   const ports = joinPorts(distribution, role)
   return (
-    <Part title={t("addServer.prepare")}>
-      <Sheet>
-        <Line title={t("addServer.near")}>
-          <p className="text-pretty text-secondary">{t("addServer.near.why")}</p>
-        </Line>
-        <Line title={t("addServer.ports")}>
-          <ul className="flex flex-col gap-1 text-secondary">
-            <li>
-              {ports.managers
-                ? t("addServer.ports.toManagers", ports.toServers)
-                : t("addServer.ports.toServers", server, ports.toServers)}
-            </li>
-            <li>{t("addServer.ports.everyNode", `${ports.everyNode}, ${ports.overlay}`)}</li>
-            {ports.managers ? <li>{t("addServer.ports.managers", ports.managers)}</li> : null}
-            <li>{t("addServer.ports.overlay", ports.overlay)}</li>
-          </ul>
-        </Line>
-      </Sheet>
-    </Part>
+    <Section level={3} title={t("addServer.prepare")}>
+      <Card>
+        <CardRow
+          label={t("addServer.near")}
+          description={<p className="text-pretty text-secondary">{t("addServer.near.why")}</p>}
+        />
+        <CardRow
+          label={t("addServer.ports")}
+          description={
+            <ul className="flex flex-col gap-1 text-secondary">
+              <li>
+                {ports.managers
+                  ? t("addServer.ports.toManagers", ports.toServers)
+                  : t("addServer.ports.toServers", server, ports.toServers)}
+              </li>
+              <li>{t("addServer.ports.everyNode", `${ports.everyNode}, ${ports.overlay}`)}</li>
+              {ports.managers ? <li>{t("addServer.ports.managers", ports.managers)}</li> : null}
+              <li>{t("addServer.ports.overlay", ports.overlay)}</li>
+            </ul>
+          }
+        />
+      </Card>
+    </Section>
   )
 }
 
@@ -302,7 +278,7 @@ function Role({
   const { locale } = useI18n()
   const title = t("addServer.role")
   return (
-    <Part title={title}>
+    <Section level={3} title={title}>
       <RadioGroup
         aria-label={title}
         value={role}
@@ -320,23 +296,23 @@ function Role({
         />
       </RadioGroup>
       {role === "server" && needsEtcd ? (
-        <Sheet>
-          <Entry
-            health="warn"
+        <Card>
+          <ListRow
+            as="div"
+            leading={<StatusDot health="warn" />}
             title={t("addServer.etcd")}
-            action={
+            actions={
               <OutLink
                 href={`${zeatendUrl(locale, "operations/add-nodes")}#${encodeURIComponent(t("addServer.etcd.anchor"))}`}
               >
                 {t("addServer.etcd.docs")}
               </OutLink>
             }
-          >
-            <p className="text-pretty text-secondary">{t("addServer.etcd.why")}</p>
-          </Entry>
-        </Sheet>
+            description={<p className="text-pretty text-secondary">{t("addServer.etcd.why")}</p>}
+          />
+        </Card>
       ) : null}
-    </Part>
+    </Section>
   )
 }
 
@@ -345,7 +321,7 @@ function Commands({ join, server }: { join: Join; server?: NodeView }) {
   const { locale } = useI18n()
   const commands = joinCommands(join)
   return (
-    <Part title={t("addServer.run")}>
+    <Section level={3} title={t("addServer.run")}>
       <ol className="flex flex-col gap-5 text-sm">
         <Step title={`1. ${t("addServer.install")}`} texts={[commands.install]}>
           {server ? t("addServer.install.note", server.name, server.architecture) : null}{" "}
@@ -360,7 +336,7 @@ function Commands({ join, server }: { join: Join; server?: NodeView }) {
           {t("addServer.join.note")}
         </Step>
       </ol>
-    </Part>
+    </Section>
   )
 }
 
@@ -383,40 +359,49 @@ function Joined({ node, byHand }: { node: NodeView; byHand: boolean }) {
   const memory = memoryOf(node.capacity)
   return (
     <div className="flex flex-col gap-6">
-      <Sheet>
-        <Entry
-          health="ok"
+      <Card>
+        <ListRow
+          as="div"
+          leading={<StatusDot health="ok" />}
           title={t("addServer.joined", node.name)}
-          action={
+          actions={
             <Link
               to="/cluster/servers/$server"
               params={{ server: node.name }}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={buttonVariants({ variant: "secondary" })}
             >
               {t("node.view", node.name)}
             </Link>
           }
-        >
-          {cpu !== undefined && memory !== undefined ? (
-            <p className="text-secondary">{t("addServer.size", cores(cpu), size(memory))}</p>
-          ) : null}
-        </Entry>
-      </Sheet>
-      <Part title={t("addServer.after")}>
-        <Sheet>
+          description={
+            cpu !== undefined && memory !== undefined ? (
+              <p className="text-secondary">{t("addServer.size", cores(cpu), size(memory))}</p>
+            ) : null
+          }
+        />
+      </Card>
+      <Section level={3} title={t("addServer.after")}>
+        <Card>
           {byHand && !managesCluster(node) ? (
-            <Line title={t("addServer.revoke")}>
-              <p className="text-pretty text-secondary">{t("addServer.revoke.how")}</p>
-            </Line>
+            <CardRow
+              label={t("addServer.revoke")}
+              description={
+                <p className="text-pretty text-secondary">{t("addServer.revoke.how")}</p>
+              }
+            />
           ) : null}
-          <Line title={t("addServer.stay")}>
-            <p className="text-pretty text-secondary">{t("addServer.stay.how", node.name)}</p>
-          </Line>
-          <Line title={t("addServer.loss")}>
-            <p className="text-pretty text-secondary">{t("addServer.loss.how")}</p>
-          </Line>
-        </Sheet>
-      </Part>
+          <CardRow
+            label={t("addServer.stay")}
+            description={
+              <p className="text-pretty text-secondary">{t("addServer.stay.how", node.name)}</p>
+            }
+          />
+          <CardRow
+            label={t("addServer.loss")}
+            description={<p className="text-pretty text-secondary">{t("addServer.loss.how")}</p>}
+          />
+        </Card>
+      </Section>
     </div>
   )
 }

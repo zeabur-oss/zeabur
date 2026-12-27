@@ -109,7 +109,6 @@ export function NameForm({ edit }: { edit: NameEdit }) {
           <Input
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- Rename was chosen to type here
             autoFocus
-            size="sm"
             className="w-full max-w-56 min-w-0"
             aria-label={t("part.display-name")}
             aria-describedby="rename-hint"
@@ -121,13 +120,13 @@ export function NameForm({ edit }: { edit: NameEdit }) {
             onFocus={(event) => event.target.select()}
             onChange={(event) => setValue(event.target.value)}
           />
-          <Button type="submit" variant="ghost" size="icon-sm" aria-label={t("edit.review")}>
+          <Button type="submit" variant="ghost" icon aria-label={t("edit.review")}>
             <CheckIcon aria-hidden="true" />
           </Button>
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            icon
             aria-label={t("edit.cancel")}
             onClick={onClose}
           >
@@ -165,7 +164,6 @@ export function NameRow({
       value={renaming.displayName ?? renaming.fallback}
     >
       <Input
-        size="sm"
         aria-label={t("part.display-name")}
         className="w-full sm:w-56"
         value={value}
