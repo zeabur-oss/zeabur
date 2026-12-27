@@ -18,6 +18,10 @@ ignore = [
   # desktop/: Tauri and wry build cookie 0.18.2 with its default features. The affected
   # PrivateJar::add needs the `private` feature, so the code is not compiled in. 0.18.3 fixes it.
   { id = "RUSTSEC-2026-0594", reason = "cookie without the private feature, through Tauri (desktop/)" },
+  # desktop/ on Linux: yanked for unsound lifetimes in FieldOffset::apply_mut, which gtk 0.19 does
+  # not call. 0.3.8 fixes it. Update and remove this entry from 2027-01-04, when it is a week old.
+  # https://github.com/Diggsey/rust-field-offset/issues/31
+  { crate = "field-offset@0.3.6", reason = "gtk 0.19 does not call apply_mut (desktop/ on Linux)" },
 ]
 
 [licenses]
