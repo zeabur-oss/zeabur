@@ -87,6 +87,12 @@ function sayAgent(
       health: "warn",
       button: t("aiBuilder.replaceKey"),
     }
+  if (settings.modelUnknownAt)
+    return {
+      now: t("aiBuilder.modelUnknownNow", model, formatAgo(settings.modelUnknownAt, locale)),
+      health: "warn",
+      button: t("aiBuilder.changeModel"),
+    }
   if (settings.managedBy) return { now: t("aiBuilder.managed", model, settings.managedBy) }
   const own = ownSignIn(settings)
   if (own)

@@ -19,7 +19,7 @@ import {
   type Build,
   type BuildRun,
 } from "@/model/builds"
-import { KeyRefused, LetAiWrite } from "@/routes/service/build-ai"
+import { LetAiWrite, RefusedByProvider } from "@/routes/service/build-ai"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
@@ -126,7 +126,8 @@ function FailedRun({
   latest?: Build
 }) {
   const t = useT()
-  if (latest && run.plan?.keyRefused) return <KeyRefused project={project} />
+  if (latest && run.plan?.keyRefused) return <RefusedByProvider project={project} what="key" />
+  if (latest && run.plan?.modelUnknown) return <RefusedByProvider project={project} what="model" />
   if (latest?.builder === "railpack" && run.reason === "PlanFailed")
     return <LetAiWrite project={project} build={latest.name} />
   if (run.reason === "OutOfMemory") return <OutOfMemory />

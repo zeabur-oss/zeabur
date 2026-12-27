@@ -148,6 +148,34 @@ test.describe("with a refused key", () => {
   })
 })
 
+test.describe("with a model the provider doesn't have", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_BUILD_AGENT: "unknown-model" } })
+
+  test("the failed build and the settings lead to another model", async ({ page }) => {
+    await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
+    const panel = page.getByRole("tabpanel", { name: "Deployments" })
+    await expect(panel).toContainText("Anthropic doesn't have the model in the AI settings")
+    await expect(panel.getByRole("button", { name: "Change the model" })).toBeVisible()
+
+    await page.goto("/cluster/settings")
+    await expect(group(page)).toContainText("Has no model named claude-sonnet-5-6.")
+    await group(page)
+      .getByRole("button", { name: /^Change the model/ })
+      .click()
+    const form = page.getByRole("dialog")
+    await expect(form).toContainText("Anthropic has no model named claude-sonnet-5-6.")
+    await form.getByRole("textbox", { name: "Model" }).fill("claude-opus-5-6")
+    await expect(form).not.toContainText("has no model named")
+    await form.getByRole("button", { name: "Review changes" }).click()
+    await form.getByRole("button", { name: "Save changes" }).click()
+    await expect(form).toBeHidden()
+    await expect(group(page)).toContainText("claude-opus-5-6, ")
+
+    await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
+    await expect(panel).toContainText("The model has been changed since. Build again.")
+  })
+})
+
 for (const { how, reason, detail } of [
   {
     how: "unreachable",

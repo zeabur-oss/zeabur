@@ -29,7 +29,7 @@ use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::phases::BuildRun;
 use zeabur_modules::zeabur_builder::{
     self, AGENT, AgentBuilder, AgentCredential, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS,
-    ClusterBuilder, ModelAuth, ModelSpec, SecretKeyRef,
+    ClusterBuilder, ModelAuth, ModelSpec, PlanReport, SecretKeyRef,
 };
 use zeabur_plan::{FILLED_AT_APPLY, Write};
 
@@ -68,6 +68,9 @@ pub struct AiBuilderSettings {
     pub can_change: bool,
     /// May remove the builder.
     pub can_remove: bool,
+    /// When the provider last said it does not have the current model, absent once another build
+    /// asked it.
+    pub model_unknown_at: Option<Timestamp>,
     /// The projects in this request.
     pub projects: Vec<AiProject>,
 }
@@ -282,6 +285,7 @@ async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
         managed_by,
         can_change,
         can_remove: editable,
+        model_unknown_at: None,
         projects: Vec::new(),
     };
     Ok(Current {
@@ -391,9 +395,9 @@ async fn projects(
     Ok(projects)
 }
 
-/// The projects whose last build that asked the model had its key refused, and when. A list that
-/// cannot be read says nothing about the keys.
-async fn refusals(cluster: &dyn Cluster) -> BTreeMap<String, Timestamp> {
+/// What the last build that asked the model reported in each project, and when. A list that cannot
+/// be read says nothing.
+async fn last_asked(cluster: &dyn Cluster) -> BTreeMap<String, (PlanReport, Timestamp)> {
     let Ok(Reading::Objects(objects)) = modules::read(cluster, &BUILD_RUNS).await else {
         return BTreeMap::new();
     };
@@ -408,10 +412,21 @@ async fn refusals(cluster: &dyn Cluster) -> BTreeMap<String, Timestamp> {
             let last = zeabur_builder::runs(&runs)
                 .into_iter()
                 .find(|run| run.plan.as_ref().is_some_and(|plan| plan.model_called))?;
-            last.plan.filter(|plan| plan.key_refused)?;
-            Some((project, last.finished_at.or(last.created_at)?))
+            Some((project, (last.plan?, last.finished_at.or(last.created_at)?)))
         })
         .collect()
+}
+
+/// When the provider last said it does not have `model`. The builder has one model for every
+/// project, so the newest answer counts, and one that names another model is about earlier
+/// settings.
+fn unknown_since(
+    asked: &BTreeMap<String, (PlanReport, Timestamp)>,
+    model: &str,
+) -> Option<Timestamp> {
+    let (plan, at) = asked.values().max_by_key(|(_, at)| *at)?;
+    let named = plan.detail.as_deref().is_some_and(|d| d.contains(model));
+    (plan.model_unknown && named).then_some(*at)
 }
 
 #[utoipa::path(get, path = "/api/v1/cluster/ai-builder", tag = "cluster",
@@ -424,11 +439,15 @@ pub(crate) async fn get(
     require_access(cluster, Lang::of(&headers)).await?;
     let mut settings = read(cluster).await?.settings;
     if settings.installed == Some(true) && settings.error.is_none() {
-        let refusals = refusals(cluster).await;
+        let asked = last_asked(cluster).await;
+        settings.model_unknown_at = settings
+            .agent
+            .as_ref()
+            .and_then(|agent| unknown_since(&asked, agent.model.as_deref()?));
         for (project, credential) in projects(cluster, &settings, false).await? {
             let refused_at = credential.external.and_then(|key| {
                 let since = key.creation_timestamp.map(|at| at.0);
-                let at = refusals.get(&project).copied()?;
+                let (_, at) = *asked.get(&project).filter(|(plan, _)| plan.key_refused)?;
                 since.is_none_or(|since| since <= at).then_some(at)
             });
             settings.projects.push(AiProject {

@@ -1110,6 +1110,7 @@ export const zhTW: Messages = {
   "builds.summary.noPlan": "使用專案裡的 Dockerfile，不用分析",
   "builds.summary.skipped": "沒有執行",
   "builds.summary.keyRefused": "服務商拒絕了金鑰",
+  "builds.summary.modelUnknown": "服務商沒有這個模型",
   "builds.summary.stopped.ModelKeyMissing": "缺少 AI 服務商的金鑰",
   "builds.summary.stopped.ModelFailed": "向 AI 服務商傳送的要求失敗",
   "builds.summary.stopped.NoAppFound": "找不到可以建置的應用程式",
@@ -4981,6 +4982,7 @@ export const zhTW: Messages = {
   "aiBuilder.setUp": "設定 AI",
   "aiBuilder.edit": "編輯 AI 設定",
   "aiBuilder.replaceKey": "更換金鑰",
+  "aiBuilder.changeModel": "更換模型",
   "aiBuilder.remove": "移除 AI 設定",
   "aiBuilder.canUse": (model, n) => `${model}，${n} 個專案可以使用`,
   "aiBuilder.noProject": (model) => `${model}，還沒有專案可以使用`,
@@ -5006,6 +5008,9 @@ export const zhTW: Messages = {
   "aiBuilder.keyRefused": (provider, projects, ago) =>
     `${provider}${latinEnd(provider)}在${latinStart(ago)}${ago}拒絕了${latinStart(projects)}${projects}${latinEnd(projects)}專案的金鑰。新的金鑰會更新到所有勾選的專案。`,
   "aiBuilder.model": "模型",
+  "aiBuilder.modelUnknown": (provider, model) =>
+    `${provider}${latinEnd(provider)}沒有名為 ${model} 的模型，請確認名稱。`,
+  "aiBuilder.modelUnknownNow": (model, ago) => `沒有名為 ${model} 的模型，${ago}的建置因此失敗`,
   "aiBuilder.modelNames": (provider) => `${provider}${latinEnd(provider)}的模型名稱`,
   "aiBuilder.projects": "可以使用的專案",
   "aiBuilder.projectCount": (total, checked) => `${total} 個專案，已選 ${checked} 個`,
@@ -5083,6 +5088,10 @@ export const zhTW: Messages = {
     `${provider}${latinEnd(provider)}拒絕了${latinStart(project)}${project}${latinEnd(project)}專案的金鑰，AI 無法寫出 Dockerfile。`,
   "aiBuilder.refused.ask": "可以請管理員更換金鑰。",
   "aiBuilder.refused.replaced": "之後已經更換過金鑰，重新建置即可。",
+  "aiBuilder.modelUnknown.why": (provider) =>
+    `${provider}${latinEnd(provider)}沒有 AI 設定裡填的模型，AI 無法寫出 Dockerfile。`,
+  "aiBuilder.modelUnknown.ask": "管理員可以更換模型。",
+  "aiBuilder.modelUnknown.changed": "之後已經換過模型，可以重新建置。",
   "clusterSettings.notify": "叢集出問題時通知",
   "clusterSettings.signIn": "登入",
   "clusterSettings.admins": "管理員的登入保護",

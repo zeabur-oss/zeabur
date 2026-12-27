@@ -1109,6 +1109,7 @@ export const zhCN: Messages = {
   "builds.summary.noPlan": "使用项目里的 Dockerfile，无需分析",
   "builds.summary.skipped": "没有执行",
   "builds.summary.keyRefused": "服务商拒绝了密钥",
+  "builds.summary.modelUnknown": "服务商没有这个模型",
   "builds.summary.stopped.ModelKeyMissing": "缺少 AI 服务商的密钥",
   "builds.summary.stopped.ModelFailed": "向 AI 服务商发送的请求失败",
   "builds.summary.stopped.NoAppFound": "找不到可以构建的应用",
@@ -4966,6 +4967,7 @@ export const zhCN: Messages = {
   "aiBuilder.setUp": "设置 AI",
   "aiBuilder.edit": "编辑 AI 设置",
   "aiBuilder.replaceKey": "更换密钥",
+  "aiBuilder.changeModel": "更换模型",
   "aiBuilder.remove": "移除 AI 设置",
   "aiBuilder.canUse": (model, n) => `${model}，${n} 个项目可以使用`,
   "aiBuilder.noProject": (model) => `${model}，还没有项目可以使用`,
@@ -4991,6 +4993,9 @@ export const zhCN: Messages = {
   "aiBuilder.keyRefused": (provider, projects, ago) =>
     `${provider}${latinEnd(provider)}在${latinStart(ago)}${ago}拒绝了${latinStart(projects)}${projects}${latinEnd(projects)}项目的密钥。新的密钥会更新到所有勾选的项目。`,
   "aiBuilder.model": "模型",
+  "aiBuilder.modelUnknown": (provider, model) =>
+    `${provider}${latinEnd(provider)}没有名为 ${model} 的模型，请确认名称。`,
+  "aiBuilder.modelUnknownNow": (model, ago) => `没有名为 ${model} 的模型，${ago}的构建因此失败`,
   "aiBuilder.modelNames": (provider) => `${provider}${latinEnd(provider)}的模型名称`,
   "aiBuilder.projects": "可以使用的项目",
   "aiBuilder.projectCount": (total, checked) => `${total} 个项目，已选 ${checked} 个`,
@@ -5068,6 +5073,10 @@ export const zhCN: Messages = {
     `${provider}${latinEnd(provider)}拒绝了${latinStart(project)}${project}${latinEnd(project)}项目的密钥，AI 无法写出 Dockerfile。`,
   "aiBuilder.refused.ask": "可以请管理员更换密钥。",
   "aiBuilder.refused.replaced": "之后已经更换过密钥，重新构建即可。",
+  "aiBuilder.modelUnknown.why": (provider) =>
+    `${provider}${latinEnd(provider)}没有 AI 设置里填的模型，AI 无法写出 Dockerfile。`,
+  "aiBuilder.modelUnknown.ask": "管理员可以更换模型。",
+  "aiBuilder.modelUnknown.changed": "之后已经换过模型，可以重新构建。",
   "clusterSettings.notify": "集群出问题时通知",
   "clusterSettings.signIn": "登录",
   "clusterSettings.admins": "管理员的登录保护",

@@ -101,6 +101,7 @@ const fetchSummary: Summary = (t, _phase, run, build) => {
 
 function stoppedSummary(plan: BuildRun["plan"]) {
   if (plan?.keyRefused) return "builds.summary.keyRefused"
+  if (plan?.modelUnknown) return "builds.summary.modelUnknown"
   const stop = planStop(plan)
   return stop ? (`builds.summary.stopped.${stop}` as const) : undefined
 }

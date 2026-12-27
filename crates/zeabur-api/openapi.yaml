@@ -8494,6 +8494,14 @@ components:
           - $ref: "#/components/schemas/Tool"
             description: The tool that owns these settings.
           - type: "null"
+        modelUnknownAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the provider last said it does not have the current model, absent once another build
+            asked it.
         projects:
           type: array
           items:
@@ -22810,6 +22818,10 @@ components:
         modelCalled:
           type: boolean
           description: Whether the model was called.
+          default: false
+        modelUnknown:
+          type: boolean
+          description: The model's API has no model of the name the builder asked for.
           default: false
         outputTokens:
           type: integer

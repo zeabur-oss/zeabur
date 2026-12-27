@@ -41,7 +41,8 @@
 //!
 //! `ZEABUR_DEMO_BUILD_AGENT=1` builds `blog/docs` with the `agent` builder, whose newest run
 //! reports the Dockerfile the model wrote; `stopped` reports a plan that found no app, and
-//! `refused` one whose key the provider refused, `unreachable` one whose provider did not answer,
+//! `refused` one whose key the provider refused, `unknown-model` one whose model it does not have,
+//! `unreachable` one whose provider did not answer,
 //! `unbuildable` one whose Dockerfile did not build, `unfinished` one that ran out of time.
 //! `ZEABUR_DEMO_BUILD_PLAN_FAILED=1` fails the plan of Railpack. `ZEABUR_DEMO_AI=none` leaves the
 //! AI builder without settings.
@@ -566,6 +567,12 @@ fn docs_plan_failed(agent: Option<&str>) -> Option<Value> {
             let refused = "ProviderResponseError: status 401 Unauthorized: invalid x-api-key";
             let plan = json!({"stopped": "ModelFailed", "modelCalled": true, "detail": refused});
             (refused, Some(plan))
+        }
+        Some("unknown-model") => {
+            let unknown = "ProviderResponseError: status 404 Not Found: {\"type\":\"error\",\
+                \"error\":{\"type\":\"not_found_error\",\"message\":\"model: claude-sonnet-5-6\"}}";
+            let plan = json!({"stopped": "ModelFailed", "modelCalled": true, "detail": unknown});
+            (unknown, Some(plan))
         }
         Some("unreachable") => {
             let gone = "HttpError: Http client error: client error (Connect)";

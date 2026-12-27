@@ -1262,4 +1262,50 @@ mod tests {
         });
         assert_eq!(refused(&get(&api, PATH).await, 0), Some(Value::Null));
     }
+
+    #[tokio::test]
+    async fn a_model_the_provider_does_not_have_shows_until_it_is_changed() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        save(&api, &setup()).await;
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "builder.zeabur.com",
+                "v1alpha1",
+                "buildruns",
+                "BuildRun",
+                true,
+            ));
+        });
+        let ran = |project: &str, day: u8, plan: Value| {
+            cluster.update(|s| {
+                s.dynamic.push(
+                    serde_json::from_value(json!({
+                        "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
+                        "metadata":{"namespace":project,"name":format!("docs-{day}"),
+                            "creationTimestamp":format!("2099-01-0{day}T00:00:00Z")},
+                        "spec":{"buildRef":"docs","revision":"1ce75d0"},
+                        "status":{"phase":"Failed","reason":"PlanFailed",
+                            "completionTime":format!("2099-01-0{day}T00:01:00Z"),"plan":plan}
+                    }))
+                    .unwrap(),
+                );
+            });
+        };
+        let unknown = |model: &str| {
+            json!({"stopped":"ModelFailed","modelCalled":true,"detail":format!(
+                "ProviderResponseError: status 404 Not Found: The model `{model}` does not exist")})
+        };
+        let since = |settings: Value| settings.get("modelUnknownAt").cloned();
+
+        ran("blog", 1, unknown("model-before"));
+        assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
+        ran("blog", 2, unknown("model-a"));
+        assert_eq!(
+            since(get(&api, PATH).await),
+            Some(json!("2099-01-02T00:01:00Z"))
+        );
+        ran("shop", 3, json!({"dockerfile":"agent","modelCalled":true}));
+        assert_eq!(since(get(&api, PATH).await), Some(Value::Null));
+    }
 }

@@ -1,5 +1,5 @@
 // What a failed build offers with AI: a Dockerfile where Railpack cannot tell how to build the code,
-// and another key where the provider refused the project's.
+// and another key or model where the provider refused the one in use.
 import type { ReactNode } from "react"
 
 import { SetUpAi, useProjectAi } from "@/components/ai-builder/project-ai"
@@ -59,21 +59,41 @@ export function LetAiWrite({ project, build }: { project: string; build: string 
   )
 }
 
-/** The provider refused the project's key in the newest build. */
-export function KeyRefused({ project }: { project: string }) {
+const refusals = {
+  key: {
+    ask: "aiBuilder.refused.ask",
+    changed: "aiBuilder.refused.replaced",
+    act: "aiBuilder.replaceKey",
+  },
+  model: {
+    ask: "aiBuilder.modelUnknown.ask",
+    changed: "aiBuilder.modelUnknown.changed",
+    act: "aiBuilder.changeModel",
+  },
+} as const
+
+/** The provider refused the project's key, or has no such model, in the newest build. */
+export function RefusedByProvider({ project, what }: { project: string; what: "key" | "model" }) {
   const t = useT()
   const title = useProjectTitle()(project)
   const { provider, settings, loading } = useProjectAi(project)
-  const why = t("aiBuilder.refused.why", provider, title)
+  const words = refusals[what]
+  const why =
+    what === "key"
+      ? t("aiBuilder.refused.why", provider, title)
+      : t("aiBuilder.modelUnknown.why", provider)
   if (loading) return <Failed why={why} />
-  if (!settings) return <Failed why={t("common.sentences", [why, t("aiBuilder.refused.ask")])} />
-  // A key saved after this build is not the one refused.
-  if (!settings.projects.some((p) => p.project === project && p.refusedAt))
-    return <Failed why={t("common.sentences", [why, t("aiBuilder.refused.replaced")])} />
+  if (!settings) return <Failed why={t("common.sentences", [why, t(words.ask)])} />
+  const still = {
+    key: settings.projects.some((p) => p.project === project && p.refusedAt),
+    model: !!settings.modelUnknownAt,
+  }
+  // What was saved after this build is not what the provider refused.
+  if (!still[what]) return <Failed why={t("common.sentences", [why, t(words.changed)])} />
   return (
     <Failed why={why}>
       <SetUpAi settings={settings} project={project} primary>
-        {t("aiBuilder.replaceKey")}
+        {t(words.act)}
       </SetUpAi>
     </Failed>
   )

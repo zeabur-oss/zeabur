@@ -1031,6 +1031,12 @@ export type AiBuilderSettings = {
    */
   installed?: boolean | null
   managedBy?: Tool | null
+  /**
+   * When the provider last said it does not have the current model, absent once another build
+   * asked it.
+   * @nullable
+   */
+  modelUnknownAt?: string | null
   /** The projects in this request. */
   projects: AiProject[]
   /**
@@ -11412,6 +11418,8 @@ export type PlanReport = {
   language?: string | null
   /** Whether the model was called. */
   modelCalled?: boolean
+  /** The model's API has no model of the name the builder asked for. */
+  modelUnknown?: boolean
   /**
    * Output tokens over every model call.
    * @minimum 0

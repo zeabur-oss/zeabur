@@ -204,7 +204,7 @@ function Fields({ settings, form, set }: FieldsProps) {
           }
           onUseKey={() => set({ useKey: true })}
         />
-        <ModelField form={form} set={set} />
+        <ModelField settings={settings} form={form} set={set} />
         <Sends form={form} />
       </>
     )
@@ -212,7 +212,7 @@ function Fields({ settings, form, set }: FieldsProps) {
     <>
       <ProviderField settings={settings} form={form} set={set} />
       <KeyField settings={settings} form={form} set={set} />
-      <ModelField form={form} set={set} />
+      <ModelField settings={settings} form={form} set={set} />
       <ProjectsField
         settings={settings}
         chosen={form.projects}
@@ -252,12 +252,16 @@ function ProviderField({ settings, form, set, fixed = false }: FieldsProps & { f
   )
 }
 
-function ModelField({ form, set }: Omit<FieldsProps, "settings">) {
+function ModelField({ settings, form, set }: FieldsProps) {
   const t = useT()
   const provider = providerOf(form.provider)
+  const { agent, modelUnknownAt } = settings
+  const unknown =
+    !!modelUnknownAt && form.model === agent?.model && form.provider === agent.provider
   return (
     <FormField
       label={t("aiBuilder.model")}
+      errors={unknown ? [t("aiBuilder.modelUnknown", providerName(form.provider), form.model)] : []}
       aside={
         provider ? (
           <External href={provider.models}>{t("aiBuilder.modelNames", provider.name)}</External>

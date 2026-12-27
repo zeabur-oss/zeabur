@@ -1207,6 +1207,7 @@ export const en = {
   "builds.summary.noPlan": "Uses the project's Dockerfile, so there's nothing to analyze",
   "builds.summary.skipped": "Didn't run",
   "builds.summary.keyRefused": "The provider refused the key",
+  "builds.summary.modelUnknown": "The provider doesn't have this model",
   "builds.summary.stopped.ModelKeyMissing": "The key for the AI provider is missing",
   "builds.summary.stopped.ModelFailed": "The request to the AI provider failed",
   "builds.summary.stopped.NoAppFound": "Found no app to build",
@@ -5502,6 +5503,7 @@ export const en = {
   "aiBuilder.setUp": "Set up AI",
   "aiBuilder.edit": "Edit AI settings",
   "aiBuilder.replaceKey": "Replace the key",
+  "aiBuilder.changeModel": "Change the model",
   "aiBuilder.remove": "Remove AI settings",
   "aiBuilder.canUse": (model: string, n: number) =>
     `${model}, ${plural(n, "project", "projects")} can use it`,
@@ -5531,6 +5533,10 @@ export const en = {
   "aiBuilder.keyRefused": (provider: string, projects: string, ago: string) =>
     `${provider} refused the key of ${projects} ${ago}. Every checked project gets the new key.`,
   "aiBuilder.model": "Model",
+  "aiBuilder.modelUnknown": (provider: string, model: string) =>
+    `${provider} has no model named ${model}. Check the name.`,
+  "aiBuilder.modelUnknownNow": (model: string, ago: string) =>
+    `Has no model named ${model}. A build failed because of it ${ago}.`,
   "aiBuilder.modelNames": (provider: string) => `Model names at ${provider}`,
   "aiBuilder.projects": "Projects that can use it",
   "aiBuilder.projectCount": (total: number, checked: number) =>
@@ -5609,6 +5615,10 @@ export const en = {
     `${provider} refused the key of ${project}, so AI couldn't write a Dockerfile.`,
   "aiBuilder.refused.ask": "An administrator can replace the key.",
   "aiBuilder.refused.replaced": "The key has been replaced since. Build again.",
+  "aiBuilder.modelUnknown.why": (provider: string) =>
+    `${provider} doesn't have the model in the AI settings, so AI couldn't write a Dockerfile.`,
+  "aiBuilder.modelUnknown.ask": "An administrator can change the model.",
+  "aiBuilder.modelUnknown.changed": "The model has been changed since. Build again.",
   "clusterSettings.notify": "Notify when the cluster has a problem",
   "clusterSettings.signIn": "Sign-in",
   "clusterSettings.admins": "How administrators are protected",

@@ -280,6 +280,8 @@ pub struct PlanReport {
     pub detail: Option<String>,
     /// The model's API refused the key.
     pub key_refused: bool,
+    /// The model's API has no model of the name the builder asked for.
+    pub model_unknown: bool,
     /// Whether the model was called.
     pub model_called: bool,
     /// Input tokens over every model call.
@@ -393,6 +395,15 @@ fn key_refused(stopped: Option<&str>, detail: Option<&str>) -> bool {
         })
 }
 
+/// Whether a planner that stopped for its model asked for one the API does not have. An address
+/// that is wrong also answers 404, without a word on the model.
+fn model_unknown(stopped: Option<&str>, detail: Option<&str>) -> bool {
+    stopped == Some("ModelFailed")
+        && detail.is_some_and(|detail| {
+            detail.contains("status 404") && detail.to_ascii_lowercase().contains("model")
+        })
+}
+
 impl From<build_run::PlanReport> for PlanReport {
     fn from(report: build_run::PlanReport) -> Self {
         let stopped = report.stopped.and_then(written);
@@ -400,6 +411,7 @@ impl From<build_run::PlanReport> for PlanReport {
         Self {
             dockerfile: report.dockerfile.and_then(written),
             key_refused: key_refused(stopped.as_deref(), detail.as_deref()),
+            model_unknown: model_unknown(stopped.as_deref(), detail.as_deref()),
             stopped,
             detail,
             model_called: report.model_called,
@@ -1101,5 +1113,24 @@ mod tests {
             "ProviderResponseError: status 404 Not Found: {\"type\":\"error\"}"
         ));
         assert!(!refused("NoAppFound", "status 401 is in the README"));
+    }
+
+    #[test]
+    fn only_an_answer_about_the_model_blames_its_name() {
+        let unknown = |stopped, detail| model_unknown(Some(stopped), Some(detail));
+        assert!(unknown(
+            "ModelFailed",
+            "ProviderResponseError: status 404 Not Found: {\"type\":\"error\",\"error\":\
+             {\"type\":\"not_found_error\",\"message\":\"model: claude-opus-9\"}}"
+        ));
+        assert!(!unknown(
+            "ModelFailed",
+            "ProviderResponseError: status 404 Not Found: <h1>Not Found</h1>"
+        ));
+        assert!(!unknown(
+            "ModelFailed",
+            "ProviderResponseError: status 429 Too Many Requests: the model is busy"
+        ));
+        assert!(!unknown("NoAppFound", "status 404 for the model"));
     }
 }

@@ -153,6 +153,9 @@ export const rules = {
   "PlanReport.modelCalled": {
     default: false,
   },
+  "PlanReport.modelUnknown": {
+    default: false,
+  },
   "PlanReport.outputTokens": {
     default: 0,
   },
