@@ -6628,6 +6628,7 @@ dependencies = [
  "url",
  "utoipa",
  "utoipa-axum",
+ "xmlparser",
  "zeabur-apply",
  "zeabur-catalog",
  "zeabur-catalog-engine",

@@ -4600,7 +4600,8 @@ export const zhCN: Messages = {
   "restore.volume.over": "还原到目前的磁盘",
   "restore.volume.stoppedKeys": "自动备份已经停止，会用当时留下的密钥读取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的文件不会变动`,
-  "restore.volume.keepsOwn": (service) => `${service} 仍使用原来的磁盘`,
+  "restore.volume.stopFirst": (service) =>
+    `${service} 只能使用自己的磁盘。要还原到这个磁盘，请先停止 ${service}`,
   "restore.volume.thenSwitch": (service) => `完成后，由你决定要不要让 ${service} 改用新的磁盘`,
   "restore.volume.thenStart": (service) => `还原完成后，由你启动 ${service}`,
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}时的文件`,
@@ -4609,7 +4610,7 @@ export const zhCN: Messages = {
   "restore.volume.switchThenCheck": (service) =>
     `${service} 仍在使用原来的磁盘。切换后再检查文件，有问题可以切换回来`,
   "restore.volume.onlyOwn": (service) =>
-    `${service} 只能使用自己的磁盘。如需还原到该磁盘，请先停止服务`,
+    `${service} 只能使用自己的磁盘。要拿回这些文件，就还原到目前的磁盘`,
   "restore.volume.startThenCheck": (service) => `${service} 还没重新启动。启动后再检查文件`,
   "restore.volume.checkFiles": "检查文件",
   "restore.volume.moveBack": "切换回原来的磁盘",

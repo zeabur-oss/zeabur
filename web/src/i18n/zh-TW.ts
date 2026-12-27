@@ -4612,7 +4612,8 @@ export const zhTW: Messages = {
   "restore.volume.over": "還原到目前的磁碟",
   "restore.volume.stoppedKeys": "自動備份已經停止，會用當時留下的金鑰讀取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的檔案不會變動`,
-  "restore.volume.keepsOwn": (service) => `${service} 會保留原本的磁碟`,
+  "restore.volume.stopFirst": (service) =>
+    `${service} 只能使用自己的磁碟。要還原到這個磁碟，請先停止 ${service}`,
   "restore.volume.thenSwitch": (service) => `完成後，由你決定要不要讓 ${service} 改用新的磁碟`,
   "restore.volume.thenStart": (service) => `還原完成後，由你啟動 ${service}`,
   "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}時的檔案`,
@@ -4621,7 +4622,7 @@ export const zhTW: Messages = {
   "restore.volume.switchThenCheck": (service) =>
     `${service} 仍在使用原本的磁碟。切換後再檢查檔案，有問題可以切換回來`,
   "restore.volume.onlyOwn": (service) =>
-    `${service} 只能使用自己的磁碟。要還原到這顆磁碟，請先停止服務`,
+    `${service} 只能使用自己的磁碟。要拿回這些檔案，就還原到目前的磁碟`,
   "restore.volume.startThenCheck": (service) => `${service} 還沒重新啟動。啟動後再檢查檔案`,
   "restore.volume.checkFiles": "檢查檔案",
   "restore.volume.moveBack": "切換回原本的磁碟",

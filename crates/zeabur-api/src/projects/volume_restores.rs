@@ -16,7 +16,7 @@ use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_graph::{Controller, Stage, Workload};
+use zeabur_graph::{Controller, OwnerGraph, Stage, Workload};
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{
@@ -609,11 +609,8 @@ pub(super) async fn check_restores(
             continue;
         };
         let claim = folder.claim_name;
-        let owner = restore
-            .metadata
-            .owner_references
+        let owner = OwnerGraph::references(&restore.metadata)
             .iter()
-            .flatten()
             .find(|o| o.kind == PersistentVolumeClaim::KIND && o.name == claim);
         if owner.is_none() && restore.spec.delete != Some(true) {
             continue;
@@ -627,7 +624,7 @@ pub(super) async fn check_restores(
         let versions = can_restore_over(cluster, project, &claim, &disk.metadata, now)
             .await
             .map_err(|error| review_again(&claim, &error.0.detail))?;
-        let reviewed = restore.metadata.annotations.ok_or_else(again)?;
+        let reviewed = restore.metadata.annotations.as_ref().ok_or_else(again)?;
         if owner.map(|o| &o.uid) != disk.metadata.uid.as_ref()
             || versions
                 .iter()

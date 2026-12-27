@@ -133,7 +133,7 @@ function stepsOf(t: Translate, claim: string, service: string | undefined, own: 
         t("restore.volume.thenStart", service),
       ]
     return own
-      ? [created, t("restore.volume.keepsOwn", service)]
+      ? [created, t("restore.volume.stopFirst", service)]
       : [created, t("restore.volume.unchanged", service), t("restore.volume.thenSwitch", service)]
   }
 }
@@ -359,7 +359,12 @@ function DoneNewRow(props: RowProps) {
   const { project, service, claim, restore, read, onHide } = props
   const t = useT()
   const into = restore.into ?? restore.name
-  const next = read.overClaim != null ? "restore.volume.onlyOwn" : "restore.volume.switchThenCheck"
+  const next =
+    read.overClaim === false
+      ? "restore.volume.stopFirst"
+      : read.overClaim
+        ? "restore.volume.onlyOwn"
+        : "restore.volume.switchThenCheck"
   return (
     <RestoreRow
       tone="ok"

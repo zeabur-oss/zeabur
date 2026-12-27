@@ -5082,7 +5082,8 @@ export const en = {
   "restore.volume.stoppedKeys":
     "Automatic backups are stopped. The restore uses the keys they had.",
   "restore.volume.sourceKept": (claim: string) => `The files on ${claim} don't change`,
-  "restore.volume.keepsOwn": (service: string) => `${service} keeps its original disk`,
+  "restore.volume.stopFirst": (service: string) =>
+    `${service} can only use its own disk. To restore to that disk, stop ${service} first`,
   "restore.volume.thenSwitch": (service: string) =>
     `When it's done, you decide whether ${service} switches to the new disk`,
   "restore.volume.thenStart": (service: string) => `When it's done, you start ${service}`,
@@ -5092,7 +5093,7 @@ export const en = {
   "restore.volume.switchThenCheck": (service: string) =>
     `${service} still uses the original disk. Switch, then check the files. You can switch back if something is wrong`,
   "restore.volume.onlyOwn": (service: string) =>
-    `${service} can only use its own disk. Stop the service before restoring to that disk`,
+    `${service} can only use its own disk. To get these files back, restore to the current disk`,
   "restore.volume.startThenCheck": (service: string) =>
     `${service} is still stopped. Start it, then check the files`,
   "restore.volume.checkFiles": "check the files",
