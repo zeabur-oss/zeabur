@@ -1849,6 +1849,8 @@ export const zhCN: Messages = {
   "components.notHere": "这个集群不支持",
   "components.detail.version": "版本",
   "components.detail.from": "安装来源",
+  "components.detail.permissions": "权限",
+  "components.permissionsDetail": "查看权限",
   "components.detail.license": "许可证",
   "components.detail.evidence": "检测依据",
   "components.detail.homepage": "项目主页",
@@ -1936,6 +1938,7 @@ export const zhCN: Messages = {
   "components.registryAddress": "镜像仓库地址",
   "components.yaml": "其他设置（YAML）",
   "components.useDefault": "恢复默认值",
+  "components.generatedSecret": "留空就会生成随机值。",
   "components.keptSecret": "上次安装时已设置。粘贴新的值就会替换。",
   "components.moveLocation": "移动存放位置",
   "components.keepAgent": "保留 AI 构建器",
@@ -4060,7 +4063,6 @@ export const zhCN: Messages = {
           : "填整数。",
   "add.templateInputLength": (n) => `最多 ${n} 个字符。`,
   "add.templateInputUnset": "不指定",
-  "add.templateInputDefault": (value) => `留空时使用 ${value}。`,
   "add.templateInputPick": "选一项",
   "add.templateOptional": "选填",
   "add.createTemplateSecrets": "创建模板机密变量",
@@ -5360,9 +5362,9 @@ export const zhCN: Messages = {
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一个同名的对象，你检查的那个已经不在了。`,
   "sentence.problem.summary.veleroLocation": () =>
-    "Velero 的设置里还有备份存放位置，直接更新会让备份停止。请先把存放位置移出设置，再更新。",
+    "Velero 的备份存放位置还在用旧的设置，直接更新会让备份停止。请先按步骤移走，再更新。",
   "sentence.problem.summary.builderAgent": () =>
-    "从这个版本起，AI 构建器改由你自己管理，设置里还开着它就无法更新。请先按步骤保留 AI 构建器，再更新。",
+    "从这个版本起，AI 构建器改由你自己管理，直接更新会失败，或把它删除。请先按步骤保留 AI 构建器，再把设置里的 `agent` 删除并更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁盘已经是 ${readableSize(p.size)}，不能缩小。填这个大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>

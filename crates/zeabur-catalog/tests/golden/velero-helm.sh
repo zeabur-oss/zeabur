@@ -1,5 +1,5 @@
 # If upgrading Velero with a location in its settings:
-# Velero's settings still hold a backup location, and this update would stop your backups. First move the location out of the settings, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero
+# Velero's storage location still uses the old settings, and this update would stop your backups. Move the location first, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero
 
 kubectl create namespace velero --dry-run=client -o yaml | kubectl apply -f -
 kubectl label namespace velero --overwrite \

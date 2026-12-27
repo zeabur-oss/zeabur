@@ -53,8 +53,40 @@ export const needsDecision = (plan: Plan, seen: Plan | undefined) => {
   )
 }
 
+export const isUpgrade = ({ summary }: Pick<Schemas.ReleaseProblem, "summary">) =>
+  summary?.key === "problem.summary.veleroLocation" ||
+  summary?.key === "problem.summary.builderAgent"
+
+/** Why an update can't run yet, each reason once: of the plan, and of what `apply` refused. */
+export function upgradesOf(
+  plan: Plan | undefined,
+  refused: Pick<Schemas.ReleaseProblem, "summary"> | null | undefined,
+) {
+  const problems = plan?.releases.flatMap((r) => r.problems) ?? []
+  const summaries = [...problems, ...(refused ? [refused] : [])]
+    .filter(isUpgrade)
+    .flatMap((p) => p.summary ?? [])
+  return [...new Map(summaries.map((s) => [s.key, s])).values()]
+}
+
+/** What to know before the plan runs. Rights and tests are a decision only on first install. */
+export const warningsOf = (plan: Plan | undefined, installed: boolean) =>
+  !plan || plan.done
+    ? []
+    : plan.warnings.filter((w) => !installed || (w.type !== "privileged" && w.type !== "untested"))
+
+/** A failed step can repeat the release's upgrade instructions, including the raw URL. */
+export function repeatsUpgrade(plan: Plan, step: Schemas.ComponentStep) {
+  return plan.releases.some(
+    (r) =>
+      r.component === step.component &&
+      r.release === step.release &&
+      r.problems.some((p) => isUpgrade(p) && p.detail && step.message?.includes(p.detail)),
+  )
+}
+
 export const failuresOf = (plan: Plan) => ({
-  steps: plan.steps.filter((s) => s.state === "failed"),
+  steps: plan.steps.filter((s) => s.state === "failed" && !repeatsUpgrade(plan, s)),
   checks: plan.checks.filter((c) => c.state === "failed"),
 })
 

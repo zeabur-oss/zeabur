@@ -2025,6 +2025,8 @@ export const en = {
   "components.notHere": "Not supported on this cluster",
   "components.detail.version": "Version",
   "components.detail.from": "Installed by",
+  "components.detail.permissions": "Permissions",
+  "components.permissionsDetail": "View permissions",
   "components.detail.license": "License",
   "components.detail.evidence": "Detected by",
   "components.detail.homepage": "Project home page",
@@ -2127,6 +2129,7 @@ export const en = {
   "components.registryAddress": "Registry address",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
+  "components.generatedSecret": "If you leave it blank, a random value is generated.",
   "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
   "components.moveLocation": "Move the storage location",
   "components.keepAgent": "Keep the AI builder",
@@ -4482,7 +4485,6 @@ export const en = {
           : "Enter a whole number.",
   "add.templateInputLength": (n: number) => `Use at most ${n} characters.`,
   "add.templateInputUnset": "Not set",
-  "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateInputPick": "Choose one",
   "add.templateOptional": "Optional",
   "add.createTemplateSecrets": "Create template secrets",
@@ -5945,9 +5947,9 @@ export const en = {
   "sentence.problem.summary.replaced": (p: P) =>
     `${p.name} is another object with the same name. The one you reviewed is gone.`,
   "sentence.problem.summary.veleroLocation": () =>
-    "Velero's settings still hold a storage location, and this update would stop your backups. Move the location out of the settings first, then update.",
+    "Velero's storage location still uses the old settings, and this update would stop your backups. Follow the steps to move it, then update.",
   "sentence.problem.summary.builderAgent": () =>
-    "From this version on, you manage the AI builder yourself, so this update can't go ahead while it's still turned on in the settings. Follow the steps to keep the AI builder, then update.",
+    "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep the AI builder, then take `agent` out of the settings and update.",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>

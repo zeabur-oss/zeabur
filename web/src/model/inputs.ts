@@ -121,8 +121,26 @@ export function choicesOf({ name, schema }: TemplateInput, held: string): string
   return held === "" || offered.includes(held) ? offered : [held, ...offered]
 }
 
+/** Settings most people leave alone. Without a default, the class needs a choice. */
+export function componentInputs<T extends TemplateInput>(inputs: T[], hasDefaultClass: boolean) {
+  const main: T[] = []
+  const more: T[] = []
+  for (const input of inputs) {
+    const extra =
+      input.generate ||
+      input.name === "memoryLimit" ||
+      (input.name === "storageClass" && hasDefaultClass)
+    if (!input.required && extra) more.push(input)
+    else main.push(input)
+  }
+  return { main, more }
+}
+
 /** Ungrouped fields first, then the groups in catalog order. */
-export function inputBlocks(inputs: TemplateInput[], groups: Schemas.TemplateGroup[] = []) {
+export function inputBlocks<T extends TemplateInput>(
+  inputs: T[],
+  groups: Schemas.TemplateGroup[] = [],
+) {
   return [undefined, ...groups]
     .map((group) => ({
       group,

@@ -1191,6 +1191,41 @@ mod tests {
         assert_eq!(release["write"], true);
     }
 
+    /// A form offers the keys that Zeabur generates, and an install takes a person's own.
+    #[tokio::test]
+    async fn a_generated_key_can_be_given() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let (status, plan) = call_for(&app, "velero", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let key = plan["forms"]["velero"]["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == "backupKey")
+            .unwrap();
+        assert!(key["generate"].is_object(), "{key}");
+        let secret = plan["secrets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["input"] == "backupKey")
+            .unwrap();
+        assert_eq!(secret["state"], "generated");
+
+        let own = "a-key-of-my-own-of-32-characters";
+        let values = json!({"action":"install","values":{"velero":{"secrets":{secret["key"].as_str().unwrap():own}}}});
+        let (status, plan) = component(&app, "velero", "plan", &catalog_version(), values).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let given = plan["secrets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["input"] == "backupKey")
+            .unwrap();
+        assert_eq!(given["state"], "given", "{given}");
+    }
+
     #[tokio::test]
     async fn a_builder_update_keeps_the_address_and_stops_before_losing_the_agent() {
         let cluster = cluster();
@@ -1227,6 +1262,27 @@ mod tests {
         );
 
         let edit = json!({"action":"install","values":{"zeabur-builder":{"releases":{"builder":{"buildkitd":{"cacheSize":"20Gi"}}}}}});
+        let made = |annotations: Value| {
+            put(
+                &cluster,
+                json!({"apiVersion":"builder.zeabur.com/v1alpha1","kind":"ClusterBuilder",
+                    "metadata":{"name":"agent","annotations":annotations},
+                    "spec":{"agent":{"model":{"provider":"anthropic","model":"my-model",
+                        "auth":{"apiKey":{"name":"ai","key":"token"}}}}}}),
+            );
+        };
+        cluster.update(|s| {
+            s.served.push(ServedResource {
+                version: "v1alpha1".to_owned(),
+                ..served(
+                    "builder.zeabur.com",
+                    "clusterbuilders",
+                    "ClusterBuilder",
+                    false,
+                )
+            });
+        });
+        made(json!({}));
         let (status, refused) = component(
             &app,
             "zeabur-builder",
@@ -1243,9 +1299,23 @@ mod tests {
                 .contains("upgrade-ai-builder")
         );
         assert_eq!(cluster.inspect(|s| s.writes.is_empty()), Some(true));
-        stored_values(&cluster, "builder", &json!({}));
+        made(json!({"helm.sh/resource-policy":"keep"}));
         let (_, ready) = component(&app, "zeabur-builder", "plan", "", edit).await;
         assert!(ready["next"].is_string(), "{ready}");
+    }
+
+    #[tokio::test]
+    async fn velero_refuses_a_submitted_location_even_on_a_fresh_install() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let layer = json!({"configuration":{"backupStorageLocation":[{"name":"remote"}]}});
+        let values = json!({"velero":{"releases":{"velero":layer}}});
+        let (status, plan) = velero(&app, "plan", &values).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let problem = &release_of(&plan, "velero")["problems"][0];
+        assert_eq!(problem["at"], "configuration.backupStorageLocation");
+        assert_eq!(problem["summary"]["key"], "problem.summary.veleroLocation");
+        assert!(plan.get("next").is_none(), "{plan}");
     }
 
     #[tokio::test]
@@ -1274,6 +1344,25 @@ mod tests {
         }
         assert_eq!(cluster.inspect(|s| s.writes.is_empty()), Some(true));
         stored_values(&cluster, "velero", &empty);
+        let kept = |credential: Value| {
+            let mut spec = json!({"provider":"aws","default":true,
+                "objectStorage":{"bucket":"backups","caCertRef":{"name":"velero-ca","key":"ca.crt"}}});
+            spec["credential"] = credential;
+            put(
+                &cluster,
+                json!({"apiVersion":"velero.io/v1","kind":"BackupStorageLocation",
+                    "metadata":{"namespace":"velero","name":"default"},"spec":spec}),
+            );
+        };
+        cluster.update(|s| {
+            let location = ("backupstoragelocations", "BackupStorageLocation");
+            s.served
+                .push(served("velero.io", location.0, location.1, true));
+        });
+        kept(Value::Null);
+        let (_, plan) = velero(&app, "plan", &json!({})).await;
+        assert!(plan.get("next").is_none(), "{plan}");
+        kept(json!({"name":"zeabur-backup-credentials","key":"cloud"}));
         let (_, plan) = velero(&app, "plan", &json!({})).await;
         assert!(plan["next"].is_string(), "{plan}");
     }

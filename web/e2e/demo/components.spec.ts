@@ -105,6 +105,10 @@ test("install starts at once with the chosen values and goes on when the drawer 
     request.url().endsWith("/apply") ? withLast(plan, { state: "waiting" }) : plan,
   )
   await expect(drawer).toContainText("Needs more permissions")
+  const permissions = drawer.getByRole("button", { name: "View permissions" })
+  await expect(permissions).toHaveAttribute("aria-expanded", "false")
+  await permissions.click()
+  await expect(permissions).toHaveAttribute("aria-expanded", "true")
   await drawer.getByRole("combobox", { name: "Keep logs for" }).click()
   await page.getByRole("option", { name: "30 days" }).click()
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
@@ -113,6 +117,45 @@ test("install starts at once with the chosen values and goes on when the drawer 
 
   await drawer.getByRole("button", { name: "Close" }).click()
   await expect(installed(page).filter({ hasText: "VictoriaLogs" })).toContainText("Installing")
+})
+
+test("leaving a stored Secret blank sends no replacement", async ({ page }) => {
+  const component = "victoria-logs"
+  const key = "logs/auth/token"
+  const { drawer, applied } = await openLogs(page, (plan, request) => {
+    if (request.url().endsWith("/apply"))
+      return { ...withLast(plan, { state: "ready" }), done: true }
+    return {
+      ...plan,
+      secrets: [{ component, key, input: "token", state: "kept" }],
+      forms: {
+        [component]: {
+          groups: [],
+          inputs: [
+            {
+              name: "token",
+              label: "Access token",
+              description: "Lets the logs in.",
+              required: true,
+              schema: { type: "string" },
+              secret: { name: "auth", key: "token" },
+            },
+          ],
+        },
+      },
+    }
+  })
+  const token = drawer.getByLabel("Access token")
+  await expect(token).toHaveValue("")
+  await expect(token).toHaveAccessibleDescription(
+    "Lets the logs in. Set at the last install. Paste a new value to replace it.",
+  )
+  await token.fill("replacement")
+  await token.clear()
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect.poll(() => applied.length).toBeGreaterThan(0)
+  const request = applied[0]?.postDataJSON() as Schemas.ComponentRequest
+  expect(request.values?.[component]?.secrets).toBeUndefined()
 })
 
 test("a failed install says why and what to check, and tries again from the same place", async ({

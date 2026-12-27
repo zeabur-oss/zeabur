@@ -125,6 +125,7 @@ use zeabur_model::adapters::provenance::{
 use zeabur_model::readiness::{self, Status as ReadyStatus};
 use zeabur_modules::cloudnative_pg::crd::{self as cnpg, ClusterImageCatalog};
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
+use zeabur_modules::zeabur_builder::{self, CLUSTER_BUILDERS};
 use zeabur_modules::{try_parsed, try_parsed_all};
 
 use super::catalog::Catalog;
@@ -1241,14 +1242,19 @@ async fn check_upgrade(
     cluster: &dyn Cluster,
     releases: &mut [ComponentRelease],
 ) -> Result<(), ApiError> {
+    const LOCATION: &str = "configuration.backupStorageLocation";
     for release in releases {
         let (at, detail, key) = match (release.component.as_str(), release.release.as_str()) {
-            ("velero", "velero") if super::backups::location_in_settings(cluster).await? => (
-                "configuration.backupStorageLocation",
-                VELERO_LOCATION,
-                "problem.summary.veleroLocation",
-            ),
-            ("zeabur-builder", "builder") if uses_agent(cluster, release).await? => (
+            ("velero", "velero")
+                if engine::inputs::lookup(&release.layer, LOCATION)
+                    .and_then(ChartValue::as_array)
+                    .is_some_and(|locations| !locations.is_empty())
+                    || super::backups::location_in_settings(cluster).await?
+                    || super::backups::location_reads_chart_keys(cluster).await? =>
+            {
+                (LOCATION, VELERO_LOCATION, "problem.summary.veleroLocation")
+            }
+            ("zeabur-builder", "builder") if loses_agent(cluster, release).await? => (
                 "agent.enabled",
                 BUILDER_AGENT,
                 "problem.summary.builderAgent",
@@ -1264,15 +1270,27 @@ async fn check_upgrade(
     Ok(())
 }
 
-async fn uses_agent(cluster: &dyn Cluster, release: &ComponentRelease) -> Result<bool, ApiError> {
+/// The new chart refuses the value `agent`. Without it, Helm deletes the `ClusterBuilder` that the
+/// old chart made, unless the live object tells it not to.
+async fn loses_agent(cluster: &dyn Cluster, release: &ComponentRelease) -> Result<bool, ApiError> {
     let on = |value: &ChartValue| value.as_bool() == Some(true);
-    Ok(
-        engine::inputs::lookup(&release.layer, "agent.enabled").is_some_and(on)
-            || helm_value(cluster, "builder", "agent.enabled")
-                .await?
-                .as_ref()
-                .is_some_and(on),
-    )
+    if engine::inputs::lookup(&release.layer, "agent.enabled").is_some_and(on) {
+        return Ok(true);
+    }
+    let installed = helm_value(cluster, "builder", "agent.enabled").await?;
+    if !installed.as_ref().is_some_and(on) {
+        return Ok(false);
+    }
+    let resource = CLUSTER_BUILDERS.resource();
+    let agent = (cluster
+        .find_object(&resource, None, zeabur_builder::AGENT)
+        .await)
+        .map_err(|e| ApiError::from(e.into_problem("ClusterBuilder agent")))?;
+    Ok(agent.is_some_and(|agent| {
+        (agent.metadata.annotations.as_ref())
+            .and_then(|a| a.get("helm.sh/resource-policy"))
+            .is_none_or(|policy| policy != "keep")
+    }))
 }
 
 /// The value at `path` that helm-controller gives Helm for release `name`. The `HelmChartConfig`
@@ -1747,7 +1765,8 @@ fn forms(plan: &Plan, snapshot: &Snapshot) -> BTreeMap<String, ComponentForm> {
             let inputs: Vec<_> = file
                 .inputs
                 .iter()
-                .filter(|i| i.generate.is_none())
+                // A person may give a key that Zeabur generates otherwise.
+                .filter(|i| i.generate.is_none() || i.secret_ref.is_some())
                 .cloned()
                 .map(Into::into)
                 .collect();

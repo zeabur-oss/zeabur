@@ -1851,6 +1851,8 @@ export const zhTW: Messages = {
   "components.notHere": "這個叢集不支援",
   "components.detail.version": "版本",
   "components.detail.from": "安裝來源",
+  "components.detail.permissions": "權限",
+  "components.permissionsDetail": "檢視權限",
   "components.detail.license": "授權",
   "components.detail.evidence": "偵測依據",
   "components.detail.homepage": "專案首頁",
@@ -1940,6 +1942,7 @@ export const zhTW: Messages = {
   "components.registryAddress": "映像檔倉庫位址",
   "components.yaml": "其他設定（YAML）",
   "components.useDefault": "恢復預設值",
+  "components.generatedSecret": "留空就會產生隨機值。",
   "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
   "components.moveLocation": "移動存放位置",
   "components.keepAgent": "保留 AI 建置器",
@@ -4068,7 +4071,6 @@ export const zhTW: Messages = {
           : "填整數。",
   "add.templateInputLength": (n) => `最多 ${n} 個字元。`,
   "add.templateInputUnset": "不指定",
-  "add.templateInputDefault": (value) => `留空時使用 ${value}。`,
   "add.templateInputPick": "選一項",
   "add.templateOptional": "選填",
   "add.createTemplateSecrets": "建立範本機密變數",
@@ -5375,9 +5377,9 @@ export const zhTW: Messages = {
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
   "sentence.problem.summary.veleroLocation": () =>
-    "Velero 的設定裡還有備份存放位置，直接更新會讓備份停止。請先把存放位置移出設定，再更新。",
+    "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟移走，再更新。",
   "sentence.problem.summary.builderAgent": () =>
-    "從這個版本起，AI 建置器改由你自己管理，設定裡還開著它就無法更新。請先照步驟保留 AI 建置器，再更新。",
+    "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留 AI 建置器，再把設定裡的 `agent` 刪掉並更新。",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>

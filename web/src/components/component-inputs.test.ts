@@ -5,6 +5,7 @@ import { type ComponentProps, createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
+import { storageQuery } from "@/api/queries"
 import {
   isOtherRefused,
   keepEdits,
@@ -12,6 +13,7 @@ import {
   OtherInputs,
   suggestedDraft,
 } from "@/components/component-inputs"
+import { componentInputs } from "@/model/inputs"
 
 const input = (name: string, schema: Schemas.InputSchema): Schemas.TemplateInput => ({
   name,
@@ -20,6 +22,12 @@ const input = (name: string, schema: Schemas.InputSchema): Schemas.TemplateInput
   required: false,
   schema,
 })
+
+const generated = {
+  ...input("token", { type: "string" }),
+  secret: { name: "auth", key: "token" },
+  generate: { bytes: 16, encoding: "hex" as const },
+}
 
 const release = (patch: Partial<Schemas.ComponentRelease>): Schemas.ComponentRelease => ({
   component: "longhorn",
@@ -43,6 +51,8 @@ const fields = (shown: Schemas.ComponentRelease, secrets: Schemas.ComponentSecre
       inputs: [
         input("defaultClass", { type: "boolean", default: false }),
         input("replicas", { type: "integer", minimum: 1, default: 1 }),
+        input("memoryLimit", { type: "string", default: "1Gi" }),
+        input("storageClass", { type: "string" }),
         input("proxies", { type: "array", items: { type: "string", pattern: "^[0-9.]+$" } }),
         input("watchNamespaces", { type: "array", items: { type: "string", format: "namespace" } }),
         ...secrets.map((s) => ({
@@ -87,6 +97,32 @@ test("only edits survive a refresh, including a cleared value and a list", () =>
   expect(draft.longhorn.releases.longhorn.untouched).toBe(1)
 })
 
+test("keeping edited SeaweedFS namespaces restores scoped RBAC and keeps the latest replicas", () => {
+  const id = "seaweedfs-operator"
+  const held = (watchNamespaces: string[], clusterWide: boolean, replicas: number) =>
+    fields(
+      release({
+        component: id,
+        release: id,
+        layer: { watchNamespaces, rbac: { clusterWide }, replicas },
+        patches: {
+          watchNamespaces: [
+            { path: ["watchNamespaces"], value: "$value" },
+            { path: ["rbac", "clusterWide"], value: false },
+          ],
+          replicas: [{ path: ["replicas"], value: "$value" }],
+        },
+      }),
+    )
+  const base = held(["shop"], false, 1)
+  const current = held([], true, 3)
+  const layer = { watchNamespaces: ["blog"], rbac: { clusterWide: false }, replicas: 1 }
+  const draft = { [id]: { releases: { [id]: layer } } }
+  expect(keepEdits(base, draft, current)).toEqual({
+    [id]: { releases: { [id]: { ...layer, replicas: 3 } } },
+  })
+})
+
 const refusal = (at: string, what: string): Schemas.ReleaseProblem => ({
   at,
   detail: `${at}: ${what}`,
@@ -94,27 +130,34 @@ const refusal = (at: string, what: string): Schemas.ReleaseProblem => ({
 
 const draw = (
   form: typeof MainInputs | typeof OtherInputs,
-  shown: Schemas.ComponentRelease,
-  checked = false,
-  secrets: Schemas.ComponentSecret[] = [],
-  values: ComponentProps<typeof MainInputs>["values"] = {},
+  plan: ComponentProps<typeof MainInputs>["fields"],
+  props: Partial<Pick<ComponentProps<typeof MainInputs>, "checked" | "values" | "focus">> = {},
+  client = new QueryClient(),
 ) =>
   renderToStaticMarkup(
     createElement(
       QueryClientProvider,
-      { client: new QueryClient() },
+      { client },
       createElement(form, {
-        fields: fields(shown, secrets),
-        values,
-        checked,
+        fields: plan,
+        values: {},
+        checked: false,
+        ...props,
         onChange: () => undefined,
       }),
     ),
   )
 
-const render = (...args: Parameters<typeof draw> extends [unknown, ...infer Rest] ? Rest : never) =>
-  draw(MainInputs, ...args)
-const renderOther = (...args: Parameters<typeof render>) => draw(OtherInputs, ...args)
+const render = (
+  shown: Schemas.ComponentRelease,
+  checked = false,
+  secrets: Schemas.ComponentSecret[] = [],
+) => draw(MainInputs, fields(shown, secrets), { checked })
+const renderOther = (
+  shown: Schemas.ComponentRelease,
+  checked = false,
+  secrets: Schemas.ComponentSecret[] = [],
+) => draw(OtherInputs, fields(shown, secrets), { checked })
 
 describe("The form of a release with inputs", () => {
   test("shows each input by its label, with the value the cluster holds", () => {
@@ -122,6 +165,7 @@ describe("The form of a release with inputs", () => {
     expect(html).toContain("Label of defaultClass")
     expect(html).toContain('aria-checked="true"')
     expect(html).toContain('placeholder="1"')
+    expect(html).not.toContain("Left empty, it becomes")
     expect(render(release({}))).toContain('aria-checked="false"')
   })
 
@@ -162,7 +206,9 @@ describe("The form of a release with inputs", () => {
     expect(render(held, true)).toContain("The disk is 10 GiB")
     expect(renderOther(held, true)).not.toContain("10 GiB")
     const changed = { longhorn: { releases: { longhorn: { csi: { replicas: 4 } } } } }
-    expect(draw(MainInputs, held, true, [], changed)).not.toContain("10 GiB")
+    expect(draw(MainInputs, fields(held), { checked: true, values: changed })).not.toContain(
+      "10 GiB",
+    )
   })
 
   test("says at the switch that the editor holds no boolean", () => {
@@ -182,7 +228,7 @@ describe("The form of a release with inputs", () => {
     expect(render(release({ layer: { csi: { replicas: 3 } } }))).toContain("Use the default")
   })
 
-  test("asks only for missing Secret keys and masks them", () => {
+  test("masks missing Secret keys", () => {
     const token: Schemas.ComponentSecret = {
       component: "longhorn",
       key: "ns/auth/token",
@@ -195,19 +241,92 @@ describe("The form of a release with inputs", () => {
     expect(renderOther(release({}), false, [token])).not.toContain("Label of token")
   })
 
-  test("puts a stored key under the other settings, where a person can replace it", () => {
+  test("keeps a stored key in the form and accepts a blank replacement", () => {
     const token: Schemas.ComponentSecret = {
       component: "longhorn",
       key: "ns/auth/token",
       input: "token",
       state: "kept",
     }
-    expect(render(release({}), false, [token])).not.toContain("Label of token")
-    const other = renderOther(release({}), true, [token])
-    expect(other).toContain("Label of token")
-    expect(other).toContain('type="password"')
-    expect(other).toContain("Paste a new value to replace it.")
-    expect(other).not.toContain('aria-invalid="true"')
+    const html = render(release({}), true, [token])
+    expect(html).toContain("Label of token")
+    expect(html).toMatch(/<input[^>]*type="password"[^>]*value=""/)
+    expect(html).toContain("About token. Set at the last install. Paste a new value to replace it.")
+    expect(html).not.toContain('aria-invalid="true"')
+    expect(renderOther(release({}), true, [token])).not.toContain("Label of token")
+  })
+
+  test("explains generation only until the Secret is set", () => {
+    const shown = (state: Schemas.InputState) =>
+      draw(
+        MainInputs,
+        {
+          forms: { longhorn: { inputs: [generated], groups: [] } },
+          releases: [],
+          secrets: [{ component: "longhorn", key: "ns/auth/token", input: "token", state }],
+        },
+        { checked: true, focus: "token" },
+      )
+    expect(shown("generated")).toContain(
+      "About token. If you leave it blank, a random value is generated.",
+    )
+    expect(shown("kept")).toContain("Paste a new value to replace it.")
+    expect(shown("kept")).not.toContain("random value")
+  })
+
+  test("offers known storage classes with their own hint and keeps an unknown one editable", () => {
+    const shown = (isDefault: boolean, name = "") => {
+      const client = new QueryClient()
+      client.setQueryData(storageQuery("kube-system").queryKey, {
+        id: "kube-system",
+        claims: { items: [] },
+        errors: [],
+        newDiskSize: "1Gi",
+        classes: {
+          items: [
+            {
+              name: "local",
+              kind: "local",
+              default: isDefault,
+              provisioner: "local",
+              reclaimPolicy: "Delete",
+              origin: { apiVersion: "storage.k8s.io/v1", kind: "StorageClass", name: "local" },
+              allowExpansion: false,
+              ignoresSize: true,
+            },
+          ],
+        },
+      })
+      const plan = fields(
+        release({
+          layer: { class: name },
+          patches: { storageClass: [{ path: ["class"], value: "$value" }] },
+        }),
+      )
+      return draw(MainInputs, plan, { focus: isDefault ? "storageClass" : undefined }, client)
+    }
+    expect(shown(false)).toContain("The cluster has no default storage class.")
+    expect(shown(false)).not.toMatch(/Optional|More settings/)
+    const selected = shown(true)
+    expect(selected).toContain("Optional")
+    expect(selected).toContain("kept on one server")
+    expect(selected).not.toContain("About storageClass.")
+    expect(shown(true, "unknown")).toContain("About storageClass.")
+  })
+
+  test("opens More settings for a focused or refused memory limit", () => {
+    const memory = release({ patches: { memoryLimit: [{ path: ["limit"], value: "$value" }] } })
+    expect(render(release({}))).not.toContain("More settings")
+    expect(render(memory)).toContain("More settings")
+    expect(render(memory)).not.toContain("Label of memoryLimit")
+    expect(draw(MainInputs, fields(memory), { focus: "memoryLimit" })).toContain(
+      "Label of memoryLimit",
+    )
+    const problem = {
+      ...refusal("limit", "refused"),
+      summary: { key: "problem.summary.diskFixed", params: { size: "1Gi", storageClass: "local" } },
+    }
+    expect(render({ ...memory, problems: [problem] }, true)).toContain("Label of memoryLimit")
   })
 
   test("shows SeaweedFS watching only its own namespace without broadening access", () => {
@@ -229,61 +348,46 @@ describe("The form of a release with inputs", () => {
     ).toContain(">shop<")
   })
 
-  test("shows the Velero upgrade warning before editing, even without a field", () => {
+  test("keeps upgrade instructions out of the editor and the refused field", () => {
     const held = release({
-      component: "velero",
-      release: "velero",
-      patches: {},
       problems: [
         {
-          ...refusal("configuration.backupStorageLocation", "fallback"),
+          ...refusal("csi.replicas", "fallback"),
           summary: { key: "problem.summary.veleroLocation", params: {} },
         },
       ],
     })
-    expect(render(held)).toContain("this update would stop your backups")
-    expect(render(held)).toContain(
-      'href="https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4/#velero"',
-    )
+    expect(render(held, true)).not.toContain("this update would stop your backups")
     expect(isOtherRefused(fields(held), {})).toBe(false)
   })
 
-  test("links to the steps that keep the AI builder", () => {
-    const held = release({
-      component: "zeabur-builder",
-      release: "builder",
-      patches: {},
-      problems: [
-        {
-          ...refusal("agent.enabled", "fallback"),
-          summary: { key: "problem.summary.builderAgent", params: {} },
-        },
-      ],
-    })
-    expect(render(held)).toContain(
-      'href="https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/"',
-    )
+  test("offers one Traefik proxy field only when both ports have the same effective list", () => {
+    const shown = (web: string[], websecure?: string[]) =>
+      render(
+        release({
+          component: "traefik",
+          release: "traefik",
+          catalog: { ports: { websecure: { proxies: ["10.0.0.1"] } } },
+          layer: { ports: { web: { proxies: web }, websecure: { proxies: websecure } } },
+          patches: {
+            proxies: ["web", "websecure"].map((k) => ({
+              path: ["ports", k, "proxies"],
+              value: "$value",
+            })),
+          },
+        }),
+      )
+    expect(shown(["10.0.0.1"], ["10.0.0.2"])).not.toContain("Label of proxies")
+    expect(shown(["10.0.0.2"], ["10.0.0.2"])).toContain("Label of proxies")
+    expect(shown(["10.0.0.2"])).not.toContain("Label of proxies")
+    expect(shown(["10.0.0.1"])).toContain("Label of proxies")
   })
 
-  test("shows a generated address as text", () => {
-    const html = render(
-      release({
-        component: "zeabur-builder",
-        release: "zot",
-        patches: {},
-        layer: { service: { clusterIP: "10.43.0.7" } },
-        generated: ["service.clusterIP"],
-      }),
-    )
-    expect(html).toContain(">10.43.0.7</code>")
-    expect(html).not.toContain("<input")
-  })
-
-  test("shows a list as lines, from the first place that has a value, and names a bad line", () => {
+  test("shows a list as lines and names a bad line", () => {
     const shown = (items: string[]) =>
       render(
         release({
-          catalog: { web: { proxies: [] }, websecure: { proxies: [] } },
+          catalog: { web: { proxies: items }, websecure: { proxies: [] } },
           layer: { websecure: { proxies: items } },
           patches: {
             proxies: ["web", "websecure"].map((k) => ({ path: [k, "proxies"], value: "$value" })),
@@ -295,4 +399,21 @@ describe("The form of a release with inputs", () => {
     expect(shown(["10.0.0.1"])).not.toContain("not in the right format")
     expect(shown(["10.0.0.1", "abc"])).toContain("“abc” isn&#x27;t in the right format.")
   })
+})
+
+test("the main form keeps required fields and storage when the cluster has no default", () => {
+  const memory = input("memoryLimit", { type: "string" })
+  const storage = input("storageClass", { type: "string" })
+  const retention = input("retention", { type: "string" })
+  const inputs = [memory, storage, retention, generated]
+  expect(componentInputs(inputs, true)).toEqual({
+    main: [retention],
+    more: [memory, storage, generated],
+  })
+  expect(componentInputs(inputs, false)).toEqual({
+    main: [storage, retention],
+    more: [memory, generated],
+  })
+  const required = inputs.map((i) => ({ ...i, required: true }))
+  expect(componentInputs(required, true).main).toEqual(required)
 })

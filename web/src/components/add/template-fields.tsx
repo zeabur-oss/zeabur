@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { secretKeysQuery } from "@/api/queries"
 import { clusterQuery } from "@/api/queries"
@@ -9,8 +8,8 @@ import type { DeployedTemplate } from "@/api/zeabur"
 import { useCheck } from "@/components/add/check"
 import { SecretField, SecretNameField } from "@/components/add/secret-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
-import { InputField, InputGroup } from "@/components/input-field"
-import { useT } from "@/i18n"
+import { InputField, InputGroup, MoreInputs } from "@/components/input-field"
+import { useI18n, useT } from "@/i18n"
 import {
   deployedValues,
   deployProblems,
@@ -23,12 +22,7 @@ import {
   type ProjectSecret,
 } from "@/model/app-templates"
 import { suggestedHost } from "@/model/image-service"
-import type { TemplateInput } from "@/model/inputs"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
+import { inputWords, type TemplateInput } from "@/model/inputs"
 import { Input } from "@zeabur-oss/design-system/components/input"
 
 /** What the person gives: the values, the new Secrets, the domain and the name. An upgrade starts
@@ -142,45 +136,36 @@ export function MoreSettings({
   inputs: TemplateInputs
   children?: ReactNode
 }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
   const { template, fresh, shown, values, setValue } = inputs
   const { optional } = formInputs(template)
   const named = template.inputs.filter((i) => fresh[i.name])
   if (optional.length + named.length === 0 && !children) return null
   const refused = shown !== undefined && optionalRefused(template, fresh, shown)
   return (
-    <Collapsible open={open || refused} onOpenChange={setOpen}>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("add.more")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex flex-col gap-6 pt-4">
-          {optional.map((block) => (
-            <InputGroup key={block.group?.name ?? ""} group={block.group}>
-              {block.inputs.map((input) => (
-                <TemplateField key={input.name} input={input} inputs={inputs} />
-              ))}
-            </InputGroup>
+    <MoreInputs refused={refused}>
+      {optional.map((block) => (
+        <InputGroup key={block.group?.name ?? ""} group={block.group}>
+          {block.inputs.map((input) => (
+            <TemplateField key={input.name} input={input} inputs={inputs} />
           ))}
-          {named.map((input) => (
-            <SecretNameField
-              key={input.name}
-              input={input}
-              value={values[input.name] ?? ""}
-              problem={shown?.inputs[input.name]}
-              onChange={(name) => setValue(input.name, name)}
-            />
-          ))}
-          {children}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+        </InputGroup>
+      ))}
+      {named.map((input) => (
+        <SecretNameField
+          key={input.name}
+          input={input}
+          value={values[input.name] ?? ""}
+          problem={shown?.inputs[input.name]}
+          onChange={(name) => setValue(input.name, name)}
+        />
+      ))}
+      {children}
+    </MoreInputs>
   )
 }
 
 function TemplateField({ input, inputs }: { input: TemplateInput; inputs: TemplateInputs }) {
+  const { locale } = useI18n()
   const { template, values, setValue, fresh, setFresh, secrets, shown } = inputs
   const value = values[input.name] ?? ""
   const problem = shown?.inputs[input.name]
@@ -188,6 +173,7 @@ function TemplateField({ input, inputs }: { input: TemplateInput; inputs: Templa
     return (
       <InputField
         input={input}
+        words={inputWords(input, locale)}
         value={value}
         problem={problem}
         onChange={(next) => setValue(input.name, next)}

@@ -4,11 +4,12 @@
 import { reading, type Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
+import CaretRightIcon from "~icons/ph/caret-right"
 
 import { projectsQuery } from "@/api/queries"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { Problem } from "@/components/problem"
-import { useI18n, useT, type Locale, type Translate } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
 import type { newSecretProblem } from "@/model/app-templates"
 import {
   badItem,
@@ -20,6 +21,11 @@ import {
   type TemplateInput,
 } from "@/model/inputs"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import { Field, FieldError } from "@zeabur-oss/design-system/components/field"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -33,6 +39,7 @@ export type InputProblem = ReturnType<typeof newSecretProblem>
 export function InputField({
   focus,
   input,
+  words,
   value,
   fallback = textOf(input.schema.default),
   offered,
@@ -41,6 +48,7 @@ export function InputField({
   onChange,
 }: {
   input: TemplateInput
+  words: ReturnType<typeof inputWords>
   value: string
   fallback?: string
   offered?: string[]
@@ -50,8 +58,6 @@ export function InputField({
   onChange: (value: string) => void
 }) {
   const t = useT()
-  const { locale } = useI18n()
-  const words = inputWords(input, locale)
   const { type, items } = input.schema
   const errors = refused ? [refused] : inputErrors(input, value || fallback, problem, t)
   if (type === "boolean")
@@ -88,6 +94,7 @@ export function InputField({
   return (
     <ValueField
       input={input}
+      words={words}
       value={value}
       fallback={fallback}
       offered={offered}
@@ -102,6 +109,7 @@ export function InputField({
 function ValueField({
   focus,
   input,
+  words,
   value,
   fallback,
   offered,
@@ -109,6 +117,7 @@ function ValueField({
   onChange,
 }: {
   input: TemplateInput
+  words: ReturnType<typeof inputWords>
   value: string
   fallback: string
   offered?: string[]
@@ -117,22 +126,13 @@ function ValueField({
   onChange: (value: string) => void
 }) {
   const t = useT()
-  const { locale } = useI18n()
-  const words = inputWords(input, locale)
   const choices =
     offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
     inputChoices(input, fallback, t)
   return (
     <FormField
-      label={
-        <span className="flex items-center gap-2">
-          <span>{words.label}</span>
-          {input.required ? null : (
-            <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
-          )}
-        </span>
-      }
-      hint={hintOf(words.description, fallback, locale, t)}
+      label={<InputLabel label={words.label} required={input.required} />}
+      hint={words.description}
       errors={errors}
     >
       {choices ? (
@@ -189,11 +189,41 @@ export function InputGroup({
   )
 }
 
-/** The description, then the value that holds when the field is left empty. */
-function hintOf(description: string, fallback: string, locale: Locale, t: Translate) {
-  if (fallback === "") return description
-  const space = locale.startsWith("zh") ? "" : " "
-  return `${description}${space}${t("add.templateInputDefault", fallback)}`
+export function InputLabel({ label, required }: { label: string; required: boolean }) {
+  const t = useT()
+  return (
+    <span className="flex items-center gap-2">
+      <span>{label}</span>
+      {required ? null : (
+        <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
+      )}
+    </span>
+  )
+}
+
+/** What most people leave as it is, open when it holds the field a link points to or a problem. */
+export function MoreInputs({
+  focus = false,
+  refused,
+  children,
+}: {
+  focus?: boolean
+  refused: boolean
+  children: ReactNode
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(focus)
+  return (
+    <Collapsible open={open || refused} onOpenChange={setOpen}>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("add.more")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex flex-col gap-6 pt-4">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
 }
 
 /** The errors of a field that is no `FormField`. */

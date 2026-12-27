@@ -2019,6 +2019,19 @@ pub(super) async fn location_in_settings(cluster: &dyn Cluster) -> Result<bool, 
     Ok(set.is_some_and(|locations| locations.as_array().is_some_and(|l| !l.is_empty())))
 }
 
+/// Whether the location that Catalog v3 made still signs in with the keys the chart mounts, which
+/// Catalog v4 no longer does. It stays when the settings give it up and when Velero is removed.
+/// Catalog v3 fixed its `caCertRef` to the Secret `velero-ca`.
+pub(super) async fn location_reads_chart_keys(cluster: &dyn Cluster) -> Result<bool, ApiError> {
+    let found = locations(cluster, velero::server::DEFAULT).await?;
+    let made =
+        (found.into_iter().flatten()).find(|l| l.metadata.name.as_deref() == Some(v::LOCATION));
+    Ok(made.is_some_and(|l| {
+        let ca = l.spec.object_storage.ca_cert_ref;
+        l.spec.credential.is_none() && ca.is_some_and(|ca| ca.name == "velero-ca")
+    }))
+}
+
 /// Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,
 /// backing up now, restoring a project, or bringing back or moving its domains writes; writes
 /// nothing. The keys of a location never appear in the answer.

@@ -1,12 +1,17 @@
 import { type ComponentProps, lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
-import { DocsLink } from "@/components/docs-link"
 import { FormField } from "@/components/form-field"
-import { InputField, InputGroup } from "@/components/input-field"
+import { InputField, InputGroup, InputLabel, MoreInputs } from "@/components/input-field"
 import { StorageClassField, useStorage } from "@/components/storage-class"
 import { useI18n, useT, type Translate, writeSentence } from "@/i18n"
-import { type Fields, givenLayer, givenSecret, type Values } from "@/model/component-plan"
+import {
+  type Fields,
+  givenLayer,
+  givenSecret,
+  isUpgrade,
+  type Values,
+} from "@/model/component-plan"
 import {
   differences,
   fieldOf,
@@ -18,13 +23,13 @@ import {
 } from "@/model/component-settings"
 import {
   choicesOf,
+  componentInputs,
   inputBlocks,
   inputProblem,
   inputWords,
-  textOf,
   type TemplateInput,
 } from "@/model/inputs"
-import { classNamed } from "@/model/storage"
+import { classNamed, offeredClasses, type ProjectStorage } from "@/model/storage"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
@@ -58,9 +63,17 @@ export function keepEdits(base: Fields, draft: Values, current: Fields): Values 
       (r) => r.component === release.component && r.release === release.release,
     )
     if (!now || !isLayer(given)) continue
+    let patched = now.layer
+    // Replay the whole input, including literal patches that already matched the base.
+    for (const input of base.forms[release.component]?.inputs ?? []) {
+      if (!release.patches[input.name]) continue
+      const { text, mixed } = fieldOf([release], draft, input)
+      if (!mixed && text !== fieldOf([release], {}, input).text)
+        patched = setInput(now, patched, input, text)
+    }
     const layer = differences(release.layer, given).reduce(
       (next, path) => withValue(next, path, valueIn(given, path)),
-      now.layer,
+      patched,
     )
     kept = withLayer(kept, release, layer)
   }
@@ -78,8 +91,8 @@ export function suggestedDraft(
   if (!plan || value === undefined || input?.schema.type !== "integer") return {}
   if (inputProblem(input, String(value))) return {}
   const releases = plan.releases.filter((r) => r.component === component && r.patches[input.name])
-  const { text, fallback } = fieldOf(releases, {}, input)
-  if (text || Number(fallback) >= value) return {}
+  const { text, fallback, mixed } = fieldOf(releases, {}, input)
+  if (mixed || text || Number(fallback) >= value) return {}
   return releases.reduce(
     (draft, r) => withLayer(draft, r, setInput(r, r.layer, input, String(value))),
     {} as Values,
@@ -89,132 +102,140 @@ export function suggestedDraft(
 const wordsOf = (t: Translate, { summary, detail }: Schemas.ReleaseProblem) =>
   (summary && writeSentence(t, summary)) ?? detail
 
+type FieldProps = ComponentProps<typeof InputField>
+
 export function MainInputs(props: InputsProps) {
-  const { fields } = props
-  const t = useT()
-  const forms = Object.entries(fields.forms)
-  return (
-    <>
-      {fields.releases.map((r) => (
-        <div key={r.component + "/" + r.release} className="contents">
-          {r.generated.map((path) => (
-            <p key={path} className="type-body text-secondary">
-              {t("components.registryAddress")}{" "}
-              <code translate="no">{textOf(valueIn(r.layer, path.split(".")))}</code>
-            </p>
-          ))}
-          {r.problems.filter(isUpgrade).map((problem) => (
-            <div key={problem.at} className="flex flex-col gap-1">
-              <p role="alert" className="type-body text-pretty text-destructive">
-                {wordsOf(t, problem)}
-              </p>
-              {problem.summary?.key === VELERO_LOCATION ? (
-                <DocsLink page="upgrade/catalog-v4" anchor="velero">
-                  {t("components.moveLocation")}
-                </DocsLink>
-              ) : (
-                <DocsLink product="builder" page="operations/upgrade-ai-builder">
-                  {t("components.keepAgent")}
-                </DocsLink>
-              )}
-            </div>
-          ))}
-        </div>
-      ))}
-      {forms.map(([component, form]) => {
-        const inputs = form.inputs.filter(
-          (input) => secretOf(fields, component, input)?.state !== "kept",
-        )
-        if (!inputs.length) return null
-        return (
-          <section key={component} className="flex flex-col gap-4">
-            {forms.length > 1 ? (
-              <h3 className="type-body font-medium text-main" translate="no">
-                {component}
-              </h3>
-            ) : null}
-            {inputBlocks(inputs, form.groups).map(({ group, inputs: rows }) => (
-              <InputGroup key={group?.name ?? ""} group={group}>
-                {rows.map((input) => (
-                  <ComponentField {...props} key={input.name} component={component} input={input} />
-                ))}
-              </InputGroup>
-            ))}
-          </section>
-        )
-      })}
-    </>
+  const i18n = useI18n()
+  const forms = Object.entries(props.fields.forms)
+  const storage = useStorage(
+    "kube-system",
+    forms.some(([, form]) => form.inputs.some((i) => i.name === "storageClass")),
   )
+  const hasDefault = !storage || classNamed(storage, undefined) !== undefined
+  return forms.map(([component, form]) => {
+    const inputs = form.inputs.flatMap((input) => {
+      const field = componentField(props, component, input, i18n)
+      return field ? [{ ...input, field }] : []
+    })
+    if (!inputs.length) return null
+    const { main, more } = componentInputs(inputs, hasDefault)
+    const rows = (items: typeof inputs) =>
+      inputBlocks(items, form.groups).map(({ group, inputs }) => (
+        <InputGroup key={group?.name ?? ""} group={group}>
+          {inputs.map(({ name, field }) => (
+            <ComponentField key={name} field={field} storage={storage} />
+          ))}
+        </InputGroup>
+      ))
+    return (
+      <section key={component} className="flex flex-col gap-4">
+        {forms.length > 1 ? (
+          <h3 className="type-body font-medium text-main" translate="no">
+            {component}
+          </h3>
+        ) : null}
+        {rows(main)}
+        {more.length ? (
+          <MoreInputs
+            focus={more.some(({ field }) => field.focus)}
+            refused={more.some(({ field }) => field.problem || field.refused)}
+          >
+            {rows(more)}
+          </MoreInputs>
+        ) : null}
+      </section>
+    )
+  })
 }
 
-const secretOf = (fields: Fields, component: string, input: TemplateInput) =>
-  fields.secrets.find((s) => s.component === component && s.input === input.name)
-
-function ComponentField(props: InputsProps & { component: string; input: TemplateInput }) {
-  const { fields, values, checked, onChange, component, input } = props
-  const secret = secretOf(fields, component, input)
-  if (secret) {
-    const value = givenSecret(values, secret) ?? ""
-    return (
-      <InputField
-        input={input}
-        value={value}
-        problem={
-          checked && (value || secret.state !== "kept") ? inputProblem(input, value) : undefined
-        }
-        onChange={(next) =>
-          onChange({
-            ...values,
-            [component]: {
-              ...values[component],
-              secrets: { ...values[component]?.secrets, [secret.key]: next },
-            },
-          })
-        }
-      />
-    )
+/** The field of a Secret key. The cluster's own value is never shown, so a kept key has none. */
+function secretField(
+  { values, checked, onChange }: Pick<InputsProps, "values" | "checked" | "onChange">,
+  input: TemplateInput,
+  { label, description }: FieldProps["words"],
+  secret: Schemas.ComponentSecret,
+  focus: string | undefined,
+  t: Translate,
+): FieldProps {
+  const { component, key } = secret
+  const kept = secret.state === "kept"
+  const value = givenSecret(values, secret) ?? ""
+  const shown = kept ? { ...input, required: false } : input
+  const source = kept
+    ? t("components.keptSecret")
+    : input.generate
+      ? t("components.generatedSecret")
+      : undefined
+  return {
+    input: shown,
+    words: { label, description: t("common.sentences", [description, source]) },
+    focus: focus === input.name,
+    value,
+    problem: checked ? inputProblem(shown, value) : undefined,
+    onChange: (next) => {
+      const { [key]: _, ...others } = values[component]?.secrets ?? {}
+      const secrets = next ? { ...others, [key]: next } : others
+      onChange({
+        ...values,
+        [component]: {
+          ...values[component],
+          secrets: Object.keys(secrets).length ? secrets : undefined,
+        },
+      })
+    },
   }
+}
+
+function componentField(
+  { fields, values, checked, onChange, focus }: InputsProps,
+  component: string,
+  input: TemplateInput,
+  { t, locale }: ReturnType<typeof useI18n>,
+): FieldProps | undefined {
+  const words = inputWords(input, locale)
+  const secret = fields.secrets.find((s) => s.component === component && s.input === input.name)
+  if (secret) return secretField({ values, checked, onChange }, input, words, secret, focus, t)
   const releases = fields.releases.filter((r) => r.component === component && r.patches[input.name])
   if (!releases.length || releases.some((r) => !isLayer(givenLayer(values, r) ?? r.layer)))
-    return null
-  return <ReleaseField {...props} releases={releases} />
+    return undefined
+  const { text, fallback, refused, mixed } = fieldOf(releases, values, input)
+  if (mixed) return undefined
+  const value = text || fallback
+  return {
+    input,
+    words,
+    focus: focus === input.name,
+    value: text,
+    fallback,
+    offered: choicesOf(input, value),
+    problem: checked ? inputProblem(input, value) : undefined,
+    refused: checked && refused ? wordsOf(t, refused) : undefined,
+    onChange: (next) =>
+      onChange(
+        releases.reduce(
+          (draft, r) =>
+            withLayer(draft, r, setInput(r, givenLayer(draft, r) ?? r.layer, input, next)),
+          values,
+        ),
+      ),
+  }
 }
 
-/** An input that `releases` take in their values. */
-function ReleaseField({
-  focus,
-  values,
-  checked,
-  onChange,
-  input,
-  releases,
-}: InputsProps & { input: TemplateInput; releases: Schemas.ComponentRelease[] }) {
+type ComponentFieldProps = { field: FieldProps; storage: ProjectStorage | undefined }
+
+function ComponentField({ field, storage }: ComponentFieldProps) {
   const t = useT()
-  const { text, fallback, refused } = fieldOf(releases, values, input)
-  const set = (next: string) =>
-    onChange(
-      releases.reduce(
-        (draft, r) =>
-          withLayer(draft, r, setInput(r, givenLayer(draft, r) ?? r.layer, input, next)),
-        values,
-      ),
-    )
-  const Field = input.name === "storageClass" ? StorageClassInput : InputField
+  if (field.input.secret) return <InputField {...field} />
   return (
     <div className="flex flex-col items-stretch gap-1">
-      <Field
-        focus={focus === input.name}
-        input={input}
-        value={text}
-        fallback={fallback}
-        offered={choicesOf(input, text || fallback)}
-        problem={checked ? inputProblem(input, text || fallback) : undefined}
-        refused={checked && refused ? wordsOf(t, refused) : undefined}
-        onChange={set}
-      />
-      {text && text !== fallback ? (
+      {field.input.name === "storageClass" ? (
+        <StorageClassInput field={field} storage={storage} />
+      ) : (
+        <InputField {...field} />
+      )}
+      {field.value && field.value !== field.fallback ? (
         <div>
-          <Button size="sm" variant="link" onClick={() => set("")}>
+          <Button size="sm" variant="link" onClick={() => field.onChange("")}>
             {t("components.useDefault")}
           </Button>
         </div>
@@ -223,52 +244,22 @@ function ReleaseField({
   )
 }
 
-function StorageClassInput(props: ComponentProps<typeof InputField>) {
-  const { locale } = useI18n()
-  const storage = useStorage("kube-system")
-  const held = props.value || props.fallback
-  if (!classNamed(storage, held) || props.problem || props.refused) return <InputField {...props} />
-  const words = inputWords(props.input, locale)
+function StorageClassInput({ field, storage }: ComponentFieldProps) {
+  const held = field.value || field.fallback
+  if (field.problem || (held ? !classNamed(storage, held) : !offeredClasses(storage).length))
+    return <InputField {...field} />
   return (
-    <>
-      <StorageClassField
-        label={words.label}
-        storage={storage}
-        value={held || undefined}
-        onChange={props.onChange}
-      />
-      <p className="type-meta text-secondary">{words.description}</p>
-    </>
+    <StorageClassField
+      label={<InputLabel label={field.words.label} required={!classNamed(storage, undefined)} />}
+      storage={storage}
+      value={held || undefined}
+      errors={field.refused ? [field.refused] : []}
+      onChange={field.onChange}
+    />
   )
 }
 
-/** The keys a person gave that the cluster holds, to replace them. */
-function StoredKeys(props: InputsProps) {
-  const t = useT()
-  return Object.entries(props.fields.forms).flatMap(([component, form]) =>
-    form.inputs
-      .filter(
-        (input) => !input.generate && secretOf(props.fields, component, input)?.state === "kept",
-      )
-      .map((input) => (
-        <div key={`${component}/${input.name}`} className="flex flex-col gap-1">
-          <ComponentField {...props} component={component} input={input} />
-          <p className="type-meta text-secondary">{t("components.keptSecret")}</p>
-        </div>
-      )),
-  )
-}
-
-export function OtherInputs(props: InputsProps) {
-  return (
-    <>
-      <StoredKeys {...props} />
-      <ReleaseEditors {...props} />
-    </>
-  )
-}
-
-function ReleaseEditors({ fields, values, checked, onChange }: InputsProps) {
+export function OtherInputs({ fields, values, checked, onChange }: InputsProps) {
   const t = useT()
   return fields.releases.map((release) => (
     <FormField
@@ -298,18 +289,14 @@ function ReleaseEditors({ fields, values, checked, onChange }: InputsProps) {
   ))
 }
 
-const VELERO_LOCATION = "problem.summary.veleroLocation"
-
-const isUpgrade = (p: Schemas.ReleaseProblem) =>
-  p.summary?.key === VELERO_LOCATION || p.summary?.key === "problem.summary.builderAgent"
-
 export const isOtherRefused = (fields: Fields, values: Values) =>
   fields.releases.some((r) => editorProblems(fields, r, values).length > 0)
 
 function editorProblems(fields: Fields, release: Schemas.ComponentRelease, values: Values) {
   const inputs = fields.forms[release.component]?.inputs ?? []
   const said = inputs.flatMap((input) => {
-    const { text, fallback, refused } = fieldOf([release], values, input)
+    const { text, fallback, refused, mixed } = fieldOf([release], values, input)
+    if (mixed) return []
     return refused || inputProblem(input, text || fallback)
       ? pathsOf(release, input.name).map((p) => p.join("."))
       : []

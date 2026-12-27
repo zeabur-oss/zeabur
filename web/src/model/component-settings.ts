@@ -1,6 +1,6 @@
 // A component input can set several values in several releases.
 import type { Schemas } from "@/api/client"
-import { givenLayer, type Values } from "@/model/component-plan"
+import { givenLayer, isUpgrade, type Values } from "@/model/component-plan"
 import { textOf, valueOf, type TemplateInput } from "@/model/inputs"
 
 export type Layer = Record<string, unknown>
@@ -85,6 +85,10 @@ export function fieldOf(releases: Release[], values: Values, input: TemplateInpu
   const first = (read: (r: Release) => Layer) =>
     places.map(({ release, path }) => valueIn(read(release), path)).find((v) => v != null)
   const given = (r: Release) => givenLayer(values, r) ?? r.layer
+  const effective = places.map(
+    ({ release, path }) => valueIn(given(release), path) ?? valueIn(release.catalog, path),
+  )
+  const mixed = effective.some((value) => !sameJson(value, effective[0]))
   const held = first(given)
   const fallback = textOf(first((r) => r.catalog) ?? input.schema.default)
   const refused = places
@@ -92,6 +96,7 @@ export function fieldOf(releases: Release[], values: Values, input: TemplateInpu
       release.problems.filter(
         (p) =>
           p.summary &&
+          !isUpgrade(p) &&
           p.at === path.join(".") &&
           textOf(valueIn(given(release), path)) === textOf(valueIn(release.layer, path)),
       ),
@@ -103,7 +108,7 @@ export function fieldOf(releases: Release[], values: Values, input: TemplateInpu
     input.name === "watchNamespaces" &&
     valueIn(given(seaweed), ["rbac", "clusterWide"]) === false &&
     (held == null || (Array.isArray(held) && !held.length))
-  return { text: textOf(ownNamespace ? ["seaweedfs-operator"] : held), fallback, refused }
+  return { text: textOf(ownNamespace ? ["seaweedfs-operator"] : held), fallback, refused, mixed }
 }
 
 /** `layer` with `value` at `path`. An `undefined` value takes the key out, and the maps it leaves

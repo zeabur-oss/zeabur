@@ -1,5 +1,5 @@
 # If upgrading Velero with a location in its settings:
-# Velero's settings still hold a backup location, and this update would stop your backups. First move the location out of the settings, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero
+# Velero's storage location still uses the old settings, and this update would stop your backups. Move the location first, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero
 # Apply with kubectl, or save in /var/lib/rancher/k3s/server/manifests/
 # (K3s) or /var/lib/rancher/rke2/server/manifests/ (RKE2).
 # Run these commands once, before you apply this file the first time. kubectl refuses to

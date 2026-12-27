@@ -162,8 +162,8 @@ pub struct TemplateInput {
     pub required: bool,
     /// What a value is.
     pub schema: InputSchema,
-    /// For a generated input: how to make the value. The value goes into `secret`, and a deploy
-    /// never gives it.
+    /// For a generated input: how to make the value. The value goes into `secret`. A template's
+    /// deploy never gives it; a component's install may, and one it leaves out is generated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub generate: Option<Generated>,
     /// The Secret key that holds a generated value.
@@ -181,7 +181,7 @@ pub struct TemplateInput {
 }
 
 impl From<Input> for TemplateInput {
-    /// The input as a form shows it: not generated, and not naming a Secret.
+    /// The input as a form shows it, not naming a Secret.
     fn from(input: Input) -> Self {
         Self {
             name: input.name,
@@ -195,7 +195,16 @@ impl From<Input> for TemplateInput {
             group: input.group,
             required: input.required,
             schema: input.schema.into(),
-            generate: None,
+            generate: match input.generate {
+                Some(Generate::Random { bytes, encoding }) => Some(Generated {
+                    bytes,
+                    encoding: match encoding {
+                        format::Encoding::Base64url => Encoding::Base64url,
+                        format::Encoding::Hex => Encoding::Hex,
+                    },
+                }),
+                None | Some(Generate::ClusterIp | Generate::Unknown) => None,
+            },
             secret: input.secret_ref.map(|s| SecretKey {
                 name: s.name,
                 key: s.key,
@@ -825,24 +834,13 @@ fn read(
         .into_iter()
         .filter(|i| i.name != DOMAIN_INPUT && i.name != CLUSTER_ISSUER_INPUT)
         .map(|input| {
-            let generate = match input.generate {
-                None => None,
-                Some(Generate::Random { bytes, encoding }) => Some(Generated {
-                    bytes,
-                    encoding: match encoding {
-                        format::Encoding::Base64url => Encoding::Base64url,
-                        format::Encoding::Hex => Encoding::Hex,
-                    },
-                }),
-                Some(Generate::ClusterIp | Generate::Unknown) => {
-                    return Err(RenderError::UnknownTemplate(id.to_owned()));
-                }
-            };
+            if let Some(Generate::ClusterIp | Generate::Unknown) = input.generate {
+                return Err(RenderError::UnknownTemplate(id.to_owned()));
+            }
             let secret_keys = secret_keys(&input, &manifest_objects);
             Ok(TemplateInput {
                 names_secret: secret_keys.is_some(),
                 secret_keys: secret_keys.unwrap_or_default(),
-                generate,
                 ..TemplateInput::from(input)
             })
         })

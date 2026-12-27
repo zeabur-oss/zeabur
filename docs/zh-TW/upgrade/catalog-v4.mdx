@@ -3,12 +3,13 @@ title: 為 v0.4.0 調整 Velero、SeaweedFS 和自己架設的 Catalog
 description: 用 kubectl 和 helm，把 Velero 的存放位置移出設定、選擇哪些專案能用 SeaweedFS，並更改自己架設的 Zeabur Catalog 網址。
 ---
 
-Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。有三種情況可能要自己動手調整。每一節都從檢查開始，看你的叢集需不需要調整。請在升級 Zeabur 開源版之前先檢查：
+Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。有四種情況可能要自己動手調整。每一節都從檢查開始，看你的叢集需不需要調整。請在升級 Zeabur 開源版之前先檢查：
 
 | 情況 | 什麼時候做 |
 | --- | --- |
 | [Velero](#velero) 的存放位置寫在元件設定裡 | 升級 Zeabur 開源版之後、更新 Velero 之前 |
 | [SeaweedFS](#seaweedfs) 只能在自己的 Namespace 裡使用 | 想讓專案使用它時才需要 |
+| [Zeabur Builder](#zeabur-builder) 的建置快取改過大小或儲存類別 | 更新 Zeabur Builder 的時候 |
 | [自己架設 Zeabur Catalog](#自己架設的-catalog) | 和升級 Zeabur 開源版一起做 |
 
 你需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。不想用介面更新 Velero 或 SeaweedFS 的話，還需要一台連得到公開 Zeabur Catalog 的電腦，以及和 Zeabur 開源版同一版的 `zeaburctl`。
@@ -35,7 +36,7 @@ kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.valu
 ```
 
 - **兩個都印出同一行，例如 `default backups`**：需要調整，請繼續。
-- **第一個沒有印出內容，第二個也沒有，或顯示 `NotFound`**：不需要調整，照平常的方式更新 Velero。
+- **第一個沒有印出內容，第二個也沒有，或顯示 `NotFound`**：不需要調整，照平常的方式更新 Velero。如果 Zeabur 開源版還是不讓你更新或重新安裝，代表存放位置已經移出設定，但還在用舊的金鑰，請從[複製金鑰](#複製金鑰)繼續。
 - **只有第一個印出一行**：確認設定是不是由較早的 v0.3 存在別的地方：
 
   ```sh
@@ -386,6 +387,22 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 </Step>
 </Steps>
+
+## Zeabur Builder
+
+只有在 v0.3 改過建置快取的大小或儲存類別才需要調整。那時候這兩個值寫在 `extraArgs` 裡：
+
+```sh
+kubectl -n kube-system get helmchartconfig builder -o jsonpath='{.spec.values.extraArgs}{"\n"}'
+```
+
+如果印出 `--buildkitd-cache-size` 或 `--buildkitd-storage-class`，請在**叢集** → **元件**更新 Zeabur Builder 時，把值移到新的欄位。舊的參數會蓋過新的欄位，沒有刪掉的話，在欄位裡怎麼改都沒有作用。
+
+1. 在**建置快取大小**和**建置快取的儲存類別**填入一樣的值。
+2. 打開**其他設定和 YAML**，刪除 `extraArgs`。
+3. 按**檢查變更**，再更新。
+
+如果你用 `agent.enabled` 開啟了 AI 建置器，請先[保留它](https://oss.zeabur.com/zh-TW/docs/builder/operations/upgrade-ai-builder/)。讓 Helm 保留它之後，在同一個地方刪除 `agent`，並直接在這裡更新 Zeabur Builder，不用執行那一頁的 `helm upgrade`。
 
 ## 自己架設的 Catalog
 
