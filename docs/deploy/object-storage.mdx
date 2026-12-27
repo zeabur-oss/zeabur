@@ -128,9 +128,7 @@ Open the object storage's **Files** tab, or click **Browse files** in a bucket's
 - A folder shows 1,000 files at a time. Click **Load more** to read the rest. The search looks only at the files already loaded.
 - **Delete** in a folder's menu first counts the files in it, then deletes all of them.
 
-Browsing needs permission to read secrets, because the keys are in a secret. Changing files also needs permission to change the bucket. Without one of them, the tab says which permission is missing.
-
-In Zeabur Desktop and `zeaburctl ui`, Zeabur OSS runs on your computer, where the gateway's cluster address does not work. It reaches the gateway through Kubernetes API with a port-forward, like `kubectl port-forward`. This also needs `get services`, `list endpointslices` and `create pods/portforward` in the project. Developers have them.
+Zeabur OSS reaches the gateway through the Kubernetes API with your own permissions, like `kubectl port-forward`. To browse files, you need `get services`, `list endpointslices`, and both `get` and `create` on `pods/portforward` in the project. The keys are in a secret, so you also need permission to read secrets. To change files, you also need permission to change the bucket. Developers have all of these. If one is missing, the tab says which.
 
 ## Keep files and change settings
 
