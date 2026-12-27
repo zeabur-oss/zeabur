@@ -16,7 +16,7 @@ description: 了解登入、機密、變更套用、終端機與主機的權限�
 - 在 `zeabur-terminals` Namespace 建立、檢視和刪除副本，並在裡面執行指令，用來開啟 [kubectl 終端機](#kubectl-終端機)。建立前會先確認登入者有權限。
 - 在 Zeabur 開源版的 Namespace 讀取和更新 ConfigMap `zeabur-catalog`。上次讀到的 Zeabur Catalog 內容存在這裡，重新啟動後，或連不上 Zeabur Catalog 時，仍能使用。
 
-登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。
+登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。工作階段裡的 access token 和 refresh token 都經過加密，金鑰來自你瀏覽器裡的工作階段 cookie，伺服器不會保留。所以就算有人複製了伺服器的記憶體，當時沒有在使用 Zeabur 開源版的人，工作階段裡也沒有可用的權杖。請求和它開始的工作還在執行時，或終端機、日誌串流開著時，伺服器會持有需要的權杖，結束後記憶體裡也可能還會留下一段時間的痕跡。如果有人已經控制了伺服器，等著你的下一個請求，這個做法就擋不住。
 
 Zeabur 開源版自己持有的機密只有 OAuth client secret 和 plan key。用內建的 Zeabur Identity 時，client secret 由 chart 建立；用外部簽發者時，要先自己建立成 Secret。Chart 不接受把 client secret 寫成 Helm value。能讀 Zeabur 開源版 Namespace 的 Secret，或能 exec 進 Zeabur 開源版副本的權限，只給管理員。
 

@@ -16,7 +16,7 @@ description: 了解登录、机密、应用变更、终端和主机的权限及�
 - 在 `zeabur-terminals` Namespace 中创建、查看和删除副本，并在其中运行命令，用来打开 [kubectl 终端](#kubectl-终端)。创建前会先确认登录者有权限。
 - 在 Zeabur 开源版的 Namespace 中读取和更新 ConfigMap `zeabur-catalog`。上次读到的 Zeabur Catalog 内容保存在这里，重启后或连不上 Zeabur Catalog 时仍能使用。
 
-登录会话只保存在服务器进程的内存中，Zeabur 开源版重启后需要重新登录。
+登录会话只保存在服务器进程的内存中，Zeabur 开源版重启后需要重新登录。会话里的 access token 和 refresh token 都经过加密，密钥来自你浏览器里的会话 cookie，服务器不会保留。所以就算有人复制了服务器的内存，当时没有在使用 Zeabur 开源版的人，会话里也没有可用的令牌。请求和它开始的工作还在执行时，或终端、日志流开着时，服务器会持有需要的令牌，结束后内存里也可能还会留下一段时间的痕迹。如果有人已经控制了服务器，等着你的下一个请求，这个做法就挡不住。
 
 Zeabur 开源版自身持有的机密只有 OAuth client secret 和 plan key。使用内置的 Zeabur Identity 时，client secret 由 chart 创建；使用外部签发者时，要先自己创建成 Secret。Chart 不接受将 client secret 写成 Helm value。能读取 Zeabur 开源版 Namespace 中的 Secret，或能 exec 进入 Zeabur 开源版副本的权限，只授予管理员。
 

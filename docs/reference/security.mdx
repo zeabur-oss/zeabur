@@ -16,7 +16,7 @@ Zeabur OSS's own account is the ServiceAccount the chart creates, and its replic
 - In the `zeabur-terminals` namespace, it creates, views, and deletes replicas and runs commands in them, to open the [kubectl terminal](#kubectl-terminal). It creates one only after checking that the signed-in user is allowed to.
 - In Zeabur OSS's namespace, it reads and updates the ConfigMap `zeabur-catalog`. This holds the last Zeabur Catalog content it read, so that content is still there after a restart or when Zeabur Catalog can't be reached.
 
-Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
+Sign-in sessions exist only in the server process's memory, so you need to sign in again after Zeabur OSS restarts. The access and refresh tokens in a session are encrypted. The key comes from the session cookie in your browser, and the server doesn't keep it. A copy of the server's memory therefore holds no usable token from the sessions of people who aren't using Zeabur OSS at that moment. While a request or work it started is running, or a terminal or log stream is open, the server holds the token it needs. Traces of it can stay in memory for a while afterwards. This doesn't stop someone who controls the server and waits for your next request.
 
 The only secrets Zeabur OSS itself holds are the OAuth client secret and the plan key. With bundled Zeabur Identity, the chart creates the client secret. With an external issuer, create it as a Kubernetes Secret first. The chart doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
 
