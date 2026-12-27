@@ -178,6 +178,6 @@ test("a running copy and a Job that ended without file confirmation are distinct
   await page.goto("/projects/shop/data?tab=backups")
   const restores = main(page).getByRole("region", { name: "Restore" })
   await expect(restores).toContainText("running-copy")
-  await expect(restores).toContainText("Check the files on unchecked")
+  await expect(restores).toContainText("The restore to unchecked has ended")
   await expect(restores).not.toContainText("unchecked is restored")
 })

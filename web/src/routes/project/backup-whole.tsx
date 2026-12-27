@@ -62,8 +62,9 @@ function standingWords(
   outcome: Schemas.BackupOutcome | undefined,
   held: string,
 ): { title: string; health: Health; sub: string | undefined } {
-  const title = to ? t("dataBackups.canRestoreTo", formatDayTime(to, locale)) : undefined
-  const sub = title ? [title, held].join(t("common.gap")) : undefined
+  const time = to ? formatDayTime(to, locale) : undefined
+  const title = time ? t("dataBackups.canRestoreTo", time) : undefined
+  const sub = time ? t("dataBackups.canRestoreToWith", time, held) : undefined
   switch (outcome) {
     case "unknown":
       return { title: t("dataBackups.wholeUnknown"), health: "idle", sub }

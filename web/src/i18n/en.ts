@@ -3791,7 +3791,7 @@ export const en = {
   "dataBackups.noRestorable": "No backup to restore",
   "dataBackups.stopped": "Automatic backups are stopped",
   "dataBackups.noSeparate": "No separate disk backup",
-  "dataBackups.inProject": "File copy requested in the project backup",
+  "dataBackups.inProject": "Project backup is set to copy files",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",
@@ -3806,12 +3806,13 @@ export const en = {
   "dataBackups.notBackedUp": "The whole project isn't backed up",
   "dataBackups.wholeNone": "If the project is deleted by mistake, it can't be restored.",
   "dataBackups.canRestoreTo": (time: string) => `Can be restored to ${time}`,
-  "dataBackups.wholeFailed": "The last backup didn't fully succeed.",
+  "dataBackups.canRestoreToWith": (time: string, holds: string) =>
+    `Can be restored to ${time}. ${holds}`,
+  "dataBackups.wholeFailed": "The last backup didn't fully succeed",
   "dataBackups.holds": "Includes services, settings, and domains.",
-  "dataBackups.holdsDisks":
-    "File backup was requested for mounted disks. Check the files after restoring.",
+  "dataBackups.holdsDisks": "Set to copy the files on mounted disks. Check them after restoring.",
   "dataBackups.holdsBut": (names: string) =>
-    `File backup wasn't requested for every disk. Check the files on ${names}.`,
+    `Not set to copy the files on ${names}. Check them after restoring.`,
   "dataBackups.databasesApart": "Restore databases on their own rows.",
   "dataBackups.restoreProject": "Restore project",
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
@@ -3832,7 +3833,7 @@ export const en = {
   "backups.settings.provider": "Backup tool",
   "backups.settings.keys": "Storage keys",
   "backups.volume.inProject":
-    "The project backup requested files from mounted disks. Check the files after restoring.",
+    "The project backup is set to copy the files on mounted disks. Check them after restoring.",
   "backups.paused": "Paused",
   "backups.succeeded": "Succeeded",
   "backups.partiallyFailed": "Partly failed",
@@ -3986,8 +3987,7 @@ export const en = {
   "clusterBackups.except": (scope: string, names: string) => `${scope} except ${names}`,
   "clusterBackups.done.incomplete": (name: string) => `Only part of ${name} was restored`,
   "restore.volume.unknown": (name: string) => `K8up hasn't confirmed the restore to ${name}`,
-  "restore.volume.check": (name: string) =>
-    `Check the files on ${name}. K8up didn't confirm the copy.`,
+  "restore.volume.check": (name: string) => `The restore to ${name} has ended. Check its files`,
   "clusterBackups.covers": "Covers",
   "clusterBackups.wholeCluster": "Whole cluster",
   "clusterBackups.wholeClusterHint": "Every project and namespace, including ones added later.",

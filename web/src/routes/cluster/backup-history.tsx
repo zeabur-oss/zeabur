@@ -42,11 +42,7 @@ function useBackupWords() {
         scopeWords(t, backup, t("clusterBackups.history.allProjects")),
       )
     if (backup.outcome === "running") return t("clusterBackups.cause.running")
-    if (backup.outcome === "partiallyFailed")
-      return [
-        t("clusterBackups.history.partial"),
-        scopeWords(t, backup, t("clusterBackups.history.allProjects")),
-      ].join(t("common.sep"))
+    if (backup.outcome === "partiallyFailed") return t("clusterBackups.history.partial")
     return failureWords(t, backup) ?? t("clusterBackups.history.unknown")
   }
 }
