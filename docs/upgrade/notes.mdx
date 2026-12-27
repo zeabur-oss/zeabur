@@ -161,6 +161,24 @@ Only if Argo CD or Flux applies a file that you made with `zeaburctl components 
 
 Only if you gave people who aren't administrators access to pages in **Cluster**, with a ClusterRole that the page offered. Some pages read more now. When a page tells them which rights are missing, have them select **Copy ClusterRole**, and apply it as an administrator.
 
+#### Let your own roles open the files in object storage
+
+Only if you gave people a role that you wrote yourself, not Zeabur OSS's Developer role, and they use the **Files** tab of object storage. Zeabur OSS now opens these files with each person's own permissions, like `kubectl port-forward`. Add these entries to the `rules` of that role:
+
+```yaml
+- apiGroups: [""]
+  resources: [services]
+  verbs: [get]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [list]
+- apiGroups: [""]
+  resources: [pods/portforward]
+  verbs: [get, create]
+```
+
+Without them, the tab says which permission is missing. The rest of the page works as before.
+
 #### Take the keys of the storage locations out of the projects
 
 Only if you added the namespace `zeabur-s3-destinations` as a project. It holds the keys of every storage location, and a member with a role in it can read them all. Check it:

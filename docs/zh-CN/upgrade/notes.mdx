@@ -161,6 +161,24 @@ gunzip -c <文件> | grep '^USE '
 
 只有用页面提供的 ClusterRole，让不是管理员的人打开**集群**中的页面时需要做。有些页面现在要读取更多数据。如果他们看到页面列出缺少的权限，请他们点击**复制 ClusterRole**，再由管理员应用。
 
+#### 让自己编写的角色能打开对象存储的文件
+
+如果你给成员的是自己编写的角色，不是 Zeabur 开源版的开发者，而且他们会打开对象存储的**文件**标签页，才需要做这一步。Zeabur 开源版现在会用每个人自己的权限打开这些文件，就像 `kubectl port-forward`。请把下面几项加入那个角色的 `rules`：
+
+```yaml
+- apiGroups: [""]
+  resources: [services]
+  verbs: [get]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [list]
+- apiGroups: [""]
+  resources: [pods/portforward]
+  verbs: [get, create]
+```
+
+缺少这些权限时，标签页会说明缺少哪一项。页面的其他部分不受影响。
+
 #### 把存放位置的密钥移出项目
 
 只有把 Namespace `zeabur-s3-destinations` 添加为项目的集群需要做。里面有每个存放位置的密钥，在这个项目有角色的成员全都看得到。先检查：

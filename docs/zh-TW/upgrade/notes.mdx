@@ -161,6 +161,24 @@ gunzip -c <檔案> | grep '^USE '
 
 只有用頁面提供的 ClusterRole，讓不是管理員的人打開**叢集**裡的頁面時要做。有些頁面現在要讀取更多資料。如果他們看到頁面列出缺少的權限，請他們按**複製 ClusterRole**，再由管理員套用。
 
+#### 讓自己寫的角色能打開物件儲存的檔案
+
+如果你給成員的是自己寫的角色，不是 Zeabur 開源版的開發者，而且他們會打開物件儲存的**檔案**分頁，才需要做這一步。Zeabur 開源版現在會用每個人自己的權限打開這些檔案，就像 `kubectl port-forward`。請把下面幾項加進那個角色的 `rules`：
+
+```yaml
+- apiGroups: [""]
+  resources: [services]
+  verbs: [get]
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [list]
+- apiGroups: [""]
+  resources: [pods/portforward]
+  verbs: [get, create]
+```
+
+少了這些權限，分頁會寫出缺少哪一項。頁面的其他部分不受影響。
+
 #### 把存放位置的金鑰移出專案
 
 只有把 Namespace `zeabur-s3-destinations` 加成專案的叢集要做。裡面有每個存放位置的金鑰，在這個專案有角色的成員全都看得到。先檢查：
