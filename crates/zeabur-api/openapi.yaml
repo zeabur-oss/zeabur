@@ -26727,12 +26727,6 @@ components:
         required:
         - type
         properties:
-          replicas:
-            type:
-            - integer
-            - "null"
-            format: int32
-            description: The replicas to start the claim's service again with. The `Restore` notes them.
           type:
             type: string
             enum:

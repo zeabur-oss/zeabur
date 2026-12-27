@@ -641,7 +641,8 @@ mod tests {
             claim.metadata.resource_version = Some("7".to_owned());
             objects.stateful_sets = vec![
                 serde_json::from_value(json!({
-                    "metadata": {"name": "db", "namespace": "shop", "uid": "u-db", "resourceVersion": "8"},
+                    "metadata": {"name": "db", "namespace": "shop", "uid": "u-db", "resourceVersion": "8",
+                                 "annotations": {"zeabur.com/replicas": "3"}},
                     "spec": {"replicas": replicas, "serviceName": "db",
                              "selector": {"matchLabels": {"app": "db"}},
                              "template": {"spec": {"containers": [{"name": "db", "image": "db"}]}},
@@ -671,7 +672,7 @@ mod tests {
 
     /// The plan of a restore into the claim itself, and what the claim's users are said to be.
     async fn in_place(cluster: &MemoryCluster) -> (StatusCode, Value, Value) {
-        let form = json!({"snapshot": "aaaaaaaa1111", "into": {"type": "claim", "replicas": 3}});
+        let form = json!({"snapshot": "aaaaaaaa1111", "into": {"type": "claim"}});
         let url = format!("/api/v1/projects/shop/volumes/{OWN}");
         let app = app(cluster);
         let (status, body) = send(&app, "POST", &format!("{url}/restores/plan"), Some(&form)).await;
@@ -837,6 +838,27 @@ mod tests {
             json!([{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": OWN,
                     "uid": "uid-data", "controller": true}])
         );
+    }
+
+    #[tokio::test]
+    async fn a_stop_notes_the_replicas_and_a_start_removes_the_note() {
+        let scale = |cluster: MemoryCluster, replicas: i32| async move {
+            let changes = json!([{"op": "scale", "replicas": replicas,
+                                  "workload": {"kind": "StatefulSet", "name": "db"}}]);
+            let apply = reviewed(&cluster, &json!({"changes": changes})).await;
+            let url = "/api/v1/projects/shop/apply";
+            let (status, body) = send(&app(&cluster), "POST", url, Some(&apply)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let set = cluster
+                .inspect(|s| s.objects["shop"].stateful_sets[0].clone())
+                .unwrap();
+            assert_eq!(set.spec.unwrap().replicas, Some(replicas));
+            set.metadata.annotations.unwrap_or_default()
+        };
+        // The count of the last stop replaces the one of an earlier stop.
+        let stopped = scale(stateful(2), 0).await;
+        assert_eq!(stopped["zeabur.com/replicas"], "2");
+        assert!(scale(stateful(0), 3).await.is_empty());
     }
 
     #[tokio::test]

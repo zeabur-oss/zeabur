@@ -27,6 +27,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
+use zeabur_model::kernel::names::REPLICAS;
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
 use zeabur_modules::NotReadable;
 use zeabur_modules::k8up::crd::Restore;
@@ -117,8 +118,11 @@ async fn k8up_objects(
     .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))
 }
 
-fn annotation<'a>(claim: Option<&'a PersistentVolumeClaim>, key: &str) -> Option<&'a str> {
-    let annotations = claim?.metadata.annotations.as_ref()?;
+fn annotation<'a>(
+    object: Option<&'a impl zeabur_kube::k8s_openapi::Metadata<Ty = ObjectMeta>>,
+    key: &str,
+) -> Option<&'a str> {
+    let annotations = object?.metadata().annotations.as_ref()?;
     annotations.get(key).map(String::as_str)
 }
 
@@ -324,10 +328,7 @@ pub enum RestoreTarget {
     },
     /// The claim itself, which a StatefulSet's claim template must have made and nothing may use
     /// ([`ClaimUsers`]). The files the snapshot does not have are deleted.
-    Claim {
-        /// The replicas to start the claim's service again with. The `Restore` notes them.
-        replicas: Option<i32>,
-    },
+    Claim,
 }
 
 fn internal(what: &str, error: &serde_json::Error) -> ApiError {
@@ -574,6 +575,7 @@ async fn can_restore_over(
             .ok_or_else(unverified)?;
         Ok((key.to_owned(), value.clone()))
     })
+    .chain(annotation(Some(set), REPLICAS).map(|n| Ok((REPLICAS.to_owned(), n.to_owned()))))
     .collect()
 }
 
@@ -791,11 +793,10 @@ pub(crate) async fn draft(
                 restore(RestoreInto::NewClaim(into))?,
             ]
         }
-        RestoreTarget::Claim { replicas } => {
-            let versions =
+        RestoreTarget::Claim => {
+            let annotations =
                 can_restore_over(cluster.as_ref(), &project, &claim, &source.metadata, now).await?;
-            let replicas = replicas.filter(|r| *r > 0).unwrap_or(1);
-            vec![restore(RestoreInto::Claim { replicas, versions })?]
+            vec![restore(RestoreInto::Claim { annotations })?]
         }
     };
     Ok(Json(Draft::of(changes)))

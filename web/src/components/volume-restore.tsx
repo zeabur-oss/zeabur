@@ -154,11 +154,11 @@ function usePlaces(project: string, claim: string, own: Service | undefined) {
   return { places, dialog }
 }
 
-function usePlan(project: string, claim: string, replicas: number | undefined) {
+function usePlan(project: string, claim: string) {
   const t = useT()
   return async ({ backup, into }: RestoreChoice) => {
     const target: Schemas.RestoreTarget =
-      into.type === "new" ? { type: "newClaim", name: into.name } : { type: "claim", replicas }
+      into.type === "new" ? { type: "newClaim", name: into.name } : { type: "claim" }
     const { changes } = await zeabur.planVolumeRestore(project, claim, {
       snapshot: backup?.id ?? "",
       into: target,
@@ -200,8 +200,7 @@ function VolumeRestore({
   const { restorable, earlier } = storedBackups(read)
   const own = read.overClaim ? service : undefined
   const { places, dialog } = usePlaces(project, claim, own)
-  const [replicas] = useState(service?.replicas?.desired)
-  const plan = usePlan(project, claim, replicas)
+  const plan = usePlan(project, claim)
   return (
     <>
       <RestoreForm
