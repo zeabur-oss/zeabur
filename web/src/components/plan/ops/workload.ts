@@ -12,6 +12,7 @@ import { plainAmount } from "@/lib/quantity"
 import { someNames } from "@/lib/some-names"
 import { windowText } from "@/model/image-updates"
 import { podTemplatePath } from "@/model/pod-templates"
+import { replacementKey } from "@/model/replace-effects"
 import { probeDefaults, templateProbe } from "@/model/probe-edit"
 import { labelText } from "@/model/reservation"
 import { imageDifference } from "@/model/service"
@@ -21,22 +22,13 @@ import { replicasBefore } from "@/model/undo"
 type WorkloadRef = Schemas.WorkloadRef
 
 /** How a workload's replicas are replaced, and whether that interrupts it, as the server says. */
-export function rolling(
-  t: Translate,
-  workload: WorkloadRef,
-  plan?: { preview?: Schemas.Preview },
-): string {
+export function rolling(t: Translate, workload: WorkloadRef, plan?: SentencePlan): string {
   const { name } = workload
   const rollout = plan?.preview?.rollouts.find(
     (r) => r.workload.kind === workload.kind && r.workload.name === name,
   )
-  if (rollout?.strategy === "OnDelete") return t("preview.roll.onDelete", name)
-  if (rollout?.strategy === "Recreate")
-    return t("common.sentences", [
-      t("preview.roll.recreate", name),
-      rollout.downtime ? t("preview.downtime") : undefined,
-    ])
-  return rollout?.downtime ? t("confirm.interrupted", name) : t("confirm.rolling", name)
+  if (!rollout) return t("confirm.rolling", name)
+  return t(replacementKey(rollout), name)
 }
 
 /** The check as the plan leaves it, since the change names only the fields that change; nothing

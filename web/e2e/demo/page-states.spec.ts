@@ -59,7 +59,7 @@ test("Home reads the problems again when the person comes back to it, not on a t
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
-  await expect(state).not.toContainText("Couldn't check everything")
+  await expect(state).not.toContainText("Some checks failed to load (cluster problems)")
   const first = reads
   await page.clock.runFor("02:00")
   expect(reads).toBe(first)
@@ -69,7 +69,9 @@ test("Home reads the problems again when the person comes back to it, not on a t
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
-    await expect(state).toContainText("Couldn't check everything", { timeout: 500 })
+    await expect(state).toContainText("Some checks failed to load (cluster problems)", {
+      timeout: 500,
+    })
   }).toPass()
 })
 

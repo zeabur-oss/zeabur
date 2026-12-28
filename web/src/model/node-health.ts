@@ -68,6 +68,14 @@ export function nodeReserved(node: NodeView, of: "cpu" | "memory"): Fill | undef
   return fill("reserved", read(node.requests), read(node.allocatable))
 }
 
+/** A partial sum of requests would overstate the room left. */
+export function unreserved(
+  { whole, amount }: Pick<Fill, "whole" | "amount">,
+  scan: Schemas.PodScan,
+) {
+  return scan === "complete" ? Math.max(0, whole - amount) : undefined
+}
+
 /** `Debian GNU/Linux 13 (trixie)` as `Debian 13`. */
 export const systemName = (osImage: string) =>
   osImage

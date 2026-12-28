@@ -41,8 +41,7 @@ export interface Attention {
   problems: Schemas.ListedProblem[]
   items: ClusterItem[]
   pending: boolean
-  /** The last read of every source worked. */
-  checked: boolean
+  missing: string[]
   /** No read got an answer because the cluster does not answer. */
   unreachable: boolean
 }
@@ -270,26 +269,37 @@ interface Read<T> {
   isSuccess: boolean
 }
 
-/** Whether the last read of each source worked and read all of it. A metrics source that is not
+/** The sources whose last read failed. A metrics source that is not
  * installed and components the person may not list have nothing to say. */
-export function allChecked({
-  problems,
-  upgrades,
-  nodes,
-  capabilities,
-}: {
-  problems: Read<Pick<Schemas.ProblemList, "errors">>
-  upgrades: Read<Pick<Schemas.Upgrades, "errors">>
-  nodes: Read<Pick<Schemas.NodeList, "errors" | "usageError" | "diskError">>
-  capabilities: Read<unknown>
-}): boolean {
-  const whole = [problems, upgrades, nodes].every(
-    (read) => read.isSuccess && read.data?.errors.length === 0,
+export function missingChecks(
+  t: Translate,
+  {
+    problems,
+    upgrades,
+    nodes,
+    capabilities,
+  }: {
+    problems: Read<Pick<Schemas.ProblemList, "errors">>
+    upgrades: Read<Pick<Schemas.Upgrades, "errors">>
+    nodes: Read<Pick<Schemas.NodeList, "errors" | "usageError" | "diskError">>
+    capabilities: Read<unknown>
+  },
+): string[] {
+  const missing: string[] = []
+  function note(source: string, read: Read<unknown>, errors: Schemas.Status[] = []) {
+    if (read.isSuccess && !errors.length) return
+    const denied = isStatus(read.error, 403) || errors.some((e) => e.code === 403)
+    missing.push(denied ? t("cluster.readDenied", source) : source)
+  }
+  note(t("cluster.whatProblems"), problems, problems.data?.errors)
+  note(t("cluster.whatUpgrades"), upgrades, upgrades.data?.errors)
+  note(t("cluster.whatNodes"), nodes, nodes.data?.errors)
+  const metrics = [nodes.data?.usageError, nodes.data?.diskError].filter(
+    (e): e is Schemas.Status => !!e && e.code !== 404,
   )
-  const measured = [nodes.data?.usageError, nodes.data?.diskError].every(
-    (error) => !error || error.code === 404,
-  )
-  return whole && measured && (capabilities.isSuccess || isStatus(capabilities.error, 403))
+  if (metrics.length) note(t("cluster.whatUsage"), nodes, metrics)
+  if (!isStatus(capabilities.error, 403)) note(t("cluster.whatComponents"), capabilities)
+  return missing
 }
 
 function useClusterAttention(): Attention {
@@ -313,7 +323,7 @@ function useClusterAttention(): Attention {
     problems: listed.filter((problem) => !problem.project),
     items: items.filter((i) => i !== undefined),
     pending: reads.some((r) => r.isPending),
-    checked: allChecked({
+    missing: missingChecks(t, {
       problems: problemsRead,
       upgrades: upgradesRead,
       nodes: nodesRead,

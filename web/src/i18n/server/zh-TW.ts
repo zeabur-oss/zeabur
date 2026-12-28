@@ -303,7 +303,7 @@ export const serverZhTw = {
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 裡的 ${p.service ?? ""} 存有每個專案的歷史資料，但沒有 NetworkPolicy 限制誰可以連線。`,
   "sentence.gap.storePolicy": (p: P) =>
-    `${p.namespace ?? ""} 裡的 NetworkPolicy ${p.policy ?? ""} 和預設不同，請確認誰可以連線到 ${p.service ?? ""}。要改回預設，先刪除這個 NetworkPolicy，再從這份清單重新建立。`,
+    `${p.namespace ?? ""} 裡的 NetworkPolicy ${p.policy ?? ""} 和預設不同，由它決定誰能連到 ${p.service ?? ""}。要改回預設，先刪除它，再從這份清單重新建立。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止維護。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
@@ -435,8 +435,9 @@ export const serverZhTw = {
     Number(p.nodes) > 1 ? `CPU 最多已保留 ${p.percent ?? ""}%` : `CPU 已保留 ${p.percent ?? ""}%`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} 可以解析。`,
   "sentence.trace.dns.notFound": (p: P) =>
-    `從叢集內無法解析 ${p.host ?? ""}。叢集外的 DNS 仍可能有回應，所以無法確認在叢集外能否解析。`,
-  "sentence.trace.dns.unknown": (p: P) => `沒有查詢 ${p.host ?? ""}，或查詢沒有及時回應。`,
+    `叢集內查不到 ${p.host ?? ""} 的 DNS 紀錄。還沒設定的話，到 DNS 服務商新增指向叢集入口的紀錄。`,
+  "sentence.trace.dns.unknown": (p: P) =>
+    `還沒查到 ${p.host ?? ""} 的 DNS 紀錄，查詢可能逾時。稍後再重新檢查。`,
   "sentence.trace.address.noStatus": (p: P) =>
     `${p.route ?? ""} 的狀態中還沒有位址，無法和網域的位址比對。`,
   "sentence.trace.address.unresolved": (p: P) =>
@@ -445,13 +446,13 @@ export const serverZhTw = {
   "sentence.trace.address.elsewhere": (p: P) =>
     `網域指向的位址不屬於 ${p.route ?? ""}。如果叢集前面有 CDN 或代理伺服器，回應的會是 CDN 或代理伺服器的位址。`,
   "sentence.trace.controller.classesUnreadable": (p: P) =>
-    `無法讀取叢集的 IngressClass，所以無法判斷哪個控制器負責 ${p.route ?? ""}。`,
+    `IngressClass 讀取失敗，看不出哪個控制器負責 ${p.route ?? ""}。重新整理再試。`,
   "sentence.trace.controller.classMissing": (p: P) =>
     `${p.route ?? ""} 指定的 IngressClass ${p.class ?? ""} 在叢集中不存在。`,
   "sentence.trace.controller.unreadable": (p: P) =>
-    `無法讀取叢集的元件，所以無法判斷 ${p.route ?? ""} 的 Ingress 控制器是否在執行。`,
+    `元件列表讀取失敗，看不出 ${p.route ?? ""} 的 Ingress 控制器是否在執行。重新整理再試。`,
   "sentence.trace.controller.notRecognised": (p: P) =>
-    `無法辨識負責 ${p.route ?? ""} 的 Ingress 控制器${!p.controller || p.controller === "none" ? "" : ` ${p.controller ?? ""}`}，所以無法判斷控制器是否在執行。`,
+    `Zeabur 開源版不認得 ${p.route ?? ""} 使用的 Ingress 控制器${!p.controller || p.controller === "none" ? "" : ` ${p.controller ?? ""}`}，所以這裡沒有它的執行狀態。`,
   "sentence.trace.controller.ok": (p: P) => `Ingress 控制器 ${p.workload ?? ""} 有就緒的副本。`,
   "sentence.trace.controller.down": (p: P) =>
     `Ingress 控制器 ${p.workload ?? ""} 沒有就緒的副本，所以沒有任何元件處理 ${p.route ?? ""}。`,
@@ -466,19 +467,19 @@ export const serverZhTw = {
   "sentence.trace.certificate.pending": (p: P) =>
     `${p.host ?? ""} 的憑證 ${p.certificate ?? ""} 尚未回報簽發結果。`,
   "sentence.trace.certificate.unreadable": (p: P) =>
-    `無法讀取專案的機密變數，所以無法檢查機密變數 ${p.secret ?? ""} 中 ${p.host ?? ""} 的憑證。`,
+    `專案的機密變數讀取失敗，沒有檢查 ${p.secret ?? ""} 裡 ${p.host ?? ""} 的憑證。重新整理再試。`,
   "sentence.trace.certificate.notChecked": (p: P) =>
-    `機密變數 ${p.secret ?? ""} 存在，但沒有檢查裡面是否有 ${p.host ?? ""} 的有效憑證。`,
+    `${p.host ?? ""} 的憑證來自機密變數 ${p.secret ?? ""}。在瀏覽器開啟網域，就能看到憑證的到期日。`,
   "sentence.trace.certificate.secretMissing": (p: P) =>
-    `${p.route ?? ""} 指定機密變數 ${p.secret ?? ""} 為 ${p.host ?? ""} 的憑證來源，但專案中沒有這個機密變數。控制器可能改用預設憑證。無法確認實際使用的是哪一張。`,
+    `專案裡沒有 ${p.route ?? ""} 需要的機密變數 ${p.secret ?? ""}，瀏覽器可能會顯示憑證警告。請指定含有 ${p.host ?? ""} 憑證的機密變數。`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `控制器還沒回報 ${p.route ?? ""} 最新版本的狀態，無法得知是否已生效。`,
+    `控制器還沒回報 ${p.route ?? ""} 最新版本的狀態。稍後重新整理，還是沒有結果時，查看這條路由的事件。`,
   "sentence.trace.route.ok": (p: P) => `控制器已回報 ${p.route ?? ""} 的位址。`,
   "sentence.trace.route.accepted": (p: P) => `Gateway 已接受 ${p.route ?? ""}。`,
   "sentence.trace.route.notAccepted": (p: P) =>
     `${p.route ?? ""} 的流量入口回報 ${p.condition ?? ""} ${p.reason ?? ""}，請求無法通過。`,
   "sentence.trace.service.unreadable": (p: P) =>
-    `無法讀取專案的私有位址（Service），所以無法檢查 ${p.endpoint ?? ""}。`,
+    `專案的私有位址讀取失敗，沒有檢查 ${p.endpoint ?? ""}。重新整理再試。`,
   "sentence.trace.service.missing": (p: P) =>
     `找不到名為 ${p.endpoint ?? ""} 的私有位址（Service）。`,
   "sentence.trace.service.portMissing": (p: P) =>
@@ -490,13 +491,13 @@ export const serverZhTw = {
   "sentence.trace.service.ok": (p: P) =>
     `私有位址 ${p.endpoint ?? ""} 把流量轉送到 ${p.service ?? ""}。`,
   "sentence.trace.targetPort.unknown": (p: P) =>
-    `無法讀取容器，所以沒有檢查 ${p.endpoint ?? ""} 轉送到的連接埠。`,
+    `容器設定讀取失敗，沒有檢查 ${p.endpoint ?? ""} 轉送到的連接埠。重新整理再試。`,
   "sentence.trace.targetPort.notReached": (p: P) =>
     `未檢查：流量還沒到 ${p.endpoint ?? ""} 的連接埠就停住了。`,
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但容器沒有宣告這個連接埠${!p.ports || p.ports === "none" ? "" : `，宣告的是 ${p.ports ?? ""}`}。`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但容器沒有宣告這個連接埠${!p.ports || p.ports === "none" ? `` : `，宣告的是 ${p.ports ?? ""}`}。程式仍可能監聽這個連接埠，因此無法得知是否連得上。`,
+    `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但容器沒有宣告這個連接埠${!p.ports || p.ports === "none" ? "" : `，宣告的是 ${p.ports ?? ""}`}。程式有監聽 ${p.targetPort ?? ""} 才連得上，啟動日誌通常會寫出監聽的連接埠。`,
   "sentence.trace.targetPort.ok": (p: P) => `${p.endpoint ?? ""} 把流量轉送到容器宣告的連接埠。`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} 的副本數設為 0。`,
   "sentence.trace.ready.ok": (p: P) =>

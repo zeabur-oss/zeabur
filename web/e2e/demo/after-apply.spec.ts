@@ -128,7 +128,7 @@ test("an interruption opens the plan already read and waits for confirmation", a
   await panel.getByRole("button", { name: "Add variable" }).first().click()
   await panel.getByRole("textbox", { name: "Name", exact: true }).fill("DRAFT_TEST")
   await panel.getByRole("textbox", { name: "Value of DRAFT_TEST" }).fill("1")
-  await expect(bar(page)).toContainText("Applying interrupts the service briefly.")
+  await expect(bar(page)).toContainText("editor will be offline while the only replica is replaced")
   await apply(page).click()
   const dialog = page.getByRole("dialog", { name: "Save changes to editor" })
   await expect(dialog).toContainText("DRAFT_TEST")
@@ -213,12 +213,36 @@ async function replace(page: Page, end: "stuck" | "done") {
   })
   await page.goto(settings)
   await page.getByRole("textbox", { name: "Version" }).fill("9.0.1")
-  await expect(bar(page)).toContainText("Applying replaces the replicas one at a time.")
+  await expect(bar(page)).toContainText("stay online while replicas are replaced")
   await apply(page).click()
   await expect(bar(page)).toContainText("1 of 3 new replicas ready")
   expect((await apiService(page))?.image).toBe("ghcr.io/example/shop-api:9.0.1")
   return finish.release
 }
+
+test("a draft that removes the readiness check stops promising the service stays online", async ({
+  page,
+}) => {
+  await page.goto(settings)
+  await page.getByRole("textbox", { name: "Version" }).fill("9.0.1")
+  await expect(bar(page)).toContainText("stay online while replicas are replaced")
+  await page.getByRole("button", { name: "Edit Traffic check" }).click()
+  const check = page.getByRole("dialog", { name: "Traffic check" })
+  await check.getByRole("combobox", { name: "Check" }).click()
+  await page.getByRole("option", { name: "None" }).click()
+  await check.getByRole("button", { name: "Add to changes" }).click()
+  await expect(bar(page)).toContainText("Some requests may fail while new replicas start.")
+  await expect(bar(page)).not.toContainText("stay online")
+})
+
+test("a draft says how the replicas it asks for are replaced", async ({ page }) => {
+  await page.goto(settings)
+  await page.getByRole("textbox", { name: "Version" }).fill("9.0.1")
+  await expect(bar(page)).toContainText("stay online while replicas are replaced in batches")
+  await replicasOf(page).fill("1")
+  await expect(bar(page)).not.toContainText("in batches")
+  await expect(bar(page)).toContainText("will be offline while the only replica is replaced")
+})
 
 test("a replacement reports readiness before Applied and a new edit replaces it", async ({
   page,

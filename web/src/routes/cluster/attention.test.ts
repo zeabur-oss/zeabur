@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test"
 import { createElement, Fragment } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
+import { serverState } from "@/components/server-state"
+import { leaseState } from "@/routes/cluster/health"
 import { translator, type Sentence } from "@/i18n"
 import { en } from "@/i18n/en"
 import type { Release } from "@/model/update-check"
 import type { Schemas } from "@/api/client"
 import {
-  allChecked,
+  missingChecks,
   componentsBehind,
   eolItem,
   nodeItems,
@@ -204,6 +206,17 @@ describe("all clear", () => {
   }
   const status = (code: number): Schemas.Status => ({ code, reason: "", message: "" })
 
+  test("an incomplete check names the source and tells a refusal from a failed read", () => {
+    expect(
+      missingChecks(t, {
+        ...all,
+        nodes: read({ errors: [status(403)] }),
+        upgrades: read({ errors: [status(500)] }),
+      }),
+    ).toEqual(["the upgrade plans", "the servers (permission denied)"])
+  })
+  const allChecked = (sources: Parameters<typeof missingChecks>[1]) =>
+    missingChecks(t, sources).length === 0
   test("every source was read", () => {
     expect(allChecked(all)).toBe(true)
   })
@@ -228,4 +241,24 @@ describe("all clear", () => {
     expect(allChecked({ ...all, nodes: usage(503) })).toBe(false)
     expect(allChecked({ ...all, nodes: usage(404) })).toBe(true)
   })
+})
+
+test("reservations show the resource and share even above capacity", () => {
+  expect(
+    serverState(t, {
+      conditions: [],
+      issues: [
+        { kind: "reservedCpu", health: "warn", share: 1.12 },
+        { kind: "reservedMemory", health: "warn", share: 0.94 },
+      ],
+    }).words,
+  ).toMatch(/CPU.*112%.*memory.*94%/i)
+})
+
+test("a lease with no renewal cannot give a last renewal time", () => {
+  const t = translator(en)
+  expect(leaseState(t, { current: false })).toContain("Never renewed")
+  expect(leaseState(t, { current: false, renewedAt: "2026-01-01T01:00:00Z" })).toContain(
+    "last renewed",
+  )
 })

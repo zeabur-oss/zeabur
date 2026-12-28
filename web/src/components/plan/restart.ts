@@ -38,13 +38,13 @@ export function restartAll(t: Translate, services: MenuService[], plan?: Schemas
   return { targets, changes, skipped }
 }
 
-export function restartIntro(t: Translate, rollouts: Schemas.Rollout[], targets: MenuService[]) {
+export function restartIntro(t: Translate, targets: MenuService[]) {
   const server = targets.filter((s) => "canChange" in s)
   const away = server.filter((s) => s.elsewhere).map(nameOf)
+  const unplaced = server.filter((s) => s.elsewhere == null).map(nameOf)
   return [
-    targets.length > 1 && rollouts.some((r) => r.downtime) ? t("restartAll.warning") : "",
     away.length ? t("server.services.elsewhere", t("common.list", away)) : "",
-    server.some((s) => s.elsewhere == null) ? t("server.services.mayRestart") : "",
+    unplaced.length ? t("server.services.mayRestart", t("common.list", unplaced)) : "",
   ]
     .filter(Boolean)
     .join(t("common.gap"))

@@ -62,7 +62,7 @@ test("someone who may not open the backups is told nothing about them", async ({
   await refuse(page, "cluster/backups")
   await refuse(page, "members")
   await page.goto("/")
-  await expect(status(page)).not.toContainText("Couldn't check everything")
+  await expect(status(page)).not.toContainText("Some checks failed to load")
   await expect(attention(page)).toHaveCount(0)
 })
 
@@ -74,7 +74,7 @@ test("Home says that it could not check when the backups cannot be read", async 
     verdict: { state: "unknown", health: "warn" },
   }))
   await page.goto("/")
-  await expect(status(page)).toContainText("Couldn't check everything")
+  await expect(status(page)).toContainText("Some checks failed to load (Backups)")
 })
 
 test("Home says that it could not check when a part of the members was not read", async ({
@@ -89,7 +89,7 @@ test("Home says that it could not check when a part of the members was not read"
     apiTokens: { error: { code: 500, message: "etcdserver: request timed out" } as Schemas.Status },
   }))
   await page.goto("/")
-  await expect(status(page)).toContainText("Couldn't check everything")
+  await expect(status(page)).toContainText("Some checks failed to load (Members)")
 })
 
 test("a server's memory and disk are on Home, and lead to the server", async ({ page }) => {

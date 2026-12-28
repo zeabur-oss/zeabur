@@ -152,10 +152,10 @@ test("unread runs are missing from the choice and recent activity", async ({ pag
     }
   })
   await page.goto(url)
-  await expect(page.locator("#recent")).toContainText("Build history is incomplete")
+  await expect(page.locator("#recent")).toContainText("list buildruns.builder.zeabur.com")
   await (await openMore(page)).getByRole("menuitem", { name: "Build again" }).click()
   const dialog = page.getByRole("dialog")
-  await expect(dialog).toContainText("Build history is incomplete")
+  await expect(dialog).toContainText("list buildruns.builder.zeabur.com")
   await expect(dialog).not.toContainText("Not built yet")
 })
 

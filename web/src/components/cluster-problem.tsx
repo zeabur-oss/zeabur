@@ -214,12 +214,12 @@ function Members({
 }
 
 /** Said where a list may miss a problem, so a quiet page is not read as a healthy one. */
-export function ProblemsUnchecked() {
+export function ProblemsUnchecked({ sources }: { sources: string[] }) {
   const t = useT()
   return (
     <p className="flex items-center gap-2 type-meta text-secondary">
       <StatusDot health="idle" />
-      {t("problems.unchecked")}
+      {t("problems.unchecked", t("common.list", sources))}
     </p>
   )
 }

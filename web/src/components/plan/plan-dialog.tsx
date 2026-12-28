@@ -869,7 +869,7 @@ function PlanBody({
         <p className="text-sm text-muted-foreground">{description.cost}</p>
       ) : null}
       <PlanPreview
-        preview={plan.preview}
+        plan={plan}
         warnedClaims={warnedClaims(plan)}
         said={description.said}
         rollouts={!description.outcomes}
@@ -1256,7 +1256,7 @@ function accessWarning(
 ): string {
   switch (warning.type) {
     case "madeUnlisted":
-      return t("warn.madeUnlisted")
+      return t("warn.madeUnlisted", warning.resources.join(","), warning.label)
     case "commandUnproven":
       return t(`warn.commandUnproven.${warning.reason}`, warning.workload.name)
     case "taskImageCopied":

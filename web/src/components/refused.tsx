@@ -241,12 +241,15 @@ const resourceNames = new Map(
   } as const),
 )
 
-export function incompleteBuilds(errors: readonly Schemas.Status[]): boolean {
-  return errors.some(
-    (e) =>
-      e.details?.group === "builder.zeabur.com" &&
-      ["builds", "buildruns"].includes(e.details.kind ?? ""),
-  )
+const buildRead = (e: Schemas.Status) =>
+  e.details?.group === "builder.zeabur.com" &&
+  ["builds", "buildruns"].includes(e.details.kind ?? "")
+export const incompleteBuilds = (errors: readonly Schemas.Status[]) => errors.some(buildRead)
+export function buildReadHint(t: Translate, errors: readonly Schemas.Status[]) {
+  const denied = errors.filter(buildRead).filter(isRefused).map(resourceOf)
+  return denied.length
+    ? t("builds.denied", t("common.list", [...new Set(denied)]))
+    : t("builds.incomplete")
 }
 
 export function BuildWarning({ errors }: { errors: readonly Schemas.Status[] }) {
@@ -254,7 +257,7 @@ export function BuildWarning({ errors }: { errors: readonly Schemas.Status[] }) 
   if (!incompleteBuilds(errors)) return null
   return (
     <p role="status" className="type-body text-secondary">
-      {t("builds.incomplete")}
+      {buildReadHint(t, errors)}
     </p>
   )
 }

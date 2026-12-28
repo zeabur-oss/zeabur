@@ -132,7 +132,7 @@ function UsedBy({ project, store, onTab }: Shown) {
               "common.list",
               readers.map((r) => serviceTitle(r.service)),
             )
-          : t(services.state === "failed" ? "components.usersUnread" : "connect.none")}
+          : t(services.state === "failed" ? "s3.usersUnread" : "connect.none")}
       </LineButton>
     </OverviewFact>
   )

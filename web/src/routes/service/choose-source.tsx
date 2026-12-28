@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { shownData, unreadWhy, type Schemas, type Problem as ProblemBody } from "@/api/client"
 import { buildsQuery, projectChanged, projectPlanQuery } from "@/api/queries"
+import { buildReadHint } from "@/components/refused"
 import { useGate } from "@/components/gate"
 import { plannedObjects } from "@/components/plan/planned-objects"
 import { Problem } from "@/components/problem"
@@ -12,7 +13,7 @@ import { useI18n, useT, type Translate } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { listItems } from "@/lib/status"
 import { applyPlan } from "@/model/apply"
-import { branchOf, type Build, type BuildChoice, type BuildRun } from "@/model/builds"
+import { buildErrors, branchOf, type Build, type BuildChoice, type BuildRun } from "@/model/builds"
 import type { Service } from "@/model/service"
 import { phaseWord } from "@/routes/service/build-run"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -106,7 +107,9 @@ function Sources({
   const builds = data.builds.filter((b) => candidates.includes(b.name))
   return (
     <>
-      {!runs ? <p className="text-sm text-secondary">{t("builds.incomplete")}</p> : null}
+      {!runs ? (
+        <p className="text-sm text-secondary">{buildReadHint(t, buildErrors(data))}</p>
+      ) : null}
       <RadioGroup {...group}>
         {builds.map((build) => {
           const text = label(t, build)

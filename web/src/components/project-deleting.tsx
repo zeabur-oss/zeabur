@@ -130,7 +130,6 @@ function Held({
       id="deleting-held"
       title={t("deleting.held")}
       count={held.length}
-      description={t("deleting.wait")}
       action={stalled ? <Why /> : undefined}
     >
       <ul className="divide-y divide-v2-border">

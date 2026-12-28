@@ -162,7 +162,7 @@ test("a failed request is said, with what the other source found", async ({ page
   await expect(main.getByRole("term").filter({ hasText: "Behavior" })).toBeVisible()
   await page.goto("/projects/shop")
   await expect(page.getByRole("region", { name: "Needs attention" })).toContainText(
-    "Couldn't check everything",
+    "Some checks failed to load (security reports)",
   )
 })
 

@@ -47,7 +47,7 @@ export function uncheckedProjects(
     if (workloads && failedReads("error" in workloads ? [workloads.error] : workloads.errors))
       names.add(name)
   }
-  return names.size
+  return [...names]
 }
 
 export interface HomeFacts {
@@ -56,9 +56,9 @@ export interface HomeFacts {
   /** How many other things need attention. */
   others: number
   /** Projects that could not be read, or not all of them. */
-  unchecked: number
-  /** Something else could not be checked. */
-  partial: boolean
+  unchecked: string[]
+  /** Sources missing from the problem list. */
+  partial: string[]
 }
 
 /** The line under the title. */
@@ -72,8 +72,10 @@ export function homeState(
       text: t("home.state.problems", stopping, others),
       health: stopping > 0 ? "fail" : "warn",
     }
-  if (unchecked > 0) return { text: t("home.state.unchecked", unchecked), health: "warn" }
-  if (partial) return { text: t("problems.unchecked"), health: "warn" }
+  if (unchecked.length > 0)
+    return { text: t("home.state.unchecked", unchecked.length), health: "warn" }
+  if (partial.length)
+    return { text: t("problems.unchecked", t("common.list", partial)), health: "warn" }
   if (projects.length === 0) return { text: t("home.state.empty"), health: "idle" }
   const rolling = projects.flatMap(servicesIn).filter((s) => s.health === "progress").length
   if (rolling > 0) return { text: t("home.state.rolling", rolling), health: "progress" }
@@ -84,5 +86,5 @@ export function homeState(
 /** What the page adds about its reads. Alone, a partial read is the line under the title. */
 export const uncheckedNotes = ({ stopping, others, unchecked, partial }: HomeFacts) => ({
   projects: unchecked,
-  partial: partial && stopping + others + unchecked > 0,
+  partial: stopping + others + unchecked.length > 0 ? partial : [],
 })
