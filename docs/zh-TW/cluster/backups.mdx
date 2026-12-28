@@ -230,7 +230,7 @@ SSE-C 每次請求都把金鑰交給儲存服務，由儲存服務加密後再�
 kubectl -n velero get secret velero-backup-key -o jsonpath='{.data.key}' | base64 -d
 ```
 
-印出來的 32 個字元就是金鑰。之前把整個 Secret 存成 YAML 的話，`data.key` 就是同一把金鑰的 base64。
+輸出的 32 個字元就是金鑰。之前把整個 Secret 存成 YAML 的話，`data.key` 就是同一把金鑰的 base64。
 
 ### 還原到新叢集
 

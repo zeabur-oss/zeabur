@@ -240,7 +240,7 @@ The output is the key, 32 characters long. If you saved the whole secret as YAML
 
 ### Change the key
 
-Open **Velero** under **Cluster** → **Components** and paste a new key into **Backup encryption key** under **More settings**. It needs exactly 32 letters, digits, or symbols, without spaces. New backups use the new key right away.
+Open **Velero** under **Cluster** → **Components** and paste a new key into **Backup encryption key** under **More settings**. It needs exactly 32 ASCII letters, digits, or symbols, without spaces. New backups use the new key right away.
 
 Older backups can only be read with the key they were made with, so keep the old key until they expire. To restore one, put the old key back first, then change to the new key again after the restore.
 
