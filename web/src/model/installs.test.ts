@@ -32,6 +32,7 @@ const plan = (done: boolean, state: Schemas.ComponentStep["state"] = "ready") =>
       action: "install",
       verdict: done ? "done" : state === "waiting" ? "waiting" : "failed",
       next: state === "waiting" ? "wait" : undefined,
+      continues: state === "waiting",
     },
     steps: [{ id: "velero/velero", component: "velero", release: "velero", state, writes: [] }],
   })
@@ -182,7 +183,7 @@ describe("installs", () => {
       ...remaining,
       next: undefined,
       steps: [...plan(true).steps, { ...next, state: "waiting" }],
-      progress: { ...remaining.progress, verdict: "waiting", next: "wait" },
+      progress: { ...remaining.progress, verdict: "waiting", next: "wait", continues: true },
     })
     let interrupted = true
     now = () => {
@@ -237,6 +238,7 @@ describe("the tab driving a retry", () => {
       verdict: "failedAndTryingAgain",
       release: "velero/velero",
       next: "changeSettings",
+      continues: true,
     },
   })
   const location = {

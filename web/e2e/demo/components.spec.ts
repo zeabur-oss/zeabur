@@ -93,10 +93,10 @@ async function openLogs(page: Page, changed: (plan: Plan, request: Request) => P
 }
 
 const lastState = {
-  waiting: { verdict: "waiting", next: "wait" },
-  failed: { verdict: "failed", next: "check" },
-  ready: { verdict: "done", next: undefined },
-  pending: { verdict: "needsReview", next: "review" },
+  waiting: { verdict: "waiting", next: "wait", continues: true },
+  failed: { verdict: "failed", next: "check", continues: false },
+  ready: { verdict: "done", next: undefined, continues: false },
+  pending: { verdict: "needsReview", next: "review", continues: false },
 } as const
 
 /** The plan with the state of its last step. */
@@ -666,6 +666,7 @@ test("during an automatic retry the person can review and apply different settin
         release: "victoria-logs/logs",
         verdict: "failedAndTryingAgain",
         next: "changeSettings",
+        continues: true,
       },
     }
   })

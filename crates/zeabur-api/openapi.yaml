@@ -13211,6 +13211,11 @@ components:
         component:
           type: string
           description: Requested component.
+        continues:
+          type: boolean
+          description: |-
+            The cluster still works on it without another write, also after a failure that K3s tries
+            again. Read the plan again while this is true.
         next:
           oneOf:
           - $ref: "#/components/schemas/NextAction"

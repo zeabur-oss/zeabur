@@ -10,7 +10,8 @@
       "namespace": "kube-system",
       "name": "cert-manager"
     },
-    "next": "wait"
+    "next": "wait",
+    "continues": true
   },
   "running": {
     "component": "cert-manager",
@@ -24,7 +25,8 @@
       "name": "helm-install-cert-manager",
       "reason": "JobRunning"
     },
-    "next": "wait"
+    "next": "wait",
+    "continues": true
   },
   "completedJob": {
     "component": "cert-manager",
@@ -38,7 +40,8 @@
       "name": "helm-install-cert-manager"
     },
     "cause": "gone",
-    "next": "changeSettings"
+    "next": "changeSettings",
+    "continues": true
   },
   "sameRevision": {
     "component": "cert-manager",
@@ -52,7 +55,8 @@
       "name": "helm-install-cert-manager",
       "reason": "JobRunning"
     },
-    "next": "changeSettings"
+    "next": "changeSettings",
+    "continues": true
   },
   "retry": {
     "component": "cert-manager",
@@ -66,7 +70,8 @@
       "name": "helm-install-cert-manager",
       "reason": "JobRunning"
     },
-    "next": "changeSettings"
+    "next": "changeSettings",
+    "continues": true
   },
   "abort": {
     "component": "cert-manager",

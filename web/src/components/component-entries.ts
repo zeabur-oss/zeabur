@@ -4,7 +4,6 @@ import { queryOptions, useQueries, useQuery } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery, componentHealthQuery, componentPlanQuery } from "@/api/queries"
 import { useI18n } from "@/i18n"
-import { canProgress } from "@/model/component-plan"
 import { installs, isRunning, localPlan } from "@/model/installs"
 import { entriesOf, type Job } from "@/model/component-list"
 
@@ -12,8 +11,7 @@ export const progressQuery = (id: string) =>
   queryOptions({
     ...componentPlanQuery(id, { action: "install", takeOver: [] }),
     refetchInterval: (query) => {
-      const p = query.state.data?.progress
-      return p && canProgress(p) ? 3000 : false
+      return query.state.data?.progress.continues ? 3000 : false
     },
   })
 

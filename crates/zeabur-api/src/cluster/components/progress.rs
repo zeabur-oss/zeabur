@@ -100,6 +100,10 @@ pub struct ComponentProgress {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// Suggested action. Only the plan can authorize a write.
     pub next: Option<NextAction>,
+    /// The cluster still works on it without another write, also after a failure that K3s tries
+    /// again. Read the plan again while this is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continues: bool,
 }
 
 impl ComponentProgress {
@@ -117,12 +121,14 @@ impl ComponentProgress {
             unreadable: Vec::new(),
             completed: Vec::new(),
             next: None,
+            continues: false,
         }
     }
 
     const fn set(&mut self, verdict: Verdict, next: NextAction) {
         self.verdict = verdict;
         self.next = Some(next);
+        self.continues = matches!(next, NextAction::Wait);
     }
 
     fn state(&mut self, state: StepState, on: Option<&Awaited>) {
@@ -189,9 +195,11 @@ impl Observation {
                     .zip(record)
                     .is_some_and(|(expected, r)| expected > r.revision);
             progress.waits_for = progress.waits_for.take().or(self.job);
+            let retries =
+                failed && !chart.deployed_outside && self.policy == Some(FailurePolicy::Retry);
             let next = if !failed || chart.deployed_outside {
                 NextAction::Check
-            } else if self.policy == Some(FailurePolicy::Retry) {
+            } else if retries {
                 NextAction::ChangeSettings
             } else if self.policy == Some(FailurePolicy::Abort)
                 && facts.failure_policy == FailurePolicy::Abort
@@ -218,6 +226,8 @@ impl Observation {
                 },
                 next,
             );
+            // Between two attempts the release looks failed for good.
+            progress.continues = retrying || retries;
         } else if progress.unreadable.contains(&Evidence::Job)
             || progress.unreadable.contains(&Evidence::Release)
             || self.unconfirmed

@@ -4,7 +4,6 @@ import type { Schemas } from "@/api/client"
 import { queryClient } from "@/api/queries"
 import { applyComponent, planComponent } from "@/api/zeabur"
 import { store } from "@/lib/stores"
-import { canProgress } from "@/model/component-plan"
 
 /** How long the tab waits before it reads how far the cluster has come. */
 const POLL_MS = 3_000
@@ -89,7 +88,7 @@ async function run(install: Install, reviewed: Schemas.ComponentPlan) {
   const remaining = new Map(reviewed.steps.map((step) => [step.id, step]))
   function nextStep(plan: Schemas.ComponentPlan) {
     if (plan.next) return remaining.get(plan.next)
-    if (canProgress(plan.progress)) return "wait" as const
+    if (plan.progress.continues) return "wait" as const
   }
 
   const written: Schemas.AppliedObject[] = []
@@ -108,7 +107,7 @@ async function run(install: Install, reviewed: Schemas.ComponentPlan) {
       if (!current()) return
       // A lost apply answer must never replay the request. Read once for a fresh review.
       const fresh = await read().catch(() => undefined)
-      if (due === "wait" && fresh && canProgress(fresh.progress)) return fresh
+      if (due === "wait" && fresh?.progress.continues) return fresh
       if (current()) update(stopped(error, due !== "wait", fresh))
       return undefined
     }

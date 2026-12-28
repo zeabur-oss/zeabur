@@ -242,16 +242,19 @@ fn progress(plan: &ComponentPlan) -> Progress {
                     |problem| problem.detail.clone(),
                 ),
         ),
-        Verdict::Failed => {
+        Verdict::Failed | Verdict::FailedAndTryingAgain => {
             let why = current.and_then(|(_, message)| message);
             let why = why.map_or_else(String::new, |m| format!(": {m}"));
-            Progress::Failed(format!("{name} failed{why}"))
+            let failed = format!("{name} failed{why}");
+            if at.continues {
+                Progress::Waiting(failed)
+            } else {
+                Progress::Failed(failed)
+            }
         }
-        Verdict::Running
-        | Verdict::Waiting
-        | Verdict::FailedAndTryingAgain
-        | Verdict::NeedsReview
-        | Verdict::ResultUnknown => Progress::Waiting(name.clone()),
+        Verdict::Running | Verdict::Waiting | Verdict::NeedsReview | Verdict::ResultUnknown => {
+            Progress::Waiting(name.clone())
+        }
     }
 }
 
@@ -399,9 +402,15 @@ mod tests {
 
     #[test]
     fn a_failure_that_k3s_tries_again_does_not_stop_the_wait() {
-        let retrying =
-            plan(&json!({"verdict": "failedAndTryingAgain", "step": "cert-manager/issuers"}));
-        assert_eq!(progress(&retrying), Progress::Waiting("issuers".into()));
+        for verdict in ["failed", "failedAndTryingAgain"] {
+            let retrying = plan(
+                &json!({"verdict": verdict, "step": "cert-manager/issuers", "continues": true}),
+            );
+            assert_eq!(
+                progress(&retrying),
+                Progress::Waiting("issuers failed: image pull failed".into())
+            );
+        }
     }
 
     #[test]
