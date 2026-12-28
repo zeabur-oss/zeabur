@@ -24,7 +24,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use zeabur_core::secret;
-use zeabur_http::named;
+use zeabur_http::{Failed, named};
 
 use crate::reference::Reference;
 
@@ -86,7 +86,7 @@ pub trait Transport: Send + Sync {
     fn get<'a>(
         &'a self,
         get: Get,
-    ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>>;
+    ) -> Pin<Box<dyn Future<Output = Result<Answer, Failed>> + Send + 'a>>;
 }
 
 /// A username and password for one registry.
@@ -157,8 +157,19 @@ pub enum Unreadable {
     NoPlatform(String),
     /// No answer, or none in time.
     Unreachable(String),
+    /// The registry, or a host it sends to, has a private address that no administrator allows.
+    Private(String),
     /// An answer Zeabur cannot read.
     Unexpected(String),
+}
+
+impl From<Failed> for Unreadable {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::Private(_) => Self::Private(failed.to_string()),
+            Failed::Other(why) => Self::Unreachable(why),
+        }
+    }
 }
 
 struct Session<'a> {
@@ -269,11 +280,7 @@ impl Session<'_> {
                 authorization: authorization.clone(),
                 limit,
             };
-            let answer = self
-                .transport
-                .get(get)
-                .await
-                .map_err(Unreadable::Unreachable)?;
+            let answer = self.transport.get(get).await?;
             match answer.status {
                 200 => return Ok(answer),
                 401 if !challenged && redirects == 0 => {
@@ -339,11 +346,7 @@ impl Session<'_> {
             authorization: self.credential.map(Credential::basic),
             limit: TOKEN_LIMIT,
         };
-        let answer = self
-            .transport
-            .get(get)
-            .await
-            .map_err(Unreadable::Unreachable)?;
+        let answer = self.transport.get(get).await?;
         match answer.status {
             200 => {}
             401 | 403 => return Err(Unreadable::Unauthorized),
@@ -808,9 +811,9 @@ pub mod fake {
         fn get<'a>(
             &'a self,
             get: Get,
-        ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+        ) -> Pin<Box<dyn Future<Output = Result<Answer, Failed>> + Send + 'a>> {
             let answer = if self.unreachable {
-                Err("connection refused".to_owned())
+                Err("connection refused".to_owned().into())
             } else {
                 Ok(self.answer(&get))
             };
@@ -952,7 +955,7 @@ mod tests {
         fn get<'a>(
             &'a self,
             get: Get,
-        ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+        ) -> Pin<Box<dyn Future<Output = Result<Answer, Failed>> + Send + 'a>> {
             let answer = (self.answers)(&get);
             if let Ok(mut sent) = self.sent.lock() {
                 sent.push(get);

@@ -113,7 +113,7 @@ impl Switch {
 #[derive(Debug)]
 pub enum Id {
     /// A server's installation ID.
-    Installation(InstallationId),
+    Installation(InstallationId, Reach),
     /// A local run's ID, read or made only when a request is about to be sent.
     Local(LocalId),
 }
@@ -181,7 +181,7 @@ impl Sender {
             Switch::Off => false,
             Switch::Debug => {
                 let id = match &*self.id {
-                    Id::Installation(id) => Some(id.clone()),
+                    Id::Installation(id, _) => Some(id.clone()),
                     Id::Local(local) => local.peek(),
                 };
                 let distinct_id = id.as_ref().map_or("local-id", InstallationId::as_str);
@@ -262,8 +262,12 @@ struct Post {
 impl Post {
     /// Sends the queued events until the queue is closed and empty.
     async fn run(self, mut waiting: mpsc::Receiver<Event>) {
+        let reach = match &*self.id {
+            Id::Installation(_, reach) => reach.clone(),
+            Id::Local(_) => Reach::Any,
+        };
         let https = match zeabur_http::tls(None) {
-            Ok(tls) => Https::new(Reach::Any, &tls),
+            Ok(tls) => Https::new(reach, &tls),
             Err(error) => {
                 tracing::debug!(event = "telemetry.failed", %error, "no TLS");
                 return;
@@ -279,7 +283,7 @@ impl Post {
     /// Posts `events` in one request, with retries.
     async fn deliver(&self, https: &Https, events: &[Event]) {
         let id = match &*self.id {
-            Id::Installation(id) => id.clone(),
+            Id::Installation(id, _) => id.clone(),
             Id::Local(local) => match local.get() {
                 Ok(id) => id,
                 Err(error) => {
@@ -308,8 +312,7 @@ impl Post {
         }
     }
 
-    /// Posts `body` and reads the answer's status, within [`TIMEOUT`]. The endpoint is fixed in
-    /// the binary, so any address may be reached.
+    /// Posts `body` and reads the answer's status within [`TIMEOUT`].
     async fn post(&self, https: &Https, body: &str) -> Answer {
         let retry = |error: String| Answer::Retry { after: None, error };
         let request = match Request::post(self.endpoint.as_str())
@@ -321,7 +324,10 @@ impl Post {
         };
         let answer = match tokio::time::timeout(TIMEOUT, https.request(request)).await {
             Ok(Ok(answer)) => answer,
-            Ok(Err(error)) => return retry(error),
+            Ok(Err(error @ zeabur_http::Failed::Private(_))) => {
+                return Answer::Refused(error.to_string());
+            }
+            Ok(Err(zeabur_http::Failed::Other(why))) => return retry(why),
             Err(_elapsed) => return retry("no answer in time".to_owned()),
         };
         let status = answer.status();
@@ -457,7 +463,7 @@ mod tests {
     }
 
     fn installation() -> Id {
-        Id::Installation(id())
+        Id::Installation(id(), Reach::Any)
     }
 
     fn used(feature: Feature) -> FeatureUsed {

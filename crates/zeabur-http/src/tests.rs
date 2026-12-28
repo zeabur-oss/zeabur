@@ -10,6 +10,10 @@ use tokio::net::TcpListener;
 
 use super::*;
 
+fn public() -> Reach {
+    Reach::Public(Arc::default())
+}
+
 #[test]
 fn a_message_names_an_address_by_its_scheme_host_and_path() {
     for (url, expected) in [
@@ -39,8 +43,7 @@ fn the_server_never_reaches_its_own_host_or_the_metadata_service() {
         "255.255.255.255",
     ] {
         let ip: IpAddr = refused.parse().unwrap();
-        assert!(!allowed(Reach::Public, ip), "{refused}");
-        assert!(allowed(Reach::Any, ip), "{refused}");
+        assert!(!allowed(ip), "{refused}");
     }
     // Registries inside the cluster are on private addresses.
     for kept in [
@@ -54,7 +57,7 @@ fn the_server_never_reaches_its_own_host_or_the_metadata_service() {
         "64:ff9b::1:a9fe:a9fe",
         "64:ff9c::a9fe:a9fe",
     ] {
-        assert!(allowed(Reach::Public, kept.parse().unwrap()), "{kept}");
+        assert!(allowed(kept.parse().unwrap()), "{kept}");
     }
 }
 
@@ -68,7 +71,7 @@ fn an_extra_ca_must_be_a_pem_certificate_bundle() {
 
 #[tokio::test]
 async fn a_url_that_names_a_refused_address_is_not_sent() {
-    let client = Https::new(Reach::Public, &tls(None).unwrap());
+    let client = Https::new(public(), &tls(None).unwrap());
     let error = get(&client, "http://169.254.169.254/latest/meta-data/")
         .await
         .unwrap_err();
@@ -176,7 +179,6 @@ fn client(reach: Reach, proxies: Proxies, resolve: Resolver) -> Https {
     let connector = connector_with(reach, &tls(None).unwrap(), proxies).resolving(resolve);
     Https {
         client: pooled(connector, IDLE),
-        reach,
     }
 }
 
@@ -193,11 +195,10 @@ async fn an_https_destination_goes_through_the_proxy_to_its_checked_address() {
     // asked for that address, and the fake proxy forwards to the TLS server.
     let ca = zeabur_test_support::tls::ca_a();
     let tls = tls(Some(ca.as_bytes())).unwrap();
-    let connector = connector_with(Reach::Public, &tls, through(proxy, ""))
-        .resolving(resolving_to("203.0.113.7"));
+    let connector =
+        connector_with(public(), &tls, through(proxy, "")).resolving(resolving_to("203.0.113.7"));
     let https = Https {
         client: pooled(connector, IDLE),
-        reach: Reach::Public,
     };
     let (status, body) = get(&https, "https://registry.test/").await.unwrap();
     assert_eq!((status, body.as_slice()), (200, b"ok".as_slice()));
@@ -212,7 +213,7 @@ async fn an_https_destination_goes_through_the_proxy_to_its_checked_address() {
 async fn a_name_that_resolves_to_a_refused_address_is_not_tunnelled() {
     let (proxy, seen) = fake_proxy(200, None).await;
     let https = client(
-        Reach::Public,
+        public(),
         through(proxy, ""),
         resolving_to("169.254.169.254"),
     );
@@ -265,11 +266,7 @@ async fn no_proxy_and_local_addresses_are_reached_directly() {
 #[tokio::test]
 async fn a_proxy_that_refuses_the_tunnel_fails_the_request() {
     let (proxy, _) = fake_proxy(403, None).await;
-    let https = client(
-        Reach::Public,
-        through(proxy, ""),
-        resolving_to("203.0.113.7"),
-    );
+    let https = client(public(), through(proxy, ""), resolving_to("203.0.113.7"));
     let error = get(&https, "http://registry.test/").await.unwrap_err();
     assert!(error.contains("status 403"), "{error}");
 }
@@ -278,7 +275,7 @@ async fn a_proxy_that_refuses_the_tunnel_fails_the_request() {
 async fn proxy_credentials_are_sent_to_the_proxy_only() {
     let (proxy, seen) = fake_proxy(403, None).await;
     let proxies = Proxies::all(&format!("http://user:pass@{proxy}"), "");
-    let https = client(Reach::Public, proxies, resolving_to("203.0.113.7"));
+    let https = client(public(), proxies, resolving_to("203.0.113.7"));
     let _refused = get(&https, "http://registry.test/").await;
     let head = seen.lock().unwrap().remove(0);
     assert!(
@@ -317,7 +314,7 @@ fn the_charts_bypass_list_keeps_cluster_destinations_direct() {
         "http://proxy.example.test:3128",
         "localhost,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,.corp.example.test",
     );
-    let connector = connector_with(Reach::Public, &tls(None).unwrap(), proxies);
+    let connector = connector_with(public(), &tls(None).unwrap(), proxies);
     let routed = |url: &str| connector.route("", &url.parse().unwrap()).is_some();
     for direct in [
         "https://zot.zot.svc:5000/v2/",
@@ -340,11 +337,7 @@ fn the_charts_bypass_list_keeps_cluster_destinations_direct() {
 #[tokio::test]
 async fn forbidden_literal_targets_are_refused_before_the_proxy_is_asked() {
     let (proxy, seen) = fake_proxy(200, None).await;
-    let https = client(
-        Reach::Public,
-        through(proxy, ""),
-        resolving_to("203.0.113.7"),
-    );
+    let https = client(public(), through(proxy, ""), resolving_to("203.0.113.7"));
     for url in [
         "https://169.254.169.254/latest/",
         "https://[::1]/",
@@ -400,10 +393,9 @@ async fn the_next_checked_address_is_asked_of_the_proxy_when_the_first_is_refuse
             ])
         })
     });
-    let connector = connector_with(Reach::Public, &tls, through(proxy, "")).resolving(resolve);
+    let connector = connector_with(public(), &tls, through(proxy, "")).resolving(resolve);
     let https = Https {
         client: pooled(connector, IDLE),
-        reach: Reach::Public,
     };
     let (status, _) = get(&https, "https://registry.test/").await.unwrap();
     assert_eq!(status, 200);
@@ -538,10 +530,21 @@ fn names(known: &'static [(&'static str, &'static [&'static str])]) -> Resolver 
     })
 }
 
+#[tokio::test]
+async fn only_the_public_answer_of_an_undeclared_host_is_dialed() {
+    let resolve = names(&[("store.test", &["10.0.0.5", "203.0.113.7", "fd00::5"])]);
+    let targets = connector_with(public(), &tls(None).unwrap(), Proxies::none())
+        .resolving(resolve)
+        .targets("store.test", 9000)
+        .await
+        .unwrap();
+    assert_eq!(targets, ["203.0.113.7:9000".parse::<SocketAddr>().unwrap()]);
+}
+
 /// The addresses the client that asks sites connects to for `host`, served on `served`.
 async fn site_targets(host: &str, resolve: Resolver, served: &[&str]) -> Vec<String> {
     let served = served.iter().map(|&s| s.to_owned()).collect();
-    connector_with(Reach::Public, &tls(None).unwrap(), Proxies::none())
+    connector_with(public(), &tls(None).unwrap(), Proxies::none())
         .resolving(resolve)
         .served_on(served)
         .targets(host, 443)
@@ -692,12 +695,7 @@ async fn behind_a_proxy_the_tunnel_is_asked_for_a_checked_address_only() {
     let target = zeabur_test_support::tls::serve().await;
     let (proxy, seen) = fake_proxy(200, Some(target)).await;
     let tls = tls(Some(zeabur_test_support::tls::ca_a().as_bytes())).unwrap();
-    let sites = Sites::resolving(
-        Reach::Public,
-        &tls,
-        through(proxy, ""),
-        resolving_to("10.0.0.5"),
-    );
+    let sites = Sites::resolving(public(), &tls, through(proxy, ""), resolving_to("10.0.0.5"));
     let url = "https://registry.test/";
     assert_eq!(ask(&sites, url, &[]).await, Err(Unanswered::NotAllowed));
     assert!(seen.lock().unwrap().is_empty(), "the proxy was not asked");
@@ -720,7 +718,7 @@ async fn a_second_dns_answer_does_not_lead_to_a_private_address() {
             .unwrap();
         Box::pin(async move { Ok(vec![SocketAddr::new(ip, port)]) })
     });
-    let sites = Sites::resolving(Reach::Public, &tls, through(proxy, ""), resolve);
+    let sites = Sites::resolving(public(), &tls, through(proxy, ""), resolve);
     let url = "https://registry.test/";
     assert_eq!(ask(&sites, url, &[]).await, Ok(200));
     // The name now has the private address only.
@@ -763,12 +761,7 @@ async fn a_site_that_does_not_answer_has_a_reason() {
 
 fn site_behind(proxy: SocketAddr) -> Sites {
     let address = resolving_to("203.0.113.7");
-    Sites::resolving(
-        Reach::Public,
-        &tls(None).unwrap(),
-        through(proxy, ""),
-        address,
-    )
+    Sites::resolving(public(), &tls(None).unwrap(), through(proxy, ""), address)
 }
 
 #[tokio::test]
@@ -816,4 +809,119 @@ async fn a_redirect_of_a_site_is_its_answer() {
     let sites = Sites::resolving(Reach::Any, &tls, Proxies::none(), names(&[]));
     let url = format!("https://{address}/to/file");
     assert_eq!(ask(&sites, &url, &[]).await, Ok(302));
+}
+
+async fn targets(
+    host: &str,
+    port: u16,
+    resolve: Resolver,
+    hosts: &[&str],
+) -> std::io::Result<Vec<String>> {
+    let hosts = hosts.iter().map(|h| h.parse().unwrap()).collect();
+    connector_with(Reach::Public(hosts), &tls(None).unwrap(), Proxies::none())
+        .resolving(resolve)
+        .targets(host, port)
+        .await
+        .map(|found| found.iter().map(|a| a.ip().to_string()).collect())
+}
+
+#[tokio::test]
+async fn an_undeclared_private_host_is_refused_by_number_and_by_name() {
+    for address in PRIVATE {
+        for host in [address, "registry.test"] {
+            let found = targets(host, 443, resolving_to(address), &[]).await;
+            assert!(
+                matches!(Failed::from_error(&found.unwrap_err()), Failed::Private(_)),
+                "{host} {address}"
+            );
+        }
+    }
+    let found = targets("registry.test", 443, resolving_to("203.0.113.7"), &[]).await;
+    assert_eq!(found.unwrap(), ["203.0.113.7"]);
+}
+
+#[tokio::test]
+async fn an_administrator_allows_one_host_and_port() {
+    let asked = |host: &'static str, port| async move {
+        let hosts = ["registry.internal:5000", "harbor.internal", "10.0.0.9:5000"];
+        let resolve = resolving_to("10.0.0.5");
+        targets(host, port, resolve, &hosts).await.is_ok()
+    };
+    for (host, port) in [
+        ("registry.internal", 5000),
+        ("Registry.Internal", 5000),
+        ("harbor.internal", 443),
+        ("10.0.0.9", 5000),
+    ] {
+        assert!(asked(host, port).await, "{host}:{port}");
+    }
+    for (host, port) in [
+        ("registry.internal", 443),
+        ("harbor.internal", 9200),
+        // The same address under another name, or by number.
+        ("other.internal", 5000),
+        ("10.0.0.5", 5000),
+    ] {
+        assert!(!asked(host, port).await, "{host}:{port}");
+    }
+}
+
+/// Link-local and loopback addresses stay refused for an allowed host.
+#[tokio::test]
+async fn an_allowed_host_never_leads_to_the_machine_itself() {
+    for address in ["127.0.0.1", "169.254.169.254", "::1"] {
+        let hosts = ["registry.internal"];
+        let found = targets("registry.internal", 443, resolving_to(address), &hosts).await;
+        assert!(found.is_err(), "{address}");
+    }
+}
+
+/// The refusal comes before a connection.
+#[tokio::test]
+async fn a_refused_private_host_gives_one_answer_for_every_port() {
+    let mut answers = Vec::new();
+    for port in [443, 5000] {
+        let client = client(public(), Proxies::none(), resolving_to("10.0.0.5"));
+        let request = Request::get(format!("https://registry.test:{port}/v2/"))
+            .body(Full::default())
+            .unwrap();
+        answers.push(client.request(request).await.unwrap_err());
+    }
+    assert!(
+        answers
+            .iter()
+            .all(|answer| matches!(answer, Failed::Private(host) if host == "registry.test")),
+        "{answers:?}"
+    );
+    assert_eq!(answers.first(), answers.last());
+}
+
+#[tokio::test]
+async fn a_download_reports_the_undeclared_host() {
+    let client = client(public(), Proxies::none(), resolving_to("10.0.0.5"));
+    let error = client
+        .download("https://mirror.test/manifest", 100, DEADLINE)
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("mirror.test") && error.contains("privateHosts"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_private_host_is_a_host_and_a_port() {
+    let read = |text: &str| text.parse::<PrivateHost>();
+    assert_eq!(read("Registry.Internal"), read("registry.internal:443"));
+    assert_eq!(read("[fd00::5]"), read("[fd00::5]:443"));
+    for bad in [
+        "",
+        "https://a.internal",
+        "a.internal/team",
+        "me@a.internal",
+        "a:x",
+        ":5000",
+    ] {
+        assert!(read(bad).is_err(), "{bad}");
+    }
 }

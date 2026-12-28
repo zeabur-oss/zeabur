@@ -370,7 +370,7 @@ mod tests {
             Box::pin(async move { Ok(vec![SocketAddr::new(address.parse().unwrap(), port)]) })
         });
         zeabur_http::Sites::resolving(
-            Reach::Public,
+            Reach::Public(Arc::default()),
             &zeabur_http::tls(Some(ca)).unwrap(),
             Proxies::all(proxy, ""),
             resolve,

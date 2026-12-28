@@ -19,8 +19,7 @@ use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
-use crate::site::private;
-use crate::{DEADLINE, Reach, allowed, counted};
+use crate::{DEADLINE, Failed, Reach, allowed, counted, private};
 
 /// How long an address has to connect before the next one is tried alongside it.
 const STAGGER: std::time::Duration = std::time::Duration::from_millis(250);
@@ -107,9 +106,42 @@ pub struct Connector {
     tls: tokio_rustls::TlsConnector,
     proxies: Proxies,
     resolve: Resolver,
-    /// Where a site is served, by address or name. When given, `Reach::Public` allows a private
-    /// address only when it is one of these.
-    served: Option<Arc<[String]>>,
+    served: Arc<[String]>,
+}
+
+/// A host on a private network that an administrator allows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateHost {
+    host: String,
+    port: u16,
+}
+
+impl std::str::FromStr for PrivateHost {
+    type Err = String;
+
+    /// Reads `host` or `host:port`, as an image names its registry. Without a port it is 443.
+    fn from_str(text: &str) -> Result<Self, String> {
+        let bad = || format!("{text:?} is not a host such as registry.internal:5000");
+        let authority: http::uri::Authority = text.parse().map_err(|_error| bad())?;
+        let host = bare(authority.host()).to_ascii_lowercase();
+        let port = authority.port_u16();
+        let written = port.map_or_else(
+            || authority.host().to_owned(),
+            |port| format!("{}:{port}", authority.host()),
+        );
+        if host.is_empty() || written != text {
+            return Err(bad());
+        }
+        Ok(Self {
+            host,
+            port: port.unwrap_or(443),
+        })
+    }
+}
+
+/// `host` without the brackets of an IPv6 address.
+fn bare(host: &str) -> &str {
+    host.trim_start_matches('[').trim_end_matches(']')
 }
 
 /// A connector that connects where `reach` allows, trusts what `tls` trusts, and uses the proxy
@@ -131,7 +163,7 @@ pub fn connector_with(
         tls: tokio_rustls::TlsConnector::from(Arc::clone(tls)),
         proxies,
         resolve: system_resolver(),
-        served: None,
+        served: Arc::default(),
     }
 }
 
@@ -149,10 +181,9 @@ impl Connector {
         self
     }
 
-    /// Allows a private address only when `served` names it, by itself or by a name that resolves
-    /// to it now.
+    /// Only this site's request can use the addresses in its status.
     pub(crate) fn served_on(mut self, served: Vec<String>) -> Self {
-        self.served = Some(served.into());
+        self.served = served.into();
         self
     }
 
@@ -167,35 +198,35 @@ impl Connector {
 
     /// The addresses of `host` that may be connected to, in the order the resolver gave them.
     pub(crate) async fn targets(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            let address = SocketAddr::new(ip, port);
-            if self.checked(vec![address]).await.is_empty() {
-                return Err(refused(format!("Zeabur does not connect to {ip}")));
+        let literal = host.parse::<IpAddr>().ok();
+        let mut addresses = match literal {
+            Some(ip) => vec![SocketAddr::new(ip, port)],
+            None => (self.resolve)(host.to_owned(), port).await?,
+        };
+        if let Reach::Public(hosts) = &self.reach {
+            addresses.retain(|a| allowed(a.ip()));
+            if addresses.iter().any(|a| private(a.ip()))
+                && !hosts
+                    .iter()
+                    .any(|h| h.port == port && h.host.eq_ignore_ascii_case(host))
+            {
+                let served = self.addresses_of(&self.served).await;
+                addresses.retain(|a| !private(a.ip()) || served.contains(&counted(a.ip())));
+                if addresses.is_empty() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        Failed::Private(host.to_owned()),
+                    ));
+                }
             }
-            return Ok(vec![address]);
         }
-        let found = (self.resolve)(host.to_owned(), port).await?;
-        let addresses = self.checked(found).await;
         if addresses.is_empty() {
-            return Err(refused(format!(
-                "Zeabur does not connect to the addresses of {host}"
+            return Err(refused(literal.map_or_else(
+                || format!("Zeabur does not connect to the addresses of {host}"),
+                |ip| format!("Zeabur does not connect to {ip}"),
             )));
         }
         Ok(addresses)
-    }
-
-    /// Those of `addresses` that `reach` allows, without the private ones where a site is not
-    /// served.
-    async fn checked(&self, mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
-        addresses.retain(|a| allowed(self.reach, a.ip()));
-        let Some(served) = self.served.as_deref() else {
-            return addresses;
-        };
-        if self.reach == Reach::Public && addresses.iter().any(|a| private(a.ip())) {
-            let served = self.addresses_of(served).await;
-            addresses.retain(|a| !private(a.ip()) || served.contains(&counted(a.ip())));
-        }
-        addresses
     }
 
     /// The addresses that `served` names. A name that does not resolve adds none.
@@ -219,7 +250,7 @@ impl Connector {
         };
         let host = uri
             .host()
-            .map(|h| h.trim_start_matches('[').trim_end_matches(']').to_owned())
+            .map(|h| bare(h).to_owned())
             .ok_or_else(|| io::Error::other("the URL has no host"))?;
         let port = uri.port_u16().unwrap_or(if https { 443 } else { 80 });
         let tcp = match self.route(&host, &uri) {
@@ -248,7 +279,7 @@ impl Connector {
     async fn tunnel(&self, proxy: &Intercept, host: &str, port: u16) -> io::Result<TcpStream> {
         let start = Instant::now();
         let authorities: Vec<String> = match self.reach {
-            Reach::Public => self
+            Reach::Public(_) => self
                 .targets(host, port)
                 .await?
                 .iter()

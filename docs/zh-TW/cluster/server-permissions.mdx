@@ -51,6 +51,8 @@ Kubernetes 仍會依照 Pod 的 `activeDeadlineSeconds` 停止副本，預設從
 
 伺服器會連到 Kubernetes、登入服務、目錄和兩個儲存服務。依功能還會連到映像檔倉庫、GitHub、物件儲存、要檢查的網站和使用體驗計畫。關閉權限不會改變網路規則。
 
+面板連到私有位址時，主機名稱和連接埠要和伺服器啟動時的設定相符。其他私有主機請加到 [`privateHosts`](../install/existing-cluster.mdx#允許面板連線到私有主機)。這份清單適用於面板的所有功能，不會授予讀取機密變數的權限。檢查網站時，面板還能連到叢集記錄的網站位址。在「設定」選的指標服務由 Kubernetes 依登入者的權限代為讀取。Kubernetes 和登入服務各用自己的連線。
+
 伺服器掛載登入用的 OAuth 用戶端密鑰和核准變更用的金鑰（預設為 `zeabur-client` 和 `zeabur-plan-key`），另有自己的短效權杖。登入工作階段的權杖保存在記憶體裡。
 
 - `zeabur-components` 安裝元件時暫時使用 `cluster-admin`，完成後刪除綁定。設定 `components.install: []` 就不執行這項工作。

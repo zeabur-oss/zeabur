@@ -4015,6 +4015,8 @@ export const zhCN: Messages = {
   "add.portUnreadable.not-found": "镜像仓库找不到这个镜像。检查名称和标签，或直接输入端口。",
   "add.portUnreadable.unauthorized":
     "读取镜像需要凭证。在“私有镜像仓库”选择或添加凭证，或直接输入端口。",
+  "add.portUnreadable.private-address":
+    "这个镜像仓库在私有网络。填写应用监听的端口就能部署。如果要自动填入，请管理员允许这个仓库。",
   "add.portUnreadable.other": "无法从镜像读取端口，填写应用监听的端口。",
   "add.noTag": "未指定版本时会使用 latest，日后难以追踪。",
   "add.problem.image.empty": "填写要运行的镜像。",

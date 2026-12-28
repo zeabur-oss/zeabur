@@ -22,35 +22,24 @@ use bytes::Bytes;
 use http_body_util::Empty;
 use hyper_util::client::legacy::Client;
 use md5::{Digest as _, Md5};
-use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled, refuse_named};
+use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled};
 
 /// How long the store may take to start answering.
 const FIRST_BYTE: Duration = Duration::from_secs(30);
 
 /// A client for backup buckets.
-#[derive(Clone)]
-pub struct Fetcher {
-    client: Result<Client<Connector, Empty<Bytes>>, String>,
-    reach: zeabur_http::Reach,
-}
-
-impl std::fmt::Debug for Fetcher {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Fetcher")
-            .field("reach", &self.reach)
-            .finish_non_exhaustive()
-    }
-}
+#[derive(Clone, Debug)]
+pub struct Fetcher(Result<Client<Connector, Empty<Bytes>>, String>);
 
 impl Fetcher {
     /// A client that connects where `reach` allows and trusts what `tls` trusts.
     #[must_use]
     pub fn new(reach: zeabur_http::Reach, tls: &Tls) -> Self {
-        let client = tls
-            .as_ref()
-            .map(|tls| pooled(connector(reach, tls), IDLE))
-            .map_err(Clone::clone);
-        Self { client, reach }
+        Self(
+            tls.as_ref()
+                .map(|tls| pooled(connector(reach, tls), IDLE))
+                .map_err(Clone::clone),
+        )
     }
 
     /// `GET url` with `headers`, answered once the store sends its status line.
@@ -59,9 +48,8 @@ impl Fetcher {
         url: &str,
         headers: Vec<(HeaderName, HeaderValue)>,
     ) -> Result<Response<axum::body::Body>, String> {
-        let client = self.client.as_ref().map_err(Clone::clone)?;
+        let client = self.0.as_ref().map_err(Clone::clone)?;
         let uri: http::Uri = url.parse().map_err(|e| format!("{e}"))?;
-        refuse_named(self.reach, &uri)?;
         let mut request = Request::get(uri).header(http::header::USER_AGENT, "zeabur");
         for (name, value) in headers {
             request = request.header(name, value);
@@ -140,6 +128,8 @@ pub(crate) async fn fetched(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     /// The known value is the digest of "abc" in the test suite of RFC 1321.
@@ -172,7 +162,7 @@ mod tests {
     #[tokio::test]
     async fn the_store_trusts_the_extra_ca_and_still_refuses_link_local_addresses() {
         let broken = Fetcher::new(
-            zeabur_http::Reach::Public,
+            zeabur_http::Reach::Public(Arc::default()),
             &zeabur_http::tls(Some(b"not a certificate")),
         );
         let error = broken.get("https://s3.example.com/b/k", Vec::new()).await;
@@ -181,7 +171,10 @@ mod tests {
             "{:?}",
             error.map(|r| r.status())
         );
-        let store = Fetcher::new(zeabur_http::Reach::Public, &zeabur_http::tls(None));
+        let store = Fetcher::new(
+            zeabur_http::Reach::Public(Arc::default()),
+            &zeabur_http::tls(None),
+        );
         let refused = store.get("https://169.254.169.254/b/k", Vec::new()).await;
         assert!(
             refused

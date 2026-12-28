@@ -27,7 +27,7 @@ pub(crate) fn app_at<C: Cluster + Clone + 'static>(
         zeabur_api::Options {
             clock,
             catalog: Some(Arc::new(Fixture::default())),
-            ..zeabur_api::Options::default()
+            ..zeabur_api::Options::local()
         },
     )
 }

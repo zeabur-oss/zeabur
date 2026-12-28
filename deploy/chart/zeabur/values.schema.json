@@ -164,6 +164,15 @@
         "required": ["configMap", "secret"]
       }
     },
+    "privateHosts": {
+      "description": "Extra private hosts for the whole panel, including private backup download endpoints. Use host[:port] (default 443). The build registry, metrics and logs Services, catalog and GitHub API in startup settings are included.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^([A-Za-z0-9][-A-Za-z0-9.]*|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{1,5})?$",
+        "maxLength": 259
+      }
+    },
     "outboundProxy": {
       "description": "A proxy for Zeabur's outbound HTTP and HTTPS.",
       "type": "object",

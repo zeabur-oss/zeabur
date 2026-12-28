@@ -31233,6 +31233,7 @@ components:
       - no-platform
       - credentials
       - unreachable
+      - private-address
       - unexpected
     Unsupported:
       type: string

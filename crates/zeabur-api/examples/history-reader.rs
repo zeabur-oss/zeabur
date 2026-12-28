@@ -33,6 +33,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         settings.logs_store = parse_service_port(&service)?;
     }
     let ca = std::fs::read("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")?;
+    let reach = zeabur_http::Reach::Public(settings.private_hosts(&[])?);
     let api = zeabur_api::router_with(
         Arc::new(SingleCluster(Arc::new(user))),
         Options {
@@ -41,10 +42,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 &endpoint,
                 Path::new("/var/run/secrets/kubernetes.io/serviceaccount/token"),
             )?)),
-            store_http: Some(StoreHttp::new(
-                zeabur_http::Reach::Public,
-                &zeabur_http::tls(Some(&ca)),
-            )),
+            store_http: Some(StoreHttp::new(reach.clone(), &zeabur_http::tls(Some(&ca)))),
+            reach,
             catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
             ..Options::default()
         },

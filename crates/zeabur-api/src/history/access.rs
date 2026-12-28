@@ -109,6 +109,9 @@ fn timed_out() -> Status {
 }
 
 impl<'a> Target<'a> {
+    /// A metrics Service saved in Settings goes through the person's Kubernetes proxy only.
+    /// The person needs get and patch on the zeabur-settings ConfigMap in Zeabur's namespace
+    /// (create instead of patch for the first write). Logs have only a startup setting.
     pub(super) fn new(
         cluster: &'a dyn Cluster,
         service: &'a ServicePort,

@@ -1,13 +1,9 @@
 //! One request to a web site, to learn whether it answers and how soon.
 //!
-//! The person who writes a route chooses the name that is asked, and learns the outcome. So in the
-//! cluster this client reaches less than the others: a public address, or a private one on which
-//! the route is served. The [`Connector`] checks each address it connects to, so a second DNS
-//! answer cannot lead elsewhere.
+//! The connector checks the addresses in the site's status for this request only.
 
 use std::error::Error;
 use std::io;
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +13,7 @@ use http_body_util::Full;
 use tokio::time::Instant;
 
 use crate::connect::{ProxyFailure, Resolver};
-use crate::{Connector, DEADLINE, IDLE, Proxies, Reach, connector_with, counted, pooled};
+use crate::{Connector, DEADLINE, IDLE, Proxies, Reach, connector_with, pooled};
 
 /// How a site answered. What it said is not here: the site writes that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +49,7 @@ pub struct Sites {
 
 impl Sites {
     /// A client that trusts what `tls` trusts, through the proxy the environment names. With
-    /// [`Reach::Public`], it connects to a private address only when the site is served there.
+    /// [`Reach::Public`], it connects to a private address when declared or served there.
     #[must_use]
     pub fn new(reach: Reach, tls: &Arc<rustls::ClientConfig>) -> Self {
         Self {
@@ -134,17 +130,5 @@ fn why_io(error: &io::Error) -> Unanswered {
         Unanswered::Refused
     } else {
         Unanswered::Other
-    }
-}
-
-/// Whether `ip` is on a private network: RFC 1918, shared address space (RFC 6598) or a unique
-/// local address (RFC 4193).
-pub(crate) const fn private(ip: IpAddr) -> bool {
-    match counted(ip) {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            v4.is_private() || (a == 100 && b & 0b1100_0000 == 64)
-        }
-        IpAddr::V6(v6) => v6.is_unique_local(),
     }
 }

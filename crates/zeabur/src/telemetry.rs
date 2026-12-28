@@ -64,7 +64,13 @@ impl Telemetry {
         let show: zeabur_telemetry::Show =
             Arc::new(|body| tracing::info!(event = "telemetry.debug", %body, "would send"));
         let on = id
-            .map(|id| Sender::new(switch, Id::Installation(id), show))
+            .map(|id| {
+                Sender::new(
+                    switch,
+                    Id::Installation(id, zeabur_http::Reach::Public(Arc::default())),
+                    show,
+                )
+            })
             .filter(Sender::active)
             .map(|sender| (key, sender));
         Self {
@@ -89,7 +95,10 @@ impl Telemetry {
     /// A program that hands each event's body to `show` instead of sending it.
     #[cfg(test)]
     pub(crate) fn debug(show: zeabur_telemetry::Show) -> Self {
-        let id = Id::Installation(InstallationId::from_random([7; 16]));
+        let id = Id::Installation(
+            InstallationId::from_random([7; 16]),
+            zeabur_http::Reach::Public(Arc::default()),
+        );
         let sender = Sender::new(Switch::Debug, id, show);
         Self {
             on: Some(([7; 32], sender)),

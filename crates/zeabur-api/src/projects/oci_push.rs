@@ -27,7 +27,7 @@ use hyper_util::rt::TokioExecutor;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
-use zeabur_http::{Connector, Reach, Tls, connector, describe, refuse_named};
+use zeabur_http::{Connector, Reach, Tls, connector, describe};
 
 use crate::settings::Settings;
 
@@ -59,7 +59,7 @@ impl BuildRegistry {
     /// The registry of `builds.registry`, reached at `upload_address` when that is set. `None`:
     /// no registry is set. A bare host is reached over HTTPS, except loopback where `reach` is
     /// any address.
-    pub(crate) fn of(settings: &Settings, reach: Reach) -> Option<Result<Self, String>> {
+    pub(crate) fn of(settings: &Settings, reach: &Reach) -> Option<Result<Self, String>> {
         let name = settings.builds.registry.as_deref()?;
         let address = settings.upload_address.as_deref().unwrap_or(name);
         Some(origin(address, reach).map(|origin| Self {
@@ -74,12 +74,12 @@ impl BuildRegistry {
     }
 }
 
-fn origin(address: &str, reach: Reach) -> Result<String, String> {
+fn origin(address: &str, reach: &Reach) -> Result<String, String> {
     let url = if address.starts_with("http://") || address.starts_with("https://") {
         address.to_owned()
     } else {
         let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
-        let local = reach == Reach::Any && matches!(host, "localhost" | "127.0.0.1");
+        let local = *reach == Reach::Any && matches!(host, "localhost" | "127.0.0.1");
         format!("{}://{address}", if local { "http" } else { "https" })
     };
     let uri: http::Uri = url.parse().map_err(|e| format!("{address}: {e}"))?;
@@ -183,7 +183,7 @@ impl Pusher {
     /// platform's roots and `trusted_ca`.
     pub(crate) fn new(reach: Reach, tls: &Tls, trusted_ca: Option<Vec<u8>>) -> Self {
         Self {
-            client: client(reach, tls),
+            client: client(reach.clone(), tls),
             reach,
             trusted_ca,
         }
@@ -193,15 +193,15 @@ impl Pusher {
     fn trusting(&self, ca: &[u8]) -> Self {
         let bundle = [self.trusted_ca.as_deref().unwrap_or_default(), b"\n", ca].concat();
         Self {
-            client: client(self.reach, &zeabur_http::tls(Some(&bundle))),
-            reach: self.reach,
+            client: client(self.reach.clone(), &zeabur_http::tls(Some(&bundle))),
+            reach: self.reach.clone(),
             trusted_ca: None,
         }
     }
 
     /// Which addresses this pusher may connect to.
-    pub(crate) const fn reach(&self) -> Reach {
-        self.reach
+    pub(crate) const fn reach(&self) -> &Reach {
+        &self.reach
     }
 
     async fn call(
@@ -226,7 +226,6 @@ impl Pusher {
         let uri: http::Uri = url
             .parse()
             .map_err(|e: http::uri::InvalidUri| PushError::Unexpected(e.to_string()))?;
-        refuse_named(self.reach, &uri).map_err(PushError::Unreachable)?;
         let mut authorization = HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
             .map_err(|e| PushError::Unexpected(e.to_string()))?;
         authorization.set_sensitive(true);
@@ -474,15 +473,17 @@ fn within(base: &str, url: &str) -> Result<String, PushError> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]
     fn the_registry_is_a_host_and_a_port_and_nothing_else() {
-        let at = |address: &str, reach| origin(address, reach).ok();
+        let at = |address: &str, reach| origin(address, &reach).ok();
         for (address, reach, expected) in [
             (
                 "zot.zot.svc:5000",
-                Reach::Public,
+                Reach::Public(Arc::default()),
                 "https://zot.zot.svc:5000",
             ),
             (
@@ -491,10 +492,14 @@ mod tests {
                 "https://127.0.0.1:4242",
             ),
             ("127.0.0.1:4242", Reach::Any, "http://127.0.0.1:4242"),
-            ("127.0.0.1:4242", Reach::Public, "https://127.0.0.1:4242"),
+            (
+                "127.0.0.1:4242",
+                Reach::Public(Arc::default()),
+                "https://127.0.0.1:4242",
+            ),
             (
                 "https://registry.test/",
-                Reach::Public,
+                Reach::Public(Arc::default()),
                 "https://registry.test",
             ),
         ] {
