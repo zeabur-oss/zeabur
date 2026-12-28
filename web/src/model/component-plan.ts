@@ -72,6 +72,13 @@ export function upgradesOf(
   return [...new Map(summaries.map((s) => [s.key, s])).values()]
 }
 
+/** Whether the steps before the update are all that is left to do: no setting is missing. */
+export const waitsForUpgrade = (plan: Plan) =>
+  plan.progress.verdict === "needsInput" &&
+  isMissing(plan) &&
+  plan.secrets.every((s) => s.state !== "missing") &&
+  plan.releases.every((r) => r.problems.every(isUpgrade))
+
 /** What to know before the plan runs. Rights and tests are a decision only on first install. */
 export const warningsOf = (plan: Plan | undefined, installed: boolean) =>
   !plan || plan.done
@@ -97,6 +104,10 @@ export type Next =
   | "applyChanges"
   | "save"
 
+/** Whether a step of the component itself was written. One of a component it needs doesn't count. */
+export const isBegun = (plan: Plan) =>
+  plan.steps.some((s) => s.component === plan.progress.component && s.state !== "pending")
+
 /** Changes to a draft can always be checked. Only a fresh plan can be confirmed. */
 export function nextOf(
   plan: Plan,
@@ -106,8 +117,7 @@ export function nextOf(
   if (conflictsOf(plan).length > 0 && plan.progress.verdict === "needsReview") return "takeOver"
   if (!plan.next) return changed ? (plan.done ? "save" : "review") : undefined
   const installation = installed?.installation
-  if (plan.progress.completed?.length) return "continue"
-  if (!installation) return "install"
+  if (!installation) return isBegun(plan) ? "continue" : "install"
   if (updateOf(installation)) return "update"
   return installation.unstarted?.length ? "continue" : "applyChanges"
 }

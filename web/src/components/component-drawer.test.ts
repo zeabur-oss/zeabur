@@ -209,17 +209,31 @@ describe("The drawer", () => {
       writes: [],
       message: detail,
     }
-    const plan = componentPlan({ releases: [{ ...release, problems: [problem] }], steps: [step] })
+    const progress = {
+      component: "velero",
+      action: "install" as const,
+      verdict: "needsInput" as const,
+      next: "changeSettings" as const,
+    }
+    const plan = componentPlan({
+      releases: [{ ...release, problems: [problem] }],
+      steps: [step],
+      progress,
+    })
     ended(plan)
     const error = new ApiError(422, { ...localProblem(422, detail), summary })
     installs.set(installs.get().map((job) => ({ ...job, error })))
     const html = render()
     expect(html.match(/this update would stop your backups/g)).toHaveLength(1)
     expect(html).toContain("bg-warn")
+    expect(html).not.toContain("Fill in the")
     expect(html).toContain('href="https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4/#velero"')
     expect(html).not.toMatch(/role="alert"|example.com|text-destructive/)
     ended(plan, true)
     expect(render()).not.toContain("example.com")
+    const missing = { at: "image", detail: "Required", summary: null }
+    ended(componentPlan({ releases: [{ ...release, problems: [problem, missing] }], progress }))
+    expect(render()).toContain("Fill in the")
     ended(
       componentPlan({
         releases: [
