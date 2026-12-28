@@ -674,6 +674,17 @@ pub fn newest(runs: &mut Vec<Run>, limit: usize) {
     });
 }
 
+/// Sorts a database's runs newest first and keeps each stored backup, so a person can restore
+/// it, and the newest `limit` of the others.
+pub fn stored_and_newest(runs: &mut Vec<Run>, limit: usize) {
+    let (mut stored, mut others): (Vec<_>, Vec<_>) = runs.drain(..).partition(Run::stored);
+    newest(&mut others, limit);
+    stored.append(&mut others);
+    let all = stored.len();
+    newest(&mut stored, all);
+    *runs = stored;
+}
+
 /// Whether an object of `group` and `kind` is a backup tool's schedule or run.
 ///
 /// These are K8up's `Schedule` and the `Backup`, `Prune`, `Check`, `Archive` and `Restore` runs
@@ -739,6 +750,42 @@ mod tests {
         newest(&mut runs, 20);
         assert_eq!(runs.iter().filter(|r| r.error.is_none()).count(), 20);
         assert!(runs.iter().any(|r| r.name == "odd"));
+    }
+
+    #[test]
+    fn a_stored_backup_stays_however_many_runs_follow() {
+        let run = |day: i64, outcome: Outcome| Run {
+            error: None,
+            name: format!("run{day}"),
+            provider: "mariadb-operator".to_owned(),
+            targets: vec![],
+            outcome,
+            started_at: Timestamp::from_second(day * 86_400).ok(),
+            finished_at: None,
+            message: None,
+            restore_from: None,
+            location: None,
+            location_unknown: false,
+            recorded: None,
+            object: None,
+        };
+        let mut runs: Vec<Run> = (1..=30)
+            .map(|day| run(day, Outcome::Succeeded))
+            .chain((31..=60).map(|day| run(day, Outcome::Failed)))
+            .collect();
+        stored_and_newest(&mut runs, 20);
+        assert_eq!(runs.first().unwrap().name, "run60");
+        assert_eq!(runs.last().unwrap().name, "run1");
+        assert_eq!(
+            runs.iter().filter(|r| r.outcome == Outcome::Failed).count(),
+            20
+        );
+        assert_eq!(
+            runs.iter()
+                .filter(|r| r.outcome == Outcome::Succeeded)
+                .count(),
+            30
+        );
     }
 
     fn bad(name: &str) -> Status {

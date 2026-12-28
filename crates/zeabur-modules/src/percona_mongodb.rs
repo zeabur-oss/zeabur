@@ -43,7 +43,9 @@ use self::crd::{
     PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, S3, Storage,
     User,
 };
-use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{
+    Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest,
+};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreFailure,
@@ -206,7 +208,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
     Some(run)
 }
 
-/// The cluster's backups: where they go, the scheduled tasks, and the newest twenty runs.
+/// The cluster's backups: where they go, the scheduled tasks, and the runs.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
@@ -277,7 +279,7 @@ fn backups_of(
     }
     let stored = runs.iter().any(Run::stored);
     let unreadable = runs.iter().any(|r| r.error.is_some());
-    newest(&mut runs, 20);
+    stored_and_newest(&mut runs, 20);
     let status = parsed.status.as_ref();
     // `PBMReady` means "PBMConfigurationIsUpToDate".
     let pbm = status.is_some_and(|s| {
@@ -456,7 +458,8 @@ fn per_thread_caches(spec: &ClusterSpec, version: Option<&str>) -> Option<PerThr
 /// The users Secret of a cluster that does not set `spec.secrets.users`.
 const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 
-/// One `PerconaServerMongoDB` as a database, with its backups. Runs are the newest twenty.
+/// One `PerconaServerMongoDB` as a database, with its backups. Runs are every stored backup and the
+/// newest twenty others.
 ///
 /// A cluster with no status yet is starting. A backup that does not read is a run that says so.
 ///

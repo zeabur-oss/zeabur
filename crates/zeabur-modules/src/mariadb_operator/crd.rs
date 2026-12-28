@@ -174,6 +174,9 @@ pub struct BackupSpec {
     /// How long backups stay, such as `720h`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_retention: Option<String>,
+    /// How many successful Jobs stay. Kubernetes keeps 3 when it is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub successful_jobs_history_limit: Option<i32>,
     /// Where the backups go.
     pub storage: BackupStorage,
     /// How the backups are compressed, such as `gzip`.

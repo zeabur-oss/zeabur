@@ -108,7 +108,7 @@ use self::crd::{
     Backup, BackupPhase, Cluster, ClusterImageCatalogSpec, ClusterSpec, ClusterStatus,
     ConditionStatus, ObjectStore, ScheduledBackup,
 };
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, stored_and_newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, ArchiveBreak, ArchiveBreakReason, ArchiveFailure, Backups, Connection, Database,
@@ -577,7 +577,7 @@ fn unreadable_store(name: &str, error: &str) -> ApiStatus {
 }
 
 /// One `Cluster` as a database, with its backups from the namespace's `ObjectStore`s,
-/// `ScheduledBackup`s and `Backup`s. Runs are the newest twenty.
+/// `ScheduledBackup`s and `Backup`s. Runs are every stored backup and the newest twenty others.
 ///
 /// The store is the `ObjectStore` the `Cluster` names; else the one Zeabur names for it
 /// ([`store_name`]), not yet in use, so a half-applied setup shows as such. A store that does not
@@ -767,7 +767,7 @@ pub fn database(
             .chain(read_store.as_ref().and_then(|s| changed(s.object))),
         &mut backup_errors,
     );
-    newest(&mut found.runs, 20);
+    stored_and_newest(&mut found.runs, 20);
     let storage = spec.storage.as_ref();
     let state = state(
         &object.metadata,
@@ -1766,7 +1766,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_older_than_the_runs_shown_or_only_in_the_store_is_still_stored() {
+    fn a_backup_older_than_many_failures_is_listed_and_one_only_in_the_store_is_stored() {
         let pg = object(serde_json::json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": "pg", "namespace": "shop"},
@@ -1795,8 +1795,10 @@ mod tests {
         };
         let empty = store(serde_json::json!({}));
         let db = database("shop", &pg, std::slice::from_ref(&empty), &[], &runs);
-        assert_eq!(db.backups.runs.len(), 20);
-        assert!(db.backups.runs.iter().all(|r| r.outcome == Outcome::Failed));
+        let (kept, failed): (Vec<_>, Vec<_>) = db.backups.runs.iter().partition(|r| r.stored());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].name, "pg-1");
+        assert_eq!(failed.len(), 20);
         assert!(db.backups.stored);
 
         let failed: Vec<DynamicObject> = (2..=25).map(|n| run(n, "failed")).collect();

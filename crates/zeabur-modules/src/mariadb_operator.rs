@@ -54,7 +54,7 @@ use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
-use crate::backups::{Location, Recorded, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, Backups, Connection, Database, Engine, RestoreStage, State, Store,
@@ -269,7 +269,7 @@ fn backups_of(
         run.check_place();
     }
     let stored = runs.iter().any(Run::stored);
-    newest(&mut runs, 20);
+    stored_and_newest(&mut runs, 20);
     Backups {
         ready: errors.is_empty()
             && store.as_ref().is_some_and(|s| s.in_use)
@@ -372,7 +372,7 @@ fn read_backups(
     backups_of(namespace, name, state, readable, &owners, jobs, errors)
 }
 
-/// One `MariaDB` as a database, with its `Backup`s and the newest twenty backup Jobs.
+/// One `MariaDB` as a database, with its `Backup`s and its backup Jobs.
 ///
 /// The `MariaDB` also stays as read for [`Database::object`], so an edit starts from every field
 /// the server has. A `Backup` of it that does not read is a gap of the backups, named in

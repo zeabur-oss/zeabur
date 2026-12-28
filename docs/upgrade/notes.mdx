@@ -57,6 +57,12 @@ Deleting or stopping something now removes only what Zeabur OSS made for it.
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
 
+### Restoring backups from v0.3
+
+- **PostgreSQL:** if the backup settings changed after a backup was taken, such as **Keep, in days**, you can restore that backup once the next one has finished and the storage location is still the same. To restore it sooner, open the database's **Backups** and select **Back up now**.
+- **MariaDB:** the list has only the latest 3 backups until you save the backup settings once. Open the database's **Backups**, select **Backup settings**, then **Change backups**, and apply. From then on, new backups stay in the list for the days you keep them, up to 100 backups.
+- **Disks:** you can restore over a disk only when a StatefulSet made it for itself. Restore any other disk into a new one, then switch the service to it.
+
 ### Save the projects of each GitHub account once
 
 Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step. `0006-github-projects.sh` lists the accounts that need both.
