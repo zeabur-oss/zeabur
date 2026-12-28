@@ -282,6 +282,8 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 Write each host as it appears in the image's name. Without a port, it's `443`. If the registry authenticates or stores its layers on another private host, add that host too. The registry in `builds.registry` is always allowed.
 
+If you run the server without Helm, set `ZEABUR_PRIVATE_HOSTS=registry.internal:5000,auth.internal` and restart the server. Separate entries with commas. Zeabur Desktop and `zeaburctl ui` read images from your computer and don't need this setting.
+
 ## Send outbound traffic through a proxy
 
 If the cluster can only reach the internet through a proxy, turn on `outboundProxy`. Zeabur OSS then sends the requests it makes itself through that proxy, which are reading images from registries, reading backups from object storage, and connecting to GitHub.

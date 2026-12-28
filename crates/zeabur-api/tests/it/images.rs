@@ -135,6 +135,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_private_address_leaves_the_port_to_the_person_deploying() {
+        struct Refused;
+        impl Transport for Refused {
+            fn get<'a>(
+                &'a self,
+                _get: Get,
+            ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>>
+            {
+                Box::pin(async {
+                    Err(zeabur_http::Failed {
+                        why: "private address".to_owned(),
+                        private: true,
+                    })
+                })
+            }
+        }
+
+        let app = TestApi::new(&cluster(false))
+            .with_images(Inspector::new(Arc::new(Refused), Vec::new()))
+            .router();
+        let image = "registry.test:5000/acme/api:1";
+        let (status, body) = send(&app, "POST", PATH, Some(&json!({"image": image}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["image"], image);
+        assert_eq!(body["unreadable"], "private-address");
+        assert_eq!(body["exposedPorts"], json!([]));
+    }
+
+    #[tokio::test]
     async fn a_private_image_is_read_with_the_projects_pull_secret() {
         let registry = Arc::new(Private::new());
         let app = app(&cluster(false), &registry);

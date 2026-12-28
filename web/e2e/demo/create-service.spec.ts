@@ -131,6 +131,27 @@ test("an image is deployed with one click, and only what is missing is asked", a
   await expect(page).toHaveURL(/\/services\/Deployment\/landing/)
 })
 
+test("a registry on a private network still lets you deploy with a manual port", async ({
+  page,
+}) => {
+  const image = "registry.test:5000/acme/store:1"
+  await page.route("**/api/v1/projects/shop/images/inspect", (route) =>
+    route.fulfill({ json: { image, exposedPorts: [], user: "", unreadable: "private-address" } }),
+  )
+  await page.goto(`${create}/image`)
+  await main(page).getByRole("button", { name: "More settings" }).click()
+  await field(page, "Image").fill(image)
+  await field(page, "Name").fill("store")
+  await expect(main(page).getByText(/This registry is on a private network/)).toBeVisible()
+  await field(page, "Port").fill("4321")
+  const plan = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/plan"))
+  await deploy(page)
+  const body = (await plan).postData()
+  expect(body).toContain(image)
+  expect(body).toContain('"port":4321')
+  await expect(page).toHaveURL(/\/services\/Deployment\/store/)
+})
+
 test("a click on Deploy waits for the image to be read, and an edit drops it", async ({ page }) => {
   let answer = () => {}
   const read = () => new Promise<void>((resolve) => (answer = resolve))

@@ -282,6 +282,8 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 主机的写法与镜像名称中的相同，没有写端口就是 `443`。如果仓库使用另一台私有主机登录或存放镜像层，也要加上那台主机。`builds.registry` 的仓库始终允许。
 
+如果未使用 Helm，请设置环境变量 `ZEABUR_PRIVATE_HOSTS=registry.internal:5000,auth.internal`，然后重启服务器。多个条目用逗号分隔。Zeabur Desktop 和 `zeaburctl ui` 会从你的电脑读取镜像，无需这项设置。
+
 ## 让对外连接经过代理
 
 集群只能通过代理连到互联网时，开启 `outboundProxy`。Zeabur 开源版自己发出的请求会改走这个代理，包括从镜像仓库读取镜像、读取对象存储中的备份，以及连接 GitHub。

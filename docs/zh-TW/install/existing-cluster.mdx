@@ -282,6 +282,8 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 主機的寫法和映像檔名稱裡的相同，沒有寫連接埠就是 `443`。如果倉庫用另一台私人主機登入或存放映像層，也要加上那台主機。`builds.registry` 的倉庫一律允許。
 
+如果未使用 Helm，請設定環境變數 `ZEABUR_PRIVATE_HOSTS=registry.internal:5000,auth.internal`，再重新啟動伺服器。多個項目以逗號分隔。Zeabur Desktop 和 `zeaburctl ui` 會從你的電腦讀取映像檔，不需要這項設定。
+
 ## 讓對外連線經過代理
 
 叢集只能經由代理連到網際網路時，開啟 `outboundProxy`。Zeabur 開源版自己發出的請求會改走這個代理，包括向 Registry 讀取映像檔、讀取物件儲存裡的備份，以及連線 GitHub。
