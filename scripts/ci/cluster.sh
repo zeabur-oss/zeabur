@@ -88,4 +88,7 @@ for scope in $namespaces; do
   diff -u <(echo "$nobody") <(echo "$server") || { echo "Unexpected server permissions in $scope"; exit 1; }
 done
 
+# The upgrade scripts start from a cluster without the chart's objects.
+./scripts/dev-cluster.sh down
+./scripts/dev-cluster.sh up --profile bare
 ./scripts/upgrade/v0.4/test.sh
