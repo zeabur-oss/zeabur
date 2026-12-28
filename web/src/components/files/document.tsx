@@ -25,25 +25,27 @@ const Code = lazy(() => import("@/components/files/code").then((m) => ({ default
 /** What was typed, beside the text it was typed over; nothing while the file is as it was read. */
 export function useDraft() {
   const [draft, setDraft] = useState<{ original: string; text: string; replaced?: string }>()
+  const behind = (version: string | undefined) =>
+    draft?.replaced !== undefined && version === draft.replaced
   return {
     original: draft?.original,
     text: draft?.text,
-    /** Whether `file`, as read now, is not what was typed over. Right after a save, the read can
-     * still be the text that the save replaced. */
-    stale: (file: string) =>
-      draft !== undefined && file !== draft.original && file !== draft.replaced,
+    /** Whether `version` is still the one that the last save replaced: another save has to wait
+     * for the next read. */
+    behind,
+    /** Whether `file`, read at `version`, is not what was typed over. */
+    stale: (file: string | undefined, version: string | undefined) =>
+      draft !== undefined && file !== undefined && !behind(version) && file !== draft.original,
     type: (original: string, text: string) =>
       setDraft((was) => {
         const over = was?.original ?? original
         return text === toLineFeeds(over) ? undefined : { ...was, original: over, text }
       }),
     drop: () => setDraft(undefined),
-    /** `text` is now the file's; what was typed since then stays. */
-    saved: (text: string, file: string) =>
+    /** `text` is now the file's, in place of version `replaced`; what was typed since then stays. */
+    saved: (text: string, file: string, replaced?: string) =>
       setDraft((was) =>
-        was && was.text !== text
-          ? { original: file, text: was.text, replaced: was.original }
-          : undefined,
+        was && was.text !== text ? { original: file, text: was.text, replaced } : undefined,
       ),
   }
 }
