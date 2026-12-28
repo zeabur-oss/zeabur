@@ -149,7 +149,7 @@ why. Add a row before introducing a new concept.
 | Usage tab, resource usage | 用量 | 用量 | Dashboard's Usage tab |
 | Overview | 概覽 | 概览 | |
 | Data (a project's page for its disks) | 資料 | 数据 | The sidebar row and page title |
-| No Pod using it (a disk) | 目前沒有 Pod 使用 | 目前没有 Pod 使用 | No known service or database has the disk, and no Pod mounts it now. Never Unused (未使用): a stopped service or a scheduled job may still need it. It says Pod, not replica, because a replica belongs to a service. With a date: No Pod using it since Dec 3, 2026／2026年12月3日起沒有 Pod 使用／2026年12月3日起没有 Pod 使用 |
+| No Pod using it (a disk) | 目前沒有 Pod 使用 | 目前没有 Pod 使用 | No known service or database has the disk, and no Pod mounts it now. Never Unused (未使用): a stopped service or a scheduled job may still need it. It says Pod, not replica, because a replica belongs to a service |
 | Settings | 設定 | 设置 | |
 | General (settings section) | 一般設定 | 通用设置 | |
 | Description | 描述 | 描述 | |

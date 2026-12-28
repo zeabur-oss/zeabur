@@ -101,7 +101,7 @@ test("when the Pods could not be read, the page says so and not that a disk has 
 })
 
 test("a disk no Pod uses says since when, if the cluster records it", async ({ page }) => {
-  const since = /No Pod using it since \w+ \d+, \d{4}/
+  const since = /No Pod using it\s*No Pod since \w+ \d+, \d{4}/
   const row = page
     .getByRole("main")
     .getByRole("table")

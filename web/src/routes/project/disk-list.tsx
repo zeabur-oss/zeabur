@@ -116,6 +116,7 @@ function DiskRow(props: OneProps) {
               <DiskName {...props} />
               <WithoutPod shown={shown} />
             </span>
+            <WithoutPodSince shown={shown} />
             {shared ? null : <Second shown={shown} />}
           </span>
         </span>
@@ -171,6 +172,7 @@ type SubProps = Pick<OneProps, "shown" | "label">
 function SharedSub({ shown, label }: SubProps) {
   return (
     <span className="flex flex-col">
+      <WithoutPodSince shown={shown} />
       {label ? <span>{label}</span> : null}
       <Second shown={shown} />
     </span>
@@ -184,6 +186,7 @@ function RoomSub({ shown, label }: SubProps) {
   const { place, unlimited } = shown.disk
   return (
     <span className="flex flex-col">
+      <WithoutPodSince shown={shown} />
       <span>{room.room}</span>
       {unlimited && room.note ? <span>{room.note}</span> : null}
       {label ? (
@@ -228,15 +231,18 @@ function DiskName({ project, shown, nameOf }: OneProps) {
 }
 
 const WithoutPod = ({ shown }: { shown: ListedDisk }) => {
+  const t = useT()
+  return withoutPod(shown) ? <Badge variant="secondary">{t("disk.withoutPod")}</Badge> : null
+}
+
+/** Under the name of a disk that no Pod uses: since when, if the cluster records it. */
+function WithoutPodSince({ shown }: { shown: ListedDisk }) {
   const { t, locale } = useI18n()
-  if (shown.kind !== "other" || !withoutPod(shown)) return null
-  const { unusedSince } = shown
+  if (shown.kind !== "other" || !withoutPod(shown) || !shown.unusedSince) return null
   return (
-    <Badge variant="secondary">
-      {unusedSince
-        ? t("disk.withoutPodSince", formatDate(unusedSince, locale))
-        : t("disk.withoutPod")}
-    </Badge>
+    <span className="type-meta text-secondary">
+      {t("disk.withoutPodSince", formatDate(shown.unusedSince, locale))}
+    </span>
   )
 }
 
