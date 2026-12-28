@@ -338,6 +338,9 @@ kubectl annotate namespace "$project" zeabur.com/display-name-
 # The project stays, so its builds' daemon goes here (full profile only).
 if kubectl get namespace builder-system >/dev/null 2>&1; then
   wait_for builder-system kubectl -n builder-system delete statefulset "buildkitd-$project" --ignore-not-found --wait --timeout=180s
+  # e2e/full/ai-builder.spec.ts leaves its stand-in model and the builder that asks it.
+  kubectl delete clusterbuilder agent --ignore-not-found --timeout=60s
+  wait_for model-test kubectl delete namespace model-test --ignore-not-found --wait --timeout=180s
 fi
 # A volume's PersistentVolume goes after its claim, when the provisioner has cleaned the disk.
 for _ in $(seq 36); do

@@ -17,11 +17,7 @@ import { isNotInstalled } from "@/lib/status"
 type Change = Schemas.Change
 
 export type BuildMethod = Schemas.BuildMethod
-const buildMethods: BuildMethod[] = ["railpack", "dockerfile"]
-
-/** The methods to offer: the agent's only while its builder is ready, or when `current` is it. */
-export const offeredMethods = (agentReady: boolean, current?: BuildMethod): BuildMethod[] =>
-  agentReady || current === "agent" ? [...buildMethods, "agent"] : buildMethods
+export const buildMethods: BuildMethod[] = ["railpack", "dockerfile", "agent"]
 
 /** `githubApp`: the cluster's GitHub App, through an installation granted to the project. */
 export type Access = "public" | "deployKey" | "token" | "githubApp"

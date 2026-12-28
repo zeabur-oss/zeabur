@@ -238,8 +238,7 @@ const NOT_ALLOWED = "NamespaceNotAllowed"
 export const uploadBlocked = (build: Build) => build.problem?.reason === NOT_ALLOWED
 
 const REASON_KEYS = {
-  ModelKeyMissing: "builds.reason.ModelKeyMissing",
-  ModelFailed: "builds.reason.ModelFailed",
+  ModelKeyMissing: "builds.reason.stopped.ModelKeyMissing",
   PlanFailed: "builds.reason.PlanFailed",
   SourceFailed: "builds.reason.SourceFailed",
   RegistryCredentialsMissing: "builds.reason.RegistryCredentialsMissing",
@@ -260,6 +259,29 @@ type ReasonKey = (typeof REASON_KEYS)[keyof typeof REASON_KEYS] | "builds.reason
 export function reasonKey(reason: string | null | undefined): ReasonKey {
   return REASON_KEYS[reason as keyof typeof REASON_KEYS] ?? "builds.reason.other"
 }
+
+/** Why a plan with AI stopped, as Zeabur Builder's `PlanStop` names it. */
+const PLAN_STOPS = [
+  "ModelKeyMissing",
+  "ModelFailed",
+  "NoAppFound",
+  "SeveralApps",
+  "NeedsBuildVariable",
+  "NeedsPrivateDependency",
+  "UnsupportedPlatform",
+  "BudgetSpent",
+  "BuildKeepsFailing",
+] as const
+
+type PlanStop = (typeof PLAN_STOPS)[number]
+
+/** Why a plan with AI stopped; nothing for a plan that did not, and for a reason Zeabur does not know. */
+export const planStop = (plan: BuildRun["plan"]): PlanStop | undefined =>
+  PLAN_STOPS.find((stop) => stop === plan?.stopped)
+
+/** What the AI provider refused in this plan. */
+export const refusedBy = (plan: BuildRun["plan"]): "key" | "model" | undefined =>
+  plan?.keyRefused ? "key" : plan?.modelUnknown ? "model" : undefined
 
 /** What of the project's builds was not read; nothing when Zeabur Builder is not installed. */
 export function buildErrors(data: Schemas.ProjectBuilds | undefined): Schemas.Status[] {

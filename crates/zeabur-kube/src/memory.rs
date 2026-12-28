@@ -217,6 +217,8 @@ pub struct State {
     /// pods/exec`); the calls themselves are not refused, as on a cluster that checks fewer
     /// verbs.
     pub refused_rights: BTreeSet<String>,
+    /// Namespaces whose access review fails, or the empty name for cluster-wide checks.
+    pub failed_reviews: BTreeSet<String>,
     /// Override self access reviews for one test cluster.
     pub review: Option<for<'a> fn(&'a Denied) -> Answer<'a, bool>>,
     /// The cluster's clock, Unix seconds, from which an issued token's expiry is counted.
@@ -780,6 +782,20 @@ impl State {
         let key = format!("{}/{}", target.namespace, target.name);
         if request.dry_run {
             self.dry_runs += 1;
+            return Ok(());
+        }
+        if let Some(object) = self.dynamic.iter_mut().find(|o| is_target(o, target))
+            && object
+                .metadata
+                .finalizers
+                .as_ref()
+                .is_some_and(|items| !items.is_empty())
+        {
+            let now = k8s_openapi::jiff::Timestamp::from_second(self.now)
+                .map_err(|error| ClusterError::Decode(error.to_string()))?;
+            object.metadata.deletion_timestamp =
+                Some(k8s_openapi::apimachinery::pkg::apis::meta::v1::Time(now));
+            self.writes.push(request.clone());
             return Ok(());
         }
         self.remove(target);
@@ -2112,9 +2128,25 @@ impl Cluster for MemoryCluster {
             };
             if target.kind == "Secret" {
                 object = folded(object)?;
+                if let Some(old) = &current
+                    && old.get("immutable").and_then(Value::as_bool) == Some(true)
+                    && (old.get("data") != object.get("data")
+                        || old.get("immutable") != object.get("immutable"))
+                {
+                    return Err(invalid("Secret is immutable"));
+                }
+            }
+            if let WriteBody::JsonPatch(_) | WriteBody::MergePatch(_) = &request.body {
+                record_patch(&mut object, crate::port::FIELD_MANAGER, state.now);
             }
             if let WriteBody::Apply(body) = &request.body {
-                own(&mut object, crate::port::FIELD_MANAGER, "Apply", body);
+                own(
+                    &mut object,
+                    crate::port::FIELD_MANAGER,
+                    "Apply",
+                    body,
+                    state.now,
+                );
             }
             if let WriteBody::ApplyAs {
                 field_manager,
@@ -2126,7 +2158,7 @@ impl Cluster for MemoryCluster {
                 object: body,
             } = &request.body
             {
-                own(&mut object, field_manager, "Apply", body);
+                own(&mut object, field_manager, "Apply", body, state.now);
             }
             if request.dry_run {
                 state.dry_runs += 1;
@@ -2236,6 +2268,9 @@ impl Cluster for MemoryCluster {
         Box::pin(async move {
             let state = self.lock()?;
             let namespace = request.namespace.as_deref();
+            if state.failed_reviews.contains(namespace.unwrap_or_default()) {
+                return Err(ClusterError::Transport("access check failed".to_owned()));
+            }
             let refused_object = request.name.as_ref().is_some_and(|name| {
                 state.forbidden_writes.iter().any(|key| {
                     key.rsplit_once('/')
@@ -2363,7 +2398,7 @@ fn is_target(object: &DynamicObject, target: &ObjectTarget) -> bool {
         .types
         .as_ref()
         .is_some_and(|t| t.api_version == target.api_version && t.kind == target.kind)
-        && object.metadata.namespace.as_deref() == Some(target.namespace.as_str())
+        && object.metadata.namespace.as_deref().unwrap_or_default() == target.namespace
         && object.metadata.name.as_deref() == Some(target.name.as_str())
 }
 
@@ -2718,7 +2753,7 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
     clippy::disallowed_methods,
     reason = "fieldsV1 is a trie of field paths with no schema, over an object of any kind"
 )]
-fn own(object: &mut Value, manager: &str, operation: &str, body: &Value) {
+fn own(object: &mut Value, manager: &str, operation: &str, body: &Value, now: i64) {
     /// The fields of `value`; a mapping is its fields, and an empty one has none.
     fn fields(value: &Value) -> Value {
         let map = value.as_object().into_iter().flatten();
@@ -2748,6 +2783,7 @@ fn own(object: &mut Value, manager: &str, operation: &str, body: &Value) {
     let entry = json!({
         "manager": manager,
         "operation": operation,
+        "time": k8s_openapi::jiff::Timestamp::from_second(now).ok(),
         "fieldsType": "FieldsV1",
         "fieldsV1": fields(&set),
     });
@@ -2763,6 +2799,32 @@ fn own(object: &mut Value, manager: &str, operation: &str, body: &Value) {
                 || e.get("operation").and_then(Value::as_str) != Some(operation)
         });
         entries.push(entry);
+    }
+}
+
+/// Records the time of a patch on the entry of `manager`. The entry keeps its fields, and the
+/// patched fields stay with their manager.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "managedFields of an object of any kind"
+)]
+fn record_patch(object: &mut Value, manager: &str, now: i64) {
+    let is_update = |e: &&mut Value| {
+        e.get("manager").and_then(Value::as_str) == Some(manager)
+            && e.get("operation").and_then(Value::as_str) == Some("Update")
+    };
+    let time = k8s_openapi::jiff::Timestamp::from_second(now).ok();
+    match object
+        .pointer_mut("/metadata/managedFields")
+        .and_then(Value::as_array_mut)
+        .and_then(|entries| entries.iter_mut().find(is_update))
+        .and_then(Value::as_object_mut)
+    {
+        Some(entry) => {
+            entry.insert("time".to_owned(), json!(time));
+        }
+        None => own(object, manager, "Update", &json!({}), now),
     }
 }
 

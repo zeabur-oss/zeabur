@@ -203,6 +203,14 @@ mod tests {
         );
     }
 
+    /// Moves the clock. It runs again before the test reads a socket: a paused clock jumps to the
+    /// next timeout while the runtime waits for the network.
+    async fn skip(time: Duration) {
+        tokio::time::pause();
+        tokio::time::advance(time).await;
+        tokio::time::resume();
+    }
+
     #[tokio::test]
     async fn an_idle_terminal_is_closed() {
         let router = TestApi::new(&cluster())
@@ -212,17 +220,15 @@ mod tests {
         let mut socket = connect(router, "").await;
         assert_eq!(frame(&mut socket).await["type"], "ready");
         output_until(&mut socket, "$ ").await;
-        tokio::time::pause();
         for input in ["first", "second"] {
-            tokio::time::advance(Duration::from_mins(14)).await;
+            skip(Duration::from_mins(14)).await;
             socket
                 .send(Message::binary(format!("{input}\r").into_bytes()))
                 .await
                 .unwrap();
             output_until(&mut socket, &format!("{input}\r\n$ ")).await;
         }
-        tokio::time::advance(Duration::from_mins(15)).await;
-        tokio::time::resume();
+        skip(Duration::from_mins(15)).await;
         assert_eq!(close_code(&mut socket).await.0, CloseCode::from(4001));
     }
 

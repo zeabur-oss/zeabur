@@ -17,6 +17,7 @@ import {
   focusPhase,
   foldCached,
   phaseWeights,
+  planStop,
   runFinished,
   shortSha,
   stepKind,
@@ -98,9 +99,16 @@ const fetchSummary: Summary = (t, _phase, run, build) => {
   return branch ? t("builds.summary.branch", branch, sha) : t("builds.summary.commit", sha)
 }
 
+function stoppedSummary(plan: BuildRun["plan"]) {
+  if (plan?.keyRefused) return "builds.summary.keyRefused"
+  if (plan?.modelUnknown) return "builds.summary.modelUnknown"
+  const stop = planStop(plan)
+  return stop ? (`builds.summary.stopped.${stop}` as const) : undefined
+}
+
 const planSummary: Summary = (t, phase, run) => {
-  if (run.plan?.stopped)
-    return t(run.plan.stopped === "NoAppFound" ? "builds.summary.noApp" : "builds.agent.stopped")
+  const stopped = stoppedSummary(run.plan)
+  if (stopped) return t(stopped)
   const language = [run.plan?.language, run.plan?.version].filter(Boolean).join(" ")
   if (language) return t("builds.summary.language", language)
   return phase.state === "waiting" ? t("builds.summary.planWaits") : ""

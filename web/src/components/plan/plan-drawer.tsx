@@ -75,6 +75,8 @@ export function ReviewForm({ onReview, children }: { onReview: () => void; child
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
+        // A drawer opened from another form is still inside it for React.
+        event.stopPropagation()
         onReview()
       }}
     >

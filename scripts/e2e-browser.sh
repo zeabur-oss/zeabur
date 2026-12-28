@@ -25,7 +25,7 @@ second=zeabur-e2e-second   # web/e2e/manifests/second-project.yaml
 users=(admin e2e-admin e2e-developer e2e-viewer e2e-member e2e-db-admin e2e-db-developer e2e-db-viewer
   e2e-git-admin e2e-git-developer e2e-git-private-admin e2e-git-private-developer
   e2e-image-admin e2e-image-developer e2e-usage-admin e2e-usage-viewer
-  e2e-terminal-admin e2e-terminal-developer e2e-upload-admin e2e-upload-developer)
+  e2e-terminal-admin e2e-terminal-developer e2e-upload-admin e2e-upload-developer e2e-ai-admin e2e-ai-developer)
 
 for file in "$out/kubeconfig" "$out/profile" "$tls/ca.crt" "$zeabur_identityctl"; do
   [[ -e "$file" ]] || { echo "error: $file is missing; run scripts/dev-cluster.sh up first" >&2; exit 1; }
@@ -56,11 +56,12 @@ usage_admin_link=$("$zeabur_identityctl" invite --username e2e-usage-admin --adm
 terminal_admin_link=$("$zeabur_identityctl" invite --username e2e-terminal-admin --admin)
 # Deploy from Git, when Zeabur Builder runs here (e2e/full/git.spec.ts skips otherwise), and from a
 # private repository when E2E_PRIVATE_GIT_REPO names one (e2e/full/git-private.spec.ts), and from an
-# uploaded folder (e2e/full/upload.spec.ts).
-git_admin_link="" git_private_admin_link="" upload_admin_link=""
+# uploaded folder (e2e/full/upload.spec.ts), and with AI (e2e/full/ai-builder.spec.ts).
+git_admin_link="" git_private_admin_link="" upload_admin_link="" ai_admin_link=""
 if has_crd builds.builder.zeabur.com; then
   git_admin_link=$("$zeabur_identityctl" invite --username e2e-git-admin --admin)
   upload_admin_link=$("$zeabur_identityctl" invite --username e2e-upload-admin --admin)
+  ai_admin_link=$("$zeabur_identityctl" invite --username e2e-ai-admin --admin)
   if [[ -n "${E2E_PRIVATE_GIT_REPO:-}" ]]; then
     git_private_admin_link=$("$zeabur_identityctl" invite --username e2e-git-private-admin --admin)
   fi
@@ -70,6 +71,10 @@ fi
 kubectl apply -f "$root/web/e2e/manifests/talker.yaml" -f "$root/web/e2e/manifests/second-project.yaml" >/dev/null
 wait_for "$first" kubectl -n "$first" rollout status deployment/talker --timeout=180s
 wait_for "$second" kubectl -n "$second" rollout status deployment/talker --timeout=180s
+if [[ -n "$ai_admin_link" ]]; then
+  kubectl apply -f "$root/web/e2e/manifests/model.yaml" >/dev/null
+  wait_for model-test kubectl -n model-test rollout status deployment/model --timeout=180s
+fi
 
 # --- Databases, when an operator and the test S3 run here (e2e/full/databases.spec.ts skips otherwise)
 s3_endpoint="" mongodb="" mysql="" mariadb=""
@@ -102,7 +107,7 @@ NODE_EXTRA_CA_CERTS="$tls/ca.crt" \
   ZEABUR_E2E_IMAGE_ADMIN_LINK="$image_admin_link" ZEABUR_E2E_USAGE_ADMIN_LINK="$usage_admin_link" \
   ZEABUR_E2E_TERMINAL_ADMIN_LINK="$terminal_admin_link" \
   ZEABUR_E2E_GIT_ADMIN_LINK="$git_admin_link" ZEABUR_E2E_GIT_PRIVATE_ADMIN_LINK="$git_private_admin_link" \
-  ZEABUR_E2E_UPLOAD_ADMIN_LINK="$upload_admin_link" \
+  ZEABUR_E2E_UPLOAD_ADMIN_LINK="$upload_admin_link" ZEABUR_E2E_AI_ADMIN_LINK="$ai_admin_link" \
   ZEABUR_E2E_S3_ENDPOINT="$s3_endpoint" ZEABUR_E2E_MONGODB="$mongodb" \
   ZEABUR_E2E_MYSQL="$mysql" ZEABUR_E2E_MARIADB="$mariadb" \
   ZEABUR_E2E_DB_KEEP="${ZEABUR_E2E_DB_KEEP:-}" ZEABUR_E2E_PG_VERSION="${ZEABUR_E2E_PG_VERSION:-}" \

@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_builder_api::build::{Build, ConditionReason, NotifyType, SourceKind};
 use zeabur_builder_api::build_run::{self, BuildRun};
-use zeabur_builder_api::cluster_builder::{ClusterBuilder, Credential, Planner};
+pub use zeabur_builder_api::cluster_builder::{ClusterBuilder, ModelAuth, ModelSpec};
+use zeabur_builder_api::cluster_builder::{Credential, Planner};
+pub use zeabur_builder_api::common::SecretKeyRef;
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
 use zeabur_model::adapters::images::tag;
@@ -51,7 +53,6 @@ pub const BUILD_RUNS: Read = Read {
     kind: "BuildRun",
 };
 
-/// The label a `BuildRun` and its pod carry with the `BuildRun`'s name.
 /// `builder.zeabur.com/v1alpha1` `ClusterBuilder`, cluster-wide.
 pub const CLUSTER_BUILDERS: Read = Read {
     group: GROUP,
@@ -60,8 +61,7 @@ pub const CLUSTER_BUILDERS: Read = Read {
     kind: "ClusterBuilder",
 };
 
-/// The `ClusterBuilder` whose model writes a Dockerfile, which the chart installs when
-/// `agent.enabled` is set.
+/// The `ClusterBuilder` whose model writes a Dockerfile.
 pub const AGENT: &str = "agent";
 
 /// The label a `BuildRun` and its pod carry with the `BuildRun`'s name.
@@ -281,6 +281,10 @@ pub struct PlanReport {
     pub stopped: Option<String>,
     /// What the person must do, when it stopped.
     pub detail: Option<String>,
+    /// The model's API refused the key.
+    pub key_refused: bool,
+    /// The model's API has no model of the name the builder asked for.
+    pub model_unknown: bool,
     /// Whether the model was called.
     pub model_called: bool,
     /// Input tokens over every model call.
@@ -311,7 +315,7 @@ pub struct AgentBuilder {
     pub conditions: Vec<SentCondition>,
     /// The model provider, such as `anthropic`.
     pub provider: Option<String>,
-    /// The model, such as `claude-opus-5-5`.
+    /// The model, such as `claude-opus-5-6`.
     pub model: Option<String>,
     /// What each project whose services build with it needs, to sign in to the model.
     pub credential: Option<AgentCredential>,
@@ -337,17 +341,23 @@ pub enum AgentCredential {
     },
 }
 
-/// The `agent` `ClusterBuilder` among `objects`; none when the chart did not install it, or when
-/// it does not plan with an agent.
+/// The model that plans for `builder`; none when no agent plans.
+#[must_use]
+pub const fn agent_model(builder: &ClusterBuilder) -> Option<&ModelSpec> {
+    match &builder.spec.planner {
+        Planner::Agent { agent } => Some(&agent.model),
+        Planner::Dockerfile | Planner::Railpack { .. } => None,
+    }
+}
+
+/// The `agent` `ClusterBuilder` among `objects`; none when nobody set it up, or when it does not
+/// plan with an agent.
 #[must_use]
 pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
     let builder = objects
         .iter()
         .find(|o| o.metadata.name.as_deref() == Some(AGENT))?;
-    let Planner::Agent { agent } = &builder.spec.planner else {
-        return None;
-    };
-    let model = &agent.model;
+    let model = agent_model(builder)?;
     let credential = match model.auth.credential() {
         Credential::Secret(key) => AgentCredential::Secret {
             name: key.name.clone(),
@@ -357,11 +367,15 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
             name: name.to_owned(),
         },
     };
-    let (readiness, conditions) = kstatus(
-        &builder.metadata,
-        None,
-        builder.status.as_ref().map_or(&[][..], |s| &s.conditions),
-    );
+    let reported = builder.status.as_ref().map_or(&[][..], |s| &s.conditions);
+    let observed = reported
+        .iter()
+        .find(|c| c.kind == ConditionType::Ready)
+        .and_then(|c| c.observed_generation);
+    let (readiness, mut conditions) = kstatus(&builder.metadata, observed.or(Some(0)), reported);
+    if builder.metadata.generation.is_some() && builder.metadata.generation != observed {
+        conditions.retain(|c| c.type_ != "Ready");
+    }
     Some(AgentBuilder {
         health: placement::health_once_ready(Some(readiness)),
         readiness,
@@ -372,12 +386,37 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
     })
 }
 
+/// Whether a planner that stopped for its model was refused by the API's sign-in. `ModelFailed`
+/// also stands for a wrong model name or a spent quota, so the answer's status tells. Gemini
+/// answers a bad key with 400 and a reason of its own.
+fn key_refused(stopped: Option<&str>, detail: Option<&str>) -> bool {
+    stopped == Some("ModelFailed")
+        && detail.is_some_and(|detail| {
+            ["status 401", "status 403", "API_KEY_INVALID"]
+                .iter()
+                .any(|answer| detail.contains(answer))
+        })
+}
+
+/// Whether a planner that stopped for its model asked for one the API does not have. An address
+/// that is wrong also answers 404, without a word on the model.
+fn model_unknown(stopped: Option<&str>, detail: Option<&str>) -> bool {
+    stopped == Some("ModelFailed")
+        && detail.is_some_and(|detail| {
+            detail.contains("status 404") && detail.to_ascii_lowercase().contains("model")
+        })
+}
+
 impl From<build_run::PlanReport> for PlanReport {
     fn from(report: build_run::PlanReport) -> Self {
+        let stopped = report.stopped.and_then(written);
+        let detail = report.detail.filter(|d| !d.is_empty());
         Self {
             dockerfile: report.dockerfile.and_then(written),
-            stopped: report.stopped.and_then(written),
-            detail: report.detail.filter(|d| !d.is_empty()),
+            key_refused: key_refused(stopped.as_deref(), detail.as_deref()),
+            model_unknown: model_unknown(stopped.as_deref(), detail.as_deref()),
+            stopped,
+            detail,
             model_called: report.model_called,
             input_tokens: u64::try_from(report.input_tokens).unwrap_or_default(),
             output_tokens: u64::try_from(report.output_tokens).unwrap_or_default(),
@@ -647,7 +686,7 @@ mod tests {
                 "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
                 "metadata": {"name": "agent"},
                 "spec": {"type": "agent", "agent": {"image": "planner:1", "model": {
-                    "provider": "anthropic", "model": "claude-opus-5-5",
+                    "provider": "anthropic", "model": "claude-opus-5-6",
                     "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "anthropic"}}}},
                     "frontend": {"type": "dockerfile.v0"}},
                 "status": status
@@ -924,7 +963,7 @@ mod tests {
             "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
             "metadata": {"name": name},
             "spec": {"type": "agent", "agent": {"image": "planner:1", "model": {
-                "provider": "anthropic", "model": "claude-opus-5-5", "auth": auth}},
+                "provider": "anthropic", "model": "claude-opus-5-6", "auth": auth}},
                 "frontend": {"type": "dockerfile.v0"}},
             "status": {"conditions": [{"type": "Ready", "status": ready, "reason": "Checked",
                 "lastTransitionTime": "2026-10-23T08:00:00Z"}]},
@@ -946,7 +985,7 @@ mod tests {
         assert_eq!(found.health, Health::Ok);
         assert_eq!(
             (found.provider.as_deref(), found.model.as_deref()),
-            (Some("anthropic"), Some("claude-opus-5-5"))
+            (Some("anthropic"), Some("claude-opus-5-6"))
         );
         assert_eq!(
             found.credential,
@@ -998,5 +1037,46 @@ mod tests {
         assert_eq!((plan.input_tokens, plan.output_tokens), (10616, 704));
         assert_eq!(plan.port, Some(5006));
         assert_eq!(plan.runtime_variables, ["PORT"]);
+    }
+
+    #[test]
+    fn only_a_refused_sign_in_blames_the_key() {
+        let refused = |stopped: &str, detail: &str| {
+            let run = object(serde_json::json!({
+                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
+                "metadata": {"name": "web-1"}, "spec": {"buildRef": "web", "revision": "1ce75d0"},
+                "status": {"phase": "Failed", "reason": "PlanFailed", "plan": {
+                    "stopped": stopped, "detail": detail, "modelCalled": true}},
+            }));
+            runs(&[run])[0].plan.clone().unwrap().key_refused
+        };
+        assert!(refused(
+            "ModelFailed",
+            "ProviderResponseError: status 401 Unauthorized: {\"type\":\"error\"}"
+        ));
+        assert!(!refused(
+            "ModelFailed",
+            "ProviderResponseError: status 404 Not Found: {\"type\":\"error\"}"
+        ));
+        assert!(!refused("NoAppFound", "status 401 is in the README"));
+    }
+
+    #[test]
+    fn only_an_answer_about_the_model_blames_its_name() {
+        let unknown = |stopped, detail| model_unknown(Some(stopped), Some(detail));
+        assert!(unknown(
+            "ModelFailed",
+            "ProviderResponseError: status 404 Not Found: {\"type\":\"error\",\"error\":\
+             {\"type\":\"not_found_error\",\"message\":\"model: claude-opus-9\"}}"
+        ));
+        assert!(!unknown(
+            "ModelFailed",
+            "ProviderResponseError: status 404 Not Found: <h1>Not Found</h1>"
+        ));
+        assert!(!unknown(
+            "ModelFailed",
+            "ProviderResponseError: status 429 Too Many Requests: the model is busy"
+        ));
+        assert!(!unknown("NoAppFound", "status 404 for the model"));
     }
 }

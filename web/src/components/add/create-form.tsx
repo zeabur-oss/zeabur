@@ -82,6 +82,7 @@ export function CreateForm({
   deployment,
   read = NOTHING_READ,
   blocked = false,
+  reason,
   action,
   made,
   notes,
@@ -95,6 +96,8 @@ export function CreateForm({
   deployment: Deployment
   read?: Read
   blocked?: boolean
+  /** Why it is blocked. */
+  reason?: string
   action: string
   made: readonly Made[]
   /** What to know before it is made, under the list. */
@@ -128,6 +131,7 @@ export function CreateForm({
             <Button type="submit" loading={deployment.deploying || waiting} disabled={blocked}>
               {action}
             </Button>
+            {reason ? <p className="type-meta text-secondary">{reason}</p> : null}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <LinkButton
                 onClick={() => {

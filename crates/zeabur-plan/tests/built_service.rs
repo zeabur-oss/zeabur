@@ -750,6 +750,7 @@ mod tests {
                     dockerfile: Some("Dockerfile.prod".to_owned()),
                     env: Vec::new(),
                     fresh_plan: None,
+                    method: None,
                 },
             );
             assert_eq!(set["spec"]["source"]["contextDir"], "apps/web");
@@ -763,6 +764,7 @@ mod tests {
                     dockerfile: Some(String::new()),
                     env: Vec::new(),
                     fresh_plan: None,
+                    method: None,
                 },
             );
             assert_eq!(cleared["spec"]["source"], build["spec"]["source"]);
@@ -785,6 +787,7 @@ mod tests {
             dockerfile: None,
             env: Vec::new(),
             fresh_plan,
+            method: None,
         };
         let fresh = with_options(&build, options(Some(true)));
         assert_eq!(
@@ -797,6 +800,31 @@ mod tests {
             None
         );
         fits_the_crd(&saved);
+    }
+
+    /// A private repository keeps its credentials when only the method changes.
+    #[test]
+    fn another_method_keeps_the_source() {
+        let mut private = git();
+        *git_fields(&mut private.build).2 = GitAccess::Token {
+            username: "acme".to_owned(),
+            token: "t".to_owned(),
+        };
+        let build = created(&git_plan(private).unwrap(), "Build").unwrap();
+        let agent = with_options(
+            &build,
+            BuildOptionsChange {
+                build: "site".to_owned(),
+                context_dir: None,
+                dockerfile: None,
+                env: Vec::new(),
+                fresh_plan: None,
+                method: Some(BuildMethod::Agent),
+            },
+        );
+        assert_eq!(agent["spec"]["builderRef"], "agent");
+        assert_eq!(agent["spec"]["source"], build["spec"]["source"]);
+        fits_the_crd(&agent);
     }
 
     /// The form's rules for a repository and a branch are the server's.

@@ -90,7 +90,7 @@ test("a missing model key is a setup problem", async ({ page }) => {
     return data
   })
   await page.goto(docs + "?tab=deployments")
-  await expect(page.getByText(/ask an administrator to set up the AI builder/i)).toBeVisible()
+  await expect(page.getByText("This project has no key for the AI provider.")).toBeVisible()
 })
 
 test.describe("the agent stops", () => {

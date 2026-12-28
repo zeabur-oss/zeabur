@@ -68,6 +68,7 @@ In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):
 | `image.spec.ts` | deploying an image and deleting it leaves none of what it made |
 | `databases.spec.ts` | a Developer creates and backs up a database of each engine, and the database restored from the backup has the row written before it; a Viewer cannot back it up or read its password |
 | `git.spec.ts`, `upload.spec.ts` | deploying from Git and from an uploaded folder reach a running service |
+| `ai-builder.spec.ts` | the image of a Dockerfile AI wrote runs, and a key the provider refuses is named, against a stand-in provider |
 | `git-private.spec.ts` | a deploy key opens a private repository and taking it off is reported (needs `E2E_PRIVATE_GIT_REPO`) |
 
 A case that needs a variable the run does not set skips; `scripts/e2e-ui.sh` sets every variable

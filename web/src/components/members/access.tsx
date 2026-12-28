@@ -39,7 +39,7 @@ export interface Wanted {
 }
 
 /** A project by its title, with its namespace after it when the two differ. */
-function ProjectLabel({ name, title }: { name: string; title: string }) {
+export function ProjectLabel({ name, title }: { name: string; title: string }) {
   if (title === name)
     return (
       <span className="truncate font-mono" translate="no" title={name}>

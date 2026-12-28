@@ -1,0 +1,93 @@
+# A stand-in for a model provider (e2e/full/ai-builder.spec.ts): speaks the part of Anthropic's
+# Messages API that Zeabur Builder uses. It takes one key, reads
+# the repository, has one fixed Dockerfile built, and finishes.
+apiVersion: v1
+kind: Namespace
+metadata: { name: model-test }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: model, namespace: model-test }
+data:
+  model.py: |
+    import json, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    KEY = "stand-in-key"
+    PAGE = """FROM docker.io/library/busybox:1.37
+    WORKDIR /site
+    COPY index.html .
+    EXPOSE 8080
+    USER 1000
+    CMD ["httpd", "-f", "-p", "8080"]
+    """
+
+
+    def tool(name, arguments):
+        return [{"type": "tool_use", "id": f"toolu_{time.time_ns()}", "name": name, "input": arguments}]
+
+
+    def next_step(messages):
+        """Reads the repository, builds, and finishes once a build succeeded."""
+        results = [r for m in messages if isinstance(m["content"], list)
+                   for r in m["content"] if r["type"] == "tool_result"]
+        if not results:
+            return tool("list", {"path": "."})
+        if len(results) > 1 and not results[-1].get("is_error"):
+            return tool("finish", {"port": 8080, "language": "HTML"})
+        return tool("build", {"dockerfile": PAGE, "facts": "a static page"})
+
+
+    class Model(BaseHTTPRequestHandler):
+        def answer(self, status, body):
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self.answer(200, {})
+
+        def do_POST(self):
+            asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            model = asked["model"]
+            print(self.path, model, len(asked["messages"]), flush=True)
+            if self.headers["x-api-key"] != KEY:
+                error = {"type": "authentication_error", "message": "invalid x-api-key"}
+                return self.answer(401, {"type": "error", "error": error})
+            self.answer(200, {
+                "id": "msg_1", "type": "message", "role": "assistant", "model": model,
+                "content": next_step(asked["messages"]),
+                "stop_reason": "tool_use", "stop_sequence": None,
+                "usage": {"input_tokens": 1000, "output_tokens": 100},
+            })
+
+
+    ThreadingHTTPServer(("", 8080), Model).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: model, namespace: model-test }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: model } }
+  template:
+    metadata: { labels: { app: model } }
+    spec:
+      containers:
+        - name: model
+          image: docker.io/library/python:3.14-alpine
+          command: [python, /etc/model/model.py]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: 8080 } }
+          volumeMounts: [{ name: model, mountPath: /etc/model }]
+      volumes: [{ name: model, configMap: { name: model } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: model, namespace: model-test }
+spec:
+  selector: { app: model }
+  ports: [{ port: 80, targetPort: 8080 }]

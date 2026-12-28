@@ -200,7 +200,7 @@ export function pickerHasFilter(count: number): boolean {
  * scrolling and a click never moves a row. */
 export function pickerProjects(
   names: readonly string[],
-  chosen: ReadonlyMap<string, ProjectRole>,
+  chosen: Pick<ReadonlySet<string>, "has">,
   query: string,
   first: ReadonlySet<string> = new Set(),
   title: (project: string) => string = (project) => project,

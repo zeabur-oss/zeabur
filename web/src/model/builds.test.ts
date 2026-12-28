@@ -11,6 +11,7 @@ import {
   sourceTrouble,
   uploadBlocked,
   phaseWeights,
+  planStop,
   reasonKey,
   runsLatest,
   shortSha,
@@ -139,6 +140,12 @@ describe("reasonKey", () => {
     expect(reasonKey("SomethingNew")).toBe("builds.reason.other")
     expect(reasonKey(undefined)).toBe("builds.reason.other")
   })
+})
+
+test("a plan that stopped for a reason Zeabur does not know has no reason of its own", () => {
+  expect(planStop({ stopped: "ModelFailed" })).toBe("ModelFailed")
+  expect(planStop({ stopped: "SomethingNew" })).toBeUndefined()
+  expect(planStop({ dockerfile: "agent" })).toBeUndefined()
 })
 
 test("the build switch is on only when Keel takes every new build", () => {
