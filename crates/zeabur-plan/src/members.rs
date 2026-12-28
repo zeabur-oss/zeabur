@@ -519,8 +519,23 @@ pub fn own_change(person: &str, change: &MemberChange) -> Result<(), Refusal> {
         | MemberChange::CreateToken { .. }
         | MemberChange::TokenAccess { .. }
         | MemberChange::RenewToken { .. }
-        | MemberChange::DeleteToken { .. } => Ok(()),
+        | MemberChange::DeleteToken { .. }
+        | MemberChange::ConnectApp { .. }
+        | MemberChange::EditApp { .. }
+        | MemberChange::ReplaceAppSecret { .. }
+        | MemberChange::DisconnectApp { .. } => Ok(()),
     }
+}
+
+/// Where an app that members sign in to runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum AppKind {
+    /// On a server, which can keep a secret.
+    Server,
+    /// In a browser or on a person's device, which cannot.
+    Device,
 }
 
 /// A change to the members, as a person asks for it.
@@ -618,6 +633,54 @@ pub enum MemberChange {
     DeleteToken {
         /// The token.
         name: String,
+    },
+    /// Connect an app, so that members can sign in to it: its `OAuthClient`, with a client ID
+    /// made from its name, and a secret when it runs on a server.
+    #[serde(rename_all = "camelCase")]
+    ConnectApp {
+        /// Its name, which members see when they sign in.
+        #[cfg_attr(feature = "openapi", schema(max_length = 128))]
+        name: String,
+        /// Where it runs. This cannot change later.
+        kind: AppKind,
+        /// The addresses a sign-in may return to (redirect URIs), compared exactly.
+        #[cfg_attr(feature = "openapi", schema(max_items = 16))]
+        addresses: Vec<String>,
+        /// Where people open it. Anyone who opens the sign-in page can see it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        home_url: Option<String>,
+        /// Whether it can act on the cluster as each person who signs in.
+        #[serde(default)]
+        cluster_access: bool,
+    },
+    /// Change an app: all of these replace what it has.
+    #[serde(rename_all = "camelCase")]
+    EditApp {
+        /// The app.
+        client_id: String,
+        /// Its name.
+        #[cfg_attr(feature = "openapi", schema(max_length = 128))]
+        name: String,
+        /// The addresses a sign-in may return to; none for an app that uses no address.
+        #[cfg_attr(feature = "openapi", schema(max_items = 16))]
+        addresses: Vec<String>,
+        /// Where people open it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        home_url: Option<String>,
+        /// Whether it can act on the cluster as each person who signs in.
+        cluster_access: bool,
+    },
+    /// Give an app on a server another secret. The one it has stops working at once.
+    #[serde(rename_all = "camelCase")]
+    ReplaceAppSecret {
+        /// The app.
+        client_id: String,
+    },
+    /// Disconnect an app: members can no longer sign in to it with Zeabur.
+    #[serde(rename_all = "camelCase")]
+    DisconnectApp {
+        /// The app.
+        client_id: String,
     },
 }
 

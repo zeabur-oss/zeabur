@@ -82,6 +82,7 @@ use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
+use crate::members::apps;
 use crate::projects::{deploy_keys, snapshot, templates};
 use crate::sealing as token;
 use crate::settings::Settings;
@@ -534,6 +535,9 @@ async fn build_plan(
         candidate.as_ref(),
     )
     .await?;
+    for object in &plan.objects {
+        apps::refuse_write(&state.settings.identity, project, &object.target)?;
+    }
     // The plans of a project's objects and of its namespace. The writes of a new project go in a
     // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
     // dry-runs those a step at a time.
@@ -696,6 +700,9 @@ async fn apply_writes(
     }
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
+    for write in &writes {
+        apps::refuse_write(&state.settings.identity, project, &write.target)?;
+    }
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &changes, &mut writes).await?;
     super::volume_restores::check_restores(cluster.as_ref(), project, &writes, (state.clock)())

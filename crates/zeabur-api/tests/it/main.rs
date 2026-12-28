@@ -29,6 +29,7 @@ mod common;
 mod component_health;
 mod component_users;
 mod components;
+mod connected_apps;
 mod creations;
 mod crowdsec;
 mod database_changes;

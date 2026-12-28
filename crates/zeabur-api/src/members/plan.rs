@@ -6,7 +6,7 @@
 //! invitation's token is made at planning: its hash is in the `Invitation` write and its link in
 //! the plan, which works once the writes are applied.
 //!
-//! API tokens ([`super::tokens`]) are planned the same way.
+//! API tokens ([`super::tokens`]) and connected apps ([`super::apps`]) are planned the same way.
 
 use std::collections::BTreeSet;
 
@@ -27,6 +27,7 @@ use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, Role
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
 
 use super::access::{self, Binding, Holder, ProjectGrant, ProjectRole, RBAC_GROUP, Step};
+use super::apps::{self, AppCredentials};
 use super::directory::{IdentityKind, Named, Read, read, read_error, setup_links};
 use super::handlers::{directory, issuer_of};
 use super::tokens::{self, IssuedTokenView};
@@ -73,12 +74,15 @@ pub struct MemberApplied {
     /// For a new or renewed API token: the token, shown once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issued: Option<IssuedTokenView>,
+    /// For a connected app, or one with a new secret: what to enter in the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppCredentials>,
 }
 
 /// The writes a change needs.
 #[derive(Debug, Clone, Default)]
-struct Computed {
-    writes: Vec<ClusterWrite>,
+pub(crate) struct Computed {
+    pub(crate) writes: Vec<ClusterWrite>,
     link: Option<SetupLinkView>,
     new_member: bool,
 }
@@ -289,7 +293,7 @@ impl Computed {
     }
 }
 
-fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> WriteTarget {
+pub(crate) fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> WriteTarget {
     WriteTarget::of(&kind.resource(), namespace, name)
 }
 
@@ -298,7 +302,7 @@ fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> WriteTarg
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn plain(object: impl Serialize) -> Value {
+pub(crate) fn plain(object: impl Serialize) -> Value {
     serde_json::to_value(object).unwrap_or_default()
 }
 
@@ -317,7 +321,7 @@ async fn baseline_of(
 }
 
 /// The object `name` as a `K`, `None` when it is missing or is not a `K`.
-async fn get<K: kube::Resource + DeserializeOwned>(
+pub(crate) async fn get<K: kube::Resource + DeserializeOwned>(
     cluster: &dyn Cluster,
     resource: &ResourceRef,
     namespace: Option<&str>,
@@ -455,6 +459,13 @@ async fn compute(
             expiration_seconds,
         } => renew_token(cluster, name, *expiration_seconds).await,
         MemberChange::DeleteToken { name } => delete_token(cluster, registry, name).await,
+        MemberChange::ConnectApp { .. }
+        | MemberChange::EditApp { .. }
+        | MemberChange::ReplaceAppSecret { .. }
+        | MemberChange::DisconnectApp { .. } => Ok(Computed {
+            writes: apps::compute(cluster, identity, change).await?,
+            ..Computed::default()
+        }),
     }
 }
 
@@ -852,21 +863,29 @@ fn username_of(change: &MemberChange) -> &str {
         MemberChange::CreateToken { name, .. }
         | MemberChange::TokenAccess { name, .. }
         | MemberChange::RenewToken { name, .. }
-        | MemberChange::DeleteToken { name } => name,
+        | MemberChange::DeleteToken { name }
+        | MemberChange::ConnectApp { name, .. } => name,
+        MemberChange::EditApp { client_id, .. }
+        | MemberChange::ReplaceAppSecret { client_id }
+        | MemberChange::DisconnectApp { client_id } => client_id,
     }
 }
 
-/// Whose bindings a change writes.
-fn holder_of(change: &MemberChange) -> Holder {
+/// Whose bindings a change writes; `None` for an app, which has none.
+fn holder_of(change: &MemberChange) -> Option<Holder> {
     match change {
         MemberChange::Invite { .. }
         | MemberChange::Access { .. }
         | MemberChange::Project { .. }
-        | MemberChange::Remove { .. } => Holder::member(username_of(change)),
+        | MemberChange::Remove { .. } => Some(Holder::member(username_of(change))),
         MemberChange::CreateToken { .. }
         | MemberChange::TokenAccess { .. }
         | MemberChange::RenewToken { .. }
-        | MemberChange::DeleteToken { .. } => Holder::token(username_of(change)),
+        | MemberChange::DeleteToken { .. } => Some(Holder::token(username_of(change))),
+        MemberChange::ConnectApp { .. }
+        | MemberChange::EditApp { .. }
+        | MemberChange::ReplaceAppSecret { .. }
+        | MemberChange::DisconnectApp { .. } => None,
     }
 }
 
@@ -887,6 +906,7 @@ pub(crate) async fn plan(
         .whoami()
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+    apps::check(cluster.as_ref(), &state.settings.identity, &change).await?;
     let computed = compute(&state, cluster.as_ref(), &identity.username, &change).await?;
     Ok(Json(MemberPlan {
         writes: computed.writes,
@@ -909,7 +929,10 @@ fn out_of_scope(
         return Some("a member plan fills in only the owner of an invitation");
     }
     let name = username_of(change);
-    let holder = holder_of(change);
+    let Some(holder) = holder_of(change) else {
+        return (!apps::makes(namespace, change, write))
+            .then_some("a change to an app does not make that write");
+    };
     let creates = matches!(write.write, Write::Create { .. });
     let deletes = matches!(write.write, Write::Delete { .. });
     let inviting = matches!(change, MemberChange::Invite { .. });
@@ -928,7 +951,11 @@ fn out_of_scope(
                             | MemberChange::CreateToken { .. }
                             | MemberChange::TokenAccess { .. }
                             | MemberChange::RenewToken { .. }
-                            | MemberChange::DeleteToken { .. } => false,
+                            | MemberChange::DeleteToken { .. }
+                            | MemberChange::ConnectApp { .. }
+                            | MemberChange::EditApp { .. }
+                            | MemberChange::ReplaceAppSecret { .. }
+                            | MemberChange::DisconnectApp { .. } => false,
                         }
                 }
                 "invitations" => {
@@ -973,7 +1000,11 @@ fn out_of_scope(
                 | MemberChange::Access { .. }
                 | MemberChange::Project { .. }
                 | MemberChange::Remove { .. }
-                | MemberChange::TokenAccess { .. } => false,
+                | MemberChange::TokenAccess { .. }
+                | MemberChange::ConnectApp { .. }
+                | MemberChange::EditApp { .. }
+                | MemberChange::ReplaceAppSecret { .. }
+                | MemberChange::DisconnectApp { .. } => false,
             }
     };
     (!fits).then_some("a member plan does not make that write")
@@ -1050,7 +1081,7 @@ async fn present(
     writes: Vec<ClusterWrite>,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
     let username = username_of(change);
-    let holder = &holder_of(change);
+    let holder = holder_of(change);
     let mut kept = Vec::new();
     let mut gone = BTreeSet::new();
     let mut gone_at = 0;
@@ -1083,8 +1114,9 @@ async fn present(
                 ));
             }
         };
-        let project_binding =
-            target.is(RBAC_GROUP, "rolebindings") && target.name != holder.registry_binding_name();
+        let project_binding = holder.as_ref().is_some_and(|holder| {
+            target.is(RBAC_GROUP, "rolebindings") && target.name != holder.registry_binding_name()
+        });
         let Some(found) = found else {
             if project_binding {
                 if gone.is_empty() {
@@ -1101,7 +1133,7 @@ async fn present(
             );
         let another = (member_owned
             && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username))
-            || (project_binding && Holder::of(&found.metadata).as_ref() != Some(holder));
+            || (project_binding && Holder::of(&found.metadata) != holder);
         if another {
             return Err(ApiError::from(Problem::new(
                 Kind::BadRequest,
@@ -1131,7 +1163,9 @@ async fn replacements(
     projects: &BTreeSet<String>,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
     let wanted = wanted_by(change);
-    let holder = holder_of(change);
+    let Some(holder) = holder_of(change) else {
+        return Ok(Vec::new());
+    };
     let registry = registry_namespace(cluster, state.settings.builds.registry.as_deref()).await?;
     let registry = registry_of(cluster, &holder, registry.as_deref()).await?;
     let (here, elsewhere): (Vec<Binding>, Vec<Binding>) = access::bindings_for(cluster, &holder)
@@ -1169,7 +1203,11 @@ fn wanted_by(change: &MemberChange) -> Vec<ProjectGrant> {
             .collect(),
         MemberChange::Remove { .. }
         | MemberChange::RenewToken { .. }
-        | MemberChange::DeleteToken { .. } => Vec::new(),
+        | MemberChange::DeleteToken { .. }
+        | MemberChange::ConnectApp { .. }
+        | MemberChange::EditApp { .. }
+        | MemberChange::ReplaceAppSecret { .. }
+        | MemberChange::DisconnectApp { .. } => Vec::new(),
     }
 }
 
@@ -1191,8 +1229,9 @@ pub(crate) async fn apply(
     let cluster = shared.as_ref();
     let namespace = state.settings.identity.namespace.as_str();
     let MemberApply { change, writes } = apply;
+    apps::check(cluster, &state.settings.identity, &change).await?;
     crate::writes::in_scope(&writes, |w| out_of_scope(namespace, &change, w))?;
-    let (requests, writes): (Vec<_>, Vec<_>) = writes.into_iter().partition(is_token_request);
+    let (requests, mut writes): (Vec<_>, Vec<_>) = writes.into_iter().partition(is_token_request);
     let requested = match requests.as_slice() {
         [] => None,
         [request] => Some(requested_token(request)?),
@@ -1213,8 +1252,13 @@ pub(crate) async fn apply(
         | MemberChange::Access { .. }
         | MemberChange::Project { .. }
         | MemberChange::Remove { .. }
-        | MemberChange::CreateToken { .. } => {}
+        | MemberChange::CreateToken { .. }
+        | MemberChange::ConnectApp { .. }
+        | MemberChange::EditApp { .. }
+        | MemberChange::ReplaceAppSecret { .. }
+        | MemberChange::DisconnectApp { .. } => {}
     }
+    let app = apps::fill(&change, &mut writes)?;
     let writes = present(&state, cluster, &change, writes).await?;
     zeabur_apply::to_end(async move {
         let cluster = shared.as_ref();
@@ -1246,7 +1290,7 @@ pub(crate) async fn apply(
             }
             None => None,
         };
-        Ok(Json(MemberApplied { issued }))
+        Ok(Json(MemberApplied { issued, app }))
     })
     .await
 }

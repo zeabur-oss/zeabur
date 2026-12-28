@@ -3,7 +3,7 @@
 //!
 //! The people Zeabur Identity signs in, their passkeys and their one-time setup links are read
 //! and changed through `identity.zeabur.com/v1alpha1` (`User`, `Credential`, `Invitation`,
-//! `Grant`) in its namespace.
+//! `Grant`, `OAuthClient`) in its namespace.
 //!
 //! # Rights
 //!
@@ -33,6 +33,11 @@
 //! user of the same name. Nobody removes themselves here or their own last passkey, even
 //! when another sign-in method is available.
 //!
+//! # Connected apps
+//!
+//! An app that members sign in to is an `OAuthClient` ([`apps`]). Only a cluster administrator
+//! reads or changes them. The clients of Zeabur itself and of kubectl do not change here.
+//!
 //! # Labels and last use
 //!
 //! Passkey and linked account specs are immutable. Passwords and their second factors change
@@ -44,6 +49,7 @@
 //! [k8s-rbac-names]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
 
 pub mod access;
+pub(crate) mod apps;
 mod directory;
 pub(crate) mod handlers;
 pub(crate) mod plan;
@@ -51,6 +57,7 @@ pub(crate) mod token_rights;
 mod tokens;
 mod writes;
 
+pub use apps::{AppCredentials, ConnectedAppView, ConnectedAppsView};
 pub use directory::{
     InvitationView, LinkedAccountView, MemberRole, MemberView, MembersView, PasskeyView,
     PasswordView, SetupLinks,
@@ -63,7 +70,7 @@ use zeabur_identity_api::user::AccountType;
 pub use zeabur_identity_api::{
     EXPIRES_AT_ANNOTATION, EXPIRY_BUCKET_LABEL, GROUP, IDENTITY_PREFIX as USER_PREFIX, USER_LABEL,
 };
-pub use zeabur_plan::members::MemberChange;
+pub use zeabur_plan::members::{AppKind, MemberChange};
 
 /// Its version.
 pub const VERSION: &str = "v1alpha1";
