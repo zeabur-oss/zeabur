@@ -49,6 +49,16 @@ export function rowType(network: Network, { service, database }: Row): RowType {
     : "internal"
 }
 
+/** The servers that its running replicas are on. */
+export const rowServers = ({ service, database }: Row): string[] =>
+  [
+    ...new Set(
+      (database ?? service).pods.flatMap(({ phase, node }) =>
+        phase === "Running" && node ? [node] : [],
+      ),
+    ),
+  ].toSorted()
+
 export const rowRestarts = ({ service, database }: Row) => restartsOf(database ?? service)
 
 /** What the running pods use together; nothing when none runs or one has no sample. */
@@ -59,7 +69,7 @@ export function rowUsage({ service, database }: Row, usage?: ProjectUsage): Amou
 }
 
 export type NumberSort = "restarts" | "cpu" | "memory"
-export type RowSort = "name" | "status" | "domain" | NumberSort
+export type RowSort = "name" | "status" | "server" | "domain" | NumberSort
 
 export const isNumberSort = (sort: RowSort | undefined): sort is NumberSort =>
   sort === "restarts" || sort === "cpu" || sort === "memory"
@@ -78,6 +88,8 @@ export function sortRows(
         return rowName(row)
       case "status":
         return healthRank[rowHealth(row)]
+      case "server":
+        return rowServers(row)[0]
       case "domain":
         return row.service && domainsOf(network, row.service)[0]?.host
       case "restarts":

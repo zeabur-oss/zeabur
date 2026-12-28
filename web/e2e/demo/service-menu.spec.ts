@@ -46,7 +46,7 @@ test("shift selects the rows in between and a search counts hidden services", as
   await boxes.nth(2).click({ modifiers: ["Shift"] })
   await expect(boxes.nth(1)).toBeChecked()
   await page
-    .getByRole("searchbox", { name: "Search by name, image, or domain" })
+    .getByRole("searchbox", { name: "Search by name, image, domain, or server" })
     .fill("no-such-service")
   await expect(page.getByText("3 services selected (3 hidden)")).toBeVisible()
   await page.getByRole("button", { name: "Clear selection" }).click()

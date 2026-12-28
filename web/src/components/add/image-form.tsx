@@ -225,6 +225,7 @@ export function ImageForm({ project, start }: { project: string; start: string }
   const parts = { fields, problems, check }
   return (
     <CreateForm
+      choosesServers
       project={project}
       check={check}
       ask={ask}

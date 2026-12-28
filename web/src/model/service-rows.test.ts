@@ -5,6 +5,7 @@ import {
   rowHealthy,
   rowKey,
   rowName,
+  rowServers,
   rowUnhealthy,
   rowsOf,
   rowType,
@@ -119,4 +120,17 @@ test("the fold keeps every unhealthy row in the list", () => {
   expect(foldedLength(rowsOf(healthy, []))).toBe(20)
   const rows = rowsOf([...healthy.slice(0, 25), broken, ...healthy.slice(25)], [])
   expect(rows.slice(0, foldedLength(rows)).map(rowName)).toContain("broken")
+})
+
+test("a row is on the servers of its running replicas", () => {
+  const on = (node: string, phase = "Running") => pod({ name: node + phase, node, phase })
+  const rows = rowsOf(
+    [
+      service({ name: "web", pods: [on("b"), on("a"), on("b"), on("c", "Succeeded")] }),
+      service({ name: "off", pods: [] }),
+    ],
+    [database({ name: "pg", pods: [on("c")] })],
+  )
+  expect(rows.map(rowServers)).toEqual([["a", "b"], [], ["c"]])
+  expect(sortRows(rows, "server", false, { network }).map(rowName)).toEqual(["web", "pg", "off"])
 })

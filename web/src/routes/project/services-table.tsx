@@ -6,6 +6,7 @@ import DatabaseIcon from "~icons/ph/database"
 import { usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { DatabaseState } from "@/components/databases"
+import { useManyServers } from "@/components/many-servers"
 import { NothingFound } from "@/components/empty-page"
 import { SortHeading } from "@/components/sort-heading"
 import { ServiceMenuButton, ServiceMenus, useServiceMenu } from "@/components/service-menu"
@@ -30,6 +31,7 @@ import {
   rowHealthy,
   rowUnhealthy,
   rowRestarts,
+  rowServers,
   rowsOf,
   rowType,
   rowUsage,
@@ -91,10 +93,11 @@ function ServiceList({ project, data, databases, typed }: TableProps) {
   const all = rowsOf(data.services, databases)
   const many = all.length > MANY_ROWS
   const { numbers, columns, usage, reading } = useNumbers(project, many, search.sort)
+  const servers = useServers(all, many)
 
   const { order, underState } = orderOf(search, numbers, columns, set)
   // A project too small for the tools has no filter either, whatever its address says.
-  const matching = useMatching(data, all, many ? { ...search, q: query } : {})
+  const matching = useMatching(data, all, servers.known, many ? { ...search, q: query } : {})
   const rows = sortRows(matching, order.sort, order.reversed, { network: data, usage })
 
   const [expanded, setExpanded] = useState(false)
@@ -115,6 +118,7 @@ function ServiceList({ project, data, databases, typed }: TableProps) {
       {many ? (
         <Tools
           query={query}
+          servers={servers.known}
           onQuery={(value) => {
             setQuery(value)
             set({ q: value || undefined })
@@ -145,11 +149,13 @@ function ServiceList({ project, data, databases, typed }: TableProps) {
           setExpanded={setExpanded}
           order={order}
           columns={columns}
+          servers={servers}
           cells={(row) => (
             <Cells
               row={row}
               columns={columns}
               underState={underState}
+              server={servers.column}
               usage={usage}
               reading={reading}
             />
@@ -172,6 +178,7 @@ function Listing({
   setExpanded,
   order,
   columns,
+  servers,
   cells,
 }: {
   project: string
@@ -183,9 +190,12 @@ function Listing({
   setExpanded: (value: boolean) => void
   order: Order
   columns: NumberSort[]
+  servers: Servers
   cells: (row: Row) => ReactNode
 }) {
   const t = useT()
+  const under = (row: Row) =>
+    servers.known && !servers.column ? <ServerNames row={row} className="block type-meta" /> : null
   return (
     <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
       <div className="relative max-h-frame overflow-auto">
@@ -194,6 +204,9 @@ function Listing({
             <tr>
               <SortHead order={order} by="name" label={t("data.name")} className="pl-4" />
               <SortHead order={order} by="status" label={t("table.status")} />
+              {servers.column ? (
+                <SortHead order={order} by="server" label={t("table.server")} className="w-40" />
+              ) : null}
               {columns.map((key) => (
                 <SortHead
                   key={key}
@@ -215,7 +228,12 @@ function Listing({
           <tbody className="divide-y">
             {shown.map((row) =>
               row.database ? (
-                <DatabaseLine key={rowKey(row)} project={project} database={row.database}>
+                <DatabaseLine
+                  key={rowKey(row)}
+                  project={project}
+                  database={row.database}
+                  under={under(row)}
+                >
                   {cells(row)}
                 </DatabaseLine>
               ) : (
@@ -225,6 +243,7 @@ function Listing({
                   data={data}
                   service={row.service}
                   selection={selection}
+                  under={under(row)}
                 >
                   {cells(row)}
                 </ServiceLine>
@@ -248,6 +267,40 @@ function Listing({
         </div>
       ) : null}
     </div>
+  )
+}
+
+interface Servers {
+  /** There are several, so a row says where it runs. */
+  known: boolean
+  /** In a column of its own, else under the name. */
+  column: boolean
+}
+
+function useServers(rows: readonly Row[], numbers: boolean): Servers {
+  const wide = useMedia(WIDE)
+  const wider = useMedia(WIDER)
+  // Someone who may not list the servers still sees them by the replicas.
+  const known = useManyServers() || new Set(rows.flatMap(rowServers)).size > 1
+  return { known, column: known && (numbers ? wider : wide) }
+}
+
+/** More servers than this are counted; the service's own page names them. */
+const NAMED_SERVERS = 3
+
+/** The servers a row runs on; nothing when no replica runs. */
+function ServerNames({ row, className }: { row: Row; className?: string }) {
+  const t = useT()
+  const names = rowServers(row)
+  if (names.length === 0) return null
+  const few = names.length <= NAMED_SERVERS
+  return (
+    <span
+      className={cn("wrap-anywhere text-muted-foreground", className)}
+      translate={few ? "no" : undefined}
+    >
+      {few ? names.join(", ") : t("services.servers", names.length)}
+    </span>
   )
 }
 
@@ -281,6 +334,7 @@ function useNumbers(project: string, many: boolean, chosen: RowSort | undefined)
 function useMatching(
   data: Project,
   rows: Row[],
+  servers: boolean,
   { q, status, type }: Pick<ProjectSearch, "q" | "status" | "type">,
 ): Row[] {
   const t = useT()
@@ -307,13 +361,17 @@ function useMatching(
     if (status === "unhealthy" && !rowUnhealthy(row)) return false
     if (status === "healthy" && !rowHealthy(row)) return false
     if (type && rowType(data, row) !== type) return false
-    return !needle || words(row).join(" ").toLowerCase().includes(needle)
+    return (
+      !needle ||
+      [...words(row), ...(servers ? rowServers(row) : [])].join(" ").toLowerCase().includes(needle)
+    )
   })
 }
 
 /** The search, the filters and, where no header sorts by number, the menu that does. */
 function Tools({
   query,
+  servers,
   onQuery,
   status,
   type,
@@ -322,6 +380,7 @@ function Tools({
   order: { sort, reversed, set },
 }: {
   query: string
+  servers: boolean
   onQuery: (value: string) => void
   status: ProjectSearch["status"]
   type: ProjectSearch["type"]
@@ -336,7 +395,7 @@ function Tools({
       <FilterBox
         value={query}
         onChange={onQuery}
-        label={t("services.search")}
+        label={t(servers ? "services.search.servers" : "services.search")}
         slash
         className="sm:w-72"
       />
@@ -424,12 +483,14 @@ function Cells({
   row,
   columns,
   underState,
+  server,
   usage,
   reading,
 }: {
   row: Row
   columns: NumberSort[]
   underState: NumberSort | undefined
+  server: boolean
   usage: ProjectUsage | undefined
   reading: boolean
 }) {
@@ -464,6 +525,11 @@ function Cells({
           </span>
         ) : null}
       </td>
+      {server ? (
+        <td className="px-3 py-3">
+          {rowServers(row).length > 0 ? <ServerNames row={row} /> : dash}
+        </td>
+      ) : null}
       {columns.map((key) => {
         const value = text(key)
         return (
@@ -499,11 +565,13 @@ function NameCell({
   link,
   title,
   icon,
+  under,
   children,
 }: {
   link: LinkProps
   title: string
   icon: ReactNode
+  under: ReactNode
   children: ReactNode
 }) {
   return (
@@ -514,6 +582,7 @@ function NameCell({
           {children}
         </span>
       </Link>
+      {under ? <div className="pl-7.5">{under}</div> : null}
     </td>
   )
 }
@@ -523,12 +592,14 @@ function ServiceLine({
   data,
   service,
   selection,
+  under,
   children,
 }: {
   project: string
   data: Project
   service: Service
   selection: ReturnType<typeof useServiceSelection>
+  under: ReactNode
   children: ReactNode
 }) {
   const row = selection.row(service)
@@ -542,16 +613,19 @@ function ServiceLine({
       <td className="py-3 pr-3 pl-4">
         <div className="flex min-w-0 items-center gap-2.5">
           {row.icon}
-          <Link
-            {...serviceLink(project, service)}
-            title={service.name}
-            onClick={row.click}
-            className="min-w-0 font-medium after:absolute after:inset-0 hover:underline"
-          >
-            <span className="block truncate" translate="no">
-              {row.name}
-            </span>
-          </Link>
+          <div className="min-w-0">
+            <Link
+              {...serviceLink(project, service)}
+              title={service.name}
+              onClick={row.click}
+              className="block font-medium after:absolute after:inset-0 hover:underline"
+            >
+              <span className="block truncate" translate="no">
+                {row.name}
+              </span>
+            </Link>
+            {under}
+          </div>
         </div>
       </td>
       {children}
@@ -591,10 +665,12 @@ function DomainCell({ hosts }: { hosts: string[] }) {
 function DatabaseLine({
   project,
   database,
+  under,
   children,
 }: {
   project: string
   database: Database
+  under: ReactNode
   children: ReactNode
 }) {
   return (
@@ -607,6 +683,7 @@ function DatabaseLine({
             <DatabaseIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
           </span>
         }
+        under={under}
       >
         {storeTitle(database)}
       </NameCell>

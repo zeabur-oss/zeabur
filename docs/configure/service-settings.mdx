@@ -103,6 +103,8 @@ When no selected server can be used, the service waits for one, or uses another 
 
 If the service's data is only on one server's disk, the service can run only there, and the drawer says which one. With only one server in the cluster, the row isn't shown.
 
+The service list of the project shows which server each service runs on now.
+
 Zeabur OSS writes your choice as node affinity and tolerations, and leaves pod affinity, spread constraints, and other tolerations as they are. If the service already has node rules that the drawer can't show, change them in YAML.
 
 The row is also in the settings of PostgreSQL, MySQL, MariaDB, and Dragonfly databases.

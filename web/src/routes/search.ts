@@ -359,6 +359,7 @@ const typeFilters = ["domain", "internal", "data", "jobs"] as const satisfies re
 const sortKeys = [
   "name",
   "status",
+  "server",
   "domain",
   "restarts",
   "cpu",

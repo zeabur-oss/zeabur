@@ -886,9 +886,12 @@ export const zhTW: Messages = {
   "domains.gatewayHttps": "HTTPS 由 Gateway 決定",
 
   "table.status": "狀態",
+  "table.server": "伺服器",
   "table.domain": "網域",
   "table.actions": "操作",
   "services.search": "搜尋名稱、映像檔或網域",
+  "services.search.servers": "搜尋名稱、映像檔、網域或伺服器",
+  "services.servers": (n) => `${n} 台伺服器`,
   "services.unhealthy": "異常",
   "services.healthy": "正常",
   "services.type": "類型",
@@ -3995,6 +3998,9 @@ export const zhTW: Messages = {
   "createService.yamlHint": "貼上 Kubernetes YAML，建立任何物件。",
   "createService.yamlOpen": "開啟編輯器",
   "deploy.willBeCreated": "將會建立",
+  "deploy.server": "會在有空間的伺服器上執行。",
+  "deploy.server.settings":
+    "會在有空間的伺服器上執行。想指定伺服器，可以到「設定」→「執行位置」選擇。",
   "deploy.name": "名稱",
   "deploy.domain": "網域",
   "deploy.domainReady": "可以直接使用，也可以換成你自己的網域。",

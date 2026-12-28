@@ -966,9 +966,12 @@ export const en = {
 
   // Services table
   "table.status": "Status",
+  "table.server": "Server",
   "table.domain": "Domain",
   "table.actions": "Actions",
   "services.search": "Search by name, image, or domain",
+  "services.search.servers": "Search by name, image, domain, or server",
+  "services.servers": (n: number) => `${n} servers`,
   "services.unhealthy": "Unhealthy",
   "services.healthy": "Healthy",
   "services.type": "Type",
@@ -4412,6 +4415,9 @@ export const en = {
   "createService.yamlHint": "Paste Kubernetes YAML to create any object.",
   "createService.yamlOpen": "Open editor",
   "deploy.willBeCreated": "Will be created",
+  "deploy.server": "It runs on a server that has room for it.",
+  "deploy.server.settings":
+    "It runs on a server that has room for it. To use only certain servers, go to Settings → Where it runs.",
   "deploy.name": "Name",
   "deploy.domain": "Domain",
   "deploy.domainReady": "You can use this one as it is, or enter your own.",

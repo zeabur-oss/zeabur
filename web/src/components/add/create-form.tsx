@@ -86,6 +86,7 @@ export function CreateForm({
   action,
   made,
   notes,
+  choosesServers,
   links,
   below,
   children,
@@ -102,6 +103,8 @@ export function CreateForm({
   made: readonly Made[]
   /** What to know before it is made, under the list. */
   notes?: readonly string[]
+  /** Its settings can limit it to chosen servers. */
+  choosesServers?: boolean
   /** Beside "View YAML". */
   links?: ReactNode
   /** Under the card of fields. */
@@ -127,11 +130,13 @@ export function CreateForm({
       <DeployLayout
         aside={
           <>
-            <WillBeCreated items={made} notes={notes} />
-            <Button type="submit" loading={deployment.deploying || waiting} disabled={blocked}>
-              {action}
-            </Button>
-            {reason ? <p className="type-meta text-secondary">{reason}</p> : null}
+            <WillBeCreated items={made} notes={notes} choosesServers={choosesServers} />
+            <Submit
+              loading={deployment.deploying || waiting}
+              blocked={blocked}
+              reason={reason}
+              action={action}
+            />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <LinkButton
                 onClick={() => {
@@ -150,18 +155,52 @@ export function CreateForm({
         {below}
       </DeployLayout>
       {viewed ? (
-        <FormDrawer
-          title={t("deploy.yamlTitle")}
-          footer={undefined}
-          onClose={() => setViewed(undefined)}
-        >
-          <Suspense fallback={<LoadingRows label={t("common.loading")} rows={4} />}>
-            <PlannedYaml project={project} changes={viewed.changes} />
-          </Suspense>
-        </FormDrawer>
+        <YamlDrawer project={project} ask={viewed} onClose={() => setViewed(undefined)} />
       ) : null}
       {deployment.dialog}
     </form>
+  )
+}
+
+/** The button of a form, with why it is blocked. */
+function Submit({
+  loading,
+  blocked,
+  reason,
+  action,
+}: {
+  loading: boolean
+  blocked: boolean
+  reason?: string
+  action: string
+}) {
+  return (
+    <>
+      <Button type="submit" loading={loading} disabled={blocked}>
+        {action}
+      </Button>
+      {reason ? <p className="type-meta text-secondary">{reason}</p> : null}
+    </>
+  )
+}
+
+/** What a form creates, as YAML. */
+function YamlDrawer({
+  project,
+  ask,
+  onClose,
+}: {
+  project: string
+  ask: PlanAsk
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <FormDrawer title={t("deploy.yamlTitle")} footer={undefined} onClose={onClose}>
+      <Suspense fallback={<LoadingRows label={t("common.loading")} rows={4} />}>
+        <PlannedYaml project={project} changes={ask.changes} />
+      </Suspense>
+    </FormDrawer>
   )
 }
 

@@ -61,6 +61,7 @@ export function UploadForm({ project }: { project: string }) {
 
   return (
     <CreateForm
+      choosesServers
       project={project}
       check={check}
       ask={ask}

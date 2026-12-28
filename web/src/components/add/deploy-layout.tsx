@@ -2,6 +2,7 @@
 // them, stacked in that order on a narrow screen.
 import type { ReactNode } from "react"
 
+import { useManyServers } from "@/components/many-servers"
 import { useT } from "@/i18n"
 
 export function DeployLayout({ aside, children }: { aside: ReactNode; children: ReactNode }) {
@@ -30,11 +31,17 @@ export interface Made {
 export function WillBeCreated({
   items,
   notes = [],
+  choosesServers = false,
 }: {
   items: readonly Made[]
   notes?: readonly string[]
+  /** Its settings can limit it to chosen servers. */
+  choosesServers?: boolean
 }) {
   const t = useT()
+  const placed = useManyServers()
+    ? [t(choosesServers ? "deploy.server.settings" : "deploy.server")]
+    : []
   return (
     <section
       aria-labelledby="will-be-created"
@@ -56,7 +63,7 @@ export function WillBeCreated({
           </li>
         ))}
       </ul>
-      {notes.map((note) => (
+      {[...placed, ...notes].map((note) => (
         <p key={note} className="border-t border-v2-border px-5 py-3 type-body text-secondary">
           {note}
         </p>

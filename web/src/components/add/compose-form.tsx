@@ -183,6 +183,7 @@ export function ComposeForm({ project }: { project: string }) {
   })
   return (
     <CreateForm
+      choosesServers
       project={project}
       check={check}
       ask={ask}

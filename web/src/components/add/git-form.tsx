@@ -106,6 +106,7 @@ export function GitForm({ project, start }: { project: string; start: string }) 
 
   return (
     <CreateForm
+      choosesServers
       project={project}
       check={check}
       ask={ask}

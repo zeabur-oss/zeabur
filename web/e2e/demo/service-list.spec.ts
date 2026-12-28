@@ -6,7 +6,7 @@ test("a project with many services can be searched and filtered by type", async 
   await page.goto("/projects/analytics?view=list")
   const table = page.getByRole("table", { name: "Services" })
   const link = (name: string) => table.getByRole("link", { name, exact: true })
-  const search = page.getByRole("searchbox", { name: "Search by name, image, or domain" })
+  const search = page.getByRole("searchbox", { name: "Search by name, image, domain, or server" })
 
   await expect(search).toBeVisible()
   await page.keyboard.press("/")
@@ -82,7 +82,7 @@ test("a small project has sortable headers and no filter, also from its address"
   const table = page.getByRole("table", { name: "Services" })
   await expect(table.getByRole("link", { name: "worker", exact: true })).toBeVisible()
   await expect(
-    page.getByRole("searchbox", { name: "Search by name, image, or domain" }),
+    page.getByRole("searchbox", { name: "Search by name, image, domain, or server" }),
   ).toHaveCount(0)
   await expect(table.getByRole("columnheader", { name: "Memory" })).toHaveCount(0)
   await table.getByRole("button", { name: "Name" }).click()
@@ -99,4 +99,43 @@ test("a large group of the sidebar starts closed", async ({ page }) => {
   await expect(group).toHaveAttribute("aria-expanded", "false")
   await group.click()
   await expect(sidebar.getByRole("link", { name: /^dashboard/ })).toBeVisible()
+})
+
+test("with several servers the list says where each service runs", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/projects/analytics?view=list")
+  const table = page.getByRole("table", { name: "Services" })
+  await expect(table.getByRole("columnheader", { name: "Server" })).toBeVisible()
+  const row = table
+    .getByRole("row")
+    .filter({ hasText: /vps-\d/ })
+    .first()
+  const [server] = /vps-\d/.exec(await row.innerText()) ?? [""]
+  await page
+    .getByRole("searchbox", { name: "Search by name, image, domain, or server" })
+    .fill(server)
+  await expect(page).toHaveURL(new RegExp(`q=${server}`))
+  for (const found of await table
+    .getByRole("row")
+    .filter({ has: page.getByRole("link") })
+    .all())
+    await expect(found).toContainText(/vps-\d|servers/)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(table.getByRole("columnheader", { name: "Server" })).toHaveCount(0)
+  await expect(table.getByRole("row").nth(1)).toContainText(/vps-\d|servers/)
+  await expect(table.getByRole("link", { name: /vps-\d/ })).toHaveCount(0)
+})
+
+test("with one server the list and the forms say nothing about servers", async ({ page }) => {
+  await page.route("**/api/v1/cluster/nodes", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, items: body.items.slice(0, 1) } })
+  })
+  await page.goto("/projects/blog?view=list")
+  await expect(page.getByRole("table", { name: "Services" })).toBeVisible()
+  await page.goto("/projects/blog/create/image")
+  await expect(page.getByRole("heading", { name: "Will be created" })).toBeVisible()
+  await expect(page.getByText("It runs on a server that has room for it.")).toHaveCount(0)
 })
