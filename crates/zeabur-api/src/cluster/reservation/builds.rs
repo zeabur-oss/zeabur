@@ -6,15 +6,19 @@
 //!
 //! [build-nodes]: https://github.com/zeabur-oss/builder/blob/main/docs/builds/build-nodes.mdx
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog_engine::objects::{CHART_NAMESPACE, COMPONENT};
-use zeabur_core::problem::Kind;
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, Taint as NodeTaint};
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
-use zeabur_plan::reservation::{has_builds_label, selects_build_nodes, with_build_nodes};
+use zeabur_plan::reservation::{
+    has_builds_label, missing_build_label, selects_build_nodes, with_build_nodes,
+};
 use zeabur_plan::{FieldManager, Write};
 
 use crate::cluster::components::{component_settings, helm_value};
@@ -156,6 +160,25 @@ impl Builder {
     pub(super) fn waits_without(&self, node: &str) -> bool {
         self.servers.only && self.servers.servers.iter().all(|name| name == node)
     }
+}
+
+/// Refuses a node whose `labels` lack one that someone set for builds: no build would start there.
+pub(super) async fn check_labels(
+    cluster: &dyn Cluster,
+    labels: Option<&BTreeMap<String, String>>,
+) -> Result<(), ApiError> {
+    let selector = helm_value(cluster, RELEASE, "builds.nodeSelector").await?;
+    let Some(label) = missing_build_label(selector.as_ref(), labels) else {
+        return Ok(());
+    };
+    Err(ApiError::from(Problem::new(
+        Kind::BadRequest,
+        format!(
+            "Zeabur Builder runs builds only on nodes with the label {label}, which this node \
+             does not have. Add the label to the node, or change builds.nodeSelector of Zeabur \
+             Builder under Cluster components."
+        ),
+    )))
 }
 
 /// The write that sends every build to the nodes for builds, one of which has the taints `node`, or

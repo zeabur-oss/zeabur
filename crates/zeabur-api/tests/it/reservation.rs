@@ -762,6 +762,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_node_without_a_label_that_builds_select_is_refused() {
+        let cluster = with_builder(&json!({"builds": {"nodeSelector": {"disk": "nvme"}}}));
+        let app = app(&cluster);
+        let plan = async || {
+            let path = format!("{NODE}/reservation/plan");
+            send(&app, "POST", &path, Some(&json!({"type": "builds"}))).await
+        };
+        let (status, body) = plan().await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            body["detail"].as_str().unwrap().contains("disk=nvme"),
+            "{body}"
+        );
+        cluster.update(|s| {
+            let labels = &mut s.nodes.last_mut().unwrap().metadata.labels;
+            labels
+                .get_or_insert_default()
+                .insert("disk".to_owned(), "nvme".to_owned());
+        });
+        assert_eq!(plan().await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn a_builder_of_another_tool_keeps_its_nodes() {
         let cluster = with_builder(&json!({}));
         cluster.update(|s| {

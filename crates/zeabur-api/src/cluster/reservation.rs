@@ -653,6 +653,7 @@ async fn plan_builds(
     if let Some(detail) = refusal {
         return Err(ApiError::from(Problem::new(Kind::BadRequest, detail)));
     }
+    builds::check_labels(cluster, tainted.node.metadata.labels.as_ref()).await?;
     let own = builds_taint();
     check_free(&tainted.taints, &own)?;
     let taints = taints_for(&tainted.taints, &tainted.own, Use::Builds, false);

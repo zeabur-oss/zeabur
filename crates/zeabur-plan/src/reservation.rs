@@ -171,6 +171,26 @@ pub fn selects_build_nodes(node_selector: Option<&Value>) -> bool {
     has_builds_label(labels.as_ref())
 }
 
+/// A label besides [`BUILDS`] that the values of Zeabur Builder select and a node with `labels`
+/// does not have, as `key=value`: with it, no build starts there.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "Helm values, whose schema the chart owns"
+)]
+pub fn missing_build_label(
+    node_selector: Option<&Value>,
+    labels: Option<&BTreeMap<String, String>>,
+) -> Option<String> {
+    let selected: BTreeMap<String, String> =
+        node_selector.and_then(|v| Deserialize::deserialize(v).ok())?;
+    selected
+        .iter()
+        .filter(|(key, _)| *key != BUILDS)
+        .find(|(key, value)| labels.and_then(|l| l.get(*key)) != Some(value))
+        .map(|(key, value)| format!("{key}={value}"))
+}
+
 /// The values of Zeabur Builder, `values`, that send every build to a node for builds, or no
 /// longer.
 ///
@@ -481,6 +501,20 @@ mod tests {
         }
         assert!(!selects_build_nodes(None));
         assert!(!selects_build_nodes(Some(&json!({"disk": "ssd"}))));
+    }
+
+    #[test]
+    fn a_label_that_builds_select_and_the_node_lacks_is_named() {
+        let selector = json!({"disk": "ssd", BUILDS: "true"});
+        let labels = |disk: &str| BTreeMap::from([("disk".to_owned(), disk.to_owned())]);
+        let missing = |disk| missing_build_label(Some(&selector), Some(&labels(disk)));
+        assert_eq!(missing("ssd"), None);
+        assert_eq!(missing("hdd").as_deref(), Some("disk=ssd"));
+        assert_eq!(
+            missing_build_label(Some(&selector), None).as_deref(),
+            Some("disk=ssd")
+        );
+        assert_eq!(missing_build_label(None, None), None);
     }
 
     #[test]
