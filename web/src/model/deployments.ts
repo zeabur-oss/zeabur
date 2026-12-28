@@ -23,23 +23,32 @@ const time = (at?: string | null) => (at ? Date.parse(at) : 0)
 
 /** Whether `run` pushed `image`: the same digest, or one of its tags when `image` has none. */
 function pushed({ build, run }: BuildOf, image: string, repository: string | undefined): boolean {
-  if (!build.repository || build.repository !== repository) return false
+  if (run.phase !== "Succeeded" || !build.repository || build.repository !== repository)
+    return false
   const digest = digestOf(image)
-  if (digest && run.digest) return digest === run.digest
+  if (digest) return digest === run.digest
   const tag = tagOf(image)
   return tag !== undefined && run.tags.includes(tag)
 }
 
-/** The run that made `image`. */
-export const madeBy = (
+/** A shared digest alone does not identify a run. */
+export function madeBy(
   image: string,
   builds: readonly Build[],
   runs: readonly BuildRun[],
   repositories: Record<string, string>,
-): BuildOf | undefined =>
-  builds
+  chosen: readonly string[],
+): BuildOf | undefined {
+  const matches = builds
     .flatMap((build) => runsOf(runs, build).map((run) => ({ build, run })))
-    .find((made) => pushed(made, image, repositories[image]))
+    .filter((made) => pushed(made, image, repositories[image]))
+  if (matches.length < 2) return matches[0]
+  const selected = matches.filter(({ build }) => chosen.includes(build.name))
+  if (selected.length === 1) return selected[0]
+  const tag = tagOf(image)
+  const tagged = selected.filter(({ run }) => tag && run.tags.includes(tag))
+  return tagged.length === 1 ? tagged[0] : undefined
+}
 
 /** Match each candidate's run to its first release. Only chosen sources show unmatched runs. */
 export function historyOf(
@@ -51,14 +60,13 @@ export function historyOf(
 ): History {
   const all = builds.flatMap((build) => runsOf(runs, build).map((run) => ({ build, run })))
   const oldestFirst = releases.toSorted((a, b) => a.release.revision - b.release.revision)
-  const releaseOf = new Map(
-    all.map((made) => [
-      made.run.name,
-      oldestFirst.find(({ release }) =>
-        release.images.some((image) => pushed(made, image, repositories[image])),
-      )?.release.name,
-    ]),
-  )
+  const releaseOf = new Map<string, string>()
+  for (const { release } of oldestFirst) {
+    for (const image of release.images) {
+      const made = madeBy(image, builds, runs, repositories, chosen)
+      if (made && !releaseOf.has(made.run.name)) releaseOf.set(made.run.name, release.name)
+    }
+  }
   const rows: HistoryRow[] = [
     ...releases.map((row) => ({
       kind: "release" as const,

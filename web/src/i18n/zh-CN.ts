@@ -1142,6 +1142,9 @@ export const zhCN: Messages = {
   "builds.earlierLines": (count) => `前面还有 ${count} 行，可在原始日志中查看。`,
   "builds.rawLog": "原始日志",
   "builds.hideRawLog": "收起原始日志",
+  "builds.reason.ModelKeyMissing": "请联系管理员，给这个项目的 AI 构建工具配置模型密钥。",
+  "builds.reason.ModelFailed":
+    "模型服务请求失败。请查看下方的服务商回复，并联系管理员检查模型配置。",
   "builds.reason.PlanFailed":
     "无法判断这个项目的构建方式。上传项目的源代码，或在项目中添加 Dockerfile。",
   "builds.reason.SourceFailed": "无法获取源代码。确认仓库地址、分支和访问权限，然后重新构建。",
@@ -4133,6 +4136,8 @@ export const zhCN: Messages = {
     `跳过 cap_add（${capabilities}）：服务不能获得更多 Linux capability。`,
   "add.composeFinding.dockerSocket": (source) =>
     `不会挂载 ${source}：Docker socket 能控制整台服务器，而且服务器不一定运行 Docker。`,
+  "add.composeFinding.ambiguous": (variable, services) =>
+    `无法确定 ${variable} 指向哪个服务，可能是 ${services}。导入时会保留原值，请确认连接目标。`,
   "add.composeFinding.tmpfs": (target) =>
     `服务启动时不会在 ${target} 挂载独立的临时文件夹。写到这里的文件会保存在容器自己的文件系统中。`,
   "add.composeFinding.hostPath": (source, target) =>
@@ -4183,6 +4188,7 @@ export const zhCN: Messages = {
   "add.source": "来源",
   "add.source.github": "GitHub",
   "add.source.url": "Git 地址",
+  "add.githubUnread": "仓库列表加载失败。可以直接填写 Git 地址，或稍后重试。",
   "add.githubSearch": "搜索仓库",
   "add.githubEmpty": "没有匹配的仓库。",
   "add.githubListed": (date) =>

@@ -1143,6 +1143,8 @@ export const zhTW: Messages = {
   "builds.earlierLines": (count) => `前面還有 ${count} 行，可在原始日誌中檢視。`,
   "builds.rawLog": "原始日誌",
   "builds.hideRawLog": "收起原始日誌",
+  "builds.reason.ModelKeyMissing": "請管理員為這個專案設定 AI 建置工具的模型金鑰。",
+  "builds.reason.ModelFailed": "模型供應商未能完成請求。請查看下方的回覆，並請管理員確認模型設定。",
   "builds.reason.PlanFailed":
     "無法判斷這個專案的建置方式。上傳專案的原始程式碼，或在專案中加入 Dockerfile。",
   "builds.reason.SourceFailed": "無法取得原始程式碼。確認儲存庫位址、分支和存取權限，再重新建置。",
@@ -4141,6 +4143,8 @@ export const zhTW: Messages = {
     `略過 cap_add（${capabilities}）：服務不能取得更多 Linux capability。`,
   "add.composeFinding.dockerSocket": (source) =>
     `不會掛載 ${source}：Docker socket 能控制整台伺服器，而且伺服器不一定執行 Docker。`,
+  "add.composeFinding.ambiguous": (variable, services) =>
+    `${variable} 可能連到 ${services}。Zeabur 會保留原值，請確認要連到哪個服務。`,
   "add.composeFinding.tmpfs": (target) =>
     `服務啟動時不會在 ${target} 掛載獨立的暫存資料夾。寫到這裡的檔案會存放在容器自己的檔案系統中。`,
   "add.composeFinding.hostPath": (source, target) =>
@@ -4191,6 +4195,7 @@ export const zhTW: Messages = {
   "add.source": "來源",
   "add.source.github": "GitHub",
   "add.source.url": "Git 網址",
+  "add.githubUnread": "無法載入儲存庫清單。請輸入 Git 網址，或稍後再試。",
   "add.githubSearch": "搜尋儲存庫",
   "add.githubEmpty": "沒有符合的儲存庫。",
   "add.githubListed": (date) =>

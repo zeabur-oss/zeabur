@@ -26,8 +26,7 @@ type Source = "github" | "url"
 
 export interface GitHubSource {
   project: string
-  /** The project's grants have been read, or could not be. */
-  checked: boolean
+  status: "pending" | "error" | "success"
   repositories: GitHubRepository[]
   /** The oldest list among the installations. */
   listedAt?: string
@@ -54,7 +53,7 @@ export function useGitHubSource(project: string, current = ""): GitHubSource {
   const source: Source = repositories.length > 0 ? (chosen ?? fallback) : "url"
   return {
     project,
-    checked: !grants.isPending,
+    status: grants.status,
     repositories,
     listedAt: granted?.installations
       .map((i) => i.refreshedAt)
@@ -86,8 +85,10 @@ export function repositoryUrl(github: GitHubSource, typed: string): string {
 /** Where to pick from: the way to connect GitHub, or the choice between its list and an address. */
 export function RepositorySource({ github }: { github: GitHubSource }) {
   const t = useT()
+  if (github.status === "error")
+    return <p className="type-meta text-secondary">{t("add.githubUnread")}</p>
   if (github.repositories.length === 0)
-    return github.checked ? <GitHubConnect project={github.project} /> : null
+    return github.status === "success" ? <GitHubConnect project={github.project} /> : null
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-sm font-medium">{t("add.source")}</span>
@@ -130,7 +131,10 @@ export function RepositoryField({
           autoComplete="off"
           spellCheck={false}
           autoFocus
-          onChange={(event) => onUrl(event.target.value)}
+          onChange={(event) => {
+            github.setSource("url")
+            onUrl(event.target.value)
+          }}
         />
       )}
     </FormField>

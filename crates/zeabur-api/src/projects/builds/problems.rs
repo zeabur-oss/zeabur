@@ -5,25 +5,20 @@ use zeabur_model::{
     Diagnosis, DiagnosisKind, DiagnosisSeverity, Fault, FaultLayer, Fixer, Message, PortFix,
     Remedy, Service,
 };
-use zeabur_modules::zeabur_builder::{self, ZeaburBuilderBuild, ZeaburBuilderRun};
+use zeabur_modules::zeabur_builder::{self, ZeaburBuilderBuild};
 
-use super::{RejectedCredentials, out_of_memory, problem_of, rejected};
+use super::{ProjectBuild, RejectedCredentials};
 
 /// How long an app has to start listening before a refused readiness probe says it listens on
 /// another port.
 const BIND_WINDOW: SignedDuration = SignedDuration::from_mins(1);
 
-/// The diagnosis of `service`, whose image `build` makes and whose `newest` run may say why it
-/// failed.
-pub(super) fn build_failed(
-    service: &Service,
-    build: &ZeaburBuilderBuild,
-    newest: Option<&ZeaburBuilderRun>,
-) -> Diagnosis {
-    let problem = problem_of(build, newest);
-    let reason = problem.and_then(|p| p.reason.as_deref());
+/// Use the same failure as the selected Build in settings.
+pub(super) fn build_failed(service: &Service, selected: &ProjectBuild) -> Diagnosis {
+    let build = &selected.build;
+    let problem = build.problem.as_ref();
     let mut layer = FaultLayer::Configuration;
-    let (why, fix) = match rejected(build, reason) {
+    let (why, fix) = match selected.rejected_credentials {
         Some(RejectedCredentials::DeployKey) => (
             Message::new("diagnosis.buildFailed.why.deployKey"),
             Message::new("diagnosis.buildFailed.fix.deployKey"),
@@ -32,23 +27,13 @@ pub(super) fn build_failed(
             Message::new("diagnosis.buildFailed.why.token"),
             Message::new("diagnosis.buildFailed.fix.token"),
         ),
-        None if out_of_memory(reason, newest) => (
+        None if selected.out_of_memory => (
             Message::new("diagnosis.buildFailed.why.outOfMemory"),
             Message::new("diagnosis.buildFailed.fix.outOfMemory"),
         ),
         None => {
             layer = FaultLayer::Unknown;
-            let ready = build.conditions.iter().find(|c| c.type_ == "Ready");
-            let said = [
-                problem.and_then(|p| p.message.as_ref()),
-                newest.and_then(|r| r.message.as_ref()),
-                newest.and_then(|r| r.reason.as_ref()),
-                ready.and_then(|c| c.message.as_ref()),
-                ready.and_then(|c| c.reason.as_ref()),
-            ]
-            .into_iter()
-            .flatten()
-            .find(|text| !text.is_empty());
+            let said = problem.and_then(|p| p.message.as_ref().or(p.reason.as_ref()));
             let why = said.map_or_else(
                 || Message::new("diagnosis.buildFailed.why.none"),
                 |said| Message::new("diagnosis.buildFailed.why.message").with("message", said),
@@ -65,9 +50,10 @@ pub(super) fn build_failed(
     let cause = Message::new("diagnosis.buildFailed.cause")
         .with("service", &service.workload.name)
         .with("serving", serving.to_string());
-    let evidence = newest.map_or((zeabur_builder::BUILDS.kind, &build.name), |run| {
-        (zeabur_builder::BUILD_RUNS.kind, &run.name)
-    });
+    let evidence = match (problem.map(|p| p.condition.as_str()), &selected.current_run) {
+        (Some("BuildRun"), Some(run)) => (zeabur_builder::BUILD_RUNS.kind, run),
+        _ => (zeabur_builder::BUILDS.kind, &build.name),
+    };
     Diagnosis {
         kind: DiagnosisKind::BuildFailed,
         severity,
@@ -77,7 +63,7 @@ pub(super) fn build_failed(
         why,
         fix,
         evidence: vec![zeabur_model::ObjectReference::object(evidence.0, evidence.1).into()],
-        last_seen_at: newest.and_then(|run| run.finished_at),
+        last_seen_at: problem.and_then(|p| p.started_at),
         fault: Fault::new(layer, Fixer::You),
         remedy: Remedy::ReadBuild,
         caused_by: None,
@@ -89,7 +75,7 @@ pub(super) fn build_failed(
 /// Says of a container that runs a `Build`'s image, and still refuses its readiness probe
 /// [`BIND_WINDOW`] after it started, that the app listens on another port. Zeabur sets `PORT` for
 /// such an image and probes that port, so the probe itself is right.
-pub(super) fn wrong_port(service: &mut Service, builds: &[ZeaburBuilderBuild], now: Timestamp) {
+pub(super) fn wrong_port(service: &mut Service, builds: &[ProjectBuild], now: Timestamp) {
     let mut diagnoses = std::mem::take(&mut service.diagnoses);
     for diagnosis in &mut diagnoses {
         if diagnosis.kind != DiagnosisKind::ProbeFailure {
@@ -107,14 +93,14 @@ pub(super) fn wrong_port(service: &mut Service, builds: &[ZeaburBuilderBuild], n
             .build_sources
             .get(&diagnosis.container)
             .and_then(|s| s.build.as_deref())
-            .and_then(|name| builds.iter().find(|b| b.name == name));
+            .and_then(|name| builds.iter().find(|b| b.build.name == name));
         let Some((image, build)) = image.zip(build) else {
             continue;
         };
         if !still_refusing(service, diagnosis, now) {
             continue;
         }
-        let to = declared(image, build)
+        let to = declared(image, &build.build)
             .filter(|ports| !ports.contains(&port))
             .and_then(|ports| <[u16; 1]>::try_from(ports).ok())
             .map(|[only]| only);
@@ -252,7 +238,12 @@ mod tests {
                 },
             );
         }
-        wrong_port(&mut service, builds, NOW.parse().unwrap());
+        let builds: Vec<_> = builds
+            .iter()
+            .cloned()
+            .map(|b| super::super::judged(b, Some(&[])))
+            .collect();
+        wrong_port(&mut service, &builds, NOW.parse().unwrap());
         service.diagnoses.remove(0)
     }
 
@@ -300,7 +291,7 @@ mod tests {
     #[test]
     fn a_failed_build_says_why_as_far_as_the_builder_does() {
         let service = checkout("", LONG_AGO);
-        let run = |extra: Value| -> ZeaburBuilderRun {
+        let run = |extra: Value| -> zeabur_builder::ZeaburBuilderRun {
             let mut value = json!({"name": "checkout-1", "build": "checkout", "phase": "Failed",
                 "tags": []});
             if let (Some(fields), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
@@ -310,7 +301,8 @@ mod tests {
         };
         let why = |b: &Value, r: Option<Value>| {
             let run = r.map(run);
-            build_failed(&service, &build(b), run.as_ref()).why.key
+            let selected = super::super::judged(build(b), Some(run.as_slice()));
+            build_failed(&service, &selected).why.key
         };
         let refused = |url: &str| {
             json!({"gitUrl": url, "credentials": {"name": "git", "own": true},
@@ -331,9 +323,12 @@ mod tests {
         assert_eq!(why(&json!({}), None), "diagnosis.buildFailed.why.none");
         let said = json!({"reason": "BuildFailed", "message": "exit code 1"});
         assert_eq!(
-            build_failed(&service, &build(&json!({})), Some(&run(said)))
-                .why
-                .params["message"],
+            build_failed(
+                &service,
+                &super::super::judged(build(&json!({})), Some(&[run(said)]))
+            )
+            .why
+            .params["message"],
             "exit code 1"
         );
     }
