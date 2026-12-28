@@ -173,7 +173,7 @@ fn identity_object(
         .cloned()
         .unwrap_or_else(|| json!({}));
     let metadata = json!({"name": name, "namespace": "zeabur-identity",
-        "uid": format!("identity-{name}"), "creationTimestamp": created,
+        "uid": format!("identity-{name}"), "resourceVersion": "1", "creationTimestamp": created,
         "labels": labels, "annotations": annotations});
     let status = extra.get("status");
     from(
@@ -277,6 +277,53 @@ fn people() -> Vec<DynamicObject> {
         grant("grant-bob", "bob", 3 * 86_400),
         invitation("inv-3f9a1c0d7e2b4a6f", "dan", 6),
         invitation("inv-8c2e5b1a9d4f7e30", "bob", 1),
+    ]
+}
+
+/// The apps people sign in to with Zeabur Identity: the chart's own two, Grafana, Argo CD that acts
+/// on the cluster, and Headlamp, whose tokens are also for another service.
+fn connected_apps() -> Vec<DynamicObject> {
+    let hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    let client = |name: &str, spec: &Value| {
+        identity_object(
+            "OAuthClient",
+            name,
+            "2026-09-14T06:20:00Z",
+            spec,
+            &json!({}),
+        )
+    };
+    vec![
+        client(
+            "zeabur",
+            &json!({"displayName": "Zeabur", "type": "Confidential", "secretHash": hash,
+                    "redirectUris": ["https://zeabur.example.com/auth/callback"],
+                    "homeUrl": "https://zeabur.example.com/", "audiences": ["kubernetes"]}),
+        ),
+        client(
+            "kubectl",
+            &json!({"displayName": "kubectl", "type": "Public",
+                    "grantTypes": ["AuthorizationCode", "DeviceCode"],
+                    "redirectUris": ["http://127.0.0.1:8000/"], "audiences": ["kubernetes"]}),
+        ),
+        client(
+            "grafana-8f3a1c2b",
+            &json!({"displayName": "Grafana", "type": "Confidential", "secretHash": hash,
+                    "redirectUris": ["https://grafana.example.com/login/generic_oauth"],
+                    "homeUrl": "https://grafana.example.com/"}),
+        ),
+        client(
+            "argo-cd-51d07e9a",
+            &json!({"displayName": "Argo CD", "type": "Confidential", "secretHash": hash,
+                    "redirectUris": ["https://argocd.example.com/auth/callback"],
+                    "audiences": ["kubernetes"]}),
+        ),
+        client(
+            "headlamp-c4b26f70",
+            &json!({"displayName": "Headlamp", "type": "Public",
+                    "redirectUris": ["https://headlamp.example.com/oidc-callback"],
+                    "audiences": ["kubernetes", "metrics"]}),
+        ),
     ]
 }
 
@@ -1567,6 +1614,13 @@ fn state() -> State {
             ),
             ServedResource::readable("identity.zeabur.com", "v1alpha1", "grants", "Grant", true),
             ServedResource::readable(
+                "identity.zeabur.com",
+                "v1alpha1",
+                "oauthclients",
+                "OAuthClient",
+                true,
+            ),
+            ServedResource::readable(
                 "rbac.authorization.k8s.io",
                 "v1",
                 "rolebindings",
@@ -2001,6 +2055,7 @@ fn state() -> State {
         .chain([mongodb_community()])
         .chain(checkout_build())
         .chain(people())
+        .chain(connected_apps())
         .chain(member_roles())
         .chain(api_tokens())
         .chain(velero())

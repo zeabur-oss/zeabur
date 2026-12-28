@@ -1,4 +1,5 @@
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import CaretLeftIcon from "~icons/ph/caret-left"
 
 import type { Schemas } from "@/api/client"
@@ -26,6 +27,8 @@ type Applied = Schemas.MemberApplied & { link?: Schemas.SetupLinkView }
 export interface PlanWords {
   consequence?: string
   lines: string[]
+  /** The values the change sets, after the lines. */
+  values?: ReactNode
   action: string
   destructive?: boolean
   /** Back to the form; Cancel when there is none. */
@@ -90,7 +93,8 @@ function PlanBody({
   plan,
   consequence,
   lines,
-}: { plan: Plan } & Pick<PlanWords, "consequence" | "lines">) {
+  values,
+}: { plan: Plan } & Pick<PlanWords, "consequence" | "lines" | "values">) {
   const t = useT()
   if (plan.isPending || plan.isFetching) return <LoadingRows label={t("plan.planning")} rows={3} />
   if (plan.isError) return <Problem error={plan.error} />
@@ -107,6 +111,7 @@ function PlanBody({
               {line}
             </p>
           ))}
+          {values}
           <Writes writes={shown} />
         </>
       )}

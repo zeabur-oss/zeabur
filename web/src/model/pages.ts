@@ -17,6 +17,7 @@ export const clusterPages: Page[] = [
 const pagesByRoute: Record<string, Page[]> = {
   "/members": ["members"],
   "/members/tokens": ["members"],
+  "/members/apps": ["members"],
   "/projects/$project/settings/members": ["members"],
 }
 
