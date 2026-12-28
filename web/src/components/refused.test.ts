@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement, type ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
+import { unknownUsers } from "@/components/component-users"
+import { translator } from "@/i18n"
+import { en } from "@/i18n/en"
+import { runReadHint } from "@/routes/service/task-runs"
 import type { Problem as ProblemBody, Schemas } from "@/api/client"
 import { Problem } from "@/components/problem"
 import {
@@ -51,7 +55,7 @@ test("an incomplete build read warns even without a service or run", () => {
   const failed = unreadable("buildruns.builder.zeabur.com")
   for (const code of [403, 422, 503]) {
     expect(render(createElement(BuildWarning, { errors: [{ ...failed, code }] }))).toContain(
-      "Build history is incomplete",
+      code === 403 ? "list buildruns.builder.zeabur.com" : "Open Deployments and refresh",
     )
   }
   expect(render(createElement(BuildWarning, { errors: [] }))).toBe("")
@@ -193,4 +197,17 @@ test("a refused node read is not a refused Service read", () => {
   expect(refusedAmong([nodes], refusedPlaces.endpoints)).toEqual([])
   expect(refusedAmong([nodes], refusedPlaces.nodes)).toEqual([nodes])
   expect(inServiceTabs).toContain("nodes")
+})
+
+test("a missing run list explains whether starting now would replace the active run", () => {
+  const t = translator(en)
+  expect(runReadHint(t, "replace", false)).toContain("stops")
+  expect(runReadHint(t, "forbid", true)).toContain("list jobs.batch")
+})
+
+test("an incomplete disk lookup says what removing the component may cost", () => {
+  const t = translator(en)
+  expect(unknownUsers(t, "longhorn")).toContain("storage driver")
+  expect(unknownUsers(t, "local-path-provisioner")).toContain("storage driver")
+  expect(unknownUsers(t, "metrics-server")).not.toContain("storage driver")
 })

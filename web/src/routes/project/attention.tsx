@@ -60,7 +60,11 @@ export function NeedsAttention(props: Props) {
       databases.data.items.some(({ backups: { standing } }) =>
         ["failing", "stalled"].includes(standing.state),
       ))
-  const unread = backups.state === "failed" || databases.state === "failed"
+  const t = useT()
+  const unread = [
+    backups.state === "failed" ? t("cluster.backups") : "",
+    databases.state === "failed" ? t("projectSettings.unreadDatabases") : "",
+  ].filter(Boolean)
   // The disks behind the backups are read only when a backup fails.
   return failing ? (
     <WithBackups {...props} unread={unread} />
@@ -69,9 +73,8 @@ export function NeedsAttention(props: Props) {
   )
 }
 
-/** Whether a read behind the list failed, so a problem may be missing. */
 interface Checked {
-  unread: boolean
+  unread: string[]
 }
 
 function WithBackups(props: Props & Checked) {
@@ -177,6 +180,7 @@ function useGapRows(project: string, data: Project) {
 
 /** Everything the list shows, and whether a read behind it failed. */
 function useFound({ project, data, backups, unread }: Props & Checked & Backups) {
+  const t = useT()
   const { problems, services, unchecked } = useProblems(project)
   const { suspects, missed, failed } = useSuspects(project)
   const { broken, suggestions, unread: gapsUnread } = useGapRows(project, data)
@@ -187,7 +191,12 @@ function useFound({ project, data, backups, unread }: Props & Checked & Backups)
     missed,
     broken,
     suggestions,
-    unchecked: unchecked || gapsUnread || unread || failed,
+    unchecked: [
+      ...unread,
+      unchecked ? t("problems.project") : "",
+      gapsUnread ? t("suggestions.title") : "",
+      failed ? t("refused.checks") : "",
+    ].filter(Boolean),
     nothing: [suspects, problems, backups, broken, suggestions, missed].flat().length === 0,
   }
 }
@@ -198,7 +207,7 @@ function Attention({ className, ...props }: Props & Checked & Backups) {
   const { problems, services, suspects, missed, broken, suggestions, unchecked, nothing } =
     useFound(props)
   const editable = useGate(project, "changeServices").open
-  if (nothing && !unchecked) return null
+  if (nothing && !unchecked.length) return null
   const section = (
     <Section id="project-problems" title={t("attention.title")}>
       <Rows project={project} problems={problems} services={services} backups={backups}>
@@ -217,9 +226,9 @@ function Attention({ className, ...props }: Props & Checked & Backups) {
           <UnreadKinds errors={missed} />
         </div>
       ) : null}
-      {unchecked ? (
+      {unchecked.length ? (
         <div className="px-4 py-3">
-          <ProblemsUnchecked />
+          <ProblemsUnchecked sources={unchecked} />
         </div>
       ) : null}
     </Section>

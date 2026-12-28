@@ -1,0 +1,49 @@
+{{- if .Values.memberRoles.enabled }}
+# Traefik runs a Middleware with its own rights: it reads every Secret and reaches every project. A
+# Developer may write Middlewares (files/member-roles.yaml), and RBAC cannot tell their types apart.
+# This refuses the two types that hand those rights on: `plugin` runs any plugin that Traefik
+# loads, with settings of the writer's choice, and `forwardAuth` sends requests to any address.
+# https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/http/middleware/
+#
+# An update that keeps `spec` passes, so an older Middleware can still get labels or finalizers.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: zeabur-project-middlewares
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: zeabur.com/project, operator: Exists }
+    resourceRules:
+      - apiGroups: [traefik.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [middlewares]
+  matchConditions:
+    - name: spec-changed
+      expression: request.operation == 'CREATE' || object.spec != oldObject.spec
+    - name: not-a-manager
+      expression: >-
+        !authorizer.group('').resource('namespaces').namespace(request.namespace)
+        .name(request.namespace).check('zeabur-manage').allowed()
+  validations:
+    - expression: "!has(object.spec.plugin) && !has(object.spec.forwardAuth)"
+      reason: Forbidden
+      message: >-
+        A project can't create a Middleware of the type plugin or forwardAuth, because Traefik runs
+        it with its own permissions. Ask an administrator to create it.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: zeabur-project-middlewares
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+spec:
+  policyName: zeabur-project-middlewares
+  validationActions: [Deny]
+{{- end }}

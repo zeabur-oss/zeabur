@@ -54,8 +54,7 @@ function advice(t: Translate, p: Progress, outside: boolean) {
 }
 
 function checkCause(t: Translate, cause: Progress["cause"]) {
-  if (!cause || cause === "gone" || cause === "unreadable" || cause === "other")
-    return t("components.next.check")
+  if (!cause || cause === "gone" || cause === "unreadable") return t("components.next.check")
   return t(`components.chart.check.${cause}`)
 }
 

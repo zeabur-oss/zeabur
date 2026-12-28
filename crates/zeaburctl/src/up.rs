@@ -444,9 +444,9 @@ fn upload_build<'a>(
     builds: &'a ProjectBuilds,
     service: &str,
 ) -> Result<Option<&'a ProjectBuild>, Failure> {
-    if let Some(list) = document.errors.iter().map(Status::resource).find(|r| {
+    if let Some(error) = document.errors.iter().find(|error| {
         matches!(
-            r.as_str(),
+            error.resource().as_str(),
             "deployments.apps"
                 | "statefulsets.apps"
                 | "daemonsets.apps"
@@ -454,8 +454,14 @@ fn upload_build<'a>(
                 | "cronjobs.batch"
         )
     }) {
+        let list = error.resource();
+        let next = if error.code == 403 {
+            format!("Ask a project administrator for permission to list {list}.")
+        } else {
+            format!("The cluster returned {}. Retry the upload.", error.code)
+        };
         return Err(Failure::failed(format!(
-            "Couldn't list {list} to check the service name {service}."
+            "Couldn't list {list} to check the service name {service}. Nothing was uploaded. {next}"
         )));
     }
     let mut services = document
@@ -1055,7 +1061,11 @@ mod tests {
             let failure = deploy(&local(&cluster), &yes, vec![7; 100], "up-1", QUICK, None)
                 .await
                 .unwrap_err();
-            assert!(failure.detail.contains("statefulsets.apps"), "{failure:?}");
+            assert!(
+                failure.detail.contains("list statefulsets.apps"),
+                "{failure:?}"
+            );
+            assert!(failure.detail.contains("administrator"), "{failure:?}");
             assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
         }
     }

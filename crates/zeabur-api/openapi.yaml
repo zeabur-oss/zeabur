@@ -27322,6 +27322,11 @@ components:
           - "null"
           format: int32
           description: Replicas before, for a scale.
+        readinessProbe:
+          type:
+          - boolean
+          - "null"
+          description: The container that serves has a readiness probe, for a roll.
         replicas:
           type:
           - integer

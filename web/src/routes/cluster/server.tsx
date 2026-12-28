@@ -16,7 +16,7 @@ import { useSentence, useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import { memoryPressure, nodeFill, nodeReserved, systemName } from "@/model/node-health"
+import { memoryPressure, nodeFill, nodeReserved, systemName, unreserved } from "@/model/node-health"
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
@@ -103,7 +103,7 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
       <RunningServices key={node.name} node={node} stopped={stopped} />
       <ServerSettings node={node} servers={data.items} />
       <Section id="server-system" title={t("node.system")}>
-        <SystemFacts node={node} />
+        <SystemFacts node={node} scan={data.podScan} />
       </Section>
     </>
   )
@@ -147,7 +147,7 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
       {maintenance ? <Maintenance node={node} issue={maintenance} /> : null}
       {unchecked ? (
         <div className="px-5 py-3">
-          <ProblemsUnchecked />
+          <ProblemsUnchecked sources={[t("cluster.whatProblems")]} />
         </div>
       ) : null}
     </Sheet>
@@ -187,13 +187,13 @@ function Room({ node }: { node: NodeView }) {
   )
 }
 
-function SystemFacts({ node }: { node: NodeView }) {
+function SystemFacts({ node, scan }: { node: NodeView; scan: Schemas.PodScan }) {
   const t = useT()
   const skew = useQuery(upgradesQuery).data?.skew.find((s) => s.node === node.name)
   return (
     <Sheet>
       <Facts>
-        <ReservedFact node={node} />
+        <ReservedFact node={node} scan={scan} />
         {managesCluster(node) ? (
           <Fact label={t("node.purpose")}>{t("node.managesCluster")}</Fact>
         ) : null}
@@ -231,19 +231,23 @@ function SystemFacts({ node }: { node: NodeView }) {
 }
 
 /** What replicas reserve, which decides whether new ones fit. */
-function ReservedFact({ node }: { node: NodeView }) {
+function ReservedFact({ node, scan }: { node: NodeView; scan: Schemas.PodScan }) {
   const t = useT()
   const text = useFillText()
-  const { percent } = useQuantityFormat()
+  const { percent, cpuRequest, memory } = useQuantityFormat()
   const rows = (["memory", "cpu"] as const).flatMap((room): ReactNode[] => {
     const fill = nodeReserved(node, room)
     if (!fill) return []
+    const left = unreserved(fill, scan)
     return [
       <span key={room} className="flex flex-wrap gap-x-2">
         <span className={fill.share >= 1 ? "text-warn-strong" : undefined}>
           {t(`cluster.${room}`)} {percent(fill.share)}
         </span>
         <span className="text-secondary">{text.amounts(room, fill)}</span>
+        {left !== undefined ? (
+          <span>{t("node.left", room === "cpu" ? cpuRequest(left) : memory(left))}</span>
+        ) : null}
       </span>,
     ]
   })

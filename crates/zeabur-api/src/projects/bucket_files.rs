@@ -578,7 +578,7 @@ fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
             return refuse(
                 Kind::Unavailable,
                 &format!(
-                    "The result of {what} is unknown. Check the destination and upload ID {id} before trying again."
+                    "The gateway didn't confirm {what}. Keep the original and compare it with the destination before retrying. Give the administrator upload ID {id}."
                 ),
                 "uploadUnknown",
                 &[("id", id)],
@@ -1309,11 +1309,11 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     Err(refuse(
         Kind::Unavailable,
         &format!(
-            "The copy result is unknown. The original was kept. Check {to} before trying again. {}",
-            problem.0.detail
+            "The gateway didn't confirm the copy. The original was kept. Compare {to} with {} before retrying. {}",
+            request.from, problem.0.detail
         ),
         "copyUnknown",
-        &[("to", to)],
+        &[("from", &request.from), ("to", to)],
     ))
 }
 

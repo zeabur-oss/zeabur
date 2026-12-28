@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
+import { translator } from "@/i18n"
+import { en } from "@/i18n/en"
 import type { Schemas } from "@/api/client"
 import {
+  deleteHint,
   diskOf,
   onlyServer,
   placeOf,
@@ -193,4 +196,11 @@ test("a larger size goes to every replica's disk that is still smaller", () => {
   const half = storage([longhorn], [claim("data-db-0", { capacity: "10Gi" }), growing])
   expect(smallerClaims(half, ["data-db-0", "data-db-1"], "20Gi")).toEqual(["data-db-0"])
   expect(smallerClaims(undefined, ["data-db-0"], "20Gi")).toEqual(["data-db-0"])
+})
+
+test("a storage class gives a default, not a promise about the bound volume", () => {
+  const t = translator(en)
+  expect(deleteHint(t, "Retain")).toContain("keeps files by default")
+  expect(deleteHint(t, "Delete")).toContain("deletes files by default")
+  expect(deleteHint(t, undefined)).toContain("reclaim policy")
 })

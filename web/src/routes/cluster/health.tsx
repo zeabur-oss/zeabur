@@ -16,7 +16,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { Section } from "@/routes/cluster/section"
 
 type ClusterHealth = Schemas.ClusterHealth
@@ -89,6 +89,14 @@ export function HealthSection() {
   )
 }
 
+export function leaseState(
+  t: Translate,
+  lease: Pick<Schemas.LeaderLease, "current" | "renewedAt">,
+) {
+  if (!lease.renewedAt) return t("cluster.leaseMissing")
+  return t(lease.current ? "cluster.leaseRenewed" : "cluster.leaseStale")
+}
+
 function Readiness({ health }: { health: ClusterHealth }) {
   const t = useT()
   const stale = health.leaders.filter((lease) => !lease.current)
@@ -125,7 +133,7 @@ function Readiness({ health }: { health: ClusterHealth }) {
                 {lease.component}
               </span>
               <span className="type-meta text-muted-foreground">
-                {t("cluster.leaseStale")} <Ago iso={lease.renewedAt} />
+                {leaseState(t, lease)} {lease.renewedAt && <Ago iso={lease.renewedAt} />}
               </span>
             </li>
           ))}
@@ -165,8 +173,7 @@ function CoverageText({ health }: { health: ClusterHealth }) {
                 {lease.component}
               </dt>
               <dd>
-                {lease.current ? t("cluster.leaseRenewed") : t("cluster.leaseStale")}{" "}
-                <Ago iso={lease.renewedAt} />
+                {leaseState(t, lease)} {lease.renewedAt && <Ago iso={lease.renewedAt} />}
               </dd>
             </div>
           ))}

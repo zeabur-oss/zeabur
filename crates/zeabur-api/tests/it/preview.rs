@@ -236,6 +236,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_roll_says_whether_the_serving_container_has_a_readiness_check() {
+        let probe = json!({"tcpSocket": {"port": 80}});
+        let side =
+            |probe: &Value| json!({"name": "side", "image": "side:1", "readinessProbe": probe});
+        let web = |probe: &Value| {
+            json!({"name": "web", "image": "web:1", "ports": [{"containerPort": 80}],
+                "readinessProbe": probe})
+        };
+        for (containers, ready) in [
+            (json!([side(&probe), web(&json!(null))]), false),
+            (json!([side(&json!(null)), web(&probe)]), true),
+            (json!([side(&probe)]), true),
+        ] {
+            let cluster = cluster("0");
+            cluster.update(|s| {
+                let deployment = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+                let spec = deployment
+                    .spec
+                    .as_mut()
+                    .unwrap()
+                    .template
+                    .spec
+                    .as_mut()
+                    .unwrap();
+                spec.containers = serde_json::from_value(containers.clone()).unwrap();
+            });
+            let preview =
+                preview(&cluster, json!([{"op": "restart", "workload": workload()}])).await;
+            assert_eq!(
+                preview["rollouts"][0]["readinessProbe"], ready,
+                "{containers}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_field_left_out_of_an_edit_is_listed_as_removed() {
         let yaml = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: shop}\nspec:\n  replicas: 1\n  strategy: {type: Recreate}\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers:\n      - name: app\n        image: example/app:1\n        resources: {requests: {cpu: 200m, memory: 128Mi}}\n        volumeMounts: [{name: cache, mountPath: /cache}]\n      volumes: [{name: cache, emptyDir: {}}]\n";
         let preview = preview(

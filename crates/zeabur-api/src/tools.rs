@@ -189,7 +189,7 @@ pub(crate) async fn client<'a>(
             OwnAccessError::Unavailable => (
                 "unavailable",
                 "problem.summary.toolsUnavailable",
-                "Zeabur could not check whether it can start a kubectl terminal.",
+                "Zeabur couldn't verify its permissions for pods and pods/exec to start a kubectl terminal.",
                 "Try again in a moment.",
                 "problem.unavailable.fix.tryAgainSoon",
             ),

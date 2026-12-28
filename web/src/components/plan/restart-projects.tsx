@@ -117,7 +117,10 @@ function ReviewRows({ data }: { data: Review }) {
     return {
       project,
       ...plan.preview,
-      rollouts: plan.preview.rollouts.map((r) => ({ ...r, workload: named(r.workload) })),
+      rollouts: plan.preview.rollouts.map((r) => ({
+        ...r,
+        workload: named(r.workload),
+      })),
       dataLoss: plan.preview.dataLoss.map((loss) => ({
         ...loss,
         workload: loss.workload && named(loss.workload),
@@ -125,7 +128,7 @@ function ReviewRows({ data }: { data: Review }) {
     }
   })
   const rollouts = previews.flatMap((p) => p.rollouts)
-  const intro = restartIntro(t, rollouts, data.targets)
+  const intro = restartIntro(t, data.targets)
   return (
     <>
       {intro ? <p>{intro}</p> : null}

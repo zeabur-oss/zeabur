@@ -1,3 +1,4 @@
+import { replaceEffects } from "@/model/replace-effects"
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import {
@@ -159,7 +160,7 @@ export function describe(
     return line
   }
   const consequence = consequenceOf(t, plan.risk, ask)
-  const risk = riskOf(t, plan.risk, ask, named)
+  const risk = riskOf(t, plan, ask, named)
   if (saysItsYaml(ask)) return { ...describeWritten(t, ask, plan), consequence, risk, more }
   const groups = groupsOf(t, ask, plan, podsOf, mountsOf)
   const { edits, outcomes } = groups
@@ -299,10 +300,12 @@ function reloaderSentence(
   { workloads, confirmed }: Extract<Schemas.PlanWarning, { type: "reloaderRestarts" }>,
   named: Named,
 ): string {
-  const key = confirmed ? "confirm.reloaderRestarts" : "confirm.reloaderMayRestart"
   return named(
     workloads.map((w) => w.name),
-    (names) => t(key, names, workloads.length),
+    (names) =>
+      confirmed
+        ? t("confirm.reloaderRestarts", names, workloads.length)
+        : t("warn.reloaderMayRestart", names),
   )
 }
 
@@ -409,7 +412,7 @@ const risks: Record<
 /** What several high-risk changes put at risk, one sentence per reason. */
 function riskOf(
   t: Translate,
-  risk: Schemas.Risk | undefined,
+  { risk, preview }: Plan,
   ask: Asked,
   named: Named,
 ): string | undefined {
@@ -417,8 +420,13 @@ function riskOf(
   const sentences = (risk?.reasons ?? []).flatMap(({ reason, workloads = [] }) => {
     const names = workloads.map((w) => w.name)
     switch (reason) {
-      case "interrupts":
-        return named(names, (list) => t("risk.interrupts", list, names.length))
+      case "interrupts": {
+        const affected =
+          preview?.rollouts.filter((r) => workloads.some((w) => same(w, r.workload))) ?? []
+        return affected.length === workloads.length
+          ? replaceEffects(t, affected, named).map((row) => row.title)
+          : named(names, (list) => t("restartAll.gap", list))
+      }
       case "scaleToZero":
         return named(names, (list) => t("risk.scaleToZero", list, names.length))
       default:
@@ -599,6 +607,7 @@ export function claimDataSaid(
         text: t("warn.claimDataRetained", warning.claim, warning.volume ?? ""),
         kept: true,
       }
+    case "Recycle":
     case "Delete":
       return {
         text: t("warn.claimDataDeleted", warning.claim, warning.volume ?? ""),

@@ -1,6 +1,7 @@
 // What a page says about one disk: how much room it has, where its data is, and which places a new
 // one can go. The server says what is known of a class and a claim; nothing here goes by their
 // names.
+import type { Translate } from "@/i18n"
 import type { Schemas } from "@/api/client"
 import { listItems } from "@/lib/status"
 import { parseQuantity } from "@/lib/amount"
@@ -16,6 +17,15 @@ import {
   type StorageClass,
 } from "@/model/storage"
 import { claimBehind, type VolumeFill } from "@/model/volume-use"
+
+export function deleteHint(t: Translate, policy?: string) {
+  if (policy === "Delete" || policy === "Retain")
+    return t("common.sentences", [
+      t("storage.defaultAfterDelete", policy === "Retain"),
+      t("disk.delete.hint"),
+    ])
+  return t("disk.delete.noPolicy")
+}
 
 type ClaimStorage = Schemas.ClaimStorage
 

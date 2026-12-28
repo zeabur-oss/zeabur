@@ -7,7 +7,7 @@ import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { UnreadKinds } from "@/components/refused"
 import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
 import { diskName, sharedServer, type ListedDisk, type ProjectDisk } from "@/model/project-disks"
@@ -119,7 +119,7 @@ function Unread({ read }: { read: ReturnType<typeof useProjectDisks> }) {
   return (
     <>
       {read.error ? <Problem error={read.error} /> : null}
-      <RefusedKinds errors={read.refusals} line />
+      <UnreadKinds errors={read.refusals} />
       {read.complete ? null : <p className="type-body text-secondary">{t("data.unread")}</p>}
     </>
   )

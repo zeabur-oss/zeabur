@@ -2,10 +2,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
-import { isUnread, type Schemas } from "@/api/client"
+import { isStatus, isUnread, type Schemas } from "@/api/client"
 import { componentUsersQuery } from "@/api/queries"
 import { Entry, FoldedRows, Sheet } from "@/components/section"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { claimObjectLink, databaseLink, objectStorageLink, serviceLink } from "@/lib/place"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
@@ -52,15 +52,19 @@ function UserLink({ user: { namespace, kind, name, database } }: { user: User })
   }
 }
 
-function Unread() {
+function Unread({ error }: { error: Error }) {
   const t = useT()
-  return <p className="type-body text-secondary">{t("components.usersUnread")}</p>
+  return (
+    <p className="type-body text-secondary">
+      {t(isStatus(error, 403) ? "components.usersDenied" : "components.usersUnread")}
+    </p>
+  )
 }
 
 export function ComponentUsers({ id }: { id: string }) {
   const t = useT()
   const read = useQuery(componentUsersQuery(id))
-  if (isUnread(read)) return <Unread />
+  if (isUnread(read)) return <Unread error={read.error} />
   const users = read.data?.items ?? []
   if (users.length === 0) return null
   return (
@@ -103,14 +107,22 @@ const wordOf = ({ kind, database }: User) =>
       ? words[kind]
       : "components.usedBy.objects"
 
+export function unknownUsers(t: Translate, id: string) {
+  return t(
+    id === "longhorn" || id === "local-path-provisioner"
+      ? "components.unknownDisks"
+      : "components.usersUnknown",
+  )
+}
+
 /** Who uses the component, before it goes; or that nothing tells. */
 export function UsedBy({ id }: { id: string }) {
   const t = useT()
   const users = useQuery(componentUsersQuery(id))
   const { data } = users
-  if (isUnread(users)) return <Unread />
+  if (isUnread(users)) return <Unread error={users.error} />
   if (!data) return null
-  if (!data.known) return <p className="type-body text-secondary">{t("components.usersUnknown")}</p>
+  if (!data.known) return <p className="type-body text-secondary">{unknownUsers(t, id)}</p>
   const [first] = data.items
   if (!first) return null
   return (

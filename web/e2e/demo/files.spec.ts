@@ -296,7 +296,7 @@ test("a kept image file can be restored at phone width", async ({ page }) => {
   const review = dialog(page, "Keep /app/package.json")
   await expect(review).toContainText("can't change it")
   await expect(review).toContainText("You can restore the original file in Files")
-  await expect(review).toContainText("one at a time")
+  await expect(review).toContainText("stay online while replicas are replaced")
   await expect(review).toContainText("password or key")
   await review.getByRole("button", { name: "Save and keep" }).click()
   await expect(page.getByText("Applied", { exact: true })).toBeVisible()
@@ -337,7 +337,9 @@ test("a stopped service can keep a secret without showing its contents", async (
   await page.keyboard.press("End")
   await page.keyboard.press("Enter")
   const review = dialog(page, "Keep /app/token")
-  await expect(review).toContainText("whether the image has a file")
+  await expect(review).toContainText(
+    "Files in the image can't be read while the service is stopped",
+  )
   await expect(review).toContainText("You can delete the file in Files")
   await expect(review).not.toContainText("keep-me-private")
   await review.getByRole("button", { name: "Save as a secret" }).click()

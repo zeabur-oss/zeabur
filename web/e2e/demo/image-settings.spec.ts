@@ -28,7 +28,7 @@ test("changing the web version clears /tmp without another confirmation", async 
   const version = page.locator("#images").getByRole("textbox", { name: "Version" })
   await version.fill("9.0.1")
   const bar = page.locator("[data-slot=draft-bar]")
-  await expect(bar).toContainText("Applying replaces the replicas one at a time and empties /tmp.")
+  await expect(bar).toContainText("Files in /tmp aren't kept.")
   const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
   await bar.getByRole("button", { name: "Apply", exact: true }).click()
   expect((await applied).ok()).toBe(true)

@@ -79,7 +79,7 @@ test("claims that could not be read are not reported as no disks", async ({ page
     await route.fulfill({ response, json: { ...(await response.json()), services: [] } })
   })
   await page.goto("/projects/blog/data")
-  await expect(page.getByRole("main")).toContainText("Couldn't read some disks")
+  await expect(page.getByRole("main")).toContainText("The disk list is incomplete")
   await expect(page.getByRole("main")).not.toContainText("This project has no disks")
 })
 

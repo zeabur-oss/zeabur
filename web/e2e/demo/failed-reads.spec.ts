@@ -272,7 +272,7 @@ test("Cluster waits for readiness and never says all clear alongside a failed ch
     leaders: [{ component: "kube-scheduler", current: false, renewedAt: "2026-10-26T01:00:00Z" }],
   }
   await page.clock.fastForward(31000)
-  await expect(page.getByText(/May have stopped, lease last renewed/)).toBeVisible()
+  await expect(page.getByText(/Stopped renewing, last renewed/)).toBeVisible()
   await expect(clear).toBeHidden()
   health = undefined
   await page.clock.fastForward(31000)

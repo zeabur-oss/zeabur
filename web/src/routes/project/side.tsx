@@ -427,18 +427,13 @@ function DomainList({
 function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
   const t = useT()
   return routes.map((route) => (
-    <p
-      key={route.name}
-      className="type-meta text-muted-foreground"
-      title={(route.errors ?? []).map(reasonOf).join("\n")}
-    >
-      {t(
-        "domains.unreadable",
-        route.name,
-        (route.errors ?? [])
-          .flatMap((e) => e.details?.causes?.map((c) => c.field ?? "") ?? [])
-          .join(", "),
-      )}
+    <p key={route.name} className="type-meta text-muted-foreground">
+      {t("domains.unreadable", route.name)}
+      {route.errors?.map((error, i) => (
+        <span key={i} className="block break-words" translate="no">
+          {reasonOf(error)}
+        </span>
+      ))}
     </p>
   ))
 }

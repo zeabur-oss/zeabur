@@ -172,7 +172,7 @@ export function problemWords(t: Translate, problem: YamlProblem): { is: string; 
     case "missingObject":
       return {
         is: t("yaml.missingObject", label(problem)),
-        hint: meant ?? t("yaml.missingHint"),
+        hint: meant ?? t(problem.kind === "Service" ? "yaml.missingService" : "yaml.missingHint"),
       }
   }
 }
