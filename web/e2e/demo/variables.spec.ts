@@ -17,7 +17,9 @@ test("a variable is added in the list and applied after one review", async ({ pa
   await panel.getByRole("textbox", { name: `Value of ${name}` }).press("Enter")
   await expect(panel.getByRole("textbox")).toHaveCount(0)
   await expect(page.getByText(`Add ${name}`, { exact: true })).toBeVisible()
-  await expect(page.getByText("Applying replaces the replicas one at a time.")).toBeVisible()
+  await expect(
+    page.getByText("requires at least one ready replica during replacement."),
+  ).toBeVisible()
 
   await page
     .locator("[data-slot=draft-bar]")

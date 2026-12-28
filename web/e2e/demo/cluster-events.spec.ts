@@ -54,7 +54,7 @@ test("an empty list says when not every event was read", async ({ page }) => {
   await page.goto("/cluster/events?q=Nothing")
   const main = page.getByRole("main")
   await expect(main).toContainText("None of the events that were read match")
-  await expect(main).toContainText("some may be missing")
+  await expect(main).toContainText("This read stopped at 5,000 events")
 })
 
 test("without the right to list events, the tab names it and the other tabs stay", async ({

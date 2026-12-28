@@ -6,13 +6,13 @@ import { AmountInput } from "@/components/amount-input"
 import { useDiskBackup } from "@/components/disks/backup"
 import { DiskFacts, Fact } from "@/components/disks/facts"
 import { FormField } from "@/components/form-field"
-import { useReplaceDowntime } from "@/components/plan/draft-words"
+import { useReplacement } from "@/components/plan/draft-words"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { SettingDrawer } from "@/components/setting-rows"
 import { kindWord } from "@/components/storage-class"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
-import type { Disk } from "@/model/disk"
+import { deleteHint, type Disk } from "@/model/disk"
 import type { Service } from "@/model/service"
 import { someGrow, type ProjectStorage } from "@/model/storage"
 import type { VolumeProblem, VolumeRow } from "@/model/volume-edit"
@@ -80,7 +80,7 @@ export function DiskEdit({
 }) {
   const t = useT()
   const { disk, project, service } = shown
-  const downtime = useReplaceDowntime(project, { kind: service.kind, name: service.name })
+  const replacement = useReplacement(project, { kind: service.kind, name: service.name })
   return (
     <SettingDrawer
       title={diskName(shown)}
@@ -98,7 +98,7 @@ export function DiskEdit({
             <SizeField disk={disk} storage={storage} value={value} problem={problem} set={set} />
             <DiskPathField
               row={value}
-              hint={t("disk.moveHint", downtime)}
+              hint={t("common.sentences", [t("disk.moveHint"), replacement?.line])}
               problem={problem}
               set={set}
             />
@@ -122,7 +122,7 @@ export function DiskEdit({
                   </Leave>
                 ) : null}
                 {onDelete ? (
-                  <Leave hint={t("disk.delete.hint")}>
+                  <Leave hint={deleteHint(t, disk.storageClass?.reclaimPolicy)}>
                     <Button
                       type="button"
                       variant="secondary-destructive"
@@ -243,7 +243,7 @@ export function Kept({ disk: { claims, storageClass } }: { disk: Disk }) {
           {t("storage.option", kindWord(t, storageClass), storageClass.name, storageClass.default)}
           {reclaimPolicy === "Delete" || reclaimPolicy === "Retain" ? (
             <span className="block text-secondary">
-              {t("storage.dataAfterDelete", reclaimPolicy === "Retain")}
+              {t("storage.defaultAfterDelete", reclaimPolicy === "Retain")}
             </span>
           ) : null}
         </Fact>

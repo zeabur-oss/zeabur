@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { isUnread, shownData, type Schemas } from "@/api/client"
 import { releasesQuery, taskRunsQuery } from "@/api/queries"
 import { Activity, useStops, type Happened } from "@/components/activity"
+import { buildReadHint } from "@/components/refused"
 import { More } from "@/components/bits"
 import { useSentence, useT } from "@/i18n"
 import { capitalized } from "@/lib/format"
@@ -30,7 +31,8 @@ export function ServiceActivity({ project, service, onTab, className }: Shown) {
   const { items = [], repositories = {} } = shownData(releases) ?? {}
   const { builds } = useServiceBuilds(project, service)
   const words = useDeploymentWords(builds, repositories)
-  const missing = builds.incomplete && service.buildSources ? t("builds.incomplete") : undefined
+  const missing =
+    builds.incomplete && service.buildSources ? buildReadHint(t, builds.errors) : undefined
   const failing = statusOf(service).health === "fail"
   const stops = useStops(project, service, service.pods, { failing })
   const back = useGoBack(project, service).plan?.changes.find((c) => c.op === "rollback")

@@ -161,7 +161,8 @@ export const zhCN: Messages = {
     "项目可以设置所有服务加起来能预留的上限：CPU、内存、副本或对象的数量。变更如果会超过上限，集群就会拒绝，与你的权限无关。",
   "problemPage.rule.policy-denied":
     "集群可以用自己的策略检查每一项变更，由 admission webhook 或策略引擎执行。策略拒绝变更时会说明原因，不论你有什么权限，结果都一样。",
-  "problemPage.rule.not-found": "要找的内容不在集群中：页面读取之后，可能已有人删除或重命名。",
+  "problemPage.rule.not-found":
+    "这个项目已经不在集群里，可能被删除或改名。返回列表查看现有的项目。",
   "problemPage.rule.log-unavailable":
     "集群只保留容器这一次与上一次运行的日志，而且只在副本还存在时保留。从未写出的日志，或副本已经不在的日志，都无法读取。",
   "problemPage.rule.conflict":
@@ -305,7 +306,7 @@ export const zhCN: Messages = {
   "clusterEvents.kept": "Kubernetes 只保留约 1 小时的事件。",
   "clusterEvents.newest": (shown, total) =>
     `共 ${total} 条事件，这里列出最新的 ${shown} 条。缩小筛选范围可以找到更早的事件。`,
-  "clusterEvents.partial": "集群的事件超过 5,000 条，超出一次能读取的上限，可能有遗漏。",
+  "clusterEvents.partial": "这次只读取了 5,000 条事件。要查某个服务的事件，打开服务的“概览”。",
   "cluster.settings": "设置",
   "cluster.github": "GitHub",
   "cluster.endOfLife": "已停止支持",
@@ -327,15 +328,18 @@ export const zhCN: Messages = {
   "cluster.attEolSoon.why": "之后就不再收到安全修复。",
   "cluster.attEol.fix": "升级到仍受支持的次版本。",
   "cluster.attSkewMany": (n) => `${n} 台服务器的 kubelet 超出支持的版本差距`,
-  "cluster.attSkew.why": "Kubernetes 不支持这种组合，上面的副本可能出错。",
+  "cluster.attSkew.why": "Kubernetes 不支持这个版本组合。",
   "cluster.attSkew.fix": "让 kubelet 和控制平面使用相同的次版本。",
   "cluster.attComponents": (n) => `${n} 个组件比已测试的版本旧`,
   "cluster.attComponent.why": "仍可运行，但 Zeabur 开源版测试时使用的是较新版本。",
   "cluster.attComponent.fix": "到“组件”升级。",
   "cluster.versionOf": (version, tested) => `${version}，已测试 ${tested}`,
   "cluster.showMembers": (n) => `显示全部 ${n} 个`,
-  "cluster.notChecked": "集群有些部分无法检查，那里的问题不会列出来。",
-  "cluster.partlyChecked": "集群有些部分无法检查，可能还有其他事项。",
+  "cluster.notChecked": "集群状态未更新。刷新页面查看最新问题。",
+  "cluster.readDenied": (source) => `${source}（无权读取）`,
+  "cluster.whatProblems": "集群问题",
+  "cluster.partlyChecked": (sources) =>
+    `${latinStart(sources)}${sources}${latinEnd(sources)}读取失败，这里还没列出相关的问题。刷新后重试。`,
   "cluster.cannotCheck": "无法检查：无法连接到集群。",
   "cluster.notRead": "未读取：无法连接到集群。",
   "cluster.apiServer": "Kubernetes API",
@@ -343,13 +347,14 @@ export const zhCN: Messages = {
   "cluster.apiReady": "就绪",
   "cluster.apiFailing": (n: number) => `${n} 项检查未通过`,
   "cluster.apiCheckFailed": "未通过",
-  "cluster.apiUnknown": "未知：无法读取 API 服务器的就绪状态。",
+  "cluster.apiUnknown": "无法读取 API 服务器的就绪状态。刷新后重试。",
   "cluster.apiCovers": (n: number) =>
     `就绪状态来自响应这次请求的那台 API 服务器，共 ${n} 项检查。集群有多台 API 服务器时，其他几台不会显示在这里。`,
   "cluster.apiLeases": "调度器和控制器管理器另外检查：租约最近有续约，就表示仍在运行。",
   "cluster.apiNotCovered": "这里不检查调度器和控制器管理器。",
   "cluster.leaseRenewed": "运行中，上次续约",
-  "cluster.leaseStale": "可能已停止，上次续约",
+  "cluster.leaseMissing": "没有续约记录",
+  "cluster.leaseStale": "已停止续约，上次续约",
   "node.diskDocs": "如何释放空间",
   "node.diskDocsAnchor": "常见问题",
   "node.cordoned": (n, node) => (n === 1 ? `${node} 维护中` : `${n} 台服务器维护中`),
@@ -357,8 +362,8 @@ export const zhCN: Messages = {
   "node.cordoned.fix": "维护完成后，到服务器的页面结束维护。",
   "node.wrong": (n, node) => (n === 1 ? `${node} 需要处理` : `${n} 台服务器需要处理`),
   "node.noRoom": (n, node) =>
-    n === 1 ? `${node} 可能放不下新的副本` : `${n} 台服务器可能放不下新的副本`,
-  "node.noRoom.fix": "调低上面服务的预留量，或增加服务器。",
+    `${n === 1 ? node + latinEnd(node) : n + " 台服务器"}的资源大多已被预留`,
+  "node.noRoom.fix": "调低服务的预留量或添加服务器，才能放下新的副本。",
   "node.facts": (facts) => `${facts.join("，")}。`,
   "node.also": (facts) => `另外，${facts.join("，")}。`,
   "node.words": (words) => words.join("，"),
@@ -420,7 +425,7 @@ export const zhCN: Messages = {
   "addServer.revoke.how": "运行第 2 步显示的撤销命令。如果不撤销，令牌会在 1 小时后失效。",
   "addServer.stay": "运行中的服务会留在原来的服务器",
   "addServer.stay.how": (name) => `新的副本可以使用 ${name}。重启服务时，副本也可能移过去。`,
-  "addServer.loss": "一台服务器停机时，服务仍可能中断",
+  "addServer.loss": "让服务在一台服务器停机时继续运行",
   "addServer.loss.how":
     "要降低风险，让至少 2 个副本在不同的服务器上运行，并在另一台服务器上保留一份磁盘副本。",
   "server.noNew": "不会放入新的副本",
@@ -430,13 +435,14 @@ export const zhCN: Messages = {
   "server.placed": "分配到这台服务器的服务",
   "server.services": "运行中的服务",
   "server.services.ownProjects": "只显示你能打开的项目中的服务。",
-  "server.services.partial": "集群的副本太多，一次读不完，可能漏掉部分服务。",
+  "server.services.partial": "副本数超过单次读取上限。打开项目页查看项目里的服务。",
   "server.services.components": "集群组件",
   "server.services.close": "接近上限",
   "server.services.limits": "调整资源上限",
-  "server.services.mayRestart": "其他服务器上的副本也可能一起重启。",
+  "server.services.mayRestart": (names) => `${names} 在所有服务器上的副本都会重新启动。`,
   "server.services.elsewhere": (names) => `${names} 在其他服务器上的副本也会一起重启。`,
-  "server.services.unknown": (names) => `无法确认 ${names} 是否已重启。`,
+  "server.services.unknown": (names) =>
+    `没有收到 ${names} 的重新启动结果。到“部署记录”查看，没有新的重新启动时再重试。`,
   "server.replicasOf": (here, total) => `${here} / ${total}`,
   "server.replicasHere": (here, total) => `共 ${total} 个副本，${here} 个在这台服务器`,
   "server.settings": "设置",
@@ -521,9 +527,11 @@ export const zhCN: Messages = {
   "node.bytesOf": (amount, whole) => `${amount} / ${whole}`,
   "node.atMost": (n) => `最多 ${n} 个`,
   "node.reservedRoom": "已预留",
-  "node.reservedRoom.note": "全部预留之后，新的副本要等到有空间。",
+  "node.left": (amount) => `还可预留 ${amount}`,
+  "node.reservedRoom.note": "剩余的 CPU 和内存都要能满足新副本的预留需求。",
   "node.word.ok": "运行中",
-  "node.word.noRoom": "可能放不下新的副本",
+  "node.word.noRoom": (resource, percent) =>
+    percent === undefined ? `${resource} 预留量较高` : `${resource} 已预留 ${percent}%`,
   "unreachable.title": (name) => `无法连接到 ${name}`,
   "unreachable.zeabur": "Zeabur 开源版没有响应",
   "unreachable.lastHeard": "上次响应",
@@ -616,9 +624,9 @@ export const zhCN: Messages = {
   "clusterUsage.noServices": "这个项目没有可显示用量的服务。",
   "clusterUsage.servicesUnreadable": "无法读取这个项目的服务。",
   "clusterUsage.unknown.not-installed":
-    "无法得知实际用量：没有安装 metrics-server。下方列出副本的预留量。",
+    "集群未安装 metrics-server，表中显示的是副本预留量。安装后可查看实际用量。",
   "clusterUsage.unknown.failed":
-    "无法得知实际用量：metrics-server 没有响应。下方列出副本的预留量。",
+    "metrics-server 没有响应，表中显示的是副本预留量。刷新页面重新获取实际用量。",
   "clusterUsage.unknown.refused": "下方列出副本的预留量。",
   "clusterUsage.whatUsage": "副本的用量",
   "clusterUsage.whatPods": "每个 Namespace 的用量",
@@ -652,7 +660,7 @@ export const zhCN: Messages = {
   "maint.off.noMajority": (node) =>
     `负责管理集群的服务器需要过半数保持运行。少了 ${node} 就不够，Zeabur 开源版也可能无法打开。`,
   "maint.off.serversNotChecked": (node) =>
-    `如果是，${node} 停机时无法打开 Zeabur 开源版，也无法部署。`,
+    `如果 ${node} 是最后一台控制平面服务器，关机后就无法部署服务或打开 Zeabur 开源版。`,
   "maint.affects": "这台服务器上的服务",
   "maint.affects.none": "这台服务器上没有服务。",
   "maint.checking": "正在检查上面的服务",
@@ -675,7 +683,8 @@ export const zhCN: Messages = {
     `试运行不会迁移任何副本。终端会列出不能迁移的副本和原因，但不会检查其他服务器放不放得下。看完后再${maintained ? "从服务器菜单选一次“迁移副本”" : "点一次“维护”"}，就能用同样的选项继续。`,
   "maint.waiting": "有副本找不到可以运行的服务器，Kubernetes 返回的原因：",
   "maint.waiting.view": "查看服务",
-  "maint.waiting.partial": "集群的副本太多，没有全部读完，可能还有其他副本找不到可以运行的服务器。",
+  "maint.waiting.partial":
+    "副本数超过单次读取上限。移除服务器前，先到各项目查看还有哪些副本在等待调度。",
   "maint.command": "会在 kubectl 终端中运行",
   "maint.options": "修改选项",
   "maint.remove": "移除服务器",
@@ -701,8 +710,9 @@ export const zhCN: Messages = {
   "maint.warn.fewControlPlanes": (n) =>
     `移除后只剩 ${n} 台控制平面服务器。少于三台时，只要再有一台故障，控制平面就会停止运行。`,
   "maint.warn.serversNotChecked":
-    "无法读取集群的服务器。这台可能是唯一的服务器，或最后一台控制平面服务器。",
-  "maint.warn.dataNotChecked": "无法确认有没有数据只在这台主机上，移除后可能会丢失。",
+    "服务器列表读取失败。如果这是最后一台控制平面服务器，移除后集群会停止工作。刷新后重试。",
+  "maint.warn.dataNotChecked":
+    "副本或磁盘列表读取失败，所以没有列出会随这台服务器丢失的数据。刷新后重试。",
   "maint.warn.podsLeft": (n) => `这台服务器上还有 ${n} 个副本。`,
   "maint.warn.localDisks": (disks) =>
     `磁盘 ${listZh("zh-CN", disks)} 只在这台主机上。移除后，使用${disks.length === 1 ? "这个" : "这些"}磁盘的服务无法在其他服务器启动。`,
@@ -801,7 +811,8 @@ export const zhCN: Messages = {
   "deletion.dataDeleted": "里面的数据会一起删除",
   "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的数据会一起删除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的数据会留在集群。`,
-  "deletion.dataUnknown": (s) => `读不到 ${s} 的设置，数据可能会一起删除。`,
+  "deletion.dataUnknown": (s) =>
+    `无法读取 ${s} 的存储配置。如果磁盘的回收策略是 Delete，删除项目也会删除文件。先把文件复制到其他位置。`,
   "deletion.config": "域名、变量和机密变量",
   "deletion.configHint": "无法再通过这些域名连接到项目。",
   "deletion.backUpFirst": "先备份一次",
@@ -843,7 +854,6 @@ export const zhCN: Messages = {
   "deleting.left": (count) => `还剩 ${count} 个对象`,
   "deleting.slow": "删除项目花的时间比平时长。",
   "deleting.held": "还在清理",
-  "deleting.wait": "清理通常会自行完成，多等待一段时间更稳妥。",
   "deleting.heldUnread": "你没有权限查看还在清理的对象。请集群管理员打开这个页面查看。",
   "deleting.stuck": "如果一直无法完成",
   "deleting.forceHint": "强制删除会跳过清理。集群外的云盘和备份可能会留下来，需要自行移除。",
@@ -904,7 +914,8 @@ export const zhCN: Messages = {
   "attention.moreOf": (n) => `再显示 ${n} 个服务`,
   "events.warningsCount": (n) => `${n} 条警告`,
   "domains.filter": "筛选域名",
-  "domains.unreadable": (route, fields) => `无法确认 ${route} 使用哪些域名。无法读取 ${fields}。`,
+  "domains.unreadable": (route) =>
+    `未能读取 ${route} 的域名。到“Kubernetes 对象”按下方错误提示修正路由配置。`,
   "domains.noMatch": "没有匹配的域名。",
   "storage.other": "其他磁盘",
   "storage.size": "容量",
@@ -1015,7 +1026,8 @@ export const zhCN: Messages = {
   "builds.agent.freshHint":
     "每次构建都会请模型重写 Dockerfile，并消耗 token。关闭时沿用已保存的 Dockerfile。",
   "builds.deploy": "部署最新镜像",
-  "builds.incomplete": "构建记录不完整，服务状态可能未反映最新的构建结果。",
+  "builds.denied": (resources) => `无权读取构建记录。请项目管理员授予 list ${resources} 权限。`,
+  "builds.incomplete": "构建记录没有读全。打开“部署记录”并刷新，查看最近一次构建的结果。",
   "builds.choose": "选择来源",
   "builds.changeChoice": "改用其他来源",
   "builds.chooseTitle": (name) => `为 ${name} 选择来源`,
@@ -1292,7 +1304,7 @@ export const zhCN: Messages = {
   "domain.unknown": "尚未确认",
   "domain.dns.elsewhere": (list) =>
     `DNS 指向 ${list}，而不是这个集群。如果前面有 CDN 或代理，这是正常的，否则请修改记录。`,
-  "domain.dns.unknown": "无法从集群查询这个域名。",
+  "domain.dns.unknown": "集群没有拿到 DNS 查询结果。稍后重新检查域名。",
   "domain.sslipName": (list) =>
     `这个名称解析到 ${list}，而不是这个集群，因为 sslip.io 会把 IP 地址前面紧挨着的数字也读成地址。让那一段名称以英文字母结尾，或把 IP 地址中的点换成“-”，例如 203-0-113-7.sslip.io。`,
   "domain.addRecord": "在你的 DNS 服务商处添加这条记录：",
@@ -1332,7 +1344,8 @@ export const zhCN: Messages = {
   "domain.result.stillMissing": "刚刚检查过，还找不到记录。新记录可能需要几分钟才会生效。",
   "domain.result.notYet": "DNS 记录还没指向这个集群。",
   "domain.result.elsewhere": (list) => `域名目前指向 ${list}。`,
-  "domain.result.unclear": (list) => `域名指向 ${list}。无法确认是否指向这个集群。`,
+  "domain.result.unclear": (list) =>
+    `域名目前指向 ${list}。在浏览器打开域名，看到你的服务就说明设置正确。`,
   "domain.result.found": "已找到记录，域名指向这里。",
   "net.actionsFor": (host) => `${host} 的操作`,
   "net.menu.edit": "修改域名",
@@ -1687,7 +1700,7 @@ export const zhCN: Messages = {
   "data.delete": "删除",
   "data.filter": "筛选磁盘",
   "data.noMatch": "没有匹配的磁盘",
-  "data.unread": "无法读取部分磁盘，这里可能没有列出所有磁盘。",
+  "data.unread": "磁盘列表不完整，上面列出了读取失败的原因。刷新后重试。",
   "data.none": "这个项目没有磁盘",
   "data.noneHint": "服务需要保留文件时，在该服务的“设置”中添加磁盘。",
   "data.change": (service) => `修改 ${service} 的磁盘`,
@@ -1707,12 +1720,7 @@ export const zhCN: Messages = {
         ? "之后可以扩容，不能缩小。"
         : "之后无法修改容量，直接输入所需容量。",
   "disk.pathHint": "应用写入这个文件夹的文件，会保存到这个磁盘。",
-  "disk.moveHint": (downtime) =>
-    downtime === void 0
-      ? "应用存放文件的文件夹。"
-      : downtime
-        ? "应用存放文件的文件夹，变更时服务会短暂中断。"
-        : "应用存放文件的文件夹，变更时会逐一更换副本。",
+  "disk.moveHint": "应用存放文件的目录。",
   "disk.about": (parts) => parts.join("，"),
   "disk.changed": (changes) => `已修改${changes}`,
   "disk.volumeName": "YAML 里的名称",
@@ -1774,13 +1782,15 @@ export const zhCN: Messages = {
   "disk.option.other": (by) => `由 ${by} 提供`,
   "disk.option.otherHint": "数据的保存方式由这个存储服务决定。",
   "disk.new.happens": "添加时会发生的事",
-  "disk.new.interrupts": (service) => `${service} 会短暂中断`,
-  "disk.new.rolls": (service) => `${service} 会逐一更换副本`,
   "disk.new.empty": (path) => `新磁盘是空的，${path ? `${path} ` : "这个路径"}原有的文件不会搬过去`,
   "disk.new.shared": "容量没有单独的上限，和服务器上的其他数据共用空间",
   "disk.new.sameServer": (n) => `${n} 个副本共用这个磁盘，因此都要在同一台服务器上运行`,
   "disk.delete": "删除磁盘",
-  "disk.delete.hint": "里面的文件可能会一起删除，检查变更时会说明是否保留。",
+  "storage.defaultAfterDelete": (kept) =>
+    kept ? "这个存储类默认保留文件。" : "这个存储类默认删除文件。",
+  "disk.delete.noPolicy":
+    "无法读取这个磁盘的回收策略，文件可能会一起删除。要保留文件，请先复制出来。",
+  "disk.delete.hint": "下一步会列出文件是否保留。",
   "disk.delete.title": (disk) => `删除 ${disk}`,
   "disk.delete.withoutPod": "已停止的服务和没在运行的定时任务都不会有 Pod，但可能还需要这个磁盘。",
   "disk.delete.unused": (service, path) => `${service} 之后无法读取 ${path} 中的文件。`,
@@ -2025,8 +2035,11 @@ export const zhCN: Messages = {
   "crowdsec.reason.tool": "使用已知的攻击工具",
   "crowdsec.reason.flood": "发送过多请求",
   "components.users": "正在使用",
-  "components.usersUnread": "无法读取哪些服务正在使用。",
-  "components.usersUnknown": "无法确认哪些服务正在使用。",
+  "components.usersDenied": "你没有权限查看哪些服务在使用这个组件。请集群管理员移除。",
+  "components.usersUnread": "无法读取哪些服务在使用这个组件。刷新后重试。",
+  "components.unknownDisks":
+    "有些磁盘找不到对应的存储驱动。如果它们使用这个组件，移除后服务会读不到文件。",
+  "components.usersUnknown": "这个组件不会报告哪些服务在使用。移除后，用到它的服务会失去这项功能。",
   "components.usedBy.services": (n) => `${n} 个服务正在使用`,
   "components.usedBy.databases": (n) => `${n} 个数据库正在使用`,
   "components.usedBy.disks": (n) => `${n} 个磁盘正在使用`,
@@ -2067,7 +2080,8 @@ export const zhCN: Messages = {
   "components.chart.check.gone": "重新安装，就能看到失败原因。",
   "components.chart.check.unreadable": "查看日志找出原因，再重新安装。",
   "components.chart.check.other": "查看日志找出原因，再重新安装。",
-  "components.chart.outsideNext": "组件可能已经恢复运行。重新安装会再写入 Zeabur 开源版的设置。",
+  "components.chart.outsideNext":
+    "组件恢复运行后就不用重新安装。重新安装会应用 Zeabur 开源版的设置。",
   "settings.homepage": "主页",
   "settings.opensInNewTab": "（在新标签页打开）",
   // 对象与 YAML
@@ -2162,7 +2176,7 @@ export const zhCN: Messages = {
   "apiTokens.noProjectRoles":
     "集群没有项目角色，令牌无法获得任何角色。请联系集群管理员，用 memberRoles.enabled=true 升级 Helm chart。",
   "apiTokens.lifetime": "有效期",
-  "apiTokens.lifetimeHint": "集群可能限制得更短，列表会显示实际的过期时间。",
+  "apiTokens.lifetimeHint": "这里填写申请的有效期。集群签发令牌后，列表会显示实际到期时间。",
   "apiTokens.lasts": (seconds: number) =>
     seconds < 86_400
       ? `${seconds / 3600} 小时`
@@ -2291,14 +2305,13 @@ export const zhCN: Messages = {
   "project.andWholeProject": "整个项目",
   "project.lastRun": (time) => `上次尝试备份：${time}`,
   "services.moreDomains": (n) => `另有 ${n} 个域名`,
-  "restartAll.warning": "部分服务可能会短暂中断。",
-  "restartAll.recreate": "所有副本停止后才会启动新副本。",
-  "restartAll.one": "只有一个副本，替换时可能暂时无法连接。",
-  "restartAll.node": "替换时，服务器上可能暂时没有可用的副本。",
-  "restartAll.gap": "新副本就绪前，最后一个旧副本可能已经停止。",
+  "restartAll.recreate": (names) => `${names} 会先停止所有副本。新副本就绪前，服务会中断。`,
+  "restartAll.one": (names) => `${names} 只有一个副本，更换时服务会中断到新副本就绪。`,
+  "restartAll.node": (names) =>
+    `${names} 会在每台服务器上先停止旧副本，再启动新副本。这段时间该服务器上的服务会中断。`,
+  "restartAll.gap": (names) => `${names} 的更新策略允许同时停止所有副本，更换时服务会中断。`,
   "restartAll.scratch": (names) => `${names} 的临时文件会删除`,
   "restartAll.scratchPaths": (paths) => `${paths} 里的文件不会保留。`,
-  "restartAll.interrupts": (names) => `${names} 可能短暂中断`,
   "serviceMenu.usage": "查看用量",
   "serviceMenu.moveHint": "只会修改分组，服务会继续运行。",
   "serviceMenu.move": "移至分组",
@@ -2320,7 +2333,10 @@ export const zhCN: Messages = {
   "serviceMenu.hidden": (n) => `（${n} 个未显示）`,
   "serviceMenu.skipped": (name) => `${name} 不会重启`,
   "serviceMenu.failed": (name) => `${name} 未能重启。`,
-  "restartAll.rolling": (name) => `${name} 会逐步替换副本`,
+  "restartAll.noCheck": (names) => `${names} 没有设置就绪检查。新副本启动时，部分请求可能失败。`,
+  "restartAll.checked": (names) => `${names} 会等新副本就绪才停止旧副本。`,
+  "restartAll.idle": (names) => `${names} 目前是 0 个副本，下次启动时才会使用新设置。`,
+  "restartAll.rolling": (names) => `${names} 会分批更换副本，过程中至少有一个副本在运行。`,
   "projectSettings.restartAll": "重启所有服务",
   "projectSettings.shown": "显示为项目",
   "projectSettings.remove": "从 Zeabur 开源版移除",
@@ -2467,7 +2483,8 @@ export const zhCN: Messages = {
   "yaml.notAllowed": (field, value) => `${field} 不能填 ${value}`,
   "yaml.allowed": (values) => `可以填 ${values}`,
   "yaml.missingObject": (what) => `这个项目没有 ${what}`,
-  "yaml.missingHint": "创建它之前，副本可能无法启动。",
+  "yaml.missingService": "Ingress 无法把流量转发到这个 Service。改用已有的名称，或先创建 Service。",
+  "yaml.missingHint": "依赖这个对象的容器无法启动。改用已有的名称，或先创建对象。",
   "yaml.refused": "集群拒绝了这项变更",
   "yaml.at": (what, line) => `${what} 第 ${line} 行`,
   "yaml.type.string": "文字",
@@ -2659,7 +2676,6 @@ export const zhCN: Messages = {
   "plan.cost.dataStays": (n) =>
     n === 1 ? "磁盘上的数据会保留。" : `有磁盘的 ${n} 个服务，数据都会保留。`,
   "plan.cost.undo": "应用后，可点击“撤销”调回原来的副本数。",
-  "risk.interrupts": (names) => `${names} 替换副本时可能短暂中断。`,
   "risk.scaleToZero": (names) => `${names} 会停止，在再次调高副本数之前不会提供服务。`,
   "risk.deletesKeys": "删除的值无法在这里恢复。",
   "risk.rollback": "目标版本之后对镜像、变量、资源等设置的变更都会撤销。",
@@ -2684,7 +2700,8 @@ export const zhCN: Messages = {
     "其中有 Kubernetes 自己的删除保护设置（finalizer），负责处理的控制器仍在运行。这些设置通常是因为还有副本在使用磁盘，或服务器已停止运行，才没有移除。先处理副本或服务器。直接移除这些设置可能会留下 PersistentVolume 或磁盘。",
   "warn.restartNeeded": (names: string) => `重启后才会生效：${names}。`,
   "warn.reloaderRestarts": (names: string) => `Reloader 会重启 ${names}。`,
-  "warn.reloaderMayRestart": (names: string) => `如果这个集群运行了 Reloader，就会重启 ${names}。`,
+  "warn.reloaderMayRestart": (names) =>
+    `集群有运行 Reloader 时，${names} 会自动重新启动。没有的话，重新启动服务才会使用新的值。`,
   "warn.someNodes": (name: string, others: string, selected: boolean) =>
     selected
       ? `${name} 无法在这个集群的 ${others} 服务器上运行，副本只会调度到其他服务器。`
@@ -2697,16 +2714,16 @@ export const zhCN: Messages = {
     `${host} 只有 HTTP。管理员指定 cert-manager 的签发者后，新域名会使用 HTTPS。`,
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
-  "warn.nodeCapacityUnknown": "无法读取服务器，所以没有和最大的服务器比对构建上限。",
-  "warn.buildsUnknown": "无法确认这个服务有没有构建设置",
-  "warn.buildsUnknownHint":
-    "你没有权限查看这个项目的所有构建，所以这个服务的构建设置可能会留下。如果有留下，请集群管理员删除。",
+  "warn.nodeCapacityUnknown":
+    "服务器列表读取失败，没有比对构建上限。上限超过最大的服务器时，构建会一直等待。",
+  "warn.buildsUnknown": "没有列出全部构建的权限",
+  "warn.buildsUnknownHint": "这个服务的构建设置可能会留下。请集群管理员删除留下的内容。",
   "warn.gatewaysUnknown":
-    "无法读取 Gateway，请确认这个域名使用的 Gateway 有监听器（listener）可以接收它的流量。",
-  "warn.builderRoleUnknown": "无法确认 Zeabur Builder 的权限，这次会保持原样。",
+    "Gateway 读取失败，没有检查它是否接收这个域名。应用后在浏览器打开域名，就能知道是否能访问。",
+  "warn.builderRoleUnknown": "无法读取 Zeabur Builder 目前的权限，所以这次保持不变。",
   "warn.buildsPermissionDenied": "需要管理员允许这个项目构建。",
   "warn.networkPolicyUnknown":
-    "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
+    "Namespace 读取失败，所以这次不会加入网络隔离，其他项目可以访问这里的服务。刷新后重试，就能加入隔离。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 读取配置文件或机密变量：回滚不会改动这些内容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -2728,14 +2745,14 @@ export const zhCN: Messages = {
   "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选。`,
   "warn.staysDatabase": (object: string, database: string) =>
     `保留${latinStart(object)}${object}：${database} 仍在使用。`,
-  "warn.madeUnlisted":
-    "你没有权限列出为这个数据库创建的所有对象，部分对象可能留下。请集群管理员删除剩下的对象。",
+  "warn.madeUnlisted": (resources, label) =>
+    `无权列出 ${resources}。删除数据库后，请集群管理员在项目的命名空间运行 kubectl get ${resources} -l ${label}，找出剩余对象。`,
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}。`,
   "warn.claimDataDeleted": (claim: string, _volume: string) => `磁盘 ${claim} 里的文件会一起删除。`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
     `磁盘 ${claim} 里的文件不会删除，会以 ${volume} 留在集群中，直到管理员移除。`,
-  "warn.claimDataUnlessRetained": (claim: string) =>
-    `磁盘 ${claim} 里的文件会一起删除。如果集群设置为保留，管理员还能恢复文件。`,
+  "warn.claimDataUnlessRetained": (claim) =>
+    `无法读取磁盘 ${claim} 的回收策略。除非策略是 Retain，文件会一起删除。要保留文件，请先复制出来。`,
   "warn.stillUsed": (name: string, names: string) =>
     `${names} 仍在读取 ${name}：删除后，新的副本无法启动。`,
   "warn.claimStillMounted": (name: string, names: string) =>
@@ -2746,8 +2763,7 @@ export const zhCN: Messages = {
   // 确认
   "confirm.restartRoot": (name) =>
     `${name} 的副本会逐个重启，主副本最后。只有一个副本的数据库在重启时会暂停服务。`,
-  "confirm.rolling": (name) => `${name} 的副本会逐个替换。`,
-  "confirm.interrupted": (name) => `${name} 替换副本时可能短暂中断。`,
+  "confirm.rolling": (name) => `${name} 会更换副本。`,
   "confirm.env": (removed, added, changed, service) =>
     `在 ${service} ${[removed && `移除 ${removed}`, changed && `修改 ${changed}`, added && `添加 ${added}`].filter(Boolean).join("，")}。`,
   "confirm.data": (removed, added, changed, kind, name) =>
@@ -2755,8 +2771,6 @@ export const zhCN: Messages = {
   "confirm.keepsOld": (names) => `${names} 在重启前仍使用旧值。`,
   "confirm.readersKeepOld": (names, object) => `${names} 读取 ${object}，在重启前仍使用旧值。`,
   "confirm.reloaderRestarts": (names) => `随后 Reloader 会用新的值重启 ${names}。`,
-  "confirm.reloaderMayRestart": (names) =>
-    `${names} 已设置由 Reloader 重启。无法确认这个集群是否运行了 Reloader。`,
   "confirm.configReloadOn": (name) =>
     `${name} 读取的配置文件或机密变量变更时会自动重启。现在不会重启。`,
   "confirm.securityRestricted": (name) =>
@@ -3263,7 +3277,7 @@ export const zhCN: Messages = {
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}没有规则限制谁可以连接`,
   "gap.why.store-open": "里面存有每个项目的指标或日志",
   "gap.title.store-policy": (who) => `${who}${latinEnd(who)}的连接规则和默认不同`,
-  "gap.why.store-policy": "请确认谁可以连接，里面存有每个项目的指标或日志",
+  "gap.why.store-policy": "这里存放各项目的指标或日志。连接规则决定哪些来源能访问它。",
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}没有备份`,
   "gap.why.volume-without-backup": "磁盘损坏或误删数据时无法还原",
   "gap.nodeWarnings": (n) => `查看 ${n} 个警告`,
@@ -3372,7 +3386,7 @@ export const zhCN: Messages = {
   "findings.suspicious": "可疑行为",
   "findings.suspect": (name) => `${name} 有可疑行为`,
   "findings.times": (n) => `，共 ${n} 次`,
-  "findings.full": "每个项目只保留最近 100 条告警，更早的可能已经不在。",
+  "findings.full": "Falco 警报报告已满。新警报会替换最早的记录。需要保留的内容请现在复制。",
   "findings.command": "命令",
   "findings.lastTime": "最近一次",
   "findings.replica": "副本",
@@ -4064,7 +4078,8 @@ export const zhCN: Messages = {
     "更新会用这些值部署模板的最新版本。和模板不同的字段会保留当前的值，除非你在下一步选择模板的值。",
   "add.templateMissingBody": (many) =>
     `这个应用需要${many ? "这些组件" : "这个组件"}才能运行。先安装到集群，再回来部署。`,
-  "add.templateUnknown": (names) => `无法确认 ${names} 是否已安装。若未安装，部署前会先提醒你。`,
+  "add.templateUnknown": (names) =>
+    `模板需要 ${names}，但无法读取安装状态。没有安装时，部署前会先提醒你。`,
   "add.templateNoIssuer":
     "这个应用需要 HTTPS，但还没指定证书签发者。管理员可以在启动 Zeabur 开源版时用 --cluster-issuer 指定。",
   "plan.generated": (secrets) => `应用时会生成密码和密钥，存进机密变量 ${secrets}。`,
@@ -4114,7 +4129,7 @@ export const zhCN: Messages = {
   "add.composeKept.notInstalled": (image, engine) =>
     `直接运行 ${image}：尚未安装 ${engine} 的 operator。在“组件”中安装后，即可改由 operator 管理。`,
   "add.composeKept.unknown": (image, engine) =>
-    `直接运行 ${image}：无法确认是否已安装 ${engine} 的 operator。`,
+    `无法读取 ${engine} 的 operator 是否已安装，这次会直接运行 ${image}。要由 operator 管理，请先到“组件”安装。`,
   "add.composeKept.role": (image) => `直接运行 ${image}：你的角色不能在这个项目中创建数据库。`,
   "add.composeBuildOnly": "不会创建：这个服务只有 build:，没有镜像。改用“从 Git 部署”。",
   "add.composePorts": (ports) => `监听 ${ports}`,
@@ -4460,8 +4475,9 @@ export const zhCN: Messages = {
   "s3.revokeKey": (name) => `撤销密钥${latinStart(name)}${name}`,
   "s3.keyShared": (name) => `${name} 用的是同一把密钥，删掉这一个并不会让密钥失效。`,
   "s3.key.retained": "这把密钥设置为删除后仍然有效，所以不能在这里撤销。",
+  "s3.usersUnread": "项目服务列表加载失败。刷新页面查看哪些服务连接了这个存储空间。",
   "s3.key.unread":
-    "不能在这里撤销：无法读取这个项目的部分对象存储设置，因此无法确认还有哪些地方在用这把密钥。",
+    "项目的对象存储设置读取失败，所以还不能撤销。撤销正在使用的密钥会让服务无法连接，刷新后重试。",
   "s3.revokeOthers": (kinds) =>
     `在 Zeabur 开源版之外创建的同名${latinStart(kinds)}${kinds}${latinEnd(kinds)}也会一起删除。`,
   "s3.revokeNote": (name) => `${name} 会立即失效，使用这把密钥的应用需要换成新密钥，才能再次访问。`,
@@ -4900,7 +4916,7 @@ export const zhCN: Messages = {
   "usage.storeUnavailable": "指标存储服务没有响应。",
   "usage.noSeries": (name, range) => `最近 ${range} 没有 ${name} 的数据。`,
   "usage.noSeriesHint":
-    "存储服务有响应，但没有这些副本的数据，可能是没有采集副本所在服务器的容器指标，或数据没有保留这么久。",
+    "指标存储服务有响应，但没返回副本用量。切换到最近 7 天。如果仍没有数据，请集群管理员确认是否在采集容器指标。",
   "usage.source": "历史记录来自",
   "usage.liveSource": "当前用量来自 metrics-server",
   "usage.stepSeconds": (n) => `每 ${n} 秒一个数据点`,
@@ -4960,7 +4976,8 @@ export const zhCN: Messages = {
   "clusterSettings.host.none": "还没有设置域名，创建服务时要自己输入完整网址。",
   "clusterSettings.host.off": (domain) => `${domain} 没有指向这个集群，该域名下的网址无法访问。`,
   "clusterSettings.host.moved": (domain) => `服务器换了 IP 地址，${domain} 下面的网址无法访问`,
-  "clusterSettings.host.unknown": (domain) => `无法确认 ${domain} 是否指向这个集群`,
+  "clusterSettings.host.unknown": (domain) =>
+    `查不到 ${domain} 指向哪里。DNS 记录要指向集群入口的 IP。`,
   "clusterSettings.host.useOwn": "使用自己的域名",
   "clusterSettings.host.own": "使用自己的域名",
   "clusterSettings.host.ownHint": "需要在 DNS 添加一条记录",
@@ -5322,7 +5339,8 @@ export const zhCN: Messages = {
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器开始运行。如果一直没有运行，容器的日志和事件会说明原因。",
   "sentence.problem.summary.toolsDisabled": () => "管理员已停用 kubectl 终端。",
-  "sentence.problem.summary.toolsUnavailable": () => "暂时无法确认能否打开 kubectl 终端。",
+  "sentence.problem.summary.toolsUnavailable": () =>
+    "集群没有响应权限查询，所以还不能打开 kubectl 终端。刷新后重试。",
   "sentence.problem.unavailable.fix.containerTerminal": () => "你仍可在容器中打开终端。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍后重试。",
   "sentence.problem.logUnavailable.fix.noPreviousRun": () => "改为查看本次运行的日志。",
@@ -5485,7 +5503,7 @@ export const zhCN: Messages = {
   "origin.configuration.hint": "这个服务的某项配置导致问题：变量、上限、检查或地址。",
   "origin.cluster.hint": "问题出在服务所在的集群：服务器、配额或可用资源。",
   "origin.upstream.hint": "问题来自集群外部，例如镜像仓库。",
-  "origin.unknown.hint": "目前无法判断这些问题的原因，每一行显示集群报告的状态。",
+  "origin.unknown.hint": "集群只报告了状态，没有附上原因。打开问题，查看副本事件和停止前的日志。",
   "fixer.clusterAdmin": "请联系集群管理员。",
   "fixer.clusterAdmin.lead": "这需要集群管理员处理：",
   "diagnosis.copy": "复制诊断",
@@ -5504,7 +5522,6 @@ export const zhCN: Messages = {
   "browserCheck.unreachableHint":
     "浏览器不会说明原因。检查域名的 DNS 记录和证书，以及服务有没有响应。",
   "browserCheck.skipped": "浏览器只能检查 HTTPS 网址，而且域名不能有通配符。",
-  "browserCheck.scope": "这是从你的网络检查的结果，其他网络不一定能访问。",
   "trace.howToFix": "修复方法",
   "trace.showChecks": "显示连接检查",
   "trace.hop.ok": "通过",
@@ -5681,7 +5698,7 @@ export const zhCN: Messages = {
   "images.ok": "可以读取这个镜像。",
   "images.denied": "镜像仓库拒绝访问。检查登录信息，并确认账号有权读取这个镜像。",
   "images.missing": "找不到镜像。检查名称和标签。",
-  "images.failed": "无法在镜像仓库确认这个镜像，仍可保存。",
+  "images.failed": "镜像仓库没有返回检查结果，仍可保存。名称或标签有误时，部署会显示拉取失败。",
   "part.updates": "自动更新",
   "start.title": "启动命令",
   "start.own": "镜像自带的命令",
@@ -5858,7 +5875,11 @@ export const zhCN: Messages = {
   "tasks.resumeTitle": (name) => `恢复 ${name}`,
   "tasks.settingsHint": "从下一次运行开始生效。",
   "tasks.overlapSkips": "上一次运行尚未结束，这项任务设置为跳过新的运行。",
-  "tasks.runsUnread": "无法确认上一次运行是否已结束。",
+  "tasks.runsDenied":
+    "无权读取执行记录。请项目管理员授予 list jobs.batch 和 list cronjobs.batch 权限。",
+  "tasks.replaceActive": "立即执行会先停止还在运行的任务。",
+  "tasks.skipActive": "上一次运行结束后才能再次执行。",
+  "tasks.runsUnread": "没能读取执行记录。刷新后，到“执行记录”查看上次运行的状态。",
   "tasks.replaceStops": (runs) =>
     `上一次运行尚未结束，而这个任务设置为停止上一次：${runs} 会先停止。`,
   "confirm.certificateIssuer": (host, issuer) => `${host} 的证书改由 ${issuer} 签发。`,
@@ -6136,10 +6157,6 @@ export const zhCN: Messages = {
     [removed && `移除 ${removed}`, changed && `修改 ${changed}`, added && `添加 ${added}`]
       .filter(Boolean)
       .join("，"),
-  "draft.rolls": (paths) =>
-    paths ? `应用时会逐一更换副本，并清空 ${paths}。` : "应用时会逐一更换副本。",
-  "draft.interrupts": (paths) =>
-    paths ? `应用时服务会短暂中断，并清空 ${paths}。` : "应用时会短暂中断。",
   "draft.nextRun": "从下次运行开始生效。",
   "draft.review": "检查变更",
   "draft.leaveTitle": "不保存就离开？",
@@ -6172,8 +6189,9 @@ export const zhCN: Messages = {
   "home.state.rolling": (n) => `${n} 个服务正在部署。`,
   "home.state.unchecked": (n) => `有 ${n} 个项目无法完整检查。`,
   "home.state.empty": "还没有项目。",
-  "home.unchecked": (n) => `有 ${n} 个项目无法完整检查，这里可能漏列了一些问题。`,
-  "problems.unchecked": "部分内容无法检查，这里可能漏列了一些问题。",
+  "home.unchecked": (names) => `以下项目的状态没读全。打开项目列表中的 ${names}，查看读取错误。`,
+  "problems.project": "项目问题",
+  "problems.unchecked": (sources) => `部分检查结果加载失败（${sources}）。刷新页面重试。`,
   "home.recent": "最近的项目",
   "home.firstProject": "新建第一个项目",
   "home.firstProject.body": "相关的服务放在同一个项目，例如网站和它使用的数据库。",
@@ -6354,8 +6372,6 @@ export const zhCN: Messages = {
   "preview.starts": "会启动的服务",
   "preview.restarts": "会重启的服务",
   "preview.stops": "会停止的服务",
-  "preview.roll.rolling": (name) => `${name} 会分批更换副本。`,
-  "preview.roll.recreate": (name) => `${name} 会先停止所有副本，再启动新的。`,
   "preview.roll.onDelete": (name) => `${name} 要等你删除旧副本后才会应用新设置。`,
   "preview.scale": (name, from, to) => `${name} 从 ${from} 个副本变成 ${to} 个。`,
   "preview.start": (name, replicas) => `${name} 会启动 ${replicas} 个副本。`,
@@ -6364,8 +6380,6 @@ export const zhCN: Messages = {
     `${engine} 数据库 ${name} 会启动 ${replicas} 个副本。`,
   "preview.domain": (host) => `会添加域名 ${host}。`,
   "preview.pendingRestart": (name) => `${name} 重启前会继续使用旧的值。`,
-  "preview.downtime": "会有短暂的时间没有副本提供服务。",
-  "preview.interrupts": "可能短暂中断。",
   "plan.loss.understood": "我了解这些数据会丢失",
   "preview.dataLoss": "会丢失的数据",
   "preview.loss.claimDeleted": (claim, paths) =>
@@ -6379,9 +6393,10 @@ export const zhCN: Messages = {
   "preview.removals": "会移除的设置",
   "preview.removal": (path, name) => `会从 ${name} 移除 ${path}，当前是`,
   "preview.leftOut": "（你编辑时没有保留）",
-  "env.pendingRestart": "重启前可能仍在使用旧的值",
+  "env.pendingRestart": "重新启动后才会使用新的值",
   "env.restartByItself": "自动重启",
-  "env.pendingRestartDetail": (pod) => `这个值在 ${pod} 启动后才修改。重启服务才会使用新的值。`,
+  "env.pendingRestartDetail": (pod) =>
+    `${pod} 启动后，这个值的来源有更新。重新启动服务，就会使用新的值。`,
   // ia:end
   // files:start
   "files.places": "位置",
@@ -6418,7 +6433,7 @@ export const zhCN: Messages = {
     `文件归 root 所有，程序无法修改。如果程序启动时要写入这个文件，可能会启动失败。可以到“文件”里${original ? "恢复原文件" : "删除这个文件"}。`,
   "files.passwordReview": "如果文件中有密码或密钥，请选择“保存为机密变量”。",
   "files.unknownReview":
-    "没有运行中的副本，无法确认镜像里是否已有这个文件，也无法判断路径中是否有链接。",
+    "服务停止时看不到镜像里的文件。如果这个路径原本有文件，会被磁盘覆盖。启动服务后，可以在“文件”查看。",
   "files.noReplica": "副本启动后才能浏览文件。现在可以先添加要保留的文件。",
   "files.newHint": "输入完整路径，包括文件名。",
   "files.newFile.next": "继续",
@@ -6628,8 +6643,8 @@ export const zhCN: Messages = {
   "sentence.files.mountPoint": (p) => `${p.path} 是挂载点，或包含挂载点。`,
   "sentence.files.mountPoint.fix": () => "挂载点不能移动、复制、重命名或删除，改为处理里面的文件。",
   "sentence.files.mountUnknown": (p) =>
-    `无法确认挂载在 ${p.path} 的磁盘实际在哪里，所以没有删除或移动任何东西。`,
-  "sentence.files.mountUnknown.fix": () => "在终端确认文件夹的内容，再从那里处理。",
+    `容器没返回 ${p.path} 所挂载的磁盘位置。没有删除或移动文件。`,
+  "sentence.files.mountUnknown.fix": () => "在终端处理这个文件夹。删除挂载路径的内容会清空磁盘。",
   "sentence.files.noTools": (p) => `容器 ${p.container} 没有 ${p.command}。`,
   "sentence.files.noTools.fix": () => "添加调试容器来读取磁盘。",
   "sentence.files.notFound": (p) => `${p.path} 不存在。`,
@@ -6665,18 +6680,17 @@ export const zhCN: Messages = {
   "sentence.files.left.fix": (p) => `部分文件还在 ${p.left}。错误信息：${p.message}`,
   "sentence.files.changed": (p) => `${p.path} 在移动时有变动。`,
   "sentence.files.changed.fix": (p) => `现在的内容保留在原处，移动的版本在 ${p.to}。`,
-  "sentence.files.copyUnknown": (p) => `无法确定文件是否已复制到 ${p.to}。`,
-  "sentence.files.copyUnknown.fix": () =>
-    "已保留原文件。请刷新列表，检查目标位置的文件后再决定是否重试。",
+  "sentence.files.copyUnknown": (p) => `对象存储没返回从 ${p.from} 复制到 ${p.to} 的结果。`,
+  "sentence.files.copyUnknown.fix": () => "原文件还在。刷新目标文件夹，文件大小相同就不用重试。",
   "sentence.files.copyRefused": () => "对象存储拒绝了复制请求。",
   "sentence.files.copyRefused.fix": () => "原文件仍在原处。请先查看错误详情，再试一次。",
-  "sentence.files.uploadUnknown": () => "无法确定上传是否成功。",
+  "sentence.files.uploadUnknown": () => "对象存储没有返回有效的上传结果。",
   "sentence.files.uploadUnknown.fix": (p) =>
     `请保留原文件，刷新列表后核对文件内容。请管理员检查编号为 ${p.id} 的上传任务。`,
   "sentence.files.uploadRefused": (p) => `对象存储未能完成 ${p.path} 的上传。`,
   "sentence.files.uploadRefused.fix": () => "请查看错误详情，解决问题后重新上传。",
-  "sentence.files.reviewRestore": (p) => `无法确认磁盘 ${p.claim} 现在能否还原。`,
+  "sentence.files.reviewRestore": (p) => `磁盘 ${p.claim} 或服务的状态未通过还原前的检查。`,
   "sentence.files.reviewRestore.fix": () =>
-    "请重新检查磁盘和占用它的服务，确认 StatefulSet 的副本数为 0 后，再核对还原计划。",
+    "等使用磁盘的副本停止，StatefulSet 变成 0 个副本后，再重新查看还原计划。",
   // files:end
 }

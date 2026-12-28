@@ -138,7 +138,7 @@ test("the cluster page shows the cluster itself, and its components on their own
   const servers = page.getByRole("region", { name: "Servers" })
   const server = servers.getByRole("list", { name: "Servers" }).getByRole("listitem").first()
   await expect(server).toContainText(
-    /Running|Not ready|Cordoned|Out of|nearly full|Little room|No network|Unknown|maintenance|Moving/,
+    /Running|Not ready|Cordoned|Out of|nearly full|reserved|No network|Unknown|maintenance|Moving/,
   )
   await expect(server.getByRole("term").filter({ hasText: "CPU" })).toBeVisible()
   // What is set once is in Settings.
@@ -775,7 +775,7 @@ test("a restart is confirmed in full, then reported in a toast", async ({ page }
   await page.goto(`${project}/services/Deployment/${editor}`)
   await page.locator("main header").first().getByRole("button", { name: "Restart" }).click()
   const dialog = page.getByRole("dialog", { name: `Restart ${editor}` })
-  await expect(dialog).toContainText(`The replicas of ${editor} are replaced one at a time.`)
+  await expect(dialog).toContainText(`${editor} will roll out with no readiness check.`)
   await expect(dialog).not.toContainText("restartedAt")
   await dialog.getByRole("button", { name: "YAML", exact: true }).click()
   await expect(dialog).toContainText("restartedAt")

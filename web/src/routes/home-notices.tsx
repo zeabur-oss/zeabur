@@ -14,8 +14,7 @@ import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 export interface Notices {
   items: ClusterItem[]
   pending: boolean
-  /** Some could not be read, so one may be missing. */
-  partial: boolean
+  partial: string[]
 }
 
 const button = buttonVariants({ variant: "outline", size: "sm" })
@@ -39,12 +38,13 @@ export function useNotices(): Notices {
     ],
     pending: versions.pending || backups.isPending || members.isPending,
     // What a person may not read is not theirs to act on.
-    partial:
-      versions.failed ||
-      failed(backups.error) ||
-      failed(members.error) ||
-      (access?.unread ?? false) ||
-      (verdict?.state === "unknown" && verdict.error?.code !== 403),
+    partial: [
+      versions.failed ? t("cluster.whatUpgrades") : "",
+      failed(backups.error) || (verdict?.state === "unknown" && verdict.error?.code !== 403)
+        ? t("cluster.backups")
+        : "",
+      failed(members.error) || access?.unread ? t("members.title") : "",
+    ].filter(Boolean),
   }
 }
 

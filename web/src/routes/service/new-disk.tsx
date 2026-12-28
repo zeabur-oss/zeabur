@@ -8,7 +8,7 @@ import { AmountInput } from "@/components/amount-input"
 import { PlaceField } from "@/components/disks/place-field"
 import { FormField } from "@/components/form-field"
 import { useDeploy } from "@/components/plan/deploy"
-import { useReplaceDowntime } from "@/components/plan/draft-words"
+import { useReplacement } from "@/components/plan/draft-words"
 import { WhatHappens } from "@/components/plan/what-happens"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
@@ -174,13 +174,11 @@ function Effects({
   unlimited: boolean
 }) {
   const t = useT()
-  const downtime = useReplaceDowntime(project, { kind: service.kind, name: service.name })
+  const replacement = useReplacement(project, { kind: service.kind, name: service.name })
   const path = row.mountPath.trim()
   const lines = [
     service.kind === "CronJob" ? t("draft.nextRun") : undefined,
-    downtime === undefined
-      ? undefined
-      : t(downtime ? "disk.new.interrupts" : "disk.new.rolls", service.name),
+    replacement?.line,
     t("disk.new.empty", path.startsWith("/") ? path : undefined),
     unlimited ? t("disk.new.shared") : undefined,
     sharedByReplicas(service, row) ? t("disk.new.sameServer", desired(service)) : undefined,

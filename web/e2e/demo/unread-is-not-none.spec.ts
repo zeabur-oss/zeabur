@@ -39,7 +39,7 @@ for (const path of ["backups", "databases", "gaps"])
   }) => {
     await fail(page, `projects/shop/${path}`)
     await open(page, "/projects/shop", (main) =>
-      expect(main.getByText("so a problem may be missing here")).toBeVisible(),
+      expect(main.getByText("Some checks failed to load")).toBeVisible(),
     )
   })
 
@@ -142,7 +142,7 @@ test("the variables say that the ConfigMaps are unread", async ({ page }) => {
 test("an object store is not called unused while the services are unread", async ({ page }) => {
   await fail(page, "projects/lab")
   await open(page, "/projects/lab/object-storage/files", (main) =>
-    expect(main.getByText("Couldn't read which services use it.")).toBeVisible(),
+    expect(main.getByText("The project's service list didn't load.")).toBeVisible(),
   )
   await expect(page.getByText("Not connected to a service yet")).toHaveCount(0)
 })
@@ -161,7 +161,7 @@ test("running a task now says that it is unknown whether a run is going", async 
   )
   await page.getByRole("button", { name: "Run now" }).click()
   await expect(page.getByRole("dialog")).toContainText(
-    "Couldn't check whether the last run has finished.",
+    "Run history didn't load. Refresh and look under Runs for the last run's status. Running now stops any active run first.",
   )
 })
 
@@ -181,7 +181,7 @@ test.describe("with an unready server", () => {
   }) => {
     await fail(page, "cluster/problems")
     await open(page, "/cluster/servers/vps-3", (main) =>
-      expect(main.getByText("so a problem may be missing here")).toBeVisible(),
+      expect(main.getByText("Some checks failed to load (cluster problems)")).toBeVisible(),
     )
   })
 })

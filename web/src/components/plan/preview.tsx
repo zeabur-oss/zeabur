@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
+import { rolling } from "@/components/plan/ops/workload"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { engineName } from "@/model/databases"
@@ -12,16 +13,16 @@ type Rollout = Schemas.Rollout
 const starts = (rollout: Rollout) => rollout.actions.every((a) => a === "start")
 const stops = (rollout: Rollout) => rollout.actions.every((a) => a === "stop")
 
-function rolloutText(t: Translate, rollout: Rollout): string {
+function rolloutText(
+  t: Translate,
+  rollout: Rollout,
+  plan: Pick<Schemas.PlanResponse, "objects" | "preview">,
+): string {
   const name = rollout.workload.name
   const parts = rollout.actions.map((action) => {
     switch (action) {
       case "roll":
-        return rollout.strategy === "Recreate"
-          ? t("preview.roll.recreate", name)
-          : rollout.strategy === "OnDelete"
-            ? t("preview.roll.onDelete", name)
-            : t("preview.roll.rolling", name)
+        return rolling(t, rollout.workload, plan)
       case "scale":
         return t("preview.scale", name, rollout.fromReplicas ?? 0, rollout.replicas ?? 0)
       case "start":
@@ -108,14 +109,14 @@ export function DataLosses({
 
 /** What the plan does to running pods beyond what its sentences or rows already say. */
 export function PlanPreview({
-  preview,
+  plan,
   warnedClaims,
   said = [],
   rollouts: showRollouts = true,
   removals: showRemovals = true,
   saidIn = [],
 }: {
-  preview: Preview
+  plan: Pick<Schemas.PlanResponse, "objects" | "preview">
   /** See {@link DataLosses}. */
   warnedClaims?: string[]
   /** Workloads the sentences already speak of; their rollout is not said again. */
@@ -128,6 +129,7 @@ export function PlanPreview({
   saidIn?: readonly string[]
 }) {
   const t = useT()
+  const { preview } = plan
   const isSaid = (r: Rollout) =>
     said.some((w) => w.kind === r.workload.kind && w.name === r.workload.name)
   const rollouts = showRollouts
@@ -169,15 +171,7 @@ export function PlanPreview({
                   key={`${rollout.workload.kind}/${rollout.workload.name}`}
                   health={rollout.downtime ? "warn" : "idle"}
                 >
-                  {rolloutText(t, rollout)}
-                  {rollout.downtime && !stops(rollout) ? (
-                    <span className="text-warn-strong">
-                      {t("common.gap")}
-                      {t(
-                        rollout.strategy === "Recreate" ? "preview.downtime" : "preview.interrupts",
-                      )}
-                    </span>
-                  ) : null}
+                  {rolloutText(t, rollout, plan)}
                 </Line>
               ))}
               {more.map(([key, text]) => (

@@ -75,7 +75,9 @@ pub(crate) async fn require(
         )),
         Opening::Unknown => Err(ApiError::from(Problem::new(
             Kind::Unavailable,
-            format!("Zeabur could not check whether you may open {what}."),
+            format!(
+                "The cluster didn't complete the permission check for {what}. Reload the page to try again."
+            ),
         ))),
     }
 }

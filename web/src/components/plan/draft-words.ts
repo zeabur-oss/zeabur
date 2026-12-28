@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { projectPlanQuery } from "@/api/queries"
 import type { Draft, SaidEdit } from "@/components/plan/draft"
+import { replacementKey } from "@/model/replace-effects"
 import { bounded } from "@/components/plan/groups"
 import { useT, type Translate } from "@/i18n"
 import { partOrder } from "@/model/draft"
@@ -66,20 +67,16 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   const paths = [...new Set(restart.paths)]
   const { text, rest } = bounded(t, paths)
   return {
-    text: t(restart.downtime ? "draft.interrupts" : "draft.rolls", text),
+    text: t("common.sentences", [
+      restart.line,
+      text ? t("restartAll.scratchPaths", text) : undefined,
+    ]),
     expected: { workload, paths: paths.slice(0, paths.length - rest.length) },
   }
 }
 
-export function useReplaceDowntime(
-  project: string,
-  workload: Schemas.WorkloadRef,
-  enabled = true,
-): boolean | undefined {
-  return useReplacement(project, workload, enabled)?.downtime
-}
-
-function useReplacement(project: string, workload: Schemas.WorkloadRef, enabled: boolean) {
+export function useReplacement(project: string, workload: Schemas.WorkloadRef, enabled = true) {
+  const t = useT()
   const plan = useQuery({
     ...projectPlanQuery(project, { changes: [{ op: "restart", workload }] }),
     enabled: enabled && rolled.has(workload.kind),
@@ -95,5 +92,5 @@ function useReplacement(project: string, workload: Schemas.WorkloadRef, enabled:
       ? (loss.mountPaths ?? [])
       : [],
   )
-  return { downtime: rollout.downtime, paths }
+  return { line: t(replacementKey(rollout), workload.name), paths }
 }

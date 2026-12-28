@@ -26,8 +26,8 @@ const project = (health: Schemas.Health) => {
 const facts = (some: Partial<HomeFacts> = {}): HomeFacts => ({
   stopping: 0,
   others: 0,
-  unchecked: 0,
-  partial: false,
+  unchecked: [],
+  partial: [],
   ...some,
 })
 
@@ -55,9 +55,9 @@ describe("homeState", () => {
   })
 
   test("is not fine when a read failed", () => {
-    expect(says({ partial: true }).health).toBe("warn")
-    expect(says({ unchecked: 1 }).health).toBe("warn")
-    expect(says({ partial: true }, []).health).toBe("warn")
+    expect(says({ partial: ["Members"] }).health).toBe("warn")
+    expect(says({ unchecked: ["shop"] }).health).toBe("warn")
+    expect(says({ partial: ["Members"] }, []).health).toBe("warn")
   })
 
   test("without a problem, says what is rolling out, else that all run", () => {
@@ -75,8 +75,8 @@ test("a read the person has no right to is not a failed one", () => {
 })
 
 test("a partial read is said once", () => {
-  expect(uncheckedNotes(facts({ partial: true })).partial).toBe(false)
-  expect(uncheckedNotes(facts({ partial: true, others: 1 })).partial).toBe(true)
+  expect(uncheckedNotes(facts({ partial: ["Members"] })).partial).toEqual([])
+  expect(uncheckedNotes(facts({ partial: ["Members"], others: 1 })).partial).toEqual(["Members"])
 })
 
 test("Home includes incomplete projects once even when the problems read missed them", () => {
@@ -99,4 +99,13 @@ test("Home includes incomplete projects once even when the problems read missed 
   }
   const unchecked = uncheckedProjects([{ ...shop, workloads: { error: { ...error, code: 403 } } }])
   expect(homeState(t, [project("ok")], facts({ unchecked })).text).toBe("Your service is running.")
+})
+
+test("Home names the projects whose checks failed", () => {
+  expect(uncheckedProjects([], ["shop", "docs", "shop"])).toEqual(["shop", "docs"])
+})
+
+test("a partial summary names the failed sources, even with no listed problems", () => {
+  const partial = ["cluster problems", "Members"]
+  expect(homeState(t, [], facts({ partial })).text).toContain("cluster problems and Members")
 })

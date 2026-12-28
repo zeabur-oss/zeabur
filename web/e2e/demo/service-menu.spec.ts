@@ -62,8 +62,8 @@ test("one restart skips the scheduled job and writes both other services", async
   await link(page, "web").click({ button: "right" })
   await item(page, "Restart").click()
   const review = page.getByRole("dialog", { name: "Restart 2 services" })
-  await expect(review).toContainText("redis may be down")
-  await expect(review).toContainText("web will replace replicas step by step")
+  await expect(review).toContainText("redis will be offline")
+  await expect(review).toContainText("for web requires at least one ready replica")
   await expect(review).toContainText("nightly-report won't restart")
   await expect(review).toContainText("It still runs on schedule")
   const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
@@ -121,7 +121,7 @@ test("a rolling restart goes ahead and an interruption waits for confirmation", 
   await link(page, "redis").click({ button: "right" })
   await item(page, "Restart").click()
   await expect(page.getByRole("dialog", { name: "Restart redis" })).toContainText(
-    "redis may be down",
+    "redis will be offline",
   )
 })
 
@@ -146,7 +146,7 @@ test("a second restart asked for during the first acts on its own service", asyn
   const body = (await (await applied).json()) as Schemas.ApplyResponse
   expect(body.applied.map((a) => a.target.name)).toEqual(["web"])
   const review = page.getByRole("dialog", { name: "Restart redis" })
-  await expect(review).toContainText("redis may be down")
+  await expect(review).toContainText("redis will be offline")
   await expect(review).not.toContainText("web")
 })
 

@@ -119,7 +119,7 @@ test("a server in maintenance names what is leaving it and what waits for a serv
   await expect(main).toContainText("2 replicas are still leaving this server.")
   await expect(main.getByText("shop/db", { exact: true })).toBeVisible()
   await expect(main).toContainText(message)
-  await expect(main).toContainText("more may wait for a server")
+  await expect(main).toContainText("look for replicas waiting for placement in each project")
   await main.getByRole("link", { name: "View service" }).click()
   await expect(page).toHaveURL(/\/projects\/shop\/services\/StatefulSet\/db/)
 })

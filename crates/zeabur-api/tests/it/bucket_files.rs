@@ -877,6 +877,7 @@ mod tests {
             "{moved}"
         );
         assert_eq!(moved["summary"]["key"], "files.copyUnknown");
+        assert_eq!(moved["summary"]["params"]["from"], "docs/readme.txt");
         let store = held.lock().unwrap();
         assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
         assert_eq!(store.objects["docs/README.md"].0, b"hello");

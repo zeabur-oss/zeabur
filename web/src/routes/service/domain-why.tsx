@@ -54,12 +54,7 @@ export function DomainWhy({ project, service, route, problem, unreached }: Domai
         >
           <div className="flex flex-col gap-3 type-body">
             {unreached ? (
-              <p className="text-secondary">
-                {t("common.sentences", [
-                  t("browserCheck.unreachableHint"),
-                  t("browserCheck.scope"),
-                ])}
-              </p>
+              <p className="text-secondary">{t("browserCheck.unreachableHint")}</p>
             ) : null}
             <Hops route={route} />
           </div>

@@ -350,7 +350,7 @@ group("describe at 1, 5 and 45 changes", () => {
       "plan.outcome.down.count(3)",
       "plan.outcome.rolls.count(42)",
     ])
-    const risk = "risk.interrupts(common.list([svc-00, svc-01, svc-02]), 3)"
+    const risk = "restartAll.gap(common.list([svc-00, svc-01, svc-02]))"
     expect(d.risk).toBe(`common.sentences([${risk}])`)
     expect(d.action).toBe("action.restartMany(45)")
   })

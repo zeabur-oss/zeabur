@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { diskShare, fillHealth, memoryPressure, memoryUsed, nodeFill } from "@/model/node-health"
+import {
+  diskShare,
+  fillHealth,
+  memoryPressure,
+  memoryUsed,
+  nodeFill,
+  unreserved,
+} from "@/model/node-health"
 import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
@@ -149,4 +156,12 @@ test("measured usage warns and becomes critical at the server's thresholds", () 
     if (!fill) throw new Error("Expected a measurement")
     expect(fillHealth(room, fill)).toBe(expected)
   }
+})
+
+test("only a complete pod scan gives the amount left to reserve", () => {
+  const cpu = { whole: 2000, amount: 1825 }
+  expect(unreserved(cpu, "complete")).toBe(175)
+  expect(unreserved({ ...cpu, amount: 2100 }, "complete")).toBe(0)
+  expect(unreserved(cpu, "partial")).toBeUndefined()
+  expect(unreserved(cpu, "unreadable")).toBeUndefined()
 })
