@@ -82,7 +82,7 @@ test("a failed check lets the person try and read the start failure", async ({ p
   await dock(page)
     .getByRole("button", { name: /Connect$/ })
     .click()
-  await expect(page.getByText(/check whether it can open a kubectl terminal/)).toBeVisible()
+  await expect(page.getByText(/kubectl terminals can't open yet/)).toBeVisible()
 })
 
 test("the cluster launcher follows a change while the page stays open", async ({ page }) => {

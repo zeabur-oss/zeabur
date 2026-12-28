@@ -3,8 +3,6 @@ import { useQuery } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { projectPlanQuery } from "@/api/queries"
 import type { Draft, SaidEdit } from "@/components/plan/draft"
-import { plannedOf } from "@/components/plan/ops/objects"
-import { readinessOf } from "@/model/probe-edit"
 import { replacementKey } from "@/model/replace-effects"
 import { bounded } from "@/components/plan/groups"
 import { useT, type Translate } from "@/i18n"
@@ -55,7 +53,8 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   const workload: Schemas.WorkloadRef = { kind: service.kind, name: service.name }
   const changes = draft.withHeld()
   const changed = changes.some((change) => replaces.has(change.op))
-  const restart = useReplacement(project, workload, changed)
+  const probes = changes.filter((change) => change.op === "probe")
+  const restart = useReplacement(project, workload, changed, probes)
   if (service.kind === "CronJob" && changes.some((c) => replaces.has(c.op) || c.op === "editTask"))
     return { text: t("draft.nextRun"), expected: "quiet" } as const
   if (changes.length > 0 && changes.every((change) => quiet.has(change.op))) {
@@ -77,10 +76,16 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   }
 }
 
-export function useReplacement(project: string, workload: Schemas.WorkloadRef, enabled = true) {
+/** `probes` are the draft's health checks: they decide whether the service stays online. */
+export function useReplacement(
+  project: string,
+  workload: Schemas.WorkloadRef,
+  enabled = true,
+  probes: Schemas.Change[] = [],
+) {
   const t = useT()
   const plan = useQuery({
-    ...projectPlanQuery(project, { changes: [{ op: "restart", workload }] }),
+    ...projectPlanQuery(project, { changes: [...probes, { op: "restart", workload }] }),
     enabled: enabled && rolled.has(workload.kind),
   })
   const rollout = plan.data?.preview.rollouts.find(
@@ -94,6 +99,5 @@ export function useReplacement(project: string, workload: Schemas.WorkloadRef, e
       ? (loss.mountPaths ?? [])
       : [],
   )
-  const readiness = readinessOf(plannedOf(plan.data, workload.kind, workload.name)?.after)
-  return { line: t(replacementKey({ ...rollout, readiness }), workload.name), paths }
+  return { line: t(replacementKey(rollout), workload.name), paths }
 }

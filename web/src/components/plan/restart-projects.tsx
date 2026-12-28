@@ -17,8 +17,6 @@ import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { serverServices } from "@/model/node-services"
 import { applyPlan } from "@/model/apply"
-import { plannedOf } from "@/components/plan/ops/objects"
-import { readinessOf } from "@/model/probe-edit"
 import { replaceEffects, scratchRows } from "@/model/replace-effects"
 import { serviceId } from "@/model/service"
 import { collidingNames, menuName, serviceKey, type MenuService } from "@/model/service-actions"
@@ -122,7 +120,6 @@ function ReviewRows({ data }: { data: Review }) {
       rollouts: plan.preview.rollouts.map((r) => ({
         ...r,
         workload: named(r.workload),
-        readiness: readinessOf(plannedOf(plan, r.workload.kind, r.workload.name)?.after),
       })),
       dataLoss: plan.preview.dataLoss.map((loss) => ({
         ...loss,

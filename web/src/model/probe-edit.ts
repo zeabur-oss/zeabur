@@ -43,14 +43,6 @@ const template = z.object({
   }),
 })
 
-export function readinessOf(after: Schemas.KubeObject | null | undefined) {
-  const spec = after?.spec
-  if (!spec || typeof spec !== "object" || !("template" in spec)) return undefined
-  const parsed = template.safeParse(spec.template)
-  if (!parsed.success || !parsed.data.spec.containers.length) return undefined
-  return parsed.data.spec.containers.some((c) => !!c.readinessProbe)
-}
-
 const none: ProbeValues = {
   handler: "none",
   path: "",

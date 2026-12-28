@@ -228,19 +228,17 @@ async function replace(page: Page, end: "stuck" | "done") {
   return finish.open
 }
 
-test("without a readiness check, the draft doesn't promise the service stays online", async ({
+test("a draft that removes the readiness check stops promising the service stays online", async ({
   page,
 }) => {
-  await page.route("**/projects/shop/plan", async (route) => {
-    const response = await route.fetch()
-    const plan = (await response.json()) as Schemas.PlanResponse
-    const json = JSON.parse(
-      JSON.stringify(plan, (key, value) => (key === "readinessProbe" ? undefined : value)),
-    )
-    await route.fulfill({ response, json })
-  })
   await page.goto(settings)
   await page.getByRole("textbox", { name: "Version" }).fill("9.0.1")
+  await expect(bar(page)).toContainText("stay online while replicas are replaced")
+  await page.getByRole("button", { name: "Edit Traffic check" }).click()
+  const check = page.getByRole("dialog", { name: "Traffic check" })
+  await check.getByRole("combobox", { name: "Check" }).click()
+  await page.getByRole("option", { name: "None" }).click()
+  await check.getByRole("button", { name: "Add to changes" }).click()
   await expect(bar(page)).toContainText("Some requests may fail while new replicas start.")
   await expect(bar(page)).not.toContainText("stay online")
 })

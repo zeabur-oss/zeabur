@@ -134,5 +134,5 @@ test("the review names the last cluster backup of the project and says which vol
   const review = page.getByRole("dialog")
   await expect(review).toContainText(/This project has a cluster backup\s*The last one ended \w+/)
   await expect(review).not.toContainText(/can (only )?be restored/i)
-  await expect(review).toContainText("No volume reclaim policy was available for data")
+  await expect(review).toContainText("Couldn't read the storage settings for data")
 })

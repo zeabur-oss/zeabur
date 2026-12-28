@@ -13,7 +13,7 @@ import { someNames } from "@/lib/some-names"
 import { windowText } from "@/model/image-updates"
 import { podTemplatePath } from "@/model/pod-templates"
 import { replacementKey } from "@/model/replace-effects"
-import { readinessOf, probeDefaults, templateProbe } from "@/model/probe-edit"
+import { probeDefaults, templateProbe } from "@/model/probe-edit"
 import { labelText } from "@/model/reservation"
 import { imageDifference } from "@/model/service"
 import { startForm } from "@/model/start-command"
@@ -28,8 +28,7 @@ export function rolling(t: Translate, workload: WorkloadRef, plan?: SentencePlan
     (r) => r.workload.kind === workload.kind && r.workload.name === name,
   )
   if (!rollout) return t("confirm.rolling", name)
-  const readiness = readinessOf(plannedOf(plan, workload.kind, name)?.after)
-  return t(replacementKey({ ...rollout, readiness }), name)
+  return t(replacementKey(rollout), name)
 }
 
 /** The check as the plan leaves it, since the change names only the fields that change; nothing

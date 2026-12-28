@@ -1,10 +1,14 @@
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 
-type Roll = Schemas.Rollout & { readiness?: boolean }
-
 /** Downtime means the strategy permits a gap, not that it has happened. */
-export function replacementKey({ workload, strategy, replicas, downtime, readiness }: Roll) {
+export function replacementKey({
+  workload,
+  strategy,
+  replicas,
+  downtime,
+  readinessProbe,
+}: Schemas.Rollout) {
   if (replicas === 0) return "restartAll.idle"
   if (strategy === "OnDelete") return "preview.roll.onDelete"
   if (strategy === "Recreate") return "restartAll.recreate"
@@ -12,14 +16,15 @@ export function replacementKey({ workload, strategy, replicas, downtime, readine
     if (workload.kind === "DaemonSet") return "restartAll.node"
     return replicas === 1 ? "restartAll.one" : "restartAll.gap"
   }
-  if (readiness === false) return "restartAll.noCheck"
-  if (readiness && replicas === 1 && workload.kind === "Deployment") return "restartAll.checked"
+  if (readinessProbe === false) return "restartAll.noCheck"
+  if (readinessProbe && replicas === 1 && workload.kind === "Deployment")
+    return "restartAll.checked"
   return "restartAll.rolling"
 }
 
 export function replaceEffects(
   t: Translate,
-  rollouts: Roll[],
+  rollouts: Schemas.Rollout[],
   named = (names: string[], say: (list: string) => string) => say(t("common.list", names)),
 ) {
   const groups = new Map<ReturnType<typeof replacementKey>, { names: string[]; warn: boolean }>()

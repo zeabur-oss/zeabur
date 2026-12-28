@@ -1000,25 +1000,20 @@ test("a database removal identifies the resources and selector an administrator 
 })
 
 test("a rolling deployment with no readiness probe can send traffic too soon", () => {
-  const restart = (container: Record<string, unknown>) =>
+  const restart = (readinessProbe: boolean) =>
     describe(
       english,
       { changes: [{ op: "restart", workload: api }] },
       plan({
-        objects: [
-          {
-            ...templated("api"),
-            after: kubeObject({
-              spec: { template: { spec: { containers: [{ name: "api", ...container }] } } },
-            }),
-          },
-        ],
+        objects: [templated("api")],
         preview: {
-          rollouts: [{ workload: api, actions: ["roll"], replicas: 1, downtime: false }],
+          rollouts: [
+            { workload: api, actions: ["roll"], replicas: 1, downtime: false, readinessProbe },
+          ],
         } as Schemas.Preview,
       }),
       pods({}),
     ).lines.join(" ")
-  expect(restart({})).toContain("without a readiness check")
-  expect(restart({ readinessProbe: { tcpSocket: { port: 80 } } })).toContain("keep the old replica")
+  expect(restart(false)).toContain("without a readiness check")
+  expect(restart(true)).toContain("keep the old replica")
 })
