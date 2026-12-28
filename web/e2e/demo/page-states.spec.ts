@@ -77,7 +77,9 @@ test("Home reads the problems again when the person comes back to it, not on a t
 
 /** Opens a project whose backups fail and waits until all of its page is there. The line about the
  * backups comes last, and "Needs attention" is drawn anew with it: when the clock moved before, that
- * reads the project's problems again, and a check of a domain that is on its way times out. */
+ * reads the project's problems again, and a check of a domain that is on its way times out. Parts
+ * that load while the browser is idle come after that line, and read the project again too when the
+ * clock moved before them. */
 async function openWhole(page: Page, project: string) {
   await page.goto(`/projects/${project}`)
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
@@ -86,6 +88,7 @@ async function openWhole(page: Page, project: string) {
       .getByRole("region", { name: "Needs attention" })
       .getByRole("link", { name: "View backups" }),
   ).toBeVisible()
+  await page.waitForLoadState("networkidle")
 }
 
 /** Counts the reads of a project and of its problems, and serves the project with `change`. */
