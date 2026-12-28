@@ -525,7 +525,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       }
       expect(await remaining()).toEqual(names)
       const before = await claims(developer, project)
-      const volumes = (name: string) => before.filter((claim) => claim.startsWith(db.claims(name)))
+      const volumes = (name: string, of = db) =>
+        before.filter((claim) => claim.startsWith(of.claims(name)))
       const copied = volumes(copy)
       const original = volumes(db.name).filter((claim) => !copied.includes(claim))
       expect(original).not.toEqual([])
@@ -537,8 +538,19 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         expect(deleted.status, JSON.stringify(deleted.body)).toBe(200)
         await expect.poll(remaining, { timeout: 300_000 }).toEqual(name === copy ? [] : [copy])
       }
-      const kept = before.filter((claim) => !original.includes(claim) && !copied.includes(claim))
-      await expect.poll(() => claims(developer, project), { timeout: 300_000 }).toEqual(kept)
+      // The work volumes of an engine's backup Jobs go with it too, so only data volumes count.
+      const others = engines
+        .filter((other) => other !== db)
+        .flatMap((other) => [
+          ...volumes(other.name, other),
+          ...volumes(present(restored.get(other)), other),
+        ])
+      const data = new Set([...original, ...copied, ...others])
+      await expect
+        .poll(async () => (await claims(developer, project)).filter((claim) => data.has(claim)), {
+          timeout: 300_000,
+        })
+        .toEqual(before.filter((claim) => others.includes(claim)))
     }
     await developer.context().close()
   })
