@@ -281,7 +281,7 @@ test("a component says that the services using it are unread", async ({ page }) 
   await page.goto("/cluster/components")
   await page.getByRole("button", { name: "CloudNativePG" }).click()
   await expect(page.getByRole("dialog", { name: "CloudNativePG" })).toContainText(
-    "You don't have permission to list the objects using this component.",
+    "You don't have permission to see which services use this component.",
   )
 })
 

@@ -203,7 +203,7 @@ group("describe", () => {
         }),
         pods({ api: { desired: 2, ready: 2 } }),
       )
-    const stops = "api 會先停止所有副本。新副本就緒前，服務會中斷。"
+    const stops = "api 會先停止再啟動，這段時間服務會中斷。"
     expect(described({ op: "restart", workload: api }).lines).toStrictEqual([stops])
     // The preview says it for the others, so they are not left out of it.
     const scaled = described({ op: "scale", workload: api, replicas: 3 })

@@ -2540,13 +2540,12 @@ export const en = {
   "project.lastRun": (time: string) => `last backup attempt: ${time}`,
   "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
   "restartAll.recreate": (names: string) =>
-    `${names} will stop all replicas first and be offline until a new one is ready.`,
+    `${names} will stop, then start again, and be offline in between.`,
   "restartAll.one": (names: string) =>
     `${names} will be offline while the only replica is replaced.`,
-  "restartAll.node": (names: string) =>
-    `${names} will stop on each server before the new replica starts there, so expect downtime on that server.`,
+  "restartAll.node": (names: string) => `${names} will be briefly offline on each server.`,
   "restartAll.gap": (names: string) =>
-    `${names} will be offline during the restart because the update strategy lets all replicas stop at once.`,
+    `${names} will stop all replicas at once and be offline until new ones are ready.`,
   "restartAll.scratch": (names: string) => `Temporary files of ${names} will be deleted`,
   "restartAll.scratchPaths": (paths: string) => `Files in ${paths} aren't kept.`,
   "serviceMenu.usage": "View usage",
@@ -2580,7 +2579,7 @@ export const en = {
   "restartAll.idle": (names: string) =>
     `${names} will use the new settings at the next start. No replicas run now.`,
   "restartAll.rolling": (names: string) =>
-    `${names} will replace replicas in batches and keep at least one running.`,
+    `${names} will stay online while replicas are replaced in batches.`,
   "projectSettings.restartAll": "Restart all services",
   "projectSettings.shown": "Shown as a project",
   "projectSettings.remove": "Remove from Zeabur OSS",

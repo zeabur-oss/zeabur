@@ -63,7 +63,7 @@ test("one restart skips the scheduled job and writes both other services", async
   await item(page, "Restart").click()
   const review = page.getByRole("dialog", { name: "Restart 2 services" })
   await expect(review).toContainText("redis will be offline")
-  await expect(review).toContainText("for web requires at least one ready replica")
+  await expect(review).toContainText("web will stay online")
   await expect(review).toContainText("nightly-report won't restart")
   await expect(review).toContainText("It still runs on schedule")
   const applied = page.waitForResponse("**/api/v1/projects/shop/apply")

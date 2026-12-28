@@ -148,7 +148,7 @@ test("a partial scan asks before restarting", async ({ page }) => {
   await page.goto(url)
   await box(page, "api").click()
   await page.getByRole("button", { name: "Restart", exact: true }).click()
-  await expect(page.getByRole("dialog")).toContainText("on all servers.")
+  await expect(page.getByRole("dialog")).toContainText("restart on every server.")
 })
 
 test("a metrics refusal names the missing permission", async ({ page }) => {
@@ -285,7 +285,7 @@ test("a new review leaves out a replacement on the server", async ({ page }) => 
   await conflict(page)
   await confirm.click()
   const dialog = page.getByRole("dialog")
-  await expect(dialog).toContainText("on all servers.")
+  await expect(dialog).toContainText("restart on every server.")
   await expect(dialog).toHaveAccessibleName("Restart 1 service")
   await expect(dialog).toContainText("analytics/dashboard")
   await dialog.getByRole("button", { name: "Close" }).click()
