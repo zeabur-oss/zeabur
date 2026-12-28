@@ -7424,7 +7424,7 @@ export const en = {
   "sentence.files.copyUnknown": (p: P) =>
     `The store didn't confirm the copy from ${p.from} to ${p.to}.`,
   "sentence.files.copyUnknown.fix": () =>
-    "The original is still there. Refresh the destination folder. If the file is there with the same size, you don't need to try again.",
+    "The original is still there. Copy it again and replace the file at the destination.",
   "sentence.files.copyRefused": () => "The store refused the copy.",
   "sentence.files.copyRefused.fix": () =>
     "The original was kept. Check the error details before trying again.",

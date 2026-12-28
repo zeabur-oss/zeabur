@@ -228,6 +228,23 @@ async function replace(page: Page, end: "stuck" | "done") {
   return finish.open
 }
 
+test("without a readiness check, the draft doesn't promise the service stays online", async ({
+  page,
+}) => {
+  await page.route("**/projects/shop/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.PlanResponse
+    const json = JSON.parse(
+      JSON.stringify(plan, (key, value) => (key === "readinessProbe" ? undefined : value)),
+    )
+    await route.fulfill({ response, json })
+  })
+  await page.goto(settings)
+  await page.getByRole("textbox", { name: "Version" }).fill("9.0.1")
+  await expect(bar(page)).toContainText("Some requests may fail while new replicas start.")
+  await expect(bar(page)).not.toContainText("stay online")
+})
+
 test("a replacement reports readiness before Applied and a new edit replaces it", async ({
   page,
 }) => {

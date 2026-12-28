@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { projectPlanQuery } from "@/api/queries"
 import type { Draft, SaidEdit } from "@/components/plan/draft"
+import { plannedOf } from "@/components/plan/ops/objects"
+import { readinessOf } from "@/model/probe-edit"
 import { replacementKey } from "@/model/replace-effects"
 import { bounded } from "@/components/plan/groups"
 import { useT, type Translate } from "@/i18n"
@@ -92,5 +94,6 @@ export function useReplacement(project: string, workload: Schemas.WorkloadRef, e
       ? (loss.mountPaths ?? [])
       : [],
   )
-  return { line: t(replacementKey(rollout), workload.name), paths }
+  const readiness = readinessOf(plannedOf(plan.data, workload.kind, workload.name)?.after)
+  return { line: t(replacementKey({ ...rollout, readiness }), workload.name), paths }
 }
