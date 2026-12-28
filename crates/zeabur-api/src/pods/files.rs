@@ -32,6 +32,9 @@ use crate::handlers::Person;
 use crate::pods::exec::{not_running, pick_container};
 use crate::projects::writes::terminal::read_pod;
 
+/// How long a request waits for a move or a copy, which goes on after it.
+const ANSWER_TIME: std::time::Duration = std::time::Duration::from_mins(2);
+
 /// The parameters that name a container's files.
 #[expect(
     dead_code,
@@ -289,19 +292,20 @@ fn file_problem(
             "tooLong",
             &[("path", at)],
         ),
+        FileError::Changed => refuse(
+            Kind::Conflict,
+            &format!("{at} changed while it was copied, so it was not moved."),
+            "sourceChanged",
+            &[("path", at)],
+        ),
         FileError::Left { error, at: left } => {
-            let key = if matches!(*error, FileError::TooLong(_)) {
-                "stillWriting"
-            } else {
-                "left"
-            };
             let left: Vec<&str> = left.iter().map(FilePath::as_str).collect();
             let left = left.join(", ");
             let message = error.to_string();
             refuse(
                 Kind::Conflict,
                 &format!("The replacement of {at} did not end ({message}). See what is at {left}."),
-                key,
+                "left",
                 &[("path", at), ("left", &left), ("message", &message)],
             )
         }
@@ -725,6 +729,18 @@ pub(crate) async fn preview(
         .map_err(|e| place.problem(e, &path))
 }
 
+/// Runs `work` as its own task, so it ends and cleans up when its request is gone.
+async fn finish(
+    work: impl Future<Output = Result<(), ApiError>> + Send + 'static,
+) -> Result<(), ApiError> {
+    tokio::spawn(work).await.map_err(|e| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            format!("The file operation stopped: {e}"),
+        ))
+    })?
+}
+
 /// Writes the request's body as the file `path`, up to [`MAX_TRANSFER`] bytes.
 ///
 /// The body is the file's bytes and `Content-Length` its size. A file of that name is replaced
@@ -771,19 +787,19 @@ pub(crate) async fn upload(
     }
     let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
     let path = place.path(query.path.as_deref())?;
-    let Some(name) = path.name() else {
+    if path.name().is_none_or(|n| !files::valid_name(n)) {
         return Err(Problem::new(Kind::BadRequest, "`path` must name a file.").into());
-    };
+    }
     place.writable(&path)?;
     place.movable(&path)?;
     let [real] = real_places(&mut place, Follow::Write, [&path]).await?;
     place.writable(&real)?;
     place.movable(&real)?;
-    let replaces = match files::stat(place.target(), &real)
+    match files::stat(place.target(), &real)
         .await
         .map_err(|e| place.problem(e, &path))?
     {
-        Some(stat) if stat.kind == EntryKind::File && query.replace => true,
+        Some(stat) if stat.kind == EntryKind::File && query.replace => {}
         Some(stat) if stat.kind == EntryKind::File => {
             return Err(place.problem(
                 FileError::Failed {
@@ -794,18 +810,17 @@ pub(crate) async fn upload(
             ));
         }
         Some(stat) => return Err(place.problem(FileError::NotAFile(stat.kind), &path)),
-        None => false,
-    };
+        None => {}
+    }
     let stream = body
         .into_data_stream()
         .map(|chunk| chunk.map(|b| b.to_vec()));
-    if replaces {
-        files::replace(place.target(), &real, size, Box::pin(stream)).await
-    } else {
-        let folder = real.parent().unwrap_or_else(FilePath::root);
-        files::upload(place.target(), &folder, name, size, Box::pin(stream)).await
-    }
-    .map_err(|e| place.problem(e, &path))?;
+    finish(async move {
+        files::upload(place.target(), &real, size, Box::pin(stream), query.replace)
+            .await
+            .map_err(|e| place.problem(e, &path))
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -892,7 +907,7 @@ async fn transfer(
     let to = place.path(Some(&request.to))?;
     let check = |place: &Place, from: &FilePath, to: &FilePath| -> Result<(), ApiError> {
         match how {
-            Transfer::Move => place.movable(from)?,
+            Transfer::Move | Transfer::Rename => place.movable(from)?,
             Transfer::Copy => {
                 place.scope.whole(from).map_err(|p| ApiError::from(*p))?;
                 place.readable(from, from)?;
@@ -933,23 +948,32 @@ async fn transfer(
         )
         | None => real_from,
     };
-    if how == Transfer::Copy || !place.scope.same_mount(&source, &real_to) {
+    let how = if how == Transfer::Move && place.scope.same_mount(&source, &real_to) {
+        Transfer::Rename
+    } else {
+        how
+    };
+    if how != Transfer::Rename {
         files::within(place.target(), &source, MAX_COPY)
             .await
             .map_err(|e| place.problem(e, &from))?;
     }
-    // Its own task, so a dropped request cannot stop a replacement halfway.
-    let transfer = tokio::spawn(async move {
-        files::transfer(place.target(), how, &source, &real_to, request.replace)
-            .await
-            .map_err(|e| place.problem(e, &to))
-    });
-    transfer.await.map_err(|e| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            format!("The move or copy stopped: {e}"),
-        ))
-    })??;
+    let slow = place.problem(FileError::TooLong(ANSWER_TIME), &to);
+    let transfer = async move {
+        let done = files::transfer(place.target(), how, &source, &real_to, request.replace).await;
+        done.map_err(|error| {
+            tracing::info!(%error, "a move or copy failed");
+            let at = if matches!(error, FileError::Changed) {
+                &from
+            } else {
+                &to
+            };
+            place.problem(error, at)
+        })
+    };
+    tokio::time::timeout(ANSWER_TIME, finish(transfer))
+        .await
+        .unwrap_or(Err(slow))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

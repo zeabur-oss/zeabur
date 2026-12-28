@@ -7608,9 +7608,9 @@ export const en = {
   "sentence.files.tooLong": (p: P) => `The container is still working on ${p.path}.`,
   "sentence.files.tooLong.fix": () =>
     "The container will keep working. Refresh the folder in a while to see the result.",
-  "sentence.files.stillWriting": (p: P) => `${p.path} isn't replaced yet.`,
-  "sentence.files.stillWriting.fix": (p: P) =>
-    `The container is still writing the new one to ${p.left}. Once it's complete, delete the old one and rename the new one.`,
+  "sentence.files.sourceChanged": (p: P) => `${p.path} changed while it was being copied.`,
+  "sentence.files.sourceChanged.fix": () =>
+    "It's still where it was. Stop what writes to it and move it again, or copy it instead.",
   "sentence.files.left": (p: P) => `Couldn't finish replacing ${p.path}.`,
   "sentence.files.left.fix": (p: P) =>
     `Some files are still at ${p.left}. The container said: ${p.message}`,

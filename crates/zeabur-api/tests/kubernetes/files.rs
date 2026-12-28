@@ -366,6 +366,35 @@ async fn folders_are_copied_searched_and_packed(app: &Router, base: &str) {
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
     let (status, _) = post("copies", copy).await;
     assert_eq!(status, StatusCode::CONFLICT);
+    // A folder takes the place of a file, then of a folder.
+    for (from, to) in [
+        ("/data/hello.txt", "/tmp/taken"),
+        ("/data/reports", "/tmp/other"),
+    ] {
+        let (status, answer) = post("copies", json!({"path": from, "to": to})).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        let over = json!({"path": "/data/reports", "to": to, "replace": true});
+        let (status, answer) = post("copies", over).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    }
+    let uri = format!("{base}/entries?{}", query(&[("path", "/tmp")]));
+    let (_, listing) = send(app, "GET", &uri, None).await;
+    let listed = names(&listing);
+    assert!(
+        !listed.iter().any(|name| name.starts_with(".zeabur-")),
+        "{listing}"
+    );
+    let taken = listing["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "taken");
+    assert_eq!(taken.unwrap()["type"], "directory", "{listing}");
+    for path in ["/tmp/taken", "/tmp/other"] {
+        let uri = format!("{base}/entries?{}", query(&[("path", path)]));
+        let (status, answer) = send(app, "DELETE", &uri, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    }
     let back = json!({"path": "/tmp/-copied", "to": "/data/moved here"});
     let (status, answer) = post("moves", back).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
