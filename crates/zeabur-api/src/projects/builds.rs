@@ -22,8 +22,6 @@ use zeabur_modules::zeabur_builder::{
 
 mod problems;
 
-use zeabur_plan::reservation::has_builds_label;
-
 use crate::cluster::github_app::NAMESPACE;
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
@@ -38,7 +36,7 @@ pub struct ProjectBuildRun {
     pub run: ZeaburBuilderRun,
     /// Its pod, while it is there.
     pub pod: Option<String>,
-    /// The node it ran on, while the pods that tell it are there.
+    /// The node it ran on, while the project's buildkitd is there and the person may read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
     /// The pod's containers, in the order they run (`fetch`, `plan`, `build`).
@@ -597,19 +595,13 @@ async fn buildkitd(cluster: &dyn Cluster, runs: &[BuildRun]) -> Option<Pod> {
 }
 
 /// The node `run` ran on: that of `buildkitd` when it is the one that ran it. The pod of the run
-/// itself may be on another node, unless builds have nodes of their own.
-fn node_of(run: &ZeaburBuilderRun, pod: Option<&Pod>, buildkitd: Option<&Pod>) -> Option<String> {
-    let node = |pod: &Pod| pod.spec.as_ref()?.node_name.clone();
-    let ran = |daemon: &&Pod| {
-        let since = daemon.metadata.creation_timestamp.as_ref().map(|t| t.0);
-        since.is_some_and(|since| run.finished_at.is_none_or(|end| since <= end))
-    };
-    let on_build_node =
-        |pod: &&Pod| has_builds_label(pod.spec.as_ref().and_then(|s| s.node_selector.as_ref()));
-    buildkitd
-        .filter(ran)
-        .and_then(node)
-        .or_else(|| pod.filter(on_build_node).and_then(node))
+/// itself may be on another node.
+fn node_of(run: &ZeaburBuilderRun, buildkitd: &Pod) -> Option<String> {
+    let since = buildkitd.metadata.creation_timestamp.as_ref()?.0;
+    if run.finished_at.is_some_and(|end| end < since) {
+        return None;
+    }
+    buildkitd.spec.as_ref()?.node_name.clone()
 }
 
 /// `run` with its newest pod among `pods` and its phases, which `objects` holds.
@@ -652,7 +644,7 @@ fn with_pod(
         });
     ProjectBuildRun {
         health: run_health(&run),
-        node: node_of(&run, pod, buildkitd),
+        node: buildkitd.and_then(|daemon| node_of(&run, daemon)),
         run,
         pod: pod.and_then(|p| p.metadata.name.clone()),
         containers,

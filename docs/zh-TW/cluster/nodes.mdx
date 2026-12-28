@@ -91,7 +91,7 @@ Zeabur 開源版會在節點上加入 taint `dedicated=<node>:NoSchedule`，並�
 
 要還原時，選「所有服務」。如果已經沒有節點留給建置，建置就可以在任何節點執行，每個專案移動後的第一次建置同樣沒有快取。
 
-在服務的「部署紀錄」分頁，只要建置的 Pod 還在叢集裡，就會顯示當時使用的伺服器。
+管理員可以在服務的「部署紀錄」分頁看到建置使用的伺服器。專案有 10 分鐘沒有建置之後，就不再顯示。
 
 Zeabur 開源版會在節點加上 `builder.zeabur.com/builds=true` 標籤和 taint，並設定 Zeabur Builder 的 `builds.nodeSelector` 和 `builds.tolerations`。如果 Zeabur Builder 是用其他工具安裝的，請依照[在建置節點上建置](https://oss.zeabur.com/zh-TW/docs/builder/builds/build-nodes/)的說明，在那個工具裡設定。
 

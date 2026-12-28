@@ -25452,7 +25452,9 @@ components:
             type:
             - string
             - "null"
-            description: The node it ran on, while the pods that tell it are there.
+            description: >-
+              The node it ran on, while the project's buildkitd is there and the person may
+              read it.
           phases:
             type: array
             items:

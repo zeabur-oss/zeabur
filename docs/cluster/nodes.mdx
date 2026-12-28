@@ -91,7 +91,7 @@ New builds of every project then run on this node, and services no longer start 
 
 Select **All services** to undo it. When no node is kept for builds anymore, builds can run on every node again, and each project's first build after the move starts without a cache too.
 
-On a service's **Deployments** tab, a build shows the server it ran on as long as its Pod still exists in the cluster.
+On a service's **Deployments** tab, administrators see the server a build ran on until the project has had no build for 10 minutes.
 
 Zeabur OSS writes the label and the taint `builder.zeabur.com/builds=true` on the node, and sets `builds.nodeSelector` and `builds.tolerations` of Zeabur Builder. If you installed Zeabur Builder with another tool, set them there as in [Run builds on a build node](https://oss.zeabur.com/docs/builder/builds/build-nodes/).
 

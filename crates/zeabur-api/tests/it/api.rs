@@ -1320,7 +1320,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_build_names_the_node_of_the_builder_that_ran_it() {
-        let node = async |daemon: Value, selector: Value| {
+        let node = async |daemon: Value| {
             let cluster = cluster();
             cluster.update(|s| {
                 for (resource, kind) in [("builds", "Build"), ("buildruns", "BuildRun")] {
@@ -1349,7 +1349,7 @@ mod tests {
                         serde_json::from_value(json!({
                             "metadata": {"name": "web-x1-abcde", "namespace": "shop",
                                 "labels": {"builder.zeabur.com/buildrun": "web-x1"}},
-                            "spec": {"nodeName": "job-node", "nodeSelector": selector,
+                            "spec": {"nodeName": "job-node",
                                 "containers": [{"name": "build"}]}
                         }))
                         .unwrap(),
@@ -1375,10 +1375,8 @@ mod tests {
             builds["runs"]["items"][0]["node"].clone()
         };
         let (during, later) = (json!("2026-10-23T07:59:00Z"), json!("2026-10-23T09:00:00Z"));
-        let for_builds = json!({"builder.zeabur.com/builds": "true"});
-        assert_eq!(node(during, json!({})).await, "daemon-node");
-        assert_eq!(node(later.clone(), for_builds).await, "job-node");
-        assert_eq!(node(later, json!({})).await, Value::Null, "it is not known");
+        assert_eq!(node(during).await, "daemon-node");
+        assert_eq!(node(later).await, Value::Null, "it is not known");
     }
 
     /// The test cluster with a custom resource besides the built-in kinds.
