@@ -9,7 +9,7 @@ import TrashIcon from "~icons/ph/trash"
 import { toProblem, type Problem as ProblemBody } from "@/api/client"
 import { queryClient } from "@/api/queries"
 import { Contents } from "@/components/files/contents"
-import { toLineFeeds, withLineEndsOf } from "@/components/files/entries"
+import { toEditor, fromEditor } from "@/components/files/entries"
 import type { DocumentProps } from "@/components/files/source"
 import { Tool } from "@/components/files/toolbar"
 import { LeaveDialog } from "@/components/leave-dialog"
@@ -39,7 +39,7 @@ export function useDraft() {
     type: (original: string, text: string) =>
       setDraft((was) => {
         const over = was?.original ?? original
-        return text === toLineFeeds(over) ? undefined : { ...was, original: over, text }
+        return text === toEditor(over) ? undefined : { ...was, original: over, text }
       }),
     drop: () => setDraft(undefined),
     /** `text` is now the file's, in place of version `replaced`; what was typed since then stays. */
@@ -164,7 +164,7 @@ export function DocumentText({
       <Code
         key={String(readOnly)}
         label={t("files.contents", nameOf(path))}
-        text={draft.text ?? toLineFeeds(text)}
+        text={draft.text ?? toEditor(text)}
         readOnly={readOnly}
         onChange={(typed) => draft.type(text, typed)}
       />
@@ -186,7 +186,7 @@ function useDocumentSave(source: DocumentProps["source"], path: string, draft: D
         setProblem("changed")
         return
       }
-      const saved = withLineEndsOf(original, text)
+      const saved = fromEditor(original, text)
       const file = new File([saved], name, { type: now.type })
       await source.write(now.path, file, { replace: true })
       await source.refresh()

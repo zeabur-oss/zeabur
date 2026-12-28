@@ -6820,7 +6820,6 @@ export const zhTW: Messages = {
   "files.uploading": (n) => `正在上傳 ${n} 個檔案`,
   "files.uploaded": "已上傳",
   "files.waiting": "等待中",
-  "files.unknown": "結果不明",
   "files.failed": "失敗",
   "files.of": (done, total) => `${done}／${total}`,
   "bucketFiles.noBuckets": "先在「概覽」建立一個，再到這裡上傳檔案。",
@@ -6892,11 +6891,9 @@ export const zhTW: Messages = {
   "sentence.files.copyUnknown.fix": () => "原檔還在。再複製一次，並取代目的地的檔案。",
   "sentence.files.copyRefused": () => "物件儲存沒有完成複製。",
   "sentence.files.copyRefused.fix": () => "原檔還在。請查看錯誤詳情後再試。",
-  "sentence.files.uploadUnknown": () => "物件儲存沒有回傳有效的上傳結果。",
-  "sentence.files.uploadUnknown.fix": (p) =>
-    `請先保留原檔，重新整理並比對內容。請管理員用上傳編號 ${p.id} 查詢結果。`,
-  "sentence.files.uploadRefused": (p) => `物件儲存無法完成 ${p.path} 的上傳。`,
-  "sentence.files.uploadRefused.fix": () => "請查看錯誤詳情，排除問題後再上傳。",
+  "sentence.files.uploadFailed": (p) => `物件儲存無法完成 ${p.path} 的上傳。`,
+  "sentence.files.uploadFailed.fix": () =>
+    "請重新整理資料夾。檔案沒有出現的話，查看錯誤詳情後再上傳一次。",
   "sentence.files.reviewRestore": (p) => `磁碟 ${p.claim} 或服務的狀態沒有通過還原前的檢查。`,
   "sentence.files.reviewRestore.fix": () =>
     "等使用磁碟的副本停止，StatefulSet 變成 0 個副本後，再重新檢視還原計畫。",

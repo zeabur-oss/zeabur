@@ -61,11 +61,7 @@ export function UploadProgress({
                   {upload.state === "done"
                     ? t("files.uploaded")
                     : upload.state === "failed"
-                      ? t(
-                          upload.problem?.summary?.key === "files.uploadUnknown"
-                            ? "files.unknown"
-                            : "files.failed",
-                        )
+                      ? t("files.failed")
                       : upload.done === 0
                         ? t("files.waiting")
                         : t("files.of", size(upload.done), size(upload.size))}

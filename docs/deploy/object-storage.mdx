@@ -128,8 +128,6 @@ Open the object storage's **Files** tab, or click **Browse files** in a bucket's
 - A folder shows 1,000 files at a time. Click **Load more** to read the rest. The search looks only at the files already loaded.
 - **Delete** in a folder's menu first counts the files in it, then deletes all of them.
 
-If a multipart upload is unconfirmed, compare the files and ask an administrator to use the upload ID to cancel only a stopped upload you no longer need.
-
 Zeabur OSS reaches the gateway through the Kubernetes API with your own permissions, like `kubectl port-forward`. To browse files, you need `get services`, `list endpointslices`, and both `get` and `create` on `pods/portforward` in the project. The keys are in a secret, so you also need permission to read secrets. To change files, you also need permission to change the bucket. Developers have all of these. If one is missing, the tab says which.
 
 ## Keep files and change settings

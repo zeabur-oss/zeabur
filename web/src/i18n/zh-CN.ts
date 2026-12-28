@@ -6802,7 +6802,6 @@ export const zhCN: Messages = {
   "files.uploading": (n) => `正在上传 ${n} 个文件`,
   "files.uploaded": "已上传",
   "files.waiting": "等待中",
-  "files.unknown": "结果未知",
   "files.failed": "失败",
   "files.of": (done, total) => `${done}／${total}`,
   "bucketFiles.noBuckets": "先在“概览”创建一个，再到这里上传文件。",
@@ -6873,11 +6872,9 @@ export const zhCN: Messages = {
   "sentence.files.copyUnknown.fix": () => "原文件还在。再复制一次，并替换目标位置的文件。",
   "sentence.files.copyRefused": () => "对象存储拒绝了复制请求。",
   "sentence.files.copyRefused.fix": () => "原文件仍在原处。请先查看错误详情，再试一次。",
-  "sentence.files.uploadUnknown": () => "对象存储没有返回有效的上传结果。",
-  "sentence.files.uploadUnknown.fix": (p) =>
-    `请保留原文件，刷新列表后核对文件内容。请管理员检查编号为 ${p.id} 的上传任务。`,
-  "sentence.files.uploadRefused": (p) => `对象存储未能完成 ${p.path} 的上传。`,
-  "sentence.files.uploadRefused.fix": () => "请查看错误详情，解决问题后重新上传。",
+  "sentence.files.uploadFailed": (p) => `对象存储未能完成 ${p.path} 的上传。`,
+  "sentence.files.uploadFailed.fix": () =>
+    "请刷新文件夹。如果文件没有出现，请查看错误详情后重新上传。",
   "sentence.files.reviewRestore": (p) => `磁盘 ${p.claim} 或服务的状态未通过还原前的检查。`,
   "sentence.files.reviewRestore.fix": () =>
     "等使用磁盘的副本停止，StatefulSet 变成 0 个副本后，再重新查看还原计划。",

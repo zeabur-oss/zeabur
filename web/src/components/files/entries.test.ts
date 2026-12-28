@@ -10,8 +10,8 @@ import {
   placed,
   sorted,
   stemOf,
-  toLineFeeds,
-  withLineEndsOf,
+  toEditor,
+  fromEditor,
 } from "@/components/files/entries"
 import { canDrop } from "@/components/files/use-dropping"
 import { nameOf } from "@/api/paths"
@@ -83,47 +83,41 @@ test("what is inside a chosen folder goes with it", () => {
   expect(goingTo([folder, object], "/tmp", { moving: true })).toEqual([folder, object])
 })
 
-test("an edited file keeps its line ends", () => {
-  const original = "a\r\nb\r\n"
-  const typed = `${toLineFeeds(original)}c\n`
-  expect(withLineEndsOf(original, typed)).toBe("a\r\nb\r\nc\r\n")
-  expect(withLineEndsOf("a\n", "a\nb\n")).toBe("a\nb\n")
-})
-
+// The files of Vim's Test_fileformats (src/testdir/test_fileformat.vim), read and written with
+// 'fileformats' as "unix,dos". Vim also ends the last line; Zeabur leaves it as it is.
+const unix = "unix\nunix\n"
+const dos = "dos\r\ndos\r\n"
+const mac = "mac\rmac\r"
 test.each([
-  ["a changed line", "a\r\nb\nc\r\nd\n", "a\nb\nX\nd\n", "a\r\nb\nX\r\nd\n"],
-  ["a new line ends as the one before it", "a\r\nb\nc\n", "a\nnew\nb\nc\n", "a\r\nnew\r\nb\nc\n"],
-  ["a new first line", "a\nb\r\n", "new\na\nb\n", "new\na\nb\r\n"],
-  ["a removed line", "a\r\nb\nc\r\n", "a\nc\n", "a\r\nc\r\n"],
-  ["no line end at the end", "a\r\nb\nc", "a\nb\ncd", "a\r\nb\ncd"],
-  ["the last line end removed", "a\r\nb\n", "a\nb", "a\r\nb"],
-  ["everything removed", "a\r\nb\n", "", ""],
-  ["the end of the file removed", "a\nb\r\n", "a", "a"],
-  ["the end removed, with the ends the other way", "a\r\nb\n", "a", "a"],
-  ["each of several changed lines", "a\r\nb\nc\r\n", "A\nB\nc\n", "A\r\nB\nc\r\n"],
-  ["fewer lines than were replaced", "a\r\nb\nc\r\nd\n", "X\nd\n", "X\r\nd\n"],
-])("a file with both line ends: %s", (_, original, typed, saved) => {
-  expect(withLineEndsOf(original, typed)).toBe(saved)
+  ["unix", unix],
+  ["dos", dos],
+  ["mac", mac],
+  ["no line end", "noeol"],
+  ["unix, dos", unix + dos],
+  ["unix, mac", unix + mac],
+  ["dos, mac", dos + mac],
+  ["mac, no line end", `${mac}noeol`],
+  ["unix, dos, mac", unix + dos + mac],
+])("a file that was not changed is written as it was read: %s", (_, file) => {
+  expect(fromEditor(file, toEditor(file))).toBe(file)
 })
 
-test("whatever is typed, only line ends differ from it, and an unchanged file is as it was", () => {
+test("whatever the line ends, a file that was not changed is written as it was read", () => {
   forAll((random) => {
-    const lines = () => random.list(8, () => random.pick(["a", "b", "c", "", "  - x"]))
-    const original = lines()
-      .map((line) => line + random.pick(["\n", "\r\n"]))
-      .join("")
-      .concat(random.pick(["", "end"]))
-    const typed = lines().join("\n")
-    expect(toLineFeeds(withLineEndsOf(original, typed))).toBe(typed)
-    expect(withLineEndsOf(original, toLineFeeds(original))).toBe(original)
+    const file = random.list(8, () => random.pick(["a", "", "\n", "\r\n", "\r"])).join("")
+    expect(fromEditor(file, toEditor(file))).toBe(file)
   })
 })
 
-test("two edits far apart in a long file leave the lines between them alone", () => {
-  const lines = Array.from({ length: 20_000 }, (_, i) => (i % 3 ? `line ${i}` : ""))
-  const file = (all: string[]) => all.map((l, i) => l + (i % 2 ? "\r\n" : "\n")).join("")
-  const edited = lines.with(1, "first").with(-2, "last")
-  expect(withLineEndsOf(file(lines), edited.map((l) => `${l}\n`).join(""))).toBe(file(edited))
+test("a new line ends as every other line of the file", () => {
+  expect(toEditor(dos)).toBe("dos\ndos\n")
+  expect(fromEditor(dos, `${toEditor(dos)}new\n`)).toBe(`${dos}new\r\n`)
+  expect(fromEditor(unix, `${toEditor(unix)}new\n`)).toBe(`${unix}new\n`)
+})
+
+test("an edit of a file with both line ends changes only what was typed", () => {
+  expect(toEditor(unix + dos)).toBe(unix + dos)
+  expect(fromEditor(unix + dos, `${unix}new\n${dos}`)).toBe(`${unix}new\n${dos}`)
 })
 
 test("an object and a folder at one path are two rows", () => {

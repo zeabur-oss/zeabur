@@ -8,18 +8,16 @@ export type DiffLine = { kind: "same" | "add" | "remove"; text: string }
 const MAX_CELLS = 4_000_000
 
 /** A line diff (longest common subsequence), unchanged lines included. Where the lines between the
- * equal start and end are too many for one, a line that both have only once splits them. */
-export const diffLines = (before: string, after: string): DiffLine[] =>
-  diff(before ? before.split("\n") : [], after ? after.split("\n") : [])
-
-const same = (text: string): DiffLine => ({ kind: "same", text })
-
-function diff(a: string[], b: string[]): DiffLine[] {
+ * equal start and end are too many for one, all of them are removed, then added. */
+export function diffLines(before: string, after: string): DiffLine[] {
+  const a = before ? before.split("\n") : []
+  const b = after ? after.split("\n") : []
   let head = 0
   while (head < a.length && head < b.length && a[head] === b[head]) head++
   let tail = 0
   while (tail < a.length - head && tail < b.length - head && a.at(-1 - tail) === b.at(-1 - tail))
     tail++
+  const same = (text: string): DiffLine => ({ kind: "same", text })
   return [
     ...a.slice(0, head).map(same),
     ...between(a.slice(head, a.length - tail), b.slice(head, b.length - tail)),
@@ -27,37 +25,12 @@ function diff(a: string[], b: string[]): DiffLine[] {
   ]
 }
 
-/** The line nearest to the middle of `a` that `a` and `b` each have once: where it is in both. */
-function anchor(a: string[], b: string[]): [number, number] | undefined {
-  const once = (lines: string[]) => {
-    const at = new Map<string, number>()
-    lines.forEach((line, i) => at.set(line, at.has(line) ? -1 : i))
-    return at
-  }
-  const inB = once(b)
-  const middle = a.length / 2
-  let best: [number, number] | undefined
-  for (const [line, i] of once(a)) {
-    const j = inB.get(line) ?? -1
-    if (i < 0 || j < 0) continue
-    if (!best || Math.abs(i - middle) < Math.abs(best[0] - middle)) best = [i, j]
-  }
-  return best
-}
-
 function between(a: string[], b: string[]): DiffLine[] {
-  if (a.length * b.length > MAX_CELLS) {
-    const at = anchor(a, b)
-    if (at)
-      return [
-        ...diff(a.slice(0, at[0]), b.slice(0, at[1])),
-        ...diff(a.slice(at[0]), b.slice(at[1])),
-      ]
+  if (a.length * b.length > MAX_CELLS)
     return [
       ...a.map((text): DiffLine => ({ kind: "remove", text })),
       ...b.map((text): DiffLine => ({ kind: "add", text })),
     ]
-  }
   const n = a.length
   const m = b.length
   const lengths = commonLengths(a, b)

@@ -13,7 +13,7 @@ import {
   PlainDocument,
   useDraft,
 } from "@/components/files/document"
-import { withLineEndsOf } from "@/components/files/entries"
+import { fromEditor } from "@/components/files/entries"
 import type { DocumentProps } from "@/components/files/source"
 import { Tool } from "@/components/files/toolbar"
 import { useGate, useGateReason } from "@/components/gate"
@@ -98,7 +98,7 @@ export function ContainerDocument(props: DocumentProps) {
                 keep={(secret) => {
                   const { original, text } = draft
                   if (original === undefined || text === undefined) return
-                  const file = withLineEndsOf(original, text)
+                  const file = fromEditor(original, text)
                   keeping.keep(props.path, { text: file }, secret, () => draft.saved(text, file))
                 }}
               />
@@ -229,7 +229,7 @@ function useKeyEdit(
   const { plan, dialog } = usePlanner(project, undefined, true)
   const save = (original: string, text: string) => {
     if (key === undefined || !resourceVersion || disabled) return
-    const file = withLineEndsOf(original, text)
+    const file = fromEditor(original, text)
     const onApplied = () => draft.saved(text, file, resourceVersion)
     if (kept && keeping) {
       keeping.keep(path, { text: file }, secret, onApplied, { resourceVersion })

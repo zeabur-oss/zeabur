@@ -1,6 +1,5 @@
 import type { Listed } from "@/api/file-pages"
 import { join, within } from "@/api/paths"
-import { diffLines } from "@/lib/diff"
 
 /** One row of a list. A bucket can hold an object and a folder at one path. */
 export const idOf = ({ path, folder }: Pick<Listed, "path" | "folder">) =>
@@ -95,43 +94,13 @@ export const goingTo = (
     (e) => !(e.folder && within(folder, e.path)) && !(moving && e.path === join(folder, e.name)),
   )
 
-/** The editor ends every line with `\n`. */
-export const toLineFeeds = (text: string) => text.replaceAll("\r\n", "\n")
+/** Whether every line of `text` ends with `\r\n`. As in Vim, any other file is edited as it is, with
+ * each `\r` part of its line. */
+const isDos = (text: string) => text.includes("\r\n") && !/(?<!\r)\n/.test(text)
 
-/** `text`, typed over `original` in the editor, with the line ends of the file: an unchanged line
- * keeps its own, a changed one that of the line it replaces, and a new one ends as the line before. */
-export function withLineEndsOf(original: string, text: string) {
-  const ends: string[] = original.match(/\r?\n/g) ?? []
-  if (!ends.includes("\r\n")) return text
-  if (!ends.includes("\n")) return text.replaceAll("\n", "\r\n")
-  let line = 0
-  let end = ends[0]
-  let written: string | undefined
-  let removed: string[] = []
-  let added: string[] = []
-  // The end goes before the next line, so none follows the last one.
-  const write = (typed: string, own: string | undefined) => {
-    written = written === undefined ? typed : `${written}${end}${typed}`
-    end = own ?? end
-  }
-  const replace = () => {
-    added.forEach((typed, i) => write(typed, removed[i]))
-    removed = []
-    added = []
-  }
-  for (const { kind, text: typed } of diffLines(toLineFeeds(original), text)) {
-    if (kind === "add") {
-      added.push(typed)
-      continue
-    }
-    const own = ends[line++]
-    if (kind === "remove") {
-      if (own) removed.push(own)
-    } else {
-      replace()
-      write(typed, own)
-    }
-  }
-  replace()
-  return written ?? ""
-}
+/** `text` as the editor shows it, which ends a line at each `\n`. */
+export const toEditor = (text: string) => (isDos(text) ? text.replaceAll("\r\n", "\n") : text)
+
+/** `text`, typed over `original` in the editor, with the line ends of the file. */
+export const fromEditor = (original: string, text: string) =>
+  isDos(original) ? text.replaceAll("\n", "\r\n") : text
