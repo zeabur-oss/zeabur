@@ -14,7 +14,6 @@ import { Problem } from "@/components/problem"
 import { Entry, FoldedNames, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import {
-  buildsWait,
   nextReservation,
   reservationForm,
   whoNow,
@@ -64,7 +63,7 @@ export function ReserveDrawer({
         onClose={onClose}
       />
     )
-  const request = nextReservation({ who, now, waiting: buildsWait(builds), services, form })
+  const request = nextReservation({ who, now, builds, services, form })
   const review = () => setAsked(request)
   return (
     <FormDrawer

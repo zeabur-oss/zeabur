@@ -55,10 +55,19 @@ describe("a server for builds", () => {
     expect(otherArchitectures(own, [own, same])).toEqual([])
   })
 
-  it("can be asked for the same choice again only while builds wait", () => {
-    const same = { who: "all", now: "all", form: undefined } as const
-    expect(nextReservation({ ...same, services: [], waiting: false })).toBeUndefined()
-    expect(nextReservation({ ...same, services: [], waiting: true })).toEqual({ type: "all" })
+  it("can be asked for the same choice again only while Zeabur Builder does not follow it", () => {
+    const again = (who: "all" | "builds", only: boolean, servers: string[]) =>
+      nextReservation({
+        who,
+        now: who,
+        builds: { only, servers },
+        services: [],
+        form: undefined,
+      })
+    expect(again("all", false, [])).toBeUndefined()
+    expect(again("all", true, [])).toEqual({ type: "all" })
+    expect(again("builds", true, ["vps-3"])).toBeUndefined()
+    expect(again("builds", false, ["vps-3"])).toEqual({ type: "builds" })
   })
 
   it("has builds wait only while none is left for them", () => {

@@ -167,18 +167,19 @@ export function labelsElsewhere(
 export function nextReservation({
   who,
   now,
-  waiting,
+  builds,
   services,
   form,
 }: {
   who: Who
   now: Who
-  /** Every build waits: the same choice again lets them run. */
-  waiting: boolean
+  builds: Schemas.Reservation["builds"]
   services: Service[] | undefined
   form: ReservationForm | undefined
 }): Schemas.ReservationRequest | undefined {
-  if (who !== "chosen") return who !== now || waiting ? { type: who } : undefined
+  // Zeabur Builder does not say what the servers say: the same choice again sets it.
+  const again = buildsWait(builds) || (now === "builds" && builds?.only === false)
+  if (who !== "chosen") return who !== now || again ? { type: who } : undefined
   if (!services || !form) return undefined
   if (now === "chosen" && !isChanged(services, form)) return undefined
   return reservationRequest(services, form)
