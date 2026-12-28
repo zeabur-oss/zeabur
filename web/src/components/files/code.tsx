@@ -3,7 +3,13 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language"
 import { EditorState } from "@codemirror/state"
-import { EditorView, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view"
+import {
+  EditorView,
+  highlightActiveLine,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view"
 import { tags } from "@lezer/highlight"
 import { useEffect, useRef, useState } from "react"
 
@@ -88,6 +94,7 @@ export function Code({
         extensions: [
           lineNumbers(),
           highlightActiveLine(),
+          highlightSpecialChars(),
           history(),
           language,
           syntaxHighlighting(colours),

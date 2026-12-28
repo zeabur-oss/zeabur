@@ -37,8 +37,12 @@ mod tests {
         unsigned: usize,
         /// Copies, then breaks off the answer to `CopyObject` halfway.
         broken_copy: bool,
-        unfinished: Option<&'static str>,
-        lost_completion: bool,
+        /// How the next completions go wrong.
+        completions: std::collections::VecDeque<Reply>,
+        /// The uploads completed. `SeaweedFS` answers a second completion as the first.
+        completed: std::collections::BTreeSet<String>,
+        /// Answers this part with a 500.
+        refused_part: Option<u16>,
         copy_reply: Option<&'static str>,
         /// Answers `HeadObject` with a 503.
         broken_head: bool,
@@ -54,6 +58,18 @@ mod tests {
         /// Wakes [`until`] after each request.
         answered: Arc<tokio::sync::Notify>,
     }
+
+    /// How the gateway answers a completion that goes wrong.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Reply {
+        /// It assembles nothing and answers this.
+        Text(&'static str),
+        /// It assembles the parts, and the answer is lost.
+        Lost,
+    }
+
+    const SLOW_DOWN: &str = "<Error><Code>SlowDown</Code>\
+        <Message>Please reduce your request rate.</Message></Error>";
 
     type Held = Arc<Mutex<Gateway>>;
 
@@ -344,27 +360,33 @@ mod tests {
         }
         if let Some(number) = query.get("partNumber") {
             let number: u16 = number.parse().unwrap();
+            if held.refused_part == Some(number) {
+                return error(StatusCode::INTERNAL_SERVER_ERROR, "InternalError");
+            }
             let Some(parts) = held.uploads.get_mut(id) else {
                 return no_such_upload();
             };
             parts.insert(number, body.to_vec());
             return ([("etag", format!("\"etag-{number}\""))], "").into_response();
         }
-        if let Some(reply) = held.unfinished {
-            return xml(reply.to_owned());
+        let reply = held.completions.pop_front();
+        if let Some(Reply::Text(text)) = reply {
+            return xml(text.to_owned());
         }
-        let Some(parts) = held.uploads.remove(id) else {
+        if let Some(parts) = held.uploads.remove(id) {
+            let text = String::from_utf8_lossy(body);
+            assert_eq!(text.matches("<Part>").count(), parts.len(), "{text}");
+            let bytes = parts.into_values().flatten().collect();
+            held.objects.insert(
+                key.to_owned(),
+                (bytes, "application/octet-stream".to_owned()),
+            );
+            held.assembled.push(key.to_owned());
+            held.completed.insert(id.clone());
+        } else if !held.completed.contains(id) {
             return no_such_upload();
-        };
-        let text = String::from_utf8_lossy(body);
-        assert_eq!(text.matches("<Part>").count(), parts.len(), "{text}");
-        let bytes = parts.into_values().flatten().collect();
-        held.objects.insert(
-            key.to_owned(),
-            (bytes, "application/octet-stream".to_owned()),
-        );
-        held.assembled.push(key.to_owned());
-        if held.lost_completion {
+        }
+        if reply == Some(Reply::Lost) {
             return Body::from_stream(futures_util::stream::once(async {
                 Err::<Bytes, _>(std::io::Error::other("lost reply"))
             }))
@@ -958,85 +980,99 @@ mod tests {
         assert_eq!(page["objects"].as_array().unwrap().len(), 1000);
     }
 
+    /// Replaces `docs/readme.txt` with a file of two parts. Returns the file and the answer.
+    async fn replace_in_parts(app: &Router) -> (Vec<u8>, StatusCode, Bytes) {
+        let bytes = vec![b'a'; zeabur_api::projects::bucket_files::PART + 1];
+        let uri = format!("{BASE}/object?key=docs/readme.txt&replace=true");
+        let (status, _, answer) = call(app, "PUT", &uri, Body::from(bytes.clone()), &[]).await;
+        (bytes, status, answer)
+    }
+
+    /// After botocore's `test_s3_copy_object_with_incomplete_response` and its cases of an
+    /// `<Error>` with 200 (`tests/functional/test_s3.py`).
     #[tokio::test]
-    async fn an_unconfirmed_upload_keeps_the_object_and_any_pending_parts() {
-        let part = zeabur_api::projects::bucket_files::PART;
-        for reply in [
-            Some(""),
-            Some("<CompleteMultipartUploadResult><ETag>x</ETag>"),
-            Some("<CompleteMultipartUploadResult><ETag>x</Bad></CompleteMultipartUploadResult>"),
-            Some("<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"),
-            Some(
-                "<CompleteMultipartUploadResult xmlns='urn:other'><ETag>x</ETag></CompleteMultipartUploadResult>",
-            ),
-            None,
+    async fn a_completion_without_a_result_is_sent_again() {
+        for replies in [
+            vec![Reply::Text(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n\n",
+            )],
+            vec![Reply::Text(SLOW_DOWN), Reply::Text("")],
+            vec![Reply::Lost],
+            vec![Reply::Lost, Reply::Lost],
         ] {
             let (held, app) = filled().await;
-            {
-                let mut store = held.lock().unwrap();
-                store.unfinished = reply;
-                store.lost_completion = reply.is_none();
-            }
-            let bytes = vec![b'a'; part + 1];
-            let (status, _, answer) = call(
-                &app,
-                "PUT",
-                &format!("{BASE}/object?key=docs/readme.txt&replace=true"),
-                Body::from(bytes.clone()),
-                &[],
-            )
-            .await;
-            assert_eq!(
-                status,
-                StatusCode::SERVICE_UNAVAILABLE,
-                "{reply:?} {answer:?}"
-            );
-            let problem: Value = serde_json::from_slice(&answer).unwrap();
-            assert_eq!(problem["summary"]["key"], "files.uploadUnknown");
-            assert_eq!(problem["fixKey"]["params"]["id"], "upload-1");
-            assert!(problem["detail"].as_str().unwrap().contains("upload-1"));
+            held.lock().unwrap().completions = replies.clone().into();
+            let (bytes, status, answer) = replace_in_parts(&app).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{replies:?} {answer:?}");
             let store = held.lock().unwrap();
-            if reply.is_some() {
-                assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
-                assert!(
-                    store.uploads["upload-1"]
-                        .values()
-                        .flatten()
-                        .eq(bytes.iter())
-                );
-            } else {
-                assert!(store.objects["docs/readme.txt"].0 == bytes);
-                assert!(store.uploads.is_empty());
-            }
-            assert!(
-                store.aborted.is_empty(),
-                "an unknown upload must not be aborted"
-            );
+            assert!(store.objects["docs/readme.txt"].0 == bytes);
+            assert!(store.uploads.is_empty());
+            assert_eq!(store.aborted, [""; 0]);
             drop(store);
         }
     }
 
     #[tokio::test]
-    async fn a_refused_completion_aborts_only_the_pending_upload() {
+    async fn an_upload_that_is_never_completed_is_aborted() {
+        for (reply, status) in [
+            ("", StatusCode::SERVICE_UNAVAILABLE),
+            (SLOW_DOWN, StatusCode::SERVICE_UNAVAILABLE),
+            (
+                "<Error xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Code>InvalidPart</Code></Error>",
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "<CompleteMultipartUploadResult><ETag>x</ETag>",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (
+                "<CopyObjectResult><ETag>x</ETag></CopyObjectResult>",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (
+                "<CompleteMultipartUploadResult xmlns='urn:other'><ETag>x</ETag></CompleteMultipartUploadResult>",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+        ] {
+            let (held, app) = filled().await;
+            held.lock().unwrap().completions = vec![Reply::Text(reply); 3].into();
+            let (_, answered, answer) = replace_in_parts(&app).await;
+            assert_eq!(answered, status, "{reply} {answer:?}");
+            let problem: Value = serde_json::from_slice(&answer).unwrap();
+            assert_eq!(problem["summary"]["key"], "files.uploadFailed");
+            let store = held.lock().unwrap();
+            assert!(store.completions.is_empty(), "sent three times: {reply}");
+            assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+            assert!(store.uploads.is_empty());
+            assert_eq!(store.aborted, ["upload-1"]);
+            drop(store);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_whose_result_never_arrives_keeps_the_new_object() {
         let (held, app) = filled().await;
-        held.lock().unwrap().unfinished = Some(
-            "<Error xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Code>InvalidPart</Code></Error>",
-        );
-        let (status, _, answer) = call(
-            &app,
-            "PUT",
-            &format!("{BASE}/object?key=docs/readme.txt&replace=true"),
-            Body::from(vec![b'a'; zeabur_api::projects::bucket_files::PART + 1]),
-            &[],
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer:?}");
-        let problem: Value = serde_json::from_slice(&answer).unwrap();
-        assert_eq!(problem["summary"]["key"], "files.uploadRefused");
+        held.lock().unwrap().completions = vec![Reply::Lost; 3].into();
+        let (bytes, status, answer) = replace_in_parts(&app).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer:?}");
+        let store = held.lock().unwrap();
+        assert!(store.objects["docs/readme.txt"].0 == bytes);
+        drop(store);
+    }
+
+    /// After s3transfer's `test_upload_failure_invokes_abort`
+    /// (`tests/functional/test_upload.py`).
+    #[tokio::test]
+    async fn a_part_the_gateway_refuses_ends_the_upload() {
+        let (held, app) = filled().await;
+        held.lock().unwrap().refused_part = Some(2);
+        let (_, status, answer) = replace_in_parts(&app).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer:?}");
         let store = held.lock().unwrap();
         assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
         assert!(store.uploads.is_empty());
         assert_eq!(store.aborted, ["upload-1"]);
+        drop(store);
     }
 
     #[tokio::test]

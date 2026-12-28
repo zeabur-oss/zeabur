@@ -271,9 +271,6 @@ pub(crate) enum Failed {
     /// The answer was longer than [`MAX_ANSWER`] bytes.
     #[error("the answer was longer than {MAX_ANSWER} bytes")]
     TooLong,
-    /// The gateway may have assembled the parts.
-    #[error("unknown result for upload {0}")]
-    UploadUnknown(String),
     /// The gateway refused the request.
     #[error("{said}")]
     Refused { status: StatusCode, said: Said },

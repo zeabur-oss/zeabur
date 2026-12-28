@@ -385,6 +385,30 @@ test("a file is edited in place, and typed text is not lost by leaving", async (
   await expect(contents).toHaveText(text)
 })
 
+test("an edit keeps the Windows line ends of a file, and shows them when Unix ones are there too", async ({
+  page,
+}) => {
+  for (const [name, text, marks, saved] of [
+    ["dos.txt", "one\r\ntwo\r\n", 0, "new\r\none\r\ntwo\r\n"],
+    ["mixed.txt", "one\ntwo\r\nthree\r\n", 2, "new\none\ntwo\r\nthree\r\n"],
+  ] as const) {
+    await scratch(page, `${web}?tab=files&path=/tmp`)
+    await drop(page, [name], text)
+    await row(page, name).dblclick()
+    const contents = panel(page).getByRole("textbox", { name: `Contents of ${name}` })
+    await expect(contents).toContainText("one")
+    await expect(contents.getByLabel("Control character carriage return")).toHaveCount(marks)
+    await contents.press("ControlOrMeta+Home")
+    await contents.pressSequentially("new\n")
+    const written = page.waitForRequest((request) => request.method() === "PUT")
+    await saveOnce(page)
+    await expect(said(page, `Saved ${name}`)).toBeVisible()
+    const file = new URL((await written).url())
+    file.searchParams.delete("replace")
+    expect(await (await page.request.get(file.href)).text()).toBe(saved)
+  }
+})
+
 test("what is typed while a file is saved stays", async ({ page }) => {
   await page.goto(`${web}?tab=files&path=/app&file=server.js`)
   const contents = panel(page).getByRole("textbox", { name: "Contents of server.js" })
@@ -407,6 +431,35 @@ test("what is typed while a file is saved stays", async ({ page }) => {
   await expect(save).toHaveCount(0)
   await page.reload()
   await expect(contents).toHaveText(`${text}, then more`)
+})
+
+test("what is typed while a save leaves only Windows line ends doubles none of them", async ({
+  page,
+}) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`)
+  await drop(page, ["mixed.txt"], "one\ntwo\r\n")
+  await row(page, "mixed.txt").dblclick()
+  const contents = panel(page).getByRole("textbox", { name: "Contents of mixed.txt" })
+  await expect(contents).toContainText("one")
+  let write = () => {}
+  const written = new Promise<void>((resolve) => (write = resolve))
+  await page.route("**/files**", async (route) => {
+    if (route.request().method() !== "GET") await written
+    await route.continue()
+  })
+  await contents.press("ControlOrMeta+Home")
+  for (let i = 0; i < 4; i++) await contents.press("Delete")
+  await saveOnce(page)
+  await contents.press("ControlOrMeta+End")
+  await contents.pressSequentially("three")
+  write()
+  await expect(said(page, "Saved mixed.txt")).toBeVisible()
+  const again = page.waitForRequest((request) => request.method() === "PUT")
+  await saveOnce(page)
+  const file = new URL((await again).url())
+  file.searchParams.delete("replace")
+  await expect(panel(page).getByRole("button", { name: "Save and keep" })).toHaveCount(0)
+  expect(await (await page.request.get(file.href)).text()).toBe("two\r\nthree")
 })
 
 test("saving does not replace a file that someone else changed, however often it is tried", async ({

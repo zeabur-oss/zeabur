@@ -7542,7 +7542,6 @@ export const en = {
   "files.uploading": (n: number) => (n === 1 ? "Uploading 1 file" : `Uploading ${n} files`),
   "files.uploaded": "Uploaded",
   "files.waiting": "Waiting",
-  "files.unknown": "Unknown",
   "files.failed": "Failed",
   "files.of": (done: string, total: string) => `${done} of ${total}`,
   "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
@@ -7624,11 +7623,9 @@ export const en = {
   "sentence.files.copyRefused": () => "The store refused the copy.",
   "sentence.files.copyRefused.fix": () =>
     "The original was kept. Check the error details before trying again.",
-  "sentence.files.uploadUnknown": () => "The store didn't return a valid upload result.",
-  "sentence.files.uploadUnknown.fix": (p: P) =>
-    `Keep the original. Refresh and compare the files. Ask an administrator to check upload ID ${p.id}.`,
-  "sentence.files.uploadRefused": (p: P) => `The store refused to finish uploading ${p.path}.`,
-  "sentence.files.uploadRefused.fix": () => "Check the error details before uploading again.",
+  "sentence.files.uploadFailed": (p: P) => `The store didn't finish uploading ${p.path}.`,
+  "sentence.files.uploadFailed.fix": () =>
+    "Refresh the folder. If the file isn't there, check the error details and upload it again.",
   "sentence.files.reviewRestore": (p: P) =>
     `The pre-restore check for disk ${p.claim} and its service didn't pass.`,
   "sentence.files.reviewRestore.fix": () =>

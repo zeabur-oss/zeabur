@@ -22,8 +22,9 @@
 //!
 //! An upload streams through the server. An object larger than [`PART`] bytes goes to the gateway
 //! in parts of that size [s3-multipart], so the server holds at most one part of an upload. An
-//! upload interrupted before completion is aborted. If the completion reply is lost, the store
-//! may have assembled the parts already.
+//! upload that does not end is aborted, so the gateway keeps no parts of it. As the AWS CLI and
+//! rclone do, a completion without an answer is sent again before that. A gateway that assembled
+//! the parts already answers the abort with `NoSuchUpload` and keeps the object.
 //!
 //! [s3-folders]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-folders.html
 //! [s3-delete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
@@ -68,6 +69,10 @@ pub const PART: usize = 16 * 1024 * 1024;
 pub const MAX_PREVIEW: u64 = 1_000_000;
 /// How long the gateway may take for a copy, which reads and writes the whole object.
 const COPY_TIME: Duration = Duration::from_mins(10);
+/// How often the completion of an upload is sent, as botocore does by default.
+const COMPLETE_TRIES: u32 = 3;
+/// The wait before the second try; the one before the third is twice as long.
+const COMPLETE_WAIT: Duration = Duration::from_millis(200);
 /// The most objects counted before a folder is deleted.
 pub const MAX_COUNT: u64 = 10_000;
 /// Image types shown in the page; any other object is downloaded as bytes, so the gateway's
@@ -574,16 +579,6 @@ async fn read_keys(
 /// [s3-errors]: https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
 fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
     let (kind, detail) = match error {
-        Failed::UploadUnknown(id) => {
-            return refuse(
-                Kind::Unavailable,
-                &format!(
-                    "The gateway didn't confirm {what}. Keep the original and compare it with the destination before retrying. Give the administrator upload ID {id}."
-                ),
-                "uploadUnknown",
-                &[("id", id)],
-            );
-        }
         Failed::Unreached(e) => (
             Kind::Unavailable,
             format!("The store's S3 gateway could not be reached: {e}"),
@@ -921,22 +916,16 @@ pub(crate) async fn upload(
         if unmet(&e) {
             return place.taken(key);
         }
-        if matches!(
-            e,
-            Failed::Refused {
-                status: StatusCode::OK,
-                ..
-            }
-        ) {
-            let problem = refused(e).0;
-            return refuse(
-                problem.kind,
-                &problem.detail,
-                "uploadRefused",
-                &[("path", key)],
-            );
+        if matches!(&e, Failed::Refused { status, .. } if *status != StatusCode::OK) {
+            return refused(e);
         }
-        refused(e)
+        let problem = refused(e).0;
+        refuse(
+            problem.kind,
+            &problem.detail,
+            "uploadFailed",
+            &[("path", key)],
+        )
     })?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1034,7 +1023,7 @@ impl Upload {
     }
 
     /// Sends the object whole, or completes the upload in its own task, so a dropped request
-    /// cannot stop it halfway.
+    /// cannot stop it halfway. An upload the gateway does not complete is aborted.
     async fn close(mut self) -> Result<(), Failed> {
         let rest = self.held.take(self.held.len);
         let Some(mut started) = self.started.take() else {
@@ -1050,10 +1039,7 @@ impl Upload {
         let replace = self.replace;
         let closing = tokio::spawn(async move {
             let completed = complete(&gateway, &key, &mut started, rest, replace).await;
-            if completed
-                .as_ref()
-                .is_err_and(|e| !matches!(e, Failed::UploadUnknown(_)))
-            {
+            if completed.is_err() {
                 abort(&gateway, &key, &started.id).await;
             }
             completed
@@ -1099,7 +1085,7 @@ async fn send_part(
     etag(&headers).ok_or_else(|| Failed::Garbled("the answer to a part has no ETag".to_owned()))
 }
 
-/// Sends the last part of `started`, then completes it.
+/// Sends the last part of `started`, then completes it, in up to [`COMPLETE_TRIES`] tries.
 async fn complete(
     gateway: &Gateway,
     key: &str,
@@ -1119,23 +1105,53 @@ async fn complete(
         started.tags.iter().map(String::as_str),
     );
     only_new(&mut complete, replace);
+    let mut tries = 1;
+    loop {
+        let error = match completed(gateway, complete.clone()).await {
+            Err(e) if tries < COMPLETE_TRIES && may_pass(&e) => e,
+            done => return done,
+        };
+        tracing::info!(key, %error, "completing an upload again");
+        tokio::time::sleep(COMPLETE_WAIT * tries).await;
+        tries += 1;
+    }
+}
+
+/// Sends `complete` once. S3 can answer a completion that fails with 200 and an `<Error>`
+/// [s3-complete].
+///
+/// [s3-complete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
+async fn completed<'a, E>(
+    gateway: &Gateway,
+    complete: CompleteMultipartUpload<'a, E>,
+) -> Result<(), Failed>
+where
+    E: Iterator<Item = &'a str> + Clone,
+{
     let signed = Signed::new(complete.clone());
-    let body = complete.body();
-    let reply = gateway.read(signed, vec![body.into()]).await;
-    // S3 can answer a completion that fails with 200 and an `<Error>` [s3-complete].
-    //
-    // [s3-complete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
-    match reply {
-        Ok((_, answer)) => match WriteResult::read(&answer) {
-            Some(WriteResult::Completed) => Ok(()),
-            Some(WriteResult::Error(said)) => Err(Failed::Refused {
-                status: StatusCode::OK,
-                said,
-            }),
-            Some(WriteResult::Copied) | None => Err(Failed::UploadUnknown(started.id.clone())),
-        },
-        Err(e @ Failed::Refused { .. }) => Err(e),
-        Err(_) => Err(Failed::UploadUnknown(started.id.clone())),
+    let (_, answer) = gateway.read(signed, vec![complete.body().into()]).await?;
+    match WriteResult::read(&answer) {
+        Some(WriteResult::Completed) => Ok(()),
+        Some(WriteResult::Error(said)) => Err(Failed::Refused {
+            status: StatusCode::OK,
+            said,
+        }),
+        Some(WriteResult::Copied) | None => Err(Failed::Garbled(
+            "missing or invalid upload result".to_owned(),
+        )),
+    }
+}
+
+/// Whether the same request may pass later: no whole answer came, or one that botocore retries
+/// [botocore-retries]. It also retries an `<Error>` with 200.
+///
+/// [botocore-retries]: https://github.com/boto/botocore/blob/develop/botocore/retries/standard.py
+const fn may_pass(error: &Failed) -> bool {
+    match error {
+        Failed::Refused { status, .. } => {
+            matches!(status.as_u16(), 200 | 429 | 500 | 502 | 503 | 504)
+        }
+        Failed::Unreached(_) | Failed::BrokeOff(_) | Failed::TooLong | Failed::Garbled(_) => true,
     }
 }
 
