@@ -49,6 +49,7 @@ export function ReserveDrawer({
   const read = useQuery({ ...reservationQuery(name), refetchOnWindowFocus: false })
   const services = read.data?.services
   const builds = read.data?.builds
+  const offered = now === "builds" || (Boolean(builds) && servers.length > 1)
   const waiting = buildsWait(builds)
   const form = edited ?? (services && reservationForm(reserved, services))
   const next = (): Schemas.ReservationRequest | undefined => {
@@ -75,12 +76,12 @@ export function ReserveDrawer({
       footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!request} />}
     >
       <ReviewForm onReview={review}>
-        <WhoField
-          who={who}
-          builds={now === "builds" || (Boolean(builds) && servers.length > 1)}
-          onChange={setWho}
-        />
-        {waiting ? <p className="text-pretty">{t("reserve.builds.waiting")}</p> : null}
+        <WhoField who={who} builds={offered} onChange={setWho} />
+        {waiting ? (
+          <p className="text-pretty">
+            {t(offered ? "reserve.builds.waiting" : "reserve.builds.waiting.one")}
+          </p>
+        ) : null}
         {who === "builds" ? (
           <ForBuilds
             architecture={node.architecture}

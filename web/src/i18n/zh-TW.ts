@@ -460,6 +460,7 @@ export const zhTW: Messages = {
     "所有專案的新建置都在這台執行，服務不會放到這台。這台停機或移除時，建置會等到有伺服器可用。",
   "reserve.builds.waiting":
     "建置正在等待伺服器。選擇「只用來建置」就會在這台執行，選擇「所有服務」則可以在任何一台執行。",
+  "reserve.builds.waiting.one": "建置正在等待伺服器。選擇「所有服務」就會在這台執行。",
   "reserve.builds.architecture": (own, others) =>
     `這台建置的映像檔只適用於 ${own}，無法在 ${others.join("、")} 的伺服器上執行。`,
   "reserve.builds.here": "還在這台運作的服務",

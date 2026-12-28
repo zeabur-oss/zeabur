@@ -479,6 +479,8 @@ export const en = {
     "New builds of every project run here, and services don't start here. If this server is down or removed, builds wait for a server that takes them.",
   "reserve.builds.waiting":
     "Builds are waiting for a server. Choose “Only for builds” to run them here, or “All services” to let them run on any server.",
+  "reserve.builds.waiting.one":
+    "Builds are waiting for a server. Choose “All services” to run them here.",
   "reserve.builds.architecture": (own: string, others: string[]) =>
     `Images built here are for ${own}, so they can't run on your ${others.join(" or ")} servers.`,
   "reserve.builds.here": "Services still running here",

@@ -459,6 +459,7 @@ export const zhCN: Messages = {
     "所有项目的新构建都在这台运行，服务不会放到这台。这台停机或移除时，构建会等到有服务器可用。",
   "reserve.builds.waiting":
     "构建正在等待服务器。选择“只用来构建”就会在这台运行，选择“所有服务”则可以在任何一台运行。",
+  "reserve.builds.waiting.one": "构建正在等待服务器。选择“所有服务”就会在这台运行。",
   "reserve.builds.architecture": (own, others) =>
     `这台构建的镜像只适用于 ${own}，无法在 ${others.join("、")} 的服务器上运行。`,
   "reserve.builds.here": "还在这台运行的服务",
