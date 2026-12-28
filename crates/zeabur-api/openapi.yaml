@@ -17087,6 +17087,25 @@ components:
             enum:
             - hostPath
       - type: object
+        description: Several services match a connection variable. Its value stays as written.
+        required:
+        - variable
+        - services
+        - type
+        properties:
+          services:
+            type: array
+            items:
+              type: string
+            description: The possible targets.
+          type:
+            type: string
+            enum:
+            - ambiguousConnection
+          variable:
+            type: string
+            description: The variable name.
+      - type: object
         description: A temporary folder that is left out.
         required:
         - target
@@ -24790,6 +24809,11 @@ components:
         - outOfMemory
         - envSecret
         properties:
+          currentRun:
+            type:
+            - string
+            - "null"
+            description: The selected attempt in the project's run list, if known.
           envSecret:
             type: string
             description: The Secret that holds the build variables the options form writes.
@@ -32841,7 +32865,7 @@ components:
         problem:
           oneOf:
           - $ref: "#/components/schemas/ZeaburBuilderProblem"
-            description: "Why it cannot build: `SourceReady` or `BuilderReady` when `False`."
+            description: The problem with the source, builder or current run.
           - type: "null"
         readiness:
           $ref: "#/components/schemas/ObjectReadiness"
@@ -32916,7 +32940,7 @@ components:
       properties:
         condition:
           type: string
-          description: "`SourceReady` or `BuilderReady`."
+          description: "`SourceReady`, `BuilderReady`, `Ready` or `BuildRun`."
         lasting:
           type: boolean
           description: |-

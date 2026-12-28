@@ -162,7 +162,9 @@ When Zeabur OSS runs in the cluster, you can use kubectl or helm in the browser.
 
 Admins can open a cluster-wide one with **Open kubectl terminal** on the **Cluster** page. Check that the dialog title is **Open a kubectl terminal for the cluster**. It defaults to the `default` namespace, and you can work in any namespace you have permission to access.
 
-This container runs for at most 30 minutes and is deleted 1 minute after the last terminal closes. Its credentials expire. Reopening the terminal replaces them with new ones.
+By default this container runs for up to 30 minutes. With permission, Zeabur clears the shared kubeconfig when the last terminal closes and deletes the container one minute later. Reconnecting refreshes the token.
+
+If an administrator turned off kubectl terminals, choosing **kubectl** in the terminal panel tells you so. You can still connect to a container or open a debug terminal. If Zeabur could not check its permissions, you can still try to connect. See [Server permissions](../cluster/server-permissions.mdx).
 
 ## Do the same with kubectl
 

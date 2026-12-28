@@ -29,6 +29,7 @@ mod tests {
     /// What a registry that takes pushes with one token keeps.
     #[derive(Clone, Default)]
     struct Registry {
+        interrupted: bool,
         blobs: BTreeMap<String, Vec<u8>>,
         manifests: BTreeMap<String, Vec<u8>>,
         sessions: BTreeMap<String, Vec<u8>>,
@@ -51,7 +52,15 @@ mod tests {
     )]
     async fn registry_call(State(registry): State<Shared>, request: Request) -> Response {
         let (parts, body) = request.into_parts();
-        let bytes = body.collect().await.unwrap().to_bytes().to_vec();
+        if parts.method == "PATCH" && registry.lock().unwrap().interrupted {
+            return Response::new(Body::from_stream(futures_util::stream::once(async {
+                Err::<bytes::Bytes, _>(std::io::Error::other("registry closed"))
+            })));
+        }
+        let Ok(bytes) = body.collect().await else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        let bytes = bytes.to_bytes().to_vec();
         let auth = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -200,6 +209,38 @@ mod tests {
     }
 
     const UPLOAD: &str = "/api/v1/projects/shop/builds/site/source?request=u1";
+
+    #[tokio::test]
+    async fn an_interrupted_registry_is_not_a_short_upload() {
+        for interrupted in [false, true] {
+            let (address, registry) = serve_registry().await;
+            registry.lock().unwrap().interrupted = interrupted;
+            let body = if interrupted {
+                Body::from_stream(futures_util::stream::pending::<
+                    Result<bytes::Bytes, std::io::Error>,
+                >())
+            } else {
+                Body::from("x")
+            };
+            let request = Request::post(UPLOAD)
+                .header(header::CONTENT_LENGTH, 2)
+                .body(body)
+                .unwrap();
+            let response = app(&cluster(&address, "u1"), &address)
+                .oneshot(request)
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                if interrupted {
+                    StatusCode::SERVICE_UNAVAILABLE
+                } else {
+                    StatusCode::BAD_REQUEST
+                }
+            );
+            assert!(registry.lock().unwrap().manifests.is_empty());
+        }
+    }
 
     /// The folder lands as one layer, byte for byte, in a manifest of the type Zeabur Builder
     /// reads, under a tag; the digest answered is the manifest's; the token of the Secret is the

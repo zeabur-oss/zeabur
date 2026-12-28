@@ -18,7 +18,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, ServedResource};
+    use zeabur_kube::{ClusterError, Identity, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
     use crate::support::{TestApi, node_events};
@@ -296,7 +296,9 @@ mod tests {
             let (_, listed) = send(&app, "GET", path, None).await;
             assert_eq!(listed["available"], true, "{listed}");
         }
-        server.update(|s| s.forbid_everything = true);
+        server.update(|s| {
+            s.refused_rights.insert("create pods".to_owned());
+        });
         tokio::time::advance(Duration::from_secs(10)).await;
         for path in ["/api/v1/projects/shop/tools", "/api/v1/cluster/tools"] {
             let (_, listed) = send(&app, "GET", path, None).await;
@@ -306,8 +308,36 @@ mod tests {
         let (status, problem) = plan(&app).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(problem["code"], "disabled_by_admin", "{problem}");
-        server.update(|s| s.forbid_everything = false);
+        let (status, catalog) = send(&app, "GET", "/api/v1/cluster/catalog", None).await;
+        assert_eq!(status, StatusCode::OK, "{catalog}");
+        assert!(catalog.get("version").is_some_and(Value::is_string));
+        server.update(|s| {
+            s.refused_rights.clear();
+        });
         tokio::time::advance(Duration::from_secs(10)).await;
+        assert_eq!(plan(&app).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_failed_tools_review_is_not_an_administrator_refusal() {
+        let server = zeabur();
+        server.update(|s| {
+            s.review = Some(|_| {
+                Box::pin(std::future::ready(Err(ClusterError::Transport(
+                    "offline".into(),
+                ))))
+            });
+        });
+        let app = signed(&cluster(), &server);
+        for path in ["/api/v1/projects/shop/tools", "/api/v1/cluster/tools"] {
+            let (status, listed) = send(&app, "GET", path, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(listed.get("unavailable"), Some(&json!("unavailable")));
+        }
+        let (status, problem) = plan(&app).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(problem.get("code"), Some(&json!("unavailable")));
+        server.update(|s| s.review = None);
         assert_eq!(plan(&app).await.0, StatusCode::OK);
     }
 

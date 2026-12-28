@@ -14,7 +14,7 @@ import { openDatabaseShell, openServerShell, openShell, openShellIn } from "@/li
 import { openingKey, openingTerminals, terminalCommand } from "@/lib/terminal-command"
 import type { Database } from "@/model/databases"
 import { podRuns, type Service } from "@/model/service"
-import { toolsNotice } from "@/model/terminal"
+import { toolsLauncher } from "@/model/terminal"
 
 export const useOwnTerminal = () => useQuery(sessionQuery).data?.ownTerminal ?? undefined
 
@@ -98,11 +98,17 @@ async function openOutside(
   }
 }
 
-/** Whether a server's shell can open for this person, and why not. */
-export function useServerShell() {
+/** The cluster terminal and commands that run in it require a cluster administrator. */
+export function useClusterTools() {
   const admin = useClusterAdmin()
   const local = useOwnTerminal()
-  const { data, error } = useQuery({ ...clusterToolsQuery, enabled: admin && !local })
-  if (local) return { ready: admin, notice: undefined } as const
-  return { ready: admin && !!data?.available, notice: toolsNotice(data, error) } as const
+  const enabled = admin && !local
+  const { data, error, isPending } = useQuery({ ...clusterToolsQuery, enabled })
+  const { ready, notice } = toolsLauncher(data, error, admin)
+  return {
+    pending: enabled && isPending,
+    ready: enabled && ready,
+    serverReady: admin && (!!local || ready),
+    notice: enabled ? notice : undefined,
+  }
 }

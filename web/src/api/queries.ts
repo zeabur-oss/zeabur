@@ -362,6 +362,8 @@ export const toolsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "tools"],
     queryFn: async ({ signal }) => await zeabur.listToolsPods(project, { signal }),
+    refetchInterval: CLUSTER_POLL,
+    retry: false,
   })
 
 export interface LogOptions {
@@ -389,7 +391,7 @@ export const logsQuery = (project: string, pod: string, options: LogOptions) =>
     staleTime: 0,
   })
 
-const CLUSTER_POLL = 30_000
+export const CLUSTER_POLL = 30_000
 
 export const nodesQuery = queryOptions({
   queryKey: ["cluster", "nodes"],
