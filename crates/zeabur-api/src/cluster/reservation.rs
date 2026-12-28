@@ -577,7 +577,7 @@ pub(crate) async fn plan(
     let kept = builder.installed == Installed::Elsewhere;
     let for_builds = kept && has_builds_label(tainted.node.metadata.labels.as_ref());
     let builds_anywhere = if builder.waits_without(&name) {
-        builds::settings_write(&state, cluster, &tainted.taints, false).await?
+        builds::settings_write(&state, cluster, None).await?
     } else {
         None
     };
@@ -663,7 +663,7 @@ async fn plan_builds(
         .map(|(workload, _)| workload)
         .collect();
     let host = hostname(&tainted.node.metadata);
-    let settings = builds::settings_write(state, cluster, &taints, true).await?;
+    let settings = builds::settings_write(state, cluster, Some(&taints)).await?;
     Ok(ReservationPlan {
         builds_move: settings.is_some(),
         writes: node_write(name, &tainted.node, &taints, true)

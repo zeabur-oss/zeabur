@@ -174,8 +174,9 @@ pub fn selects_build_nodes(node_selector: Option<&Value>) -> bool {
 /// The values of Zeabur Builder, `values`, that send every build to a node for builds, or no
 /// longer.
 ///
-/// `taints` are those of the node that is changed: builds get a toleration for each, and
-/// lose it with the last node.
+/// `node` is the taints of a node that builds are sent to: they get a toleration for each. Without
+/// it, only the toleration for [`BUILDS`] goes. Those for taints of other tools stay, as on
+/// services: an administrator may have set them before.
 ///
 /// # Errors
 ///
@@ -186,21 +187,19 @@ pub fn selects_build_nodes(node_selector: Option<&Value>) -> bool {
 )]
 pub fn with_build_nodes(
     values: Map<String, Value>,
-    taints: &[Taint],
-    on: bool,
+    node: Option<&[Taint]>,
 ) -> Result<Map<String, Value>, ReadError> {
     const SELECTOR: &str = "/builds/nodeSelector";
     const TOLERATIONS: &str = "/builds/tolerations";
     let mut out = Value::Object(values);
     let mut selector: BTreeMap<String, String> = read_at(&out, SELECTOR)?.unwrap_or_default();
     let list: Vec<Toleration> = read_at(&out, TOLERATIONS)?.unwrap_or_default();
-    let list = if on {
+    let list = if let Some(taints) = node {
         selector.insert(BUILDS.to_owned(), ON.to_owned());
         adjusted(&list, &[], taints)
     } else {
         selector.remove(BUILDS);
-        let list = adjusted(&list, &[builds_taint()], &[]);
-        adjusted(&list, taints, &[])
+        adjusted(&list, &[builds_taint()], &[])
     };
     let selector = if selector.is_empty() {
         Value::Null
@@ -462,27 +461,36 @@ mod tests {
 
     #[test]
     fn builds_are_sent_to_the_nodes_for_builds_and_every_other_value_stays() {
-        let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
-        let taints = [gpu, builds_taint()];
+        let taints = [builds_taint()];
         for before in [
             json!({}),
             json!({"buildkitd": {"cacheSize": "20Gi"}}),
             json!({"builds": {"nodeSelector": {"disk": "ssd"},
                               "tolerations": [{"key": "spot", "operator": "Exists"}]}}),
         ] {
-            let change = |values: &Value, on| {
+            let change = |values: &Value, on: Option<&[Taint]>| {
                 let values = serde_json::from_value(values.clone()).unwrap();
-                Value::Object(with_build_nodes(values, &taints, on).unwrap())
+                Value::Object(with_build_nodes(values, on).unwrap())
             };
-            let on = change(&before, true);
+            let on = change(&before, Some(&taints));
             assert!(selects_build_nodes(on.pointer("/builds/nodeSelector")));
             let list: Vec<Toleration> = read_at(&on, "/builds/tolerations").unwrap().unwrap();
             assert!(admitted(&[list], &taints), "{on}");
-            assert_eq!(change(&on, true), on);
-            assert_eq!(change(&on, false), before);
+            assert_eq!(change(&on, Some(&taints)), on);
+            assert_eq!(change(&on, None), before);
         }
         assert!(!selects_build_nodes(None));
         assert!(!selects_build_nodes(Some(&json!({"disk": "ssd"}))));
+    }
+
+    #[test]
+    fn opening_a_node_for_builds_keeps_the_tolerations_for_taints_of_other_tools() {
+        let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
+        let before = json!({"builds": {"tolerations": [
+            {"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}});
+        let values = serde_json::from_value(before.clone()).unwrap();
+        let on = with_build_nodes(values, Some(&[gpu, builds_taint()])).unwrap();
+        assert_eq!(Value::Object(with_build_nodes(on, None).unwrap()), before);
     }
 
     #[test]

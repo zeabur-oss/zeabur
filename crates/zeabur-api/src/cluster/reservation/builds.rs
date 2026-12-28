@@ -158,16 +158,15 @@ impl Builder {
     }
 }
 
-/// The write that sends every build to the nodes for builds, or no longer; `None` when the
-/// settings of Zeabur Builder say so already. `taints` are those of the node that is changed.
+/// The write that sends every build to the nodes for builds, one of which has the taints `node`, or
+/// no longer without it; `None` when the settings of Zeabur Builder say so already.
 pub(super) async fn settings_write(
     state: &AppState,
     cluster: &dyn Cluster,
-    taints: &[NodeTaint],
-    on: bool,
+    node: Option<&[NodeTaint]>,
 ) -> Result<Option<ClusterWrite>, ApiError> {
     component_settings(state, cluster, BUILDER, RELEASE, |values| {
-        Ok(with_build_nodes(values, taints, on)?)
+        Ok(with_build_nodes(values, node)?)
     })
     .await
 }
