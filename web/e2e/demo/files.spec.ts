@@ -525,8 +525,19 @@ test("typing on while a secret file is saved leaves edits that can be saved too"
   })
   await page.getByRole("dialog").getByRole("button", { name: /^Save/ }).click()
   await contents.fill("first and more")
+  let answer = () => {}
+  const asked = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await page.route("**/objects/core/v1/secrets/web-certs", async (route) => {
+    await asked
+    await route.continue()
+  })
   release()
   await expect(said(page, "Applied")).toBeVisible()
+  await expect(review).toBeDisabled()
+  await expect(contents).toBeEditable()
+  answer()
   await review.click()
   const next = dialog(page, /web-certs/)
   await expect(next).toContainText("client.key")
