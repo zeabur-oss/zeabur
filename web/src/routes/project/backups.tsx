@@ -4,12 +4,13 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import DatabaseIcon from "~icons/ph/database"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, toProblem, type Schemas } from "@/api/client"
 import { OpenComponentButton } from "@/components/component-installs"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { useGate } from "@/components/gate"
 import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
+import { Refused, UnreadKinds } from "@/components/refused"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { RestoreRows } from "@/components/restore-rows"
@@ -60,10 +61,18 @@ export function Backups({
   const open = (row: Row, drawer: Opened["drawer"]) => setOpened({ key: row.key, drawer })
   return (
     <div className="flex flex-col gap-8">
-      {read.error ? <Problem error={read.error} /> : null}
-      {read.complete ? null : <p className="type-body text-secondary">{t("dataBackups.unread")}</p>}
+      {isStatus(read.error, 403) ? (
+        <Refused
+          refusal={toProblem(read.error)}
+          what={t("refused.see", t("refused.backups"))}
+          line
+        />
+      ) : read.error ? (
+        <Problem error={read.error} />
+      ) : null}
+      <UnreadKinds errors={read.errors} />
       <Causes project={project} outages={stopped} rows={rows} data={read.data} onOpen={open} />
-      <Restores project={project} rows={rows} restores={read.restores} />
+      <Restores project={project} rows={rows} databases={read.databases} restores={read.restores} />
       <section className="flex flex-col gap-3">
         <SectionHeader title={t("dataBackups.list")} />
         {rows.length >= FILTERED ? (
@@ -92,6 +101,7 @@ export function Backups({
       <Drawers
         project={project}
         data={data}
+        stored={read.stored}
         row={rows.find((row) => row.key === opened?.key)}
         drawer={opened?.drawer}
         onClose={() => setOpened(undefined)}
@@ -104,18 +114,25 @@ export function Backups({
 function Restores({
   project,
   rows,
+  databases,
   restores,
 }: {
   project: string
   rows: Row[]
+  databases: DatabaseRow["database"][]
   restores?: Map<string, Schemas.VolumeRestores>
 }) {
   return (
     <RestoreRows>
       {rows.map((row) =>
         row.kind === "database" ? (
-          <DatabaseRestores key={row.key} project={project} database={row.database} />
-        ) : row.restorableTo || row.stored ? (
+          <DatabaseRestores
+            all={databases}
+            key={row.key}
+            project={project}
+            database={row.database}
+          />
+        ) : (
           <VolumeRestoreRows
             data={restores?.get(row.claim)}
             key={row.key}
@@ -123,7 +140,7 @@ function Restores({
             claim={row.claim}
             service={row.disk.kind === "service" ? row.disk.users[0] : undefined}
           />
-        ) : null,
+        ),
       )}
     </RestoreRows>
   )
@@ -222,6 +239,7 @@ function OutageLine({
 }
 
 function Drawers({
+  stored,
   project,
   data,
   row,
@@ -231,6 +249,7 @@ function Drawers({
   project: string
   data: Project
   row: Row | undefined
+  stored: ReturnType<typeof useBackupRows>["stored"]
   drawer: Opened["drawer"] | undefined
   onClose: () => void
 }) {
@@ -239,10 +258,20 @@ function Drawers({
     const props = { project, database: row.database, onClose }
     return drawer === "restore" ? <DatabaseRestore {...props} /> : <BackupSettings {...props} />
   }
-  return <DiskDrawer project={project} data={data} row={row} drawer={drawer} onClose={onClose} />
+  return (
+    <DiskDrawer
+      stored={stored}
+      project={project}
+      data={data}
+      row={row}
+      drawer={drawer}
+      onClose={onClose}
+    />
+  )
 }
 
 function DiskDrawer({
+  stored,
   project,
   data,
   row,
@@ -252,6 +281,7 @@ function DiskDrawer({
   project: string
   data: Project
   row: DiskRow
+  stored: ReturnType<typeof useBackupRows>["stored"]
   drawer: Opened["drawer"] | undefined
   onClose: () => void
 }) {
@@ -262,6 +292,8 @@ function DiskDrawer({
   if (drawer === "restore")
     return gate.open ? (
       <RestoreVolumeDrawer
+        read={stored.data?.get(claim)}
+        error={stored.error}
         project={project}
         service={service}
         claim={claim}

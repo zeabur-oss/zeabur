@@ -57,7 +57,7 @@ test("a disk no StatefulSet made is restored into a new disk, without a choice",
   const form = await openForm(page, "redis")
   await expect(form.getByRole("textbox", { name: "New disk name" })).not.toHaveValue("")
   await expect(form.getByRole("radio")).toHaveCount(0)
-  await expect(form).toContainText("you decide whether redis switches to the new disk")
+  await expect(form).toContainText("Switch redis to the new disk after the restore")
   await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
 })
 
@@ -118,7 +118,7 @@ test("after a restore into a new disk the service switches to it, and can switch
   await answer(page, "data-redis-0", { restores: [finished("redis-copy")] })
   await page.goto("/projects/shop/data?tab=backups")
   const restores = main(page).getByRole("region", { name: "Restore" })
-  await expect(restores).toContainText("Switch, then check the files")
+  await expect(restores).toContainText("redis-copy is restored")
   await expect(restores.getByRole("button", { name: "Switch redis" })).toBeVisible()
 
   await answer(page, "data-redis-0", { restoredFrom: "redis-original" })
@@ -163,5 +163,61 @@ test("after a restore over its disk the stopped service is started from the same
   expect(stopped.status, JSON.stringify(stopped.body)).toBe(200)
   await page.reload()
   await expect(restores).toContainText("redis is still stopped")
-  await expect(restores.getByRole("button", { name: "Start redis" })).toBeVisible()
+  const replicas = async () =>
+    (await api.projectDocument(page, "shop")).services.find((s) => s.name === "redis")?.replicas
+      ?.desired
+  expect(await replicas()).toBe(0)
+  await restores.getByRole("button", { name: "Start redis" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Scale to 1" }).click()
+  await expect.poll(replicas).toBe(1)
+})
+
+test("a missing log leaves the restore unresolved", async ({ page }) => {
+  await answer(page, "data-redis-0", {
+    restores: [
+      { ...finished("running-copy"), outcome: "running" },
+      {
+        ...finished("unchecked"),
+        outcome: "unknown",
+        logError: { code: 404, reason: "NotFound", message: "gone" },
+        finishedAt: "2026-10-25T04:00:00Z",
+      },
+    ],
+  })
+  await page.goto("/projects/shop/data?tab=backups")
+  const restores = main(page).getByRole("region", { name: "Restore" })
+  await expect(restores).toContainText("running-copy")
+  await expect(restores).toContainText("The restore log is gone")
+  await expect(restores).not.toContainText("unchecked is restored")
+})
+
+test("a failed file copy offers a retry instead of switching", async ({ page }) => {
+  await answer(page, "data-redis-0", {
+    restores: [
+      { ...finished("redis-copy"), outcome: "failed", message: "no space left on device" },
+    ],
+  })
+  await page.goto("/projects/shop/data?tab=backups")
+  const restores = main(page).getByRole("region", { name: "Restore" })
+  await expect(restores).toContainText("no space left on device")
+  await expect(restores.getByRole("button", { name: "Switch redis" })).not.toBeVisible()
+  await restores.getByRole("button", { name: "Try restore again" }).click()
+  await expect(page.getByRole("dialog", { name: "Restore redis" })).toBeVisible()
+})
+
+test("a reader without log access sees the permission and no switch", async ({ page }) => {
+  await answer(page, "data-redis-0", {
+    restores: [
+      {
+        ...finished("redis-copy"),
+        outcome: "unknown",
+        finishedAt: "2026-10-25T04:00:00Z",
+        logError: { code: 403, reason: "Forbidden", message: "Forbidden" },
+      },
+    ],
+  })
+  await page.goto("/projects/shop/data?tab=backups")
+  const restores = main(page).getByRole("region", { name: "Restore" })
+  await expect(restores).toContainText("read replica logs")
+  await expect(restores.getByRole("button", { name: "Switch redis" })).not.toBeVisible()
 })

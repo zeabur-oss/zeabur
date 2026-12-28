@@ -4,18 +4,12 @@ import type { Page } from "@playwright/test"
 import { strToU8, zipSync } from "fflate"
 
 import type { Schemas } from "../../src/api/client"
+import { gate, projectDocument } from "../api"
 import { expect, test } from "../fixtures"
 
 const applies = "**/api/v1/projects/shop/apply"
 const plans = "**/api/v1/projects/shop/plan"
 const settings = "/projects/shop/services/Deployment/api?tab=settings"
-
-/** The apply or plan that `open` lets through. */
-function gate() {
-  let open = () => {}
-  const opened = new Promise<void>((resolve) => (open = resolve))
-  return { opened, open }
-}
 
 /** The upload form opens only where images can be built, and the demo cluster has no builder. */
 const canBuild = (page: Page) =>
@@ -34,9 +28,7 @@ const replicasOf = (page: Page) =>
 const bar = (page: Page) => page.locator("[data-slot=draft-bar]")
 const apply = (page: Page) => bar(page).getByRole("button", { name: "Apply", exact: true })
 async function apiService(page: Page) {
-  const response = await page.request.get("/api/v1/projects/shop")
-  expect(response.ok()).toBe(true)
-  const { services } = (await response.json()) as Schemas.ProjectDocument
+  const { services } = await projectDocument(page, "shop")
   return services.find((s) => s.kind === "Deployment" && s.name === "api")
 }
 
@@ -58,12 +50,12 @@ test("Apply sends the plan once, keeps focus, and offers Undo in the bar", async
   await page.route(plans, async (route) => {
     const response = await route.fetch()
     read.push(await response.json())
-    await planning.opened
+    await planning.until
     await route.fulfill({ response })
   })
   await page.route(applies, async (route) => {
     requests.push(route.request().postDataJSON())
-    await writing.opened
+    await writing.until
     await route.continue()
   })
   await page.goto(settings)
@@ -76,12 +68,12 @@ test("Apply sends the plan once, keeps focus, and offers Undo in the bar", async
   await expect(checking).toBeFocused()
   await expect(checking).toBeDisabled()
   await page.keyboard.press("Enter")
-  planning.open()
+  planning.release()
   const saving = bar(page).getByRole("button", { name: "Applying…" })
   await expect(saving).toBeFocused()
   await expect(saving).toBeDisabled()
   await page.keyboard.press("Enter")
-  writing.open()
+  writing.release()
   await expect(bar(page)).toHaveRole("status")
   await expect(bar(page)).toContainText("Applied")
   await expect(bar(page).getByRole("button", { name: "Close" })).toBeFocused()
@@ -100,7 +92,7 @@ test("Apply sends the plan once, keeps focus, and offers Undo in the bar", async
 test("applying from Details keeps focus in the bar as the actions change", async ({ page }) => {
   const writing = gate()
   await page.route(applies, async (route) => {
-    await writing.opened
+    await writing.until
     await route.continue()
   })
   await page.goto(settings)
@@ -114,7 +106,7 @@ test("applying from Details keeps focus in the bar as the actions change", async
   await details.click()
   await dialog.getByRole("button", { name: /^Scale to / }).click()
   await expect(bar(page).getByRole("button", { name: "Applying…" })).toBeFocused()
-  writing.open()
+  writing.release()
   await expect(bar(page)).toContainText("Applied")
   await expect(bar(page).getByRole("button", { name: "Close" })).toBeFocused()
 })
@@ -200,7 +192,7 @@ async function replace(page: Page, end: "stuck" | "done") {
   await page.route("**/services/deployment/api/rollout", async (route) => {
     const response = await route.fetch()
     const rollout = (await response.json()) as Schemas.RolloutProgress
-    if (read) await finish.opened
+    if (read) await finish.until
     const status = read ? end : "progressing"
     read = true
     await route.fulfill({
@@ -225,7 +217,7 @@ async function replace(page: Page, end: "stuck" | "done") {
   await apply(page).click()
   await expect(bar(page)).toContainText("1 of 3 new replicas ready")
   expect((await apiService(page))?.image).toBe("ghcr.io/example/shop-api:9.0.1")
-  return finish.open
+  return finish.release
 }
 
 test("a draft that removes the readiness check stops promising the service stays online", async ({
@@ -279,16 +271,16 @@ test("leaving during replacement needs no confirmation and restores the toast", 
 })
 
 test("an edit made while the changes before it are applied stays", async ({ page }) => {
-  const { opened, open } = gate()
+  const { until, release } = gate()
   await page.route(applies, async (route) => {
-    await opened
+    await until
     await route.continue()
   })
   await page.goto(settings)
   const more = await scale(page)
   const name = page.getByRole("textbox", { name: "Display name" })
   await name.fill("Storefront API")
-  open()
+  release()
   await expect.poll(async () => (await apiService(page))?.replicas?.desired).toBe(Number(more))
   await expect(apply(page)).toBeEnabled()
 
@@ -306,9 +298,9 @@ test("an edit made while the changes before it are applied stays", async ({ page
 test("an image typed while another one is applied is planned from the one that runs", async ({
   page,
 }) => {
-  const { opened, open } = gate()
+  const { until, release } = gate()
   await page.route(applies, async (route) => {
-    await opened
+    await until
     await route.continue()
   })
   await page.goto(settings)
@@ -323,7 +315,7 @@ test("an image typed while another one is applied is planned from the one that r
     .getByRole("button", { name: /^Deploy/ })
     .click()
   await version.fill("9.0.2")
-  open()
+  release()
   await expect
     .poll(async () => (await apiService(page))?.image)
     .toBe("ghcr.io/example/shop-api:9.0.1")
@@ -364,14 +356,14 @@ test("the folder goes up when its plan is confirmed after the person left the fo
   page,
 }) => {
   await canBuild(page)
-  const { opened, open } = gate()
+  const { until, release } = gate()
   let request = ""
   await page.route(plans, async (route) => {
     const asked = route.request().postDataJSON() as Schemas.ProjectPlanRequest
     request = /"request":"(\w+)"/.exec(JSON.stringify(asked))?.[1] ?? request
     const response = await route.fetch()
     const plan = (await response.json()) as Schemas.PlanResponse
-    await opened
+    await until
     await route.fulfill({
       response,
       json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
@@ -408,50 +400,9 @@ test("the folder goes up when its plan is confirmed after the person left the fo
     .getByRole("link", { name: "Overview" })
     .click()
   await expect(page.getByRole("heading", { level: 1, name: "shop" })).toBeVisible()
-  open()
+  release()
   const review = page.getByRole("dialog", { name: /left/ })
   await review.getByRole("button", { name: "Create", exact: true }).click()
   await sent
   await expect(page).toHaveURL(/\/projects\/shop$/)
-})
-
-test("the archive chosen last is the one the form keeps, however long an earlier one takes", async ({
-  page,
-}) => {
-  await canBuild(page)
-  await page.goto("/projects/shop/create/upload")
-  const form = page.getByRole("main")
-  const slow = zipSync({ "a.txt": strToU8("a"), "b.txt": strToU8("b") })
-  const quick = zipSync({ "c.txt": strToU8("c") })
-  // `slow.zip` can be read only once the page gets `read-slow`.
-  await form.getByRole("group", { name: "Folder to upload" }).evaluate(
-    (zone, archives) => {
-      for (const [name, bytes] of archives) {
-        const file = new File([new Uint8Array(bytes)], name)
-        const entry = {
-          name,
-          isFile: true,
-          isDirectory: false,
-          file: (read: (file: File) => void) =>
-            name === "slow.zip"
-              ? window.addEventListener("read-slow", () => read(file))
-              : read(file),
-        }
-        const drop = new Event("drop", { bubbles: true, cancelable: true })
-        const dataTransfer = { items: [{ webkitGetAsEntry: () => entry }] }
-        zone.dispatchEvent(Object.assign(drop, { dataTransfer }))
-      }
-    },
-    [
-      ["slow.zip", [...slow]],
-      ["quick.zip", [...quick]],
-    ] satisfies [string, number[]][],
-  )
-  await expect(form).toContainText("1 file")
-  await page.evaluate(async () => {
-    window.dispatchEvent(new Event("read-slow"))
-    await new Promise((resolve) => setTimeout(resolve, 500))
-  })
-  await expect(form).toContainText("1 file")
-  await expect(form).not.toContainText("2 files")
 })

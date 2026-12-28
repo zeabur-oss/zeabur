@@ -156,7 +156,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         per_thread_caches: None,
         object: databases::written(store),
         pods: Vec::new(),
-        restored: databases::restored(&store.metadata, state),
+        restored: databases::restored(&store.metadata, state, crate::backups::Outcome::Unknown),
         unmanaged: false,
         errors: Vec::new(),
         name,

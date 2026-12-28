@@ -198,23 +198,9 @@ mod tests {
                 autoscaler("api", "api", true, None),
             ],
         );
-        let app = app(&cluster);
-        let request = json!({"changes": [{"op": "delete", "name": "web", "owned": true,
-            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]});
-        let (status, planned) =
-            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        let deleted: Vec<(&Value, &Value)> = planned["objects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|o| (&o["target"]["kind"], &o["target"]["name"]))
-            .filter(|(kind, _)| *kind == "VerticalPodAutoscaler")
-            .collect();
         assert_eq!(
-            deleted,
-            [(&json!("VerticalPodAutoscaler"), &json!("web"))],
-            "{planned}"
+            crate::support::delete_web(&cluster, "VerticalPodAutoscaler").await,
+            ["web-by-hand", "web-labelled", "api"]
         );
     }
 
@@ -264,19 +250,9 @@ mod tests {
             s.refused_rights
                 .insert("delete verticalpodautoscalers".to_owned());
         });
-        let app = app(&cluster);
-        let request = json!({"changes": [{"op": "delete", "name": "web", "owned": true,
-            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]});
-        let (status, planned) =
-            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        assert!(
-            planned["objects"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|o| o["target"]["kind"] != "VerticalPodAutoscaler"),
-            "{planned}"
+        assert_eq!(
+            crate::support::delete_web(&cluster, "VerticalPodAutoscaler").await,
+            ["web"]
         );
     }
 
@@ -289,19 +265,9 @@ mod tests {
         let mut managed = autoscaler("web", "web", true, None);
         managed["metadata"]["labels"]["app.kubernetes.io/managed-by"] = json!("Helm");
         add(&cluster, vec![managed]);
-        let app = app(&cluster);
-        let request = json!({"changes": [{"op": "delete", "name": "web", "owned": true,
-            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]});
-        let (status, planned) =
-            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        assert!(
-            planned["objects"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|o| o["target"]["kind"] != "VerticalPodAutoscaler"),
-            "{planned}"
+        assert_eq!(
+            crate::support::delete_web(&cluster, "VerticalPodAutoscaler").await,
+            ["web"]
         );
     }
 

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useId } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { projectsQuery } from "@/api/queries"
+import { backupProjectsQuery } from "@/api/queries"
 import { ObjectName } from "@/components/backups"
 import { Ago } from "@/components/bits"
 import { FormField, NumberInput } from "@/components/form-field"
@@ -18,6 +18,7 @@ import { type BackupTime, backupTimeOf, newTime } from "@/lib/backup-time"
 import { formatGoDuration } from "@/lib/format"
 import {
   scheduleLocation,
+  scopeWords,
   scheduleProblems,
   scheduleRequest,
   type ScheduleForm,
@@ -33,14 +34,6 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 type Data = Schemas.ClusterBackups
 type Request = Schemas.BackupsPlanRequest
 
-export function useScope() {
-  const t = useT()
-  return (namespaces: string[]) =>
-    namespaces.length === 0 || namespaces.includes("*")
-      ? t("clusterBackups.wholeCluster")
-      : t("common.list", namespaces)
-}
-
 function LastSuccess({ schedule }: { schedule: Schemas.VeleroSchedule }) {
   const t = useT()
   if (schedule.lastSuccess) return <Ago iso={schedule.lastSuccess} />
@@ -51,7 +44,6 @@ function LastSuccess({ schedule }: { schedule: Schemas.VeleroSchedule }) {
 /** The schedule Zeabur set up, row by row. */
 export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas.VeleroSchedule }) {
   const { t, locale } = useI18n()
-  const scope = useScope()
   return (
     <Sheet>
       <Facts>
@@ -85,7 +77,9 @@ export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas
               : "—"}
         </Fact>
         <Fact label={t("clusterBackups.covers")}>
-          <span className="min-w-0">{scope(schedule.namespaces)}</span>
+          <span className="min-w-0">
+            {scopeWords(t, schedule, t("clusterBackups.wholeCluster"))}
+          </span>
         </Fact>
         <Fact label={t("clusterBackups.volumes")}>
           {t(schedule.fsBackup ? "clusterBackups.fsOn" : "clusterBackups.fsOff")}
@@ -93,6 +87,10 @@ export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas
       </Facts>
     </Sheet>
   )
+}
+
+function customCron(current?: Schemas.VeleroSchedule) {
+  return current && backupTimeOf(current.cron) === undefined ? current.cron : undefined
 }
 
 export function ScheduleEditor({
@@ -111,13 +109,15 @@ export function ScheduleEditor({
   const { t, locale } = useI18n()
   const id = useId()
   const { form, set, setTried, problems, error } = useCheckedForm(initial, scheduleProblems)
-  const projects = useQuery(projectsQuery)
-  const custom = current && backupTimeOf(current.cron) === undefined ? current.cron : undefined
+  const projects = useQuery({
+    ...backupProjectsQuery,
+    refetchOnMount: false,
+    refetchInterval: false,
+  })
+  const custom = customCron(current)
+  const excluded = current?.excluded ?? []
   const choices = [
-    ...new Set([
-      ...(projects.data?.items ?? []).filter((p) => p.adopted && !p.system).map((p) => p.name),
-      ...form.namespaces,
-    ]),
+    ...new Set([...(projects.data?.items ?? []).map((p) => p.project), ...form.namespaces]),
   ].sort()
   const toggle = (name: string, on: boolean) =>
     set({
@@ -159,8 +159,8 @@ export function ScheduleEditor({
         >
           <RadioOption
             value="cluster"
-            label={t("clusterBackups.wholeCluster")}
-            description={t("clusterBackups.wholeClusterHint")}
+            label={scopeWords(t, { namespaces: [], excluded }, t("clusterBackups.wholeCluster"))}
+            description={excluded.length ? undefined : t("clusterBackups.wholeClusterHint")}
           />
           <RadioOption
             value="projects"
@@ -176,7 +176,8 @@ export function ScheduleEditor({
                 <li key={name} className="flex h-10 min-w-0 items-center gap-2.5 px-3">
                   <Checkbox
                     id={`${id}-${name}`}
-                    checked={form.namespaces.includes(name)}
+                    disabled={excluded.includes(name)}
+                    checked={form.namespaces.includes(name) && !excluded.includes(name)}
                     onCheckedChange={(on) => toggle(name, on)}
                   />
                   <Label htmlFor={`${id}-${name}`} className="min-w-0 flex-1">

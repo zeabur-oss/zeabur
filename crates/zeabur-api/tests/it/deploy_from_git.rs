@@ -589,7 +589,13 @@ mod tests {
     }
 
     async fn site(cluster: &MemoryCluster) -> Value {
-        let (status, document) = send(&app(cluster), "GET", "/api/v1/projects/shop", None).await;
+        let (status, document) = send(
+            &crate::support::fixed_app(cluster),
+            "GET",
+            "/api/v1/projects/shop",
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{document}");
         document["services"]
             .as_array()
@@ -819,7 +825,7 @@ mod tests {
         assert_eq!(builds["builds"][0]["problem"]["lasting"], true);
 
         let slow = cluster();
-        let now = zeabur_kube::k8s_openapi::jiff::Timestamp::now().to_string();
+        let now = crate::support::now().to_string();
         waiting_service_with(&slow, None, Some(&source_not_ready("ResolveFailed", &now)));
         let service = site(&slow).await;
         assert_eq!(service["status"]["word"], "building", "{service}");
@@ -947,7 +953,7 @@ mod tests {
             "true"
         );
 
-        let now = zeabur_kube::k8s_openapi::jiff::Timestamp::now().to_string();
+        let now = crate::support::now().to_string();
         let slow = site(&running(Some(("ResolveFailed", &now)))).await;
         assert_eq!(slow["status"]["health"], "ok", "{slow}");
     }

@@ -15,6 +15,18 @@ type Backup = Schemas.VeleroBackup
 type Location = Schemas.VeleroLocation
 type Schedule = Schemas.VeleroSchedule
 
+export function scopeWords(
+  t: Translate,
+  { namespaces, excluded }: Pick<Schedule, "namespaces" | "excluded">,
+  all: string,
+) {
+  const requested =
+    namespaces.length === 0 || namespaces.includes("*") ? all : t("common.list", namespaces)
+  return excluded.length
+    ? t("clusterBackups.except", requested, t("common.list", excluded))
+    : requested
+}
+
 /** The location Zeabur edits: the default one, else the one named `default`. */
 export function mainLocation(data: Data): Location | undefined {
   const readable = (listItems(data.locations) ?? []).filter((l) => !l.error)

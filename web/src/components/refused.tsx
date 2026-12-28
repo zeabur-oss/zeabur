@@ -66,7 +66,11 @@ export function Refused({
           </p>
           {details ? <DetailsTrigger /> : null}
         </div>
-        {details ? <Details {...details} /> : null}
+        {details ? (
+          <CollapsibleContent>
+            <Details {...details} />
+          </CollapsibleContent>
+        ) : null}
       </Collapsible>
     </div>
   )
@@ -90,13 +94,29 @@ export function RefusedPage({
     <div data-refused="">
       <EmptyPage icon={LockSimpleIcon} title={t("refused.page", what)} text={t("refused.ask")}>
         {details ? (
-          <Collapsible className="flex w-full max-w-content flex-col items-center">
-            <DetailsTrigger />
+          <DetailsDisclosure className="flex w-full max-w-content flex-col items-center">
             <Details {...details} />
-          </Collapsible>
+          </DetailsDisclosure>
         ) : null}
       </EmptyPage>
     </div>
+  )
+}
+
+export function DetailsDisclosure({
+  label,
+  children,
+  className,
+}: {
+  label?: string
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <Collapsible className={className}>
+      <DetailsTrigger>{label}</DetailsTrigger>
+      <CollapsibleContent>{children}</CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -126,12 +146,12 @@ function detailsOf(
     : undefined
 }
 
-function DetailsTrigger() {
+function DetailsTrigger({ children }: { children?: ReactNode }) {
   const t = useT()
   return (
     <CollapsibleTrigger variant="disclosure">
       <CaretRightIcon aria-hidden="true" />
-      {t("refused.details")}
+      {children ?? t("refused.details")}
     </CollapsibleTrigger>
   )
 }
@@ -139,39 +159,37 @@ function DetailsTrigger() {
 function Details({ rules, sentences, status, children }: RefusalDetails) {
   const t = useT()
   return (
-    <CollapsibleContent>
-      <div className="flex flex-col gap-3 pt-3 text-left">
-        <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs">
-          {rules.length > 0 ? (
-            <>
-              <dt className="text-muted-foreground">{t("refused.missing")}</dt>
-              <dd className="wrap-anywhere" translate="no">
-                {rules.join(", ")}
-              </dd>
-            </>
-          ) : null}
-          {sentences.length > 0 ? (
-            <>
-              <dt className="text-muted-foreground">{t("problem.detail")}</dt>
-              <dd className="break-words" lang="en">
-                {sentences.join(" ")}
-              </dd>
-            </>
-          ) : null}
-          {status ? (
-            <>
-              <dt className="text-muted-foreground">{t("problem.code")}</dt>
-              <dd>{status.code}</dd>
-              <dt className="text-muted-foreground">{t("problem.reason")}</dt>
-              <dd>{status.reason}</dd>
-              <dt className="text-muted-foreground">{t("problem.message")}</dt>
-              <dd className="break-words">{status.message}</dd>
-            </>
-          ) : null}
-        </dl>
-        {children}
-      </div>
-    </CollapsibleContent>
+    <div className="flex flex-col gap-3 pt-3 text-left">
+      <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs">
+        {rules.length > 0 ? (
+          <>
+            <dt className="text-muted-foreground">{t("refused.missing")}</dt>
+            <dd className="wrap-anywhere" translate="no">
+              {rules.join(", ")}
+            </dd>
+          </>
+        ) : null}
+        {sentences.length > 0 ? (
+          <>
+            <dt className="text-muted-foreground">{t("problem.detail")}</dt>
+            <dd className="break-words" lang="en">
+              {sentences.join(" ")}
+            </dd>
+          </>
+        ) : null}
+        {status ? (
+          <>
+            <dt className="text-muted-foreground">{t("problem.code")}</dt>
+            <dd>{status.code}</dd>
+            <dt className="text-muted-foreground">{t("problem.reason")}</dt>
+            <dd>{status.reason}</dd>
+            <dt className="text-muted-foreground">{t("problem.message")}</dt>
+            <dd className="break-words">{status.message}</dd>
+          </>
+        ) : null}
+      </dl>
+      {children}
+    </div>
   )
 }
 
@@ -350,10 +368,7 @@ export function Unusable({ errors }: { errors: readonly Schemas.Status[] | undef
             <WarningCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             <span>{t("unusable.line")}</span>
           </p>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("refused.details")}
-          </CollapsibleTrigger>
+          <DetailsTrigger />
         </div>
         <CollapsibleContent>
           <ul className="flex flex-col gap-1 pt-3 font-mono text-xs text-muted-foreground">

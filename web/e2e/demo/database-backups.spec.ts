@@ -59,28 +59,24 @@ test("an unconfirmed copy warns before switching and can be hidden", async ({ pa
   })
   const move = page.getByRole("button", { name: "Switch api" })
   await page.goto("/projects/shop/databases/postgresql/orders?tab=backups")
-  await expect(page.getByText("orders-copy is restored. Check its data")).toBeVisible()
+  await expect(page.getByText("orders-copy is restored")).toBeVisible()
   await expect(move).toHaveClass(/button-primary/)
   stage = "unknown"
   await page.reload()
-  await expect(
-    page.getByText("Couldn't confirm that orders-copy has the restored data"),
-  ).toBeVisible()
-  await expect(page.getByText(/It may be empty/)).toBeVisible()
+  await expect(page.getByText("No restore result for orders-copy")).toBeVisible()
+  await expect(page.getByText(/see your data in the new database/)).toBeVisible()
   await expect(move).toHaveClass(/button-secondary/)
   await expect(page.getByText("Open database", { exact: true })).toHaveClass(/button-primary/)
   await page.getByRole("button", { name: "Hide", exact: true }).click()
   await expect(move).toHaveCount(0)
   await page.goto("/projects/shop/databases/postgresql/orders-copy")
-  const warning = page.getByRole("note").filter({ hasText: "It may be empty" })
+  const warning = page.getByRole("note").filter({ hasText: "see your data in the new database" })
   const point = page.getByRole("button", { name: "Switch services to this database" })
   await expect(warning.getByRole("button", { name: "Switch services" })).toBeVisible()
   const steps = warning.getByRole("listitem")
-  await expect(steps.first()).toContainText(
-    "look for your tables and recent rows. Keep the original",
-  )
+  await expect(steps.first()).toContainText("The original database is kept")
   await expect(steps.nth(1)).toContainText("Switch")
-  await expect(steps.last()).toContainText("After you have checked the data, delete orders")
+  await expect(steps.last()).toContainText("When you no longer need orders, delete it.")
   for (const next of ["restoring", "failed"] as const) {
     stage = next
     await page.reload()
@@ -108,7 +104,7 @@ test("backups that could not be read do not read as no backup", async ({ page })
     await route.fulfill({ response, json: { ...list, items } })
   })
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
-  await expect(backups(page)).toContainText("Can't tell how backups stand")
+  await expect(backups(page)).toContainText("Backup status unavailable")
   await expect(page.getByRole("main")).not.toContainText(/No backup/)
   await expect(backups(page).getByRole("button", { name: /Start backups|Set up/ })).toHaveCount(0)
 })
@@ -211,7 +207,7 @@ test("a time with missing changes can't be restored, and the times around it can
   const form = page.getByRole("dialog", { name: "Restore pg" })
   const when = form.getByRole("textbox", { name: "Restore to when" })
   const start = form.getByRole("button", { name: "Start restore" })
-  await expect(form.getByText("Some changes around that time may be missing")).toBeVisible()
+  await expect(form.getByText("Choose a time before or after it")).toBeVisible()
   await when.fill("2026-10-23T12:00:05")
   await expect(start).toBeEnabled()
   await when.fill("2026-10-25T07:00:05")
@@ -240,7 +236,7 @@ test("a restored database says who still reads the original only once that is kn
   await expect(none).not.toContainText("No service that uses")
 
   const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
-  await expect(refused).toContainText("Can't tell which services use mysql")
+  await expect(refused).toContainText("Couldn't read which services use mysql")
   await expect(refused).not.toContainText("No service that uses")
 
   const partly = await open({
@@ -249,7 +245,7 @@ test("a restored database says who still reads the original only once that is kn
       errors: [{ code: 403, message: "", metadata: {}, reason: "Forbidden", status: "Failure" }],
     },
   })
-  await expect(partly).toContainText("Can't tell which services use mysql")
+  await expect(partly).toContainText("Couldn't read which services use mysql")
 
   await change(page, "getProject", ["lab"], (project) => ({ ...project, services: [] }))
   const alone = await open({ json: { items: [], errors: [] } })
@@ -275,7 +271,7 @@ test("a failed MariaDB restore explains what to check until the warning expires"
     await route.fulfill({ json: answer })
   })
   const message =
-    "The restore stopped after several attempts. mariadb is unchanged. Check the access keys of the backup location, then restore into a new database."
+    "The restore ran out of retries. mariadb is unchanged. Restore the backup to a new database."
   await page.goto("/projects/lab/databases/mariadb/copy")
   const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
   await expect(note).toContainText(message)
@@ -291,8 +287,8 @@ test("a failed MariaDB restore explains what to check until the warning expires"
   await expect(row).toHaveCount(0)
   stage = "unknown"
   await page.reload()
-  await expect(row).toContainText("Couldn't confirm that copy has the restored data")
-  await expect(row).toContainText("Keep the original")
+  await expect(row).toContainText("No restore result for copy")
+  await expect(row).toContainText("The original database is kept")
 })
 
 test("a failed MongoDB restore says why and is tried again from either database", async ({
@@ -323,7 +319,7 @@ test("a failed MongoDB restore says why and is tried again from either database"
 
   await page.goto("/projects/lab/databases/mongodb/mongo-restored-1022")
   const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
-  await expect(note).toContainText("may be empty or incomplete")
+  await expect(note).toContainText("Keep services off this database")
   await expect(note.getByRole("link", { name: "Open mongo" })).toBeVisible()
   await expect(note).toContainText("wait for resync to start")
   await expect(note).not.toContainText("delete it")
@@ -336,11 +332,19 @@ test("a failed MongoDB restore says why and is tried again from either database"
   const plan = page.getByRole("dialog", {
     name: "Restore the backup into mongo-restored-1022 again",
   })
-  await expect(plan).toContainText("may be lost")
+  await expect(plan).toContainText("will be lost")
   await expect(plan).toContainText("The backup from Oct 22")
   await expect(plan).not.toContainText("PerconaServerMongoDBRestore")
+  const attempt = () =>
+    page.request.get(
+      `/api/v1/projects/lab/objects/psmdb.percona.com/v1/perconaservermongodbrestores/${again.metadata.name}`,
+    )
+  expect((await attempt()).status()).toBe(404)
   restored = { from: "mongo", stage: "restoring" }
   await plan.getByRole("button", { name: "Restore again" }).click()
+  await expect.poll(async () => (await attempt()).status()).toBe(200)
+  const saved = (await (await attempt()).json()) as Schemas.ObjectDocument
+  expect(saved.yaml).toContain("clusterName: mongo-restored-1022")
   await expect(row).toContainText("Creating mongo-restored-1022")
   await expect(row.getByRole("button", { name: "Try again" })).toHaveCount(0)
 })
@@ -357,4 +361,73 @@ test("database backup settings still accept a location if saved locations are un
   await expect(form).toContainText("Couldn't load saved storage locations.")
   await form.getByRole("button", { name: "Location details" }).click()
   await expect(form.getByRole("textbox", { name: "Endpoint" })).toBeEditable()
+})
+
+test.describe("when clocks go back", () => {
+  test.use({ timezoneId: "America/New_York" })
+  for (const [offset, hour] of [
+    ["UTC-04:00", "05"],
+    ["UTC-05:00", "06"],
+  ] as const) {
+    test(`review and plan keep ${offset}`, async ({ page }) => {
+      await change(page, "getProjectDatabases", ["lab"], (data) => {
+        const pg = data.items.find((db) => db.name === "pg")
+        if (pg)
+          Object.assign(pg.backups.standing, {
+            anyTimeFrom: "2026-11-01T05:15:00Z",
+            restorableTo: "2026-11-01T06:45:00Z",
+          })
+        return data
+      })
+      await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+      await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+      const form = page.getByRole("dialog", { name: "Restore pg" })
+      const when = form.getByRole("textbox", { name: "Restore to when" })
+      await when.fill("2026-11-01T01:30")
+      const selected = form.getByRole("radio", { name: offset })
+      await selected.click()
+      await when.fill("2026-11-01T01:31")
+      await expect(selected).toBeChecked()
+      await when.fill("2026-11-01T01:30")
+      await expect(form).toContainText(`(${offset})`)
+      const endpoint = "**/databases/postgresql/pg/restore/plan"
+      const name = await form.getByRole("textbox", { name: "New database name" }).inputValue()
+      await page.route(endpoint, (route) =>
+        route.fulfill({
+          json: {
+            changes: [
+              {
+                op: "create",
+                object: {
+                  apiVersion: "postgresql.cnpg.io/v1",
+                  kind: "Cluster",
+                  metadata: { name, namespace: "lab" },
+                  spec: {
+                    instances: 1,
+                    storage: { size: "5Gi" },
+                    bootstrap: {
+                      recovery: {
+                        source: "pg",
+                        recoveryTarget: { targetTime: route.request().postDataJSON().from.at },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      )
+      const at = `2026-11-01T${hour}:30:00Z`
+      const request = page.waitForRequest(endpoint)
+      await form.getByRole("button", { name: "Start restore" }).click()
+      expect((await request).postDataJSON().from).toEqual({
+        type: "time",
+        at,
+      })
+      await expect(
+        page.getByRole("dialog", { name: /Restore pg to a new database/ }),
+      ).toContainText(at)
+    })
+  }
 })

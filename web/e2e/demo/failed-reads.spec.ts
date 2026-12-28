@@ -161,9 +161,14 @@ test("a disk whose backups may not be read does not say that it has none", async
       details: { kind: "snapshots", group: "k8up.io" },
     },
   }
-  await page.route("**/api/v1/projects/shop/volumes/old-uploads/restores", (route) =>
-    route.fulfill({ json: refused }),
-  )
+  await page.route("**/api/v1/projects/shop/volume-restores?*", async (route) => {
+    const response = await route.fetch()
+    const { items } = (await response.json()) as Schemas.ProjectVolumeRestores
+    const json = {
+      items: items.map((i) => (i.claim === "old-uploads" ? { ...i, read: refused } : i)),
+    }
+    await route.fulfill({ response, json })
+  })
   await page.goto("/projects/shop/data?tab=backups")
   await page.getByRole("button", { name: "Restore old-uploads" }).click()
   const drawer = page.getByRole("dialog")

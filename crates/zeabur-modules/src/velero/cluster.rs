@@ -297,11 +297,12 @@ pub struct ScheduleView {
     /// The same in whole days, when it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_days: Option<u32>,
-    /// The namespaces it covers; empty for every namespace.
+    /// The requested namespaces. Empty means all, subject to exclusions and filters.
     pub namespaces: Vec<String>,
     /// The namespaces it leaves out.
     pub excluded: Vec<String>,
-    /// File-system backup is enabled for mounted volumes.
+    /// The spec requests file copies and includes pods and claims. This does not confirm any file
+    /// copy.
     pub fs_backup: bool,
     /// When it last made a backup, whatever became of it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -360,11 +361,12 @@ pub struct BackupView {
     /// The location it wrote to: the one `spec.storageLocation` names, else the default one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
-    /// The namespaces it covers; empty for every namespace.
+    /// The requested namespaces. Empty means all, subject to exclusions and filters.
     pub namespaces: Vec<String>,
     /// The namespaces it leaves out.
     pub excluded: Vec<String>,
-    /// File-system backup is enabled for mounted volumes.
+    /// The spec requests file copies and includes pods and claims. This does not confirm any file
+    /// copy.
     pub fs_backup: bool,
     /// Velero's phase.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -734,7 +736,7 @@ pub fn schedule(
         .max();
     ScheduleView {
         last_success,
-        location: destination(template.storage_location.as_ref(), locations).0,
+        location: destination(template.storage_location.as_ref(), locations),
         location_errors: Vec::new(),
         history_errors: Vec::new(),
         name: name(&object.metadata),
@@ -780,7 +782,7 @@ pub fn volume_bytes(pod_volume_backups: &[PodVolumeBackup]) -> BTreeMap<String, 
 }
 
 /// The recorded outcome. Velero's own words are shown as `reason`.
-const fn failure(phase: Option<&BackupPhase>, errors: u64) -> Option<Failure> {
+const fn failure(phase: Option<&BackupPhase>, outcome: Outcome) -> Option<Failure> {
     match phase {
         Some(BackupPhase::FailedValidation) => Some(Failure::Invalid),
         Some(BackupPhase::Failed) => Some(Failure::Other),
@@ -789,7 +791,9 @@ const fn failure(phase: Option<&BackupPhase>, errors: u64) -> Option<Failure> {
             | BackupPhase::WaitingForPluginOperationsPartiallyFailed
             | BackupPhase::FinalizingPartiallyFailed,
         ) => Some(Failure::ItemsFailed),
-        Some(BackupPhase::Completed) if errors > 0 => Some(Failure::ItemsFailed),
+        Some(BackupPhase::Completed) if matches!(outcome, Outcome::PartiallyFailed) => {
+            Some(Failure::ItemsFailed)
+        }
         Some(
             BackupPhase::New
             | BackupPhase::Queued
@@ -846,17 +850,24 @@ fn location_state(
     }
 }
 
-/// The location a backup spec goes to: the one `storageLocation` names, else the default one
-/// among `locations`; with that location when it is there.
-fn destination<'a>(
-    named: Option<&String>,
-    locations: &'a [Location],
-) -> (Option<String>, Option<&'a Location>) {
-    let named = filled(named);
-    let found = locations
+/// The named location, or the default only if the spec leaves it out.
+pub fn location_for<'a, T>(
+    locations: &'a [T],
+    named: Option<&str>,
+    fields: impl Fn(&T) -> (&str, bool),
+) -> Option<&'a T> {
+    if let Some(name) = named.filter(|name| !name.is_empty()) {
+        return locations.iter().find(|l| fields(l).0 == name);
+    }
+    locations
         .iter()
-        .find(|l| named.as_ref().map_or(l.default, |n| *n == l.name));
-    (named.or_else(|| found.map(|l| l.name.clone())), found)
+        .find(|l| fields(l).1)
+        .or_else(|| locations.iter().find(|l| fields(l).0 == LOCATION))
+}
+
+fn destination(named: Option<&String>, locations: &[Location]) -> Option<String> {
+    filled(named)
+        .or_else(|| location_for(locations, None, |l| (&l.name, l.default)).map(|l| l.name.clone()))
 }
 
 /// A backup as the interface shows it; `bytes` from [`volume_bytes`]. Its location is the one
@@ -867,11 +878,12 @@ pub fn backup(
     bytes: &BTreeMap<String, u64>,
     locations: &[Location],
 ) -> BackupView {
+    let outcome = super::backup_outcome(object);
     let read = object.clone();
     let status = read.status.unwrap_or_default();
     let phase = status.phase.as_ref();
     let errors = count(status.errors).unwrap_or(0);
-    let (destination, _) = destination(read.spec.storage_location.as_ref(), locations);
+    let destination = destination(read.spec.storage_location.as_ref(), locations);
     let progress = status.progress.unwrap_or_default();
     let name = name(&object.metadata);
     BackupView {
@@ -885,9 +897,9 @@ pub fn backup(
         namespaces: covered(read.spec.included_namespaces.clone()),
         excluded: read.spec.excluded_namespaces.clone().unwrap_or_default(),
         fs_backup: read.spec.copies_files() == Holds::Yes,
-        failure: failure(phase, errors),
+        failure: failure(phase, outcome),
         phase: phase.and_then(wire_name),
-        outcome: super::outcome(phase),
+        outcome,
         started_at: crate::backups::started_at(
             status.start_timestamp.map(|t| t.0),
             &object.metadata,
@@ -917,6 +929,9 @@ pub fn restore(object: &Restore) -> RestoreView {
     let read = object.clone();
     let status = read.status.unwrap_or_default();
     let outcome = match status.phase {
+        Some(RestorePhase::Completed) if status.errors.unwrap_or_default() > 0 => {
+            Outcome::PartiallyFailed
+        }
         Some(RestorePhase::Completed) => Outcome::Succeeded,
         Some(RestorePhase::PartiallyFailed) => Outcome::PartiallyFailed,
         Some(RestorePhase::Failed | RestorePhase::FailedValidation) => Outcome::Failed,
@@ -2016,6 +2031,21 @@ mod tests {
         assert_eq!(
             (done.outcome, done.failure, done.bytes, done.items),
             (Outcome::Succeeded, None, Some(1024), Some(120))
+        );
+        let implicit = Location {
+            default: false,
+            ..bsl("Available")
+        };
+        assert_eq!(
+            backup(&run("Completed", json!({})), &bytes, &[implicit])
+                .location
+                .as_deref(),
+            Some("default")
+        );
+        let stale = json!({"progress": {"itemsBackedUp": 2, "totalItems": 3}});
+        assert_eq!(
+            backup(&run("Completed", stale), &bytes, &[]).outcome,
+            Outcome::Succeeded
         );
         assert_eq!(done.schedule.as_deref(), Some("zeabur"));
         assert_eq!(done.namespaces, Vec::<String>::new());

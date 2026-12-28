@@ -54,10 +54,30 @@ export function inputTime(time: Date, utc: boolean): string {
   return shown.toISOString().slice(0, 19)
 }
 
-/** The time an `inputTime` value says; none while it is not one. */
-export function timeOfInput(text: string, utc: boolean): Date | undefined {
-  const time = new Date(utc ? `${text}Z` : text)
-  return Number.isNaN(time.getTime()) ? undefined : time
+/** The instants with this clock reading. A clock change need not be a whole hour. */
+export function inputInstants(text: string, utc: boolean): Date[] {
+  const wall = new Date(`${text}Z`)
+  if (!Number.isFinite(wall.getTime())) return []
+  const normalized = text.length === 16 ? `${text}:00` : text
+  const offsets = utc
+    ? [0]
+    : [-1, 0, 1].map((days) => new Date(wall.getTime() + days * 86_400_000).getTimezoneOffset())
+  return [...new Set(offsets)]
+    .map((minutes) => new Date(wall.getTime() + minutes * 60_000))
+    .filter((time) => Number.isFinite(time.getTime()) && inputTime(time, utc) === normalized)
+}
+
+export function timeOfInput(text: string, utc: boolean, previous?: Date): Date | undefined {
+  const choices = inputInstants(text, utc)
+  return (
+    choices.find((at) => at.getTimezoneOffset() === previous?.getTimezoneOffset()) ?? choices[0]
+  )
+}
+
+export function utcOffset(time: Date): string {
+  const minutes = -time.getTimezoneOffset()
+  const part = (n: number) => String(n).padStart(2, "0")
+  return `UTC${minutes < 0 ? "-" : "+"}${part(Math.floor(Math.abs(minutes) / 60))}:${part(Math.abs(minutes) % 60)}`
 }
 
 /** A point in time as a restore point. */

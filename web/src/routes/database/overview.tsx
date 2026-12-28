@@ -58,11 +58,13 @@ interface Shown {
 }
 
 export function DatabaseOverview({
+  all,
   events,
   onLogs,
   onEvents,
   ...shown
 }: Shown & {
+  all: Database[]
   events: Event[]
   onLogs: (pod: string) => void
   onEvents: () => void
@@ -75,7 +77,7 @@ export function DatabaseOverview({
   return (
     <div className="@container">
       <div className="flex flex-col gap-4 @3xl:gap-5">
-        <Restored project={project} database={database} />
+        <Restored all={all} project={project} database={database} />
         <StoreNumbers
           project={project}
           store={database}

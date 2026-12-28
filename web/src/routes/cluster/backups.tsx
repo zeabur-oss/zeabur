@@ -86,7 +86,12 @@ function useProjects(installed: boolean, restores: Data["restores"]) {
     if (
       before !== restores &&
       "items" in before &&
-      before.items.some((r) => r.outcome === "running")
+      "items" in restores &&
+      before.items.some(
+        (r) =>
+          r.outcome === "running" &&
+          !restores.items.some((next) => next.name === r.name && next.outcome === "running"),
+      )
     )
       void refetch({ cancelRefetch: false })
   }, [restores, refetch])

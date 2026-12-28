@@ -113,6 +113,7 @@ export function DatabasePage() {
       key={`${engine}/${name}`}
       project={project}
       database={database}
+      all={query.data.items}
       operator={operator?.component ?? undefined}
       restartable={operator?.restart === true}
       updatedAt={query.dataUpdatedAt}
@@ -121,6 +122,7 @@ export function DatabasePage() {
 }
 
 function Body({
+  all,
   project,
   database,
   operator,
@@ -129,6 +131,7 @@ function Body({
 }: {
   project: string
   database: Database
+  all: Database[]
   /** The component that installs the engine's operator and its backup plugin. */
   operator?: Schemas.ComponentRef
   restartable: boolean
@@ -198,6 +201,7 @@ function Body({
       tabs={[
         entry("overview", () => (
           <DatabaseOverview
+            all={all}
             project={project}
             database={database}
             events={events}
@@ -227,7 +231,7 @@ function Body({
         )),
         entry("connection", () => <DatabaseConnection project={project} database={database} />),
         entry("backups", () => (
-          <DatabaseBackups project={project} database={database} operator={operator} />
+          <DatabaseBackups all={all} project={project} database={database} operator={operator} />
         )),
         entry("files", () =>
           !database.pods.length && refusedPods.length ? (

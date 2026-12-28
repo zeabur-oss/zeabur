@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
-import type { ProjectBuilds, ProjectDocument } from "../../src/api/zeabur.ts"
+import type { ProjectBuilds } from "../../src/api/zeabur.ts"
+import { projectDocument } from "../api.ts"
 import { expect } from "../fixtures.ts"
 import { toast } from "./members.ts"
 
@@ -10,8 +11,27 @@ export async function deleteService(
   page: Page,
   project: string,
   service: string,
-  { also = [], select = [] }: { also?: string[]; select?: string[] } = {},
+  { also = [`Build ${service}`], select = [] }: { also?: string[]; select?: string[] } = {},
 ) {
+  const builds = async () => {
+    const answer = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}/builds`)
+    expect(answer.ok()).toBe(true)
+    const body = (await answer.json()) as ProjectBuilds
+    expect(body.error).toBeFalsy()
+    return body.builds.map((b) => b.name)
+  }
+  const deployment = `Deployment ${service}`
+  const related = [deployment, `Service ${service}`, `Secret ${service}-env`, ...also, ...select]
+  const remaining = async () => {
+    const body = await projectDocument(page, project)
+    const listed = [...body.services, ...body.resources]
+      .map((r) => `${r.kind === "PersistentVolumeClaim" ? "Disk" : r.kind} ${r.name}`)
+      .filter((name) => related.includes(name))
+    if (also.includes(`Build ${service}`) && (await builds()).includes(service))
+      listed.push(`Build ${service}`)
+    return listed
+  }
+  expect(await remaining()).toEqual(expect.arrayContaining([deployment, ...also, ...select]))
   await page.goto(`/projects/${encodeURIComponent(project)}/services/Deployment/${service}`)
   await page
     .locator("main header")
@@ -26,29 +46,6 @@ export async function deleteService(
   await plan.getByRole("textbox", { name: `Type ${service} to confirm` }).fill(service)
   await plan.getByRole("button").last().click()
   await expect(toast(page, "Applied")).toBeVisible({ timeout: 30_000 })
-  await expect
-    .poll(async () => {
-      const answer = await page.request.get(
-        `/api/v1/projects/${encodeURIComponent(project)}/builds`,
-      )
-      return ((await answer.json()) as ProjectBuilds).builds.map((b) => b.name)
-    })
-    .not.toContain(service)
-  // As the plan names them: it calls a PersistentVolumeClaim a disk.
-  const left = (resources: { kind: string; name: string }[]) =>
-    resources
-      .map((r) => `${r.kind === "PersistentVolumeClaim" ? "Disk" : r.kind} ${r.name}`)
-      .filter((r) =>
-        [`Service ${service}`, `Secret ${service}-env`, ...also, ...select].includes(r),
-      )
-  await expect
-    .poll(
-      async () => {
-        const answer = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}`)
-        return left(((await answer.json()) as ProjectDocument).resources)
-      },
-      // A disk is there until the last pod that uses it is gone.
-      { timeout: 120_000 },
-    )
-    .toEqual([])
+  // A disk stays until the last pod that uses it is gone.
+  await expect.poll(remaining, { timeout: 120_000 }).toEqual([])
 }

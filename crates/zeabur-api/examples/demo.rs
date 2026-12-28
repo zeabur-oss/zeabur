@@ -1217,6 +1217,20 @@ fn state() -> State {
         objects.insert(project.namespace.clone(), project);
     }
     nightly_runs(&mut objects);
+    if let Some(shop) = objects.get_mut("shop") {
+        shop.jobs.push(from(json!({
+            "metadata":{"namespace":"shop","name":"restore-data-redis-0-restore-1","uid":"job-restore",
+                "ownerReferences":[{"apiVersion":"k8up.io/v1","kind":"Restore","name":"data-redis-0-restore-1","uid":"redis-restore","controller":true}]},
+            "status":{"conditions":[{"type":"Complete","status":"True"}],"completionTime":minutes_ago(88)}
+        })));
+        shop.pods.push(from(json!({
+            "metadata":{"namespace":"shop","name":"restore-data-redis-0-restore-1-q4knw","uid":"pod-restore",
+                "labels":{"batch.kubernetes.io/job-name":"restore-data-redis-0-restore-1"},
+                "ownerReferences":[{"apiVersion":"batch/v1","kind":"Job","name":"restore-data-redis-0-restore-1","uid":"job-restore","controller":true}]},
+            "spec":{"containers":[{"name":"restore","image":"k8up","command":["restore"]}]},
+            "status":{"phase":"Succeeded"}
+        })));
+    }
     let pods = demo_pods(&objects);
     let live = pod_metrics(&pods);
     PODS.get_or_init(|| pods);
@@ -1816,7 +1830,7 @@ fn state() -> State {
                     "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"},
                         "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "local-path",
                             "resources": {"requests": {"storage": "10Gi"}}}}]},
-                "status": {"conditions": [{"type": "Initialized", "status": "True"},
+                "status": {"restoredTime":"2026-10-22T03:10:00Z", "conditions": [{"type": "Initialized", "status": "True"},
                     {"type": "Available", "status": "True"}, {"type": "Healthy", "status": "True"}],
                     "currentPrimaryIndex": 0, "syncedReplicas": 1}
             })),
@@ -1962,6 +1976,7 @@ fn state() -> State {
             ("shop/worker-84c2d-h7j6k".to_owned(), "\u{1b}[32mINFO\u{1b}[0m consumed 42 jobs".to_owned()),
             ("shop/worker-84c2d-w2e5r".to_owned(), "\u{1b}[31mERROR\u{1b}[0m connect redis:6379: connection refused\npanic: queue unavailable".to_owned()),
             ("shop/redis-0".to_owned(), "Ready to accept connections tcp".to_owned()),
+            ("shop/restore-data-redis-0-restore-1-q4knw".to_owned(), "Summary: Restored 4 files/dirs (2.101 MiB) in 0:02\n".to_owned()),
             ("billing/api-5b7d9-c3v8n".to_owned(), billing_log(0)),
             ("billing/api-5b7d9-m1x4q".to_owned(), billing_log(1)),
             (
@@ -2732,7 +2747,7 @@ fn k8up() -> Vec<DynamicObject> {
         snapshot("8c2e5d0a9f1b3c47", 3178),
         from(json!({
             "apiVersion": "k8up.io/v1", "kind": "Restore",
-            "metadata": {"name": "data-redis-0-restore-1", "namespace": "shop",
+            "metadata": {"name": "data-redis-0-restore-1", "namespace": "shop", "uid":"redis-restore",
                 "resourceVersion": "41", "creationTimestamp": minutes_ago(90),
                 "labels": {"zeabur.com/backup-volume": "data-redis-0"}},
             "spec": {"backend": backend, "snapshot": "3f9a6c1e7b2d4a58",

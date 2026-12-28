@@ -298,14 +298,18 @@ pub fn with_backups(
         &before.unwrap_or_default(),
     );
     storages.insert(STORAGE.to_owned(), Json::Object(written));
-    backup.enabled = Some(true);
-    if backup.image.is_none() {
-        backup.image = Some(Json::String(PBM_IMAGE.to_owned()));
-    }
+    enable_backup(&mut backup);
     backup.storages = Some(storages);
     backup.tasks = Some(tasks);
     spec.backup = Some(backup);
     Ok(())
+}
+
+fn enable_backup(backup: &mut BackupEdit) {
+    backup.enabled = Some(true);
+    backup
+        .image
+        .get_or_insert_with(|| Json::String(PBM_IMAGE.to_owned()));
 }
 
 /// Backups off: the agents stop, and the storage and tasks stay for turning them on again.
@@ -353,7 +357,7 @@ pub fn restore(
         })
         .transpose()?;
     let backup = spec.backup.get_or_insert_default();
-    backup.enabled = Some(true);
+    enable_backup(backup);
     backup.tasks = Some(Vec::new());
     spec.secrets.get_or_insert_default().users = Some(users);
     per_thread_caches(spec, version);
@@ -585,6 +589,27 @@ mod tests {
             destination: None,
             time: DEFAULT_TIME,
             keep_days: 7,
+        }
+    }
+
+    #[test]
+    fn a_restored_copy_runs_the_backup_agent_with_an_image() {
+        for (backup, expected) in [
+            (json!({}), PBM_IMAGE),
+            (json!({"image":"mine:1"}), "mine:1"),
+        ] {
+            let mut spec: ClusterEdit = from_value(json!({"backup":backup})).unwrap();
+            restore(
+                &mut spec,
+                "copy",
+                "users".into(),
+                None,
+                None,
+                None,
+                "s3://bucket/db",
+            )
+            .unwrap();
+            assert_eq!(to_value(spec.backup).unwrap()["image"], expected);
         }
     }
 

@@ -51,31 +51,42 @@ function useWhole(project: string, data: Data | undefined, rows: (DatabaseRow | 
       health: "warn" as const,
       sub: t("dataBackups.wholeNone"),
     }
-  const failed = cluster.type === "last" && cluster.outcome !== "succeeded"
-  return standingWords(t, locale, own?.restorableTo ?? undefined, failed, holds(t, rows))
+  const outcome = cluster.type === "last" ? cluster.outcome : undefined
+  return standingWords(t, locale, own?.restorableTo ?? undefined, outcome, holds(t, rows))
 }
+
+/** A newest backup that did not succeed: what happened, not what to restore. */
+const unsettled = {
+  unknown: ["dataBackups.wholeUnknown", "idle"],
+  partiallyFailed: ["clusterBackups.history.partial", "warn"],
+  failed: ["dataBackups.wholeFailed", "warn"],
+  running: ["clusterBackups.cause.running", "progress"],
+} as const
 
 function standingWords(
   t: Translate,
   locale: string,
   to: string | undefined,
-  failed: boolean,
+  outcome: Schemas.BackupOutcome | undefined,
   held: string,
-): { title: string; health: Health; sub: string } {
-  if (!to)
-    return failed
-      ? { title: t("dataBackups.wholeFailed"), health: "warn", sub: held }
-      : { title: t("dataBackups.waiting"), health: "progress", sub: held }
-  const title = t("dataBackups.canRestoreTo", formatDayTime(to, locale))
-  return failed
-    ? { title, health: "warn", sub: [t("dataBackups.wholeFailed"), held].join(t("common.gap")) }
-    : { title, health: "ok", sub: held }
+): { title: string; health: Health; sub: string | undefined } {
+  if (!outcome) return { title: t("dataBackups.waiting"), health: "progress", sub: undefined }
+  const time = to ? formatDayTime(to, locale) : undefined
+  if (outcome === "succeeded")
+    return {
+      title: time ? t("dataBackups.canRestoreTo", time) : t("backups.succeeded"),
+      health: "ok",
+      sub: held,
+    }
+  const [word, health] = unsettled[outcome]
+  const sub = time ? t("dataBackups.canRestoreToWith", time, held) : undefined
+  return { title: t(word), health, sub }
 }
 
 /** What the whole-project backup copies: the files of a disk only where the server says so. */
 function holds(t: Translate, rows: (DatabaseRow | DiskRow)[]): string {
   const disks = rows.filter((row) => row.kind === "disk")
-  const left = [...new Set(disks.filter((row) => !row.inProject).map((row) => row.name))]
+  const left = [...new Set(disks.filter((row) => !row.projectCopy).map((row) => row.name))]
   const files =
     left.length > 0
       ? t("dataBackups.holdsBut", t("common.list", left))
