@@ -2315,7 +2315,7 @@ export const zhCN: Messages = {
   "restartAll.recreate": (names) => `${names} 会先停止再启动，这段时间服务会中断。`,
   "restartAll.one": (names) => `${names} 只有一个副本，更换时会短暂中断。`,
   "restartAll.node": (names) => `${names} 更换时，每台服务器上的服务会短暂中断。`,
-  "restartAll.gap": (names) => `${names} 会同时停止所有副本，更换时服务会中断。`,
+  "restartAll.gap": (names) => `${names} 允许所有副本同时停止，新副本就绪前服务可能中断。`,
   "restartAll.scratch": (names) => `${names} 的临时文件会删除`,
   "restartAll.scratchPaths": (paths) => `${paths} 里的文件不会保留。`,
   "serviceMenu.usage": "查看用量",

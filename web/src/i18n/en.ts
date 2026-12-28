@@ -2550,7 +2550,7 @@ export const en = {
     `${names} will be offline while the only replica is replaced.`,
   "restartAll.node": (names: string) => `${names} will be briefly offline on each server.`,
   "restartAll.gap": (names: string) =>
-    `${names} will stop all replicas at once and be offline until new ones are ready.`,
+    `${names} can stop all replicas at once, so requests may fail until new ones are ready.`,
   "restartAll.scratch": (names: string) => `Temporary files of ${names} will be deleted`,
   "restartAll.scratchPaths": (paths: string) => `Files in ${paths} aren't kept.`,
   "serviceMenu.usage": "View usage",

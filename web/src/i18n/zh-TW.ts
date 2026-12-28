@@ -2319,7 +2319,7 @@ export const zhTW: Messages = {
   "restartAll.recreate": (names) => `${names} 會先停止再啟動，這段時間服務會中斷。`,
   "restartAll.one": (names) => `${names} 只有一個副本，更換時會短暫中斷。`,
   "restartAll.node": (names) => `${names} 更換時，每台伺服器上的服務會短暫中斷。`,
-  "restartAll.gap": (names) => `${names} 會同時停止所有副本，更換時服務會中斷。`,
+  "restartAll.gap": (names) => `${names} 允許所有副本同時停止，新副本就緒前服務可能中斷。`,
   "restartAll.scratch": (names) => `${names} 的暫存檔會刪除`,
   "restartAll.scratchPaths": (paths) => `${paths} 裡的檔案不會保留。`,
   "serviceMenu.usage": "檢視用量",
