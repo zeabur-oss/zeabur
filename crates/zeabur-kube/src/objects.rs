@@ -756,6 +756,23 @@ const WRITE_VERBS: [&str; 6] = [
 /// Groups of the reviews a person makes about themselves.
 const SELF_REVIEW_GROUPS: [&str; 2] = ["authorization.k8s.io", "authentication.k8s.io"];
 
+/// A missing decision or an evaluation error cannot authorize a fallback.
+/// <https://github.com/kubernetes/api/blob/master/authorization/v1/types.go>
+#[derive(serde::Deserialize)]
+struct Review {
+    status: Decision,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Decision {
+    allowed: bool,
+    #[serde(default)]
+    denied: bool,
+    #[serde(default)]
+    evaluation_error: String,
+}
+
 pub(crate) async fn review_access(
     client: &kube::Client,
     request: &Denied,
@@ -770,10 +787,18 @@ pub(crate) async fn review_access(
         },
         ..SelfSubjectAccessReview::default()
     };
-    let answer = Api::<SelfSubjectAccessReview>::all(client.clone())
-        .create(&kube::api::PostParams::default(), &review)
-        .await?;
-    Ok(answer.status.is_some_and(|status| status.allowed))
+    let path = SelfSubjectAccessReview::url_path(&(), None);
+    let data = serde_json::to_vec(&review).map_err(|e| ClusterError::Decode(e.to_string()))?;
+    let request = Request::new(path)
+        .create(&kube::api::PostParams::default(), data)
+        .map_err(kube::Error::BuildRequest)?;
+    let Review { status } = client.request(request).await?;
+    if !status.evaluation_error.is_empty() || (status.allowed && status.denied) {
+        return Err(ClusterError::Decode(
+            "The access review was inconclusive.".to_owned(),
+        ));
+    }
+    Ok(status.allowed)
 }
 
 pub(crate) async fn review_access_of(

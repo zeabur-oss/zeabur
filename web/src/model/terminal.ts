@@ -1,8 +1,26 @@
 // Protocol: crates/zeabur-api/src/pods/exec.rs.
 import * as z from "zod/mini"
 
-import type { Problem, Schemas } from "@/api/client"
+import { isStatus, type Problem, type Schemas } from "@/api/client"
 import { getOpenClusterToolsTerminalUrl, getOpenToolsTerminalUrl } from "@/api/zeabur"
+
+const offForAdmin = { title: "tools.offAdmin", text: "tools.turnOn" } as const
+const offForMember = { title: "tools.off", text: "tools.askAdmin" } as const
+
+/** Only a confirmed refusal closes the launcher. Starting checks again. `offered`: the terminal is
+ * listed, also when an administrator turned it off, so that whoever looks for it learns why. */
+export function toolsLauncher(
+  tools: Pick<Schemas.ToolsStatus, "available" | "unavailable"> | undefined,
+  error: unknown,
+  admin = false,
+) {
+  if (isStatus(error, 403))
+    return { ready: false, offered: false, notice: { title: "tools.denied" } } as const
+  if (tools?.unavailable === "disabled-by-admin")
+    return { ready: false, offered: true, notice: admin ? offForAdmin : offForMember } as const
+  const ready = !!error || tools?.available === true || tools?.unavailable === "unavailable"
+  return { ready, offered: ready }
+}
 
 export type ServerFrame = Schemas.ServerFrame
 export type ClientFrame = Schemas.ClientFrame

@@ -19,8 +19,6 @@ zeabur-graph.workspace = true
 zeabur-kube = { workspace = true, features = ["openapi"] }
 zeabur-model = { workspace = true, features = ["openapi"] }
 zeabur-modules.workspace = true
-# The query of the request list, the same with and without Zeabur Proxy (`services::request_log`).
-zeabur-proxy.workspace = true
 zeabur-registry.workspace = true
 zeabur-release.workspace = true
 zeabur-plan = { workspace = true, features = ["openapi"] }
@@ -44,6 +42,7 @@ http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }
 hyper-util.workspace = true
 instant-xml.workspace = true
+xmlparser.workspace = true
 json-patch.workspace = true
 # The kubeconfig of the tools pod.
 kube.workspace = true
@@ -81,6 +80,7 @@ name = "demo"
 test = true
 
 [dev-dependencies]
+proptest.workspace = true
 rcgen.workspace = true
 # Zeabur Catalog's API as files, for the tests and the demo.
 zeabur-api = { workspace = true, features = ["fixture"] }

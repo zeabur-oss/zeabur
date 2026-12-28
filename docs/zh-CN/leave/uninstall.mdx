@@ -83,7 +83,7 @@ kubectl get deployments,services,ingresses,configmaps,secrets --namespace zeabur
 helm uninstall zeabur --namespace zeabur --wait
 ```
 
-Chart 管理的 Deployment、Service、Ingress／HTTPRoute、ServiceAccount、生成的变更密钥和可选的 Proxy 都会移除，成员角色和 Namespace 准入策略也会移除。Zeabur 开源版运行时创建的成员 binding 不属于 chart，会保留下来，删除方式见[成员权限和准入策略](#成员权限和准入策略)。
+Chart 管理的 Deployment、Service、Ingress／HTTPRoute、ServiceAccount 和生成的变更密钥都会移除，成员角色和 Namespace 准入策略也会移除。Zeabur 开源版运行时创建的成员 binding 不属于 chart，会保留下来，删除方式见[成员权限和准入策略](#成员权限和准入策略)。
 
 你预先创建的 OAuth client 机密变量、外部指定的变更密钥或 CA 配置文件不属于 chart，会保留。通过界面创建的 `zeabur-settings` 配置文件也不会随 chart 卸载。先检查这些对象是否仍有用途，再逐一删除。不需要为了移除界面而删除整个 Namespace。
 
@@ -100,11 +100,11 @@ kubectl get storageclasses
 
 应用和卷都还在，公开网址和数据库连接的结果与移除前相同。Zeabur 开源版的网址不再提供界面，之后用 kubectl、Helm 或原来的 GitOps 工具调整配置。
 
-确认数据库和备份 operator 仍在，并在下一次按原定时间运行备份后查看结果。卸载 Zeabur 开源版 chart 也会卸载 chart 中的 Proxy。VictoriaLogs 本身会保留，但 Zeabur 开源版的历史日志入口会消失。
+确认数据库和备份 operator 仍在，并在下一次按原定时间运行备份后查看结果。VictoriaLogs 本身会保留，但 Zeabur 开源版的历史日志入口会消失。
 
 ## 成员权限和准入策略
 
-卸载 Chart 会移除 `zeabur-member`、项目的聚合 ClusterRole、其规则集，以及 `zeabur-project-namespace` ValidatingAdmissionPolicy 和 binding。
+卸载 Chart 会移除 `zeabur-member`、项目的聚合 ClusterRole、其规则集，以及 `zeabur-project-namespace`、`zeabur-project-middlewares` 这两个 ValidatingAdmissionPolicy 和 binding。
 
 Chart 也会移除 `zeabur-system-hosts` 策略和对应的 binding，之后项目可以使用 Zeabur 开源版或 Zeabur Identity 的域名。见 [Zeabur 开源版和 Zeabur Identity 的域名](../reference/security.mdx#zeabur-开源版和-zeabur-identity-的域名)。
 

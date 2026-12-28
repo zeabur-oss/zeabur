@@ -269,6 +269,23 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 Zeabur 开源版登录 Identity、读取镜像、读取对象存储中的备份、连接 GitHub 时，除了内置的 Mozilla CA，也会信任这些证书。Zeabur 开源版只在启动时读取这个文件，修改配置文件后需要运行 `kubectl -n zeabur rollout restart deployment/zeabur`。
 
+## 配置面板可访问的私有主机
+
+集群里的面板只能访问已配置的私有主机和端口，访问公网地址不受影响。面板还需要访问哪些私有主机，就把它们写进 `allowedPrivateHosts`。例如，读取 Velero 备份要用到下载链接中的 S3 端点。读取镜像除了需要访问仓库，还可能用到单独的登录主机和镜像层下载主机。
+
+```sh
+helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+  --version <version> \
+  --namespace zeabur --reset-then-reuse-values \
+  --set 'allowedPrivateHosts={registry.internal:5000,storage.ops.svc:9000}'
+```
+
+按网址中的名称或 IP 填写，去掉协议和路径。端口默认为 `443`，普通 HTTP 要写明 `:80`。同一台主机的不同端口分开填。更新列表时保留原有条目。面板的所有功能都能用这些地址。即使添加了回环地址或链路本地地址，面板也会拒绝连接。
+
+服务器启动时已读取 `builds.registry`、`metricsStore.service`、`logsStore.service`、`catalog.url` 和 GitHub API 地址，不用重复添加。在“设置”里选的指标服务只供查询指标使用。检查网站时，面板还可以访问 Ingress 或 Gateway 状态中记录的这个网站的地址。
+
+如果面板读不到镜像，填写应用监听的端口就能部署。不用 Helm 时，设置 `ZEABUR_ALLOWED_PRIVATE_HOSTS=registry.internal:5000,storage.ops.svc:9000` 后重启服务器。Zeabur Desktop、`zeaburctl ui` 和 `zeaburctl` 使用你电脑的网络，不受这项配置限制。
+
 ## 让对外连接经过代理
 
 集群只能通过代理连到互联网时，开启 `outboundProxy`。Zeabur 开源版自己发出的请求会改走这个代理，包括从镜像仓库读取镜像、读取对象存储中的备份，以及连接 GitHub。
@@ -291,7 +308,7 @@ HTTPS 目标设置 `outboundProxy.httpsProxy`，HTTP 目标设置 `outboundProxy
 
 Zeabur 开源版拒绝连接的目标与没有代理时相同。镜像仓库或备份地址指向这台机器或链路本地地址（`169.254.0.0/16`、`fe80::/10`）时，即使代理能连上也会被拒绝。Zeabur 开源版会自己检查地址，再请代理连接那个地址，所以代理的 DNS 应答无法把请求带到别处。代理本身的地址可以在私有网络内。
 
-这个设置不影响提供日志和指标的 Zeabur Proxy（`proxy.*`）。通过 Identity 登录和调用 Kubernetes API 都不经过代理。如果代理会检查 TLS，还需要信任代理的 CA，见[信任私有 CA](#信任私有-ca)。
+通过 Identity 登录和调用 Kubernetes API 都不经过代理。如果代理会检查 TLS，还需要信任代理的 CA，见[信任私有 CA](#信任私有-ca)。
 
 ## 用 GitOps 管理 chart
 

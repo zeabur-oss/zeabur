@@ -7,6 +7,13 @@ import { nextRowId } from "@/lib/row-id"
 const secretData = { cert: "/wCA", password: "aHVudGVyMg==" }
 
 describe("the key editor", () => {
+  test("unreadable bytes cannot be downloaded as an empty file", () => {
+    const { text, binary, unavailable } = secretKeys({ broken: "=", empty: "" })
+    expect(text).toEqual({ empty: "" })
+    expect(binary.broken).toBeUndefined()
+    expect(unavailable).toEqual(["broken"])
+  })
+
   test("text values are shown decoded and binary ones kept as bytes", () => {
     const { text, binary } = secretKeys(secretData)
     expect(text).toEqual({ password: "hunter2" })

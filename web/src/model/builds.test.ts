@@ -8,8 +8,8 @@ import {
   durationOf,
   focusPhase,
   foldCached,
-  notReadyMessage,
   sourceTrouble,
+  uploadBlocked,
   phaseWeights,
   planStop,
   reasonKey,
@@ -95,18 +95,7 @@ describe("shortSha", () => {
   })
 })
 
-describe("notReadyMessage", () => {
-  test("only a Ready condition that is False speaks", () => {
-    const said = (status: string) => [{ type: "Ready", status, message: "pushing failed" }]
-    expect(notReadyMessage(build({ conditions: said("False") }))).toBe("pushing failed")
-    expect(notReadyMessage(build({ conditions: said("True") }))).toBeUndefined()
-    expect(notReadyMessage(build({ conditions: [] }))).toBeUndefined()
-  })
-})
-
 describe("sourceTrouble", () => {
-  const waits = [{ type: "Ready", status: "False" as const, message: "waiting" }]
-
   test("a refused key is said even when the Build names no problem", () => {
     const refused = build({ rejectedCredentials: "deployKey" })
     expect(sourceTrouble(refused)).toMatchObject({ as: "sourceFailed", refused: "deployKey" })
@@ -116,11 +105,21 @@ describe("sourceTrouble", () => {
     expect(sourceTrouble(build({ rejectedCredentials: null, conditions: [] }))).toBeUndefined()
   })
 
-  test("a Build that is not ready says why, unless its run says it", () => {
-    expect(sourceTrouble(build({ conditions: waits }))?.as).toBe("notReady")
+  test("the raw condition cannot override the server's verdict", () => {
+    const conditions = [{ type: "Ready", status: "False" as const, message: "previous failure" }]
+    expect(sourceTrouble(build({ conditions }))).toBeUndefined()
     expect(
-      sourceTrouble(build({ conditions: waits }), buildRun({ phase: "Failed" })),
-    ).toBeUndefined()
+      sourceTrouble(
+        build({ problem: { condition: "Ready", lasting: true, message: "current failure" } }),
+      ),
+    ).toMatchObject({ as: "notReady", message: "current failure" })
+  })
+
+  test("a project without build permission says so, also before the first upload", () => {
+    const problem = { condition: "SourceReady", lasting: true, reason: "NamespaceNotAllowed" }
+    expect(sourceTrouble(build({ problem }))?.as).toBe("notAllowed")
+    expect(uploadBlocked(build({ problem, awaitingUpload: true }))).toBe(true)
+    expect(uploadBlocked(build({ awaitingUpload: true }))).toBe(false)
   })
 
   test("a missing builder is not the source's fault", () => {
@@ -131,6 +130,8 @@ describe("sourceTrouble", () => {
 
 describe("reasonKey", () => {
   test("a reason the builder reports gets its own sentence", () => {
+    expect(reasonKey("NamespaceNotAllowed")).toBe("builds.reason.NamespaceNotAllowed")
+    expect(reasonKey("InfraError")).toBe("builds.reason.InfraError")
     expect(reasonKey("PlanFailed")).toBe("builds.reason.PlanFailed")
     expect(reasonKey("BuildkitdNotStarted")).toBe("builds.reason.BuildkitdNotStarted")
   })

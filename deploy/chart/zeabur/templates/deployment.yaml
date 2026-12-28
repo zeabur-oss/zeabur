@@ -28,7 +28,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      serviceAccountName: {{ include "zeabur.fullname" . }}
+      serviceAccountName: {{ include "zeabur.serviceAccountName" . }}
       automountServiceAccountToken: false
       # No Service environment variables: Zeabur reads none, and they grow with the namespace.
       enableServiceLinks: false
@@ -152,12 +152,6 @@ spec:
               value: {{ .Values.templateFetch.enabled | quote }}
             - name: ZEABUR_DEPLOYMENT
               value: {{ include "zeabur.fullname" . | quote }}
-            {{- if .Values.proxy.enabled }}
-            - name: ZEABUR_PROXY_URL
-              value: "https://{{ include "zeabur.proxyName" . }}.{{ .Release.Namespace }}.svc"
-            - name: ZEABUR_PROXY_CA_FILE
-              value: /etc/zeabur/proxy-ca/ca.crt
-            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -195,11 +189,6 @@ spec:
               readOnly: true
             {{- end }}
             {{- with include "zeabur.extraCaMount" . }}{{ . | trim | nindent 12 }}{{- end }}
-            {{- if .Values.proxy.enabled }}
-            - name: proxy-ca
-              mountPath: /etc/zeabur/proxy-ca
-              readOnly: true
-            {{- end }}
       volumes:
         # What a client needs to find kube-apiserver and trust it, at the path in-cluster clients
         # read (the CA and the namespace), without the token automounting would add: every request
@@ -234,7 +223,7 @@ spec:
             items:
               - key: {{ .Values.planKey.key }}
                 path: {{ .Values.planKey.key }}
-        # Zeabur's own token, for tools pods in the terminal namespace only (templates/terminals.yaml).
+        # The server uses this token for its own permissions.
         # It is apart from the path in-cluster clients read, so nothing else uses it by default.
         # https://kubernetes.io/docs/concepts/storage/projected-volumes/#serviceaccounttoken
         - name: terminal-token
@@ -253,16 +242,6 @@ spec:
                 path: {{ $issuer.caBundle.key }}
         {{- end }}
         {{- with include "zeabur.extraCaVolume" . }}{{ . | trim | nindent 8 }}{{- end }}
-        {{- if .Values.proxy.enabled }}
-        # Only the CA of Zeabur Proxy's certificate, not its key.
-        - name: proxy-ca
-          secret:
-            secretName: {{ include "zeabur.proxyTlsSecret" . }}
-            defaultMode: 0440
-            items:
-              - key: ca.crt
-                path: ca.crt
-        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

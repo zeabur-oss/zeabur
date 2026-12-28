@@ -156,7 +156,9 @@ function ProjectOfBackup(form: Restoring) {
       {choices.length > 0 ? (
         <ProjectField {...form} />
       ) : (
-        <p className="type-body text-secondary">{t("clusterBackups.form.noProjects")}</p>
+        !one.data?.errors.length && (
+          <p className="type-body text-secondary">{t("clusterBackups.form.noProjects")}</p>
+        )
       )}
       {(one.data?.errors ?? []).map((e) => (
         <p key={e.message} className="type-meta text-secondary">
@@ -205,6 +207,7 @@ function Chosen({ row, chosen, point, exists, into, set, error }: Restoring & { 
   return (
     <>
       {when}
+      <p className="type-meta text-secondary">{sourceWords(t, point)}</p>
       {exists ? (
         <NameField
           label={t("clusterBackups.copyName")}
@@ -217,6 +220,16 @@ function Chosen({ row, chosen, point, exists, into, set, error }: Restoring & { 
       <Steps lines={steps(t, row, into, point.fsBackup)} />
     </>
   )
+}
+
+function sourceWords(t: Translate, point: Schemas.ProjectRestorePoint) {
+  const location = point.location ?? t("clusterBackups.locationUnread")
+  return [
+    location,
+    point.schedule && [t("clusterBackups.schedule"), point.schedule].join(t("common.gap")),
+  ]
+    .filter(Boolean)
+    .join(t("common.sep"))
 }
 
 function PointField({
@@ -282,9 +295,6 @@ function NotBack({ row, point }: { row: ProjectRow; point: Schemas.ProjectRestor
           {note.body ? <span className="text-secondary">{note.body}</span> : null}
         </div>
       ))}
-      {point.fsBackup ? (
-        <p className="type-body text-secondary">{t("clusterBackups.form.checkFiles")}</p>
-      ) : null}
     </>
   )
 }

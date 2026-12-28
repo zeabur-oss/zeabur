@@ -32,7 +32,7 @@ use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::Conventions;
 pub(crate) use zeabur_model::adapters::images::tag;
 use zeabur_model::kernel::quantity::bytes;
-use zeabur_model::readiness::{Condition, Readiness};
+use zeabur_model::readiness::{self, Condition, Readiness, Reason};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
 use crate::backups::{
@@ -500,13 +500,12 @@ pub struct RecoveryWindow {
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
-    /// The last event after `earliest_at` that can leave a gap in the log.
+    /// The first event after `earliest_at` that can leave a gap in the log.
     pub archive_break: Option<ArchiveBreak>,
 }
 
-/// The last event that can leave a gap in a database's log archive. The provider does not say
-/// whether there is one. With a gap, a restore to a time behind it fails, and the backups still
-/// restore.
+/// The first possible gap in the recovery window. One interval covers all known breaks.
+/// Individual backups can still be restored by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = DatabaseArchiveBreak)]
@@ -515,8 +514,7 @@ pub struct ArchiveBreak {
     pub reason: ArchiveBreakReason,
     /// When.
     pub at: Timestamp,
-    /// When the first backup after it finished. The log has no gap from here on. Absent until
-    /// there is one.
+    /// The finish time of the first usable backup that began after the last break, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub complete_from: Option<Timestamp>,
 }
@@ -582,6 +580,9 @@ pub struct Restored {
     pub from: String,
     /// How far the restore is.
     pub stage: RestoreStage,
+    /// Why the operator's restore result could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Status>,
     /// Why the backup is not in it, when a restore can be planned again
     /// (`…/restore/again/plan`): the database is there, and only its restore failed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -953,16 +954,18 @@ pub(crate) fn last_write(metadata: &ObjectMeta) -> Option<Timestamp> {
 }
 
 /// The backup an object in `state` was restored from, from Zeabur's annotations in its `metadata`.
-pub(crate) fn restored(metadata: &ObjectMeta, state: State) -> Option<Restored> {
+pub(crate) fn restored(metadata: &ObjectMeta, state: State, copy: Outcome) -> Option<Restored> {
     let annotations = metadata.annotations.as_ref()?;
     Some(Restored {
         from: annotations.get(RESTORED_FROM)?.clone(),
-        stage: match state {
-            State::Ready | State::Degraded | State::Paused => RestoreStage::Restored,
-            State::Failed => RestoreStage::Failed,
-            State::Progressing | State::Unknown => RestoreStage::Restoring,
+        stage: match (state, copy) {
+            (State::Failed, _) | (_, Outcome::Failed) => RestoreStage::Failed,
+            (State::Progressing, _) | (_, Outcome::Running) => RestoreStage::Restoring,
+            (State::Ready | State::Degraded, Outcome::Succeeded) => RestoreStage::Restored,
+            _ => RestoreStage::Unknown,
         },
         failure: None,
+        unread: None,
         backup: annotations.get(RESTORED_BACKUP).cloned(),
         taken_at: annotations.get(RESTORED_TIME).and_then(|t| t.parse().ok()),
     })
@@ -976,25 +979,21 @@ pub(crate) fn job_runs(
     target: &Target,
     jobs: &[Job],
     owners: &[String],
+    schedules: &mut [Schedule],
     place: impl Fn(&[&str]) -> Option<(Location, Option<Recorded>)>,
 ) -> Vec<Run> {
     jobs.iter()
-        .filter(|job| {
-            zeabur_graph::controller_of(&job.metadata).is_some_and(|r| owners.contains(&r.name))
+        .filter_map(|job| {
+            let owner = zeabur_graph::controller_of(&job.metadata)?;
+            owners.contains(&owner.name).then_some((job, owner))
         })
-        .map(|job| {
+        .map(|(job, owner)| {
             let status = job.status.as_ref();
             let finished = status.and_then(|s| s.completion_time.as_ref()).map(|t| t.0);
-            let failed = job_condition(job, "Failed");
-            let outcome = if finished.is_some() {
-                Outcome::Succeeded
-            } else if failed.is_some() {
-                Outcome::Failed
-            } else {
-                Outcome::Running
-            };
+            let outcome = job_outcome(job);
+            let failed = job_failure(job);
             let (location, recorded) = command_lines(job).find_map(|line| place(&line)).unzip();
-            Run {
+            let run = Run {
                 error: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
                 provider: provider.to_owned(),
@@ -1005,17 +1004,50 @@ pub(crate) fn job_runs(
                     &job.metadata,
                 ),
                 message: failed
-                    .and_then(|c| c.message.clone())
+                    .and_then(|c| c.message.clone().or_else(|| c.reason.clone()))
                     .filter(|m| !m.is_empty()),
-                restore_from: finished.map(|t| t.to_string()),
+                restore_from: finished
+                    .filter(|_| outcome == Outcome::Succeeded)
+                    .map(|t| t.to_string()),
                 location,
                 location_unknown: false,
                 recorded: recorded.flatten(),
                 finished_at: finished,
                 object: None,
+            };
+            if owner.kind == "CronJob" {
+                if target.engine == Some(Engine::Mysql) {
+                    // MOCO has one policy. Its CronJob is named after the cluster.
+                    if let [policy] = schedules {
+                        record_start(policy, &run);
+                    }
+                } else {
+                    record_run(schedules, Some(&owner.name), &run);
+                }
             }
+            run
         })
         .collect()
+}
+
+/// Record starts before limiting the history shown. Manual runs have no parent.
+pub(crate) fn record_run(schedules: &mut [Schedule], name: Option<&str>, run: &Run) {
+    let Some(name) = name else { return };
+    if let Some(schedule) = schedules
+        .iter_mut()
+        .find(|s| s.name.rsplit('/').next() == Some(name) && s.targets == run.targets)
+    {
+        record_start(schedule, run);
+    }
+}
+
+fn record_start(schedule: &mut Schedule, run: &Run) {
+    if let Some(at) = run.time()
+        && run.error.is_none()
+        && schedule.created_at.is_none_or(|made| at >= made)
+    {
+        schedule.last_run = Some(at).max(schedule.last_run);
+    }
 }
 
 /// The command and arguments of each container of a Job.
@@ -1029,14 +1061,59 @@ fn command_lines(job: &Job) -> impl Iterator<Item = Vec<&str>> {
         })
 }
 
-/// The condition `kind` of a Job, when it is true.
-pub(crate) fn job_condition<'a>(job: &'a Job, kind: &str) -> Option<&'a JobCondition> {
+/// A completion time can remain after the conditions are gone.
+pub(crate) fn job_outcome(job: &Job) -> Outcome {
+    let reason = readiness::job(job).reason;
+    if reason == Reason::JobFailed {
+        Outcome::Failed
+    } else if reason == Reason::JobComplete
+        || job
+            .status
+            .as_ref()
+            .is_some_and(|s| s.completion_time.is_some())
+    {
+        Outcome::Succeeded
+    } else {
+        Outcome::Running
+    }
+}
+
+/// A restore Job can report a failure before the operator does.
+pub(crate) fn restore_job(
+    jobs: &[Job],
+    name: &str,
+    metadata: &ObjectMeta,
+) -> (Outcome, Option<String>) {
+    let Some(job) = jobs.iter().find(|job| {
+        job.metadata.name.as_deref() == Some(name)
+            && job
+                .metadata
+                .creation_timestamp
+                .as_ref()
+                .zip(metadata.creation_timestamp.as_ref())
+                .is_none_or(|(job, database)| job.0 >= database.0)
+    }) else {
+        return (Outcome::Unknown, None);
+    };
+    let why = job_failure(job).map(|c| {
+        let detail = c
+            .message
+            .as_deref()
+            .filter(|m| !m.is_empty())
+            .or(c.reason.as_deref())
+            .unwrap_or("See its logs.");
+        format!("The Job {name} could not restore the backup. {detail}")
+    });
+    (job_outcome(job), why)
+}
+
+fn job_failure(job: &Job) -> Option<&JobCondition> {
     job.status
         .as_ref()?
         .conditions
         .iter()
         .flatten()
-        .find(|c| c.type_ == kind && c.status == "True")
+        .find(|c| c.type_ == "Failed" && c.status == "True")
 }
 
 /// A quantity as written: a string, or an integer.

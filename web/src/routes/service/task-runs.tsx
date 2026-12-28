@@ -5,7 +5,7 @@ import PlayIcon from "~icons/ph/play"
 import PlayCircleIcon from "~icons/ph/play-circle"
 
 import { taskRunsQuery } from "@/api/queries"
-import { reading, type Reading, isUnread, type Schemas } from "@/api/client"
+import { isStatus, reading, type Reading, isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import type { Act } from "@/components/act"
 import { EmptyLine } from "@/components/empty-page"
@@ -245,8 +245,15 @@ function overlapOf(service: Service, runs: Reading<Schemas.TaskRuns>) {
     skipped: rule === "forbid" && going.length > 0,
     stops: rule === "replace" && going.length > 0,
     waits: rule !== "allow" && runs.state === "loading",
-    unread: rule !== "allow" && runs.state === "failed",
+    unread: rule !== "allow" && runs.state === "failed" ? runs.error : undefined,
   }
+}
+
+export function runReadHint(t: Translate, rule: Schemas.TaskConcurrency, denied: boolean) {
+  return t("common.sentences", [
+    t(denied ? "tasks.runsDenied" : "tasks.runsUnread"),
+    t(rule === "replace" ? "tasks.replaceActive" : "tasks.skipActive"),
+  ])
 }
 
 /** Run now, as the task's overlap rule lets it: not while a run is going when it skips, and
@@ -266,8 +273,8 @@ function runNowAct({
     )
   const notes = stops
     ? [t("tasks.replaceStops", names())]
-    : unread
-      ? [t("tasks.runsUnread")]
+    : unread && service.schedule
+      ? [runReadHint(t, service.schedule.concurrency, isStatus(unread, 403))]
       : undefined
   return {
     label: t("tasks.runNow"),

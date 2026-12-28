@@ -37,6 +37,9 @@ mod tests {
         unsigned: usize,
         /// Copies, then breaks off the answer to `CopyObject` halfway.
         broken_copy: bool,
+        unfinished: Option<&'static str>,
+        lost_completion: bool,
+        copy_reply: Option<&'static str>,
         /// Answers `HeadObject` with a 503.
         broken_head: bool,
         /// Answers a listing with this status and a body longer than `MAX_ANSWER`.
@@ -209,6 +212,9 @@ mod tests {
                         .unwrap()
                         .1
                         .into_owned();
+                    if let Some(reply) = held.copy_reply {
+                        return xml(reply.to_owned());
+                    }
                     let object = held.objects[&source].clone();
                     held.objects.insert(key.to_owned(), object);
                     if held.broken_copy {
@@ -224,7 +230,7 @@ mod tests {
                         return Body::from_stream(half).into_response();
                     }
                     return xml(
-                        "<CopyObjectResult><ETag>\"x\"</ETag></CopyObjectResult>".to_owned()
+                        "<?xml version='1.0'?>\n<s:CopyObjectResult xmlns:s='http://s3.amazonaws.com/doc/2006-03-01/'><s:ETag>&quot;x&quot;</s:ETag></s:CopyObjectResult>".to_owned()
                     );
                 }
                 let kind = headers
@@ -344,6 +350,9 @@ mod tests {
             parts.insert(number, body.to_vec());
             return ([("etag", format!("\"etag-{number}\""))], "").into_response();
         }
+        if let Some(reply) = held.unfinished {
+            return xml(reply.to_owned());
+        }
         let Some(parts) = held.uploads.remove(id) else {
             return no_such_upload();
         };
@@ -355,8 +364,14 @@ mod tests {
             (bytes, "application/octet-stream".to_owned()),
         );
         held.assembled.push(key.to_owned());
+        if held.lost_completion {
+            return Body::from_stream(futures_util::stream::once(async {
+                Err::<Bytes, _>(std::io::Error::other("lost reply"))
+            }))
+            .into_response();
+        }
         xml(
-            "<CompleteMultipartUploadResult><ETag>\"x\"</ETag></CompleteMultipartUploadResult>"
+            "  <CompleteMultipartUploadResult xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><ETag>&quot;x&quot;</ETag></CompleteMultipartUploadResult>"
                 .to_owned(),
         )
     }
@@ -425,19 +440,13 @@ mod tests {
         cluster
     }
 
-    fn app(cluster: &MemoryCluster, endpoint: String) -> Router {
-        zeabur_api::router_with(
-            Arc::new(SingleCluster(Arc::new(cluster.clone()))),
-            zeabur_api::Options {
-                s3_endpoint: Some(endpoint),
-                ..zeabur_api::Options::default()
-            },
-        )
+    fn app(cluster: &MemoryCluster) -> Router {
+        zeabur_api::router(Arc::new(SingleCluster(Arc::new(cluster.clone()))))
     }
 
-    /// [`store`] with the gateway Service `files-s3`, whose ready pod `files-s3-0` a port-forward
-    /// reaches at `gateway`.
-    fn forwarded(gateway: &str) -> MemoryCluster {
+    /// [`store`] with the Service `files-s3` and what its `EndpointSlice` says about its backend.
+    /// A port-forward to `files-s3-0` reaches `gateway`.
+    fn store_behind(gateway: &str, spec: &Value, endpoint: &Value) -> MemoryCluster {
         let cluster = store();
         let address = gateway.strip_prefix("http://").unwrap().parse().unwrap();
         cluster.update(|s| {
@@ -447,36 +456,35 @@ mod tests {
                     namespace: "lab".to_owned(),
                     services: vec![
                         serde_json::from_value(json!({
-                            "metadata": {"name": "files-s3", "namespace": "lab"},
-                            "spec": {"ports": [{"name": "s3", "port": 8333}]}
+                            "metadata": {"name": "files-s3", "namespace": "lab"}, "spec": spec
                         }))
                         .unwrap(),
                     ],
                     ..zeabur_kube::NamespaceObjects::default()
                 },
             );
-            s.dynamic.push(object(json!({
-                "apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
-                "metadata": {"name": "files-s3-x", "namespace": "lab",
-                             "labels": {"kubernetes.io/service-name": "files-s3"}},
-                "addressType": "IPv4",
-                "ports": [{"name": "s3", "port": 8333}],
-                "endpoints": [{"addresses": ["10.0.0.9"], "conditions": {"ready": true},
-                               "targetRef": {"kind": "Pod", "name": "files-s3-0"}}]
-            })));
+            if !endpoint.is_null() {
+                s.dynamic.push(object(json!({
+                    "apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
+                    "metadata": {"name": "files-s3-x", "namespace": "lab",
+                                 "labels": {"kubernetes.io/service-name": "files-s3"}},
+                    "addressType": "IPv4",
+                    "ports": [{"name": "s3", "port": 8333}],
+                    "endpoints": [endpoint]
+                })));
+            }
             s.forwards.insert("lab/files-s3-0:8333".to_owned(), address);
         });
         cluster
     }
 
-    /// The API as it runs on the person's computer.
-    fn local(cluster: &MemoryCluster) -> Router {
-        zeabur_api::router_with(
-            Arc::new(SingleCluster(Arc::new(cluster.clone()))),
-            zeabur_api::Options {
-                gateway_route: zeabur_api::cluster::s3::Route::PortForward,
-                ..zeabur_api::Options::default()
-            },
+    /// The store whose gateway answers at `gateway`.
+    fn store_at(gateway: &str) -> MemoryCluster {
+        store_behind(
+            gateway,
+            &json!({"selector": {"app": "files-s3"}, "ports": [{"name": "s3", "port": 8333}]}),
+            &json!({"addresses": ["10.0.0.9"], "conditions": {"ready": true},
+                    "targetRef": {"kind": "Pod", "name": "files-s3-0"}}),
         )
     }
 
@@ -552,7 +560,7 @@ mod tests {
     async fn filled() -> (Held, Router) {
         let held = Held::default();
         let endpoint = serve(Arc::clone(&held)).await;
-        let app = app(&store(), endpoint);
+        let app = app(&store_at(&endpoint));
         let (status, body) = put(
             &app,
             &format!("{BASE}/object?key=docs/readme.txt"),
@@ -590,7 +598,7 @@ mod tests {
 
     #[tokio::test]
     async fn files_prefers_the_unbound_store_key() {
-        let cluster = store();
+        let cluster = store_at(&serve(Held::default()).await);
         cluster.update(|s| {
             let key = s.secret_values.remove("lab/files-app").unwrap();
             s.secret_values.insert("lab/files-owner".into(),key);
@@ -609,7 +617,7 @@ mod tests {
                 "spec":{"seaweedRef":{"name":"files"},"policyRef":{"name":"files-cdn"},"subjects":[{"name":"files-cdn"}]}
             })));
         });
-        let app = app(&cluster, serve(Held::default()).await);
+        let app = app(&cluster);
         let (status, body) = json_of(&app, "GET", &format!("{BASE}/objects"), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
     }
@@ -789,6 +797,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_move_requires_the_copy_result_before_deleting_the_source() {
+        for reply in [
+            "",
+            "<CopyObjectResult>",
+            "<CopyObjectResult><ETag>x</ETag>",
+            "<x:CopyObjectResult><ETag>x</ETag></x:CopyObjectResult>",
+            "<CopyObjectResult/>",
+            "<CopyObjectResult><ETag> </ETag></CopyObjectResult>",
+            "<CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>",
+            "<CopyObjectResult xmlns='urn:other'><ETag>x</ETag></CopyObjectResult>",
+            "<CopyObjectResult><ETag xmlns='urn:other'>x</ETag></CopyObjectResult>",
+            "<CopyObjectResult><ETag>x</ETag></CopyObjectResult><Error/>",
+            "<CopyObjectResult><ETag>x</ETag></CopyObjectResult>junk",
+            "<CopyObjectResult><ETag>x</ETag><Error/></CopyObjectResult>",
+            "<Error><Code>InternalError</Code></Error>",
+            "<s:Error xmlns:s='http://s3.amazonaws.com/doc/2006-03-01/'><s:Code>InternalError</s:Code></s:Error>",
+        ] {
+            let (held, app) = filled().await;
+            held.lock().unwrap().copy_reply = Some(reply);
+            let (status, problem) = json_of(
+                &app,
+                "POST",
+                &format!("{BASE}/moves"),
+                Some(json!({"from": "docs/readme.txt", "to": "new"})),
+            )
+            .await;
+            let store = held.lock().unwrap();
+            assert!(!store.objects.contains_key("new"));
+            assert_eq!(
+                store.objects.get("docs/readme.txt").map(|o| o.0.as_slice()),
+                Some(b"hello".as_slice()),
+                "{reply:?}"
+            );
+            assert_eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{reply:?} {problem}"
+            );
+            let refused = reply.starts_with("<Error") || reply.starts_with("<s:Error");
+            assert_eq!(
+                problem["summary"]["key"],
+                if refused {
+                    "files.copyRefused"
+                } else {
+                    "files.copyUnknown"
+                },
+                "{reply:?} {problem}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_rename_keeps_the_source_when_the_gateway_is_unsure() {
         let (held, app) = filled().await;
         held.lock().unwrap().broken_head = true;
@@ -816,7 +876,11 @@ mod tests {
             moved["detail"].as_str().unwrap().contains("broke off"),
             "{moved}"
         );
-        assert!(held.lock().unwrap().objects.contains_key("docs/readme.txt"));
+        assert_eq!(moved["summary"]["key"], "files.copyUnknown");
+        assert_eq!(moved["summary"]["params"]["from"], "docs/readme.txt");
+        let store = held.lock().unwrap();
+        assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+        assert_eq!(store.objects["docs/README.md"].0, b"hello");
     }
 
     /// Two people upload one name at the same time, and Zeabur saw it free for both.
@@ -895,9 +959,90 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unconfirmed_upload_keeps_the_object_and_any_pending_parts() {
+        let part = zeabur_api::projects::bucket_files::PART;
+        for reply in [
+            Some(""),
+            Some("<CompleteMultipartUploadResult><ETag>x</ETag>"),
+            Some("<CompleteMultipartUploadResult><ETag>x</Bad></CompleteMultipartUploadResult>"),
+            Some("<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"),
+            Some(
+                "<CompleteMultipartUploadResult xmlns='urn:other'><ETag>x</ETag></CompleteMultipartUploadResult>",
+            ),
+            None,
+        ] {
+            let (held, app) = filled().await;
+            {
+                let mut store = held.lock().unwrap();
+                store.unfinished = reply;
+                store.lost_completion = reply.is_none();
+            }
+            let bytes = vec![b'a'; part + 1];
+            let (status, _, answer) = call(
+                &app,
+                "PUT",
+                &format!("{BASE}/object?key=docs/readme.txt&replace=true"),
+                Body::from(bytes.clone()),
+                &[],
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{reply:?} {answer:?}"
+            );
+            let problem: Value = serde_json::from_slice(&answer).unwrap();
+            assert_eq!(problem["summary"]["key"], "files.uploadUnknown");
+            assert_eq!(problem["fixKey"]["params"]["id"], "upload-1");
+            assert!(problem["detail"].as_str().unwrap().contains("upload-1"));
+            let store = held.lock().unwrap();
+            if reply.is_some() {
+                assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+                assert!(
+                    store.uploads["upload-1"]
+                        .values()
+                        .flatten()
+                        .eq(bytes.iter())
+                );
+            } else {
+                assert!(store.objects["docs/readme.txt"].0 == bytes);
+                assert!(store.uploads.is_empty());
+            }
+            assert!(
+                store.aborted.is_empty(),
+                "an unknown upload must not be aborted"
+            );
+            drop(store);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_completion_aborts_only_the_pending_upload() {
+        let (held, app) = filled().await;
+        held.lock().unwrap().unfinished = Some(
+            "<Error xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Code>InvalidPart</Code></Error>",
+        );
+        let (status, _, answer) = call(
+            &app,
+            "PUT",
+            &format!("{BASE}/object?key=docs/readme.txt&replace=true"),
+            Body::from(vec![b'a'; zeabur_api::projects::bucket_files::PART + 1]),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer:?}");
+        let problem: Value = serde_json::from_slice(&answer).unwrap();
+        assert_eq!(problem["summary"]["key"], "files.uploadRefused");
+        let store = held.lock().unwrap();
+        assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+        assert!(store.uploads.is_empty());
+        assert_eq!(store.aborted, ["upload-1"]);
+    }
+
+    #[tokio::test]
     async fn a_large_file_goes_in_parts() {
         let held = Held::default();
-        let app = app(&store(), serve(Arc::clone(&held)).await);
+        let app = app(&store_at(&serve(Arc::clone(&held)).await));
         let mut bytes = vec![b'a'; zeabur_api::projects::bucket_files::PART];
         bytes.extend_from_slice(b"second");
         let (status, _, answer) = call(
@@ -923,7 +1068,7 @@ mod tests {
     #[tokio::test]
     async fn an_upload_the_client_drops_leaves_no_parts() {
         let held = Held::default();
-        let app = app(&store(), serve(Arc::clone(&held)).await);
+        let app = app(&store_at(&serve(Arc::clone(&held)).await));
         let (chunks, received) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(1);
         let body = futures_util::stream::unfold(received, |mut received| async move {
             received.recv().await.map(|chunk| (chunk, received))
@@ -1021,11 +1166,11 @@ mod tests {
     async fn someone_who_may_not_read_the_secret_or_change_the_bucket_is_told_why() {
         let held = Held::default();
         let endpoint = serve(Arc::clone(&held)).await;
-        let cluster = store();
+        let cluster = store_at(&endpoint);
         cluster.update(|s| {
             s.refused_rights.insert("update buckets".to_owned());
         });
-        let app = app(&cluster, endpoint.clone());
+        let app = app(&cluster);
         let (status, listed) = json_of(&app, "GET", &format!("{BASE}/objects"), None).await;
         assert_eq!(
             status,
@@ -1052,18 +1197,18 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
-        let secretless = store();
+        let secretless = store_at(&endpoint);
         secretless.update(|s| {
             s.forbidden_in_namespaces.insert("secrets".to_owned());
         });
-        let app = self::app(&secretless, endpoint);
+        let app = self::app(&secretless);
         let (status, problem) = json_of(&app, "GET", &format!("{BASE}/objects"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(problem["denied"]["resource"], "secrets", "{problem}");
         assert!(held.lock().unwrap().objects.is_empty());
 
         let (status, missing) = json_of(
-            &self::app(&store(), "http://127.0.0.1:9".to_owned()),
+            &self::app(&store()),
             "GET",
             "/api/v1/projects/lab/object-storage/files/buckets/other/objects",
             None,
@@ -1079,13 +1224,8 @@ mod tests {
             s.forbidden_in_namespaces
                 .insert("buckets.seaweed.seaweedfs.com".to_owned());
         });
-        let (status, problem) = json_of(
-            &app(&bucketless, "http://127.0.0.1:9".to_owned()),
-            "GET",
-            &format!("{BASE}/objects"),
-            None,
-        )
-        .await;
+        let (status, problem) =
+            json_of(&app(&bucketless), "GET", &format!("{BASE}/objects"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(problem["denied"]["verb"], "list", "{problem}");
         assert_eq!(problem["denied"]["resource"], "buckets", "{problem}");
@@ -1096,9 +1236,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn zeabur_on_the_persons_computer_reaches_the_gateway_through_a_port_forward() {
+    async fn the_gateway_is_reached_through_a_port_forward_to_its_pod() {
         let held = Held::default();
-        let app = local(&forwarded(&serve(Arc::clone(&held)).await));
+        let app = app(&store_at(&serve(Arc::clone(&held)).await));
         let (status, body) = put(
             &app,
             &format!("{BASE}/object?key=notes.txt"),
@@ -1139,27 +1279,66 @@ mod tests {
         drop(held);
     }
 
+    /// The port-forward names a pod of this project, or there is none.
+    #[tokio::test]
+    async fn a_service_never_leads_zeabur_outside_the_project() {
+        let other = Held::default();
+        let elsewhere = serve(Arc::clone(&other)).await;
+        let address = elsewhere.strip_prefix("http://").unwrap();
+        let (ip, port) = address.rsplit_once(':').unwrap();
+        let port: u16 = port.parse().unwrap();
+        let ports = json!([{"name": "s3", "port": 8333, "targetPort": port}]);
+        for (case, spec, endpoint) in [
+            (
+                "another name",
+                json!({"type": "ExternalName", "externalName": "localhost", "ports": ports}),
+                Value::Null,
+            ),
+            (
+                "no selector",
+                json!({"ports": ports}),
+                json!({"addresses": [ip], "conditions": {"ready": true}}),
+            ),
+            (
+                "a pod of another project",
+                json!({"ports": ports}),
+                json!({"addresses": [ip], "conditions": {"ready": true},
+                       "targetRef": {"kind": "Pod", "name": "other-0", "namespace": "shop"}}),
+            ),
+        ] {
+            let cluster = store_behind("http://127.0.0.1:9", &spec, &endpoint);
+            cluster.update(|s| {
+                s.forwards
+                    .insert("shop/other-0:8333".to_owned(), address.parse().unwrap());
+            });
+            let (status, problem) =
+                json_of(&app(&cluster), "GET", &format!("{BASE}/objects"), None).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{case}: {problem}");
+            assert!(other.lock().unwrap().hosts.is_empty(), "{case}");
+        }
+    }
+
     #[tokio::test]
     async fn someone_who_may_not_forward_a_port_is_told_which_right_is_missing() {
-        let held = Held::default();
-        let cluster = forwarded(&serve(Arc::clone(&held)).await);
-        cluster.update(|s| {
-            s.refused_rights
-                .insert("create pods/portforward".to_owned());
-        });
-        let (status, problem) =
-            json_of(&local(&cluster), "GET", &format!("{BASE}/objects"), None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
-        assert_eq!(problem["denied"]["verb"], "create", "{problem}");
-        assert_eq!(
-            problem["denied"]["resource"], "pods/portforward",
-            "{problem}"
-        );
-        assert_eq!(problem["denied"]["name"], "files-s3-0", "{problem}");
-        assert_eq!(problem["denied"]["namespace"], "lab", "{problem}");
-        assert!(
-            held.lock().unwrap().hosts.is_empty(),
-            "nothing reached the gateway"
-        );
+        for verb in ["get", "create"] {
+            let held = Held::default();
+            let cluster = store_at(&serve(Arc::clone(&held)).await);
+            cluster.update(|s| {
+                s.refused_rights.insert(format!("{verb} pods/portforward"));
+            });
+            let (status, problem) =
+                json_of(&app(&cluster), "GET", &format!("{BASE}/objects"), None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+            assert_eq!(
+                problem["denied"],
+                json!({"verb": verb, "group": "", "resource": "pods/portforward",
+                       "namespace": "lab", "name": "files-s3-0"}),
+                "{problem}"
+            );
+            assert!(
+                held.lock().unwrap().hosts.is_empty(),
+                "nothing reached the gateway"
+            );
+        }
     }
 }

@@ -17,7 +17,7 @@ import { Card } from "@zeabur-oss/design-system/components/card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { SourceRow } from "@/routes/service/choose-source"
-import { buildChoices, runsOf, type BuildRun } from "@/model/builds"
+import { buildChoices } from "@/model/builds"
 import { releasesOf } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
 import { writerOf } from "@/routes/project/side"
@@ -60,7 +60,7 @@ export function DeploymentsTab({
     builds.candidates,
     runs,
     shownData(releases)?.repositories ?? {},
-    built.map(({ build }) => build.name),
+    builds.chosen,
   )
   const current = items.find((r) => r.current)
   const rollBack = ({ revision }: Release) =>
@@ -85,7 +85,6 @@ export function DeploymentsTab({
           project={project}
           service={service}
           built={b}
-          runs={runs}
           several={service.containers.length > 1}
           onTab={onTab}
         />
@@ -102,7 +101,11 @@ export function DeploymentsTab({
         <FoldedRows items={rows} limit={SHOWN} keyOf={rowKey}>
           {(entry) =>
             entry.kind === "build" ? (
-              <BuildRow project={project} made={entry} newest={isNewest(runs, entry)} />
+              <BuildRow
+                project={project}
+                made={entry}
+                newest={entry.build.currentRun === entry.run.name}
+              />
             ) : (
               <ReleaseItem
                 project={project}
@@ -160,9 +163,6 @@ function NoReleases({
 
 const rowKey = (entry: HistoryRow) =>
   entry.kind === "build" ? `build/${entry.run.name}` : `release/${entry.row.release.name}`
-
-const isNewest = (runs: readonly BuildRun[], { build, run }: BuildOf) =>
-  runsOf(runs, build)[0]?.name === run.name
 
 /** A build that made no release: under way, failed, cancelled, or not deployed. */
 function BuildRow({ project, made, newest }: { project: string; made: BuildOf; newest: boolean }) {

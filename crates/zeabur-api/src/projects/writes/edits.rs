@@ -12,7 +12,7 @@ use crate::error::{ApiError, get_read, list_read, read_problem};
 
 /// The objects `request` edits as YAML or deletes, those that the apply of `resume` was still to
 /// delete, and the project's `Build`s when `with_builds`. The separate `BuildRun` list is
-/// absent when it was not read.
+/// absent when it was not read. The flag distinguishes refusal from an absent Builder.
 ///
 /// A Secret is read with its values hidden ([`zeabur_kube::ResourceRef::is_secret`]): the plan
 /// takes the values from what the person revealed, and never needs them for its other fields.
@@ -24,8 +24,9 @@ pub(super) async fn edited_objects(
     request: &PlanRequest,
     resume: &[ResumedObject],
     with_builds: bool,
-) -> Result<(Vec<Fetched>, Option<Vec<Fetched>>), ApiError> {
+) -> Result<(Vec<Fetched>, Option<Vec<Fetched>>, bool), ApiError> {
     let mut runs = None;
+    let mut builds_refused = false;
     let mut out: Vec<Fetched> = Vec::new();
     let builds = zeabur_plan::builds::builds();
     let left: Vec<(ResourceRef, &str)> = left_deletions(resume)
@@ -80,14 +81,13 @@ pub(super) async fn edited_objects(
         }
     }
     if with_builds {
-        // A service is deleted without its `Build` when the person may not list them.
         let needed = request.changes.iter().any(|c| {
             matches!(
                 c,
                 Change::ChooseBuild { .. } | Change::SetBuild(_) | Change::RemoveBuild { .. }
             )
         });
-        let builds = project_builds(cluster, project, "Build", needed)
+        let builds = project_builds(cluster, project, "Build", needed, &mut builds_refused)
             .await?
             .unwrap_or_default();
         if !builds.is_empty()
@@ -96,7 +96,7 @@ pub(super) async fn edited_objects(
                 .iter()
                 .any(|c| matches!(c, Change::Delete { owned: true, .. }))
         {
-            runs = project_builds(cluster, project, "BuildRun", false).await?;
+            runs = project_builds(cluster, project, "BuildRun", false, &mut builds_refused).await?;
         }
         for build in builds {
             if !out
@@ -108,7 +108,7 @@ pub(super) async fn edited_objects(
         }
     }
     out.extend(middlewares(cluster, project, request).await?);
-    Ok((out, runs))
+    Ok((out, runs, builds_refused))
 }
 
 /// The object `change` edits as YAML, deletes or restarts, or the `Build` it is about, when the
@@ -149,6 +149,7 @@ async fn project_builds(
     project: &str,
     kind: &str,
     needed: bool,
+    refused: &mut bool,
 ) -> Result<Option<Vec<Fetched>>, ApiError> {
     let mut resource = zeabur_plan::builds::builds();
     if kind == "BuildRun" {
@@ -161,6 +162,7 @@ async fn project_builds(
         .await
         .or_else(|e| {
             if !needed && e.is_refused() {
+                *refused = true;
                 Ok(None)
             } else {
                 Err(e)

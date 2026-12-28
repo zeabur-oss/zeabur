@@ -182,6 +182,8 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 A **server terminal** is a shell on the host, as root. Sign in with an admin account and click **Terminal** on the server. It opens in the panel at the bottom. You can also open the panel from the sidebar and choose the server under **Servers**. On your own computer, [Zeabur Desktop](../install/desktop.mdx#terminals) opens it in your terminal app, and `zeaburctl ui` shows a command to run in one.
 
+In the cluster, server terminals and **Move replicas** both use a tools pod. If an administrator [turns off kubectl terminals](./server-permissions.mdx), you can still start maintenance with the replicas in place or run commands on your own computer.
+
 <Callout type="warn">
 The server terminal can modify every file, process, and network interface on the host. Actions in this terminal bypass Zeabur OSS and Kubernetes permission checks and can't be undone.
 </Callout>
@@ -196,4 +198,3 @@ Zeabur OSS opens it with `kubectl debug node/<node>`, using your own permissions
 - A node is almost out of disk space: Delete old logs or volumes you no longer need, or grow the disk. The kubelet removes unused images on its own when space runs low. To remove them right away, run `sudo crictl rmi --prune` on the node (`sudo k3s crictl rmi --prune` on K3s).
 - A replica is `Pending` on the new node: It uses a `local-path` volume on the old node and must wait for that node to return.
 - A server terminal doesn't open: The terminal shows why its replica didn't start. A failed image download is a common cause.
-- After a server node's address changes or you replace the server nodes, log history and usage history stop loading: Zeabur Proxy may reach kube-apiserver only at the addresses it had when you installed or last upgraded Zeabur OSS. Run `helm upgrade` the Zeabur OSS release with the same values, as in [Upgrade](../upgrade/steps.mdx), or list the new addresses in `proxy.apiServer` in CIDR form, such as `10.0.0.5/32`.

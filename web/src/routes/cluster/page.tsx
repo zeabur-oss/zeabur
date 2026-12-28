@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { shownData } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery, clusterHealthQuery } from "@/api/queries"
+import { useStaleSince } from "@/api/stale"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { UnreadKinds, Unusable } from "@/components/refused"
 import { hasNews } from "@/model/alerts"
@@ -71,15 +72,25 @@ const ATTENTION_SHOWN = 5
 
 /** The cluster's own problems, then its maintenance. */
 function useRows() {
-  const { problems, items, checked, pending, ...read } = useAttention()
+  const t = useT()
+  const { problems, items, missing, pending, ...read } = useAttention()
   const gaps = useQuery(clusterGapsQuery)
   const health = useQuery(clusterHealthQuery)
   const data = shownData(health)
+  const stale = useStaleSince()
+  const sources = [...missing]
+  if (!health.isSuccess) sources.push(t("cluster.apiServer"))
+  if (!gaps.isSuccess || gaps.data.errors.length) sources.push(t("suggestions.title"))
+  const notice = sources.length
+    ? t("cluster.partlyChecked", t("common.list", sources))
+    : stale
+      ? t("cluster.notChecked")
+      : undefined
   return {
     ...read,
     pending: pending || gaps.isPending || health.isPending,
     troubled: data && troubled(data),
-    checked: checked && health.isSuccess && gaps.isSuccess && gaps.data.errors.length === 0,
+    notice,
     rows: [
       ...problems.map((problem) => ({
         key: problem.id,
@@ -91,19 +102,16 @@ function useRows() {
   }
 }
 
-/** What to say while nothing is listed. */
-const quietWords = (checked: boolean, unreachable: boolean) => {
-  if (checked) return "cluster.allClear"
-  return unreachable ? "cluster.cannotCheck" : "cluster.notChecked"
-}
-
 function Attention() {
   const t = useT()
-  const { rows, pending, checked, unreachable, troubled } = useRows()
+  const { rows, pending, notice, unreachable, troubled } = useRows()
   if (pending || (rows.length === 0 && troubled)) return null
   if (rows.length === 0)
     return (
-      <PageState health={checked ? "ok" : "idle"} sentence={t(quietWords(checked, unreachable))} />
+      <PageState
+        health={notice ? "idle" : "ok"}
+        sentence={unreachable ? t("cluster.cannotCheck") : (notice ?? t("cluster.allClear"))}
+      />
     )
   return (
     <Section id="cluster-attention" title={t("attention.title")} count={rows.length}>
@@ -117,9 +125,7 @@ function Attention() {
             )
           }
         </FoldedRows>
-        {checked ? null : (
-          <p className="px-5 py-3 type-meta text-secondary">{t("cluster.partlyChecked")}</p>
-        )}
+        {!notice ? null : <p className="px-5 py-3 type-meta text-secondary">{notice}</p>}
       </Sheet>
     </Section>
   )

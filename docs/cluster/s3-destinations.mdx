@@ -13,6 +13,8 @@ If you don't have one yet, Cloudflare R2 and Backblaze B2 both offer S3-compatib
 
 To try backups on one server without an outside account, create [object storage](../deploy/object-storage.mdx) in a project and register its private S3 endpoint, a bucket and its keys here. Those backups stay in the same cluster, so they don't survive losing it.
 
+If Velero signs downloads with a private endpoint, ask a cluster administrator to add its host and port to [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel), for example `storage.ops.svc:9000`. Include a separate `publicUrl` host if it resolves to a private address. Without the entry the panel can't download the backup or list its contents. Velero can still make backups.
+
 ### Cloudflare R2
 
 1. In the Cloudflare dashboard, open **R2 object storage**, click **Create bucket**, and give it a name, for example `zeabur-backups`.

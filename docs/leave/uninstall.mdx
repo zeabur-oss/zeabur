@@ -83,7 +83,7 @@ Here, `get secrets` lists only names and summaries. Don't add `-o yaml`. After c
 helm uninstall zeabur --namespace zeabur --wait
 ```
 
-This removes the chart-managed Deployment, Kubernetes Service, Ingress or HTTPRoute, ServiceAccount, generated change key, and optional Proxy. It also removes member roles and namespace admission policies. Member bindings that Zeabur OSS created at runtime aren't part of the chart and stay in place. See [Member permissions and admission policies](#member-permissions-and-admission-policies) for deletion instructions.
+This removes the chart-managed Deployment, Kubernetes Service, Ingress or HTTPRoute, ServiceAccount, and generated change key. It also removes member roles and namespace admission policies. Member bindings that Zeabur OSS created at runtime aren't part of the chart and stay in place. See [Member permissions and admission policies](#member-permissions-and-admission-policies) for deletion instructions.
 
 OAuth client secrets you created in advance, externally supplied change keys, and CA config files aren't part of the chart and stay in place. Uninstalling the chart also leaves the `zeabur-settings` config file created through the interface. Check whether these objects are still needed, then delete them individually. You don't need to delete the entire namespace to remove the interface.
 
@@ -100,11 +100,11 @@ kubectl get storageclasses
 
 Applications and volumes are still in place, and public URLs and database connections work as they did before removal. The Zeabur OSS URL no longer serves the interface. Use kubectl, Helm, or your existing GitOps tools to change settings from now on.
 
-Check that database and backup operators are still running, then check backup results after the next scheduled run. Uninstalling the Zeabur OSS chart also uninstalls its Proxy. VictoriaLogs stays in place, but the Zeabur OSS entry point for historical logs is gone.
+Check that database and backup operators are still running, then check backup results after the next scheduled run. VictoriaLogs stays in place, but the Zeabur OSS entry point for historical logs is gone.
 
 ## Member permissions and admission policies
 
-Uninstalling the chart removes `zeabur-member`, the aggregated ClusterRoles for projects, their rule sets, and the `zeabur-project-namespace` ValidatingAdmissionPolicy and its binding.
+Uninstalling the chart removes `zeabur-member`, the aggregated ClusterRoles for projects, their rule sets, and the `zeabur-project-namespace` and `zeabur-project-middlewares` ValidatingAdmissionPolicies and their bindings.
 
 The chart also removes the `zeabur-system-hosts` policy and its bindings, so nothing stops a project from using Zeabur OSS's or Zeabur Identity's domain afterward. See [Zeabur OSS and Zeabur Identity domains](../reference/security.mdx#domains-for-zeabur-oss-and-zeabur-identity).
 

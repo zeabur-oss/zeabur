@@ -15,11 +15,19 @@ use zeabur_kube::Cluster;
 
 /// The API over `cluster`, with the default settings and the catalog fixture.
 pub(crate) fn app<C: Cluster + Clone + 'static>(cluster: &C) -> Router {
+    app_at(cluster, zeabur_kube::k8s_openapi::jiff::Timestamp::now)
+}
+
+pub(crate) fn app_at<C: Cluster + Clone + 'static>(
+    cluster: &C,
+    clock: fn() -> zeabur_kube::k8s_openapi::jiff::Timestamp,
+) -> Router {
     zeabur_api::router_with(
         Arc::new(SingleCluster(Arc::new(cluster.clone()))),
         zeabur_api::Options {
+            clock,
             catalog: Some(Arc::new(Fixture::default())),
-            ..zeabur_api::Options::default()
+            ..zeabur_api::Options::local()
         },
     )
 }
@@ -90,4 +98,37 @@ pub(crate) async fn plan_and_apply(
         Some(&apply_body(&changes, &planned)),
     )
     .await
+}
+
+/// All callers reach the barrier before any of them sends the reviewed write.
+pub(crate) async fn apply_together(
+    app: &Router,
+    uri: &str,
+    body: &Value,
+    callers: usize,
+) -> Vec<(StatusCode, Value)> {
+    let barrier = Arc::new(tokio::sync::Barrier::new(callers));
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..callers {
+        let (app, uri, body) = (app.clone(), uri.to_owned(), body.clone());
+        let barrier = Arc::clone(&barrier);
+        tasks.spawn(async move {
+            barrier.wait().await;
+            send(&app, "POST", &uri, Some(&body)).await
+        });
+    }
+    tasks.join_all().await
+}
+
+/// One write succeeds. All other callers see a stale plan.
+pub(crate) fn winner(answers: Vec<(StatusCode, Value)>) -> Value {
+    let mut won = None;
+    for (status, answer) in answers {
+        if status == StatusCode::OK {
+            assert!(won.replace(answer).is_none(), "a second write succeeded");
+        } else {
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        }
+    }
+    won.expect("no write succeeded")
 }

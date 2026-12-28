@@ -70,9 +70,9 @@ fn app(sandbox: &Sandbox) -> Router {
     )
 }
 
-fn with_terminals(sandbox: &Sandbox, terminals: &Sandbox) -> Router {
+fn with_terminals(sandbox: &Sandbox, terminals: &Sandbox, grace: Duration) -> Router {
     let mut settings = Settings::default();
-    settings.terminal.tools_grace = Duration::ZERO;
+    settings.terminal.tools_grace = grace;
     terminals
         .namespace()
         .clone_into(&mut settings.terminal.namespace);
@@ -83,7 +83,7 @@ fn with_terminals(sandbox: &Sandbox, terminals: &Sandbox) -> Router {
         }),
         Options {
             settings,
-            terminals: Some(Arc::new(terminals.user().clone())),
+            service_account: Some(Arc::new(terminals.user().clone())),
             ..Options::default()
         },
     )
@@ -267,11 +267,73 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
 
 #[tokio::test]
 #[ignore = "needs a disposable cluster"]
+async fn removing_the_tools_binding_stops_new_tools_on_the_same_server() {
+    use zeabur_kube::k8s_openapi::api::rbac::v1::RoleBinding;
+    let sandbox = sandbox().await;
+    let terminals = terminals().await;
+    let app = with_terminals(&sandbox, &terminals, WAIT);
+    let path = format!("/api/v1/projects/{}/tools", sandbox.namespace());
+    let (_, applied) =
+        plan_and_apply(&app, sandbox.namespace(), json!({"op": "clusterTools"})).await;
+    let name = applied
+        .pointer("/applied/0/target/name")
+        .and_then(Value::as_str)
+        .unwrap();
+    let before = answered(&app, &path, WAIT, |t| {
+        t.pointer("/pods/0/ready") == Some(&Value::Bool(true))
+    })
+    .await;
+    assert_eq!(before.get("available"), Some(&Value::Bool(true)));
+    terminals
+        .admin_api::<RoleBinding>()
+        .delete(PERSON, &kube::api::DeleteParams::default())
+        .await
+        .unwrap();
+    until(
+        "the tools binding removal",
+        Duration::from_secs(30),
+        async || {
+            let (_, after) = send(&app, "GET", &path, None).await;
+            if after["unavailable"] == "disabled-by-admin" {
+                Ok(())
+            } else {
+                Err(after)
+            }
+        },
+    )
+    .await;
+
+    // Shorten the existing deadline so it expires before the container's sleep ends.
+    let pods = terminals.admin_api::<Pod>();
+    let pod = pods.get(name).await.unwrap();
+    assert_eq!(pod.spec.unwrap().active_deadline_seconds, Some(1800));
+    pods.patch(
+        name,
+        &kube::api::PatchParams::default(),
+        &kube::api::Patch::Merge(json!({"spec": {"activeDeadlineSeconds": 5}})),
+    )
+    .await
+    .unwrap();
+    until("the tools pod deadline after removal", WAIT, async || {
+        let status = pods.get(name).await.unwrap().status.unwrap();
+        if status.phase.as_deref() == Some("Failed")
+            && status.reason.as_deref() == Some("DeadlineExceeded")
+        {
+            Ok(())
+        } else {
+            Err(format!("{status:?}"))
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
 async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
     let sandbox = sandbox().await;
     let terminals = terminals().await;
     let ns = sandbox.namespace().to_owned();
-    let app = with_terminals(&sandbox, &terminals);
+    let app = with_terminals(&sandbox, &terminals, Duration::ZERO);
     let (planned, applied) = plan_and_apply(&app, &ns, json!({"op": "clusterTools"})).await;
     assert!(!planned.to_string().contains(sandbox.token()));
     let name = applied["applied"][0]["target"]["name"]
@@ -349,7 +411,8 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
 async fn a_server_terminal_is_root_on_the_server_and_its_pod_goes_after() {
     let person = administrator("zeabur-server-terminal").await;
     let terminals = terminals().await;
-    let app = with_terminals(&person, &terminals);
+    // The tools pod stays between the two terminals below.
+    let app = with_terminals(&person, &terminals, WAIT);
     let nodes = Api::<Node>::all(person.admin().clone());
     let node = nodes.list(&ListParams::default()).await.unwrap().items[0].name_any();
 

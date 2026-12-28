@@ -313,10 +313,18 @@ export const serverEn = {
     `Longhorn keeps ${p.current ?? ""} ${p.current === "1" ? "copy" : "copies"} of each new volume. ${p.servers ?? ""} servers can run it.`,
   "sentence.gap.traefik-replicas": (p: P) =>
     `Traefik is set to ${p.current ?? ""} replica. ${p.servers ?? ""} servers can run it.`,
+  "sentence.gap.buildsEverywhere": (p: P) =>
+    p.count === "1"
+      ? "Zeabur Builder may work in every namespace. Allow it in your project, and you can limit it to that one."
+      : `Zeabur Builder may work in every namespace. Allow it in your ${p.count ?? ""} projects, and you can limit it to them.`,
+  "sentence.gap.buildsPermission": (p: P) =>
+    p.count === "1"
+      ? `Zeabur Builder can't build in ${p.projects ?? ""}.`
+      : `Zeabur Builder can't build in ${p.count ?? ""} projects.`,
   "sentence.gap.storeOpen": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
   "sentence.gap.storePolicy": (p: P) =>
-    `NetworkPolicy ${p.policy ?? ""} in ${p.namespace ?? ""} differs from the default. Check who can connect to ${p.service ?? ""}. To go back to the default, delete the policy, then create it again from this list.`,
+    `NetworkPolicy ${p.policy ?? ""} in ${p.namespace ?? ""} differs from the default and decides who can connect to ${p.service ?? ""}. To go back to the default, delete the policy, then create it again from this list.`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
@@ -458,9 +466,9 @@ export const serverEn = {
       : `${p.percent ?? ""}% of CPU is reserved`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} resolves.`,
   "sentence.trace.dns.notFound": (p: P) =>
-    `${p.host ?? ""} doesn't resolve from inside the cluster. DNS outside the cluster may still answer, so resolution there is unknown.`,
+    `${p.host ?? ""} doesn't resolve inside the cluster. If you haven't set it up yet, add a record at your DNS provider that points to the cluster's entry address.`,
   "sentence.trace.dns.unknown": (p: P) =>
-    `${p.host ?? ""} wasn't looked up, or the lookup didn't answer in time.`,
+    `No DNS answer for ${p.host ?? ""} yet. The lookup may have timed out. Check again in a moment.`,
   "sentence.trace.address.noStatus": (p: P) =>
     `${p.route ?? ""} has no address in its status yet, so the domain's address can't be compared with it.`,
   "sentence.trace.address.unresolved": (p: P) =>
@@ -470,13 +478,13 @@ export const serverEn = {
   "sentence.trace.address.elsewhere": (p: P) =>
     `The domain resolves to a different address from ${p.route ?? ""}. If there's a CDN or proxy in front of the cluster, it returns its own address.`,
   "sentence.trace.controller.classesUnreadable": (p: P) =>
-    `Couldn't read the cluster's IngressClasses, so it's unclear which controller serves ${p.route ?? ""}.`,
+    `The IngressClass list didn't load, so the controller for ${p.route ?? ""} isn't shown. Refresh to try again.`,
   "sentence.trace.controller.classMissing": (p: P) =>
     `${p.route ?? ""} asks for IngressClass ${p.class ?? ""}, which the cluster doesn't have.`,
   "sentence.trace.controller.unreadable": (p: P) =>
-    `Couldn't read the cluster's components, so it's unclear whether the Ingress controller for ${p.route ?? ""} is running.`,
+    `The component list didn't load, so the state of the Ingress controller for ${p.route ?? ""} isn't shown. Refresh to try again.`,
   "sentence.trace.controller.notRecognised": (p: P) =>
-    `Couldn't identify the Ingress controller${!p.controller || p.controller === "none" ? "" : ` ${p.controller ?? ""}`} for ${p.route ?? ""}, so it's unclear whether it's running.`,
+    `Zeabur OSS doesn't recognise the Ingress controller${!p.controller || p.controller === "none" ? "" : ` ${p.controller ?? ""}`} for ${p.route ?? ""}, so its state isn't shown here.`,
   "sentence.trace.controller.ok": (p: P) =>
     `The ingress controller ${p.workload ?? ""} has a ready replica.`,
   "sentence.trace.controller.down": (p: P) =>
@@ -492,19 +500,19 @@ export const serverEn = {
   "sentence.trace.certificate.pending": (p: P) =>
     `Certificate ${p.certificate ?? ""} for ${p.host ?? ""} has no result yet.`,
   "sentence.trace.certificate.unreadable": (p: P) =>
-    `Couldn't read the project's secrets, so the certificate for ${p.host ?? ""} in secret ${p.secret ?? ""} can't be checked.`,
+    `The project's secrets didn't load, so the certificate for ${p.host ?? ""} in ${p.secret ?? ""} wasn't checked. Refresh to try again.`,
   "sentence.trace.certificate.notChecked": (p: P) =>
-    `Secret ${p.secret ?? ""} exists. Whether it holds a valid certificate for ${p.host ?? ""} wasn't checked.`,
+    `The certificate for ${p.host ?? ""} comes from secret ${p.secret ?? ""}. Open the domain in a browser to see when it expires.`,
   "sentence.trace.certificate.secretMissing": (p: P) =>
-    `${p.route ?? ""} reads the certificate for ${p.host ?? ""} from secret ${p.secret ?? ""}, which isn't in the project. The controller may serve a default certificate, which can't be checked.`,
+    `${p.route ?? ""} needs secret ${p.secret ?? ""}, which isn't in the project, so browsers may show a certificate warning. Choose a secret with a certificate for ${p.host ?? ""}.`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `The controller hasn't reported on the latest version of ${p.route ?? ""} yet, so it's unknown whether it's in effect.`,
+    `The controller hasn't reported on the latest version of ${p.route ?? ""} yet. Refresh in a moment. If nothing changes, open the route's events.`,
   "sentence.trace.route.ok": (p: P) => `The controller reported an address for ${p.route ?? ""}.`,
   "sentence.trace.route.accepted": (p: P) => `A Gateway accepted ${p.route ?? ""}.`,
   "sentence.trace.route.notAccepted": (p: P) =>
     `${p.route ?? ""}'s entry point reports ${p.condition ?? ""} ${p.reason ?? ""}; requests don't go through.`,
   "sentence.trace.service.unreadable": (p: P) =>
-    `Couldn't read the project's private addresses (Services). Can't check ${p.endpoint ?? ""}.`,
+    `The project's private addresses didn't load, so ${p.endpoint ?? ""} wasn't checked. Refresh to try again.`,
   "sentence.trace.service.missing": (p: P) =>
     `No private address (Service) is named ${p.endpoint ?? ""}.`,
   "sentence.trace.service.portMissing": (p: P) =>
@@ -516,13 +524,13 @@ export const serverEn = {
   "sentence.trace.service.ok": (p: P) =>
     `Private address ${p.endpoint ?? ""} sends to ${p.service ?? ""}.`,
   "sentence.trace.targetPort.unknown": (p: P) =>
-    `Couldn't read the containers, so the port ${p.endpoint ?? ""} sends to wasn't checked.`,
+    `The container settings didn't load, so the port ${p.endpoint ?? ""} sends to wasn't checked. Refresh to try again.`,
   "sentence.trace.targetPort.notReached": (p: P) =>
     `Not checked: traffic stops before it reaches a port of ${p.endpoint ?? ""}.`,
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}. A program can still listen there, so it's unknown whether connections get through.`,
+    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? "" : ` (they declare ${p.ports ?? ""})`}. Connections work only if the app listens on ${p.targetPort ?? ""}. Its startup logs usually show the port.`,
   "sentence.trace.targetPort.ok": (p: P) =>
     `${p.endpoint ?? ""} sends to a port the containers declare.`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} is scaled to 0 replicas.`,

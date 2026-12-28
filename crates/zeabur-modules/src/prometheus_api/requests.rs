@@ -5,8 +5,8 @@
 //!
 //! - `service_requests` has the requests by Kubernetes Service and status class (`2xx`, `5xx`). A
 //!   minute without a request has no sample.
-//! - `service_request_duration_seconds_bucket` has the same requests by duration, as a
-//!   VictoriaMetrics histogram (`vmrange`).
+//! - `service_request_duration_seconds_bucket` has the same requests by duration, as histogram
+//!   buckets (`le` or `vmrange`).
 //! - `service_requests_counted` has a sample for each namespace and minute that was counted, also
 //!   without a request. It tells "no requests" from "not counted".
 //!
@@ -57,32 +57,49 @@ pub struct Queries {
     pub requests: String,
     /// Range: the duration that half and 95% of a step's requests stay within, in seconds.
     pub latency: String,
-    /// Instant, at the range's end: [`Queries::latency`] of the whole range.
+    /// Instant, at the range's end: [`Queries::latency`] of the whole range, or of the part that
+    /// the caller asks for.
     pub range_latency: String,
 }
 
-/// The queries for the Kubernetes Services `services` of `namespace`, whose names must be
-/// Kubernetes names (DNS labels), so they need no quoting.
+/// The request counts and durations for these Services. [`Queries::range_latency`] covers the last
+/// `window` seconds.
 #[must_use]
-pub fn queries(namespace: &str, services: &[String], range: PrometheusRange) -> Queries {
+pub fn queries(
+    namespace: &crate::prometheus_api::Namespace,
+    services: &[String],
+    range: PrometheusRange,
+    window: i64,
+) -> Queries {
     let step = step(range);
     let counted = format!("service_requests_counted{{namespace=\"{namespace}\"}}");
     let mine = format!(
         "namespace=\"{namespace}\",service=~\"{}\",code!=\"0\"",
-        services.join("|")
+        services
+            .iter()
+            .map(|name| super::literal_pattern(name))
+            .collect::<Vec<_>>()
+            .join("|")
     );
     let latency = |seconds: i64| {
-        format!(
-            "histogram_quantiles(\"quantile\", 0.5, 0.95, sum by (vmrange) \
-             (sum_over_time(service_request_duration_seconds_bucket{{{mine}}}[{seconds}s])))"
-        )
+        // Prometheus uses le. VictoriaMetrics also accepts vmrange.
+        let buckets = format!(
+            "sum by (le, vmrange) \
+             (sum_over_time(service_request_duration_seconds_bucket{{{mine}}}[{seconds}s]))"
+        );
+        let quantile = |q: &str| {
+            format!(
+                r#"label_replace(histogram_quantile({q}, {buckets}), "quantile", "{q}", "__name__", ".*")"#
+            )
+        };
+        format!("{} or {}", quantile("0.5"), quantile("0.95"))
     };
     Queries {
         last_counted: format!("max(max_over_time(timestamp({counted})[{HISTORY}:1m]))"),
         counted: format!("max by (namespace) (count_over_time({counted}[{step}s]))"),
         requests: format!("sum by (code) (sum_over_time(service_requests{{{mine}}}[{step}s]))"),
         latency: latency(step),
-        range_latency: latency(range.seconds()),
+        range_latency: latency(window),
     }
 }
 
@@ -260,12 +277,22 @@ mod tests {
     #[test]
     fn queries_name_the_namespace_and_each_service_and_leave_out_websockets() {
         let services = ["web".to_owned(), "web-headless".to_owned()];
-        let queries = queries("shop", &services, PrometheusRange::Day);
+        let queries = queries(
+            &crate::prometheus_api::Namespace::parse("shop").unwrap(),
+            &services,
+            PrometheusRange::Day,
+            PrometheusRange::Day.seconds(),
+        );
         assert_eq!(
             queries.requests,
             "sum by (code) (sum_over_time(service_requests{namespace=\"shop\",service=~\"web|web-headless\",code!=\"0\"}[300s]))"
         );
         assert!(queries.range_latency.contains("[86400s]"));
+        for query in [&queries.latency, &queries.range_latency] {
+            assert!(query.contains("sum by (le, vmrange)"));
+            assert!(query.contains("histogram_quantile(0.5,"));
+            assert!(query.contains("histogram_quantile(0.95,"));
+        }
     }
 
     #[test]

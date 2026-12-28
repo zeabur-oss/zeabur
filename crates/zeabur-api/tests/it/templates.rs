@@ -118,15 +118,31 @@ mod tests {
                 .count(),
             1
         );
+        let hosts = || {
+            cluster
+                .inspect(|s| {
+                    s.objects["shop"]
+                        .ingresses
+                        .iter()
+                        .flat_map(|i| i.spec.as_ref().unwrap().rules.iter().flatten())
+                        .filter_map(|rule| rule.host.clone())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap()
+        };
+        assert_eq!(hosts(), ["rss.example.com"]);
         let mut second = next_release(1);
         second["changes"][0]["domain"] = json!("new.example.com");
         plan_and_apply(&app, &second).await;
+        assert_eq!(hosts(), ["new.example.com"]);
         assert_eq!(replicas(&cluster).await, json!(3));
         let (status, _) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&second)).await;
         assert_eq!(status, StatusCode::CONFLICT);
         let mut rollback = next_release(2);
         rollback["changes"][0]["restoreRevision"] = json!(1);
         plan_and_apply(&app, &rollback).await;
+        assert_eq!(hosts(), ["rss.example.com"]);
+        assert_eq!(replicas(&cluster).await, json!(3));
         let reads = cluster.inspect(|s| s.secret_reads).unwrap();
         let (status, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -464,6 +480,13 @@ mod tests {
                 let (_, stopped) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
                 assert_eq!(stopped["items"][0]["releaseRevision"], number);
                 assert_eq!(stopped["items"][0]["workloadRevision"], number - 1);
+                assert_eq!(
+                    stopped["items"][0]
+                        .get("releaseHistory")
+                        .cloned()
+                        .unwrap_or(json!([])),
+                    if number == 2 { json!([]) } else { json!([1]) }
+                );
             }
             let left = left_of(&request, &planned, &problem);
             let (status, again) = send(&app, "POST", path, Some(&left)).await;

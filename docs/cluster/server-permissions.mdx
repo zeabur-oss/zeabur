@@ -1,0 +1,81 @@
+---
+title: Server permissions
+description: Choose what Zeabur OSS can do with its own account.
+---
+
+Zeabur OSS uses your permissions to work on projects. The server uses its own account (ServiceAccount) for the three tasks below. All three are on by default. The examples use `zeabur` for the Helm release, namespace and account.
+
+| Helm setting | Role and RoleBinding | Namespace | API group | Resource | Names | Verbs |
+|---|---|---|---|---|---|---|
+| `ownAccess.terminals` | `zeabur-terminals` | `zeabur-terminals` | core | `pods` | `*` | `create, delete, get, list` |
+| `ownAccess.terminals` | `zeabur-terminals` | `zeabur-terminals` | core | `pods/exec` | `*` | `create, get` |
+| `ownAccess.catalogCopy` | `zeabur-catalog` | `zeabur` | core | `configmaps` | `zeabur-catalog` | `get, patch` |
+| `ownAccess.projectHistory` | `zeabur-history` | `zeabur` | `history.zeabur.com` | `logs` | `*` | `get` |
+| `ownAccess.projectHistory` | `zeabur-history` | `zeabur` | `history.zeabur.com` | `metrics` | `*` | `get` |
+
+A Role lists permissions. A RoleBinding gives them to the account. Here `core` means the empty API group and `*` means any name. The server checks its permissions with kube-apiserver and keeps each answer for up to five seconds.
+
+## kubectl terminals
+
+The project terminal checks that you can run commands there (`create pods/exec`). Cluster and server terminals require a cluster administrator. Zeabur OSS starts a tools replica. Commands in it, including `kubectl` and `helm`, use your token.
+
+Someone who controls the server could create, inspect and delete replicas in the tools namespace, run commands there and read credentials still in use.
+
+Turning off `ownAccess.terminals` blocks new kubectl terminals and reconnects in projects and across the cluster. Server terminals in the browser also need a tools pod, so they are off too. Container terminals, debug containers, the local terminal in `zeaburctl ui` and the online catalog still work.
+
+Removing the RoleBinding does not interrupt a running command immediately. The command can finish first, or the browser disconnects when its next status check confirms that terminals are off. An open terminal normally checks every 15 seconds while the page is in the foreground. A failed check leaves the connection open.
+
+Terminals in one tools pod share an in-memory kubeconfig. Each connection replaces its token with your current one. When the last terminal closes, Zeabur tries to clear the file immediately and delete the pod after one minute by default. Without permission, both steps can fail. The file may stay in the pod and the token remains valid until it expires.
+
+Kubernetes still stops the pod at its `activeDeadlineSeconds` limit, 30 minutes from startup by default. The stopped Pod object can remain. A cluster administrator should identify the leftover pod with `kubectl -n zeabur-terminals get pods -l zeabur.com/tools` and remove it with `kubectl -n zeabur-terminals delete pod <name>`. Deleting it early disconnects every terminal in that pod.
+
+## Catalog copy
+
+**Components** and **Templates** share the catalog. The server loads it at startup, before anyone signs in. Installing a component still needs your permissions.
+
+Someone who controls the server could read or change the one config file that holds the copy.
+
+Turning this off stops reads and writes of the saved copy. The online catalog and the copy in memory still work. After a restart the server needs to reach the catalog.
+
+## Project history
+
+Before each query the server checks your project permission for usage, request charts and uptime (`get metrics.proxy.zeabur.com`) or for logs and the request list (`get logs.proxy.zeabur.com`). It queries only that project.
+
+The Role names `logs` and `metrics` in the group `history.zeabur.com`. No Kubernetes API serves that group, so the Role reads, changes and proxies nothing. The server only asks kube-apiserver whether it holds the right. A store selected in Settings or a named port still requires your own access to the Service.
+
+Someone who controls the server could use its connections to read the projects’ data available from the stores.
+
+With this off, current usage and logs kept by replicas remain available. People with `get services/proxy` for a store can still read its history.
+
+## Connections, Secrets and other accounts
+
+The server connects to Kubernetes, the sign-in service, the catalog and the stores. Depending on the features you use, it also contacts registries, GitHub, object storage, sites you check and the experience program. Removing a binding leaves network rules unchanged.
+
+For a private address, the host and port must match a server startup setting or [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel). Each entry applies to every panel feature and grants no permission to read Secrets. A site check can also reach the address the cluster reports for that site. Kubernetes reads a metrics Service chosen in **Settings** with the signed-in person's permissions. Kubernetes and the sign-in service have their own clients.
+
+The mounted Secrets hold the OAuth client secret and the key for signing plans (`zeabur-client` and `zeabur-plan-key` by default). The server also has a short-lived ServiceAccount token and keeps session tokens in memory.
+
+- The install Job uses `zeabur-components` with `cluster-admin` to install components and removes its binding when done. Set `components.install: []` to omit it.
+- The optional `zeabur-helm-controller` uses `cluster-admin` to create Jobs that install charts. Set `helmController.enabled: false` to omit it.
+
+## Set permissions with Helm
+
+Set any entry in the table to `false` in your values file and upgrade with that file. Only its Role and binding go away. Set it back to `true` and upgrade to restore them. Keep the file for upgrades. A rollback restores the target revision’s values, so choose a revision with the same permissions.
+
+Set `rbac.create: false` to manage these Roles and bindings yourself. To use an existing account, set `serviceAccount.create: false` and put its name in `serviceAccount.name`.
+
+## Change a binding with kubectl
+
+Run only the line for the permission you want to remove. It takes effect in seconds without a restart. Helm may restore the binding on the next upgrade.
+
+```sh
+kubectl -n zeabur-terminals delete rolebinding zeabur-terminals
+kubectl -n zeabur delete rolebinding zeabur-catalog
+kubectl -n zeabur delete rolebinding zeabur-history
+```
+
+To turn it back on, recreate the binding. This example restores history. For another permission use its namespace and name from the table.
+
+```sh
+kubectl -n zeabur create rolebinding zeabur-history --role=zeabur-history --serviceaccount=zeabur:zeabur
+```

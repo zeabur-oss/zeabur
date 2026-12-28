@@ -95,7 +95,7 @@ pub trait Fetch: Send + Sync {
 }
 
 /// Zeabur Catalog's API as [`api::fixture`] holds it, for tests and the demo: each file by its
-/// path after `/v3/` (`templates/ollama.json`), passed through `.0`.
+/// path after `/v4/` (`templates/ollama.json`), passed through `.0`.
 #[cfg(any(test, feature = "fixture"))]
 #[derive(Debug, Clone, Copy)]
 pub struct Fixture(pub fn(&str, Vec<u8>) -> Vec<u8>);
@@ -112,7 +112,7 @@ impl Fetch for Fixture {
     fn get(&self, url: String, _etag: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
         Box::pin(async move {
             let name = url
-                .split_once("/v3/")
+                .split_once("/v4/")
                 .map_or(url.as_str(), |(_, name)| name);
             let bytes = (self.0)(name, api::fixture_file(name)?);
             Ok(Fetched::Body { bytes, etag: None })
@@ -160,7 +160,7 @@ pub struct Catalog {
     url: String,
     fetch: Option<Arc<dyn Fetch>>,
     /// Zeabur's own service account and its namespace, which hold the cache.
-    cache: Option<(Arc<dyn Cluster>, String)>,
+    cache: Option<(Arc<crate::access::OwnAccess>, String)>,
     /// Whether template files are read.
     templates: bool,
     kept: std::sync::Mutex<Kept>,
@@ -180,7 +180,7 @@ pub enum ReadmeError {
     /// The catalog API did not give the file.
     #[error("Zeabur cannot read {path} of Zeabur Catalog: {why}")]
     Fetch {
-        /// The file's path after `/v3/`.
+        /// The file's path after `/v4/`.
         path: String,
         /// Why.
         why: String,
@@ -188,7 +188,7 @@ pub enum ReadmeError {
     /// The file is not UTF-8 text.
     #[error("{path} of Zeabur Catalog is not UTF-8 text: {why}")]
     NotText {
-        /// The file's path after `/v3/`.
+        /// The file's path after `/v4/`.
         path: String,
         /// Why.
         why: String,
@@ -219,6 +219,8 @@ struct Kept {
     etag: Option<String>,
     /// When to read again; at once while there is none.
     next: Option<Instant>,
+    /// Whether the cluster still lacks this snapshot.
+    unsaved: bool,
 }
 
 impl Kept {
@@ -277,7 +279,7 @@ impl Catalog {
     pub fn new(
         url: String,
         fetch: Result<Arc<dyn Fetch>, String>,
-        cache: Option<(Arc<dyn Cluster>, String)>,
+        cache: Option<(Arc<crate::access::OwnAccess>, String)>,
         templates: bool,
     ) -> Self {
         let (fetch, error) = match fetch {
@@ -445,13 +447,33 @@ impl Catalog {
         current
     }
 
+    async fn copy(&self) -> Result<Option<(&dyn Cluster, &str)>, crate::access::OwnAccessError> {
+        let Some((own, namespace)) = &self.cache else {
+            return Ok(None);
+        };
+        for verb in ["get", "patch"] {
+            own.check(zeabur_core::problem::Denied::new(
+                verb,
+                "",
+                "configmaps",
+                Some(namespace),
+                Some(CACHE),
+            ))
+            .await?;
+        }
+        Ok(own
+            .client
+            .as_deref()
+            .map(|client| (client, namespace.as_str())))
+    }
+
     /// The first snapshot: the copy in the cluster, or else the API's.
     async fn first(&self, now: Instant, fetched_at: Timestamp) {
         if !self.with(|kept| kept.current.snapshot.is_none() && kept.due(now)) {
             return;
         }
-        if let Some((cluster, namespace)) = &self.cache {
-            match read_cache(cluster.as_ref(), namespace).await {
+        if let Ok(Some((cluster, namespace))) = self.copy().await {
+            match read_cache(cluster, namespace).await {
                 Ok(Some(mut snapshot)) => {
                     // Drop the templates of a cache written while templates were offered.
                     if !self.templates {
@@ -475,9 +497,14 @@ impl Catalog {
 
     /// Reads the API, unless a read since `now` did, and keeps what it answers.
     async fn read(&self, now: Instant, fetched_at: Timestamp) {
-        let Some((previous, etag)) = self.with(|kept| {
-            kept.due(now)
-                .then(|| (kept.current.snapshot.clone(), kept.etag.clone()))
+        let Some((previous, etag, unsaved)) = self.with(|kept| {
+            kept.due(now).then(|| {
+                (
+                    kept.current.snapshot.clone(),
+                    kept.etag.clone(),
+                    kept.unsaved,
+                )
+            })
         }) else {
             return;
         };
@@ -497,14 +524,23 @@ impl Catalog {
             answer = self.newer(fetch, previous, etag, fetched_at).await;
         }
         match answer {
-            Ok(None) => self.with(|kept| {
-                kept.next = Some(now + FRESH);
-                kept.current.error = None;
-            }),
+            Ok(None) => {
+                let saved = match previous {
+                    Some(snapshot) if unsaved => self.write(snapshot).await,
+                    _ => Ok(()),
+                };
+                self.with(|kept| {
+                    kept.next = Some(now + FRESH);
+                    kept.unsaved = saved.is_err();
+                    kept.current.error = None;
+                    kept.current.cache_error = saved.err().flatten();
+                });
+            }
             Ok(Some((snapshot, etag))) => {
-                let cache_error = self.write(&snapshot).await;
+                let saved = self.write(&snapshot).await;
+                let unsaved = saved.is_err();
                 let current = Current {
-                    cache_error,
+                    cache_error: saved.err().flatten(),
                     ..Current::of(snapshot)
                 };
                 self.with(|kept| {
@@ -512,6 +548,7 @@ impl Catalog {
                         current,
                         etag,
                         next: Some(now + FRESH),
+                        unsaved,
                     };
                 });
             }
@@ -522,14 +559,26 @@ impl Catalog {
         }
     }
 
-    /// Keeps `snapshot` in the cluster; answers why it could not.
-    async fn write(&self, snapshot: &Snapshot) -> Option<String> {
-        let (cluster, namespace) = self.cache.as_ref()?;
-        let error = write_cache(cluster.as_ref(), namespace, snapshot)
+    /// Keeps `snapshot` in the cluster. The error is why it could not, or none when an
+    /// administrator turned the copy off.
+    async fn write(&self, snapshot: &Snapshot) -> Result<(), Option<String>> {
+        use crate::access::OwnAccessError;
+        let (cluster, namespace) = match self.copy().await {
+            Ok(Some(copy)) => copy,
+            Ok(None) => return Ok(()),
+            Err(OwnAccessError::DisabledByAdmin) => return Err(None),
+            Err(OwnAccessError::Unavailable) => {
+                return Err(Some(
+                    "Zeabur could not check its own permission.".to_owned(),
+                ));
+            }
+        };
+        write_cache(cluster, namespace, snapshot)
             .await
-            .err()?;
-        tracing::warn!(%error, "the Zeabur Catalog was not cached");
-        Some(error)
+            .map_err(|error| {
+                tracing::warn!(%error, "the Zeabur Catalog was not cached");
+                Some(error)
+            })
     }
 
     /// A new snapshot and the `ETag` of its `catalog.json`; `None` when `previous` is
@@ -797,9 +846,9 @@ mod tests {
         templates: bool,
     ) -> Arc<Catalog> {
         Arc::new(Catalog::new(
-            "https://catalog.test/v3/".to_owned(),
+            "https://catalog.test/v4/".to_owned(),
             fetch,
-            cache.map(|c| (c, "zeabur".to_owned())),
+            cache.map(|c| (crate::access::OwnAccess::new(Some(c)), "zeabur".to_owned())),
             templates,
         ))
     }
@@ -971,6 +1020,34 @@ mod tests {
         assert_eq!(now.snapshot.unwrap().index.catalog.version, "0.6.0");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn restoring_the_binding_saves_an_unchanged_catalog() {
+        let cluster = Arc::new(zeabur_kube::memory::MemoryCluster::new(
+            zeabur_kube::memory::State::default(),
+        ));
+        cluster.update(|state| state.forbid_everything = true);
+        let online = catalog(
+            &Fake::new(),
+            Some(Arc::<zeabur_kube::memory::MemoryCluster>::clone(&cluster)),
+        );
+        let start = Instant::now();
+        assert!(online.current(start, second(0)).await.snapshot.is_some());
+        cluster.update(|state| state.forbid_everything = false);
+        tokio::time::advance(FRESH).await;
+        after_the_read(&online, start + FRESH, second(1)).await;
+
+        let offline = Fake::new();
+        *offline.down.lock().unwrap() = true;
+        let restarted = catalog(&offline, Some(cluster));
+        assert!(
+            restarted
+                .current(start + FRESH, second(2))
+                .await
+                .snapshot
+                .is_some()
+        );
+    }
+
     #[tokio::test]
     async fn the_cluster_cache_outlives_a_restart() {
         let cluster = memory();
@@ -1041,6 +1118,7 @@ mod tests {
     async fn a_cache_that_cannot_be_written_is_named() {
         let mut state = zeabur_kube::memory::State::default();
         state.forbidden_writes.insert(format!("ConfigMap/{CACHE}"));
+        state.review = Some(|_| Box::pin(std::future::ready(Ok(true))));
         let cluster: Arc<dyn Cluster> = Arc::new(zeabur_kube::memory::MemoryCluster::new(state));
         let now = catalog(&Fake::new(), Some(cluster))
             .current(Instant::now(), second(0))

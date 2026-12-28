@@ -1,7 +1,7 @@
 //! A service's requests one by one, from Traefik's access log in the log store.
 //!
 //! The lines are Traefik's, and one pod writes those of every project, so the query is written by
-//! `zeabur_proxy::requests` alone, from the project, the service's Kubernetes Services and values
+//! `crate::history` alone, from the project, the service's Kubernetes Services and values
 //! that are never read as LogsQL. The store is read the same way, by the same people, as in
 //! [`crate::services::logs`].
 
@@ -12,19 +12,20 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_model::{Listed, WorkloadKind, id};
-use zeabur_proxy::namespace::Namespace;
-use zeabur_proxy::requests::{Endpoint, MAX_SEARCH, QUERY_PATH, RequestsQuery, StatusClass};
+use zeabur_modules::prometheus_api::Namespace;
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Credential, Person};
+use crate::handlers::{AppState, Person};
+use crate::history::{HistorySource, RequestList, StatusClass};
 use crate::projects::not_found;
-use crate::services::logs::{Span, bad, limit, sources};
-use crate::services::metrics::{HistorySource, HistoryVia};
-use crate::services::store::{Missed, REQUESTS, Source, fetch, read};
+use crate::services::logs::{Span, bad, limit};
 
 /// The requests returned when no limit is given.
 const DEFAULT_LIMIT: u32 = 100;
+
+/// The longest search text, in bytes.
+const MAX_SEARCH: usize = 512;
 
 /// One request Traefik sent to a service.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
@@ -83,6 +84,9 @@ pub struct ServiceRequestLog {
     pub id: String,
     /// The log store.
     pub source: HistorySource,
+    /// Why this read returned no history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// The start of the time read.
     pub start: Timestamp,
     /// Its end.
@@ -245,35 +249,13 @@ fn counts(entries: &[StatusEntry]) -> RequestCounts {
     counts
 }
 
-/// The query string of the store's own request.
-fn stored(query: &RequestsQuery) -> String {
-    let mut encoded = form_urlencoded::Serializer::new(String::new());
-    encoded.append_pair("query", &query.logsql());
-    for (key, value) in [("start", query.start), ("end", query.end)] {
-        if let Some(value) = value {
-            encoded.append_pair(key, &value.to_string());
-        }
-    }
-    if let Some(limit) = query.limit {
-        encoded.append_pair("limit", &limit.to_string());
-    }
-    encoded.finish()
-}
-
-/// The lines `query` finds: Zeabur Proxy gets its values, the store its LogsQL.
-async fn ask<T: DeserializeOwned>(
-    source: Source<'_>,
-    query: &RequestsQuery,
-) -> Result<Vec<T>, Missed> {
-    let body = match source {
-        Source::Proxy(..) => fetch(source, query.endpoint.path(), &query.parameters()).await?,
-        Source::Store(_) => fetch(source, QUERY_PATH, &stored(query)).await?,
-    };
+fn decode<T: DeserializeOwned>(body: &str, limit: u32) -> Result<Vec<T>, Status> {
     body.lines()
         .filter(|line| !line.is_empty())
+        .take(usize::try_from(limit).unwrap_or_default())
         .map(serde_json::from_str)
         .collect::<Result<_, _>>()
-        .map_err(|error| Missed::Failed(Status::from_code(502, error.to_string())))
+        .map_err(|e| Status::from_code(502, e.to_string()))
 }
 
 /// The requests Traefik sent to a service, one by one, as you, from its access log in the
@@ -293,7 +275,6 @@ async fn ask<T: DeserializeOwned>(
 pub(crate) async fn list(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Credential(handoff): Credential,
     Path((project, kind, name)): Path<(String, String, String)>,
     RawQuery(raw): RawQuery,
 ) -> Result<Json<ServiceRequestLog>, ApiError> {
@@ -302,7 +283,7 @@ pub(crate) async fn list(
         return Err(not_found(&project, &kind, &name));
     };
     let namespace = Namespace::parse(&project)
-        .map_err(|_invalid| bad(format!("{project:?} is not a project's name.")))?;
+        .ok_or_else(|| bad(format!("{project:?} is not a project's name.")))?;
     let document = state
         .project_reads
         .get(&cluster, &project, state.clock)
@@ -316,15 +297,29 @@ pub(crate) async fn list(
         .ok_or_else(|| not_found(&project, workload_kind.as_str(), &name))?;
 
     let (start, end) = params.span.times((state.clock)());
+    let page = state
+        .history
+        .read(
+            cluster.as_ref(),
+            &namespace,
+            RequestList {
+                services: service.endpoint_names.clone(),
+                unread: document.document.unread("services").cloned(),
+                status: params.status,
+                search: params.search,
+                slower_than: params.slower_than,
+                times: (start, end),
+                limit: params.limit,
+            },
+        )
+        .await;
     let mut answer = ServiceRequestLog {
         id: format!(
             "{}/logs/requests",
             id::service(&project, workload_kind, &name)
         ),
-        source: HistorySource {
-            service: state.settings.logs_store.to_string(),
-            via: HistoryVia::ServiceProxy,
-        },
+        source: page.source,
+        history_unavailable: page.unavailable,
         start,
         end,
         requests: Listed::Items(Vec::new()),
@@ -332,53 +327,16 @@ pub(crate) async fn list(
         limit: params.limit,
         truncated: false,
     };
-    if let Some(unread) = document.document.unread("services") {
-        answer.requests = Listed::Error(unread.clone());
+    if answer.history_unavailable.is_some() {
         answer.counts = None;
         return Ok(Json(answer));
     }
-    // Without a Kubernetes Service, no request can reach it through Traefik.
-    if service.endpoint_names.is_empty() {
-        return Ok(Json(answer));
-    }
-
-    let listed = RequestsQuery {
-        endpoint: Endpoint::List,
-        namespace,
-        services: service.endpoint_names.clone(),
-        status: params.status,
-        search: params.search,
-        slower_than: params.slower_than,
-        start: Some(start),
-        end: Some(end),
-        limit: Some(params.limit),
-    };
-    let counted = RequestsQuery {
-        endpoint: Endpoint::Statuses,
-        status: None,
-        limit: None,
-        ..listed.clone()
-    };
-    let (through_proxy, direct) = sources(
-        &state,
-        cluster.as_ref(),
-        handoff.as_ref(),
-        &project,
-        REQUESTS,
-    );
-    let (listed, counted) = (&listed, &counted);
-    let (found, proxied) = read(through_proxy, direct, |source| {
-        Box::pin(async move {
-            futures_util::try_join!(
-                ask::<Entry>(source, listed),
-                ask::<StatusEntry>(source, counted)
-            )
-        })
-    })
-    .await;
-    if proxied {
-        answer.source.via = HistoryVia::ZeaburProxy;
-    }
+    let found = page.answer.and_then(|(body, counts)| {
+        Ok::<_, Status>((
+            decode::<Entry>(&body, params.limit)?,
+            decode::<StatusEntry>(&counts, 1000)?,
+        ))
+    });
     match found {
         Ok((entries, statuses)) => {
             answer.truncated = u32::try_from(entries.len()).unwrap_or(u32::MAX) >= params.limit;
@@ -390,9 +348,11 @@ pub(crate) async fn list(
             answer.counts = Some(counts(&statuses));
         }
         Err(missed) => {
-            answer.requests = Err(Status::from(missed)).into();
+            answer.requests = Err(missed).into();
             answer.counts = None;
         }
     }
+    answer.history_unavailable =
+        crate::history::HistoryUnavailable::listed(page.unavailable, &answer.requests);
     Ok(Json(answer))
 }

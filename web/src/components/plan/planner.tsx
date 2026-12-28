@@ -47,7 +47,7 @@ export interface PlanAsk {
   via?: Schemas.Via
 }
 
-/** For a plan of objects written as YAML. */
+/** What the page does during an apply. */
 export interface PlanHooks {
   /** Where in the YAML a refusal points, in words. */
   where?: (at: Schemas.ProblemAt) => string
@@ -55,6 +55,16 @@ export interface PlanHooks {
   onConfirmed?: () => void
   /** An apply that did not write everything it was asked to. */
   onFailed?: (problem: Problem) => void
+  /** Show the outcome on the page while it is open. */
+  inline?: {
+    here: () => boolean
+    refused: (problem: Problem) => void
+    applied: (
+      plan: Schemas.PlanResponse,
+      undo: (() => void) | undefined,
+      notify: () => void,
+    ) => void
+  }
 }
 
 /** The plan on screen, and how to show one again: here while mounted, else in the shell's. What
@@ -73,10 +83,11 @@ function useOpenPlan(project: string, after: After) {
     setRefusal(undefined)
     setOpen(next(project, ask, reviewed, follows))
   }
-  const again = (ask: PlanAsk, reviewed?: Reviewed) => {
+  const again = (ask: PlanAsk, reviewed?: Reviewed, initial?: Schemas.PlanResponse) => {
     const follows = open ? afterOf(open) : after
-    if (mounted.current) show(ask, reviewed, follows)
-    else fallback.open(project, ask, reviewed, follows)
+    const options = { ...follows, initial }
+    if (mounted.current) show(ask, reviewed, options)
+    else fallback.open(project, ask, reviewed, options)
   }
   return { open, setOpen, refusal, setRefusal, show, again }
 }
@@ -108,7 +119,7 @@ export function usePlanner(
         open={open}
         onClose={() => setOpen(null)}
         reopen={again}
-        onRefused={setRefusal}
+        onRefused={open.hooks?.inline?.refused ?? setRefusal}
       />
     </Suspense>
   ) : null

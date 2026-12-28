@@ -7,16 +7,18 @@ import { docsUrl } from "@/lib/docs"
 export function DocsLink({
   page,
   anchor,
+  product,
   children,
 }: {
   page: string
   anchor?: string
+  product?: "zeabur" | "builder"
   children: ReactNode
 }) {
   const { locale } = useI18n()
   return (
     <a
-      href={docsUrl(locale, page, anchor)}
+      href={docsUrl(locale, page, anchor, product)}
       target="_blank"
       rel="noreferrer noopener"
       className="inline-flex items-center gap-1 self-start type-meta text-muted-foreground hover:text-foreground"

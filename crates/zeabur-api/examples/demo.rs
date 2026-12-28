@@ -82,6 +82,8 @@
 //! `ZEABUR_DEMO_GITHUB=1` starts a fake GitHub on 127.0.0.1, so Cluster → GitHub App goes through
 //! the manifest flow without leaving the demo. `ZEABUR_DEMO_GITHUB=installed` also makes the App
 //! at the start: it is installed on `acme` and `bob`, and `acme` is granted to `shop`.
+//! `ZEABUR_DEMO_GITHUB=unsaved` is that App with a grant to check and save: `shop` without its UID,
+//! `blog` made again since, and a project that is gone.
 //! `ZEABUR_DEMO_GITHUB=uninstalled` makes the App at the start, installed nowhere.
 //!
 //! `namespaces` in `ZEABUR_DEMO_FORBID` refuses creating projects. New public URLs are suggested
@@ -413,7 +415,7 @@ impl Transport for Registry {
     fn get<'a>(
         &'a self,
         get: Get,
-    ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>> {
         let body = if get.url.contains("/manifests/") {
             Some(self.manifest.clone())
         } else if get.url.ends_with(&format!("/blobs/{}", self.digest)) {
@@ -1253,7 +1255,8 @@ fn state() -> State {
         } else {
             json!({})
         };
-        from(json!({"metadata": {"name": name, "labels": labels}}))
+        let uid = format!("uid-of-{name}");
+        from(json!({"metadata": {"name": name, "uid": uid, "labels": labels}}))
     };
     let platform = |name: &str| -> Namespace {
         from(json!({"metadata": {"name": name, "labels": {"zeabur.com/platform": "true"}}}))
@@ -1262,9 +1265,31 @@ fn state() -> State {
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
         place(&mut project.pods);
+        for meta in project
+            .config_maps
+            .iter_mut()
+            .map(|c| &mut c.metadata)
+            .chain(project.secrets.iter_mut().map(|s| &mut s.secret.metadata))
+        {
+            meta.resource_version.get_or_insert_with(|| "1".to_owned());
+        }
         objects.insert(project.namespace.clone(), project);
     }
     nightly_runs(&mut objects);
+    if let Some(shop) = objects.get_mut("shop") {
+        shop.jobs.push(from(json!({
+            "metadata":{"namespace":"shop","name":"restore-data-redis-0-restore-1","uid":"job-restore",
+                "ownerReferences":[{"apiVersion":"k8up.io/v1","kind":"Restore","name":"data-redis-0-restore-1","uid":"redis-restore","controller":true}]},
+            "status":{"conditions":[{"type":"Complete","status":"True"}],"completionTime":minutes_ago(88)}
+        })));
+        shop.pods.push(from(json!({
+            "metadata":{"namespace":"shop","name":"restore-data-redis-0-restore-1-q4knw","uid":"pod-restore",
+                "labels":{"batch.kubernetes.io/job-name":"restore-data-redis-0-restore-1"},
+                "ownerReferences":[{"apiVersion":"batch/v1","kind":"Job","name":"restore-data-redis-0-restore-1","uid":"job-restore","controller":true}]},
+            "spec":{"containers":[{"name":"restore","image":"k8up","command":["restore"]}]},
+            "status":{"phase":"Succeeded"}
+        })));
+    }
     let pods = demo_pods(&objects);
     let live = pod_metrics(&pods);
     PODS.get_or_init(|| pods);
@@ -1302,6 +1327,11 @@ fn state() -> State {
         ]
         .into_iter()
         .chain(scenes().iter().map(|name| namespace(name, true)))
+        .map(|mut project| {
+            // Older than any history the demo shows.
+            project.metadata.creation_timestamp = Some(from(json!(minutes_ago(90 * 24 * 60))));
+            project
+        })
         .collect(),
         objects,
         definitions: definitions(),
@@ -1864,7 +1894,7 @@ fn state() -> State {
                     "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"},
                         "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "local-path",
                             "resources": {"requests": {"storage": "10Gi"}}}}]},
-                "status": {"conditions": [{"type": "Initialized", "status": "True"},
+                "status": {"restoredTime":"2026-10-22T03:10:00Z", "conditions": [{"type": "Initialized", "status": "True"},
                     {"type": "Available", "status": "True"}, {"type": "Healthy", "status": "True"}],
                     "currentPrimaryIndex": 0, "syncedReplicas": 1}
             })),
@@ -2011,6 +2041,7 @@ fn state() -> State {
             ("shop/worker-84c2d-h7j6k".to_owned(), "\u{1b}[32mINFO\u{1b}[0m consumed 42 jobs".to_owned()),
             ("shop/worker-84c2d-w2e5r".to_owned(), "\u{1b}[31mERROR\u{1b}[0m connect redis:6379: connection refused\npanic: queue unavailable".to_owned()),
             ("shop/redis-0".to_owned(), "Ready to accept connections tcp".to_owned()),
+            ("shop/restore-data-redis-0-restore-1-q4knw".to_owned(), "Summary: Restored 4 files/dirs (2.101 MiB) in 0:02\n".to_owned()),
             ("billing/api-5b7d9-c3v8n".to_owned(), billing_log(0)),
             ("billing/api-5b7d9-m1x4q".to_owned(), billing_log(1)),
             (
@@ -2588,7 +2619,7 @@ fn deleting(state: &mut State) {
     let since = minutes_ago(12);
     state.namespaces.push(from(json!({
         "metadata": {"name": "archive", "labels": {"zeabur.com/project": "true"},
-            "deletionTimestamp": since},
+            "creationTimestamp": minutes_ago(90 * 24 * 60), "deletionTimestamp": since},
         "status": {"phase": "Terminating", "conditions": [
             {"type": "NamespaceContentRemaining", "status": "True",
              "message": "Some resources are remaining: clusters.postgresql.cnpg.io has 1 resource instances"},
@@ -2697,7 +2728,8 @@ fn pg_backups() -> Vec<DynamicObject> {
         "endpointURL": "https://4f1c.r2.cloudflarestorage.com"}});
     let schedule = from(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
-        "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels},
+        "metadata": {"name": "pg-scheduled", "namespace": "lab", "labels": labels,
+            "creationTimestamp": minutes_ago(nights_ago(7))},
         "spec": {"schedule": "0 0 2 * * *", "cluster": {"name": "pg"}, "method": "plugin",
             "pluginConfiguration": plugin}
     }));
@@ -2705,7 +2737,8 @@ fn pg_backups() -> Vec<DynamicObject> {
         let started = nights_ago(night);
         from(json!({
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
-            "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab", "labels": labels,
+            "metadata": {"name": format!("pg-backups-{night}"), "namespace": "lab",
+                "labels": {"zeabur.com/database": "pg", "cnpg.io/scheduled-backup": "pg-scheduled"},
                 "creationTimestamp": minutes_ago(started)},
             "spec": {"cluster": {"name": "pg"}, "method": "plugin", "pluginConfiguration": plugin},
             "status": {"phase": "completed", "startedAt": minutes_ago(started),
@@ -2779,7 +2812,7 @@ fn k8up() -> Vec<DynamicObject> {
         snapshot("8c2e5d0a9f1b3c47", 3178),
         from(json!({
             "apiVersion": "k8up.io/v1", "kind": "Restore",
-            "metadata": {"name": "data-redis-0-restore-1", "namespace": "shop",
+            "metadata": {"name": "data-redis-0-restore-1", "namespace": "shop", "uid":"redis-restore",
                 "resourceVersion": "41", "creationTimestamp": minutes_ago(90),
                 "labels": {"zeabur.com/backup-volume": "data-redis-0"}},
             "spec": {"backend": backend, "snapshot": "3f9a6c1e7b2d4a58",
@@ -4919,12 +4952,15 @@ async fn fake_registry() -> std::io::Result<String> {
     Ok(address)
 }
 
+/// The build registry, which [`fake_registry`] plays.
+const REGISTRY: &str = "zot.zot.svc:5000";
+
 const UPLOAD_TOKEN_REQUEST: &str = "builder.zeabur.com/upload-token-request";
 
 /// Zeabur Builder's controller as far as uploaded folders go: it answers a token request with the
 /// upload Secret, then runs a build for the digest the `Build` names.
-fn upload_controller(cluster: MemoryCluster, registry: String) {
-    controller(cluster, 400, move |s| answer_uploads(s, &registry));
+fn upload_controller(cluster: MemoryCluster) {
+    controller(cluster, 400, answer_uploads);
 }
 
 /// Runs `pass` before it returns, so that the first page already shows what it does, then every
@@ -4956,7 +4992,7 @@ fn short_digest(digest: &str, len: usize) -> &str {
     digest.get(7..7 + len).unwrap_or_default()
 }
 
-fn answer_uploads(s: &mut State, registry: &str) {
+fn answer_uploads(s: &mut State) {
     let now = Timestamp::now();
     let mut secrets = Vec::new();
     let mut runs = Vec::new();
@@ -4996,7 +5032,7 @@ fn answer_uploads(s: &mut State, registry: &str) {
                 json!({"request": request, "secretName": format!("{name}-upload"),
                     "expiresAt": expires}),
             );
-            let config = json!({"auths": {registry: {"registrytoken": "demo-token"}}});
+            let config = json!({"auths": {REGISTRY: {"registrytoken": "demo-token"}}});
             secrets.push((
                 format!("{namespace}/{name}-upload"),
                 BTreeMap::from([
@@ -5433,14 +5469,14 @@ fn builder_system(s: &mut State) {
 }
 
 /// Zeabur Builder's namespace with the App of [`fake_github`] in it and, when GitHub lists its
-/// installations, `acme` granted to `shop`.
-fn github_app(s: &mut State, fake: &FakeGitHub) {
+/// installations, `acme` granted as in `grant`.
+fn github_app(s: &mut State, fake: &FakeGitHub, grant: &str) {
     let namespace = "builder-system";
     builder_system(s);
     let grants = from(json!({
         "metadata": {"name": "github-app-installations", "namespace": namespace,
                      "resourceVersion": "3"},
-        "data": {"4242": "shop"}
+        "data": {"4242": grant}
     }));
     s.objects.insert(
         namespace.to_owned(),
@@ -5529,7 +5565,7 @@ fn member(state: &mut State, projects: &str) {
 )]
 async fn main() -> std::io::Result<()> {
     let mut state = state();
-    object_storage_keys(&mut state);
+    object_storage(&mut state, fake_s3().await?);
     autoscalers(&mut state);
     scans(&mut state);
     alerts(&mut state);
@@ -5605,15 +5641,19 @@ async fn main() -> std::io::Result<()> {
     let github = match std::env::var("ZEABUR_DEMO_GITHUB") {
         Ok(mode) => {
             let (url, fake) = fake_github(mode != "uninstalled").await?;
-            if mode == "installed" || mode == "uninstalled" {
-                cluster.update(|s| github_app(s, &fake));
-            } else {
-                cluster.update(builder_system);
+            match mode.as_str() {
+                "installed" | "uninstalled" => {
+                    cluster.update(|s| github_app(s, &fake, "shop/uid-of-shop"));
+                }
+                "unsaved" => {
+                    cluster.update(|s| github_app(s, &fake, "shop, blog/uid-before, old-shop"));
+                }
+                _ => cluster.update(builder_system),
             }
             let real = zeabur_api::settings::GitHubSettings::default();
             zeabur_api::settings::GitHubSettings {
                 // Only the manifest flow opens GitHub's pages; the repositories are on github.com.
-                web_url: if mode == "installed" {
+                web_url: if mode == "installed" || mode == "unsaved" {
                     real.web_url
                 } else {
                     url.clone()
@@ -5639,7 +5679,7 @@ async fn main() -> std::io::Result<()> {
         }
     });
     kubelet(cluster.clone());
-    upload_controller(cluster.clone(), fake_registry().await?);
+    upload_controller(cluster.clone());
     if !matches!(velero_mode().as_str(), "none" | "location") {
         backup_store(cluster.clone()).await?;
     }
@@ -5664,8 +5704,9 @@ async fn main() -> std::io::Result<()> {
             }
         },
         builds: zeabur_api::settings::BuildSettings {
-            registry: Some("zot.zot.svc:5000".to_owned()),
+            registry: Some(REGISTRY.to_owned()),
         },
+        upload_address: Some(format!("http://{}", fake_registry().await?)),
         github,
         ..zeabur_api::Settings::default()
     };
@@ -5677,11 +5718,10 @@ async fn main() -> std::io::Result<()> {
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
         sites: Some(Arc::new(FakeSites)),
-        terminals,
+        service_account: terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
-        s3_endpoint: Some(fake_s3().await?),
         own_terminal: own_terminal(),
-        ..zeabur_api::Options::default()
+        ..zeabur_api::Options::local()
     };
     let app = zeabur_api::router_with(Arc::new(access), options).fallback_service(
         zeabur_ui::router_with_form_page(
@@ -5725,8 +5765,20 @@ impl App for FakeApp {
     }
 }
 
-/// The keys of lab's `files` store, which Zeabur reads to reach the gateway [`fake_s3`] plays.
-fn object_storage_keys(s: &mut State) {
+/// The keys of lab's `files` store and the way to its gateway, which [`fake_s3`] plays at
+/// `gateway`.
+fn object_storage(s: &mut State, gateway: std::net::SocketAddr) {
+    const POD: &str = "files-s3-7d9f6c5b8-x2k4p";
+    s.dynamic.push(from(json!({
+        "apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
+        "metadata": {"name": "files-s3-k8w2d", "namespace": "lab",
+            "labels": {"kubernetes.io/service-name": "files-s3"}},
+        "addressType": "IPv4",
+        "ports": [{"name": "s3-http", "port": 8333, "protocol": "TCP"}],
+        "endpoints": [{"addresses": ["10.42.0.31"], "conditions": {"ready": true},
+            "targetRef": {"kind": "Pod", "name": POD, "namespace": "lab"}}]
+    })));
+    s.forwards.insert(format!("lab/{POD}:8333"), gateway);
     s.secret_values.insert(
         "lab/files-app".to_owned(),
         BTreeMap::from([
@@ -5747,7 +5799,7 @@ const PIXEL: &[u8] = &[
 
 /// Plays the S3 gateway of lab's `files` store, in memory: listings by folder in pages, reads,
 /// writes, copies and deletes. It takes any signature; uploads in parts are not played.
-async fn fake_s3() -> std::io::Result<String> {
+async fn fake_s3() -> std::io::Result<std::net::SocketAddr> {
     use std::fmt::Write as _;
     use std::sync::{Mutex, PoisonError};
 
@@ -5977,9 +6029,9 @@ async fn fake_s3() -> std::io::Result<String> {
         .route("/{*path}", axum::routing::any(gateway))
         .with_state(held);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}", listener.local_addr()?);
+    let address = listener.local_addr()?;
     tokio::spawn(async move { axum::serve(listener, router).await });
-    Ok(url)
+    Ok(address)
 }
 
 #[cfg(test)]

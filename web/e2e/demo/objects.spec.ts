@@ -1,12 +1,21 @@
 import type { Locator, Page } from "@playwright/test"
 
-import { change } from "../api"
+import { change, projectDocument } from "../api"
 import { expect, test } from "../fixtures"
 
 const editor = (page: Page, name: string) => page.getByRole("textbox", { name: `YAML of ${name}` })
 const listed = (page: Page, service: string) =>
   page.getByRole("navigation", { name: `Objects of ${service}` })
 const reviewButton = (page: Page) => page.getByRole("button", { name: "Review changes" })
+
+test("Other objects identifies a disk even when no Pod mounts it", async ({ page }) => {
+  await page.goto("/projects/shop/objects")
+  const nav = page.getByRole("navigation", { name: "Project sections" })
+  const other = nav.getByRole("button", { name: /^Other objects/ })
+  await other.click()
+  await expect(nav.getByRole("link", { name: /old-uploads/ })).toContainText("Disk")
+  await expect(other).not.toContainText(/unused/i)
+})
 
 async function openObject(page: Page, service: string, object: string) {
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -198,9 +207,14 @@ test("a deleted object leaves no edit behind, and the others stay", async ({ pag
   await editTwo(page)
   await page.locator("main").getByRole("button", { name: "More" }).click()
   await page.getByRole("menuitem", { name: "Delete" }).click()
+  const objects = async () =>
+    (await projectDocument(page, "shop")).resources.map((r) => `${r.kind}/${r.name}`)
+  const before = await objects()
+  expect(before).toEqual(expect.arrayContaining(["ConfigMap/shared-config", "Service/api"]))
   const deletion = page.getByRole("dialog", { name: "Delete ConfigMap shared-config" })
   await deletion.getByRole("textbox").fill("shared-config")
   await deletion.getByRole("button", { name: "Delete" }).click()
+  await expect.poll(objects).toEqual(before.filter((name) => name !== "ConfigMap/shared-config"))
   await expect(editor(page, "Deployment/api")).toBeVisible()
   await page
     .getByRole("main")

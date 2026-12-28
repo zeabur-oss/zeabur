@@ -18,6 +18,7 @@ mod tests {
     use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
     use tokio_tungstenite::tungstenite::{Error as WsError, Message};
     use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+    use tower::ServiceExt as _;
     use zeabur_api::Options;
     use zeabur_api::access::ClusterAccess;
     use zeabur_core::problem::Problem;
@@ -54,6 +55,7 @@ mod tests {
         }))
         .unwrap();
         MemoryCluster::new(State {
+            logs: BTreeMap::from([("shop/web-1".to_owned(), "one\ntwo\n".to_owned())]),
             objects: BTreeMap::from([(
                 "shop".to_owned(),
                 NamespaceObjects {
@@ -201,14 +203,32 @@ mod tests {
         );
     }
 
+    /// Moves the clock. It runs again before the test reads a socket: a paused clock jumps to the
+    /// next timeout while the runtime waits for the network.
+    async fn skip(time: Duration) {
+        tokio::time::pause();
+        tokio::time::advance(time).await;
+        tokio::time::resume();
+    }
+
     #[tokio::test]
     async fn an_idle_terminal_is_closed() {
         let router = TestApi::new(&cluster())
             .with_clock(now)
-            .with_terminal_idle(Duration::from_millis(300))
+            .with_terminal_idle(Duration::from_mins(15))
             .router();
         let mut socket = connect(router, "").await;
         assert_eq!(frame(&mut socket).await["type"], "ready");
+        output_until(&mut socket, "$ ").await;
+        for input in ["first", "second"] {
+            skip(Duration::from_mins(14)).await;
+            socket
+                .send(Message::binary(format!("{input}\r").into_bytes()))
+                .await
+                .unwrap();
+            output_until(&mut socket, &format!("{input}\r\n$ ")).await;
+        }
+        skip(Duration::from_mins(15)).await;
         assert_eq!(close_code(&mut socket).await.0, CloseCode::from(4001));
     }
 
@@ -254,6 +274,20 @@ mod tests {
         assert_eq!(frame(&mut socket).await["type"], "ready");
         drop(session);
         assert_eq!(close_code(&mut socket).await.0, CloseCode::from(4002));
+    }
+
+    #[tokio::test]
+    async fn signing_out_ends_an_open_log_stream() {
+        let (sign_out, signed_out) = tokio::sync::watch::channel(false);
+        let request = axum::http::Request::get("/api/v1/projects/shop/pods/web-1/logs/follow")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = signed_in(signed_out).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        sign_out.send_replace(true);
+        let rest = axum::body::to_bytes(response.into_body(), 1 << 20);
+        let rest = tokio::time::timeout(WAIT, rest).await.unwrap().unwrap();
+        assert_eq!(rest, "", "no line comes after the sign-out");
     }
 
     /// A refusal names the permission.

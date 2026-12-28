@@ -1,11 +1,10 @@
 //! Object stores' S3 gateways.
 //!
 //! rusty-s3 [rusty-s3] signs each request with the store's key. The key never reaches the page.
-//! In the cluster ([`Route::Direct`]) the pooled client of `zeabur_http` sends it, so the reach
-//! rules and TLS trust are the same as for every other request Zeabur sends. On the person's
-//! computer ([`Route::PortForward`]) each connection is a port-forward to a ready pod of the
-//! gateway's Service, as the person. The request still names the Service's address, which is
-//! what the gateway receives and what the signature covers.
+//! Each connection is a port-forward to a ready pod of the gateway's Service, as the person, so
+//! kube-apiserver decides whether they may connect to that pod, and Zeabur opens no connection of
+//! its own. The request names the Service's address, which is what the gateway receives and what
+//! the signature covers.
 //!
 //! rusty-s3 only builds and signs requests and parses answers; it sends nothing and reads no
 //! environment variable, file or instance metadata. The signature is in the query string
@@ -34,7 +33,7 @@ use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use instant_xml::FromXml;
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
-use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled, refuse_named};
+use zeabur_http::describe;
 use zeabur_kube::forward::PodPort;
 use zeabur_kube::{Cluster, ClusterError};
 
@@ -67,124 +66,6 @@ pub(crate) struct Keys {
 impl std::fmt::Debug for Keys {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Keys").finish_non_exhaustive()
-    }
-}
-
-/// How Zeabur connects to a store's gateway.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Route {
-    /// To its Service's address, which resolves where Zeabur runs in the cluster.
-    #[default]
-    Direct,
-    /// Through a port-forward to a ready pod of its Service, as the person: Zeabur runs on the
-    /// person's computer (Zeabur Desktop, `zeaburctl ui`), where the Service's address does not
-    /// resolve.
-    PortForward,
-}
-
-/// The client for stores' gateways.
-#[derive(Clone)]
-pub struct Gateways {
-    client: Result<Client<Connector, Body>, String>,
-    reach: zeabur_http::Reach,
-    endpoint: Option<String>,
-    route: Route,
-}
-
-impl std::fmt::Debug for Gateways {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Gateways")
-            .field("endpoint", &self.endpoint)
-            .field("route", &self.route)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Gateways {
-    /// A client that connects by `route`, where `reach` allows, and trusts what `tls` trusts;
-    /// `endpoint`, when given, is where every store's gateway is reached instead of its Service
-    /// (for tests).
-    #[must_use]
-    pub fn new(
-        reach: zeabur_http::Reach,
-        tls: &Tls,
-        endpoint: Option<String>,
-        route: Route,
-    ) -> Self {
-        let client = tls
-            .as_ref()
-            .map(|tls| pooled(connector(reach, tls), IDLE))
-            .map_err(Clone::clone);
-        Self {
-            client,
-            reach,
-            endpoint,
-            route,
-        }
-    }
-
-    /// How a store's gateway is connected to.
-    pub(crate) const fn route(&self) -> Route {
-        self.route
-    }
-
-    /// The address of the gateway at `host:port`.
-    pub(crate) fn endpoint(&self, host: &str, port: u16) -> String {
-        self.endpoint
-            .clone()
-            .unwrap_or_else(|| format!("http://{host}:{port}"))
-    }
-
-    /// `bucket` at the gateway `endpoint`, signed with `keys` only. With `forward`, each
-    /// connection is a port-forward to its pod as its person.
-    pub(crate) fn bucket(
-        &self,
-        endpoint: &str,
-        bucket: &str,
-        keys: Keys,
-        forward: Option<Forward>,
-    ) -> Result<Gateway, String> {
-        let client = match forward {
-            None => Via::Pooled(self.client.clone()?, self.reach),
-            Some(forward) => Via::Forward(Client::builder(TokioExecutor::new()).build(forward)),
-        };
-        let endpoint = endpoint.parse().map_err(|e| format!("{endpoint}: {e}"))?;
-        let bucket = Bucket::new(endpoint, UrlStyle::Path, bucket.to_owned(), REGION)
-            .map_err(|e| e.to_string())?;
-        Ok(Gateway {
-            client,
-            bucket,
-            keys: Credentials::new(keys.id, keys.secret),
-        })
-    }
-}
-
-/// How a gateway's requests are sent.
-#[derive(Clone)]
-enum Via {
-    /// The pooled client of `zeabur_http`, which connects where `reach` allows.
-    Pooled(Client<Connector, Body>, zeabur_http::Reach),
-    /// A client whose every connection is a [`Forward`].
-    Forward(Client<Forward, Body>),
-}
-
-impl Via {
-    /// Refused when the pooled client may not connect to `uri`.
-    fn refuse(&self, uri: &Uri) -> Result<(), String> {
-        match self {
-            Self::Pooled(_, reach) => refuse_named(*reach, uri),
-            Self::Forward(_) => Ok(()),
-        }
-    }
-
-    async fn request(
-        &self,
-        request: Request<Body>,
-    ) -> Result<Response<Incoming>, hyper_util::client::legacy::Error> {
-        match self {
-            Self::Pooled(client, _) => client.request(request).await,
-            Self::Forward(client) => client.request(request).await,
-        }
     }
 }
 
@@ -255,7 +136,7 @@ impl tokio::io::AsyncWrite for Forwarded {
 /// One bucket at a gateway, and the key that signs its requests.
 #[derive(Clone)]
 pub(crate) struct Gateway {
-    client: Via,
+    client: Client<Forward, Body>,
     pub(crate) bucket: Bucket,
     pub(crate) keys: Credentials,
 }
@@ -299,6 +180,25 @@ impl Signed {
 }
 
 impl Gateway {
+    /// `bucket` at the gateway `host:port`, reached through `forward` and signed with `keys` only.
+    pub(crate) fn new(
+        host: &str,
+        port: u16,
+        bucket: &str,
+        keys: Keys,
+        forward: Forward,
+    ) -> Result<Self, String> {
+        let endpoint = format!("http://{host}:{port}");
+        let endpoint = endpoint.parse().map_err(|e| format!("{endpoint}: {e}"))?;
+        let bucket = Bucket::new(endpoint, UrlStyle::Path, bucket.to_owned(), REGION)
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            client: Client::builder(TokioExecutor::new()).build(forward),
+            bucket,
+            keys: Credentials::new(keys.id, keys.secret),
+        })
+    }
+
     /// Sends `signed` with `body`. An answer with an error status is [`Failed::Refused`]; any other
     /// answer's bytes stream.
     pub(crate) async fn send(
@@ -311,7 +211,6 @@ impl Gateway {
             .as_str()
             .parse()
             .map_err(|e: axum::http::uri::InvalidUri| Failed::Unreached(e.to_string()))?;
-        self.client.refuse(&uri).map_err(Failed::Unreached)?;
         let mut request = Request::builder().method(signed.method.to_str()).uri(uri);
         for (name, value) in signed.headers {
             request = request.header(name, value);
@@ -372,6 +271,9 @@ pub(crate) enum Failed {
     /// The answer was longer than [`MAX_ANSWER`] bytes.
     #[error("the answer was longer than {MAX_ANSWER} bytes")]
     TooLong,
+    /// The gateway may have assembled the parts.
+    #[error("unknown result for upload {0}")]
+    UploadUnknown(String),
     /// The gateway refused the request.
     #[error("{said}")]
     Refused { status: StatusCode, said: Said },
@@ -389,33 +291,95 @@ pub(crate) struct Said {
     pub(crate) message: String,
 }
 
-#[derive(FromXml)]
-#[xml(rename = "Error")]
-struct ErrorAnswer {
-    #[xml(rename = "Code")]
-    code: Option<String>,
-    #[xml(rename = "Message")]
-    message: Option<String>,
+/// A 200 response can carry an S3 error.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WriteResult {
+    Copied,
+    Completed,
+    Error(Said),
+}
+
+const S3: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
+
+// FromXml needs the root name and namespace at compile time.
+macro_rules! success {
+    ($text:expr, $name:tt) => {
+        success!($text, $name, "") || success!($text, $name, S3)
+    };
+    ($text:expr, $name:tt, $ns:tt) => {{
+        #[derive(FromXml)]
+        #[xml(rename = $name, ns($ns))]
+        struct Success {
+            #[xml(rename = "ETag")]
+            etag: String,
+            #[xml(rename = "Error")]
+            error: Option<String>,
+        }
+        instant_xml::from_str::<Success>($text)
+            .is_ok_and(|r| r.error.is_none() && !r.etag.trim().trim_matches('"').trim().is_empty())
+    }};
+}
+
+impl WriteResult {
+    pub(crate) fn read(body: &[u8]) -> Option<Self> {
+        use xmlparser::{ElementEnd, Token, Tokenizer};
+
+        let text = std::str::from_utf8(body).ok()?.trim_ascii();
+        // instant-xml stops at the first root. Reject extra elements and trailing text.
+        let Token::ElementEnd {
+            end: ElementEnd::Close(_, root),
+            ..
+        } = Tokenizer::from(text).last()?.ok()?
+        else {
+            return None;
+        };
+        match root.as_str() {
+            "CopyObjectResult" => success!(text, "CopyObjectResult").then_some(Self::Copied),
+            "CompleteMultipartUploadResult" => {
+                success!(text, "CompleteMultipartUploadResult").then_some(Self::Completed)
+            }
+            "Error" => Said::in_error(text)
+                .filter(|e| !e.code.trim().is_empty())
+                .map(Self::Error),
+            _ => None,
+        }
+    }
 }
 
 impl Said {
     /// What the gateway said in the answer `body`; a body that is not S3's `<Error>` is the
     /// message.
     pub(crate) fn of(body: &[u8]) -> Self {
-        Self::in_error(body).unwrap_or_else(|| Self {
-            code: String::new(),
-            message: String::from_utf8_lossy(body).trim().to_owned(),
-        })
+        std::str::from_utf8(body)
+            .ok()
+            .and_then(Self::in_error)
+            .unwrap_or_else(|| Self {
+                code: String::new(),
+                message: String::from_utf8_lossy(body).trim().to_owned(),
+            })
     }
 
-    /// What the gateway said, when `body` is S3's `<Error>`.
-    pub(crate) fn in_error(body: &[u8]) -> Option<Self> {
-        let text = std::str::from_utf8(body).ok()?;
-        let error: ErrorAnswer = instant_xml::from_str(text).ok()?;
-        Some(Self {
-            code: error.code.unwrap_or_default(),
-            message: error.message.unwrap_or_default(),
-        })
+    /// What the gateway said, when `text` is S3's `<Error>`.
+    fn in_error(text: &str) -> Option<Self> {
+        macro_rules! error {
+            ($text:expr, $ns:tt) => {{
+                #[derive(FromXml)]
+                #[xml(rename = "Error", ns($ns), rename_all = "PascalCase")]
+                struct ErrorAnswer {
+                    code: Option<String>,
+                    message: Option<String>,
+                }
+                instant_xml::from_str::<ErrorAnswer>($text)
+                    .ok()
+                    .map(|e| Said {
+                        code: e.code.unwrap_or_default(),
+                        message: e.message.unwrap_or_default(),
+                    })
+            }};
+        }
+
+        let text = text.trim_ascii();
+        error!(text, "").or_else(|| error!(text, S3))
     }
 }
 
@@ -559,6 +523,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_write_needs_the_result_of_its_operation_and_an_etag() {
+        assert!(matches!(
+            WriteResult::read(b"<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"),
+            Some(WriteResult::Copied)
+        ));
+        assert!(matches!(
+            WriteResult::read(
+                b"<CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>"
+            ),
+            Some(WriteResult::Completed)
+        ));
+        assert_eq!(
+            WriteResult::read(b"<CopyObjectResult><ETag>x</Wrong></CopyObjectResult>"),
+            None
+        );
+    }
+
+    #[test]
     fn reads_what_the_gateway_said_from_its_error() {
         let body = b"<Error><Code>NoSuchKey</Code><Message>a &quot;b&quot; c</Message>\
                      <Resource>/x</Resource><RequestId>1</RequestId></Error>";
@@ -571,7 +553,7 @@ mod tests {
         );
         assert_eq!(Said::of(b"<html>busy</html>").message, "<html>busy</html>");
         assert_eq!(
-            Said::in_error(b"<CopyObjectResult></CopyObjectResult>"),
+            Said::in_error("<CopyObjectResult></CopyObjectResult>"),
             None
         );
     }

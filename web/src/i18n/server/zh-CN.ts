@@ -294,10 +294,14 @@ export const serverZhCn = {
     `Longhorn 把每个新卷的数据保存 ${p.current ?? ""} 份，有 ${p.servers ?? ""} 台服务器可以运行 Longhorn。`,
   "sentence.gap.traefik-replicas": (p: P) =>
     `Traefik 设为 ${p.current ?? ""} 个副本。有 ${p.servers ?? ""} 台服务器可以运行 Traefik。`,
+  "sentence.gap.buildsEverywhere": (p: P) =>
+    `Zeabur Builder 有权在所有 Namespace 中构建。先允许在这 ${p.count ?? ""} 个项目中构建，就能把权限限制在这些项目内。`,
+  "sentence.gap.buildsPermission": (p: P) =>
+    `Zeabur Builder 无法在 ${p.count ?? ""} 个项目中构建。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 里的 ${p.service ?? ""} 存有每个项目的历史数据，但没有 NetworkPolicy 限制谁可以连接。`,
   "sentence.gap.storePolicy": (p: P) =>
-    `${p.namespace ?? ""} 里的 NetworkPolicy ${p.policy ?? ""} 和默认不同，请确认谁可以连接到 ${p.service ?? ""}。要改回默认，先删除这个 NetworkPolicy，再从这份列表重新创建。`,
+    `${p.namespace ?? ""} 里的 NetworkPolicy ${p.policy ?? ""} 和默认不同，由它决定谁能连接 ${p.service ?? ""}。要改回默认，先删除它，再从这份列表重新创建。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止维护。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
@@ -424,8 +428,9 @@ export const serverZhCn = {
     Number(p.nodes) > 1 ? `CPU 最多已预留 ${p.percent ?? ""}%` : `CPU 已预留 ${p.percent ?? ""}%`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} 可以解析。`,
   "sentence.trace.dns.notFound": (p: P) =>
-    `从集群内无法解析 ${p.host ?? ""}。集群外的 DNS 仍可能有响应，所以无法确认在集群外能否解析。`,
-  "sentence.trace.dns.unknown": (p: P) => `没有查询 ${p.host ?? ""}，或查询没有及时响应。`,
+    `集群内查不到 ${p.host ?? ""} 的 DNS 记录。还没设置的话，到 DNS 服务商添加指向集群入口的记录。`,
+  "sentence.trace.dns.unknown": (p: P) =>
+    `还没查到 ${p.host ?? ""} 的 DNS 记录，查询可能超时。稍后再重新检查。`,
   "sentence.trace.address.noStatus": (p: P) =>
     `${p.route ?? ""} 的状态中还没有地址，无法和域名的地址比对。`,
   "sentence.trace.address.unresolved": (p: P) =>
@@ -434,13 +439,13 @@ export const serverZhCn = {
   "sentence.trace.address.elsewhere": (p: P) =>
     `域名指向的地址不是 ${p.route ?? ""} 的。如果集群前面有 CDN 或代理服务器，响应的会是 CDN 或代理服务器的地址。`,
   "sentence.trace.controller.classesUnreadable": (p: P) =>
-    `无法读取集群的 IngressClass，所以无法判断哪个控制器负责 ${p.route ?? ""}。`,
+    `IngressClass 读取失败，看不出哪个控制器负责 ${p.route ?? ""}。刷新后重试。`,
   "sentence.trace.controller.classMissing": (p: P) =>
     `${p.route ?? ""} 指定的 IngressClass ${p.class ?? ""} 在集群中不存在。`,
   "sentence.trace.controller.unreadable": (p: P) =>
-    `无法读取集群的组件，所以无法判断 ${p.route ?? ""} 的 Ingress 控制器是否在运行。`,
+    `组件列表读取失败，看不出 ${p.route ?? ""} 的 Ingress 控制器是否在运行。刷新后重试。`,
   "sentence.trace.controller.notRecognised": (p: P) =>
-    `无法识别负责 ${p.route ?? ""} 的 Ingress 控制器${!p.controller || p.controller === "none" ? "" : ` ${p.controller ?? ""}`}，所以无法判断控制器是否在运行。`,
+    `Zeabur 开源版不认识 ${p.route ?? ""} 使用的 Ingress 控制器${!p.controller || p.controller === "none" ? "" : ` ${p.controller ?? ""}`}，所以这里没有它的运行状态。`,
   "sentence.trace.controller.ok": (p: P) => `Ingress 控制器 ${p.workload ?? ""} 有就绪的副本。`,
   "sentence.trace.controller.down": (p: P) =>
     `Ingress 控制器 ${p.workload ?? ""} 没有就绪的副本，所以没有任何组件处理 ${p.route ?? ""}。`,
@@ -455,19 +460,19 @@ export const serverZhCn = {
   "sentence.trace.certificate.pending": (p: P) =>
     `${p.host ?? ""} 的证书 ${p.certificate ?? ""} 尚未返回签发结果。`,
   "sentence.trace.certificate.unreadable": (p: P) =>
-    `无法读取项目的机密变量，所以无法检查机密变量 ${p.secret ?? ""} 中 ${p.host ?? ""} 的证书。`,
+    `项目的机密变量读取失败，没有检查 ${p.secret ?? ""} 里 ${p.host ?? ""} 的证书。刷新后重试。`,
   "sentence.trace.certificate.notChecked": (p: P) =>
-    `机密变量 ${p.secret ?? ""} 存在，但没有检查里面是否有 ${p.host ?? ""} 的有效证书。`,
+    `${p.host ?? ""} 的证书来自机密变量 ${p.secret ?? ""}。在浏览器打开域名，就能看到证书的到期日。`,
   "sentence.trace.certificate.secretMissing": (p: P) =>
-    `${p.route ?? ""} 指定机密变量 ${p.secret ?? ""} 为 ${p.host ?? ""} 的证书来源，但项目中没有这个机密变量。控制器可能改用默认证书。无法确认实际使用的是哪一张。`,
+    `项目里没有 ${p.route ?? ""} 需要的机密变量 ${p.secret ?? ""}，浏览器可能会显示证书警告。请指定包含 ${p.host ?? ""} 证书的机密变量。`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `控制器还没报告 ${p.route ?? ""} 最新版本的状态，无法得知是否已生效。`,
+    `控制器还没报告 ${p.route ?? ""} 最新版本的状态。稍后刷新，仍没有结果时，查看这条路由的事件。`,
   "sentence.trace.route.ok": (p: P) => `控制器已返回 ${p.route ?? ""} 的地址。`,
   "sentence.trace.route.accepted": (p: P) => `Gateway 已接受 ${p.route ?? ""}。`,
   "sentence.trace.route.notAccepted": (p: P) =>
     `${p.route ?? ""} 的流量入口报告 ${p.condition ?? ""} ${p.reason ?? ""}，请求无法通过。`,
   "sentence.trace.service.unreadable": (p: P) =>
-    `无法读取项目的私有地址（Service），所以无法检查 ${p.endpoint ?? ""}。`,
+    `项目的私有地址读取失败，没有检查 ${p.endpoint ?? ""}。刷新后重试。`,
   "sentence.trace.service.missing": (p: P) =>
     `找不到名为 ${p.endpoint ?? ""} 的私有地址（Service）。`,
   "sentence.trace.service.portMissing": (p: P) =>
@@ -479,13 +484,13 @@ export const serverZhCn = {
   "sentence.trace.service.ok": (p: P) =>
     `私有地址 ${p.endpoint ?? ""} 把流量转发到 ${p.service ?? ""}。`,
   "sentence.trace.targetPort.unknown": (p: P) =>
-    `无法读取容器，所以没有检查 ${p.endpoint ?? ""} 转发到的端口。`,
+    `容器设置读取失败，没有检查 ${p.endpoint ?? ""} 转发到的端口。刷新后重试。`,
   "sentence.trace.targetPort.notReached": (p: P) =>
     `未检查：流量还没到 ${p.endpoint ?? ""} 的端口就停住了。`,
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} 把流量转发到端口 ${p.targetPort ?? ""}，但容器没有声明这个端口${!p.ports || p.ports === "none" ? "" : `，声明的是 ${p.ports ?? ""}`}。`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `${p.endpoint ?? ""} 把流量转发到端口 ${p.targetPort ?? ""}，但容器没有声明这个端口${!p.ports || p.ports === "none" ? `` : `，声明的是 ${p.ports ?? ""}`}。程序仍可能监听这个端口，因此无法得知是否连得上。`,
+    `${p.endpoint ?? ""} 把流量转发到端口 ${p.targetPort ?? ""}，但容器没有声明这个端口${!p.ports || p.ports === "none" ? "" : `，声明的是 ${p.ports ?? ""}`}。程序监听 ${p.targetPort ?? ""} 才能连接，启动日志通常会写出监听的端口。`,
   "sentence.trace.targetPort.ok": (p: P) => `${p.endpoint ?? ""} 把流量转发到容器声明的端口。`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} 的副本数设为 0。`,
   "sentence.trace.ready.ok": (p: P) =>

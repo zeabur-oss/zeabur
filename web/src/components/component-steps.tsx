@@ -1,5 +1,4 @@
 // What an install or a removal writes, step by step, and its health checks.
-import { useEffect, useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { KubeWarnings } from "@/components/plan/kube-warnings"
@@ -9,7 +8,9 @@ import { YamlBlock } from "@/components/yaml"
 import { useI18n, useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { formatTime } from "@/lib/format"
-import { useNow } from "@/lib/page-visible"
+
+import { progressHealth } from "@/model/component-list"
+import { repeatsUpgrade } from "@/model/component-plan"
 
 const health = {
   pending: "idle",
@@ -18,8 +19,16 @@ const health = {
   failed: "fail",
 } as const
 
+type Summary = { title: string; nameOf: (id: string) => string }
+
 /** The steps in order, then the checks that follow them. */
-export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
+export function ComponentSteps({
+  plan,
+  summary,
+}: {
+  plan: Schemas.ComponentPlan
+  summary?: Summary
+}) {
   const t = useT()
   return (
     <div className="flex flex-col gap-5">
@@ -27,8 +36,8 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
         <h3 className="type-body font-medium text-main">{t("components.steps")}</h3>
         <Sheet>
           <ol className="divide-y divide-v2-border">
-            {plan.steps.map((step) => (
-              <Step key={step.id} step={step} removal={plan.action === "remove"} />
+            {plan.steps.map((step, index) => (
+              <Step key={step.id} index={index} step={step} plan={plan} summary={summary} />
             ))}
           </ol>
         </Sheet>
@@ -38,8 +47,14 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
           <h3 className="type-body font-medium text-main">{t("components.checks")}</h3>
           <Sheet>
             <ul className="divide-y divide-v2-border">
-              {plan.checks.map((check) => (
-                <Check key={`${check.component}/${check.name}`} check={check} />
+              {plan.checks.map((check, index) => (
+                <Check
+                  key={`${check.component}/${check.name}`}
+                  check={check}
+                  index={index}
+                  plan={plan}
+                  summary={summary}
+                />
               ))}
             </ul>
           </Sheet>
@@ -49,46 +64,65 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
   )
 }
 
-function Step({ step, removal }: { step: Schemas.ComponentStep; removal: boolean }) {
+/** Several steps of one component have the same name, so the release tells them apart. */
+function stepName(step: Schemas.ComponentStep, plan: Schemas.ComponentPlan, summary?: Summary) {
+  const { component, release } = step
+  const alone = plan.steps.filter((other) => other.component === component).length === 1
+  const name = summary?.nameOf(component) ?? component
+  return release === component || (summary && alone) ? [name] : [name, release]
+}
+
+function Step({
+  index,
+  step,
+  plan,
+  summary,
+}: {
+  index: number
+  summary?: Summary
+  step: Schemas.ComponentStep
+  plan: Schemas.ComponentPlan
+}) {
   const t = useT()
+  const current = summary && plan.progress.step === step.id && !plan.progress.check
   return (
     <li className="flex flex-col gap-2 px-5 py-3 type-body">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="min-w-0 font-medium break-words text-main" translate="no">
-          {step.component}
-          {step.component === step.release ? null : t("common.sep") + step.release}
+          {summary ? `${index + 1}. ` : null}
+          {stepName(step, plan, summary).join(t("common.sep"))}
         </span>
-        <StatusPill health={health[step.state]} size="sm">
-          {t(`components.state.${step.state}`)}
+        <StatusPill
+          health={current ? progressHealth[plan.progress.verdict] : health[step.state]}
+          size="sm"
+        >
+          {current ? summary.title : t(`components.state.${step.state}`)}
         </StatusPill>
       </div>
-      {step.message ? (
+      {summary ? null : <StepDetails step={step} plan={plan} />}
+    </li>
+  )
+}
+
+function StepDetails({ step, plan }: { step: Schemas.ComponentStep; plan: Schemas.ComponentPlan }) {
+  return (
+    <>
+      {step.message && !repeatsUpgrade(plan, step) ? (
         <p className="type-meta text-pretty break-words text-destructive">{step.message}</p>
       ) : null}
-      <StepProgress step={step} removal={removal} />
+      <WaitsFor awaited={step.waitsFor} />
       {step.chart ? <ChartState chart={step.chart} /> : null}
       <ul className="flex flex-col gap-1 text-secondary">
         {step.writes.map((write) => (
           <StepWrite
             key={`${write.namespace ?? ""}/${write.kind}/${write.name}`}
             write={write}
-            removal={removal}
+            removal={plan.action === "remove"}
           />
         ))}
       </ul>
-    </li>
+    </>
   )
-}
-
-/** The objects helm-controller installs and removes a chart with. */
-const ofChart = new Set(["HelmChart", "Job"])
-
-function StepProgress({ step, removal }: { step: Schemas.ComponentStep; removal: boolean }) {
-  const t = useT()
-  if (!step.waitsFor || !ofChart.has(step.waitsFor.kind))
-    return <WaitsFor awaited={step.waitsFor} />
-  const key = removal ? "components.removingChart" : "components.installingChart"
-  return <p className="type-meta break-words text-secondary">{t(key, step.release)}</p>
 }
 
 /** The object that a step or check in progress waits for. */
@@ -97,7 +131,16 @@ function WaitsFor({ awaited }: { awaited?: Schemas.Awaited | null }) {
   if (!awaited) return null
   return (
     <p className="type-meta break-words text-secondary">
-      {t("components.waitsFor", awaited.name ?? kindName(t, awaited.kind))}
+      {t(
+        "components.waitsFor",
+        [
+          kindName(t, awaited.kind),
+          [awaited.namespace, awaited.name].filter(Boolean).join("/"),
+          awaited.reason,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      )}
     </p>
   )
 }
@@ -199,37 +242,45 @@ function ReleaseStatus({ release }: { release: Schemas.HelmRecord }) {
   )
 }
 
-/** A check's timeout counts from when it starts to wait: a component's checks start once its own
- * steps are ready, while the steps after it still wait. */
-function Check({ check }: { check: Schemas.ComponentCheck }) {
+function Check({
+  check,
+  index,
+  plan,
+  summary,
+}: {
+  index: number
+  plan: Schemas.ComponentPlan
+  summary?: Summary
+  check: Schemas.ComponentCheck
+}) {
   const t = useT()
-  const waiting = check.state === "waiting"
-  const [waitingSince, setWaitingSince] = useState<number>()
-  useEffect(() => {
-    if (waiting && waitingSince === undefined) setWaitingSince(Date.now())
-  }, [waiting, waitingSince])
-  const now = useNow(5_000, waiting)
-  const late =
-    waiting && waitingSince !== undefined && now - waitingSince > check.timeoutSeconds * 1000
+  const current = summary && plan.progress.check === `${check.component}/${check.name}`
   return (
     <li className="flex flex-col gap-1 px-5 py-3">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 type-mono" translate="no">
-          {check.name}
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="min-w-0 flex-1 break-words" translate="no">
+          {summary ? `${index + 1}. ${summary.nameOf(check.component)}` : check.name}
         </span>
-        <StatusPill health={health[check.state]} size="sm">
-          {t(`components.state.${check.state}`)}
+        <StatusPill
+          health={current ? progressHealth[plan.progress.verdict] : health[check.state]}
+          size="sm"
+        >
+          {current ? summary.title : t(`components.state.${check.state}`)}
         </StatusPill>
       </div>
-      {check.message ? (
-        <p className="type-meta text-pretty break-words text-destructive" translate="no">
-          {check.message}
-        </p>
-      ) : null}
-      <WaitsFor awaited={check.waitsFor} />
-      {late || check.state === "failed" ? (
-        <p className="type-meta text-pretty text-secondary">{check.advice}</p>
-      ) : null}
+      {summary ? null : (
+        <>
+          {check.message ? (
+            <p className="type-meta text-pretty break-words text-destructive" translate="no">
+              {check.message}
+            </p>
+          ) : null}
+          <WaitsFor awaited={check.waitsFor} />
+          {check.state === "failed" ? (
+            <p className="type-meta text-pretty text-secondary">{check.advice}</p>
+          ) : null}
+        </>
+      )}
     </li>
   )
 }

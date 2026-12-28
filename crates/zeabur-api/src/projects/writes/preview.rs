@@ -108,6 +108,9 @@ pub struct Rollout {
     pub strategy: Option<String>,
     /// Its strategy allows a moment with no pod serving (on a node, for a DaemonSet).
     pub downtime: bool,
+    /// The container that serves has a readiness probe, for a roll.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness_probe: Option<bool>,
     /// The pod template fields that change, at most ten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<String>,
@@ -305,6 +308,24 @@ pub(crate) fn strategy(
     })
 }
 
+/// Whether `container` of a workload has a readiness probe. Without a name, it is the container
+/// that serves: the first with a port, or the first when none declares one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn has_readiness(object: &Value, container: Option<&str>) -> Result<bool, ReadError> {
+    let containers = list_at::<Container>(object, "/spec/template/spec/containers")?;
+    let serving = || {
+        containers
+            .iter()
+            .find(|c| c.ports.as_ref().is_some_and(|ports| !ports.is_empty()))
+            .or_else(|| containers.first())
+    };
+    let found = container.map_or_else(serving, |name| containers.iter().find(|c| c.name == name));
+    Ok(found.is_some_and(|c| c.readiness_probe.is_some()))
+}
+
 /// The services that a changed command can take down: their old pods stop before the new ones
 /// run, or do not wait until the new ones work.
 pub(super) fn unproven_commands(
@@ -336,10 +357,7 @@ pub(super) fn unproven_commands(
         let (Some(rollout), Some(after)) = (rolls, after) else {
             continue;
         };
-        let checked = list_at::<Container>(after, "/spec/template/spec/containers")?
-            .iter()
-            .filter(|c| container.as_ref().is_none_or(|name| *name == c.name))
-            .any(|c| c.readiness_probe.is_some());
+        let checked = has_readiness(after, container.as_deref())?;
         let reason = if rollout.downtime {
             CommandUnprovenReason::StopsFirst
         } else if checked {
@@ -385,6 +403,7 @@ fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
             replicas: replicas(after)?,
             strategy: None,
             downtime: false,
+            readiness_probe: None,
             fields: Vec::new(),
         };
         match (before, after, &object.write) {
@@ -403,6 +422,7 @@ fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
                     rollout.downtime = downtime;
                     rollout.fields = template_fields(object);
                     rollout.strategy = kind;
+                    rollout.readiness_probe = Some(has_readiness(after, None)?);
                 }
                 if from != rollout.replicas {
                     rollout.actions.push(RolloutAction::Scale);
@@ -426,6 +446,7 @@ fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
                         replicas: None,
                         strategy: None,
                         downtime: false,
+                        readiness_probe: None,
                         fields: Vec::new(),
                     })
                     .actions

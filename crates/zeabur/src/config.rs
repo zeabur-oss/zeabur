@@ -4,6 +4,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use secrecy::SecretString;
 use secrecy::zeroize::Zeroizing;
@@ -11,6 +12,7 @@ use zeabur_api::sealing::PlanKey;
 use zeabur_auth::client::ExtraRoots;
 use zeabur_auth::session::Limits;
 use zeabur_auth::url::BaseUrl;
+use zeabur_http::PrivateHost;
 
 /// Kubernetes made simple and secure by default: the in-cluster server.
 ///
@@ -69,8 +71,7 @@ pub(crate) struct Args {
     /// Zeabur Catalog installs VictoriaMetrics.
     #[arg(long, env = "ZEABUR_METRICS_SERVICE", default_value = "")]
     pub(crate) metrics_service: String,
-    /// The log store log history is read from when Zeabur has no Zeabur Proxy: a Service port
-    /// serving VictoriaLogs' HTTP API, as `namespace/name:port`. Empty: where Zeabur Catalog
+    /// The VictoriaLogs Service port, as `namespace/name:port`. Empty: where Zeabur Catalog
     /// installs VictoriaLogs.
     #[arg(long, env = "ZEABUR_LOGS_SERVICE", default_value = "")]
     pub(crate) logs_service: String,
@@ -88,6 +89,9 @@ pub(crate) struct Args {
     /// URL is HTTP only.
     #[arg(long, env = "ZEABUR_CLUSTER_ISSUER", default_value = "")]
     pub(crate) cluster_issuer: String,
+    /// Extra private hosts the panel may contact, comma-separated. Use host:port or host for 443.
+    #[arg(long, env = "ZEABUR_ALLOWED_PRIVATE_HOSTS", value_delimiter = ',')]
+    pub(crate) allowed_private_hosts: Vec<String>,
     /// The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
     /// service deployed from Git runs `<registry>/<project>/<service>`. Empty: services are not
     /// deployed from Git.
@@ -112,8 +116,7 @@ pub(crate) struct Args {
     /// The namespace all tools pods go in. Only Zeabur's own service account uses it.
     #[arg(long, env = "ZEABUR_TERMINAL_NAMESPACE", default_value = zeabur_api::settings::TERMINAL_NAMESPACE)]
     pub(crate) terminal_namespace: String,
-    /// A file with Zeabur's own service account token, which may use pods in
-    /// `--terminal-namespace` only. Empty: no tools pods.
+    /// The server's projected ServiceAccount token.
     #[arg(long, env = "ZEABUR_TERMINAL_TOKEN_FILE", default_value = "")]
     pub(crate) terminal_token_file: String,
     /// Minutes a tools pod may run at most.
@@ -128,14 +131,6 @@ pub(crate) struct Args {
     /// The tools container's limits, as `cpu=1,memory=512Mi`. Empty: these.
     #[arg(long, env = "ZEABUR_TOOLS_LIMITS", default_value = "")]
     pub(crate) tools_limits: String,
-    /// Zeabur Proxy, for log and usage history, as `https://host[:port]`. Empty: there is no log
-    /// history, and usage history is read from the store directly.
-    #[arg(long, env = "ZEABUR_PROXY_URL", default_value = "")]
-    pub(crate) proxy_url: String,
-    /// A PEM file of the certificate authorities that sign Zeabur Proxy's certificate; the only
-    /// ones trusted for it. Required with `--proxy-url`.
-    #[arg(long, env = "ZEABUR_PROXY_CA_FILE")]
-    pub(crate) proxy_ca_file: Option<PathBuf>,
     /// Join the experience program (docs/reference/telemetry.mdx). As an environment variable,
     /// `true` or `false`. `DO_NOT_TRACK` turns it off.
     #[arg(long, env = "ZEABUR_TELEMETRY_ENABLED")]
@@ -171,7 +166,7 @@ pub(crate) struct Config {
     pub(crate) plan_key: PlanKey,
     pub(crate) limits: Limits,
     pub(crate) settings: zeabur_api::Settings,
-    pub(crate) proxy: Option<crate::proxy::Proxy>,
+    pub(crate) allowed_private_hosts: Arc<[PrivateHost]>,
 }
 
 fn session_seconds(text: &str) -> Result<i64, String> {
@@ -278,16 +273,11 @@ impl Args {
                     .map_err(|e| format!("--account-url: {e}"))?,
             );
         }
+        if !self.terminal_token_file.is_empty() {
+            settings.token_file = Some(self.terminal_token_file.clone().into());
+        }
         terminal(self, &mut settings.terminal)?;
-        let proxy = match (self.proxy_url.as_str(), &self.proxy_ca_file) {
-            ("", None) => None,
-            ("", Some(_)) => return Err("--proxy-ca-file needs --proxy-url".to_owned()),
-            (_, None) => return Err("--proxy-url needs --proxy-ca-file".to_owned()),
-            (url, Some(path)) => Some(
-                crate::proxy::Proxy::new(url, &read(path, "--proxy-ca-file")?)
-                    .map_err(|e| format!("--proxy-url, --proxy-ca-file: {e}"))?,
-            ),
-        };
+
         Ok(Config {
             public_url,
             issuer,
@@ -296,8 +286,8 @@ impl Args {
             client_secret: SecretString::from(secret),
             plan_key,
             limits: self.session_limits()?,
+            allowed_private_hosts: settings.allowed_private_hosts(&self.allowed_private_hosts)?,
             settings,
-            proxy,
         })
     }
 }
@@ -381,9 +371,6 @@ fn terminal(
         ));
     }
     args.terminal_namespace.clone_into(&mut terminal.namespace);
-    if !args.terminal_token_file.is_empty() {
-        terminal.token_file = Some(args.terminal_token_file.clone().into());
-    }
     if args.tools_deadline_minutes == 0 {
         return Err("--tools-deadline-minutes must be at least 1".to_owned());
     }
@@ -473,6 +460,9 @@ pub(crate) fn catalog_url(text: &str) -> Result<String, String> {
     let url: axum::http::Uri = text.parse().map_err(|e| format!("--catalog-url: {e}"))?;
     if url.scheme_str() != Some("https") || url.host().is_none() {
         return Err("--catalog-url: must be an https:// URL".to_owned());
+    }
+    if url.query().is_some() || !url.path().trim_end_matches('/').ends_with("/v4") {
+        return Err("--catalog-url: use the Catalog address ending in /v4/".to_owned());
     }
     Ok(if text.ends_with('/') {
         text.to_owned()
@@ -629,7 +619,7 @@ mod tests {
         assert_eq!(terminal.tools_image, zeabur_api::settings::TOOLS_IMAGE);
         assert_eq!(terminal.namespace, "ops-terminals");
         assert_eq!(
-            terminal.token_file.as_deref(),
+            config.settings.token_file.as_deref(),
             Some(Path::new("/var/run/zeabur/terminal-token/token"))
         );
         assert_eq!(terminal.tools_deadline_seconds, 600);
@@ -643,15 +633,61 @@ mod tests {
         let files = Files::new("catalog-url");
         let config = args(&files, &["--template-fetch", "false"]).unwrap();
         assert!(!config.settings.template_fetch);
-        let config = args(&files, &["--catalog-url", "https://catalog.mirror.svc/v1"]).unwrap();
+        let config = args(&files, &["--catalog-url", "https://catalog.mirror.svc/v4"]).unwrap();
         assert_eq!(
             config.settings.catalog_url,
-            "https://catalog.mirror.svc/v1/"
+            "https://catalog.mirror.svc/v4/"
         );
-        for url in ["catalog.example.com", "http://catalog.mirror.svc/v1/"] {
+        for url in [
+            "catalog.example.com",
+            "https://catalog.mirror.svc/old/",
+            "https://catalog.mirror.svc/old/?next=/v4/",
+            "https://v4/",
+            "http://catalog.mirror.svc/v4/",
+        ] {
             let error = args(&files, &["--catalog-url", url]).unwrap_err();
             assert!(error.starts_with("--catalog-url:"), "{error}");
         }
+    }
+
+    #[test]
+    fn each_startup_setting_declares_its_host_and_port() {
+        let files = Files::new("private-hosts");
+        for (flag, value, host) in [
+            (
+                "--allowed-private-hosts",
+                "registry.internal, 10.0.0.5:5000",
+                "10.0.0.5:5000",
+            ),
+            ("--build-registry", "zot.zot.svc:5000/", "zot.zot.svc:5000"),
+            ("--metrics-service", "ops/prom:9090", "prom.ops.svc:9090"),
+            ("--logs-service", "ops/logs:9428", "logs.ops.svc:9428"),
+            (
+                "--catalog-url",
+                "https://mirror.svc:8443/v4/",
+                "mirror.svc:8443",
+            ),
+        ] {
+            let config = args(&files, &[flag, value]).unwrap();
+            assert!(
+                config
+                    .allowed_private_hosts
+                    .contains(&host.parse().unwrap()),
+                "{flag}"
+            );
+        }
+        let config = args(&files, &["--metrics-service", "ops/prom:web"]).unwrap();
+        assert!(
+            !config
+                .allowed_private_hosts
+                .contains(&"prom.ops.svc".parse().unwrap())
+        );
+        let error = args(
+            &files,
+            &["--allowed-private-hosts", "https://registry.internal"],
+        )
+        .unwrap_err();
+        assert!(error.starts_with("--allowed-private-hosts:"), "{error}");
     }
 
     #[test]
@@ -809,37 +845,6 @@ qkDcEXA7cf4S+NsEneg=
         );
         let both = args(&files, &["--extra-ca-file", &ca, "--issuer-ca-file", &ca]).unwrap();
         assert_eq!(both.issuer_ca.len(), 2);
-    }
-
-    #[test]
-    fn zeabur_proxy_takes_an_https_origin_and_its_ca() {
-        let files = Files::new("proxy");
-        assert!(args(&files, &[]).unwrap().proxy.is_none());
-        let ca = files.write("ca.crt", CA.as_bytes());
-        let url = "https://zeabur-proxy.zeabur.svc";
-        assert!(
-            args(&files, &["--proxy-url", url, "--proxy-ca-file", &ca])
-                .unwrap()
-                .proxy
-                .is_some()
-        );
-        for (flags, starts) in [
-            (vec!["--proxy-url", url], "--proxy-url needs"),
-            (vec!["--proxy-ca-file", &ca], "--proxy-ca-file needs"),
-            (
-                vec!["--proxy-url", "http://zeabur-proxy", "--proxy-ca-file", &ca],
-                "--proxy-url, --proxy-ca-file:",
-            ),
-        ] {
-            let error = args(&files, &flags).unwrap_err();
-            assert!(error.starts_with(starts), "{error}");
-        }
-        let none = files.write("none.crt", b"not a certificate\n");
-        let error = args(&files, &["--proxy-url", url, "--proxy-ca-file", &none]).unwrap_err();
-        assert!(
-            error.starts_with("--proxy-url, --proxy-ca-file:"),
-            "{error}"
-        );
     }
 
     #[test]

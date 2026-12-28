@@ -251,6 +251,7 @@ impl GitHub<'_> {
         }
         #[derive(Deserialize)]
         struct Page {
+            total_count: usize,
             repositories: Vec<Repository>,
         }
         #[derive(Serialize)]
@@ -276,7 +277,10 @@ impl GitHub<'_> {
             .await?;
         let mut out = Vec::new();
         for page in 1..=PAGES {
-            let Page { repositories } = self
+            let Page {
+                total_count,
+                repositories,
+            } = self
                 .expect(
                     http::Method::GET,
                     &format!("/installation/repositories?per_page=100&page={page}"),
@@ -285,14 +289,17 @@ impl GitHub<'_> {
                     200,
                 )
                 .await?;
-            let last = repositories.len() < 100;
+            let short = repositories.len() < 100;
             out.extend(repositories);
-            if last {
+            if out.len() == total_count {
+                out.sort_by(|a, b| a.full_name.cmp(&b.full_name));
+                return Ok(out);
+            }
+            if short || out.len() > total_count {
                 break;
             }
         }
-        out.sort_by(|a, b| a.full_name.cmp(&b.full_name));
-        Ok(out)
+        Err("GitHub did not return the full repository list. Select fewer repositories for the installation and try again.".to_owned())
     }
 
     /// The `Dockerfile` in `folder` of a public repository on `branch` (empty: the default one),

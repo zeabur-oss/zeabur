@@ -218,13 +218,13 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.port_forward(namespace, pod, port)
     }
 
-    fn reveal_secret<'a>(
+    fn reveal_versioned_secret<'a>(
         &'a self,
         namespace: &'a str,
         name: &'a str,
-    ) -> Answer<'a, BTreeMap<String, Vec<u8>>> {
+    ) -> Answer<'a, crate::port::RevealedSecret> {
         self.note(format!("reveal_secret {namespace}/{name}"));
-        self.inner.reveal_secret(namespace, name)
+        self.inner.reveal_versioned_secret(namespace, name)
     }
 
     fn request_token<'a>(

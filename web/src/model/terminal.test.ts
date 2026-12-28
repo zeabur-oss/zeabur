@@ -1,11 +1,12 @@
 import { describe, test, expect } from "bun:test"
 
-import type { Problem } from "@/api/client"
+import { ApiError, type Problem } from "@/api/client"
 import {
   nextState,
   parseFrame,
   terminalUrl,
   toolsTerminalUrl,
+  toolsLauncher,
   type TerminalEvent,
   type TerminalState,
 } from "@/model/terminal"
@@ -29,6 +30,30 @@ const refused: Problem = {
   fix: "Ask a cluster administrator for access.",
   denied: { verb: "get", group: "", resource: "pods/exec", name: "web-1", namespace: "shop" },
 }
+
+test("a failed tools check leaves the start available for a fresh check", () => {
+  expect(toolsLauncher({ available: false, unavailable: "unavailable" }, null).ready).toBe(true)
+  expect(toolsLauncher(undefined, new Error("offline")).ready).toBe(true)
+})
+
+test("only a confirmed tools refusal explains why the launcher is closed", () => {
+  expect(toolsLauncher({ available: true }, null).ready).toBe(true)
+  expect(toolsLauncher({ available: false }, null)).toEqual({ ready: false, offered: false })
+  expect(toolsLauncher(undefined, null).ready).toBe(false)
+  expect(toolsLauncher({ available: false, unavailable: "disabled-by-admin" }, null)).toEqual({
+    ready: false,
+    offered: true,
+    notice: { title: "tools.off", text: "tools.askAdmin" },
+  })
+  expect(
+    toolsLauncher({ available: false, unavailable: "disabled-by-admin" }, null, true).notice,
+  ).toEqual({ title: "tools.offAdmin", text: "tools.turnOn" })
+  expect(toolsLauncher(undefined, new ApiError(403, refused))).toEqual({
+    ready: false,
+    offered: false,
+    notice: { title: "tools.denied" },
+  })
+})
 
 describe("terminal states", () => {
   test("ready opens the terminal; exit ends it and the close after it changes nothing", () => {

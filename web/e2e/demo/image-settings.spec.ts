@@ -8,7 +8,10 @@ const readable = "This image can be read."
 
 async function review(page: Page) {
   const response = page.waitForResponse("**/projects/shop/plan")
-  await page.getByRole("button", { name: "Review changes" }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   const plan = await response
   expect(plan.status()).toBe(200)
   return { sent: plan.request().postDataJSON().changes, body: await plan.text() }
@@ -19,6 +22,20 @@ async function apply(page: Page) {
   await dialog.getByRole("button", { name: /^(Apply|Create)\b/ }).click()
   await expect(dialog).toBeHidden()
 }
+
+test("changing the web version clears /tmp without another confirmation", async ({ page }) => {
+  await page.goto(`${web}?tab=settings#images`)
+  const version = page.locator("#images").getByRole("textbox", { name: "Version" })
+  await version.fill("9.0.1")
+  const bar = page.locator("[data-slot=draft-bar]")
+  await expect(bar).toContainText("Files in /tmp aren't kept.")
+  const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
+  await bar.getByRole("button", { name: "Apply", exact: true }).click()
+  expect((await applied).ok()).toBe(true)
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await page.reload()
+  await expect(version).toHaveValue("9.0.1")
+})
 
 test("type a new version and add a registry login, then remove it", async ({ page }) => {
   await page.goto(web)

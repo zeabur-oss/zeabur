@@ -296,7 +296,7 @@ test("a kept image file can be restored at phone width", async ({ page }) => {
   const review = dialog(page, "Keep /app/package.json")
   await expect(review).toContainText("can't change it")
   await expect(review).toContainText("You can restore the original file in Files")
-  await expect(review).toContainText("one at a time")
+  await expect(review).toContainText("stay online while replicas are replaced")
   await expect(review).toContainText("password or key")
   await review.getByRole("button", { name: "Save and keep" }).click()
   await expect(page.getByText("Applied", { exact: true })).toBeVisible()
@@ -337,7 +337,9 @@ test("a stopped service can keep a secret without showing its contents", async (
   await page.keyboard.press("End")
   await page.keyboard.press("Enter")
   const review = dialog(page, "Keep /app/token")
-  await expect(review).toContainText("whether the image has a file")
+  await expect(review).toContainText(
+    "Files in the image can't be read while the service is stopped",
+  )
   await expect(review).toContainText("You can delete the file in Files")
   await expect(review).not.toContainText("keep-me-private")
   await review.getByRole("button", { name: "Save as a secret" }).click()
@@ -456,6 +458,95 @@ test("a secret's file shows only on request", async ({ page }) => {
   await expect(panel(page).getByRole("link", { name: /Download/ })).toHaveCount(0)
   await panel(page).getByRole("button", { name: "Show contents" }).last().click()
   await expect(panel(page).getByText("BEGIN DEMO")).toBeVisible()
+})
+
+test("an unavailable secret key stays out of the editor after reveal", async ({ page }) => {
+  await page.route("**/objects/core/v1/secrets/web-certs", async (route) => {
+    const response = await route.fetch()
+    const object = await response.json()
+    await route.fulfill({ response, json: { ...object, secretData: {} } })
+  })
+  await page.goto(`${web}?tab=files&path=/app/certs&file=client.key`)
+  await expect(panel(page).getByText("The contents are hidden")).toBeVisible()
+  await panel(page).getByRole("button", { name: "Show contents" }).last().click()
+  await expect(panel(page).getByText(/Couldn’t read the contents or their version/)).toBeVisible()
+  await expect(panel(page).getByRole("textbox", { name: /^Contents/ })).toBeHidden()
+  await expect(panel(page).getByRole("button", { name: "Review changes" })).toBeHidden()
+})
+
+test("restoring the saved text leaves nothing to review", async ({ page }) => {
+  await page.goto(`${web}?tab=files&path=/app/config&file=app.yaml`)
+  const contents = panel(page).getByRole("textbox", { name: /^Contents/ })
+  const review = panel(page).getByRole("button", { name: "Review changes" })
+  await contents.press("x")
+  await expect(review).toBeEnabled()
+  await contents.press("Backspace")
+  await expect(review).toBeHidden()
+})
+
+test("a secret file keeps the version another editor saved before review", async ({ page }) => {
+  const edit = async (tab: Page, value: string) => {
+    await tab.goto(`${web}?tab=files&path=/app/certs&file=client.key`)
+    await panel(tab).getByRole("button", { name: "Show contents" }).last().click()
+    const contents = panel(tab).getByRole("textbox", { name: /^Contents/ })
+    await expect(contents).toContainText("BEGIN DEMO")
+    await contents.fill(value)
+  }
+  const review = (tab: Page) => panel(tab).getByRole("button", { name: "Review changes" })
+  await edit(page, "first draft")
+  const other = await page.context().newPage()
+  await edit(other, "saved later")
+  await review(other).click()
+  const dialogBox = dialog(other, /web-certs/)
+  await expect(dialogBox).toContainText("client.key")
+  await expect(dialogBox).not.toContainText("saved later")
+  await dialogBox.getByRole("button", { name: /^Save/ }).click()
+  await expect(other.getByText("Applied", { exact: true })).toBeVisible()
+  await review(page).click()
+  await expect(page.getByText(/A newer version was saved/).first()).toBeVisible()
+  const response = await page.request.get("/api/v1/projects/shop/objects/core/v1/secrets/web-certs")
+  expect((await response.json()).secretData["client.key"]).toBe(btoa("saved later"))
+})
+
+test("typing on while a secret file is saved leaves edits that can be saved too", async ({
+  page,
+}) => {
+  await page.goto(`${web}?tab=files&path=/app/certs&file=client.key`)
+  await panel(page).getByRole("button", { name: "Show contents" }).last().click()
+  const contents = panel(page).getByRole("textbox", { name: /^Contents/ })
+  const review = panel(page).getByRole("button", { name: "Review changes" })
+  await contents.fill("first")
+  await review.click()
+  let release = () => {}
+  const typed = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route("**/apply", async (route) => {
+    await typed
+    await route.continue()
+  })
+  await page.getByRole("dialog").getByRole("button", { name: /^Save/ }).click()
+  await contents.fill("first and more")
+  let answer = () => {}
+  const asked = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await page.route("**/objects/core/v1/secrets/web-certs", async (route) => {
+    await asked
+    await route.continue()
+  })
+  release()
+  await expect(said(page, "Applied")).toBeVisible()
+  await expect(review).toBeDisabled()
+  await expect(contents).toBeEditable()
+  answer()
+  await review.click()
+  const next = dialog(page, /web-certs/)
+  await expect(next).toContainText("client.key")
+  await next.getByRole("button", { name: /^Save/ }).click()
+  await expect(review).toBeHidden()
+  const response = await page.request.get("/api/v1/projects/shop/objects/core/v1/secrets/web-certs")
+  expect((await response.json()).secretData["client.key"]).toBe(btoa("first and more"))
 })
 
 test("the terminal opens in the folder, with the command still to be sent", async ({ page }) => {

@@ -37,7 +37,7 @@ description: 在叢集設定改叢集名稱、登入設定、新服務的網域�
 
 ## 選擇用量歷史的來源
 
-服務的**用量**圖表和磁碟用量，從一個支援 Prometheus HTTP API 的儲存服務讀取。Zeabur 開源版會先確認每個人的 Kubernetes 權限，再讀取指標儲存服務。伺服器目前的 CPU 和記憶體用量則透過 Kubernetes API 從 metrics-server 讀取。開啟 Zeabur Proxy 時，服務的用量歷史改由 Proxy 讀取預設的儲存服務，專案成員只看得到自己專案的指標。
+服務的**用量**圖表和磁碟用量來自支援 Prometheus HTTP API 的指標儲存服務。伺服器目前的 CPU 和記憶體用量則來自 metrics-server。若要讓成員查看自己專案的歷史紀錄，在 Helm 的 `metricsStore.service` 指定服務和連接埠號碼，例如 `monitoring/prometheus:9090`。
 
 預設是 Zeabur 開源版推薦的 VictoriaMetrics：`observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`。要改用其他儲存服務，到**叢集** → **設定** → **用量歷史的來源**按**編輯**，選擇**自己的 Prometheus 或 VictoriaMetrics**，在**服務位址**填入儲存服務的 Service，格式是 `namespace/name:port`。按**儲存變更**後，這一列會顯示目前的位址，有問題時則寫出原因：
 
@@ -47,7 +47,7 @@ description: 在叢集設定改叢集名稱、登入設定、新服務的網域�
 | **找不到**這個位址 | 沒有這個 Service。 |
 | 這個位址**沒有回應** | Service 存在，但沒有回應 Prometheus API 的查詢。編輯時會看到錯誤訊息。 |
 
-能直接讀取儲存服務的人，就能看到所有專案的指標，所以只開放給可以檢視整個叢集的人。改用其他儲存服務後，Zeabur Proxy 不會讀取新的儲存服務，專案成員就看不到用量歷史，只剩能直接讀取的人看得到。選擇**叢集裡的 VictoriaMetrics**就回到預設。
+在**設定**另選儲存服務後，只有能讀取整個儲存服務的人看得到歷史紀錄。這項權限涵蓋所有專案的指標。選擇**叢集裡的 VictoriaMetrics**，就會回到安裝時指定的儲存服務，成員也能依專案權限檢視歷史紀錄。
 
 ## 設定新服務的網域
 

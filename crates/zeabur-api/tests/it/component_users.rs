@@ -161,6 +161,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn local_path_uses_the_provisioner_of_its_release_not_the_distributions() {
+        let cluster = cluster(Vec::new());
+        let id = "local-path-provisioner";
+        let class = |name: &str, provisioner: &str, namespace: &str| {
+            serde_json::from_value(json!({"metadata": {"name": name, "annotations": {
+                "meta.helm.sh/release-name": id, "meta.helm.sh/release-namespace": namespace
+            }}, "provisioner": provisioner}))
+            .unwrap()
+        };
+        cluster.update(|s| {
+            s.storage_classes = Some(vec![class(
+                "local-path",
+                "rancher.io/local-path",
+                "kube-system",
+            )]);
+            s.objects.insert(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    namespace: "shop".to_owned(),
+                    persistent_volume_claims: ["local-path", "fast"]
+                        .map(|name| {
+                            serde_json::from_value(
+                                json!({"metadata": {"name": name, "namespace": "shop"},
+                        "spec": {"storageClassName": name}}),
+                            )
+                            .unwrap()
+                        })
+                        .to_vec(),
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let (_, unknown) = users(&cluster, id).await;
+        assert_eq!(unknown, json!({"known": false, "items": []}));
+        cluster.update(|s| {
+            s.storage_classes.as_mut().unwrap().extend([
+                class("first", "example.org/first", id),
+                class("installed", "example.org/custom", id),
+                class("fast", "example.org/custom", "other"),
+            ]);
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            for (name, class, driver) in [
+                ("old", "gone", "example.org/first"),
+                ("other", "first", "rancher.io/local-path"),
+            ] {
+                claims.push(
+                    serde_json::from_value(json!({
+                        "metadata": {"name": name, "namespace": "shop", "annotations": {
+                            "volume.kubernetes.io/storage-provisioner": driver
+                        }},
+                        "spec": {"storageClassName": class}
+                    }))
+                    .unwrap(),
+                );
+            }
+        });
+        let (_, answer) = users(&cluster, id).await;
+        assert_eq!(
+            answer,
+            json!({"known": true, "items": [
+            {"namespace": "shop", "name": "fast", "kind": "PersistentVolumeClaim"},
+            {"namespace": "shop", "name": "old", "kind": "PersistentVolumeClaim"}]})
+        );
+        cluster.update(|s| {
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            claims.retain(|claim| claim.metadata.name.as_deref() == Some("old"));
+            claims.first_mut().unwrap().metadata.annotations = None;
+        });
+        let (_, missing) = users(&cluster, id).await;
+        assert_eq!(missing, json!({"known": false, "items": []}));
+    }
+
+    #[tokio::test]
     async fn no_user_is_not_the_same_as_not_known() {
         let cluster = cluster(Vec::new());
         let (_, none) = users(&cluster, "keda").await;

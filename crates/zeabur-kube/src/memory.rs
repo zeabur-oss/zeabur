@@ -219,6 +219,8 @@ pub struct State {
     pub refused_rights: BTreeSet<String>,
     /// Namespaces whose access review fails, or the empty name for cluster-wide checks.
     pub failed_reviews: BTreeSet<String>,
+    /// Override self access reviews for one test cluster.
+    pub review: Option<for<'a> fn(&'a Denied) -> Answer<'a, bool>>,
     /// The cluster's clock, Unix seconds, from which an issued token's expiry is counted.
     pub now: i64,
     /// The longest a token kube-apiserver issues may last, in seconds
@@ -1538,11 +1540,11 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn reveal_secret<'a>(
+    fn reveal_versioned_secret<'a>(
         &'a self,
         namespace: &'a str,
         name: &'a str,
-    ) -> Answer<'a, BTreeMap<String, Vec<u8>>> {
+    ) -> Answer<'a, crate::port::RevealedSecret> {
         Box::pin(async move {
             let key = format!("{namespace}/{name}");
             let mut state = self.allowed(Some(namespace))?;
@@ -1550,11 +1552,26 @@ impl Cluster for MemoryCluster {
                 return Err(forbidden(&key));
             }
             state.secret_reads += 1;
-            state
+            let values = state
                 .secret_values
                 .get(&key)
                 .cloned()
-                .ok_or_else(|| not_found(&key))
+                .ok_or_else(|| not_found(&key))?;
+            let resource_version = state
+                .objects
+                .get(namespace)
+                .and_then(|objects| {
+                    objects
+                        .secrets
+                        .iter()
+                        .find(|s| s.secret.metadata.name.as_deref() == Some(name))
+                })
+                .and_then(|s| s.secret.metadata.resource_version.clone());
+            drop(state);
+            Ok(crate::port::RevealedSecret {
+                resource_version,
+                values,
+            })
         })
     }
 
@@ -2119,15 +2136,8 @@ impl Cluster for MemoryCluster {
                     return Err(invalid("Secret is immutable"));
                 }
             }
-            // The entry has the time of the patch. The patched fields stay with their manager.
             if let WriteBody::JsonPatch(_) | WriteBody::MergePatch(_) = &request.body {
-                own(
-                    &mut object,
-                    crate::port::FIELD_MANAGER,
-                    "Update",
-                    &json!({}),
-                    state.now,
-                );
+                record_patch(&mut object, crate::port::FIELD_MANAGER, state.now);
             }
             if let WriteBody::Apply(body) = &request.body {
                 own(
@@ -2252,6 +2262,9 @@ impl Cluster for MemoryCluster {
     /// object whose writes are refused ([`State::forbidden_writes`]); admission refusals are
     /// allowed, as on a cluster.
     fn review_access<'a>(&'a self, request: &'a Denied) -> Answer<'a, bool> {
+        if let Some(review) = self.inspect(|state| state.review).flatten() {
+            return review(request);
+        }
         Box::pin(async move {
             let state = self.lock()?;
             let namespace = request.namespace.as_deref();
@@ -2786,6 +2799,32 @@ fn own(object: &mut Value, manager: &str, operation: &str, body: &Value, now: i6
                 || e.get("operation").and_then(Value::as_str) != Some(operation)
         });
         entries.push(entry);
+    }
+}
+
+/// Records the time of a patch on the entry of `manager`. The entry keeps its fields, and the
+/// patched fields stay with their manager.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "managedFields of an object of any kind"
+)]
+fn record_patch(object: &mut Value, manager: &str, now: i64) {
+    let is_update = |e: &&mut Value| {
+        e.get("manager").and_then(Value::as_str) == Some(manager)
+            && e.get("operation").and_then(Value::as_str) == Some("Update")
+    };
+    let time = k8s_openapi::jiff::Timestamp::from_second(now).ok();
+    match object
+        .pointer_mut("/metadata/managedFields")
+        .and_then(Value::as_array_mut)
+        .and_then(|entries| entries.iter_mut().find(is_update))
+        .and_then(Value::as_object_mut)
+    {
+        Some(entry) => {
+            entry.insert("time".to_owned(), json!(time));
+        }
+        None => own(object, manager, "Update", &json!({}), now),
     }
 }
 

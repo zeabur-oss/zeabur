@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus
+data:
+  prometheus.yml: |
+    scrape_configs:
+      - job_name: history
+        scrape_interval: 10s
+        honor_labels: true
+        fallback_scrape_protocol: PrometheusText0.0.4
+        static_configs:
+          - targets: ["localhost:8081"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: prometheus
+  labels: {app: prometheus}
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: prometheus
+      image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+      args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/tmp/data"]
+      volumeMounts:
+        - {name: config, mountPath: /etc/prometheus}
+      readinessProbe:
+        httpGet: {path: /-/ready, port: 9090}
+    - name: samples
+      image: busybox:1.37
+      command: ["httpd", "-f", "-p", "8081", "-h", "/samples"]
+      volumeMounts:
+        - {name: samples, mountPath: /samples}
+  volumes:
+    - name: config
+      configMap: {name: prometheus}
+    - name: samples
+      configMap: {name: samples}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector: {app: prometheus}
+  ports:
+    - port: 9090
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus
+spec:
+  podSelector:
+    matchLabels: {app: prometheus}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: zeabur}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: zeabur}
+      ports:
+        - port: 9090

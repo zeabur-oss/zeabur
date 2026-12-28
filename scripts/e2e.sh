@@ -79,32 +79,30 @@ restarted=$(kubectl -n "$project" get deployment/talker \
   -o jsonpath='{.spec.template.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}')
 [[ -n "$restarted" ]] || { echo "error: deployment/talker was not restarted" >&2; exit 1; }
 
-# --- Zeabur's and Zeabur Proxy's own rights: none beyond what any service account has, except -----
+# --- Zeabur's own rights: none beyond what any service account has, except -----
 # --- Zeabur's pods in the terminal namespace and its catalog ConfigMap -----------------------------
 # kubectl adds no groups to --as; these are the ones a service account's token carries. A name
 # no object has stands for a fresh service account, to which only the cluster's defaults apply.
 groups=(--as-group=system:serviceaccounts "--as-group=system:serviceaccounts:$namespace"
   --as-group=system:authenticated)
 as_fresh=("--as=system:serviceaccount:$namespace:zeabur-e2e-fresh" "${groups[@]}")
-for account in zeabur zeabur-proxy; do
-  as_account=("--as=system:serviceaccount:$namespace:$account" "${groups[@]}")
-  impersonate=$(kubectl auth can-i impersonate users "${as_account[@]}" || true)
-  if [[ "$impersonate" != no ]]; then
-    echo "error: service account $account may impersonate users ($impersonate)" >&2
+as_zeabur=("--as=system:serviceaccount:$namespace:zeabur" "${groups[@]}")
+impersonate=$(kubectl auth can-i impersonate users "${as_zeabur[@]}" || true)
+if [[ "$impersonate" != no ]]; then
+  echo "error: service account zeabur may impersonate users ($impersonate)" >&2
+  exit 1
+fi
+for scope in "$namespace" default "$project" kube-system; do
+  # The server's own Roles in the release namespace.
+  if ! diff -w <(kubectl auth can-i --list -n "$scope" "${as_zeabur[@]}" |
+    rg -v '^configmaps +\[\] +\[zeabur-catalog\] +\[get patch\]' |
+    rg -v '^(logs|metrics)[.]history[.]zeabur[.]com +\[\] +\[\] +\[get\]') \
+    <(kubectl auth can-i --list -n "$scope" "${as_fresh[@]}"); then
+    echo "error: service account zeabur has rights a fresh one lacks (namespace $scope)" >&2
     exit 1
   fi
-  for scope in "$namespace" default "$project" kube-system; do
-    # deploy/chart/zeabur/templates/catalog.yaml
-    if ! diff <(kubectl auth can-i --list -n "$scope" "${as_account[@]}" |
-      rg -v '^configmaps +\[\] +\[zeabur-catalog\] +\[get patch\]') \
-      <(kubectl auth can-i --list -n "$scope" "${as_fresh[@]}"); then
-      echo "error: service account $account has rights a fresh one lacks (namespace $scope)" >&2
-      exit 1
-    fi
-  done
-  echo "service account $account: no rights beyond the defaults"
 done
-as_zeabur=("--as=system:serviceaccount:$namespace:zeabur" "${groups[@]}")
+echo "service account zeabur: only the expected release permissions"
 for right in "create pods" "create pods/exec" "delete pods"; do
   if [[ "$(kubectl auth can-i "${right% *}" "${right#* }" -n zeabur-terminals "${as_zeabur[@]}" || true)" != yes ]]; then
     echo "error: Zeabur may not $right in zeabur-terminals" >&2
@@ -117,7 +115,7 @@ for right in "create secrets" "create rolebindings" "patch pods"; do
     exit 1
   fi
 done
-echo "service account zeabur: pods in zeabur-terminals only"
+echo "service account zeabur: tools pod permissions checked"
 
 # --- An API token with Developer in the project (docs/reference/api-tokens.mdx) ----------------------
 # Made as the Members page makes one (crates/zeabur-api/src/members/), then used on its own: the
@@ -237,6 +235,27 @@ YAML
     --ignore-not-found --timeout=180s >/dev/null
   # A deploy from Git with the token's kubeconfig only, as docs/deploy/kubectl.mdx teaches.
   "$root/scripts/e2e-git.sh" "$project" "$token_config"
+fi
+# A Middleware of a type that uses Traefik's own rights is an administrator's to create
+# (the chart's templates/middleware-policy.yaml).
+if kubectl get crd middlewares.traefik.io >/dev/null 2>&1; then
+  middleware() { # $1 = kubectl or kt, $2 = spec
+    jq -n --arg ns "$project" --argjson spec "$2" '{apiVersion: "traefik.io/v1alpha1", kind: "Middleware",
+      metadata: {name: "token-probe", namespace: $ns}, spec: $spec}' |
+      "$1" create --dry-run=server -f - 2>&1
+  }
+  forward='{"forwardAuth": {"address": "http://auth.example.test"}}'
+  for spec in "$forward" '{"plugin": {"any": {"key": "value"}}}'; do
+    if out=$(middleware kt "$spec"); then
+      echo "error: the API token may create the Middleware $spec" >&2
+      exit 1
+    fi
+    [[ "$out" == *zeabur-project-middlewares* ]] || { echo "error: unexpected refusal: $out" >&2; exit 1; }
+  done
+  out=$(middleware kt '{"ipAllowList": {"sourceRange": ["203.0.113.0/24"]}}') ||
+    { echo "error: the API token may not create an IP limit: $out" >&2; exit 1; }
+  out=$(middleware kubectl "$forward") ||
+    { echo "error: an administrator may not create a forwardAuth Middleware: $out" >&2; exit 1; }
 fi
 kubectl -n "$project" delete deployment/token-probe secret/token-probe deployment/token-web service/token-web --timeout=180s >/dev/null
 kubectl delete rolebindings,clusterrolebindings -A -l "zeabur.com/api-token=$token_name" --timeout=60s >/dev/null

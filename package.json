@@ -9,7 +9,7 @@
     "catalog": {
       "@base-ui/react": "1.10.0",
       "@iconify-json/ph": "1.2.2",
-      "@playwright/test": "1.64.1",
+      "@playwright/test": "1.65.2",
       "@shadcn/lint": "0.2.5",
       "@svgr/core": "8.1.0",
       "@svgr/plugin-jsx": "8.1.0",
@@ -37,7 +37,7 @@
     }
   },
   "dependencies": {
-    "@zeabur-oss/release": "github:zeabur-oss/.github#04f6352ae505034516bbe14e08f1727367a897ec"
+    "@zeabur-oss/release": "github:zeabur-oss/.github#0a44550c8505667011a18ed5b763e1dbfa08da44"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",

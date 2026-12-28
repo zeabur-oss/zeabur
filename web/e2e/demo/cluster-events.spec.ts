@@ -54,7 +54,7 @@ test("an empty list says when not every event was read", async ({ page }) => {
   await page.goto("/cluster/events?q=Nothing")
   const main = page.getByRole("main")
   await expect(main).toContainText("None of the events that were read match")
-  await expect(main).toContainText("some may be missing")
+  await expect(main).toContainText("This read stopped at 5,000 events")
 })
 
 test("without the right to list events, the tab names it and the other tabs stay", async ({
@@ -86,15 +86,23 @@ test("without the right to list events, the tab names it and the other tabs stay
 })
 
 test("only Refresh reads the events again", async ({ page }) => {
-  let reads = 0
-  page.on("request", (request) => {
-    if (request.method() === "GET" && request.url().includes("/api/v1/cluster/events")) reads += 1
-  })
+  await page.clock.install()
   await page.goto("/cluster/events")
-  await expect(page.getByRole("main")).toContainText("worker keeps restarting")
-  const before = reads
+  const main = page.getByRole("main")
+  await expect(main).toContainText("worker keeps restarting")
+  const events = "**/api/v1/cluster/events*"
+  const reads: string[] = []
+  await page.route(events, (route) => {
+    reads.push(route.request().method())
+    return route.fulfill({
+      json: { items: [], partial: false, totalSize: 0, kinds: [], namespaces: [], reasons: [] },
+    })
+  })
+  await page.clock.runFor("02:00")
+  expect(reads).toEqual([])
   await page.getByRole("button", { name: "Refresh", exact: true }).click()
-  await expect.poll(() => reads).toBe(before + 1)
+  await expect(main).toContainText("No warnings in the last hour")
+  expect(reads).toEqual(["GET"])
 })
 
 test("an empty warning check says how much was checked", async ({ page }) => {

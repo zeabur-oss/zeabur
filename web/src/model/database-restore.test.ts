@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Target } from "@/model/connect"
 import {
+  inputInstants,
   inputTime,
   timeOfInput,
   pointInTime,
@@ -12,6 +13,7 @@ import {
   restorePoints,
 } from "@/model/database-restore"
 import type { Database } from "@/model/databases"
+import { insideRange } from "@/model/restore-form"
 import type { Service } from "@/model/service"
 
 const run = (name: string, restoreFrom?: string, outcome = "succeeded") => ({
@@ -69,6 +71,30 @@ describe("restore points", () => {
     expect(restorePoints(gone)).toEqual([])
   })
 
+  test("a restore can use either side of an archive break but not the unarchived seconds", () => {
+    const pg = base({
+      backups: {
+        ...base({}).backups,
+        standing: {
+          state: "ok",
+          anyTimeFrom: "2026-10-20T03:00:00Z",
+          restorableTo: "2026-10-25T11:55:00Z",
+          beforeBreakTo: "2026-10-21T09:55:00Z",
+          archiveBreak: {
+            reason: "primaryChanged",
+            at: "2026-10-21T10:00:00Z",
+            completeFrom: "2026-10-22T03:05:00Z",
+          },
+        },
+      },
+    })
+    const accepts = (at: string) => insideRange(new Date(at), recoveryRange(pg))
+    expect(accepts("2026-10-21T09:55:00Z")).toBe(true)
+    expect(accepts("2026-10-21T09:55:01Z")).toBe(false)
+    expect(accepts("2026-10-21T10:00:00Z")).toBe(false)
+    expect(accepts("2026-10-22T03:05:00Z")).toBe(true)
+  })
+
   test("a database that archives its log restores to any second of its range, typed in the shown zone", () => {
     const pg = base({
       backups: {
@@ -89,6 +115,25 @@ describe("restore points", () => {
     for (const utc of [true, false]) expect(timeOfInput(inputTime(typed, utc), utc)).toEqual(typed)
     expect(timeOfInput("", true)).toBeUndefined()
     expect(pointInTime(new Date("2026-10-24T07:30:05.123Z")).target).toBe("2026-10-24T07:30:05Z")
+  })
+
+  test("editing either New York occurrence keeps its instant and rejects skipped times", () => {
+    const zone = process.env.TZ
+    try {
+      process.env.TZ = "America/New_York"
+      for (const hour of ["05", "06"]) {
+        const time = new Date(`2026-11-01T${hour}:30:00Z`)
+        expect(timeOfInput(inputTime(time, false), false, time)).toEqual(time)
+      }
+      const range = { from: new Date("2026-11-01T06:00Z"), to: new Date("2026-11-01T06:30Z") }
+      const valid = inputInstants("2026-11-01T01:30", false).filter((at) => insideRange(at, range))
+      expect(valid.map((at) => pointInTime(at).target)).toEqual(["2026-11-01T06:30:00Z"])
+      expect(timeOfInput("2026-03-08T02:30", false)).toBeUndefined()
+      process.env.TZ = "Asia/Taipei"
+      expect(timeOfInput("2026-11-01T01:30", false)).toEqual(new Date("2026-10-31T17:30Z"))
+    } finally {
+      process.env.TZ = zone
+    }
   })
 
   test("the new name is the original's with the date, cut to fit", () => {

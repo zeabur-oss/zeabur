@@ -2,9 +2,11 @@
 //! through the store's S3 gateway (see [`crate::cluster::s3`]).
 //!
 //! Zeabur reads the store's access key from its Secret as the person for each request, so a
-//! person who may not read the Secret cannot browse. A change also needs the right to update the
-//! bucket's `Bucket` object, which kube-apiserver answers for the person: the gateway's key may do
-//! everything in the bucket, so the person's own right decides. No answer carries the key.
+//! person who may not read the Secret cannot browse. The person also needs the right to forward a
+//! port to the gateway's pod, which is how Zeabur reaches it. A change also needs the right to
+//! update the bucket's `Bucket` object, which kube-apiserver answers for the person: the gateway's
+//! key may do everything in the bucket, so the person's own right decides. No answer carries the
+//! key.
 //!
 //! S3 has no folders. A folder is a key prefix that ends in `/` [s3-folders]; a listing groups the
 //! keys under it (`list`), "make folder" writes the empty object `<prefix>/`, and deleting a
@@ -20,8 +22,8 @@
 //!
 //! An upload streams through the server. An object larger than [`PART`] bytes goes to the gateway
 //! in parts of that size [s3-multipart], so the server holds at most one part of an upload. An
-//! upload that does not end, also when the client goes away, is aborted, so the gateway keeps no
-//! parts of it.
+//! upload interrupted before completion is aborted. If the completion reply is lost, the store
+//! may have assembled the parts already.
 //!
 //! [s3-folders]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-folders.html
 //! [s3-delete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
@@ -33,7 +35,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::extract::{RawQuery, State};
+use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use futures_util::TryStreamExt as _;
@@ -50,10 +52,10 @@ use zeabur_kube::Cluster;
 use zeabur_kube::forward::{NoPod, ready_pod};
 use zeabur_modules::seaweedfs;
 
-use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER, Route, Said, Signed};
+use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER, Said, Signed, WriteResult};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
+use crate::handlers::Person;
 use crate::pods::files::{disposition, refuse};
 use crate::projects::backups::read_all;
 use crate::settings::ServiceAddress;
@@ -349,7 +351,6 @@ impl Place {
 /// Finds `bucket` of `store` in `project` and reads its key as the person; with `change`, also
 /// asks kube-apiserver whether the person may update the `Bucket`.
 async fn place(
-    state: &AppState,
     person: &Arc<dyn Cluster>,
     (project, store, bucket): (&str, &str, &str),
     change: bool,
@@ -420,15 +421,9 @@ async fn place(
         may_change(cluster, project, &object.name, bucket).await?;
     }
     let keys = read_keys(cluster, project, store, &connection).await?;
-    let endpoint = state.gateways.endpoint(&connection.host, connection.port);
-    let forward = match state.gateways.route() {
-        Route::Direct => None,
-        Route::PortForward => Some(forward_to(person, &connection).await?),
-    };
-    let gateway = state
-        .gateways
-        .bucket(&endpoint, bucket, keys, forward)
-        .map_err(|e| {
+    let forward = forward_to(person, &connection).await?;
+    let gateway =
+        Gateway::new(&connection.host, connection.port, bucket, keys, forward).map_err(|e| {
             ApiError::from(Problem::new(
                 Kind::Unavailable,
                 format!("The store's S3 gateway could not be reached: {e}"),
@@ -472,28 +467,32 @@ async fn forward_to(
                 ))
             }
         })?;
-    let right = target.right();
-    match person.review_access(&right).await {
-        Ok(true) => Ok(Forward {
-            cluster: Arc::clone(person),
-            target,
-        }),
-        Ok(false) => {
-            let mut problem = Problem::new(
-                Kind::Forbidden,
-                format!(
-                    "The cluster does not let you forward a port to the S3 gateway {name}, which Zeabur on this computer needs to open the store's files."
-                ),
-            );
-            problem.deny(right);
-            Err(problem.into())
+    for right in target.rights() {
+        match person.review_access(&right).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let mut problem = Problem::new(
+                    Kind::Forbidden,
+                    format!(
+                        "The cluster does not let you forward a port to the S3 gateway {name}, which Zeabur needs to open the store's files."
+                    ),
+                );
+                problem.deny(right);
+                return Err(problem.into());
+            }
+            Err(error) => {
+                return Err(read_problem(
+                    error,
+                    &format!("whether you may forward a port to the S3 gateway {name}"),
+                    right,
+                ));
+            }
         }
-        Err(error) => Err(read_problem(
-            error,
-            &format!("whether you may forward a port to the S3 gateway {name}"),
-            right,
-        )),
     }
+    Ok(Forward {
+        cluster: Arc::clone(person),
+        target,
+    })
 }
 
 /// Refused unless kube-apiserver says the person may update the `Bucket` object `name`, which
@@ -575,6 +574,16 @@ async fn read_keys(
 /// [s3-errors]: https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
 fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
     let (kind, detail) = match error {
+        Failed::UploadUnknown(id) => {
+            return refuse(
+                Kind::Unavailable,
+                &format!(
+                    "The gateway didn't confirm {what}. Keep the original and compare it with the destination before retrying. Give the administrator upload ID {id}."
+                ),
+                "uploadUnknown",
+                &[("id", id)],
+            );
+        }
         Failed::Unreached(e) => (
             Kind::Unavailable,
             format!("The store's S3 gateway could not be reached: {e}"),
@@ -670,14 +679,13 @@ fn name_of(key: &str) -> &str {
     responses((status = 200, body = BucketListing),
               Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn list(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<BucketListing>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = query.prefix()?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
+    let place = place(&cluster, (&project, &store, &bucket), false).await?;
     let page = place
         .page(prefix, query.after.as_deref(), true)
         .await
@@ -718,14 +726,13 @@ fn listing(prefix: &str, page: ListObjectsV2Response) -> BucketListing {
     responses((status = 200, body = BucketCount),
               Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn count(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<BucketCount>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = folder_prefix(&query)?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
+    let place = place(&cluster, (&project, &store, &bucket), false).await?;
     let mut count = BucketCount {
         objects: 0,
         bytes: 0,
@@ -772,14 +779,13 @@ fn folder_prefix(query: &Query) -> Result<&str, ApiError> {
     responses((status = 200, description = "The object's bytes", content_type = "application/octet-stream"),
               Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn download(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
+    let place = place(&cluster, (&project, &store, &bucket), false).await?;
     let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
     let (parts, bytes) = place
         .gateway
@@ -821,14 +827,13 @@ pub(crate) async fn download(
     responses((status = 200, body = BucketPreview),
               Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn preview(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<BucketPreview>, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), false).await?;
+    let place = place(&cluster, (&project, &store, &bucket), false).await?;
     let refused = place.refused(&format!("object {key}"));
     let Head {
         size, content_type, ..
@@ -879,7 +884,6 @@ pub(crate) async fn preview(
     responses((status = 204, description = "Written"),
               Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
 pub(crate) async fn upload(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
@@ -888,7 +892,7 @@ pub(crate) async fn upload(
 ) -> Result<StatusCode, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
     if !query.replace {
         place.free(key).await?;
     }
@@ -915,10 +919,24 @@ pub(crate) async fn upload(
     }
     upload.close().await.map_err(|e| {
         if unmet(&e) {
-            place.taken(key)
-        } else {
-            refused(e)
+            return place.taken(key);
         }
+        if matches!(
+            e,
+            Failed::Refused {
+                status: StatusCode::OK,
+                ..
+            }
+        ) {
+            let problem = refused(e).0;
+            return refuse(
+                problem.kind,
+                &problem.detail,
+                "uploadRefused",
+                &[("path", key)],
+            );
+        }
+        refused(e)
     })?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1016,7 +1034,7 @@ impl Upload {
     }
 
     /// Sends the object whole, or completes the upload in its own task, so a dropped request
-    /// cannot stop it halfway. An upload the gateway does not complete is aborted.
+    /// cannot stop it halfway.
     async fn close(mut self) -> Result<(), Failed> {
         let rest = self.held.take(self.held.len);
         let Some(mut started) = self.started.take() else {
@@ -1032,7 +1050,10 @@ impl Upload {
         let replace = self.replace;
         let closing = tokio::spawn(async move {
             let completed = complete(&gateway, &key, &mut started, rest, replace).await;
-            if completed.is_err() {
+            if completed
+                .as_ref()
+                .is_err_and(|e| !matches!(e, Failed::UploadUnknown(_)))
+            {
                 abort(&gateway, &key, &started.id).await;
             }
             completed
@@ -1100,11 +1121,22 @@ async fn complete(
     only_new(&mut complete, replace);
     let signed = Signed::new(complete.clone());
     let body = complete.body();
-    let (_, answer) = gateway.read(signed, vec![body.into()]).await?;
+    let reply = gateway.read(signed, vec![body.into()]).await;
     // S3 can answer a completion that fails with 200 and an `<Error>` [s3-complete].
     //
     // [s3-complete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
-    refused_in(&answer)
+    match reply {
+        Ok((_, answer)) => match WriteResult::read(&answer) {
+            Some(WriteResult::Completed) => Ok(()),
+            Some(WriteResult::Error(said)) => Err(Failed::Refused {
+                status: StatusCode::OK,
+                said,
+            }),
+            Some(WriteResult::Copied) | None => Err(Failed::UploadUnknown(started.id.clone())),
+        },
+        Err(e @ Failed::Refused { .. }) => Err(e),
+        Err(_) => Err(Failed::UploadUnknown(started.id.clone())),
+    }
 }
 
 /// Aborts the upload `id` of `key`; a failure is logged.
@@ -1113,16 +1145,6 @@ async fn abort(gateway: &Gateway, key: &str, id: &str) {
     if let Err(e) = gateway.read(Signed::new(abort), Vec::new()).await {
         tracing::warn!(key, error = %e, "the gateway kept the parts of a failed upload");
     }
-}
-
-/// The error in a 200 answer, when it is S3's `<Error>`.
-fn refused_in(answer: &[u8]) -> Result<(), Failed> {
-    Said::in_error(answer).map_or(Ok(()), |said| {
-        Err(Failed::Refused {
-            status: StatusCode::OK,
-            said,
-        })
-    })
 }
 
 /// Makes a folder: the empty object `<prefix>`.
@@ -1134,7 +1156,6 @@ fn refused_in(answer: &[u8]) -> Result<(), Failed> {
     responses((status = 204, description = "Made"),
               Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn make_folder(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     Json(request): Json<BucketNewFolder>,
@@ -1142,7 +1163,7 @@ pub(crate) async fn make_folder(
     if request.prefix.is_empty() || !prefix_valid(&request.prefix) {
         return Err(bad("`prefix` must name a folder and end in `/`."));
     }
-    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
     let put = PutObject::new(
         &place.gateway.bucket,
         Some(&place.gateway.keys),
@@ -1169,13 +1190,12 @@ pub(crate) async fn make_folder(
     responses((status = 204, description = "Moved"),
               Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
 pub(crate) async fn move_object(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     Json(request): Json<BucketTransfer>,
 ) -> Result<StatusCode, ApiError> {
     transfer_valid(&request)?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
     let BucketTransfer { from, to, .. } = &request;
     let refused = place.refused(&format!("object {from}"));
     let version = place
@@ -1218,13 +1238,12 @@ pub(crate) async fn move_object(
     responses((status = 204, description = "Copied"),
               Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
 pub(crate) async fn copy_object(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     Json(request): Json<BucketTransfer>,
 ) -> Result<StatusCode, ApiError> {
     transfer_valid(&request)?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
     copy(&place, &request).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1243,7 +1262,6 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     if !request.replace {
         place.free(&request.to).await?;
     }
-    let refused = place.refused(&format!("object {}", request.from));
     // `x-amz-copy-source` is `/<bucket>/<key>`, URL-encoded [s3-copy]: the path of the source's
     // path-style address.
     let source = place.gateway.bucket.object_url(&request.from);
@@ -1255,19 +1273,48 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     copy.headers_mut()
         .insert("x-amz-copy-source", source.path().to_owned());
     only_new(&mut copy, request.replace);
-    place
+    let reply = place
         .gateway
         .read(Signed::new(copy).wait(COPY_TIME), Vec::new())
-        .await
-        // S3 can answer a copy that fails with 200 and an `<Error>` [s3-copy].
-        .and_then(|(_, answer)| refused_in(&answer))
-        .map_err(|e| {
-            if unmet(&e) {
-                place.taken(&request.to)
-            } else {
-                refused(e)
+        .await;
+    let error = match reply {
+        Ok((_, answer)) => match WriteResult::read(&answer) {
+            Some(WriteResult::Copied) => return Ok(()),
+            Some(WriteResult::Error(said)) => Failed::Refused {
+                status: StatusCode::OK,
+                said,
+            },
+            Some(WriteResult::Completed) | None => {
+                Failed::Garbled("missing or invalid copy result".to_owned())
             }
-        })
+        },
+        Err(e) => e,
+    };
+    if unmet(&error) {
+        return Err(place.taken(&request.to));
+    }
+    let problem = s3_problem(&error, &place.bucket, &format!("object {}", request.from));
+    let to = &request.to;
+    if let Failed::Refused { status, .. } = error {
+        if status != StatusCode::OK {
+            return Err(problem);
+        }
+        return Err(refuse(
+            problem.0.kind,
+            &problem.0.detail,
+            "copyRefused",
+            &[],
+        ));
+    }
+    Err(refuse(
+        Kind::Unavailable,
+        &format!(
+            "The gateway didn't confirm the copy. The original was kept. Compare {to} with {} before retrying. {}",
+            request.from, problem.0.detail
+        ),
+        "copyUnknown",
+        &[("from", &request.from), ("to", to)],
+    ))
 }
 
 /// Deletes an object (`key`) or a folder and everything under it (`prefix`).
@@ -1278,7 +1325,6 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     responses((status = 200, body = BucketDeleted),
               Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
 pub(crate) async fn delete(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, store, bucket)): Path<(String, String, String)>,
     RawQuery(query): RawQuery,
@@ -1286,7 +1332,7 @@ pub(crate) async fn delete(
     let query = Query::parse(query.as_deref());
     if query.key.is_some() {
         let key = query.key()?;
-        let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+        let place = place(&cluster, (&project, &store, &bucket), true).await?;
         let delete = DeleteObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
         place
             .gateway
@@ -1296,7 +1342,7 @@ pub(crate) async fn delete(
         return Ok(Json(BucketDeleted { objects: 1 }));
     }
     let prefix = folder_prefix(&query)?;
-    let place = place(&state, &cluster, (&project, &store, &bucket), true).await?;
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
     let mut objects = 0;
     let mut token = None;
     loop {

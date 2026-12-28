@@ -10,7 +10,10 @@ type NodeView = Schemas.NodeView
 export const nodeReady = (node: NodeView) => !node.issues.some(({ kind }) => kind === "notReady")
 
 /** The server's state in a few words: what is wrong with it, worst first. */
-export function serverState(t: Translate, node: NodeView): { health: Health; words: string } {
+export function serverState(
+  t: Translate,
+  node: Pick<NodeView, "issues" | "conditions" | "movablePods">,
+): { health: Health; words: string } {
   const [worst] = node.issues
   if (!worst) return { health: "ok", words: t("node.word.ok") }
   const words = node.issues.map((issue) => {
@@ -23,7 +26,11 @@ export function serverState(t: Translate, node: NodeView): { health: Health; wor
         return t("node.drainingLeft", node.movablePods ?? 0)
       case "reservedMemory":
       case "reservedCpu":
-        return t("node.word.noRoom")
+        return t(
+          "node.word.noRoom",
+          t(issue.kind === "reservedCpu" ? "cluster.cpu" : "cluster.memory"),
+          issue.share == null ? undefined : Math.round(issue.share * 100),
+        )
       default:
         return t(`node.word.${issue.kind}`)
     }

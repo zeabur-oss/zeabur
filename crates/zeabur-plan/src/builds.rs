@@ -214,6 +214,14 @@ impl Planner<'_> {
     pub(crate) fn rebuild(&mut self, name: &str) -> Result<(), PlanError> {
         let index = self.build(name)?;
         let build = self.typed_build(index)?;
+        if matches!(&build.spec.source.kind, SourceKind::Archive { archive } if archive.digest.is_none())
+        {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "upload_required",
+                format!("Upload a folder to {name} before building again."),
+            ));
+        }
         let current = self.current(index);
         let path = pointer(&["metadata", "annotations", REBUILD]);
         let now = self.input.now;
@@ -265,7 +273,12 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
-    pub(crate) fn archive_digest(&mut self, name: &str, digest: &str) -> Result<(), PlanError> {
+    pub(crate) fn archive_digest(
+        &mut self,
+        name: &str,
+        digest: &str,
+        request: &str,
+    ) -> Result<(), PlanError> {
         if !archive_digest_valid(digest) {
             return Err(error(
                 ErrorKind::BadRequest,
@@ -273,11 +286,24 @@ impl Planner<'_> {
                 "The digest must be sha256: and 64 lower-case hexadecimal digits.",
             ));
         }
-        let (index, _, archive) = self.archive_build(name)?;
+        check_upload_request(request)?;
+        let (index, build, archive) = self.archive_build(name)?;
+        if annotation(&build, UPLOAD_TOKEN_REQUEST) != Some(request) {
+            return Err(error(
+                ErrorKind::Conflict,
+                "stale_upload",
+                format!("Build {name} no longer requests this upload."),
+            ));
+        }
+        // A new request can leave the Build's generation unchanged.
+        let mut operations = vec![test(
+            &pointer(&["metadata", "annotations", UPLOAD_TOKEN_REQUEST]),
+            json!(request),
+        )];
         let path = pointer(&["spec", "source", "archive", "digest"]);
         // `archive` is optional in the CRD: `{type: archive}` alone waits for an upload. It holds
         // only `digest`, so an `add` of the whole of it sets the digest whether it is there or not.
-        let operations = match archive.digest {
+        match archive.digest {
             Some(before) if before == digest => {
                 return Err(error(
                     ErrorKind::BadRequest,
@@ -285,9 +311,11 @@ impl Planner<'_> {
                     format!("Build {name} already builds this upload."),
                 ));
             }
-            Some(before) => vec![test(&path, json!(before)), replace(&path, json!(digest))],
-            None => vec![add("/spec/source/archive", json!({ "digest": digest }))],
-        };
+            Some(before) => {
+                operations.extend([test(&path, json!(before)), replace(&path, json!(digest))]);
+            }
+            None => operations.push(add("/spec/source/archive", json!({ "digest": digest }))),
+        }
         self.patch(index, operations)
     }
 
@@ -296,9 +324,9 @@ impl Planner<'_> {
         reference: &WorkloadRef,
         update: &Update,
     ) -> Result<(), PlanError> {
-        let changed = self.write_keel(reference, update)?;
+        let mut changed = self.write_keel(reference, update)?;
         if let Update::NewBuilds { build, webhook } = update {
-            return self.notify_keel(build, webhook, changed, reference);
+            changed |= self.notify_keel(build, webhook)?;
         }
         if !changed {
             return Err(unchanged_update(reference));
@@ -397,13 +425,7 @@ impl Planner<'_> {
     }
 
     /// Adds a `keel` target for `webhook` to the `Build`'s `spec.notify`, unless one is there.
-    fn notify_keel(
-        &mut self,
-        name: &str,
-        webhook: &str,
-        changed: bool,
-        reference: &WorkloadRef,
-    ) -> Result<(), PlanError> {
+    pub(crate) fn notify_keel(&mut self, name: &str, webhook: &str) -> Result<bool, PlanError> {
         let url = webhook.trim();
         if url.is_empty() {
             return Err(error(
@@ -425,11 +447,7 @@ impl Planner<'_> {
             .iter()
             .any(|t| t.kind == NotifyType::Keel && t.url == url)
         {
-            return if changed {
-                Ok(())
-            } else {
-                Err(unchanged_update(reference))
-            };
+            return Ok(false);
         }
         let entry = to_json(&NotifyTarget {
             kind: NotifyType::Keel,
@@ -441,7 +459,8 @@ impl Planner<'_> {
         } else {
             add("/spec/notify/-", entry)
         };
-        self.patch(index, vec![operation])
+        self.patch(index, vec![operation])?;
+        Ok(true)
     }
 
     pub(crate) fn build_options(&mut self, change: &BuildOptionsChange) -> Result<(), PlanError> {

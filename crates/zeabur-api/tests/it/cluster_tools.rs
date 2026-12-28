@@ -18,7 +18,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, ServedResource};
+    use zeabur_kube::{ClusterError, Identity, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
     use crate::support::{TestApi, node_events};
@@ -66,7 +66,7 @@ mod tests {
         TestApi::new(cluster)
             .signed_in(TOKEN)
             .with_settings(settings)
-            .with_terminals(zeabur)
+            .with_service_account(zeabur)
             .router()
     }
 
@@ -286,6 +286,78 @@ mod tests {
         assert!(!setup.command.iter().any(|a| a.contains("secret-token")));
         let config: Value = serde_json::from_slice(&setup.input).unwrap();
         assert_eq!(config["contexts"][0]["context"]["namespace"], "default");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn both_launchers_follow_the_server_binding() {
+        let server = zeabur();
+        let app = signed(&cluster(), &server);
+        for path in ["/api/v1/projects/shop/tools", "/api/v1/cluster/tools"] {
+            let (_, listed) = send(&app, "GET", path, None).await;
+            assert_eq!(listed["available"], true, "{listed}");
+        }
+        server.update(|s| {
+            s.refused_rights.insert("create pods".to_owned());
+        });
+        tokio::time::advance(Duration::from_secs(10)).await;
+        for path in ["/api/v1/projects/shop/tools", "/api/v1/cluster/tools"] {
+            let (_, listed) = send(&app, "GET", path, None).await;
+            assert_eq!(listed["unavailable"], "disabled-by-admin", "{listed}");
+            assert_eq!(listed["available"], false);
+        }
+        let (status, problem) = plan(&app).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(problem["code"], "disabled_by_admin", "{problem}");
+        let (status, catalog) = send(&app, "GET", "/api/v1/cluster/catalog", None).await;
+        assert_eq!(status, StatusCode::OK, "{catalog}");
+        assert!(catalog.get("version").is_some_and(Value::is_string));
+        server.update(|s| {
+            s.refused_rights.clear();
+        });
+        tokio::time::advance(Duration::from_secs(10)).await;
+        assert_eq!(plan(&app).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_failed_tools_review_is_not_an_administrator_refusal() {
+        let server = zeabur();
+        server.update(|s| {
+            s.review = Some(|_| {
+                Box::pin(std::future::ready(Err(ClusterError::Transport(
+                    "offline".into(),
+                ))))
+            });
+        });
+        let app = signed(&cluster(), &server);
+        for path in ["/api/v1/projects/shop/tools", "/api/v1/cluster/tools"] {
+            let (status, listed) = send(&app, "GET", path, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(listed.get("unavailable"), Some(&json!("unavailable")));
+        }
+        let (status, problem) = plan(&app).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(problem.get("code"), Some(&json!("unavailable")));
+        server.update(|s| s.review = None);
+        assert_eq!(plan(&app).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn the_catalog_is_live_without_its_copy() {
+        let server = zeabur();
+        server.update(|s| {
+            s.refused_rights.insert("patch configmaps".to_owned());
+        });
+        let app = TestApi::new(&cluster())
+            .signed_in(TOKEN)
+            .with_settings(Settings {
+                namespace: Some("zeabur".to_owned()),
+                ..Settings::default()
+            })
+            .with_service_account(&server)
+            .router();
+        let (_, catalog) = send(&app, "GET", "/api/v1/cluster/catalog", None).await;
+        assert_eq!(catalog["cacheError"], Value::Null, "{catalog}");
+        assert!(catalog["version"].is_string());
     }
 
     #[tokio::test]

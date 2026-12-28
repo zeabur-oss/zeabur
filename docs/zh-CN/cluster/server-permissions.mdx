@@ -1,0 +1,81 @@
+---
+title: 服务器自身的权限
+description: 决定 Zeabur 开源版可以用自己的账号做什么。
+---
+
+Zeabur 开源版用你的权限管理项目。下表列出服务器需要用自己的账号（ServiceAccount）完成的三项工作。默认全部开启。示例中 Helm 发布名称、命名空间和账号名都是 `zeabur`。
+
+| Helm 配置 | Role 和 RoleBinding | 命名空间 | API 组 | 资源 | 名称 | 操作 |
+|---|---|---|---|---|---|---|
+| `ownAccess.terminals` | `zeabur-terminals` | `zeabur-terminals` | core | `pods` | `*` | `create, delete, get, list` |
+| `ownAccess.terminals` | `zeabur-terminals` | `zeabur-terminals` | core | `pods/exec` | `*` | `create, get` |
+| `ownAccess.catalogCopy` | `zeabur-catalog` | `zeabur` | core | `configmaps` | `zeabur-catalog` | `get, patch` |
+| `ownAccess.projectHistory` | `zeabur-history` | `zeabur` | `history.zeabur.com` | `logs` | `*` | `get` |
+| `ownAccess.projectHistory` | `zeabur-history` | `zeabur` | `history.zeabur.com` | `metrics` | `*` | `get` |
+
+Role 定义权限，RoleBinding 将权限授予账号。表中 `core` 代表空的 API 组，`*` 表示名称不限。服务器向 kube-apiserver 查询自身权限，每次查询结果最多保留 5 秒。
+
+## kubectl 终端
+
+打开项目终端前，服务器会检查你能否在项目中运行命令（`create pods/exec`）。集群终端和服务器终端仅限集群管理员使用。服务器创建工具副本，副本里的 `kubectl` 和 `helm` 使用你的令牌。
+
+掌控服务器的人可以在工具所在的命名空间创建、查看和删除副本，在其中运行命令并读取仍在使用的凭证。
+
+将 `ownAccess.terminals` 设为 `false` 后，项目和集群的 kubectl 终端都不能新建或重连。网页里的服务器终端也依赖工具副本，因此会一起停用。你仍然可以使用容器终端、调试容器和 `zeaburctl ui` 的本地终端，也能浏览在线目录。
+
+删除 RoleBinding 后，正在运行的命令不会立刻中断。如果命令还没结束，浏览器会在下次确认终端已停用时断开连接。页面在前台时，已连接的终端通常每 15 秒检查一次。检查失败不会断开连接。
+
+同一个工具副本里的终端共用一份保存在内存中的 kubeconfig。每次连接都会写入你当前的令牌。最后一个终端关闭时，Zeabur 会立即尝试清除文件，默认等一分钟再删除副本。权限被收回后，这两步都可能失败。文件可能留在副本里，令牌在过期前仍然有效。
+
+即使 Zeabur 无法删除副本，Kubernetes 也会按 Pod 的 `activeDeadlineSeconds` 停止它，默认从启动时算起 30 分钟。停止后，Pod 对象可能还在。请集群管理员运行 `kubectl -n zeabur-terminals get pods -l zeabur.com/tools` 找到遗留的 Pod，再用 `kubectl -n zeabur-terminals delete pod <名称>` 删除它。提前删除会断开这个副本上的所有终端连接。
+
+## 目录副本
+
+**组件**和**模板**使用同一份目录。服务器启动时就会加载目录，无需检查个人权限。安装组件仍需验证你的权限。
+
+掌控服务器的人可以读取或修改保存目录副本的这份配置文件。
+
+关闭后，服务器不再读写保存的副本。内存中的目录和在线目录仍可用。重启后，服务器需要重新连接在线目录。
+
+## 项目历史记录
+
+查询前，服务器先检查你在该项目中的权限。用量、请求图表和域名检查需要 `get metrics.proxy.zeabur.com`，日志和请求列表需要 `get logs.proxy.zeabur.com`。通过后只查询这个项目。
+
+这个 Role 写的是 `history.zeabur.com` 组的 `logs` 和 `metrics`。Kubernetes 没有提供这个组的 API，所以这项权限不能读取、修改或代理访问任何资源，服务器只用它向 kube-apiserver 确认历史记录是否开启。如果在设置中指定其他存储服务，或使用端口名，你仍需有访问该 Service 的权限。
+
+掌控服务器的人可以通过服务器的网络连接读取存储服务提供的各个项目的数据。
+
+关闭后仍能查看当前用量和副本中保留的日志。对相应存储服务有 `get services/proxy` 权限的人仍能查看历史记录。
+
+## 网络连接、机密变量和其他账号
+
+服务器会连接 Kubernetes、登录服务、目录和存储服务。根据使用的功能，它也会访问镜像仓库、GitHub、对象存储、要检查的网站和用户体验计划。删除绑定不会更改网络规则。
+
+面板访问私有地址时会核对服务器启动配置中的主机和端口。其他私有主机需要添加到 [`allowedPrivateHosts`](../install/existing-cluster.mdx#配置面板可访问的私有主机)。列表对面板的所有功能生效，不会授予读取机密变量的权限。检查网站还可以用集群公布的这个网站的地址。在“设置”中选择的指标服务由 Kubernetes 按登录用户的权限访问。连接 Kubernetes 和登录服务各有专用客户端。
+
+服务器挂载的 Secret 保存 OAuth 客户端密钥和为变更签名的密钥，默认名称是 `zeabur-client` 和 `zeabur-plan-key`。服务器另有自己的短期令牌。会话令牌保存在内存中。
+
+- 安装任务使用 `zeabur-components` 账号的 `cluster-admin` 权限安装组件，完成后删除绑定。设置 `components.install: []` 可跳过这项任务。
+- 可选的 `zeabur-helm-controller` 使用 `cluster-admin` 权限创建安装 Helm Chart 的任务。设置 `helmController.enabled: false` 可取消安装。
+
+## 用 Helm 管理权限
+
+在 values 文件中将表中的任意一项设为 `false`，然后使用此文件升级。Helm 只删除对应的 Role 和 RoleBinding。改回 `true` 并再次升级即可开启。以后升级时沿用这份文件。回滚会恢复目标版本当时的配置，请选择权限设置相同的版本。
+
+要自行管理这些角色和绑定，请设置 `rbac.create: false`。要使用已有账号，请设置 `serviceAccount.create: false`，并在 `serviceAccount.name` 中填写账号名。
+
+## 用 kubectl 临时停用
+
+只运行需要停用的那一行。几秒后生效，无需重启。下次用 Helm 升级时可能会重新创建绑定。
+
+```sh
+kubectl -n zeabur-terminals delete rolebinding zeabur-terminals
+kubectl -n zeabur delete rolebinding zeabur-catalog
+kubectl -n zeabur delete rolebinding zeabur-history
+```
+
+重新创建绑定即可开启。下面以项目历史记录为例。其他权限请替换成表中的命名空间和名称。
+
+```sh
+kubectl -n zeabur create rolebinding zeabur-history --role=zeabur-history --serviceaccount=zeabur:zeabur
+```

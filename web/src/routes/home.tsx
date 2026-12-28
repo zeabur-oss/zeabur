@@ -225,6 +225,7 @@ interface Problems extends HomeFacts {
 }
 
 function useProblems(adopted: ProjectItem[]): Problems {
+  const t = useT()
   const notices = useNotices()
   const read = useServerProblems()
   const { list, stopping } = homeRows(read.items, notices.items)
@@ -234,7 +235,7 @@ function useProblems(adopted: ProjectItem[]): Problems {
     stopping,
     others: list.length - stopping,
     unchecked: uncheckedProjects(adopted, read.unchecked),
-    partial: read.partial || notices.partial,
+    partial: read.partial ? [t("cluster.whatProblems"), ...notices.partial] : notices.partial,
   }
 }
 
@@ -310,21 +311,21 @@ function ProblemsSection({ problems, adopted }: { problems: Problems; adopted: P
 function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean }) {
   const t = useT()
   const { projects, partial } = uncheckedNotes(problems)
-  if (projects === 0 && !partial) return null
+  if (projects.length === 0 && !partial.length) return null
   return (
     <ul className={cn("flex flex-col gap-1 type-meta text-secondary", inset && "px-5 py-3")}>
-      {projects > 0 ? (
+      {projects.length > 0 ? (
         <li className="flex items-center gap-2">
           <StatusDot health="idle" />
-          {t("home.unchecked", projects)}
+          {t("home.unchecked", t("common.list", projects))}
           <Link to="/projects" className="text-foreground hover:underline">
             {t("shell.projects")}
           </Link>
         </li>
       ) : null}
-      {partial ? (
+      {partial.length ? (
         <li>
-          <ProblemsUnchecked />
+          <ProblemsUnchecked sources={partial} />
         </li>
       ) : null}
     </ul>

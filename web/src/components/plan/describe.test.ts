@@ -1,8 +1,10 @@
 import { describe as group, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { actionOf, claimDataSaid, describe, replaced } from "@/components/plan/describe"
+import { actionOf, claimDataSaid, describe } from "@/components/plan/describe"
+import { replaced } from "@/model/draft-review"
 import { failureOf } from "@/components/plan/failure"
+import { warningsSaid } from "@/components/plan/plan-dialog"
 import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhTW } from "@/i18n/zh-TW"
@@ -16,6 +18,17 @@ const t: Translate = (key, ...args: unknown[]) =>
   args.length > 0 ? `${key}(${args.map(show).join(", ")})` : key
 
 const english = translator(en)
+
+test("when builds cannot be read the review explains what the plan omits", () => {
+  const warnings: Schemas.PlanWarning[] = [{ type: "buildsUnknown" }]
+  expect(warningsSaid(english, warnings)).toEqual([
+    {
+      text: "No permission to list all builds",
+      hint: "This service's build settings may stay behind. Ask a cluster administrator to delete them.",
+      health: "idle",
+    },
+  ])
+})
 
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
   risk?: Schemas.Risk
@@ -68,8 +81,8 @@ const configMapEdit = (translate: Translate) =>
 
 group("describe", () => {
   test.each([
-    { downtime: false, line: "confirm.rolling(api)" },
-    { downtime: true, line: "confirm.interrupted(api)" },
+    { downtime: false, line: "restartAll.rolling(api)" },
+    { downtime: true, line: "restartAll.gap(api)" },
   ])("a restart says what the server answers: downtime $downtime", ({ downtime, line }) => {
     const rollout: Schemas.Rollout = { actions: ["roll"], downtime, workload: api }
     const d = describe(
@@ -190,7 +203,7 @@ group("describe", () => {
         }),
         pods({ api: { desired: 2, ready: 2 } }),
       )
-    const stops = "api 會先停止所有副本，再啟動新的。會有短暫的時間沒有副本提供服務。"
+    const stops = "api 會先停止再啟動，這段時間服務會中斷。"
     expect(described({ op: "restart", workload: api }).lines).toStrictEqual([stops])
     // The preview says it for the others, so they are not left out of it.
     const scaled = described({ op: "scale", workload: api, replicas: 3 })
@@ -930,11 +943,12 @@ group("a deleted claim's data", () => {
     })
   })
 
-  test("says it is deleted, unless the cluster keeps it, when the policy cannot be read", () => {
+  test("says the files go with the claim when the policy was not read", () => {
+    expect(claimDataSaid(t, warning("Recycle"))).toEqual(claimDataSaid(t, warning("Delete")))
     const said = claimDataSaid(t, warning())
     expect(said).toEqual({ text: "warn.claimDataUnlessRetained(web-data)", kept: false })
     expect(claimDataSaid(translator(zhTW), warning()).text).toBe(
-      "磁碟 web-data 裡的檔案會一起刪除。如果叢集設定為保留，管理員還能救回檔案。",
+      "讀不到磁碟 web-data 的回收政策。除非政策是 Retain，檔案會一起刪除。要保留檔案，就先複製出來。",
     )
   })
 })
@@ -976,4 +990,30 @@ test("a workload whose YAML is edited is not one that the plan also affects", ()
     describe(t, { changes }, plan({ objects: [edited], impact }), pods({})).lines
   expect(lines([api])).toStrictEqual(lines([]))
   expect(lines([api, web]).join()).toContain("confirm.alsoAffects")
+})
+
+test("a database removal identifies the resources and selector an administrator can list", () => {
+  const [warning] = warningsSaid(english, [
+    { type: "madeUnlisted", label: "app=db", resources: ["secrets", "deployments.apps"] },
+  ])
+  expect(warning?.text).toContain("secrets,deployments.apps -l app=db")
+})
+
+test("a rolling deployment with no readiness probe can send traffic too soon", () => {
+  const restart = (readinessProbe: boolean) =>
+    describe(
+      english,
+      { changes: [{ op: "restart", workload: api }] },
+      plan({
+        objects: [templated("api")],
+        preview: {
+          rollouts: [
+            { workload: api, actions: ["roll"], replicas: 1, downtime: false, readinessProbe },
+          ],
+        } as Schemas.Preview,
+      }),
+      pods({}),
+    ).lines.join(" ")
+  expect(restart(false)).toContain("without a readiness check")
+  expect(restart(true)).toContain("keep the old replica")
 })

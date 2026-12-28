@@ -219,6 +219,9 @@ describe("history", () => {
       historyState(answered({ error: { code, reason: "", message: "" } }), false)
     expect([404, 403, 503].map(unread)).toStrictEqual(["not-installed", "refused", "failed"])
     expect(historyState(answered({ items: [] }), false)).toBe("empty")
+    expect(
+      historyState({ ...answered({ items: [] }), historyUnavailable: "disabled-by-admin" }, false),
+    ).toBe("disabled")
     expect(historyState(undefined, true)).toBe("failed")
     expect(historyState(undefined, false)).toBe("loading")
   })

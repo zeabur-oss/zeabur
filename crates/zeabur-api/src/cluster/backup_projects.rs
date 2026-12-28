@@ -63,7 +63,14 @@ pub struct RestorePoint {
     pub at: Timestamp,
     /// Some items failed, so it may not bring everything back.
     pub partial: bool,
-    /// File-system backup was enabled for mounted volumes.
+    /// The storage location named by this backup.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// The schedule that made this backup, when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+    /// The backup requested file copies and included pods and claims. File contents are
+    /// unverified.
     pub fs_backup: bool,
 }
 
@@ -100,7 +107,7 @@ pub struct ProjectData {
     pub target: Target,
     /// How its backups stand.
     pub state: CoverageState,
-    /// A finished backup of it exists, by any tool.
+    /// A provider reported a successful backup of this target.
     pub backed_up: bool,
 }
 
@@ -123,6 +130,8 @@ fn point(backup: &BackupView) -> Option<RestorePoint> {
             .or_else(|| backup.time())
             .filter(|_| backup.stored())?,
         partial: backup.outcome == Outcome::PartiallyFailed,
+        location: backup.location.clone(),
+        schedule: backup.schedule.clone(),
         fs_backup: backup.fs_backup,
     })
 }
@@ -249,6 +258,7 @@ pub(crate) async fn get(
     let lists = read_velero(cluster.as_ref(), at, history)
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero schedules")));
+    let now = (state.clock)();
     let read: Vec<_> = futures_util::stream::iter(projects)
         .map(|(name, created)| {
             let cluster = Arc::clone(&cluster);
@@ -257,7 +267,8 @@ pub(crate) async fn get(
             async move {
                 let read = match lists {
                     Ok(lists) => {
-                        read_with_velero(cluster.as_ref(), &components, &name, Some(lists)).await
+                        read_with_velero(cluster.as_ref(), &components, &name, now, Some(lists))
+                            .await
                     }
                     Err(error) => Err(error.clone()),
                 };

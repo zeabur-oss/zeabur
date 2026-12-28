@@ -121,6 +121,8 @@ test("a database is on its way until its members are up and its backups have end
   expect(on({ pods: [pod()] })).toBe(false)
   expect(on({ pods: [pod(), pod({ ready: false, health: "warn", phase: "Pending" })] })).toBe(true)
   expect(on({ pods: [pod({ ready: false, health: "fail", phase: "Failed" })] })).toBe(false)
+  expect(on({ restored: { from: "original", stage: "restoring" } })).toBe(true)
+  expect(on({ restored: { from: "original", stage: "unknown" } })).toBe(false)
   expect(on(run("running"))).toBe(true)
   expect(on(run("succeeded"))).toBe(false)
 })
@@ -173,10 +175,14 @@ test("what moves is read every 5 seconds, and every 30 once it has moved for 10 
   expect(soon(query, true)).toBe(5_000)
 })
 
-test("the restores of a disk are read again only while one runs", async () => {
-  const every = async (outcome: Schemas.BackupOutcome) => {
+test("the restores of a disk are read again while one runs or a read failed", async () => {
+  const every = async (
+    outcome: Schemas.BackupOutcome,
+    error?: Partial<Schemas.Status>,
+    logError?: Partial<Schemas.Status>,
+  ) => {
     const client = new QueryClient()
-    const answer = { errors: [], restores: [{ outcome }] }
+    const answer = { error, errors: [], restores: [{ outcome, logError }] }
     const fetched = spyOn(globalThis, "fetch").mockImplementation(
       fetching(() => Response.json(answer)),
     )
@@ -193,6 +199,10 @@ test("the restores of a disk are read again only while one runs", async () => {
   }
   expect(await every("running")).toBe(5_000)
   expect(await every("succeeded")).toBe(false)
+  expect(await every("succeeded", { code: 503 })).toBe(5_000)
+  expect(await every("succeeded", { code: 404 })).toBe(false)
+  expect(await every("unknown", undefined, { code: 503 })).toBe(5_000)
+  expect(await every("unknown", undefined, { code: 404 })).toBe(false)
 })
 
 test("the backups that a disk can be restored from are read again when the project changed", async () => {

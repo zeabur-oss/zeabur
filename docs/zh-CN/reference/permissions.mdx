@@ -13,8 +13,8 @@ description: 对照成员角色、管理员账号和 Kubernetes RBAC，确认各
 |---|---|---|
 | 查看服务状态、事件、普通配置文件和卷信息 | 可以 | 可以 |
 | 查看数据库、备份和构建的状态 | 可以 | 可以 |
-| 读取 Pod 日志和日志历史记录 | 不可以 | 可以 |
-| 查看用量历史记录（需启用 Zeabur Proxy） | 可以 | 可以 |
+| 读取副本日志、历史日志和请求列表 | 不可以 | 可以 |
+| 查看用量历史、请求图表和域名检查结果 | 可以 | 可以 |
 | 读取和修改 Secret | 不可以 | 可以 |
 | 添加、修改、删除工作负载和 Kubernetes Service | 不可以 | 可以 |
 | 修改副本数、重启服务 | 不可以 | 可以 |
@@ -31,6 +31,8 @@ description: 对照成员角色、管理员账号和 Kubernetes RBAC，确认各
 | 创建和管理 [API 令牌](./api-tokens.mdx) | 不可以 | 不可以 |
 | 从卷的备份还原（K8up） | 不可以 | 可以 |
 | 配置集群备份、从集群备份还原 | 不可以 | 不可以 |
+
+管理员可以设置 `ownAccess.projectHistory: false`，关闭通过项目权限查看历史记录的功能。读取副本当前日志的权限不变。
 
 标为“可以”的操作仍需通过 ResourceQuota、Pod Security、admission policy 和组件自身的检查。创建数据库和备份前，需先安装对应的 operator。角色已包含这些 operator 的资源，安装后不用修改角色。
 
@@ -52,6 +54,7 @@ Chart 的 `memberRoles.enabled` 默认为 `true`，会创建：
 - `zeabur-project-viewer-rules`、`zeabur-project-developer-rules`、`zeabur-project-builds-read`、`zeabur-project-builds-write`：上面两个角色实际使用的 verb 和 resource。查看者能查看构建，开发者还能从 Git 部署和重新构建。
 - `zeabur-registry-client`：读取 Kubernetes Service、列出 EndpointSlice，以及转发端口。Zeabur 开源版只在构建用 registry 所在的 Namespace 绑定这个角色，让 `zeaburctl up` 通过 kube-apiserver 推送镜像，见[构建用 registry 中的镜像](#构建用-registry-中的镜像)。
 - `zeabur-project-namespace` ValidatingAdmissionPolicy 及其 binding：限制开发者可以修改 Namespace 的哪些字段，需要 Kubernetes 1.30 及以上版本。
+- `zeabur-project-middlewares` ValidatingAdmissionPolicy 及其 binding：开发者不能创建 `plugin` 和 `forwardAuth` 类型的 Traefik Middleware。Traefik 会用自己的权限运行这两种类型，范围是整个集群。管理员仍然可以创建。
 
 Chart 本身不绑定任何人。管理员在 Zeabur 开源版中邀请成员或变更成员权限时，Zeabur 开源版用管理员的权限创建：
 

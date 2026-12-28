@@ -69,7 +69,7 @@ pub(crate) struct Up {
     #[arg(long, value_name = "DIR", env = "ZEABUR_BUILDER_SRC")]
     pub(crate) builder_src: Option<PathBuf>,
     /// Run this Zeabur image (a local image is pushed to the cluster's registry, any other is
-    /// pulled) instead of one built from this checkout; Zeabur Proxy stays off.
+    /// pulled) instead of one built from this checkout.
     #[arg(long, value_name = "IMAGE", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     pub(crate) zeabur_image: Option<String>,
     /// Install this chart (directory, `.tgz` or `oci://`) instead of `deploy/chart/zeabur`.
@@ -297,7 +297,6 @@ pub(crate) fn up(options: &Up) -> Result<(), String> {
         &zeabur::Install {
             profile: options.profile,
             zeabur_image: &prepared.built.zeabur,
-            proxy_image: prepared.built.proxy.as_deref(),
             chart: &prepared.chart,
         },
     )

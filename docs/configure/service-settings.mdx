@@ -3,7 +3,11 @@ title: Adjust replicas, resources, and health checks
 description: Set a service's replica count, CPU and memory, health checks, start command, and whether containers can run as root.
 ---
 
-When you finish this page, the service runs with the replica count, CPU, and memory you chose. Broken replicas restart on their own, and replicas that aren't ready get no traffic. All of these settings are grouped on the service's **Settings** tab. The bar at the bottom names each pending change. Select **Review changes** to review and apply them, or **Discard** to clear them. If you leave the service with changes waiting, Zeabur OSS asks for confirmation.
+When you finish this page, the service runs with the replica count, CPU, and memory you chose. Broken replicas restart on their own, and replicas that aren't ready get no traffic. All of these settings are grouped on the service's **Settings** tab. The bar at the bottom names each pending change. Select **Apply** to save the changes or **Discard** to clear them. To check the diff and YAML first, open **Details**. Leaving with unsaved edits asks for confirmation.
+
+**Apply** always asks the server for a plan. When replacing replicas empties scratch space, the bar lists paths such as `/tmp`. Zeabur OSS asks you to confirm if any path is missing from the list, other data could be lost, or the service could stop. It also asks if the plan has warnings, another tool owns a field, or the bar leaves out an effect.
+
+The bar shows how many new replicas are ready. You can leave while the replicas change. If the rollout stalls, the bar explains why and links to the logs. After scaling, select **Undo** to restore the previous count.
 
 A replica is one running copy of the service. More replicas can handle more requests at once, and the others take over when one breaks.
 
@@ -56,7 +60,7 @@ Open the service's **Settings** → **Replicas and resources** and change **Repl
 To have more replicas only at some hours, use the **By time of day** row under it:
 
 1. Select **Add hours** and choose the days, the start and end, the replicas for those hours, and the time zone.
-2. Select **Add to changes**, then **Review changes**.
+2. Select **Add to changes**, then **Apply**. Confirm if asked.
 
 **Replicas** is then the number outside those hours. With 0, the service stops outside them. The last replica stops about five minutes after the hours end.
 
@@ -108,7 +112,7 @@ The row is also in the settings of PostgreSQL, MySQL, MariaDB, and Dragonfly dat
 
 ### Review and apply
 
-Select **Review changes** at the bottom of the page. The review screen shows how the replica count changes, whether the service will be interrupted, and whether the machines have room. Review the changes, then apply them.
+Select **Details** at the bottom of the page. The review screen shows how the replica count changes, whether the service will be interrupted, and whether the machines have room. Review the changes, then apply them.
 
 ![Review screen before changing web to 3 replicas](../images/shots/compute-review.avif)
 
@@ -139,7 +143,7 @@ For each check, set **Check** to **None**, **HTTP GET**, **TCP**, or **Command**
 
 ![Health checks in service settings, with HTTP GET selected for the traffic check, the path set to /healthz, and separate restart and startup checks](../images/shots/service-health.avif)
 
-Select **Add to changes** in the drawer, then select **Review changes** at the bottom of the page and apply them. Scheduled jobs and jobs that run once (Jobs) have no health checks.
+Select **Add to changes** in the drawer, then select **Apply** in the bar. Scheduled jobs and jobs that run once (Jobs) have no health checks.
 
 <Callout type="warn">
 A failed restart check restarts the container. If the app takes a long time to start, configure a startup check first or increase the restart check's failure threshold. Otherwise, the cluster may keep restarting the container before the app finishes starting.
@@ -154,7 +158,7 @@ Choose a **Command type**:
 - **Shell command**: One line or a whole script, such as `npm run migrate && exec npm start`. It runs in the image's `/bin/sh`, so variables like `$PORT`, `&&`, pipes and `$(date)` work as they do in a terminal. Put `exec` before the last program so that it gets the stop signal directly when a replica is replaced.
 - **Program and arguments**: For an image without a shell, or to change only the arguments. **Program** replaces the image's `ENTRYPOINT`, and **Arguments** replaces its `CMD`. Leave **Program** empty to keep the image's start program. Put quotes around an argument that contains spaces, as in `--title 'My shop'`. To use a variable here, write `$(PORT)`.
 
-Select **Add to changes** in the drawer, then select **Review changes** at the bottom of the page and apply them. The change replaces the service's replicas. If the review says that the service is down when the command doesn't work, set up a traffic check first: old replicas then keep serving until a new one passes. A service whose old replica stops first is down in either case.
+Select **Add to changes** in the drawer, then select **Details** at the bottom of the page and apply them. The change replaces the service's replicas. If the review says that the service is down when the command doesn't work, set up a traffic check first: old replicas then keep serving until a new one passes. A service whose old replica stops first is down in either case.
 
 To go back, open the drawer again and select **Use the image's own command**.
 
@@ -179,7 +183,7 @@ In the service's **Settings**, find **Permissions at run time** under **How it r
 
 ![Security in service settings, listing Strict and Compatible, each with what it allows and a button to use it](../images/shots/service-security.avif)
 
-After you choose a profile, select **Review changes** at the bottom of the page and apply the change to replace the replicas. When you create a service from an image, Zeabur OSS selects an option based on the image's configured user: Strict for a numeric non-root user, or Compatible otherwise.
+After you choose a profile, select **Details** at the bottom of the page and apply the change to replace the replicas. When you create a service from an image, Zeabur OSS selects an option based on the image's configured user: Strict for a numeric non-root user, or Compatible otherwise.
 
 Projects warn at the Pod Security `restricted` level. A project without the label `pod-security.kubernetes.io/warn` shows a suggestion on its page; an administrator applies it, or runs `kubectl label namespace <project> pod-security.kubernetes.io/warn=restricted`. When a service doesn't meet it, for example because it runs as root or adds a capability, the review screen shows the Kubernetes warning, which names the settings. Strict doesn't change settings such as `runAsUser: 0` or host access; use YAML to change them. If an administrator sets the project's security level (Pod Security) to `restricted`, only Strict services can start. See [Adjust the Pod Security level](./projects.mdx#change-the-pod-security-level).
 

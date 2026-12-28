@@ -444,9 +444,9 @@ fn upload_build<'a>(
     builds: &'a ProjectBuilds,
     service: &str,
 ) -> Result<Option<&'a ProjectBuild>, Failure> {
-    if let Some(list) = document.errors.iter().map(Status::resource).find(|r| {
+    if let Some(error) = document.errors.iter().find(|error| {
         matches!(
-            r.as_str(),
+            error.resource().as_str(),
             "deployments.apps"
                 | "statefulsets.apps"
                 | "daemonsets.apps"
@@ -454,8 +454,14 @@ fn upload_build<'a>(
                 | "cronjobs.batch"
         )
     }) {
+        let list = error.resource();
+        let next = if error.code == 403 {
+            format!("Ask a project administrator for permission to list {list}.")
+        } else {
+            format!("The cluster returned {}. Retry the upload.", error.code)
+        };
         return Err(Failure::failed(format!(
-            "Couldn't list {list} to check the service name {service}."
+            "Couldn't list {list} to check the service name {service}. Nothing was uploaded. {next}"
         )));
     }
     let mut services = document
@@ -555,6 +561,7 @@ async fn deploy(
         vec![Change::ArchiveDigest {
             build: build_name.to_owned(),
             digest: uploaded.digest.clone(),
+            request: request.to_owned(),
         }],
     )
     .await?;
@@ -631,9 +638,15 @@ async fn wait_for_token(
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(Failure::failed(
-                "Zeabur Builder did not answer the upload token request.",
-            ));
+            let not_allowed = named(&builds, service)
+                .and_then(|b| b.build.problem.as_ref())
+                .is_some_and(|p| p.reason.as_deref() == Some("NamespaceNotAllowed"));
+            return Err(Failure::failed(if not_allowed {
+                "An administrator must allow builds in this project first, under Suggestions on \
+                 the cluster page. Then upload again."
+            } else {
+                "Zeabur Builder did not answer the upload token request."
+            }));
         }
         tokio::time::sleep(timing.poll).await;
     }
@@ -656,6 +669,8 @@ mod tests {
     use super::*;
 
     const TOKEN_REQUEST: &str = "builder.zeabur.com/upload-token-request";
+    /// `builds.registry`, which the upload Secret names too.
+    const REGISTRY: &str = "registry.test:5000";
 
     /// A registry that takes everything and says where to go on.
     async fn registry() -> String {
@@ -684,8 +699,8 @@ mod tests {
         .unwrap()
     }
 
-    /// Two projects, `shop` and `blog`, and the registry of the upload Secret `site-upload`.
-    fn cluster(registry: &str) -> MemoryCluster {
+    /// Two projects, `shop` and `blog`, and the upload Secret `site-upload`.
+    fn cluster() -> MemoryCluster {
         let cluster = MemoryCluster::new(State {
             identity: Identity {
                 username: "alice".to_owned(),
@@ -707,7 +722,7 @@ mod tests {
                 .collect(),
             ..State::default()
         });
-        let config = json!({"auths": {registry: {"registrytoken": "t"}}}).to_string();
+        let config = json!({"auths": {REGISTRY: {"registrytoken": "t"}}}).to_string();
         cluster.update(|s| {
             s.served.push(ServedResource::readable(
                 "builder.zeabur.com",
@@ -803,11 +818,12 @@ mod tests {
         });
     }
 
-    fn router(cluster: &MemoryCluster) -> Router {
+    fn router(cluster: &MemoryCluster, upload_address: Option<String>) -> Router {
         let settings = zeabur_api::Settings {
             builds: zeabur_api::settings::BuildSettings {
-                registry: Some("registry.test:5000".to_owned()),
+                registry: Some(REGISTRY.to_owned()),
             },
+            upload_address,
             // No test reads the network.
             template_fetch: false,
             ..zeabur_api::Settings::default()
@@ -816,14 +832,20 @@ mod tests {
             Arc::new(SingleCluster(Arc::new(cluster.clone()))),
             zeabur_api::Options {
                 settings,
-                ..zeabur_api::Options::default()
+                ..zeabur_api::Options::local()
             },
         )
     }
 
     /// The API of `cluster` in this process, as `up` runs it.
     fn local(cluster: &MemoryCluster) -> Zeabur {
-        Zeabur(InProcess::new(router(cluster)))
+        Zeabur(InProcess::new(router(cluster, None)))
+    }
+
+    /// The same, with a registry that runs in this process behind the port-forward.
+    async fn uploading(cluster: &MemoryCluster) -> Zeabur {
+        let address = format!("http://{}", registry().await);
+        Zeabur(InProcess::new(router(cluster, Some(address))))
     }
 
     /// `up` stops before it uploads anything when the cluster has no Zeabur Builder.
@@ -833,19 +855,18 @@ mod tests {
         let error = builder_installed(&bare).await.unwrap_err().detail;
         assert!(error.contains("Zeabur Builder") && error.contains("Nothing was uploaded"));
         assert!(bare.inspect(|s| s.writes.is_empty()).unwrap());
-        let address = registry().await;
-        builder_installed(&cluster(&address)).await.unwrap();
+        builder_installed(&cluster()).await.unwrap();
     }
 
     /// A missing service is made, and the folder goes up, all through the API in this process.
     #[tokio::test]
     async fn the_service_is_made_and_the_folder_uploaded_in_this_process() {
-        let address = registry().await;
-        let cluster = cluster(&address);
+        let cluster = cluster();
         controller(&cluster);
         let mut wanted = target(Some("shop"), Some("site"));
         wanted.yes = true;
-        let started = deploy(&local(&cluster), &wanted, vec![7; 100], "up-5", QUICK, None)
+        let api = uploading(&cluster).await;
+        let started = deploy(&api, &wanted, vec![7; 100], "up-5", QUICK, None)
             .await
             .unwrap();
         assert!(created(&cluster, "\"Build\"")[0].contains("up-5"));
@@ -915,11 +936,40 @@ mod tests {
             .collect()
     }
 
+    #[tokio::test]
+    async fn an_upload_to_a_project_without_build_permission_says_who_can_allow_it() {
+        let cluster = cluster();
+        with_build(&cluster, &json!({"type": "archive", "archive": {}}));
+        cluster.update(|s| {
+            let build = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.data["spec"]["builderRef"] == "railpack");
+            build.unwrap().data["status"] = json!({"conditions": [{"type": "SourceReady",
+                "status": "False", "reason": "NamespaceNotAllowed", "message": "bind the role",
+                "lastTransitionTime": "2026-12-18T00:00:00Z"}]});
+        });
+        let timing = Timing {
+            poll: Duration::from_millis(5),
+            wait: Duration::from_millis(20),
+        };
+        let refused = wait_for_token(&local(&cluster), "shop", "site", "up-2", timing)
+            .await
+            .unwrap_err();
+        assert!(
+            refused
+                .detail
+                .contains("An administrator must allow builds"),
+            "{}",
+            refused.detail
+        );
+    }
+
     /// The digest is applied before the run is looked up, so a read that fails then leaves the
     /// run unknown instead of failing the upload.
     #[tokio::test]
     async fn a_failed_read_after_the_upload_leaves_the_run_unknown() {
-        let cluster = cluster("127.0.0.1:1");
+        let cluster = cluster();
         let api = local(&cluster);
         let run = wait_for_run(
             &api,
@@ -938,7 +988,7 @@ mod tests {
     /// The `BuildRun`s may be unreadable for a moment, so the wait goes on until its deadline.
     #[tokio::test]
     async fn a_run_list_that_reads_again_is_still_found() {
-        let cluster = cluster("127.0.0.1:1");
+        let cluster = cluster();
         with_build(&cluster, &json!({"archive": {"digest": "sha256:00"}}));
         controller(&cluster);
         cluster.update(|s| {
@@ -966,8 +1016,7 @@ mod tests {
     /// that order; both writes are plans of the API.
     #[tokio::test]
     async fn the_folder_goes_up_in_the_order_the_server_expects() {
-        let address = registry().await;
-        let cluster = cluster(&address);
+        let cluster = cluster();
         with_build(&cluster, &json!({"type": "archive", "archive": {}}));
         cluster.update(|s| {
             s.forbidden_in_namespaces.insert("pods".into());
@@ -975,7 +1024,7 @@ mod tests {
                 .metadata
                 .name = Some("worker".into());
         });
-        let api = local(&cluster);
+        let api = uploading(&cluster).await;
         let started = deploy(
             &api,
             &target(Some("shop"), Some("worker")),
@@ -1000,7 +1049,7 @@ mod tests {
     #[tokio::test]
     async fn an_unread_workload_list_stops_creation_and_upload() {
         for existing in [false, true] {
-            let cluster = cluster("127.0.0.1:1");
+            let cluster = cluster();
             if existing {
                 with_build(&cluster, &json!({"type":"archive","archive":{}}));
             }
@@ -1012,14 +1061,18 @@ mod tests {
             let failure = deploy(&local(&cluster), &yes, vec![7; 100], "up-1", QUICK, None)
                 .await
                 .unwrap_err();
-            assert!(failure.detail.contains("statefulsets.apps"), "{failure:?}");
+            assert!(
+                failure.detail.contains("list statefulsets.apps"),
+                "{failure:?}"
+            );
+            assert!(failure.detail.contains("administrator"), "{failure:?}");
             assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
         }
     }
 
     #[tokio::test]
     async fn an_ambiguous_upload_writes_nothing() {
-        let cluster = cluster("127.0.0.1:1");
+        let cluster = cluster();
         with_build(&cluster, &json!({"type":"archive","archive":{}}));
         cluster.update(|s| {
             let mut other = s.dynamic[0].clone();
@@ -1057,8 +1110,7 @@ mod tests {
     /// A service that builds from Git has no upload, and nothing is written.
     #[tokio::test]
     async fn a_service_from_git_is_refused_before_anything_is_written() {
-        let address = registry().await;
-        let cluster = cluster(&address);
+        let cluster = cluster();
         with_build(
             &cluster,
             &json!({"type": "git", "git": {"url": "https://example.com/a/b"}}),
@@ -1083,10 +1135,9 @@ mod tests {
     /// then the folder goes up to it, with no question where `--yes` says it.
     #[tokio::test]
     async fn a_missing_service_is_made_and_then_uploaded() {
-        let address = registry().await;
-        let cluster = cluster(&address);
+        let cluster = cluster();
         controller(&cluster);
-        let api = local(&cluster);
+        let api = uploading(&cluster).await;
         let mut wanted = target(Some("shop"), Some("site"));
         wanted.port = Some(8080);
         wanted.yes = true;
@@ -1095,12 +1146,12 @@ mod tests {
             .unwrap();
         let builds = created(&cluster, "\"Build\"");
         assert_eq!(builds.len(), 1, "{builds:?}");
-        assert!(builds[0].contains("up-2") && builds[0].contains("registry.test:5000/shop/site"));
+        assert!(builds[0].contains("up-2") && builds[0].contains(&format!("{REGISTRY}/shop/site")));
         assert!(builds[0].contains("\"archive\""));
         assert!(
             created(&cluster, "\"Deployment\"")
                 .iter()
-                .any(|d| d.contains("registry.test:5000/shop/site:pending"))
+                .any(|d| d.contains(&format!("{REGISTRY}/shop/site:pending")))
         );
         assert!(
             created(&cluster, "\"Service\"")
@@ -1120,8 +1171,7 @@ mod tests {
     /// the flag, and nothing is written. A project that is not there is a failure.
     #[tokio::test]
     async fn without_a_terminal_a_missing_decision_names_the_flag() {
-        let address = registry().await;
-        let cluster = cluster(&address);
+        let cluster = cluster();
         let api = local(&cluster);
         let attempt = |project: Option<&'static str>, service: Option<&'static str>| {
             let api = &api;
@@ -1154,7 +1204,7 @@ mod tests {
 
     #[tokio::test]
     async fn end_of_input_cancels_at_each_question() {
-        let cluster = cluster(&registry().await);
+        let cluster = cluster();
         let api = local(&cluster);
         for answers in [vec![], vec!["2"], vec!["2", ""]] {
             let mut lines = answers.into_iter();
@@ -1179,8 +1229,7 @@ mod tests {
     /// saying no to making the service writes nothing.
     #[tokio::test]
     async fn in_a_terminal_the_person_picks_the_project_and_may_decline() {
-        let address = registry().await;
-        let cluster = cluster(&address);
+        let cluster = cluster();
         let api = local(&cluster);
         for reply in ["n", "cancel", "q", "yesterday", " ", "yes "] {
             let mut questions = Vec::new();

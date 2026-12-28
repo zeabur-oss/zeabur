@@ -45,9 +45,9 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 
 Click **Install** next to a component. Its panel shows what the component does and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
-**Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving. Required Secret values have their own fields in the panel, and the optional ones are here.
+**Other settings and YAML** shows the values you set for each chart, as YAML. Use it for settings that the form doesn't have, such as `csi.attacherReplicaCount` of Longhorn. **Install steps** lists the objects that Zeabur OSS will write. Click an object to see its YAML. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving.
 
-The form's settings change the same values as the YAML field. A setting that few people change, such as `csi.attacherReplicaCount` of Longhorn, shows under **Other settings and YAML** by the name the chart gives it. A yes-or-no setting has a switch, a setting with fixed choices has a list, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
+The form and the YAML change the same values: `spec.values` of the `HelmChartConfig` with the chart's name. To go back to Zeabur Catalog's value, clear the field or choose **Use the default**. Values that you added in YAML or with `kubectl` stay. A key that is already set has an empty field. Leave it empty to keep the key, or paste a new one to replace it.
 
 The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
 
@@ -56,14 +56,38 @@ The component's namespaces get the Pod Security level that Zeabur Catalog declar
 
 ### Install
 
-Click **Install**. If Zeabur OSS finds something you haven't seen yet, such as databases that would restart, it shows that first and waits for you to click again. Zeabur OSS writes one step at a time with your account, and starts the next step once the one before it is ready. The browser tab drives the install, so keep Zeabur OSS open in it until every step and health check shows **Ready**. A step in progress names the object it waits for. You can close the panel and use other pages meanwhile: a line at the bottom of the page shows the step, and clicking it opens the panel again. Closing or reloading the tab asks first, because it stops the install between two steps.
+Click **Install**. If a new change needs your approval, such as restarting a database, Zeabur OSS shows it and waits for you to click again. It uses your account to apply one step at a time. Each step must be ready before the next one starts. You can close the panel, but keep the browser tab open until you see **Installed**. The browser asks before closing or reloading the tab because that can stop the installation between steps.
 
-An install that stopped shows **Install not finished** on the components page. Any cluster administrator can click **Continue** to go on from where it stopped; enter the component's values again if it asks for them. If an install fails, the panel shows the cause, what to check and **Install again**.
+If a refresh fails, click **Try again** to read progress. After a reload, the panel shows what the cluster holds now. Review any remaining changes before continuing.
 
 </Step>
 </Steps>
 
 If the panel says the component wasn't installed by Zeabur OSS, Zeabur OSS leaves it alone. Upgrade or remove it with the tool that installed it.
+
+## Inspect progress and continue
+
+Open **Cluster** → **Components** and select the component. The panel shows what's happening, the cause when known and what to do next. Reloading the page checks the cluster again without applying changes.
+
+- **Installing** or **Waiting for cert-manager to be ready**. Keep the tab open. For longer plans, the line at the bottom shows your place, such as **Step 2 of 5**. Click it to reopen the panel.
+- **Install failed**. Check the cause. Click **View logs** if available.
+- **Install failed, trying again automatically**. Keep this tab open. If the retry succeeds, the tab continues with the steps you already reviewed. To change a value while the cluster retries, click **Open settings**, edit the value and click **Review changes**. Applying the changes replaces the previous plan.
+- **Fill in the missing settings**. Click **Open settings** and complete the required fields.
+- **Couldn't read the installation result**. Ask a cluster administrator who can read the missing information to check. Expand **Details** for the step, Helm release and object the step is waiting for.
+- **Changes to review**. Check the remaining steps and settings. If you didn't get a response last time, check which changes took effect. Then click **Continue** or **Apply changes** when offered.
+
+If the panel recommends a K3s update, [upgrade K3s with Zeatend](../upgrade/steps.mdx#upgrade-kubernetes-with-zeatend) to the version shown or a later patch in the same series. If no version is shown, ask a cluster administrator to check that `HelmChartConfig` accepts `retry` for `failurePolicy`. Return to the panel to review and apply the changes.
+
+Cluster administrators can also check progress in a terminal with the same account. These commands can run dry runs without applying changes.
+
+```sh
+zeaburctl components status cert-manager
+zeaburctl components status cert-manager --output json
+zeaburctl components status cert-manager --action remove
+zeaburctl doctor
+```
+
+`status` lists each fact on its own line, including the current step, what it's waiting for, the cause and what to do next. Use `--output json` for scripts or `--action remove` to check a removal. `doctor` summarizes unfinished installations and gives the command for details.
 
 ## Change a component's values
 
@@ -201,7 +225,11 @@ Zeabur OSS reads and changes the list by running CrowdSec's own `cscli` in its P
 
 To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OSS first shows what the component is for, the databases or services that use it, and what stays, such as CRDs and keys. Click **Remove** to confirm. Zeabur OSS deletes the component's objects in the reverse order; deleting a chart makes helm-controller uninstall it. Zeabur OSS refuses while another installed component needs it, or while objects of its custom resources are still in use, and names them. Objects in use are ones Zeabur OSS wrote for another component, and others outside the component's own namespace.
 
+Once the cluster reports the component is gone, it leaves the **Installed** list even if the panel is closed.
+
 Remove a component Zeabur OSS didn't install through the same files or tools you used to install it, such as `kubectl delete -f`, `helm uninstall`, Flux, or Argo CD.
+
+Before removing Local Path Provisioner, check the disks listed. Several storage classes can use the same provisioner. If Zeabur OSS cannot identify its disks, check the claims and their storage classes first.
 
 Before you remove one, check that nothing still uses it. For example, custom resources may still exist, Longhorn volumes may remain, or replicas may still pull images from zot. Removing a component that stores data, such as Longhorn, also deletes that data, so back it up first.
 
@@ -209,7 +237,7 @@ After removal, the component's namespace and volumes remain. Some charts also de
 
 ## Where the catalog comes from
 
-Zeabur OSS downloads Zeabur Catalog from `https://oss-catalog.zeabur.com/v3/`, and again once its copy is more than 10 minutes old. It keeps the last release it downloaded in the ConfigMap `zeabur-catalog` in its namespace, so it stays available after a restart or while the catalog is down. The components page shows the release and when it was downloaded.
+Zeabur OSS downloads Zeabur Catalog from `https://oss-catalog.zeabur.com/v4/`, and again once its copy is more than 10 minutes old. It keeps the last release it downloaded in the ConfigMap `zeabur-catalog` in its namespace, so it stays available after a restart or while the catalog is down. The components page shows the release and when it was downloaded.
 
 If Zeabur OSS can't download the catalog and has no saved copy, the page says why and offers **Try again**. Installed components and every service keep working; only installing a component needs the catalog.
 
@@ -217,15 +245,15 @@ If Zeabur OSS can't download the catalog and has no saved copy, the page says wh
 
 For a cluster without internet access, serve a copy of the catalog over HTTPS:
 
-1. Download `api-v3.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v3` folder.
-2. Serve the folder that holds `v3` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
+1. Download `api-v4.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v4` folder.
+2. Serve the folder that holds `v4` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
 3. Point Zeabur OSS at it:
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <version> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v3/
+     --set catalog.url=https://catalog.example.internal/v4/
    ```
 
 The URL must start with `https://`. The catalog only says which charts and images to install; helm-controller and the nodes still pull those from their registries, so mirror them too.
@@ -242,7 +270,7 @@ CrowdSec finds attacks in Traefik's access log and can only read it as JSON. In 
 
 ### Troubleshoot an installation
 
-The failed step shows the cause and time. Check the current release and ready workloads before trying again. If another tool deployed the release after the failure, check who manages it first. Retrying can overwrite that deployment.
+Read the cause in the component panel. Open **Details** to check the step and the Helm release. If another tool deployed the component after the failure, check who manages it first. Applying changes can overwrite that deployment.
 
 If the installer could not pull its image, check that the nodes can reach the registry and have access to the image. If the chart is missing, check the repository and version. For a field conflict, check which tool owns the field before changing its configuration.
 

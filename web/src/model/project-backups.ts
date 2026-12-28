@@ -34,9 +34,7 @@ export type DiskRow = BackupRow & {
   kind: "disk"
   claim: string
   disk: ProjectDisk
-  /** The whole-project backup covers its files. */
-  inProject: boolean
-  /** A finished whole-project backup covers them. */
+  /** The last complete project backup requested a copy of the files. */
   projectCopy: boolean
   /** It has stored backups and no schedule makes new ones. */
   stopped?: boolean
@@ -160,13 +158,9 @@ function diskRow(
     offers: listed(diskOffer(claim, coverage, schedule, tool === "installed")),
     uninstalled: uninstalled(tool, restorableTo),
     location: failing ? diskLocation(data, claim, schedule) : undefined,
-    inProject: copiedByVelero(coverage),
-    projectCopy: copiedByVelero(coverage) && projectRestorable(data),
+    projectCopy: coverage?.projectCopy === true,
   }
 }
-
-const projectRestorable = (data: Data | undefined) =>
-  data?.coverage.some((c) => c.target.kind === "namespace" && !!c.restorableTo) ?? false
 
 const diskLocation = (
   data: Data | undefined,
@@ -179,9 +173,6 @@ const uninstalled = (tool: ProviderState | undefined, restorableTo: string | und
 
 const scheduleWords = (schedule: Schemas.BackupSchedule | undefined) =>
   schedule ? [{ cron: schedule.cron, paused: schedule.paused }] : []
-
-const copiedByVelero = (coverage: Schemas.BackupCoverage | undefined) =>
-  coverage?.scheduledBy.some((by) => by.startsWith("velero:")) ?? false
 
 function diskStanding(
   coverage: Schemas.BackupCoverage | undefined,

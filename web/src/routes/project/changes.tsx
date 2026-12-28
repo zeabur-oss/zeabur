@@ -5,7 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { projectQuery, projectChangesQuery } from "@/api/queries"
+import { projectQuery, projectChangesQuery, withoutOwnedJobs } from "@/api/queries"
 import { useDatabases } from "@/components/databases"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
@@ -40,7 +40,7 @@ function useChanged(project: string): Map<string, Changed> {
   const databases = useDatabases(project).data?.items
   return useMemo(() => {
     const named = new Map<string, Changed>()
-    for (const service of data?.services ?? [])
+    for (const service of data ? withoutOwnedJobs(data).services : [])
       named.set(workloadKey(service), {
         title: serviceTitle(service),
         link: serviceLink(project, service, { tab: "deployments" }),

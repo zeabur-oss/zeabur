@@ -1,7 +1,4 @@
-//! A service's log history: through Zeabur Proxy when Zeabur has one (the person's token and one
-//! namespace's query reach it), else as the person: at the store's address after an access review
-//! in the cluster, through kube-apiserver's service proxy on a person's computer. Each
-//! answer becomes a state the interface can explain.
+//! Service log history at the Service address and through kube-apiserver.
 
 #[cfg(test)]
 mod tests {
@@ -11,17 +8,15 @@ mod tests {
 
     use axum::Router;
     use axum::http::StatusCode;
-    use secrecy::ExposeSecret as _;
     use serde_json::json;
-    use zeabur_api::services::direct::{Read, ServiceHttp};
-    use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
+    use zeabur_api::history::{Read, ServiceHttp};
     use zeabur_core::problem::Status;
     use zeabur_kube::ServicePort;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
-    use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::memory::MemoryCluster;
 
     use crate::common::send;
-    use crate::support::TestApi;
+    use crate::support::{TestApi, alice_with_shop};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-alice.sig";
     const NOW: i64 = 1_800_000_000;
@@ -30,44 +25,36 @@ mod tests {
         Timestamp::from_second(NOW).unwrap()
     }
 
-    /// The proxy: what it was asked, and a fixed answer.
     struct Fake {
-        answer: Result<ProxyAnswer, String>,
-        asked: Mutex<Vec<(String, String)>>,
+        answer: Read,
+        asked: Mutex<Vec<String>>,
     }
 
-    impl ZeaburProxy for Fake {
+    impl ServiceHttp for Fake {
         fn get<'a>(
             &'a self,
-            token: &'a zeabur_kube::UserToken,
-            path_and_query: String,
-        ) -> Pin<Box<dyn Future<Output = Result<ProxyAnswer, String>> + Send + 'a>> {
-            self.asked
-                .lock()
-                .unwrap()
-                .push((token.secret().expose_secret().to_owned(), path_and_query));
+            service: &'a ServicePort,
+            port: u16,
+            path: &'a str,
+        ) -> Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
+            assert_eq!(service.to_string(), STORE);
+            assert_eq!(port, 9428);
+            self.asked.lock().unwrap().push(path.to_owned());
             Box::pin(std::future::ready(self.answer.clone()))
         }
     }
 
-    fn app(answer: Result<ProxyAnswer, String>) -> (Router, Arc<Fake>) {
+    fn app(answer: Read) -> (Router, Arc<Fake>) {
         let fake = Arc::new(Fake {
             answer,
             asked: Mutex::new(Vec::new()),
         });
-        let app = TestApi::new(&MemoryCluster::new(State::default()))
+        let app = TestApi::new(&MemoryCluster::new(alice_with_shop()))
             .signed_in(TOKEN)
             .with_clock(now)
-            .with_zeabur_proxy(Arc::<Fake>::clone(&fake))
+            .with_store_http(Arc::<Fake>::clone(&fake))
             .router();
         (app, fake)
-    }
-
-    fn answer(status: u16, body: &str) -> ProxyAnswer {
-        ProxyAnswer {
-            status,
-            body: body.as_bytes().to_vec(),
-        }
     }
 
     const STORE: &str = "observability/vlsingle-victoria-logs:9428";
@@ -95,10 +82,8 @@ mod tests {
         ))
     }
 
-    /// Zeabur without Zeabur Proxy, as `zeaburctl ui` runs it, over a cluster whose log store
-    /// answers `answer`.
     fn without_proxy(answer: fn(&str) -> Result<String, Status>) -> (Router, MemoryCluster) {
-        let cluster = MemoryCluster::new(State::default());
+        let cluster = MemoryCluster::new(alice_with_shop());
         cluster.update(|s| {
             s.proxied_text.insert(STORE.to_owned(), answer);
         });
@@ -112,11 +97,23 @@ mod tests {
     const PATH: &str = "/api/v1/projects/shop/services/deployment/web/logs/history";
 
     #[tokio::test]
-    async fn the_persons_token_asks_for_the_services_pods_in_the_project() {
+    async fn an_empty_log_is_distinct_from_a_store_that_did_not_answer() {
+        for (read, reason) in [
+            (Read::Answer(200, Vec::new()), "empty"),
+            (Read::Failed("offline".into()), "unavailable"),
+        ] {
+            let (app, _) = app(read);
+            let (_, body) = send(&app, "GET", PATH, None).await;
+            assert_eq!(body["historyUnavailable"], reason, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_project_member_asks_for_the_services_pods_in_the_project() {
         let later = json!({"_time":"2026-10-22T14:44:11Z","_msg":"later","kubernetes.pod_name":"web-6d9-abcde","kubernetes.container_name":"app"});
         let earlier = json!({"_time":"2026-10-22T14:44:10.5Z","_msg":"earlier","kubernetes.pod_name":"web-5c8-fghij","kubernetes.container_name":"app"});
         let lines = format!("{later}\n{earlier}\n");
-        let (app, fake) = app(Ok(answer(200, &lines)));
+        let (app, fake) = app(Read::Answer(200, lines.into_bytes()));
         let (status, body) = send(
             &app,
             "GET",
@@ -129,7 +126,7 @@ mod tests {
             body,
             json!({
                 "id": "projects/shop/services/deployment/web/logs/history",
-                "source": {"service": STORE, "via": "zeabur-proxy"},
+                "source": {"service": STORE, "via": "project-member"},
                 "limit": 2,
                 "range": "6h",
                 "truncated": true,
@@ -140,19 +137,17 @@ mod tests {
             })
         );
         let asked = fake.asked.lock().unwrap().clone();
-        let [(token, path)] = asked.as_slice() else {
+        let [path] = asked.as_slice() else {
             panic!("{asked:?}")
         };
-        assert_eq!(token, TOKEN);
         let (route, query) = path.split_once('?').unwrap();
-        assert_eq!(route, "/logs/select/logsql/query");
+        assert_eq!(route, "/select/logsql/query");
         let params: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes())
             .into_owned()
             .collect();
         assert_eq!(
             params,
             [
-                ("namespace".to_owned(), "shop".to_owned()),
                 (
                     "query".to_owned(),
                     r#"{kubernetes.pod_namespace="shop"} kubernetes.pod_name:~"^web-[a-z0-9]{1,10}-[a-z0-9]{5}$" kubernetes.container_name:="app""#
@@ -160,43 +155,25 @@ mod tests {
                 ),
                 ("start".to_owned(), "2027-01-15T02:00:00Z".to_owned()),
                 ("end".to_owned(), "2027-01-15T08:00:00Z".to_owned()),
+                (
+                    "extra_stream_filters".to_owned(),
+                    r#"{kubernetes.pod_namespace="shop"}"#.to_owned()
+                ),
                 ("limit".to_owned(), "2".to_owned()),
             ]
         );
     }
 
     #[tokio::test]
-    async fn lines_that_were_not_read_say_why_in_the_proxys_words() {
-        for (answer, code, message) in [
-            (
-                Ok(answer(
-                    403,
-                    &json!({"code":"forbidden","detail":"You may not read logs in shop."})
-                        .to_string(),
-                )),
-                403,
-                "You may not read logs in shop.",
-            ),
-            (
-                Ok(answer(
-                    503,
-                    &json!({"code":"unavailable","detail":"kube-apiserver did not answer."})
-                        .to_string(),
-                )),
-                503,
-                "kube-apiserver did not answer.",
-            ),
-            (
-                Err("connection refused".to_owned()),
-                503,
-                "Zeabur Proxy did not answer: connection refused",
-            ),
+    async fn lines_that_were_not_read_say_why() {
+        for (answer, code) in [
+            (Read::Failed("connection refused".to_owned()), 503),
+            (Read::Answer(400, b"bad query".to_vec()), 400),
+            (Read::Answer(502, vec![]), 502),
         ] {
             let (app, _) = app(answer);
-            let (status, body) = send(&app, "GET", PATH, None).await;
-            assert_eq!(status, StatusCode::OK, "{body}");
+            let (_, body) = send(&app, "GET", PATH, None).await;
             assert_eq!(body["lines"]["error"]["code"], code, "{body}");
-            assert_eq!(body["lines"]["error"]["message"], message, "{body}");
         }
     }
 
@@ -229,57 +206,32 @@ mod tests {
         assert_eq!(params["limit"], "5");
     }
 
-    /// The log store at its Service's address, as Zeabur in the cluster reads it.
-    #[derive(Default)]
-    struct AtAddress {
-        asked: Mutex<Vec<String>>,
-    }
-
-    impl ServiceHttp for AtAddress {
-        fn get<'a>(
-            &'a self,
-            service: &'a ServicePort,
-            port: u16,
-            path_and_query: &'a str,
-        ) -> Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
-            assert_eq!(format!("{service}"), STORE);
-            assert_eq!(port, 9428);
-            self.asked.lock().unwrap().push(path_and_query.to_owned());
-            Box::pin(std::future::ready(Read::Answer(
-                200,
-                LINES.as_bytes().to_vec(),
-            )))
-        }
-    }
-
     #[tokio::test]
-    async fn in_the_cluster_the_log_store_is_read_at_its_address_after_an_access_review() {
-        let cluster = MemoryCluster::new(State::default());
-        let store = Arc::new(AtAddress::default());
+    async fn in_the_cluster_only_the_right_in_the_project_opens_the_log_store() {
+        let cluster = MemoryCluster::new(alice_with_shop());
+        let store = Arc::new(Fake {
+            answer: Read::Answer(200, LINES.as_bytes().to_vec()),
+            asked: Mutex::default(),
+        });
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_clock(now)
-            .with_store_http(Arc::<AtAddress>::clone(&store))
+            .with_store_http(Arc::<Fake>::clone(&store))
             .router();
-        let (status, body) = send(&app, "GET", PATH, None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(body["lines"]["items"].is_array(), "{body}");
-        assert_eq!(body["lines"]["items"][0]["message"], "earlier");
-        assert!(
-            store.asked.lock().unwrap()[0].starts_with("/select/logsql/query?"),
-            "{:?}",
-            store.asked
-        );
-        assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
+        let (_, body) = send(&app, "GET", PATH, None).await;
+        assert_eq!(body["lines"]["items"][0]["message"], "earlier", "{body}");
+        assert_eq!(std::mem::take(&mut *store.asked.lock().unwrap()).len(), 1);
 
-        // Without `get` on the Service's `services/proxy`, nothing reaches the store.
-        store.asked.lock().unwrap().clear();
+        // The person still has `get services/proxy`.
         cluster.update(|s| {
-            s.refused_rights.insert("get services/proxy".to_owned());
+            s.refused_rights.insert("get logs".to_owned());
         });
         let (_, body) = send(&app, "GET", PATH, None).await;
         assert_eq!(body["lines"]["error"]["code"], 403, "{body}");
-        assert_eq!(body["lines"]["error"]["details"]["kind"], "services/proxy");
+        assert_eq!(
+            body["lines"]["error"]["details"]["kind"],
+            "logs.proxy.zeabur.com"
+        );
         assert_eq!(store.asked.lock().unwrap().len(), 0);
         assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
     }
@@ -296,47 +248,27 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_log_store_it_is_not_installed() {
-        let cluster = MemoryCluster::new(State::default());
-        for app in [
-            TestApi::new(&cluster).signed_in(TOKEN).router(),
-            TestApi::new(&cluster)
-                .with_clock(now)
-                .with_zeabur_proxy(Arc::new(Fake {
-                    answer: Ok(answer(404, "")),
-                    asked: Mutex::new(Vec::new()),
-                }))
-                .signed_in(TOKEN)
-                .router(),
+        let cluster = MemoryCluster::new(alice_with_shop());
+        for (app, via) in [
+            (
+                TestApi::new(&cluster).signed_in(TOKEN).router(),
+                "service-proxy",
+            ),
+            (
+                app(Read::NoService("missing".to_owned())).0,
+                "project-member",
+            ),
         ] {
             let (status, body) = send(&app, "GET", PATH, None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(body["lines"]["error"]["code"], 404, "{body}");
-            assert_eq!(body["source"]["via"], "service-proxy");
+            assert_eq!(body["source"]["via"], via);
         }
     }
 
     #[tokio::test]
-    async fn a_proxy_without_logs_leaves_the_store_to_the_person() {
-        let cluster = MemoryCluster::new(State::default());
-        cluster.update(|s| {
-            s.proxied_text.insert(STORE.to_owned(), store);
-        });
-        let app = TestApi::new(&cluster)
-            .signed_in(TOKEN)
-            .with_clock(now)
-            .with_zeabur_proxy(Arc::new(Fake {
-                answer: Ok(answer(404, "")),
-                asked: Mutex::new(Vec::new()),
-            }))
-            .router();
-        let (_, body) = send(&app, "GET", PATH, None).await;
-        assert!(body["lines"]["items"].is_array(), "{body}");
-        assert_eq!(body["source"]["via"], "service-proxy");
-    }
-
-    #[tokio::test]
-    async fn malformed_parameters_never_reach_the_proxy() {
-        let (app, fake) = app(Ok(answer(200, "")));
+    async fn malformed_parameters_never_reach_the_store() {
+        let (app, fake) = app(Read::Answer(200, Vec::new()));
         for path in [
             format!("{PATH}?range=1y"),
             format!("{PATH}?container=a%22%20or%20*"),

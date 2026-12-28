@@ -36,6 +36,9 @@ description: 创建项目、将已有的 Namespace 加入 Zeabur 开源版、修
 - Namespace 带有项目标签，安全级别是 `baseline`：服务可以以 root 身份运行，但不能访问宿主机。
 - 没有另外设置的服务，拿不到连接 Kubernetes API 用的令牌。
 - 集群中有带 `zeabur.com/platform: "true"` 标签的 Namespace 时，还会[隔离这个项目](#隔离其他项目)，其他项目的服务连接不进来。
+- 安装了 Zeabur Builder 时，它可以在这个项目中构建。这项权限是名为 `zeabur-builder` 的 RoleBinding。
+
+如果你不能授予这项权限，项目仍会创建，只是还不能构建。之后可以请管理员在**集群**页的**建议**中点击**允许构建**。
 
 ## 将已有的 Namespace 加入 Zeabur 开源版
 
@@ -47,9 +50,9 @@ description: 创建项目、将已有的 Namespace 加入 Zeabur 开源版、修
 
 2. 点击页面最上面的**加入 Zeabur 开源版**，检查后应用。
 
-Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "true"`。其中的服务、数据和安全配置都不会改变。
+Zeabur 开源版会为 Namespace 添加项目标签 `zeabur.com/project: "true"`，并像新项目一样允许 Zeabur Builder 在这里构建。其中的服务、数据和安全配置都不会改变。如果其中已有同名但用途不同的 RoleBinding `zeabur-builder`，请先用别的名称重新创建那一个，再删除旧的。
 
-不想再将这个 Namespace 显示为项目时，打开项目**设置**，在**从 Zeabur 开源版移除**这一行点击**移除**。这只会移除项目标签，Namespace 及其中的所有内容都会保留。要连同内容一起删除，见[删除项目](./delete-project.mdx)。
+不想再将这个 Namespace 显示为项目时，打开项目**设置**，在**从 Zeabur 开源版移除**这一行点击**移除**。这会移除项目标签和 RoleBinding `zeabur-builder`，其他内容都会保留。要连同内容一起删除，见[删除项目](./delete-project.mdx)。
 
 ## 修改名称、描述和图标
 
@@ -107,7 +110,7 @@ Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "tru
 
 ## 用 kubectl 完成相同操作
 
-项目的所有配置都是 Namespace 上的标签、annotation 和普通的 NetworkPolicy。移除 Zeabur 开源版后，Kubernetes 仍会执行这些配置。
+项目的所有配置都是 Namespace 上的标签、annotation，以及普通的 NetworkPolicy 和 RoleBinding。移除 Zeabur 开源版后，Kubernetes 仍会执行这些配置。
 
 ### 创建项目
 
@@ -139,6 +142,14 @@ automountServiceAccountToken: false
 `zeabur.com/icon` 可以是 `folder`、`globe`、`storefront`、`rocket`、`cube`、`database`、`cloud`、`code`、`terminal`、`chart`、`chat`、`book`、`flask`、`game`、`heart` 或 `briefcase`。
 
 只要集群中有 namespace 带 `zeabur.com/platform: "true"` 标签，Zeabur 开源版还会创建 `zeabur-project` NetworkPolicy。请与 Namespace 一起应用，见[隔离和允许其他项目](#隔离和允许其他项目)。
+
+要让 Zeabur Builder 在这个项目中构建，就绑定它的 ClusterRole。标签的值是 Zeabur Builder 所在的 Namespace：
+
+```sh
+kubectl get clusterroles -L builder.zeabur.com/controller-namespace -l builder.zeabur.com/controller-namespace
+kubectl create rolebinding zeabur-builder -n my-app \
+  --clusterrole=<name> --serviceaccount=<controller-namespace>:zeabur-builder
+```
 
 ### 加入、移除项目和修改详细信息
 

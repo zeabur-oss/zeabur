@@ -88,10 +88,6 @@
   }
 }
 
-/* A value typed while it is hidden shows as dots, as in a password field. */
-@utility text-covered {
-  -webkit-text-security: disc;
-}
 @utility flex-main {
   flex: 999 1 35rem;
 }
@@ -197,5 +193,23 @@ html [data-sonner-toast][data-styled="true"] [data-description] {
   }
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+  }
+}
+
+.service-draft [data-slot="draft-bar"] {
+  &[data-phase="failed"] > span:first-child {
+    background-color: var(--color-fail);
+  }
+  &[data-phase="applied"] > span:first-child {
+    background-color: var(--color-ok);
+  }
+  @media (width < 40rem) {
+    & > div:last-child {
+      width: 100%;
+    }
+    & > div:last-child > button {
+      flex: 1;
+      height: calc(var(--spacing) * 11);
+    }
   }
 }

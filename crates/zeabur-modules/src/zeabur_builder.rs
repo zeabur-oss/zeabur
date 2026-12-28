@@ -125,7 +125,7 @@ pub struct ZeaburBuilderBuild {
     pub readiness: Readiness,
     /// Its `status.conditions`, as the controller writes them.
     pub conditions: Vec<SentCondition>,
-    /// Why it cannot build: `SourceReady` or `BuilderReady` when `False`.
+    /// The problem with the source, builder or current run.
     pub problem: Option<ZeaburBuilderProblem>,
     /// The Keel webhooks it tells of new images.
     pub keel_webhooks: Vec<String>,
@@ -169,7 +169,7 @@ fn env(build: &Build) -> Vec<ZeaburBuilderEnv> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ZeaburBuilderProblem {
-    /// `SourceReady` or `BuilderReady`.
+    /// `SourceReady`, `BuilderReady`, `Ready` or `BuildRun`.
     pub condition: String,
     /// The controller's reason, such as `RefNotFound`, `AuthFailed` or `HostKeyMismatch`.
     pub reason: Option<String>,
@@ -660,85 +660,6 @@ pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
     tag(image).is_some() && tag(image) == tag(latest)
 }
 
-/// The reason a service shows when the build of its image failed.
-pub const BUILD_FAILED: &str = "BuildFailed";
-
-/// Gives a service that runs a `Build`'s image the build's status when it matters, and returns the
-/// `Build` when it failed.
-///
-/// A container runs a `Build`'s image when the repositories match the `Build`'s own
-/// (`spec.output.image`). The build has failed when the newest run failed, or nothing runs and the
-/// `Build` is not ready or has a lasting [`ZeaburBuilderProblem`]. A `Build` that waits for its
-/// folder to be uploaded has not failed.
-///
-/// Only a service waiting on the pending image with no ready replicas takes the build's status
-/// and drops its diagnoses. A failed build warns while the earlier image still serves.
-pub fn built_image<'a>(
-    service: &mut zeabur_model::Service,
-    builds: &'a [ZeaburBuilderBuild],
-    runs: &[ZeaburBuilderRun],
-) -> Option<&'a ZeaburBuilderBuild> {
-    let (container, build) = service.containers.iter().find_map(|c| {
-        let name = service.build_sources.get(&c.name)?.build.as_deref()?;
-        Some((c, builds.iter().find(|b| b.name == name)?))
-    })?;
-    let newest = runs.iter().find(|run| run.build == build.name);
-    let running = newest.is_some_and(|run| {
-        !matches!(
-            run.phase.as_deref(),
-            Some("Succeeded" | "Failed" | "Cancelled")
-        )
-    });
-    let failed = newest.is_some_and(|run| run.phase.as_deref() == Some("Failed"))
-        || (!running
-            && !build.awaiting_upload
-            && (build
-                .conditions
-                .iter()
-                .any(|c| c.type_ == "Ready" && c.status == "False")
-                || build.problem.as_ref().is_some_and(|p| p.lasting)));
-    let build_failed = |health, word| zeabur_model::ServiceStatus {
-        health,
-        word,
-        reason: Some(BUILD_FAILED.to_owned()),
-        cause: Some(zeabur_model::PodCause::BuildFailed),
-    };
-    let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
-    let pending = container.image.as_deref().is_some_and(|image| {
-        zeabur_graph::builds::is_placeholder(image)
-            && build.repository.as_deref() == Some(zeabur_graph::builds::repository(image).as_str())
-    });
-    if build.latest_image.is_some() || serving || !pending {
-        if failed && service.status.health != Health::Fail {
-            let health = if serving { Health::Warn } else { Health::Fail };
-            service.status = build_failed(health, zeabur_model::StatusWord::RolloutStuck);
-        }
-        return failed.then_some(build);
-    }
-    if build.suspended && !running && !failed {
-        return None;
-    }
-    service.status = if failed {
-        build_failed(Health::Fail, zeabur_model::StatusWord::Failed)
-    } else if build.awaiting_upload && !running {
-        zeabur_model::ServiceStatus {
-            health: Health::Idle,
-            word: zeabur_model::StatusWord::WaitingUpload,
-            reason: None,
-            cause: None,
-        }
-    } else {
-        zeabur_model::ServiceStatus {
-            health: Health::Progress,
-            word: zeabur_model::StatusWord::Building,
-            reason: None,
-            cause: None,
-        }
-    };
-    service.diagnoses.clear();
-    failed.then_some(build)
-}
-
 #[cfg(test)]
 mod tests {
     use zeabur_kube::DynamicObject;
@@ -855,32 +776,6 @@ mod tests {
         let read = read_build(&build, None);
         assert_eq!(read.access, Some(BuildGitAccess::GithubApp));
         assert_eq!(read.installation_id, Some(42));
-    }
-
-    #[test]
-    fn suspended_builds_leave_service_health_alone() {
-        let build = object(serde_json::json!({"metadata":{"name":"web"},
-            "spec":{"suspend":true,"builderRef":"dockerfile","output":{"image":"r/web"},
-            "source":{"type":"git","git":{"url":"https://github.com/acme/site.git"}}}}));
-        let mut snapshot = zeabur_graph::Snapshot::default();
-        snapshot.insert(serde_json::json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"},
-          "spec":{"selector":{},"template":{"spec":{"containers":[{"name":"web","image":"r/web:pending"}]}}}})).unwrap();
-        let mut service = zeabur_graph::project(&snapshot).services.pop().unwrap();
-        service.build_sources.insert(
-            "web".to_owned(),
-            zeabur_model::BuildSourceMatch {
-                candidates: vec!["web".to_owned()],
-                build: Some("web".to_owned()),
-                reason: Some(zeabur_model::BuildMatchReason::Repository),
-            },
-        );
-        let status = service.status.clone();
-        let mut builds = builds(&[build], None);
-        assert!(built_image(&mut service, &builds, &[]).is_none());
-        assert_eq!(service.status, status);
-        builds[0].suspended = false;
-        built_image(&mut service, &builds, &[]);
-        assert_eq!(service.status.word, zeabur_model::StatusWord::Building);
     }
 
     #[test]

@@ -124,24 +124,6 @@ https://zeabur.{{ include "zeabur.domain" . }}
 {{- join "," $pairs -}}
 {{- end -}}
 
-{{/* Zeabur Proxy's objects. Its pods carry `app.kubernetes.io/name: zeabur-proxy`, which the
-     NetworkPolicy Zeabur suggests for each store admits from Zeabur's namespace. */}}
-{{- define "zeabur.proxyName" -}}
-{{- printf "%s-proxy" (include "zeabur.fullname" .) | trunc 63 | trimSuffix "-" -}}
-{{- end -}}
-
-{{- define "zeabur.proxySelectorLabels" -}}
-app.kubernetes.io/name: zeabur-proxy
-app.kubernetes.io/instance: {{ .Release.Name }}
-{{- end -}}
-
-{{- define "zeabur.proxyLabels" -}}
-{{ include "zeabur.proxySelectorLabels" . }}
-app.kubernetes.io/version: {{ .Chart.Version | replace "+" "_" | quote }}
-app.kubernetes.io/managed-by: {{ .Release.Service }}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
-{{- end -}}
-
 {{/* helm-controller's objects (templates/helm-controller.yaml). */}}
 {{- define "zeabur.helmControllerName" -}}
 {{- printf "%s-helm-controller" (include "zeabur.fullname" .) | trunc 63 | trimSuffix "-" -}}
@@ -159,13 +141,13 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end -}}
 
-{{- define "zeabur.proxyTlsSecret" -}}
-{{- .Values.proxy.tls.existingSecret | default (printf "%s-tls" (include "zeabur.proxyName" .)) -}}
-{{- end -}}
-
-{{/* How Zeabur reaches out (extraTrustedCA, outboundProxy), the same in the server and the
+{{/* How Zeabur reaches out (allowedPrivateHosts, extraTrustedCA, outboundProxy), the same in the server and the
      components Job: env entries, the extra-ca volume and its mount. */}}
 {{- define "zeabur.outboundEnv" -}}
+{{- with .Values.allowedPrivateHosts }}
+- name: ZEABUR_ALLOWED_PRIVATE_HOSTS
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- if or .Values.extraTrustedCA.configMap .Values.extraTrustedCA.secret }}
 - name: ZEABUR_EXTRA_CA_FILE
   value: /etc/zeabur/extra-ca/{{ .Values.extraTrustedCA.key }}
@@ -213,4 +195,8 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
         path: {{ .key }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{- define "zeabur.serviceAccountName" -}}
+{{- .Values.serviceAccount.name | default (include "zeabur.fullname" .) | quote -}}
 {{- end -}}

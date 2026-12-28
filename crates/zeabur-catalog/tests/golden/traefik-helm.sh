@@ -84,9 +84,15 @@ ports:
   web:
     forwardedHeaders:
       trustedIPs: []
+    transport:
+      respondingTimeouts:
+        readTimeout: 1h
   websecure:
     forwardedHeaders:
       trustedIPs: []
+    transport:
+      respondingTimeouts:
+        readTimeout: 1h
 providers:
   kubernetesCRD:
     allowCrossNamespace: false

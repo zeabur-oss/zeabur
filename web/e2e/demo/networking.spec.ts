@@ -49,7 +49,7 @@ test("a domain without a record is finished from its block", async ({ page }) =>
 
   dns = { dns: "unknown", setup: "unknown" }
   await block.getByRole("button", { name: "Check again" }).click()
-  await expect(block).toContainText("Couldn't look up this domain")
+  await expect(block).toContainText("The cluster got no DNS result")
   await expect(row).not.toContainText("No DNS record found")
 
   dns = { dns: "pointsHere", setup: "valid", resolved: ["203.0.113.10"] }

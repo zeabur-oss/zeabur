@@ -45,15 +45,15 @@ test("a service's terminal lives on while the person moves between services", as
   // The keyboard is in the terminal once it opens.
   await expect.poll(() => inTerminal(page)).toBe(true)
   await page.keyboard.type("echo zeabur-dock-$((6 * 7))\n")
-  await expect(screen(page)).toContainText("zeabur-dock-")
+  await expect(screen(page)).toContainText("zeabur-dock-42")
 
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await sections.getByRole("link", { name: new RegExp(`^${failing}\\b`) }).click()
   await expect(page.getByRole("heading", { level: 1, name: failing })).toBeVisible()
-  await expect(screen(page)).toContainText("zeabur-dock-")
+  await expect(screen(page)).toContainText("zeabur-dock-42")
   await sections.getByRole("link", { name: new RegExp(`^${healthy}\\b`) }).click()
   await expect(page.getByRole("heading", { level: 1, name: healthy })).toBeVisible()
-  await expect(screen(page)).toContainText("zeabur-dock-")
+  await expect(screen(page)).toContainText("zeabur-dock-42")
   await expect(connected(page)).toBeVisible()
   // One connection all along: moving around neither closed nor reopened it.
   expect(sockets).toHaveLength(1)
@@ -92,7 +92,7 @@ test("the dock folds to a bar with Ctrl+`, keeps Escape for the shell, and resiz
   await page.waitForFunction(
     () => document.querySelector('[data-slot="dock"]')?.getAnimations().length === 0,
   )
-  await page.keyboard.type("echo `printf zeabur-tick`\n")
+  await page.keyboard.type("echo `printf zeabur-%s tick`\n")
   await expect(screen(page)).toContainText("zeabur-tick")
 
   const edge = dock(page).getByRole("separator", { name: "Terminal height" })
@@ -127,12 +127,12 @@ test("no kubectl terminal is offered on the person's computer", async ({ page })
   await toggle(page).click()
   const places = dock(page).getByRole("navigation", { name: "Where to open a terminal" })
   await expect(places.getByRole("button", { name: healthy })).toBeVisible()
-  // What is offered is known once the page's reads are over.
-  await page.waitForLoadState("networkidle")
   await expect(places.getByRole("button", { name: "kubectl", exact: true })).toHaveCount(0)
 
   await page.goto("/cluster")
-  await page.waitForLoadState("networkidle")
+  await expect(
+    page.getByRole("list", { name: "Servers" }).getByRole("listitem").first(),
+  ).toBeVisible()
   await expect(page.getByRole("button", { name: "Open kubectl terminal" })).toHaveCount(0)
   await search(page, "kubectl")
   await expect(page.getByRole("option", { name: "Open kubectl terminal" })).toHaveCount(0)

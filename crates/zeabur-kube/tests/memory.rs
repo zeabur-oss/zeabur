@@ -200,6 +200,47 @@ mod tests {
         .await;
     }
 
+    /// Given fields Zeabur wrote before, when it patches the object again, then its entry keeps
+    /// them, as in kube-apiserver. A lost field reads as one the patch took from its manager.
+    #[tokio::test]
+    async fn a_patch_keeps_the_fields_its_manager_has() {
+        let fields = json!({"f:data": {"f:a": {}}});
+        let object = serde_json::from_value(json!({
+            "apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": "app", "namespace": NAMESPACE, "resourceVersion": "1",
+                "managedFields": [{"manager": "zeabur", "operation": "Update",
+                    "apiVersion": "v1", "time": "2026-01-01T00:00:00Z",
+                    "fieldsType": "FieldsV1", "fieldsV1": fields}]},
+            "data": {"a": "1"}
+        }))
+        .unwrap();
+        let cluster = MemoryCluster::new(State {
+            dynamic: vec![object],
+            now: 1_800_000_000,
+            ..State::default()
+        });
+        let patch = WriteRequest {
+            target: ObjectTarget {
+                api_version: "v1".to_owned(),
+                kind: "ConfigMap".to_owned(),
+                plural: "configmaps".to_owned(),
+                namespace: NAMESPACE.to_owned(),
+                name: "app".to_owned(),
+            },
+            body: WriteBody::JsonPatch(json!([
+                {"op": "replace", "path": "/data/a", "value": "2"}
+            ])),
+            dry_run: false,
+        };
+
+        let written = cluster.write(&patch).await.unwrap().object.unwrap();
+
+        let entries = &written["metadata"]["managedFields"];
+        assert_eq!(entries.as_array().unwrap().len(), 1);
+        assert_eq!(entries[0]["fieldsV1"], fields);
+        assert_eq!(entries[0]["time"], "2027-01-15T08:00:00Z");
+    }
+
     /// A cluster with the pod `web`, which holds the file `/data/a.txt`.
     fn with_pod(change: impl FnOnce(&mut State)) -> MemoryCluster {
         let mut pod = Pod::default();

@@ -13,7 +13,10 @@ async function review(page: Page, op = "startCommand") {
   const asked = page.waitForRequest(
     (request) => request.url().endsWith("/plan") && request.postDataJSON().changes[0].op === op,
   )
-  await page.getByRole("button", { name: "Review changes" }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   return { sent: (await asked).postDataJSON().changes, dialog: page.getByRole("dialog") }
 }
 
@@ -45,7 +48,7 @@ test("a start command is typed, changed, and given back to the image", async ({ 
   expect(typed.sent).toMatchObject([{ op: "startCommand", set: { type: "shell", line: script } }])
   await expect(typed.dialog).toContainText("editor starts with this shell command.")
   await expect(typed.dialog.getByLabel("Start command")).toContainText("exec npm start")
-  await expect(typed.dialog).not.toContainText("may be down briefly")
+  await expect(typed.dialog).not.toContainText("allows all replicas to stop")
   await expect(typed.dialog).toContainText("is down until you change it back")
   await save(page)
   await page.reload()

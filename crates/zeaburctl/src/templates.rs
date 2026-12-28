@@ -125,7 +125,7 @@ async fn warn_missing(args: &ExportArgs) {
             }
         }
         Err(error) => output::info(&format!(
-            "zeaburctl: could not check the components {} needs: {error}",
+            "zeaburctl: Could not read the requirements for {}. Check the cluster context and retry the export before installing. {error}",
             args.template
         )),
     }
@@ -140,7 +140,7 @@ fn missing(requires: &[Requirement]) -> Vec<String> {
                 let install = r.component.as_ref().map_or_else(
                     || {
                         format!(
-                            "a component of {} (zeaburctl doctor lists them)",
+                            "a component of {} (open Components in zeaburctl ui)",
                             r.capability
                         )
                     },
@@ -153,8 +153,7 @@ fn missing(requires: &[Requirement]) -> Vec<String> {
                 ))
             }
             RequirementState::Unknown => Some(format!(
-                "zeaburctl: could not check whether the cluster has {}, which this template \
-                 needs. zeaburctl doctor says why.",
+                "zeaburctl: This template needs {}. The cluster API didn't report its installation status. Open Components in zeaburctl ui before installing.",
                 r.name
             )),
         })
@@ -257,7 +256,9 @@ mod tests {
             "{lines:?}"
         );
         assert!(
-            lines[1].contains("could not check whether the cluster has CloudNativePG"),
+            lines[1].contains("CloudNativePG")
+                && lines[1].contains("zeaburctl ui")
+                && lines[1].contains("API"),
             "{lines:?}"
         );
         assert!(!lines.iter().any(|l| l.contains("Traefik")), "{lines:?}");

@@ -18,8 +18,8 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, send};
-    use crate::support::{TestApi, grant_offered_role, refused_requests};
+    use crate::common::send;
+    use crate::support::{TestApi, fixed_app as app, grant_offered_role, refused_requests};
     use crate::velero::run_velero;
 
     #[tokio::test]
@@ -156,7 +156,7 @@ mod tests {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Schedule",
             "metadata": {"name": "zeabur", "namespace": "velero", "resourceVersion": "8",
-                         "creationTimestamp": Timestamp::now().to_string()},
+                         "creationTimestamp": crate::support::now().to_string()},
             "spec": {"schedule": "0 3 * * *",
                      "template": {"includedNamespaces": ["*"], "ttl": "168h0m0s",
                                   "defaultVolumesToFsBackup": true}}
@@ -467,31 +467,28 @@ mod tests {
 
     #[tokio::test]
     async fn a_component_location_must_be_handed_off_before_backups_edits_it() {
+        const BY_HAND: &str = "configuration:\n  backupStorageLocation:\n    - bucket: backups\n";
+
         let request = json!({"op": "location", "bucket": "other", "endpoint": "https://s3.example.com",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
-        let legacy =
-            r#"{"bucket":"backups","s3Url":"https://s3.example.com","region":"us-east-1"}"#;
-        let file = zeabur_catalog::api::fixture().unwrap();
-        let migrated = zeabur_catalog::migrate::layer(
-            &file.components["velero"],
-            "velero",
-            legacy,
-            serde_json::Map::new(),
-        );
-        let config = |values: Value| {
+        let settings = |spec: Value| {
             object(json!({
                 "apiVersion":"helm.cattle.io/v1", "kind":"HelmChartConfig",
                 "metadata":{"name":"velero","namespace":"kube-system"},
-                "spec":{"values":values}
+                "spec":spec
             }))
         };
+        let config = |values: Value| settings(json!({"values":values}));
         let explicit = json!({"configuration":{"backupStorageLocation":[{"name":"default","bucket":"backups"}]}});
         for owner in [
             config(explicit),
-            config(Value::Object(migrated)),
-            object(json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChart",
-                "metadata":{"name":"velero","namespace":"kube-system","annotations":{"catalog.zeabur.com/inputs":legacy}},
-                "spec":{"targetNamespace":"velero"}})),
+            config(json!({"configuration":{"backupStorageLocation":[{"bucket":"backups"}]}})),
+            settings(json!({"valuesContent": BY_HAND})),
+            object(json!({
+                "apiVersion":"helm.cattle.io/v1", "kind":"HelmChart",
+                "metadata":{"name":"velero","namespace":"kube-system"},
+                "spec":{"chart":"velero","valuesContent":BY_HAND}
+            })),
         ] {
             let cluster = velero(vec![location(), schedule()]);
             let app = app(&cluster);
@@ -518,16 +515,13 @@ mod tests {
             });
             let (status, problem) = plan(&app, &request).await;
             assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-            assert!(
-                problem
-                    .to_string()
-                    .contains("configuration.backupStorageLocation")
-            );
+            assert!(problem.to_string().contains("catalog-v4#velero"));
             let (status, problem) = apply(&app, &request, &planned).await;
             assert_eq!(status, StatusCode::CONFLICT, "{problem}");
             assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
             cluster.update(|s| {
-                s.dynamic.pop();
+                s.dynamic
+                    .retain(|o| o.types.as_ref().is_none_or(|t| t.kind != "HelmChartConfig"));
                 s.dynamic.push(config(
                     json!({"configuration":{"backupStorageLocation":[]}}),
                 ));
@@ -1212,7 +1206,10 @@ mod tests {
             s.namespaces
                 .retain(|n| n.metadata.name.as_deref() != Some("blog"));
         });
-        applied(&app, &request).await;
+        let (_, done) = applied(&app, &request).await;
+        let restore = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
+        assert_eq!(restore["spec"]["backupName"], "zeabur-1");
+        assert_eq!(restore["spec"]["includedNamespaces"], json!(["blog"]));
         let made = cluster
             .inspect(|s| {
                 s.namespaces
@@ -1705,8 +1702,9 @@ mod tests {
         let run = |name: &str, phase: &str, day: u8| {
             object(json!({
                 "apiVersion": "velero.io/v1", "kind": "Backup",
-                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
-                "spec": {"includedNamespaces": ["*"], "excludedNamespaces": ["blog"]},
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4",
+                    "labels": {"velero.io/schedule-name":"weekly"}},
+                "spec": {"storageLocation":"archive","includedNamespaces": ["*"], "excludedNamespaces": ["blog"]},
                 "status": {"phase": phase,
                            "startTimestamp": format!("2026-12-{day:02}T03:00:00Z"),
                            "completionTimestamp": format!("2026-12-{day:02}T03:05:00Z")}
@@ -1745,6 +1743,8 @@ mod tests {
         let [blog, shop] = [&found["items"][0], &found["items"][1]];
         assert_eq!(blog["points"], json!([]), "left out of every backup");
         assert_eq!(shop["restorableTo"], "2026-12-03T03:05:00Z", "{shop}");
+        assert_eq!(shop["points"][0]["location"], "archive");
+        assert_eq!(shop["points"][0]["schedule"], "weekly");
         let points: Vec<&str> = shop["points"]
             .as_array()
             .unwrap()

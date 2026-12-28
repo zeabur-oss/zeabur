@@ -233,27 +233,21 @@ fn leave_commands(node: &Node) -> Vec<LeaveCommand> {
 
 /// Why the machine called `name` being off may hurt, from the cluster's nodes.
 fn off_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
-    let mut warnings = removal_warnings(name, nodes);
-    warnings.retain(|w| {
-        matches!(
-            w,
-            MaintenanceWarning::OnlyNode | MaintenanceWarning::LastControlPlane
-        )
-    });
-    if warnings.is_empty() && stops_etcd(name, nodes) {
-        warnings.push(MaintenanceWarning::NoMajority);
-    }
-    warnings
+    node_warnings(name, nodes, NodeAction::Cordon)
 }
 
-/// Whether etcd loses its majority when the machine called `name` is off. etcd needs more than
+fn removal_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
+    node_warnings(name, nodes, NodeAction::Remove)
+}
+
+/// Whether etcd loses its majority when the machine is off or removed. etcd needs more than
 /// half of its members [etcd-quorum].
 ///
 /// K3s and RKE2 label the nodes that run etcd. Without the label, K3s keeps its data in another
 /// database, and another distribution runs etcd on its control-plane nodes.
 ///
 /// [etcd-quorum]: https://etcd.io/docs/v3.6/faq/#what-is-failure-tolerance
-fn stops_etcd(name: &str, nodes: &[Node]) -> bool {
+fn stops_etcd(name: &str, nodes: &[Node], action: NodeAction) -> bool {
     let with_role = |role: &str| -> Vec<&Node> {
         nodes
             .iter()
@@ -277,7 +271,8 @@ fn stops_etcd(name: &str, nodes: &[Node]) -> bool {
         return false;
     }
     let left = members.iter().filter(|n| !is_it(n) && is_ready(n)).count();
-    left < members.len() / 2 + 1
+    let size = members.len() - usize::from(action == NodeAction::Remove);
+    left <= size / 2
 }
 
 pub(crate) fn is_ready(node: &Node) -> bool {
@@ -288,26 +283,27 @@ pub(crate) fn is_ready(node: &Node) -> bool {
 }
 
 /// Why the cluster may miss the node called `name`, from the cluster's nodes.
-fn removal_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
+fn node_warnings(name: &str, nodes: &[Node], action: NodeAction) -> Vec<MaintenanceWarning> {
     let others: Vec<&Node> = nodes
         .iter()
         .filter(|n| n.metadata.name.as_deref() != Some(name))
         .collect();
-    let mut warnings = Vec::new();
     if others.is_empty() {
-        warnings.push(MaintenanceWarning::OnlyNode);
-    } else if nodes
-        .iter()
-        .any(|n| n.metadata.name.as_deref() == Some(name) && is_control_plane(n))
-    {
-        let left = others.iter().filter(|n| is_control_plane(n)).count() as u64;
-        if left == 0 {
-            warnings.push(MaintenanceWarning::LastControlPlane);
-        } else if left < 3 {
-            warnings.push(MaintenanceWarning::FewControlPlanes { left });
-        }
+        return vec![MaintenanceWarning::OnlyNode];
     }
-    warnings
+    let control_plane = nodes
+        .iter()
+        .any(|n| n.metadata.name.as_deref() == Some(name) && is_control_plane(n));
+    let left = others.iter().filter(|n| is_control_plane(n)).count() as u64;
+    if control_plane && left == 0 {
+        vec![MaintenanceWarning::LastControlPlane]
+    } else if stops_etcd(name, nodes, action) {
+        vec![MaintenanceWarning::NoMajority]
+    } else if control_plane && action == NodeAction::Remove && left < 3 {
+        vec![MaintenanceWarning::FewControlPlanes { left }]
+    } else {
+        Vec::new()
+    }
 }
 
 /// What `warnings` says of the cluster's nodes, or that they were not read.
@@ -685,6 +681,16 @@ mod tests {
             off_warnings("vps-1", &one_down),
             [MaintenanceWarning::NoMajority]
         );
+    }
+
+    #[test]
+    fn removal_needs_a_majority_of_the_members_that_stay() {
+        let mut down = server("c");
+        down.status.get_or_insert_default().conditions = None;
+        let nodes = [server("a"), server("b"), down];
+        assert!(removal_warnings("a", &nodes).contains(&MaintenanceWarning::NoMajority));
+        assert!(!removal_warnings("c", &nodes).contains(&MaintenanceWarning::NoMajority));
+        assert!(!removal_warnings("a", &nodes[..2]).contains(&MaintenanceWarning::NoMajority));
     }
 
     #[test]

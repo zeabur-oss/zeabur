@@ -13,8 +13,8 @@ For steps to assign member roles, see [Members](../cluster/members.mdx). When yo
 |---|---|---|
 | View service status, events, general config files, and volume details | Yes | Yes |
 | View database, backup, and build status | Yes | Yes |
-| Read replica logs and log history | No | Yes |
-| View usage history (requires Zeabur Proxy) | Yes | Yes |
+| Read replica logs, historical logs and the request list | No | Yes |
+| View usage history, request charts and uptime | Yes | Yes |
 | Read and edit secrets | No | Yes |
 | Create, edit, and delete workloads and Kubernetes Services | No | Yes |
 | Change replica counts and restart services | No | Yes |
@@ -31,6 +31,8 @@ For steps to assign member roles, see [Members](../cluster/members.mdx). When yo
 | Create and manage [API tokens](./api-tokens.mdx) | No | No |
 | Restore volumes from backups (K8up) | No | Yes |
 | Configure cluster backups and restore from cluster backups | No | No |
+
+Administrators can set `ownAccess.projectHistory: false` to turn off history for project roles. Access to current replica logs stays the same.
 
 Operations marked "Yes" must still pass ResourceQuota, Pod Security, admission policies, and the component's own checks. Creating databases and backups requires the corresponding operators. The roles already include these operators' resources, so you don't need to change the roles after installing them.
 
@@ -52,6 +54,7 @@ The chart sets `memberRoles.enabled` to `true` by default and creates:
 - `zeabur-project-viewer-rules`, `zeabur-project-developer-rules`, `zeabur-project-builds-read`, `zeabur-project-builds-write`: The actual verbs and resources for the two roles above. Viewers can view builds. Developers can also deploy from Git and rebuild.
 - `zeabur-registry-client`: Gets Kubernetes Services, lists EndpointSlices, and forwards ports. Zeabur OSS binds it only in the build registry's namespace, so `zeaburctl up` can push through kube-apiserver. See [Images in the build registry](#images-in-the-build-registry).
 - The `zeabur-project-namespace` ValidatingAdmissionPolicy and its binding: Restricts which namespace fields developers can change. Requires Kubernetes 1.30 or later.
+- The `zeabur-project-middlewares` ValidatingAdmissionPolicy and its binding: Stops developers from creating Traefik Middlewares of the type `plugin` or `forwardAuth`. Traefik runs these with its own permissions, which reach the whole cluster. An admin can still create them.
 
 The chart doesn't bind roles to anyone. When an admin invites or updates a member in Zeabur OSS, Zeabur OSS uses the admin's permissions to create:
 

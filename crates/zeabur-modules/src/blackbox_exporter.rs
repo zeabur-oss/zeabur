@@ -23,6 +23,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::adapters::provenance::{MANAGED_BY_LABEL, managed_by};
 
 use self::crd::{VMProbe, VmProbeSpec, VmProbeStaticTargets, VmProbeTargets, VmProberSpec};
+use crate::prometheus_api::PrometheusRange;
 use crate::{Module, Read};
 
 /// The module.
@@ -127,15 +128,17 @@ pub struct Queries {
     pub answered: String,
 }
 
-/// The queries for the project `namespace`, a DNS label, so it needs no quoting.
+/// The queries for the project `namespace`, a DNS label, so it needs no quoting. None looks back
+/// more than `window` seconds.
 #[must_use]
-pub fn queries(namespace: &str) -> Queries {
+pub fn queries(namespace: &crate::prometheus_api::Namespace, window: i64) -> Queries {
+    let (now, week) = (window.min(300), window.min(PrometheusRange::Week.seconds()));
     let success = format!("probe_success{{namespace=\"{namespace}\"}}");
     let duration = format!("probe_duration_seconds{{namespace=\"{namespace}\"}}");
     Queries {
-        up: format!("min by (instance) (last_over_time({success}[5m]))"),
-        duration: format!("max by (instance) (last_over_time({duration}[5m]))"),
-        answered: format!("avg by (instance) (avg_over_time({success}[7d]))"),
+        up: format!("min by (instance) (last_over_time({success}[{now}s]))"),
+        duration: format!("max by (instance) (last_over_time({duration}[{now}s]))"),
+        answered: format!("avg by (instance) (avg_over_time({success}[{week}s]))"),
     }
 }
 

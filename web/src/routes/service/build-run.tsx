@@ -8,7 +8,9 @@ import { toProblem, isUnread } from "@/api/client"
 import { logsQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { RunPhases } from "@/components/build-phases"
+import { BuildsNotAllowed } from "@/components/builds-not-allowed"
 import { Problem } from "@/components/problem"
+import { useNow } from "@/lib/page-visible"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
   durationOf,
@@ -47,7 +49,7 @@ const triggers = {
 /** What started a run and how long it took. */
 export function useRunFacts(run: BuildRun): string[] {
   const t = useT()
-  const [now] = useState(() => Date.now())
+  const now = useNow(1000, !!run.startedAt && !runFinished(run))
   const ms = durationOf(run, now)
   const trigger = run.trigger ? triggers[run.trigger as keyof typeof triggers] : undefined
   return [
@@ -80,7 +82,7 @@ export function RunRecord({
   const t = useT()
   return (
     <>
-      {run.phase === "Failed" ? (
+      {run.phase === "Failed" || run.reason === "ModelKeyMissing" ? (
         <FailedRun project={project} run={run} latest={newest ? build : undefined} />
       ) : null}
       <RunPhases project={project} run={run} build={build} newest={newest}>
@@ -131,6 +133,12 @@ function FailedRun({
   if (latest && refused) return <RefusedByProvider project={project} what={refused} />
   if (latest?.builder === "railpack" && run.reason === "PlanFailed")
     return <LetAiWrite project={project} build={latest.name} />
+  if (run.reason === "NamespaceNotAllowed")
+    return (
+      <div className="text-sm text-fail-strong">
+        <BuildsNotAllowed />
+      </div>
+    )
   if (run.reason === "OutOfMemory") return <OutOfMemory />
   const stop = planStop(run.plan)
   return (

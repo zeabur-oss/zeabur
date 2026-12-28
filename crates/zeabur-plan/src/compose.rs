@@ -273,6 +273,13 @@ pub enum Finding {
         /// Where it was mounted.
         target: String,
     },
+    /// Several services match a connection variable. Its value stays as written.
+    AmbiguousConnection {
+        /// The variable name.
+        variable: String,
+        /// The possible targets.
+        services: Vec<String>,
+    },
     /// A temporary folder that is left out.
     Tmpfs {
         /// Where it was mounted.
@@ -1268,7 +1275,7 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
     for service in out.iter_mut() {
         let mut connections = BTreeMap::<String, BTreeSet<String>>::new();
         for variable in &mut service.variables {
-            let mut matches = databases
+            let matches: Vec<_> = databases
                 .iter()
                 .filter(|(db, ..)| *db != service.name)
                 .filter_map(|(db, hosts, creds)| {
@@ -1276,9 +1283,19 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
                         service: db.clone(),
                         part,
                     })
-                });
-            let first = matches.next();
-            variable.refers = first.filter(|_| matches.next().is_none());
+                })
+                .collect();
+            variable.refers = match matches.as_slice() {
+                [] => None,
+                [one] => Some(one.clone()),
+                _ => {
+                    service.findings.push(Finding::AmbiguousConnection {
+                        variable: variable.name.clone(),
+                        services: matches.into_iter().map(|r| r.service).collect(),
+                    });
+                    None
+                }
+            };
             let name = variable.name.to_ascii_uppercase();
             if let Some(prefix) = [
                 "HOST",
@@ -1300,57 +1317,75 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
                 }
             }
         }
-        // Match the credential to its connection before comparing the value.
-        for variable in &mut service.variables {
-            let name = variable.name.to_ascii_uppercase();
-            let Some((prefix, suffix)) = [
-                "PASSWORD",
-                "PASSWD",
-                "PASS",
-                "PWD",
-                "PW",
-                "SECRET_ACCESS_KEY",
-                "SECRET_KEY",
-                "TOKEN",
-                "SECRET",
-                "KEY",
-            ]
-            .into_iter()
-            .find_map(|suffix| name.strip_suffix(suffix).map(|prefix| (prefix, suffix))) else {
-                continue;
-            };
-            let mut targets = databases.iter().filter(|(db, ..)| {
+        link_credentials(service, &databases, &connections);
+    }
+}
+
+fn link_credentials(
+    service: &mut ComposeService,
+    databases: &[(String, Vec<String>, Credentials)],
+    connections: &BTreeMap<String, BTreeSet<String>>,
+) {
+    // Match the credential to its connection before comparing the value.
+    for variable in &mut service.variables {
+        let name = variable.name.to_ascii_uppercase();
+        let Some((prefix, suffix)) = [
+            "PASSWORD",
+            "PASSWD",
+            "PASS",
+            "PWD",
+            "PW",
+            "SECRET_ACCESS_KEY",
+            "SECRET_KEY",
+            "TOKEN",
+            "SECRET",
+            "KEY",
+        ]
+        .into_iter()
+        .find_map(|suffix| name.strip_suffix(suffix).map(|prefix| (prefix, suffix))) else {
+            continue;
+        };
+        if variable.value.is_empty() {
+            continue;
+        }
+        let targets: Vec<_> = databases
+            .iter()
+            .filter(|(db, ..)| *db != service.name)
+            .filter(|(db, ..)| {
                 if let Some(linked) = connections.get(prefix) {
                     return linked.contains(db);
                 }
                 service.depends_on.contains(db)
                     && (matches!(prefix, "DB_" | "DATABASE_")
                         || prefix.trim_end_matches('_').eq_ignore_ascii_case(db))
-            });
-            let Some((db, _, creds)) = targets.next() else {
-                continue;
-            };
-            if *db == service.name || variable.value.is_empty() {
+            })
+            .collect();
+        let (db, _, creds) = match targets.as_slice() {
+            [] => continue,
+            [only] => *only,
+            _ => {
+                service.findings.push(Finding::AmbiguousConnection {
+                    variable: variable.name.clone(),
+                    services: targets.into_iter().map(|(name, ..)| name.clone()).collect(),
+                });
+                variable.refers = None;
                 continue;
             }
-            let password = match suffix {
-                "SECRET_ACCESS_KEY" | "SECRET_KEY" => creds.http,
-                "TOKEN" | "SECRET" | "KEY" => false,
-                _ => true,
-            };
-            let part = if password
-                && targets.next().is_none()
-                && creds.password.as_ref() == Some(&variable.value)
-            {
-                Part::Password
-            } else {
-                Part::Mention
-            };
-            variable.refers = Some(Refers {
-                service: db.clone(),
-                part,
-            });
-        }
+        };
+        let password = match suffix {
+            "SECRET_ACCESS_KEY" | "SECRET_KEY" => creds.http,
+            "TOKEN" | "SECRET" | "KEY" => false,
+            _ => true,
+        };
+        let part = if password && creds.password.as_ref() == Some(&variable.value) {
+            Part::Password
+        } else {
+            Part::Mention
+        };
+        variable.refers = Some(Refers {
+            service: db.clone(),
+            part,
+        });
     }
 }
 
@@ -1820,9 +1855,14 @@ services:
             refers(find(&c, "batch"), "DB_PASSWORD"),
             Some(("first".into(), Part::Password))
         );
+        let report = find(&c, "report");
+        assert_eq!(refers(report, "DB_PASSWORD"), None);
         assert_eq!(
-            refers(find(&c, "report"), "DB_PASSWORD"),
-            Some(("first".into(), Part::Mention))
+            report.findings,
+            [Finding::AmbiguousConnection {
+                variable: "DB_PASSWORD".into(),
+                services: vec!["first".into(), "second".into()],
+            }]
         );
     }
 
@@ -1911,6 +1951,26 @@ services:
         let yaml = format!("services:\n  agent:\n    image: example/agent:1\n{fields}");
         let c = convert_yaml(&yaml, &[(".env", env)]);
         find(&c, "agent").findings.clone()
+    }
+
+    #[test]
+    fn a_shared_database_alias_needs_a_choice() {
+        let c = convert_yaml(
+            "services:
+  one: {image: postgres, container_name: db}
+  two: {image: postgres, container_name: db}
+  web: {image: nginx, environment: {DB_HOST: db}}",
+            &[],
+        );
+        let web = find(&c, "web");
+        assert!(refers(web, "DB_HOST").is_none());
+        assert_eq!(
+            web.findings,
+            [Finding::AmbiguousConnection {
+                variable: "DB_HOST".into(),
+                services: vec!["one".into(), "two".into()]
+            }]
+        );
     }
 
     #[test]

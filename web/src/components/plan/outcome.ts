@@ -1,11 +1,5 @@
-// Carrying out a confirmed plan, after its dialog has closed: one toast follows it from "Applying…"
-// to the outcome. Success names what changed and offers View (where to see it) or Undo (where the
-// change can be taken back, model/undo.ts). When the project moved on since the review and nothing
-// was written, the change is planned again and shown with what is new (replan.ts). An apply that
-// stopped part way shows what it wrote in a dialog, and one that got no answer says so there
-// (stopped.tsx). Other failures
-// give the reason in plain words; when Helm would undo it, the kubectl terminal with `helm list`
-// typed in.
+// An apply that stops part way or gets no answer opens the recovery dialog.
+// If the project changed before the first write, show a new plan.
 import { toast } from "sonner"
 
 import { applyPlan } from "@/model/apply"
@@ -47,13 +41,17 @@ export interface Confirmed extends Applying {
   navigate: (href: string) => void
 }
 
-/** Applies a confirmed plan and reports the outcome in a toast. */
+/** Report the outcome here, or in a toast after the person leaves. */
 export async function carryOut(confirmed: Confirmed): Promise<void> {
   const { project, plan, ask, t, locale, view, navigate } = confirmed
-  const id = toast.loading(t("plan.applying"), { description: ask.title })
+  const inline = confirmed.hooks?.inline
+  const id = inline?.here()
+    ? undefined
+    : toast.loading(t("plan.applying"), { description: ask.title })
   const ending = await applyPlan(project, ask.changes, plan, ask)
   if (ending.end !== "done") {
     confirmed.hooks?.onFailed?.(ending.problem)
+    if (ending.end === "refused" && inline?.here()) return inline.refused(ending.problem)
     return sayUnfinished(id, ending, confirmed)
   }
   const undo = confirmed.undo?.(ending.applied)
@@ -61,22 +59,26 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
   readAgain(project, ask.changes)
   confirmed.onApplied?.()
   if (ask.quiet) {
-    toast.dismiss(id)
+    if (id !== undefined) toast.dismiss(id)
     return
   }
-  toast.success(t("toast.applied"), {
-    id,
-    description: ask.title,
-    duration: undo || view ? WITH_ACTION_MS : undefined,
-    action: undo
-      ? {
-          label: t("toast.undo"),
-          onClick: () => void takeBack(project, undo, t, locale),
-        }
-      : view
-        ? { label: t("toast.view"), onClick: () => navigate(view) }
-        : undefined,
-  })
+  const takeBackNow = undo && (() => void takeBack(project, undo, t, locale))
+  const notify = () =>
+    toast.success(t("toast.applied"), {
+      id,
+      description: ask.title,
+      duration: undo || view ? WITH_ACTION_MS : undefined,
+      action: takeBackNow
+        ? {
+            label: t("toast.undo"),
+            onClick: takeBackNow,
+          }
+        : view
+          ? { label: t("toast.view"), onClick: () => navigate(view) }
+          : undefined,
+    })
+  if (inline?.here()) inline.applied(plan, takeBackNow, notify)
+  else notify()
 }
 
 function readAgain(project: string, changes: Schemas.Change[]) {
@@ -86,10 +88,10 @@ function readAgain(project: string, changes: Schemas.Change[]) {
 }
 
 /** Says how an apply ended that did not write everything. */
-function sayUnfinished(id: string | number, ending: Unfinished, applying: Applying) {
+function sayUnfinished(id: string | number | undefined, ending: Unfinished, applying: Applying) {
   const { project, plan, ask, t, locale, reopen, onApplied, hooks } = applying
   if (ending.end === "refused") return fail(id, t, locale, ending.problem, () => reopen(ask))
-  toast.dismiss(id)
+  if (id !== undefined) toast.dismiss(id)
   readAgain(project, ask.changes)
   if (ending.end === "changed") reopen(ask, plan)
   else fallback.stopped({ project, ask, plan, ending, onApplied, hooks })
@@ -125,7 +127,7 @@ async function takeBack(
 
 /** Reports a failed apply. `review` plans the change afresh. */
 function fail(
-  id: string | number,
+  id: string | number | undefined,
   t: Translate,
   locale: Locale,
   problem: Problem,

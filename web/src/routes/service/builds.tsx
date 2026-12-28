@@ -11,6 +11,7 @@ import * as zeabur from "@/api/zeabur"
 import { CopyField } from "@/components/copy-field"
 import { useGitRepository } from "@/components/add/git-repository"
 import { CopyButton } from "@/components/bits"
+import { BuildsNotAllowed } from "@/components/builds-not-allowed"
 import { FormField } from "@/components/form-field"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -24,12 +25,11 @@ import {
   branchOf,
   builtContainers,
   runsLatest,
-  runsOf,
   sourceTrouble,
+  uploadBlocked,
   shortSha,
   takesNewBuilds,
   type Build,
-  type BuildRun,
   type Built,
 } from "@/model/builds"
 import { imageTag, isTask, type Service } from "@/model/service"
@@ -53,7 +53,16 @@ export function useServiceBuilds(project: string, service: Service) {
   const errors = buildErrors(data)
   const runs = listItems(data?.runs) ?? []
   const incomplete = isUnread(query) || incompleteBuilds(errors)
-  return { builds: { data, runs, candidates, error: unreadWhy(query), errors, incomplete }, built }
+  const chosen = built.map(({ build }) => build.name)
+  const first = service.containers.find((c) => service.buildSources?.[c.name])?.name
+  const primary = built.find((b) => b.container === first)?.build
+  return {
+    first,
+    source: first && service.buildSources?.[first]?.build,
+    primary,
+    builds: { data, runs, candidates, chosen, error: unreadWhy(query), errors, incomplete },
+    built,
+  }
 }
 
 /** Where one of the service's images is built from, and the actions on that build. */
@@ -61,14 +70,12 @@ export function SourceSection({
   project,
   service,
   built,
-  runs: all,
   several,
   onTab,
 }: {
   project: string
   service: Service
   built: Built
-  runs: readonly BuildRun[]
   /** The service has more than one container. */
   several: boolean
   onTab: (place: ServicePlace) => void
@@ -78,20 +85,14 @@ export function SourceSection({
   // Not part of the service draft, so its changes plan at once.
   const { plan, dialog } = usePlanner(project, undefined, true)
   const { build, container } = built
-  const waiting = build.awaitingUpload && !build.latestImage
+  const waiting = build.awaitingUpload && !uploadBlocked(build)
   const rebuild = () =>
     plan({ title: t("title.rebuild", build.name), changes: [{ op: "rebuild", build: build.name }] })
   const { branch, title, digest } = sourceOf(t, build)
   return (
     <section aria-label={several ? `${t("part.build")} ${container}` : t("part.build")}>
       <Card variant="list">
-        <SourceTrouble
-          project={project}
-          service={service}
-          build={build}
-          latest={runsOf(all, build)[0]}
-          waiting={waiting}
-        />
+        <SourceTrouble project={project} service={service} build={build} waiting={waiting} />
         <Row
           stackActions
           title={title}
@@ -238,27 +239,30 @@ function SourceTrouble({
   project,
   service,
   build,
-  latest,
   waiting,
 }: {
   project: string
   service: Service
   build: Build
-  latest?: BuildRun
   waiting: boolean
 }) {
   const t = useT()
   const progress = <UploadProgress project={project} build={build.name} />
   if (waiting)
     return (
-      <Entry health="progress" title={t("builds.word.waitingUpload")}>
-        <p className="text-secondary">{t("builds.waitingUpload", service.name)}</p>
-        {progress}
-      </Entry>
+      <>
+        <NotBuildable project={project} build={build} />
+        <Entry health="progress" title={t("builds.word.waitingUpload")}>
+          <p className="text-secondary">{t("builds.waitingUpload", service.name)}</p>
+          {progress}
+        </Entry>
+      </>
     )
   return (
     <>
-      <NotBuildable project={project} build={build} latest={latest} />
+      {build.problem?.condition !== "BuildRun" ? (
+        <NotBuildable project={project} build={build} />
+      ) : null}
       {build.suspended ? <Entry health="warn" title={t("builds.suspended")} /> : null}
       <div className="px-5 pb-4 empty:hidden">{progress}</div>
     </>
@@ -266,22 +270,15 @@ function SourceTrouble({
 }
 
 /** The refused key and what the Build says about its source or its builder. */
-function NotBuildable({
-  project,
-  build,
-  latest,
-}: {
-  project: string
-  build: Build
-  latest?: BuildRun
-}) {
+function NotBuildable({ project, build }: { project: string; build: Build }) {
   const t = useT()
-  const trouble = sourceTrouble(build, latest)
+  const trouble = sourceTrouble(build)
   if (!trouble) return null
   const { as, refused, message } = trouble
   return (
     <Entry health={troubleTone[as]} title={t(troubleWord[as])}>
       {refused ? <Refused project={project} build={build} kind={refused} /> : null}
+      {as === "notAllowed" ? <BuildsNotAllowed /> : null}
       {message ? (
         <p className="wrap-anywhere text-secondary" lang="en" translate="no">
           {message}
@@ -294,6 +291,7 @@ function NotBuildable({
 const troubleTone = {
   retrying: "progress",
   builderMissing: "fail",
+  notAllowed: "fail",
   sourceFailed: "fail",
   notReady: "progress",
 } as const
@@ -301,6 +299,7 @@ const troubleTone = {
 const troubleWord = {
   retrying: "builds.word.retrying",
   builderMissing: "builds.word.builderMissing",
+  notAllowed: "builds.word.notAllowed",
   sourceFailed: "builds.word.sourceFailed",
   notReady: "builds.notReady",
 } as const

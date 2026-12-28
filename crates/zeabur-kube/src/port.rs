@@ -270,7 +270,16 @@ pub trait Cluster: Send + Sync {
         &'a self,
         namespace: &'a str,
         name: &'a str,
-    ) -> Answer<'a, BTreeMap<String, Vec<u8>>>;
+    ) -> Answer<'a, BTreeMap<String, Vec<u8>>> {
+        Box::pin(async move { Ok(self.reveal_versioned_secret(namespace, name).await?.values) })
+    }
+
+    /// The values and version from the same explicit Secret read.
+    fn reveal_versioned_secret<'a>(
+        &'a self,
+        namespace: &'a str,
+        name: &'a str,
+    ) -> Answer<'a, RevealedSecret>;
 
     /// The pods of every namespace that are not finished (`status.phase` neither `Succeeded` nor
     /// `Failed`, the selection `kubectl describe node` makes), in pages of 500, stopping after
@@ -1099,6 +1108,22 @@ pub struct LogOptions {
     pub previous: bool,
     /// Prefix each line with its RFC 3339 timestamp.
     pub timestamps: bool,
+}
+
+/// The result of one explicit read. Never log the values.
+pub struct RevealedSecret {
+    /// The version read with the values.
+    pub resource_version: Option<String>,
+    /// The bytes by key.
+    pub values: BTreeMap<String, Vec<u8>>,
+}
+
+impl std::fmt::Debug for RevealedSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RevealedSecret")
+            .field("resource_version", &self.resource_version)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A Secret without its values: what the projection may know about it.

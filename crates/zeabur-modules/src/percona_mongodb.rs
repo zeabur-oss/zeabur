@@ -240,6 +240,7 @@ fn backups_of(
                 name: format!("{namespace}/{name}/{}", task.name),
                 provider: MODULE.id.to_owned(),
                 cron: cron.clone(),
+                created_at: parsed.metadata.creation_timestamp.as_ref().map(|t| t.0),
                 paused: !enabled || !task.enabled,
                 targets: vec![target.clone()],
                 note: None,
@@ -261,7 +262,15 @@ fn backups_of(
         });
     let mut runs: Vec<Run> = backups
         .iter()
-        .filter_map(|b| run(b, name, &target))
+        .filter_map(|b| {
+            let run = run(b, name, &target)?;
+            let task = b.metadata.labels.as_ref().and_then(|l| {
+                l.get("percona.com/backup-ancestor")
+                    .or_else(|| l.get("ancestor"))
+            });
+            databases::record_run(&mut schedules, task.map(String::as_str), &run);
+            Some(run)
+        })
         .collect();
     for run in &mut runs {
         run.check_place();
@@ -339,7 +348,7 @@ fn restored(
     backups: &[DynamicObject],
     restores: &[DynamicObject],
 ) -> Option<databases::Restored> {
-    let mut found = databases::restored(&cluster.metadata, state)?;
+    let mut found = databases::restored(&cluster.metadata, state, Outcome::Unknown)?;
     let (read, unread) = restores
         .iter()
         .map(|r| try_parsed::<PerconaServerMongoDBRestore>(r).map(|parsed| (r, parsed)))
@@ -354,16 +363,13 @@ fn restored(
         .iter()
         .any(|(_, _, status)| status.state == Some(BackupState::Ready))
     {
-        return Some(found);
+        return databases::restored(&cluster.metadata, state, Outcome::Succeeded);
     }
     let newest = tries
         .iter()
         .max_by_key(|(object, ..)| object.metadata.creation_timestamp.as_ref().map(|t| t.0))
         .filter(|_| unread.is_empty());
     let Some((_, spec, status)) = newest else {
-        if found.stage == RestoreStage::Restored {
-            found.stage = RestoreStage::Unknown;
-        }
         return Some(found);
     };
     let all_failed = tries
@@ -379,8 +385,11 @@ fn restored(
                 None
             },
         });
-    } else {
-        found.stage = RestoreStage::Restoring;
+    } else if tries
+        .iter()
+        .any(|(_, _, s)| outcome(s.state) == Outcome::Running)
+    {
+        return databases::restored(&cluster.metadata, state, Outcome::Running);
     }
     Some(found)
 }
@@ -654,6 +663,10 @@ mod tests {
         );
         assert_eq!(stage(&[restore("mongo", "error")]), RestoreStage::Failed);
         assert_eq!(stage(&[restore("mongo", "ready")]), RestoreStage::Restored);
+        assert_eq!(
+            stage(&[restore("mongo", "running"), restore("mongo", "error")]),
+            RestoreStage::Restoring
+        );
         // The apply stopped before the restore, or the person may not read the restores.
         assert_eq!(stage(&[]), RestoreStage::Unknown);
         assert_eq!(stage(&[restore("other", "ready")]), RestoreStage::Unknown);

@@ -444,9 +444,6 @@ async fn volume_reclaim(
 /// The person's tools pods for `project`, read with Zeabur's service account, and only when the
 /// person may open a terminal in the project; none otherwise (they stop at their deadline).
 async fn tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str) -> Vec<Pod> {
-    let Some(zeabur) = planner.zeabur else {
-        return Vec::new();
-    };
     if crate::tools::Scope::Project(project.to_owned())
         .allowed(cluster)
         .await
@@ -454,8 +451,11 @@ async fn tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str)
     {
         return Vec::new();
     }
+    let Ok(zeabur) = crate::tools::client(planner.zeabur, &planner.settings.namespace).await else {
+        return Vec::new();
+    };
     let key = plans::person_key(planner.person);
-    terminal::list_pods(zeabur, &planner.settings.namespace)
+    terminal::list_pods(zeabur.as_ref(), &planner.settings.namespace)
         .await
         .unwrap_or_default()
         .into_iter()
@@ -466,7 +466,7 @@ async fn tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str)
 /// Deletes the person's tools pods for `project`; a pod that cannot be deleted stops at its
 /// deadline.
 pub(super) async fn delete_tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str) {
-    let Some(zeabur) = planner.zeabur else {
+    let Some(zeabur) = &planner.zeabur.client else {
         return;
     };
     let namespace = planner.settings.namespace.as_str();

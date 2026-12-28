@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem, Status, StatusDetails};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
@@ -17,7 +16,6 @@ use super::{CONFIG_MAP, METRICS_STORE_KEY, Settings, parse_service_port};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::services::direct::{Read, ServiceHttp};
 
 /// Where the metrics store in use comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -209,159 +207,6 @@ pub(crate) async fn write_config_map_keys(
     })
 }
 
-/// How a store is read: at its Service's address from inside the cluster, or through
-/// kube-apiserver's service proxy. Both as the person, who needs `get` on the Service's
-/// `services/proxy`.
-#[derive(Clone, Copy)]
-pub(crate) struct StoreRead<'a> {
-    pub(crate) cluster: &'a dyn Cluster,
-    pub(crate) service: &'a ServicePort,
-    /// The client for the Service's address: Zeabur runs in the cluster and this is the
-    /// default store, the one the cluster suggestion `store-open` fences.
-    pub(crate) direct: Option<&'a dyn ServiceHttp>,
-}
-
-impl Store {
-    /// How this store is read: at its address when it is the default and Zeabur runs in the
-    /// cluster (`direct`), else through the service proxy.
-    pub(crate) fn read<'a>(
-        &'a self,
-        cluster: &'a dyn Cluster,
-        direct: Option<&'a Arc<dyn ServiceHttp>>,
-    ) -> StoreRead<'a> {
-        StoreRead {
-            cluster,
-            service: &self.service,
-            direct: direct
-                .filter(|_| self.source == SettingSource::Default)
-                .map(AsRef::as_ref),
-        }
-    }
-}
-
-/// What a kube-apiserver error says of the store: `404` when there is none, a refusal with the
-/// right it needs, else that it did not answer.
-fn failure(service: &ServicePort, error: ClusterError) -> Status {
-    match error {
-        ClusterError::Status(status) if status.is_refusal() => proxy_refusal(service, &status),
-        ClusterError::Status(status) => status,
-        ClusterError::Transport(message) | ClusterError::Decode(message) => {
-            Status::from_code(503, message)
-        }
-        // A store whose Service name no object can have: there is no such store.
-        ClusterError::InvalidName(message) => Status::from_code(404, message),
-    }
-}
-
-/// `GET path_and_query` of the store, as the person: its body.
-///
-/// At the Service's address, a `SelfSubjectAccessReview` first asks whether the person may
-/// `get` the Service's `services/proxy`, under the name kube-apiserver's proxy path gives it
-/// (`name:port`) [k8s-request-info], so the same people read the store either way. A named
-/// port has no address to connect to, so that store is read through the proxy.
-///
-/// [k8s-request-info]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/request/requestinfo.go
-pub(crate) async fn store_text(
-    read: StoreRead<'_>,
-    path_and_query: &str,
-) -> Result<String, Status> {
-    let StoreRead {
-        cluster,
-        service,
-        direct,
-    } = read;
-    let (Some(direct), Ok(port)) = (direct, service.port.parse::<u16>()) else {
-        return cluster
-            .proxy_get(service, path_and_query)
-            .await
-            .map_err(|error| failure(service, error));
-    };
-    let name = format!("{}:{}", service.name, service.port);
-    let right = Denied::new(
-        "get",
-        "",
-        "services/proxy",
-        Some(&service.namespace),
-        Some(&name),
-    );
-    let allowed = cluster
-        .review_access(&right)
-        .await
-        .map_err(|error| failure(service, error))?;
-    if !allowed {
-        let message = format!(
-            "services \"{name}\" is forbidden: you may not get services/proxy in the \
-             namespace \"{}\"",
-            service.namespace
-        );
-        return Err(proxy_refusal(
-            service,
-            &Status::forbidden("", "services", message),
-        ));
-    }
-    match direct.get(service, port, path_and_query).await {
-        Read::Answer(200..=299, body) => {
-            String::from_utf8(body).map_err(|error| Status::from_code(502, error.to_string()))
-        }
-        // As through the proxy: a store that has no such path is not the API's.
-        Read::Answer(status, body) => Err(Status::from_code(
-            if status == 404 { 404 } else { 502 },
-            format!(
-                "The store answered {status}: {}",
-                String::from_utf8_lossy(&body)
-                    .chars()
-                    .take(200)
-                    .collect::<String>()
-            ),
-        )),
-        Read::NoService(message) => Err(Status::from_code(404, message)),
-        Read::Failed(message) => Err(Status::from_code(503, message)),
-    }
-}
-
-/// `GET path_and_query` of the store, as the person: its JSON.
-///
-/// A raw wire format and an edge: the store's JSON as the proxy returned it, which
-/// `zeabur_modules::prometheus_api` decodes.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the store's JSON as the proxy returned it, which `zeabur_modules::prometheus_api` decodes"
-)]
-pub(crate) async fn store_get(read: StoreRead<'_>, path_and_query: &str) -> Result<Value, Status> {
-    let text = store_text(read, path_and_query).await?;
-    serde_json::from_str(&text).map_err(|error| Status::from_code(502, error.to_string()))
-}
-
-/// The part of a Prometheus HTTP API answer the probe reads.
-#[derive(Deserialize)]
-struct ProbeAnswer {
-    status: String,
-}
-
-/// Why the store does not answer its probe (`/api/v1/status/buildinfo`); `None` when it does.
-pub(crate) async fn probe(read: StoreRead<'_>) -> Option<Status> {
-    match store_get(read, zeabur_modules::prometheus_api::PROMETHEUS_HTTP.probe).await {
-        Ok(answer) if ProbeAnswer::deserialize(&answer).is_ok_and(|a| a.status == "success") => {
-            None
-        }
-        Ok(_) => Some(Status::from_code(
-            502,
-            "The Service answered, but not as the Prometheus HTTP API.",
-        )),
-        Err(status) => Some(status),
-    }
-}
-
-/// A refused proxy read, naming the Service.
-fn proxy_refusal(service: &ServicePort, status: &Status) -> Status {
-    let details = StatusDetails {
-        name: service.name.clone(),
-        kind: "services/proxy".to_owned(),
-        ..status.details.as_deref().cloned().unwrap_or_default()
-    };
-    status.clone().with_details(details)
-}
-
 /// The metrics store setting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -399,7 +244,7 @@ pub struct MetricsStoreChange {
 /// The setting as `cluster` sees it, `store` already read.
 async fn view(cluster: &dyn Cluster, app: &AppState, store: Store) -> MetricsStoreSetting {
     let settings = app.settings.as_ref();
-    let error = probe(store.read(cluster, app.store_http.as_ref())).await;
+    let error = app.history.probe(cluster, &store).await;
     let can_change = can_change(cluster, settings, store.stored.object.is_some()).await;
     MetricsStoreSetting {
         id: "settings/metrics-store".to_owned(),

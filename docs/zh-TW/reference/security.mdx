@@ -11,12 +11,11 @@ description: 了解登入、機密、變更套用、終端機與主機的權限�
 
 叢集內的 Zeabur 開源版透過 Zeabur Identity 登入。面板不存伺服器的 SSH 金鑰，面板自己的帳號也不能讀寫專案，讀寫專案和叢集都用登入者自己的權限。如果有人控制了面板，就能用當時登入者的身分操作，所以平常請用一般帳號，要管理叢集時再登入管理員帳號。
 
-面板自己的帳號是 chart 建立的 ServiceAccount，Zeabur 開源版的副本會掛載它的 token。這個帳號有兩個 RoleBinding，都不在專案裡：
-
-- 在 `zeabur-terminals` Namespace 建立、檢視和刪除副本，並在裡面執行指令，用來開啟 [kubectl 終端機](#kubectl-終端機)。建立前會先確認登入者有權限。
-- 在 Zeabur 開源版的 Namespace 讀取和更新 ConfigMap `zeabur-catalog`。上次讀到的 Zeabur Catalog 內容存在這裡，重新啟動後，或連不上 Zeabur Catalog 時，仍能使用。
+面板使用自己的 ServiceAccount。管理員可以分別開關[伺服器自己的權限](../cluster/server-permissions.mdx)。
 
 登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。
+
+工作階段裡的存取權杖（access token）和更新權杖（refresh token）都經過加密，金鑰來自你瀏覽器裡的工作階段 cookie，伺服器不會保留。就算有人複製了伺服器的記憶體，也無法從沒有人在使用的工作階段取得能用的權杖。伺服器只有在需要時才持有解密後的權杖：處理請求和請求啟動的工作時，以及終端機或日誌串流開著時。結束後，記憶體裡可能還會殘留一些痕跡。
 
 Zeabur 開源版自己持有的機密只有 OAuth client secret 和 plan key。用內建的 Zeabur Identity 時，client secret 由 chart 建立；用外部簽發者時，要先自己建立成 Secret。Chart 不接受把 client secret 寫成 Helm value。能讀 Zeabur 開源版 Namespace 的 Secret，或能 exec 進 Zeabur 開源版副本的權限，只給管理員。
 
@@ -222,6 +221,10 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 同一個叢集裡，專案之間不會互相保護網域。兩個專案可以設定同一個網域，Traefik 會把這些路由合併，請求可能送到另一個專案的服務。需要分開的團隊，就使用不同的叢集。
 
+### 使用外部 IP 的 Service
+
+Service 設定 `externalIPs` 後，可以接走原本要送到其他位址的流量，包括其他專案的流量。用 Zeatend 安裝的 K3s 和 RKE2 叢集會拒絕新增這項設定。其他叢集請在 kube-apiserver 開啟准入外掛 [`DenyServiceExternalIPs`](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#denyserviceexternalips)。
+
 ## 終端機
 
 ### 容器終端機與除錯容器
@@ -240,7 +243,7 @@ Zeabur 開源版在短暫的 tools 副本裡提供 `kubectl` 和 `helm`，使用
 在權杖到期前，能讀到這份 kubeconfig 的有 Zeabur 開源版本身、叢集管理員、副本所在節點的管理員，以及角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如部分 operator 的 ServiceAccount）。不要把 `zeabur-terminals` 的權限給其他人。
 </Callout>
 
-tools 副本預設最多執行 30 分鐘。最後一個終端機關閉時，Zeabur 開源版立刻刪掉 kubeconfig，60 秒後刪除副本。
+伺服器有權限時，會在最後一個終端機關閉時清除 kubeconfig，預設 60 秒後刪除副本。[關閉權限後的處理方式](../cluster/server-permissions.mdx)。
 
 ### 伺服器終端機
 
@@ -248,15 +251,15 @@ tools 副本預設最多執行 30 分鐘。最後一個終端機關閉時，Zeab
 
 伺服器終端機只給叢集管理員，`kubectl debug` 會用管理員自己的權限在 `kube-system` 建立終端機副本。角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如 CloudNativePG 的 operator）也進得去。Zeabur 開源版照樣開啟：這類帳號本來就能在叢集裡每個副本執行指令，擋下終端機也保護不了什麼。每次開啟都會在節點上記一筆 Event，`kubectl describe node` 看得到誰在什麼時候開過。終端機關閉時會刪除副本，副本最多執行四小時。如果你執行的是從 `zeaburctl ui` 或 Zeabur Desktop 複製的指令，用完要自行刪除副本，節點上也不會有這筆 Event。
 
-## 指標與歷史日誌
+## 專案歷史紀錄
 
-對 metrics store 的 Service 有 `get services/proxy` 權限的人，也查得到同一個 metrics store 裡其他專案的指標。叢集裡的 Zeabur 開源版會替每位使用者檢查這個權限，再直接連到預設 metrics store 的 Service 位址讀取。在設定裡另選的 store，以及在你電腦上執行的 Zeabur 開源版（`zeaburctl ui`、Zeabur Desktop），都透過 kube-apiserver 的 `services/proxy` 讀取。
+為了讓成員查看自己專案的歷史紀錄，叢集裡的 Zeabur 開源版伺服器可以連到指標和日誌儲存服務。每次查詢前，伺服器都會先向 kube-apiserver 確認成員是否有讀取權限。取得許可後，伺服器只會查詢該專案的資料。
 
-Zeabur Catalog 裝的 VictoriaMetrics store 在加上 NetworkPolicy 之前，任何副本都能連線。叢集頁面的**建議**會提供這個 NetworkPolicy，按**限制連線**就能檢查內容再套用。套用後，只有 store 自己的 vmagent、vmalert、Zeabur 開源版和 Zeabur Proxy 能連線，專案裡的副本就查詢不到。在你電腦上執行的 Zeabur 開源版仍透過 `services/proxy` 讀取，所以 store 要在 kube-apiserver 所在的節點上，才看得到用量歷史。
+檢視者和開發者可以看用量、請求圖表和網域檢查結果（`get metrics.proxy.zeabur.com`）。開發者還能看歷史日誌和請求列表（`get logs.proxy.zeabur.com`）。這兩項權限適用於 Helm 指定的儲存服務，連接埠須以數字指定。
 
-Zeabur Proxy 啟用後，用量歷史改由 Proxy 讀取預設的 metrics store。使用者要能在該 Namespace `get metrics.proxy.zeabur.com`，每個查詢也會加上 VictoriaMetrics 的 `extra_label=namespace=<Namespace>`，所以只拿得到這個 Namespace 的 series。Proxy 只開放查詢、範圍查詢、series、label 名稱和 label 值這幾個 API，匯出、federate 和 TSDB 狀態都拒絕。
+在 Helm 設定 `ownAccess.projectHistory: false`，成員就無法透過專案權限讀取上述資料。伺服器仍能連到兩個儲存服務，因為這時改由有 `get services/proxy` 權限的人透過它讀取，通常是管理員。這項權限涵蓋該儲存服務裡的所有專案。在**設定**另選指標來源或在自己的電腦上執行時，也需要這項權限。
 
-Zeabur Proxy 啟用後（chart 預設關閉，裝了 VictoriaLogs 或 VictoriaMetrics 時用 `proxy.enabled` 打開；沒裝 VictoriaLogs 時，把 `proxy.logs.enabled` 設為 false，Proxy 只提供用量歷史），使用者要能在該 Namespace `get logs.proxy.zeabur.com`，才讀得到這個 Namespace 的歷史日誌，查詢也只限於這個 Namespace。這個 Namespace 的服務收到的請求清單，也是同一項權限。這個查詢由 Proxy 自己寫，搜尋的內容只會當成純文字。VictoriaLogs 本身如果能直接連線，就能繞過這層檢查。Zeabur Catalog 裝的 VictoriaLogs store 和 metrics store 一樣，**建議**會提供 NetworkPolicy，套用後只有 store 自己的收集器、vmagent、vmalert、Zeabur 開源版和 Zeabur Proxy 能連線。沒有 Zeabur Proxy 時，叢集裡的 Zeabur 開源版會替每位使用者檢查 store 的 Service 的 `get services/proxy` 權限，再直接連到 Service 位址讀取。
+直接連到儲存服務就不會經過上述檢查。若使用 Zeabur Catalog 安裝的 VictoriaMetrics 和 VictoriaLogs，在叢集頁面的**建議**裡，分別按**限制連線**。套用後，只有 Zeabur 開源版和各儲存服務需要的元件能連線。
 
 ## 機密的加密與存取紀錄
 

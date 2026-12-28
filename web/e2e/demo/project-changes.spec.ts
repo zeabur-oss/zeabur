@@ -14,6 +14,7 @@ test("a project's changes say what, who and when, and one service can be picked"
   await expect(image).toContainText(/web.*Zeabur.*1\.4\.1 → 1\.4\.2/)
 
   await main.getByRole("combobox", { name: "Service" }).click()
+  await expect(page.getByRole("option", { name: /^restore-/ })).toHaveCount(0)
   await page.getByRole("option", { name: "redis" }).click()
   await expect(page).toHaveURL(/service=StatefulSet/)
   await expect(main.getByRole("listitem")).toHaveCount(1)

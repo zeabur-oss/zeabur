@@ -36,7 +36,7 @@ use zeabur_model::adapters::group::group_with;
 use zeabur_modules::database_backups::Current;
 use zeabur_modules::database_standing::{Abilities, standing};
 use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS};
-use zeabur_modules::{Read, mariadb_operator};
+use zeabur_modules::{Read, databases, mariadb_operator, percona_mongodb};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -132,6 +132,7 @@ pub(crate) async fn read(
     } = read_found(cluster, catalogue, project, |_| true)
         .await
         .map_err(failed)?;
+    check_maria_restores(cluster, project, &mut items).await;
     for database in &mut items {
         let unread = operators
             .iter()
@@ -156,6 +157,31 @@ pub(crate) async fn read(
         items,
         errors: unreadable,
     })
+}
+
+async fn check_maria_restores(cluster: &dyn Cluster, project: &str, items: &mut [Database]) {
+    let copies: Vec<_> = items
+        .iter_mut()
+        .filter(|db| mariadb_operator::needs_restore_events(db))
+        .collect();
+    if !copies.is_empty() {
+        match cluster
+            .list_events(project, mariadb_operator::RESTORE_FAILURES)
+            .await
+        {
+            Ok(events) => {
+                for copy in copies {
+                    mariadb_operator::check_restore(copy, &events);
+                }
+            }
+            Err(error) => {
+                let status = crate::views::status_of(error);
+                for copy in copies.into_iter().filter_map(|db| db.restored.as_mut()) {
+                    copy.unread.get_or_insert_with(|| status.clone());
+                }
+            }
+        }
+    }
 }
 
 /// What the providers' objects say about the databases, before their pods and claims.
@@ -229,6 +255,18 @@ pub(crate) async fn read_found(
                 items.extend(clusters.iter().map(|c| {
                     let mut database = (provider.database)(project, c, &with)
                         .unwrap_or_else(|error| Database::unreadable(provider, project, c, &error));
+                    if let Some(copy) = &mut database.restored
+                        && copy.stage == databases::RestoreStage::Unknown
+                    {
+                        copy.unread = with_errors
+                            .iter()
+                            .filter(|(read, _)| {
+                                provider.with.contains(read)
+                                    && (*read == databases::JOBS
+                                        || *read == percona_mongodb::RESTORES)
+                            })
+                            .find_map(|(_, error)| error.clone());
+                    }
                     database.group = group_with(c.metadata.labels.as_ref(), &Conventions::ZEABUR)
                         .map(str::to_owned);
                     database
@@ -250,19 +288,6 @@ pub(crate) async fn read_found(
             unmanaged: provider.unmanaged,
             restart: provider.restart,
         });
-    }
-    let copies: Vec<_> = items
-        .iter_mut()
-        .filter(|db| mariadb_operator::needs_restore_events(db))
-        .collect();
-    if !copies.is_empty()
-        && let Ok(events) = cluster
-            .list_events(project, mariadb_operator::RESTORE_FAILURES)
-            .await
-    {
-        for copy in copies {
-            mariadb_operator::check_restore(copy, &events);
-        }
     }
     Ok(Found {
         operators,
