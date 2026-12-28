@@ -143,7 +143,7 @@ kubectl -n velero create secret generic velero-ca --from-literal=ca.crt=made-up-
 kubectl -n velero create secret generic velero-backup-key --from-literal=key=made-up-key-of-exactly-32-bytes!
 install velero velero '{"configuration":{"backupStorageLocation":[{"name":"default","bucket":"backups"}]},"other":"kept"}'
 revision velero velero 1
-kubectl create namespace zeabur
+kubectl create namespace zeabur --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n zeabur create deployment zeabur --image=example.test/zeabur --replicas=0
 kubectl -n zeabur label deployment zeabur app.kubernetes.io/version=0.3.15
 says "not yet" 0003-velero-location.sh apply
