@@ -131,33 +131,27 @@ export async function hold<K extends Operation>(
   })
 }
 
-/** A partial list cannot show that an object is gone. */
-export async function claims(page: Page, project: string) {
-  const response = await page.request.get(
-    `/api/v1/projects/${encodeURIComponent(project)}/objects?kinds=core/persistentvolumeclaims`,
-  )
+/** Reads a project's part in full. A partial answer cannot show that an object is gone. */
+async function whole<T extends { errors: unknown[] }>(page: Page, project: string, part = "") {
+  const path = `/api/v1/projects/${encodeURIComponent(project)}${part}`
+  const response = await page.request.get(path)
   expect(response.ok()).toBe(true)
-  const list = (await response.json()) as api.ObjectList
-  expect(list.errors).toEqual([])
-  const kind = list.items.find((k) => !k.group && k.resource === "persistentvolumeclaims")
+  const body = (await response.json()) as T
+  expect(body.errors).toEqual([])
+  return body
+}
+
+export const projectDocument = (page: Page, project: string) =>
+  whole<api.ProjectDocument>(page, project)
+
+export const databases = async (page: Page, project: string) =>
+  (await whole<api.ProjectDatabases>(page, project, "/databases")).items
+
+/** The names of the project's PersistentVolumeClaims. */
+export async function claims(page: Page, project: string) {
+  const part = "/objects?kinds=core/persistentvolumeclaims"
+  const { items } = await whole<api.ObjectList>(page, project, part)
+  const kind = items.find((k) => !k.group && k.resource === "persistentvolumeclaims")
   if (!kind?.listed) throw new Error(`Claims of ${project} were not listed`)
   return kind.items.map((claim) => claim.name).sort()
-}
-
-export async function projectDocument(page: Page, project: string) {
-  const response = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}`)
-  expect(response.ok()).toBe(true)
-  const document = (await response.json()) as api.ProjectDocument
-  expect(document.errors).toEqual([])
-  return document
-}
-
-export async function databases(page: Page, project: string) {
-  const response = await page.request.get(
-    `/api/v1/projects/${encodeURIComponent(project)}/databases`,
-  )
-  expect(response.ok()).toBe(true)
-  const list = (await response.json()) as api.ProjectDatabases
-  expect(list.errors).toEqual([])
-  return list.items
 }
