@@ -335,7 +335,7 @@ impl Canary {
         let point = (created + 420).next_multiple_of(300);
         wait_for(
             "a five-minute step that starts after the projects were created",
-            Duration::from_secs(780),
+            Duration::from_mins(13),
             || {
                 let left = point.saturating_sub(seconds()?);
                 if left == 0 {
