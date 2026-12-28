@@ -28,7 +28,7 @@ description: 查看服务日志和 Kubernetes 事件、确认 CPU 和内存用�
 
 ### 已替换的副本
 
-选择一段时间会列出所有副本写入的日志，包括已替换的副本。这里从日志存储服务读取数据。要让项目成员看到，集群管理员需要在 Zeabur 开源版的 Helm chart 中开启 `proxy.enabled`。Proxy 读取 VictoriaLogs，地址通过 `proxy.logs.url` 设置。集群没有 VictoriaLogs 时，将 `proxy.logs.enabled` 设为 false。未开启时，页面显示**还没有开启日志历史记录**。
+选择时间范围后，可以查看 VictoriaLogs 保存的日志，包括已替换副本的日志。项目开发者默认就能查看。要使用其他 VictoriaLogs 实例，集群管理员可以在 Helm 的 `logsStore.service` 中填写 `命名空间/服务名:端口号`。
 
 ## 查看请求
 
@@ -66,7 +66,7 @@ Kubernetes 只保留大约一小时内的事件。排查更早的问题时，在
 
 图表、重启时间和卷用量，需要兼容 Prometheus 的指标存储服务，例如 VictoriaMetrics 或 Prometheus。没有时页面用进度条显示当前用量。点击**安装 VictoriaMetrics**；已有存储服务时点击**改用其他存储服务**，指定这个存储服务的 Kubernetes Service。
 
-集群管理员在 Helm chart 中开启 `proxy.enabled` 后，项目的查看者和开发者都能看到自己项目的图表。Zeabur Proxy 会先确认你是该项目的成员，查询也只能获取该项目的指标。未开启，或在配置中改用其他存储服务时，Zeabur 开源版会直接读取存储服务，能直接读取的人可以看到所有项目的指标，因此只有管理员能查看。
+查看者和开发者默认可以查看自己项目的用量和请求图表。要让项目成员使用已有的 Prometheus，请管理员在 Helm 中设置 `metricsStore.service`。如果在**设置**中另选存储服务，查看历史记录就需要读取所有项目指标的权限。
 
 ![服务的用量选项卡，有请求、错误率、响应时间、CPU 和内存的图](../images/shots/service-usage.avif)
 
@@ -141,6 +141,8 @@ Kubernetes 无法提前移除调试容器。副本替换之前（例如重启服
 | 临时空间 | 只有选择**保存并保留**或**保存为机密变量**的文件才会保留 |
 | 镜像 | 只有选择**保存并保留**或**保存为机密变量**的文件才会保留 |
 | 配置文件、机密变量 | 保留，所有副本共用。修改后需要先检查变更再应用 |
+
+编辑配置文件或机密变量时，如果别人先保存了修改，Zeabur OSS 会保留最新版本。请复制你改过的内容，重新打开文件，核对后再保存。如果无法读取文件内容或版本，请检查读取权限，然后重新打开文件。
 
 文件读写与 `kubectl cp` 一样，通过 `tar` 完成。镜像没有 `tar` 时，点击**加入调试容器**，改由调试容器读取卷，但无法读取镜像本身的文件。
 
@@ -235,7 +237,6 @@ kubectl auth can-i create pods --subresource=exec -n demo --as=alice@example.com
 | **请求列表需要 VictoriaLogs** | 点击**安装 VictoriaLogs**，或请管理员安装。 |
 | **这个集群没有记录请求** | 集群的域名不是由 Zeabur 安装的 Traefik 处理，所以没有列表。 |
 | **还没有开启日志历史记录** | 点击**安装 VictoriaLogs**，或请管理员配置日志存储服务。 |
-| 服务器节点更换后，**历史记录**无法加载 | Zeabur Proxy 只能连接安装或上次升级时的 kube-apiserver 地址。请管理员再运行一次 `helm upgrade`，做法见[常见问题](../cluster/nodes.mdx#常见问题)。 |
 | **尚未安装 Metrics Server** | 点击**安装 Metrics Server**，或请集群管理员安装。 |
 | **15 分钟没有输入或输出，已关闭。** | 点击**重新打开**。 |
 | 终端没有响应，提示需要权限 | 将页面上的 Role 和 RoleBinding 交给管理员应用。 |

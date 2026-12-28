@@ -9,6 +9,7 @@ const measured = {}
 describe("uptimeState", () => {
   test("a new check waits for its first result", () => {
     expect(uptimeState({}, { check })).toBe("waiting")
+    expect(uptimeState({ historyUnavailable: "disabled-by-admin" }, { check })).toBe("unknown")
   })
 
   test("without a store, a running exporter or a recent check nothing is known", () => {

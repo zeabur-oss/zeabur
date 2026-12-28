@@ -1,9 +1,9 @@
 # Zeabur OSS
 
 `zeabur`: the in-cluster server. It serves the API and the embedded web interface, and signs
-people in through Zeabur Identity. Every request to the cluster carries the token of the person who made
-it. Zeabur OSS's own service account is used only for tools pods in the terminal namespace, after
-kube-apiserver says the person may run commands in the project's pods (see `zeabur_api::tools`).
+people in through Zeabur Identity. Project requests use the signed-in person's token.
+The server checks its own [permissions](../../docs/cluster/server-permissions.mdx) for tools
+pods, the saved catalog and project history.
 
 ## Installing components
 
@@ -29,10 +29,10 @@ Flags, or the environment variable after each:
 | `--plan-key-file` | `ZEABUR_PLAN_KEY_FILE` | a file with the plan-token key: 32 bytes, or 64 hex digits |
 | `--listen` | `ZEABUR_LISTEN` | default `[::]:8080`: IPv6 and, on Linux, IPv4 as well ([dual-stack](https://kubernetes.io/docs/concepts/services-networking/dual-stack/)); `0.0.0.0:8080` on a node without IPv6 |
 | `--metrics-service` | `ZEABUR_METRICS_SERVICE` | the metrics store history, node disk and volume use are read from, `namespace/name:port` (default: where Zeabur OSS's VictoriaMetrics recommendation installs it) |
-| `--logs-service` | `ZEABUR_LOGS_SERVICE` | the log store log history is read from when Zeabur OSS has no Zeabur Proxy, `namespace/name:port` (default: where Zeabur OSS's VictoriaLogs recommendation installs it) |
+| `--logs-service` | `ZEABUR_LOGS_SERVICE` | the VictoriaLogs Service for log history, `namespace/name:port` (default: where Zeabur OSS's VictoriaLogs recommendation installs it) |
 | `--namespace` | `ZEABUR_NAMESPACE` | the namespace Zeabur OSS runs in, whose ConfigMap `zeabur-settings` keeps the settings people choose; unset, they cannot be changed |
 | `--terminal-namespace` | `ZEABUR_TERMINAL_NAMESPACE` | the namespace all kubectl terminal (tools) pods go in (default `zeabur-terminals`); give members no rights there |
-| `--terminal-token-file` | `ZEABUR_TERMINAL_TOKEN_FILE` | a file with Zeabur OSS's own service account token, which may use pods in the terminal namespace and keep the ConfigMap `zeabur-catalog`; unset, there are no kubectl terminals |
+| `--terminal-token-file` | `ZEABUR_TERMINAL_TOKEN_FILE` | the file holding the server’s projected ServiceAccount token |
 
 Register Zeabur OSS in Zeabur Identity as a confidential client with the redirect URI
 `<public URL>/auth/callback` and the audience kube-apiserver accepts (`--audience kubernetes`).

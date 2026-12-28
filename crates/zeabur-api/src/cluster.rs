@@ -57,6 +57,7 @@ pub mod admin_asks;
 pub mod backup_download;
 pub mod backup_projects;
 pub mod backups;
+pub mod build_permissions;
 pub mod capacity;
 pub mod catalog;
 pub mod component_health;
@@ -547,7 +548,7 @@ pub(crate) async fn node_list(
         cluster.list::<Node>(None),
         cluster.cluster_pods(WIDE_LIMIT),
         node_metrics(cluster),
-        disks::ask(cluster, state, disks::NODE_FILESYSTEMS)
+        disks::ask(cluster, state, disks::Disks::Nodes)
     );
     let nodes = nodes.map_err(|e| {
         refused(

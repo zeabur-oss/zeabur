@@ -7,7 +7,7 @@
 
 mod checkout;
 mod dev_cluster;
-mod e2e_proxy;
+mod e2e_history;
 mod openapi;
 mod output;
 mod process;
@@ -38,11 +38,8 @@ enum Task {
     /// The k3d cluster with Zeabur Identity and Zeabur at <https://zeabur.localhost>.
     #[command(subcommand)]
     DevCluster(DevCluster),
-    /// Zeabur Proxy's canary: no person reads another namespace's log lines or series. Needs a
-    /// cluster where the chart runs with `proxy.enabled` and the catalog's logs capability, and
-    /// KUBECONFIG pointing at it. `ZEABUR_NAMESPACE`, `ZEABUR_PROXY_SERVICE` and `ZEABUR_LOGS_URL`
-    /// say where they run; `ZEABUR_PROXY_E2E_KEEP=1` keeps what it made.
-    E2eProxy,
+    /// Check project history on the disposable cluster prepared by scripts/ci/canary.sh.
+    E2eHistory,
     /// Write the namespace `SCENE` of the current kubeconfig context as the scene
     /// `fixtures/scenes/SCENE`, with its times as offsets from now. Run it on a VM's cluster
     /// soon after the scene's `make.sh`: Events last about an hour.
@@ -84,7 +81,7 @@ impl Task {
             Self::DevCluster(DevCluster::Checkout { dir, pin, url }) => {
                 checkout::Pin::parse(&pin).and_then(|pin| checkout::checkout(&dir, &pin, &url))
             }
-            Self::E2eProxy => e2e_proxy::run(),
+            Self::E2eHistory => e2e_history::run(),
             Self::CaptureScene { scene, description } => scene::capture(&scene, &description),
             Self::Openapi => openapi::generate(),
         }

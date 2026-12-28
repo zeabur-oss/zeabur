@@ -23,7 +23,7 @@ enum ComponentsCommand {
     /// values. Apply it with kubectl, or commit it to the repository a GitOps tool watches.
     ///
     /// Values the component asks for show as `<name>` placeholders; replace them first. Zeabur's
-    /// own objects for the component (its alert rules, Zeabur Proxy's access to the logs) come
+    /// own objects for the component (such as its alert rules) come
     /// last; apply them once the component is installed.
     Export(ExportArgs),
 }
@@ -137,6 +137,17 @@ mod tests {
         assert!(charts.contains("kind: HelmChart"), "{charts}");
         let commands = text_of(&export(&["cert-manager", "--format", "helm"])).unwrap();
         assert!(commands.contains("helm upgrade --install"), "{commands}");
+    }
+
+    #[test]
+    fn exported_commands_warn_before_updating_velero() {
+        for format in ["helm", "helmchart", "flux", "argocd"] {
+            let commands = text_of(&export(&["velero", "--format", format])).unwrap();
+            assert!(
+                commands.lines().any(|line| line.strip_prefix("# ")
+                    == Some(zeabur_catalog::install::VELERO_LOCATION))
+            );
+        }
     }
 
     #[test]

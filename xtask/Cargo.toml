@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Development tasks for this repository, run as `cargo xtask` (the development cluster and Zeabur Proxy's canary)"
+description = "Development tasks for this repository, run as `cargo xtask` (the development cluster and project history tests)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

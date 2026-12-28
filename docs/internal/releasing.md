@@ -21,15 +21,16 @@ until every package is built (see [Zeabur Desktop](#zeabur-desktop)).
 
 | Step | Where | Does |
 |---|---|---|
-| knope's `prepare-release` | once, in the release pull request | Sets the version in every file of `versioned_files` in `knope.toml`: both `Cargo.toml` files, each workspace crate in both lock files and `zeabur-proxy` in the fuzz crate's, the chart's `version` and `web/package.json`. The chart has no `appVersion`; its templates use the chart's `version`. `openapi.yaml` carries the API's own version, which a release does not change. |
+| knope's `prepare-release` | once, in the release pull request | Sets the version in every file of `versioned_files` in `knope.toml`: both `Cargo.toml` files, each workspace crate in both lock files, the chart's `version` and `web/package.json`. The chart has no `appVersion`; its templates use the chart's `version`. `openapi.yaml` carries the API's own version, which a release does not change. |
 | `prepare` job | once, on `ubuntu-26.04`, in the dev shell | The tag is SemVer without build metadata, `CHANGELOG.md` has its section, and a tag is on `main`. Builds `web/dist` and `desktop/web/dist`, and names the dev shell's nightly, Bun and `cargo-auditable` (`scripts/ci/desktop-inputs.sh`), for every build job. |
-| `zeabur-build` job, `scripts/release-build-zeabur.sh` | Linux amd64 and arm64 | `zeabur` and Zeabur Proxy, and the images of Zeabur OSS and Zeabur Proxy. |
+| `zeabur-build` job, `scripts/release-build-zeabur.sh` | Linux amd64 and arm64 | `zeabur` and its container image. |
 | `zeaburctl-build` job, `scripts/release-build-zeaburctl.sh` | Linux amd64 and arm64, macOS arm64, Windows amd64 | `zeaburctl`, natively on each platform: in the dev shell on Linux and macOS; on Windows outside it, like `desktop-build`, with the same nightly through rustup and `cargo-auditable` from crates.io. It compiles, then packs and signs in a step of its own: `release-sign.sh` in `apple-signing`, or Azure Artifact Signing (`scripts/azure-signtool.sh`) in `windows-signing`, on `main` and tags only. CI's `zeaburctl-windows` job runs the same script for Windows, unsigned: nightly, and on a pull request that changes how `zeaburctl` builds. |
 | `smoke` job, `scripts/release-smoke.sh` | Linux amd64 and arm64 | Smokes the `zeaburctl` archive, the chart and the image on a k3s cluster with Zeabur Identity at the release of the chart's `identity` dependency, and writes the image's size and the idle pod's working set to the run's summary. These are the release build's numbers; the CI jobs build with the faster `ci` profile. |
 | `scripts/release-sign.sh` | macOS arm64, in `zeaburctl-build` | Signs `zeaburctl` with the Developer ID and notarizes it, in the `apple-signing` environment, on `main` and tags only. Without the certificate it leaves the build as it is and warns. |
-| `publish` job | once, tag only, after every build and `smoke` | Refuses when the release is already published. Its token cannot see a draft; the `release` job stops when the release is published. Pushes the images `zeabur` and `proxy`, then the chart with both pinned by digest, and signs them; stops when the chart would run any other image; records the debug and tools images the code pins in `digests.txt`, unsigned, and stops when the registry no longer serves either for both platforms (`release-default-images.sh`) and writes `published/subjects.json`, which `attest` attests. |
+| `package` job | once, after `zeabur-build` | Packages the chart with the image pinned by the digest that `publish` gives it, and stops when the chart would run any other image. A rerun of `publish` takes this same file. |
+| `publish` job | once, tag only, after every build, `package` and `smoke` | Refuses when the release is already published. Its token cannot see a draft; the `release` job stops when the release is published. One `zeabur-oss-release publish` call checks the image and the chart against the registry before the first write, copies only what is missing and signs both; records the debug and tools images the code pins in `digests.txt`, unsigned, and stops when the registry no longer serves either for both platforms (`release-default-images.sh`) and writes `published/subjects.json`, which `attest` attests. |
 | `release` job | once, tag only | Copies the assets that `release-assets.sh` lists into `assets/`, adds the signed `SHA256SUMS`, attests them and creates the draft release with them, its title and the `CHANGELOG.md` notes (`zeabur-oss-release draft`). A draft that an earlier run left is replaced. |
-| `verify` job, `scripts/release-verify.sh` | every platform | After the workflow has checked `SHA256SUMS` and each asset's attestation, checks that the draft has exactly the expected assets, each image and the chart as a user would, that the chart runs exactly the images in `digests.txt`, and that `digests.txt` names the debug and tools images the code pins (`crates/zeabur-api/src/settings.rs`), then installs the published chart on Linux (`release-smoke.sh`) or runs `zeaburctl` on macOS, where a Developer ID signature must be notarized (`spctl`), and checks Zeabur Desktop's `.dmg` the same way. On Windows, which has no dev shell, it runs `zeaburctl` from the draft's `.zip` and checks its Authenticode signature (`scripts/release-verify-windows.sh`); an unsigned file only warns. |
+| `verify` job, `scripts/release-verify.sh` | every platform | After the workflow has checked `SHA256SUMS` and each asset's attestation, checks that the draft has exactly the expected assets, verifies the server image and chart, checks that the chart runs the server image in `digests.txt`, and that `digests.txt` names the debug and tools images the code pins (`crates/zeabur-api/src/settings.rs`), then installs the published chart on Linux (`release-smoke.sh`) or runs `zeaburctl` on macOS, where a Developer ID signature must be notarized (`spctl`), and checks Zeabur Desktop's `.dmg` the same way. On Windows, which has no dev shell, it runs `zeaburctl` from the draft's `.zip` and checks its Authenticode signature (`scripts/release-verify-windows.sh`); an unsigned file only warns. |
 | `publish-release` job | once, tag only | Publishes the draft after all verification jobs pass and starts the Homebrew jobs. |
 
 The pins come from the releases of zeabur-oss/catalog and zeabur-oss/identity: the `SHA256SUMS` that
@@ -53,7 +54,7 @@ archives.
 
 | Platform | Files |
 |---|---|
-| Linux amd64, arm64 | `zeaburctl-<version>-linux-<arch>.tar.gz` and `zeabur-<version>-linux-<arch>.tar.gz`, one static musl binary each with `LICENSE`; `image.tar` (Zeabur OSS's image) and `proxy-image.tar` (Zeabur Proxy's) |
+| Linux amd64, arm64 | `zeaburctl-<version>-linux-<arch>.tar.gz` and `zeabur-<version>-linux-<arch>.tar.gz`, one static musl binary each with `LICENSE`; `image.tar` (Zeabur OSS's image) |
 | macOS arm64 | `zeaburctl-<version>-darwin-arm64.tar.gz`. The server runs only in a pod, so there is no macOS `zeabur`. |
 | Windows amd64 | `zeaburctl-<version>-windows-amd64.zip`, with `zeaburctl.exe` and `LICENSE`. |
 
@@ -172,7 +173,7 @@ not `sort -V`.
    release pull request opens; the run's log names the shot.
 5. Once **CI** has passed on the release pull request, merge it. zeabur-oss-bot tags the merge
    commit `v<version>`, which starts the **Release** run.
-6. Watch the **Release** run. When it succeeds, the images and the chart are in the registry (their
+6. Watch the **Release** run. When it succeeds, the image and chart are in the registry (their
    tags are public while the release is still a draft) and the GitHub release is public.
    The `verify` jobs have downloaded the draft's assets on fresh runners, checked every
    signature, checksum and attestation without a registry login, installed the published chart
@@ -207,7 +208,7 @@ at 0.1.1.
 These are repository and organization settings, not files; a maintainer sets them once.
 
 - **Package visibility.** A public repository does not make its packages public. The first
-  release run that pushes a package (`zeabur`, `proxy`, `charts/zeabur`) creates it on ghcr.io,
+  release run that pushes a package (`zeabur`, `charts/zeabur`) creates it on ghcr.io,
   private by default, so its `verify` jobs fail: they pull without a login on purpose. Make the package public
   (package settings → **Change visibility**) and confirm that the repository has write access
   under **Manage Actions access**, then verify again as below.
@@ -265,8 +266,8 @@ These are repository and organization settings, not files; a maintainer sets the
 ## When a release run fails
 
 Never move a published tag and never replace a published asset or image tag:
-the `publish` job refuses when the release is already published, or an image tag or the chart
-version already exists.
+the `publish` job refuses when the release is already published, or when an image tag or the chart
+version exists with other content.
 
 - **Before `publish`** (CI, a build, a smoke test): nothing was published, but the tag stays: the
   ruleset "release tags" refuses to delete or move a `v*` tag. Fix it on `main`, rehearse
@@ -282,10 +283,11 @@ version already exists.
   verified files and tag. If the release is public, run only [Homebrew](#homebrew).
 - **In Homebrew**: the release is public. Retry the failed jobs or run [Homebrew](#homebrew)
   for that tag. Do not repeat the build.
-- **In `publish`, `attest` or `release`**: look at what it left (`gh release view`, the packages' versions on
-  ghcr.io) before anything else. A draft can be deleted; image and chart versions already
-  pushed have to be deleted in the package settings before the same version can be published
-  again, and only if nobody can have pulled them yet. Otherwise release the next patch version.
+- **In `publish`, `attest` or `release`**: rerun the failed jobs of the same run within seven days.
+  They take the saved image archives and the saved chart, so `publish` accepts what the earlier
+  attempt pushed and adds the rest, and `release` replaces the draft. Do not rerun all jobs: a new
+  build has other digests, and `publish` stops. If `publish` reports other content under the
+  version, or the saved files are gone, keep the tags and release the next patch version.
 
 ### Fix the check and verify again
 

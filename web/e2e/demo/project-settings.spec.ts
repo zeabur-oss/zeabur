@@ -30,7 +30,8 @@ test("pausing says what stops, what stays and what still runs", async ({ page })
   await pause.click()
   const dialog = page.getByRole("dialog", { name: "Pause all services" })
   await expect(dialog).toContainText("their domains won't open")
-  await expect(dialog).toContainText("Data and settings stay")
+  await expect(dialog).toContainText("Settings stay")
+  await expect(dialog).not.toContainText("Data and settings stay")
   await expect(dialog).toContainText("nightly-report still runs on schedule")
   await expect(dialog).toContainText("orders and sessions keep running")
   await expect(dialog.getByRole("button", { name: "Pause all services" })).toBeEnabled()
@@ -57,7 +58,7 @@ test("pausing names the disk it deletes first, and waits for the person to confi
   await expect(dialog.getByRole("list", { name: "Data this loses" })).toContainText(
     "The disks of redis are deleted with all their data.",
   )
-  await expect(dialog).not.toContainText("Data and settings stay")
+  await expect(dialog).not.toContainText("Settings stay")
   await expect(dialog).toContainText(/The disks of redis are deleted.*nightly-report still runs/)
   const pause = dialog.getByRole("button", { name: "Pause all services" })
   await expect(pause).toBeDisabled()

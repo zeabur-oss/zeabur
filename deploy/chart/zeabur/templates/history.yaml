@@ -1,0 +1,30 @@
+{{- if and (dig "create" true (.Values.rbac | default dict)) (dig "projectHistory" true (.Values.ownAccess | default dict)) }}
+# history.zeabur.com is only a name in RBAC. The server asks for it before it reads a store.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "zeabur.fullname" . }}-history
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["history.zeabur.com"]
+    resources: ["logs", "metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "zeabur.fullname" . }}-history
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "zeabur.fullname" . }}-history
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "zeabur.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

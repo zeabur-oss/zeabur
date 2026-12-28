@@ -129,7 +129,7 @@ pub struct Queries {
 
 /// The queries for the project `namespace`, a DNS label, so it needs no quoting.
 #[must_use]
-pub fn queries(namespace: &str) -> Queries {
+pub fn queries(namespace: &crate::prometheus_api::Namespace) -> Queries {
     let success = format!("probe_success{{namespace=\"{namespace}\"}}");
     let duration = format!("probe_duration_seconds{{namespace=\"{namespace}\"}}");
     Queries {

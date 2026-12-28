@@ -13,8 +13,8 @@ For steps to assign member roles, see [Members](../cluster/members.mdx). When yo
 |---|---|---|
 | View service status, events, general config files, and volume details | Yes | Yes |
 | View database, backup, and build status | Yes | Yes |
-| Read replica logs and log history | No | Yes |
-| View usage history (requires Zeabur Proxy) | Yes | Yes |
+| Read replica logs, historical logs and the request list | No | Yes |
+| View usage history, request charts and uptime | Yes | Yes |
 | Read and edit secrets | No | Yes |
 | Create, edit, and delete workloads and Kubernetes Services | No | Yes |
 | Change replica counts and restart services | No | Yes |
@@ -31,6 +31,8 @@ For steps to assign member roles, see [Members](../cluster/members.mdx). When yo
 | Create and manage [API tokens](./api-tokens.mdx) | No | No |
 | Restore volumes from backups (K8up) | No | Yes |
 | Configure cluster backups and restore from cluster backups | No | No |
+
+Administrators can set `ownAccess.projectHistory: false` to turn off history for project roles. Access to current replica logs stays the same.
 
 Operations marked "Yes" must still pass ResourceQuota, Pod Security, admission policies, and the component's own checks. Creating databases and backups requires the corresponding operators. The roles already include these operators' resources, so you don't need to change the roles after installing them.
 

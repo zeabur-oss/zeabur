@@ -229,16 +229,17 @@ pub(crate) async fn setup_link(
             ));
         }
         directory.all_read(namespace, &username)?;
-        clear(cluster.as_ref(), namespace, &directory, &username).await?;
     }
-    let (url, name, expires_at) = issue(
-        cluster.as_ref(),
-        namespace,
-        &issuer,
-        &user,
-        (state.clock)(),
-        seconds,
-    )
+    let now = (state.clock)();
+    let namespace = namespace.to_owned();
+    let member = username.clone();
+    let (url, name, expires_at) = zeabur_apply::to_end(async move {
+        let cluster = cluster.as_ref();
+        if link.reset {
+            clear(cluster, &namespace, &member).await?;
+        }
+        issue(cluster, &namespace, &issuer, &user, now, seconds).await
+    })
     .await?;
     Ok((
         StatusCode::CREATED,

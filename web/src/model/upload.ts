@@ -72,11 +72,6 @@ export async function waitForToken(
   return false
 }
 
-async function planAndApply(project: string, changes: Schemas.Change[]) {
-  const plan = await zeabur.planProject(project, { changes })
-  return await applyPlan(project, changes, plan)
-}
-
 export interface UploadStart {
   project: string
   build: string
@@ -95,6 +90,12 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
   const start = started.get(key) ?? turns()
   started.set(key, start)
   const current = start()
+  const planAndApply = async (change: Schemas.Change) => {
+    const changes = [change]
+    const plan = await zeabur.planProject(project, { changes })
+    if (!current()) return
+    return applyPlan(project, changes, plan)
+  }
   const show = (state: UploadState, kept?: Blob) => {
     if (current()) change(key, state, kept)
   }
@@ -112,7 +113,8 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
   try {
     running()
     if (!asked) {
-      const ending = await planAndApply(project, [{ op: "uploadToken", build, request }])
+      const ending = await planAndApply({ op: "uploadToken", build, request })
+      if (!ending) return
       if (ending.end !== "done") return failed(ending)
     }
     const answered = await waitForToken(async () => {
@@ -131,7 +133,8 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
     if (!current()) return
     stage = "naming"
     running(total)
-    const ending = await planAndApply(project, [{ op: "archiveDigest", build, digest }])
+    const ending = await planAndApply({ op: "archiveDigest", build, digest, request })
+    if (!ending) return
     if (ending.end !== "done") return failed(ending)
     readAgain()
     if (!current()) return

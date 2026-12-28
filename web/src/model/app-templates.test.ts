@@ -9,7 +9,6 @@ import {
   deployProblems,
   filterTemplates,
   generatedSecrets,
-  groupWords,
   heldSecrets,
   formInputs,
   licenseNames,
@@ -76,6 +75,7 @@ const template = (patch: Partial<AppTemplate>): AppTemplate => ({
   tagline: "An RSS reader.",
   license: "Apache-2.0",
   homepage: "https://miniflux.app/",
+  documentation: "https://miniflux.app/docs/",
   version: "2.2.0",
   revision: "r1",
   labels: { "app.kubernetes.io/instance": "miniflux" },
@@ -239,8 +239,8 @@ describe("app templates", () => {
       ["resources", ["memory"]],
       ["email", ["smtpPort"]],
     ])
-    expect(groupWords(email, "zh-TW")).toEqual({ label: "寄信", description: "SMTP 伺服器。" })
-    expect(groupWords(email, "zh-CN").label).toBe("Email")
+    expect(inputWords(email, "zh-TW")).toEqual({ label: "寄信", description: "SMTP 伺服器。" })
+    expect(inputWords(email, "zh-CN").label).toBe("Email")
   })
 
   test("More settings opens for a problem in it, and not for one above it", () => {

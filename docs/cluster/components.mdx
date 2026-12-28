@@ -45,9 +45,9 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 
 Click **Install** next to a component. Its panel shows what the component does and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
-**Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving. Required Secret values have their own fields in the panel, and the optional ones are here.
+**Other settings and YAML** shows the values you set for each chart, as YAML. Use it for settings that the form doesn't have, such as `csi.attacherReplicaCount` of Longhorn. **Install steps** lists the objects that Zeabur OSS will write. Click an object to see its YAML. If the settings change while the panel is open, click **Review with my changes** to keep your edits and use the latest values for the other settings. Check the result before saving.
 
-The form's settings change the same values as the YAML field. A setting that few people change, such as `csi.attacherReplicaCount` of Longhorn, shows under **Other settings and YAML** by the name the chart gives it. A yes-or-no setting has a switch, a setting with fixed choices has a list, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
+The form and the YAML change the same values: `spec.values` of the `HelmChartConfig` with the chart's name. To go back to Zeabur Catalog's value, clear the field or choose **Use the default**. Values that you added in YAML or with `kubectl` stay. A key that is already set has an empty field. Leave it empty to keep the key, or paste a new one to replace it.
 
 The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
 
@@ -203,13 +203,15 @@ To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OS
 
 Remove a component Zeabur OSS didn't install through the same files or tools you used to install it, such as `kubectl delete -f`, `helm uninstall`, Flux, or Argo CD.
 
+Before removing Local Path Provisioner, check the disks listed. Several storage classes can use the same provisioner. If Zeabur OSS cannot identify its disks, check the claims and their storage classes first.
+
 Before you remove one, check that nothing still uses it. For example, custom resources may still exist, Longhorn volumes may remain, or replicas may still pull images from zot. Removing a component that stores data, such as Longhorn, also deletes that data, so back it up first.
 
 After removal, the component's namespace and volumes remain. Some charts also delete CRDs and all their objects; other CRDs remain. Delete what remains by hand once you're sure you no longer need it.
 
 ## Where the catalog comes from
 
-Zeabur OSS downloads Zeabur Catalog from `https://oss-catalog.zeabur.com/v3/`, and again once its copy is more than 10 minutes old. It keeps the last release it downloaded in the ConfigMap `zeabur-catalog` in its namespace, so it stays available after a restart or while the catalog is down. The components page shows the release and when it was downloaded.
+Zeabur OSS downloads Zeabur Catalog from `https://oss-catalog.zeabur.com/v4/`, and again once its copy is more than 10 minutes old. It keeps the last release it downloaded in the ConfigMap `zeabur-catalog` in its namespace, so it stays available after a restart or while the catalog is down. The components page shows the release and when it was downloaded.
 
 If Zeabur OSS can't download the catalog and has no saved copy, the page says why and offers **Try again**. Installed components and every service keep working; only installing a component needs the catalog.
 
@@ -217,15 +219,15 @@ If Zeabur OSS can't download the catalog and has no saved copy, the page says wh
 
 For a cluster without internet access, serve a copy of the catalog over HTTPS:
 
-1. Download `api-v3.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v3` folder.
-2. Serve the folder that holds `v3` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
+1. Download `api-v4.tar.gz` from a [Zeabur Catalog release](https://github.com/zeabur-oss/catalog/releases) and unpack it. It holds a `v4` folder.
+2. Serve the folder that holds `v4` with any web server, over HTTPS with a certificate the cluster trusts. For a private CA, see [Trust a private CA](../install/existing-cluster.mdx#trust-a-private-ca).
 3. Point Zeabur OSS at it:
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <version> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v3/
+     --set catalog.url=https://catalog.example.internal/v4/
    ```
 
 The URL must start with `https://`. The catalog only says which charts and images to install; helm-controller and the nodes still pull those from their registries, so mirror them too.

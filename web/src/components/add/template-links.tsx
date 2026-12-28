@@ -43,7 +43,7 @@ export function TemplateLinks({
             </div>
           </DrawerLink>
         ) : null}
-        {isUnread(readme) && template.documentation ? (
+        {isUnread(readme) ? (
           <OutLink href={template.documentation}>{t("add.templateGuide")}</OutLink>
         ) : null}
         {noted ? (

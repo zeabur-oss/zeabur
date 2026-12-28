@@ -109,7 +109,7 @@ async fn compute(
         settings,
         person,
         handoff: Some(handoff),
-        zeabur: Some(zeabur),
+        zeabur: &state.own,
     };
     let plan = tools_plan(&planner, handoff, &namespace, ToolsScope::Cluster, &pods);
     let pod = plan
@@ -142,13 +142,13 @@ async fn computed(
 ) -> Result<(std::sync::Arc<dyn Cluster>, Computed), ApiError> {
     require_admin(cluster, WHAT, CLUSTER_ADMIN).await?;
     let handoff = handoff.ok_or_else(local_mode)?;
-    let zeabur = crate::tools::zeabur(state)?;
+    let zeabur = crate::tools::client(&state.own, &state.settings.terminal.namespace).await?;
     let identity = cluster
         .whoami()
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     let computed = compute(state, zeabur.as_ref(), &handoff, &identity.username).await?;
-    Ok((zeabur, computed))
+    Ok((std::sync::Arc::clone(zeabur), computed))
 }
 
 /// The person's cluster tools pods, deleting those that are done with; cluster administrators
@@ -174,7 +174,8 @@ pub(crate) async fn status(
     operation_id = "planClusterTools",
     responses((status = 200, body = ClusterToolsPlan),
               Problems<400>,
-              Problems<403>))]
+              Problems<403>,
+              Problems<503>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -198,7 +199,8 @@ pub(crate) async fn plan(
               Problems<400>,
               Problems<403>,
               Problems<409>,
-              Problems<422>))]
+              Problems<422>,
+              Problems<503>))]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -223,7 +225,8 @@ pub(crate) async fn apply(
     responses((status = 204, description = "Deleted"),
               Problems<403>,
               Problems<404>,
-              Problems<409>))]
+              Problems<409>,
+              Problems<503>))]
 pub(crate) async fn delete(
     State(state): State<AppState>,
     Person(cluster): Person,

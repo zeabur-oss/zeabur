@@ -7,18 +7,15 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::blackbox_exporter::history::{
-    self, MINUTE, Outage, OutageReason, Queries, Spans, Unchecked, reason, spans,
+    Outage, OutageReason, Spans, Unchecked, reason, spans,
 };
-use zeabur_modules::prometheus_api::{PrometheusRange, series_by};
+use zeabur_modules::prometheus_api::PrometheusRange;
 
 use super::{named, refused, targets};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Credential, Person};
-use crate::services::metrics::through_proxy;
-use crate::services::requests::{ask, unexpected};
-use crate::services::store::{Missed, Source, read};
-use crate::settings::metrics_store;
+use crate::handlers::{AppState, Person};
+use crate::history::{OverTime, Timeline};
 
 /// What the checks of a URL measured over a range.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
@@ -32,6 +29,9 @@ pub struct UptimeHistory {
     /// not answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics_error: Option<Status>,
+    /// Why this read returned no history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_unavailable: Option<crate::history::HistoryUnavailable>,
     /// Seconds between two of `responses`.
     pub step: i64,
     /// One for each step of the range, oldest first.
@@ -108,47 +108,6 @@ fn asked(raw: Option<&str>) -> Result<(String, PrometheusRange), ApiError> {
     Ok((url, range))
 }
 
-/// The store's answers: the times of a query, each with its value.
-struct Readings {
-    success: Vec<(i64, Option<f64>)>,
-    failed_status: Vec<(i64, Option<f64>)>,
-    failed_duration: Vec<(i64, Option<f64>)>,
-    responses: Vec<(i64, Option<f64>)>,
-}
-
-async fn read_all(
-    source: Source<'_>,
-    queries: &Queries,
-    minutes: &[i64],
-    steps: &[i64],
-    step: i64,
-) -> Result<Readings, Missed> {
-    let values = async |promql: &str, times: &[i64], step: i64| {
-        let answer = ask(source, promql, times, Some(step)).await?;
-        let series = series_by(&answer, "namespace", times, 1.0).map_err(unexpected)?;
-        let values = series.into_values().next();
-        Ok::<_, Missed>(
-            times
-                .iter()
-                .copied()
-                .zip(values.unwrap_or_else(|| vec![None; times.len()]))
-                .collect(),
-        )
-    };
-    let (success, failed_status, failed_duration, responses) = futures_util::try_join!(
-        values(&queries.success, minutes, MINUTE),
-        values(&queries.failed_status, minutes, MINUTE),
-        values(&queries.failed_duration, minutes, MINUTE),
-        values(&queries.responses, steps, step),
-    )?;
-    Ok(Readings {
-        success,
-        failed_status,
-        failed_duration,
-        responses,
-    })
-}
-
 /// The value at `time` of `values`, which are sorted by time.
 fn at(values: &[(i64, Option<f64>)], time: i64) -> Option<f64> {
     let index = values.binary_search_by_key(&time, |&(time, _)| time).ok()?;
@@ -159,7 +118,7 @@ fn timestamp(second: i64) -> Option<Timestamp> {
     Timestamp::from_second(second).ok()
 }
 
-impl Readings {
+impl Timeline {
     fn responses(&self) -> Vec<UptimeResponse> {
         self.responses
             .iter()
@@ -203,35 +162,35 @@ fn unchecked(span: &Unchecked) -> Option<UptimeUnchecked> {
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
-    Credential(handoff): Credential,
     Path(project): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> Result<Json<UptimeHistory>, ApiError> {
     let (url, range) = asked(raw.as_deref())?;
-    named(&project)?;
-    let cluster = cluster.as_ref();
-    let store = metrics_store(cluster, &state.settings).await;
-
+    let namespace = named(&project)?;
     let now = (state.clock)().as_second();
-    let (minutes, steps) = (history::minutes(now), history::steps(range, now));
-    let queries = history::queries(&project, &url, range);
-    let direct = Source::Store(store.read(cluster, state.store_http.as_ref()));
-    let proxy = through_proxy(&state, handoff.as_ref(), store.source, &project);
-    let (readings, _) = read(proxy, direct, |source| {
-        Box::pin(read_all(source, &queries, &minutes, &steps, range.step()))
-    })
-    .await;
-
+    let page = state
+        .history
+        .read(
+            cluster.as_ref(),
+            &namespace,
+            OverTime {
+                now,
+                url: &url,
+                range,
+            },
+        )
+        .await;
     let mut answer = UptimeHistory {
         id: format!("projects/{project}/uptime/history"),
         url,
         metrics_error: None,
+        history_unavailable: page.unavailable,
         step: range.step(),
         responses: Vec::new(),
         outages: Vec::new(),
         unchecked: Vec::new(),
     };
-    match readings {
+    match page.answer {
         Ok(readings) => {
             let from = now - range.seconds();
             let found: Spans = spans(&readings.success, now);
@@ -249,7 +208,14 @@ pub(crate) async fn get(
                 .filter_map(unchecked)
                 .collect();
         }
-        Err(missed) => answer.metrics_error = Some(Status::from(missed)),
+        Err(missed) => answer.metrics_error = Some(missed),
     }
+    answer.history_unavailable = crate::history::HistoryUnavailable::reason(
+        page.unavailable,
+        answer.metrics_error.as_ref(),
+        answer.responses.iter().all(|r| r.seconds.is_none())
+            && answer.outages.is_empty()
+            && answer.unchecked.is_empty(),
+    );
     Ok(Json(answer))
 }

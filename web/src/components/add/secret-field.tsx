@@ -1,5 +1,5 @@
 import { FormField, TrimmedInput } from "@/components/form-field"
-import type { InputProblem } from "@/components/input-field"
+import { InputLabel, type InputProblem } from "@/components/input-field"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
   emptySecret,
@@ -100,14 +100,7 @@ function SecretChoice({ template, input, value, fresh, secrets, problem, onChang
     )
   return (
     <FormField
-      label={
-        <span className="flex items-center gap-2">
-          <span>{words.label}</span>
-          {input.required ? null : (
-            <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
-          )}
-        </span>
-      }
+      label={<InputLabel label={words.label} required={input.required} />}
       hint={t("add.templateSecretHint")}
       errors={fresh ? [] : secretNameErrors(problem, t)}
     >

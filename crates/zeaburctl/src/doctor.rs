@@ -526,6 +526,9 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
         Fix::LimitConnections => {
             "choose who can connect in the project's settings in `zeaburctl ui`".to_owned()
         }
+        Fix::AllowBuilds => {
+            "allow builds under Suggestions on the cluster page in `zeaburctl ui`".to_owned()
+        }
         Fix::FenceStore { store } => {
             format!("create the NetworkPolicy {store} in `zeaburctl ui`")
         }
@@ -1208,6 +1211,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_project_without_build_permissions_names_the_fix() {
+        let cluster = cluster("v1.36.5+k3s1");
+        cluster.update(|s| {
+            s.namespaces.push(serde_json::from_value(json!({
+                "metadata": {"name": "shop", "labels": {"zeabur.com/project": "true"}}
+            })).unwrap());
+            s.dynamic.push(object(json!({
+                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+                "metadata": {"name": "custom", "labels": {"builder.zeabur.com/controller-namespace": "ci"}}
+            })));
+        });
+        let report = report(&cluster).await;
+        let gaps = check(&report, "cluster-gaps");
+        assert_eq!(gaps.status, Status::Warning);
+        assert!(
+            gaps.findings
+                .iter()
+                .any(|f| f.contains("builds-permission") && f.contains("shop"))
+        );
+        assert!(gaps.fix.as_deref().unwrap().contains("allow builds"));
     }
 
     #[tokio::test]

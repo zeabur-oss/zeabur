@@ -18,11 +18,7 @@
 //! # The metrics store
 //!
 //! A Service port that serves the Prometheus HTTP API, as `namespace/name:port`, that usage
-//! history, node disk and volume use (`crate::cluster::disks`) are read from, as the person, who
-//! needs `get` on its `services/proxy`. Zeabur in the cluster reads the default store at its
-//! Service's address after asking kube-apiserver whether the person has that right
-//! (`store::store_text`); other stores, and every store on a person's computer, are read through
-//! kube-apiserver's service proxy (see `zeabur_kube::Cluster::proxy_get`). The default is where
+//! history, node disk and volume use are read from (see `crate::history`). The default is where
 //! Zeabur's recommendation installs VictoriaMetrics: the operator names a `VMSingle`'s Service
 //! `vmsingle-<name>`, and the k8s-stack chart names its `VMSingle` after the release
 //! (`vm-victoria-metrics-k8s-stack`), on port 8428, as the chart's own rendering shows
@@ -70,13 +66,15 @@ pub const PUBLIC_ADDRESSES_KEY: &str = "public-addresses";
 pub struct Settings {
     /// The metrics store when no one has chosen another.
     pub metrics_store: ServicePort,
-    /// The log store (VictoriaLogs) log history is read from when Zeabur has no Zeabur Proxy.
+    /// The log store (VictoriaLogs).
     pub logs_store: ServicePort,
     /// The namespace whose `zeabur-settings` ConfigMap keeps people's choices; `None` when
     /// Zeabur runs on a person's computer, where they cannot be changed.
     pub namespace: Option<String>,
     /// The debug container's and the tools pod's images and limits.
     pub terminal: TerminalSettings,
+    /// The projected token for the server’s ServiceAccount.
+    pub token_file: Option<std::path::PathBuf>,
     /// The cluster's name the server was started with (`ZEABUR_CLUSTER_NAME`).
     pub cluster_name: Option<String>,
     /// The host of the URL people open Zeabur at, when the server was started with one.
@@ -99,9 +97,8 @@ pub struct Settings {
     pub trusted_ca: Option<Vec<u8>>,
     /// The GitHub the cluster's GitHub App is made on (see [`crate::cluster::github_app`]).
     pub github: GitHubSettings,
-    /// Where Zeabur reaches the registry to push an uploaded folder, as `host:port` or a URL,
-    /// when that is not the host the upload Secret names: the port-forward of `zeaburctl up` in
-    /// local mode.
+    /// Where Zeabur reaches the registry of `builds` to push an uploaded folder, as `host:port` or
+    /// a URL, when that is not its own address: the port-forward of `zeaburctl up` in local mode.
     pub upload_address: Option<String>,
     /// Zeabur's own Deployment in `namespace` (`ZEABUR_DEPLOYMENT`), read to tell how Zeabur was
     /// installed; `None`: not known.
@@ -228,6 +225,7 @@ impl Default for Settings {
             logs_store: default_logs_store(),
             namespace: None,
             terminal: TerminalSettings::default(),
+            token_file: None,
             cluster_name: None,
             public_host: None,
             public_url: None,
@@ -268,9 +266,6 @@ pub struct TerminalSettings {
     pub tools_image: String,
     /// The namespace every tools pod goes in.
     pub namespace: String,
-    /// Zeabur's own service account token, which may use pods in `namespace` only; `None`
-    /// (local mode, tests): no tools terminal.
-    pub token_file: Option<std::path::PathBuf>,
     /// How long a tools pod may run at most, in seconds (`activeDeadlineSeconds`).
     pub tools_deadline_seconds: i64,
     /// How long after its last terminal closes a tools pod is deleted, for a reconnect.
@@ -285,7 +280,6 @@ impl Default for TerminalSettings {
             debug_image: DEBUG_IMAGE.to_owned(),
             tools_image: TOOLS_IMAGE.to_owned(),
             namespace: TERMINAL_NAMESPACE.to_owned(),
-            token_file: None,
             tools_deadline_seconds: 30 * 60,
             tools_grace: std::time::Duration::from_mins(1),
             tools_resources: zeabur_plan::terminal::ToolsResources::default(),
@@ -424,9 +418,7 @@ pub fn parse_cluster_name(text: &str) -> Result<String, String> {
 }
 
 pub use store::{MetricsStoreChange, MetricsStoreSetting, SettingSource};
-pub(crate) use store::{
-    StoreRead, can_change, metrics_store, read_stored, store_get, store_text, write_key,
-};
+pub(crate) use store::{can_change, metrics_store, read_stored, write_key};
 
 pub(crate) mod store;
 

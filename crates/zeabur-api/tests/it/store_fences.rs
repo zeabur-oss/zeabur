@@ -108,6 +108,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_store_policy_from_an_upgrade_needs_no_change() {
+        let cluster = cluster();
+        let router = TestApi::new(&cluster).with_settings(in_cluster()).router();
+        let (_, plan) = send(&router, "POST", PLAN, None).await;
+        let mut policy = object(plan["writes"][0]["write"]["body"].clone());
+        let from = policy
+            .data
+            .pointer_mut("/spec/ingress/0/from")
+            .unwrap()
+            .as_array_mut()
+            .unwrap();
+        from.push(json!({
+            "namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"zeabur"}},
+            "podSelector":{"matchLabels":{"app.kubernetes.io/name":"zeabur-proxy"}}
+        }));
+        cluster.update(|s| s.dynamic.push(policy));
+        let (_, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
+        assert!(
+            !gaps["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|gap| gap["rule"] == "store-policy"),
+            "{gaps}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_store_policy_with_other_content_is_said_and_not_overwritten() {
         let cluster = cluster();
         cluster.update(|s| {

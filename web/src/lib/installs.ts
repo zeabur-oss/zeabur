@@ -29,8 +29,11 @@ export const installs = store<Install[]>([])
 
 export const installOf = (list: Install[], id: string) => list.find((i) => i.id === id)
 
-const update = (id: string, change: Partial<Install>) =>
-  installs.set(installs.get().map((i) => (i.id === id ? { ...i, ...change } : i)))
+const update = (id: string, change: Partial<Install>) => {
+  // Only an unfinished install needs the submitted values, including Secret keys, to retry.
+  const next = change.plan?.done ? { ...change, values: {} } : change
+  installs.set(installs.get().map((i) => (i.id === id ? { ...i, ...next } : i)))
+}
 
 /** Whether reading the plan again changes nothing: it is done, or no step is due and nothing is on
  * its way. */

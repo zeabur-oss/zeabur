@@ -13,7 +13,10 @@ async function review(page: Page, op = "startCommand") {
   const asked = page.waitForRequest(
     (request) => request.url().endsWith("/plan") && request.postDataJSON().changes[0].op === op,
   )
-  await page.getByRole("button", { name: "Review changes" }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   return { sent: (await asked).postDataJSON().changes, dialog: page.getByRole("dialog") }
 }
 

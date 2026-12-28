@@ -291,7 +291,7 @@ HTTPS 目的地設定 `outboundProxy.httpsProxy`，HTTP 目的地設定 `outboun
 
 Zeabur 開源版拒絕連線的目標和沒有代理時相同。Registry 或備份位址指向這台機器或連結本地位址（`169.254.0.0/16`、`fe80::/10`）時，即使代理連得到也會被拒絕。Zeabur 開源版會自己檢查位址，再請代理連到那個位址，所以代理的 DNS 回答無法把請求帶到別處。代理本身的位址可以在私有網路內。
 
-這個設定不影響提供記錄與指標的 Zeabur Proxy（`proxy.*`）。以 Identity 登入和呼叫 Kubernetes API 都不經過代理。如果代理會檢查 TLS，也要信任代理的 CA，見[信任私有 CA](#信任私有-ca)。
+以 Identity 登入和呼叫 Kubernetes API 都不經過代理。如果代理會檢查 TLS，也要信任代理的 CA，見[信任私有 CA](#信任私有-ca)。
 
 ## 用 GitOps 管理 chart
 

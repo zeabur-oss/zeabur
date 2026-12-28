@@ -13,8 +13,8 @@ description: 對照成員角色、管理員帳號與 Kubernetes RBAC，確認每
 |---|---|---|
 | 看服務狀態、事件、一般設定檔與磁碟區資訊 | 可 | 可 |
 | 看資料庫、備份與建置的狀態 | 可 | 可 |
-| 讀取 Pod 日誌與日誌歷史紀錄 | 無 | 可 |
-| 看用量歷史紀錄（要開啟 Zeabur Proxy） | 可 | 可 |
+| 讀取副本日誌、歷史日誌和請求列表 | 無 | 可 |
+| 檢視用量歷史、請求圖表和網域檢查結果 | 可 | 可 |
 | 讀取與修改 Secret | 無 | 可 |
 | 新增、修改、刪除工作負載與 Kubernetes Service | 無 | 可 |
 | 改副本數、重新啟動服務 | 無 | 可 |
@@ -31,6 +31,8 @@ description: 對照成員角色、管理員帳號與 Kubernetes RBAC，確認每
 | 建立與管理 [API 權杖](./api-tokens.mdx) | 無 | 無 |
 | 從磁碟區的備份還原（K8up） | 無 | 可 |
 | 設定叢集備份、從叢集備份還原 | 無 | 無 |
+
+管理員可以用 `ownAccess.projectHistory: false` 關閉依專案權限讀取歷史紀錄的功能。這不影響讀取副本目前的日誌。
 
 標示「可」的操作仍要通過 ResourceQuota、Pod Security、admission policy 和元件自己的檢查。資料庫和備份要先裝好對應的 operator 才能建立。角色已經先列好這些 operator 的資源，裝好後不用改角色。
 

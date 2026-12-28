@@ -46,6 +46,12 @@ export function repositoriesOf(data: Schemas.ProjectGitHubApp | undefined): GitH
   return [...byName.values()].sort((a, b) => a.fullName.localeCompare(b.fullName))
 }
 
+/** The projects of an installation in one of `states`. */
+export const projectsIn = (
+  { grants }: Pick<Schemas.GitHubInstallation, "grants">,
+  ...states: Schemas.GitHubGrantState[]
+): string[] => grants.filter((g) => states.includes(g.state)).map((g) => g.namespace)
+
 /** The projects to offer for a grant: every project, and what the grant names already. */
 export const grantChoices = (projects: readonly string[], granted: readonly string[]): string[] =>
   [...new Set([...projects, ...granted])].sort((a, b) => a.localeCompare(b))
@@ -56,6 +62,8 @@ export type ConnectStep =
   | { step: "create" }
   | { step: "install"; installUrl: string }
   | { step: "grant"; installations: Schemas.GitHubInstallation[] }
+  /** An administrator first has something to do in the cluster's settings. */
+  | { step: "settings" }
   | { step: "problem" }
 
 export function connectStep(
@@ -71,9 +79,14 @@ export function connectStep(
   if (!data.installations) return { step: "problem" }
   // A `*` grant already covers the project; narrowing it to a list would take it from the rest.
   const grantable = data.installations.filter(
-    (i) => !i.missing && !i.everyNamespace && !i.namespaces.includes(project),
+    (i) => !i.missing && !i.everyNamespace && !projectsIn(i, "granted").includes(project),
   )
-  if (grantable.length > 0) return { step: "grant", installations: grantable }
+  // Adding a project saves the whole list, so a list to check is saved where it can be seen.
+  const ready = data.builderUpdate
+    ? []
+    : grantable.filter((i) => projectsIn(i, "unsaved").length === 0)
+  if (ready.length > 0) return { step: "grant", installations: ready }
+  if (grantable.length > 0) return { step: "settings" }
   return { step: "install", installUrl: data.app.installUrl }
 }
 

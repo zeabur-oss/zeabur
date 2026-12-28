@@ -163,7 +163,7 @@ zeabur-project-developer:
     resources: [pods]
     verbs: [create, delete]
   # A shell in a container: everything the container can read, its mounted Secrets and token
-  # included. kube-apiserver checks `create` on WebSockets since 1.30, `get` before.
+  # included. kube-apiserver checks `get` on a WebSocket, and `create` too since 1.35.
   # https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation
   - apiGroups: [""]
     resources: [pods/exec, pods/attach, pods/portforward]

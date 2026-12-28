@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { buildsQuery, queryClient, templatesQuery } from "@/api/queries"
 import { componentPlan, projectBuilds } from "@/test/fixtures"
 
 const applied: Schemas.ComponentStepRequest[] = []
@@ -20,6 +19,7 @@ void mock.module("@/api/zeabur", () => ({
   },
 }))
 
+const { buildsQuery, queryClient, templatesQuery } = await import("@/api/queries")
 const { dismissInstall, installOf, installs, startInstall } = await import("@/lib/installs")
 
 const plan = (done: boolean, state: Schemas.ComponentStep["state"] = "ready") =>
@@ -57,7 +57,7 @@ const job = {
   id: "velero",
   name: "Velero",
   action: "install" as const,
-  values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
+  values: { velero: { secrets: { "velero/velero-backup-key/key": "x" } } },
   takeOver: [
     { kind: "HelmChart", name: "velero", namespace: "kube-system", fields: [".spec.version"] },
   ],
@@ -71,7 +71,7 @@ describe("installs", () => {
     installs.set([])
   })
 
-  test("an install runs with no dialog and keeps its last plan when it is done", async () => {
+  test("a completed install keeps its last plan and forgets the submitted Secret", async () => {
     answer = () => Promise.resolve({ plan: plan(true) })
     startInstall(job, reviewed)
     await settled()
@@ -81,11 +81,12 @@ describe("installs", () => {
         settingsVersions: {},
         catalogVersion: "v1",
         step: { id: "velero/velero", writes: [chart] },
-        values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
+        values: { velero: { secrets: { "velero/velero-backup-key/key": "x" } } },
         takeOver: job.takeOver,
       },
     ])
     expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
+    expect(installOf(installs.get(), "velero")?.values.velero?.secrets).toBeUndefined()
   })
 
   test("removal sends the uid from the review", async () => {
@@ -112,11 +113,12 @@ describe("installs", () => {
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
   })
 
-  test("a failed step stops the install, and the person can dismiss it", async () => {
+  test("a failed step keeps the Secret for another try until dismissal", async () => {
     answer = () => Promise.resolve({ plan: plan(false, "failed") })
     startInstall(job, reviewed)
     await settled()
     expect(applied).toHaveLength(1)
+    expect(installOf(installs.get(), "velero")?.values).toEqual(job.values)
     dismissInstall("velero")
     expect(installs.get()).toEqual([])
   })
@@ -128,6 +130,7 @@ describe("installs", () => {
     await settled()
     const install = installOf(installs.get(), "velero")
     expect(install?.error?.message).toBe("forbidden")
+    expect(install?.values).toEqual(job.values)
     expect(install?.plan).toEqual(plan(false, "waiting"))
   })
 
@@ -140,6 +143,14 @@ describe("installs", () => {
       { action: "install", values: job.values, takeOver: job.takeOver, settingsVersions: {} },
     ])
     expect(installOf(installs.get(), "velero")?.plan?.done).toBe(true)
+  })
+
+  test("a lost apply response forgets the Secret when the next read confirms completion", async () => {
+    answer = () => Promise.reject(new Error("lost response"))
+    now = () => Promise.resolve(plan(true))
+    startInstall(job, reviewed)
+    await settled()
+    expect(installOf(installs.get(), "velero")?.values.velero?.secrets).toBeUndefined()
   })
 
   test("a running install is not dismissed or started twice", () => {

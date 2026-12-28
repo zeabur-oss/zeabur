@@ -10,6 +10,7 @@ import { useI18n, useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { formatTime } from "@/lib/format"
 import { useNow } from "@/lib/page-visible"
+import { repeatsUpgrade } from "@/model/component-plan"
 
 const health = {
   pending: "idle",
@@ -28,7 +29,7 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
         <Sheet>
           <ol className="divide-y divide-v2-border">
             {plan.steps.map((step) => (
-              <Step key={step.id} step={step} removal={plan.action === "remove"} />
+              <Step key={step.id} step={step} plan={plan} />
             ))}
           </ol>
         </Sheet>
@@ -49,7 +50,8 @@ export function ComponentSteps({ plan }: { plan: Schemas.ComponentPlan }) {
   )
 }
 
-function Step({ step, removal }: { step: Schemas.ComponentStep; removal: boolean }) {
+function Step({ step, plan }: { step: Schemas.ComponentStep; plan: Schemas.ComponentPlan }) {
+  const removal = plan.action === "remove"
   const t = useT()
   return (
     <li className="flex flex-col gap-2 px-5 py-3 type-body">
@@ -62,7 +64,7 @@ function Step({ step, removal }: { step: Schemas.ComponentStep; removal: boolean
           {t(`components.state.${step.state}`)}
         </StatusPill>
       </div>
-      {step.message ? (
+      {step.message && !repeatsUpgrade(plan, step) ? (
         <p className="type-meta text-pretty break-words text-destructive">{step.message}</p>
       ) : null}
       <StepProgress step={step} removal={removal} />

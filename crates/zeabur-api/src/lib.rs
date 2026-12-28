@@ -55,6 +55,7 @@ pub mod git;
 mod github;
 mod handlers;
 mod head;
+pub mod history;
 pub mod identity;
 pub mod images;
 pub mod local;
@@ -224,6 +225,8 @@ macro_rules! handlers {
             cluster::reservation::plan,
             cluster::reservation::apply,
             cluster::node_services::list,
+            cluster::build_permissions::plan,
+            cluster::build_permissions::apply,
             cluster::store_fences::plan,
             cluster::store_fences::apply,
             cluster::nodes,
@@ -506,7 +509,7 @@ fn clashes(
 /// What [`router_with`] builds the API with.
 ///
 /// [`Options::default`] is what [`router`] uses: the system clock and resolver, a plan key made at
-/// start, no Zeabur Proxy and no terminal namespace, with registries read at any address.
+/// start, no direct store access and no terminal namespace, with registries read at any address.
 pub struct Options {
     /// Zeabur's settings (see [`settings`]).
     pub settings: Settings,
@@ -520,11 +523,9 @@ pub struct Options {
     pub resolver: Arc<dyn resolve::Resolve>,
     /// Where the issuer lets people manage how they sign in.
     pub sign_in: Arc<dyn account::SignInPage>,
-    /// Zeabur Proxy, for log and usage history, when it is installed.
-    pub zeabur_proxy: Option<Arc<dyn services::proxy::ZeaburProxy>>,
     /// Reads the default stores at their Services' addresses: Zeabur runs in the cluster. `None`
     /// reads them through kube-apiserver's service proxy.
-    pub store_http: Option<Arc<dyn services::direct::ServiceHttp>>,
+    pub store_http: Option<history::StoreHttp>,
     /// Reads images' configurations; `None` connects to registries at `reach`, trusting
     /// `settings.trusted_ca`.
     pub images: Option<Arc<images::Inspector>>,
@@ -532,8 +533,8 @@ pub struct Options {
     pub reach: zeabur_http::Reach,
     /// Asks services' sites; `None` connects at `reach`, trusting `settings.trusted_ca`.
     pub sites: Option<Arc<dyn services::response::Sites>>,
-    /// Zeabur's own service account in the terminal namespace (see [`tools`]).
-    pub terminals: Option<Arc<dyn zeabur_kube::Cluster>>,
+    /// The server's ServiceAccount. Absent in local mode.
+    pub service_account: Option<Arc<dyn zeabur_kube::Cluster>>,
     /// Receives each feature a successful write used, for the experience program; `None` when
     /// the program is off, so nothing is classified.
     pub used: Option<used::Used>,
@@ -542,12 +543,6 @@ pub struct Options {
     pub changes: Option<measure::Changes>,
     /// Reads Zeabur Catalog's API; `None` reads it over HTTPS at `settings.catalog_url`.
     pub catalog: Option<Arc<dyn cluster::catalog::Fetch>>,
-    /// Where every object store's S3 gateway is reached instead of its Service; for tests and the
-    /// demo.
-    pub s3_endpoint: Option<String>,
-    /// How object stores' S3 gateways are connected to: [`cluster::s3::Route::PortForward`] where
-    /// the API runs on the person's computer.
-    pub gateway_route: cluster::s3::Route,
     /// The person's own terminal, where the API runs on their computer (see [`own_terminal`]).
     pub own_terminal: Option<own_terminal::OwnTerminal>,
 }
@@ -561,17 +556,14 @@ impl Default for Options {
             terminal_idle: pods::exec::IDLE,
             resolver: Arc::new(resolve::System),
             sign_in: Arc::new(account::Fixed(None)),
-            zeabur_proxy: None,
             store_http: None,
             images: None,
             reach: zeabur_http::Reach::Any,
             sites: None,
-            terminals: None,
+            service_account: None,
             used: None,
             changes: None,
             catalog: None,
-            s3_endpoint: None,
-            gateway_route: cluster::s3::Route::Direct,
             own_terminal: None,
         }
     }
@@ -599,17 +591,14 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         terminal_idle,
         resolver,
         sign_in,
-        zeabur_proxy,
         store_http,
         images,
         reach,
         sites,
-        terminals,
+        service_account,
         used,
         changes,
         catalog,
-        s3_endpoint,
-        gateway_route,
         own_terminal,
     } = options;
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
@@ -640,7 +629,8 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         },
         Ok,
     );
-    let cache = terminals.clone().zip(settings.namespace.clone());
+    let own = access::OwnAccess::new(service_account);
+    let cache = settings.namespace.clone().map(|ns| (Arc::clone(&own), ns));
     let catalog = Arc::new(cluster::catalog::Catalog::new(
         settings.catalog_url.clone(),
         catalog,
@@ -648,6 +638,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         settings.template_fetch,
     ));
     let trusted_ca = settings.trusted_ca.clone();
+    let settings = Arc::new(settings);
     let state = AppState {
         project_reads: Arc::default(),
         access,
@@ -656,31 +647,24 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         plan_key,
         clock,
         terminal_idle,
-        settings: Arc::new(settings),
+        history: history::Reader::new(Arc::clone(&settings), store_http, Arc::clone(&own)),
+        settings,
         resolver,
         tools: Arc::new(tools::Sessions::default()),
         sign_in,
-        zeabur_proxy,
-        store_http,
         pusher: Arc::new(projects::oci_push::Pusher::new(reach, &tls, trusted_ca)),
         store: Arc::new(cluster::object_store::Fetcher::new(images.reach(), &tls)),
-        gateways: Arc::new(cluster::s3::Gateways::new(
-            images.reach(),
-            &tls,
-            s3_endpoint,
-            gateway_route,
-        )),
         images,
         github,
         sites,
         releases: Arc::new(cluster::upgrade::Releases::default()),
-        terminals,
+        own,
         used,
         changes,
         own_terminal,
     };
     // The in-cluster server reads the catalog now, so the first request does not wait for it.
-    if state.terminals.is_some() && state.settings.namespace.is_some() {
+    if state.own.client.is_some() && state.settings.namespace.is_some() {
         let state = state.clone();
         tokio::spawn(async move { cluster::catalog::current(&state).await });
     }

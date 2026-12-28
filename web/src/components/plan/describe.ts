@@ -13,6 +13,7 @@ import {
 } from "@/components/plan/groups"
 import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
 import { kindName } from "@/i18n/kind-name"
+import { replaced } from "@/model/draft-review"
 import { editCount, partOf } from "@/model/draft"
 import { replicasBefore, undoOf, type PodsOf } from "@/model/undo"
 
@@ -22,26 +23,6 @@ type Reason = Schemas.RiskReason
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
   preview?: Schemas.Preview
   risk?: Schemas.Risk
-}
-
-const workloadKinds = new Set(["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"])
-
-/** A workload the plan creates starts its replicas; it replaces none. */
-const created = (o: Plan["objects"][number]) =>
-  o.write.type === "create" || (o.write.type === "apply" && o.before == null)
-
-export function replaced(plan: Plan): WorkloadRef[] {
-  return plan.objects
-    .filter(
-      (o) =>
-        workloadKinds.has(o.target.kind) &&
-        !created(o) &&
-        o.changes.some((c) => c.path === "spec.template" || c.path.startsWith("spec.template.")),
-    )
-    .map((o) => ({
-      kind: o.target.kind as WorkloadRef["kind"],
-      name: o.target.name,
-    }))
 }
 
 const same = (a: WorkloadRef, b: WorkloadRef) => a.kind === b.kind && a.name === b.name
@@ -98,6 +79,8 @@ export interface CommandChange {
 }
 
 export interface Description {
+  /** A change has no sentence. */
+  incomplete?: boolean
   consequence?: string
   /** For several changes of high risk: what they put at risk, together. */
   risk?: string
@@ -126,7 +109,7 @@ export interface SummaryRow {
 }
 
 export interface Summary {
-  intro?: (preview: Schemas.Preview) => string
+  intro?: (plan: Schemas.PlanResponse) => string
   lines: string[]
   action: string
   /** What happens, in rows that take the place of the plan's own list. */
@@ -183,14 +166,16 @@ export function describe(
   const spoken = [...spokenByChanges(ask, plan, !!edits), ...warnedOf(plan)]
   const rolled = rolledUnsaid(plan, spoken)
   const reach = reached(t, ask, plan, named)
+  const sentences = sentencesOf(t, ask, plan, !!outcomes, !!edits)
   const lines = [
-    ...sentencesOf(t, ask, plan, !!outcomes, !!edits),
+    ...sentences.filter(Boolean),
     ...terminalLines(t, plan),
     ...rollbackLines(t, ask, plan),
     ...rolled.map((workload) => rolling(t, workload, plan)),
     ...reach.lines,
   ]
   return {
+    incomplete: sentences.some((line) => !line),
     consequence,
     risk,
     lines: [...new Set(lines)].filter((line) => !risk?.includes(line)),
@@ -369,7 +354,6 @@ function sentencesOf(
   return ask.changes
     .filter((change) => !(edits && grouped.has(partOf(change))))
     .map((change) => sentenceOf(t, change, plan))
-    .filter(Boolean)
 }
 
 /** Whether the changes create objects a person wrote as YAML. */

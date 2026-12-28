@@ -7,6 +7,7 @@ import {
   grantChoices,
   grantedRepository,
   nameProblem,
+  projectsIn,
   repositoriesOf,
   webhookProblem,
   withProject,
@@ -56,7 +57,7 @@ describe("the cluster's GitHub App", () => {
 
 const installation = (
   id: number,
-  namespaces: string[],
+  projects: string[],
   everyNamespace = false,
 ): Schemas.GitHubInstallation => ({
   id,
@@ -65,7 +66,7 @@ const installation = (
   accountType: "Organization",
   repositorySelection: "all",
   settingsUrl: "",
-  namespaces,
+  grants: projects.map((namespace) => ({ namespace, state: "granted" })),
   everyNamespace,
 })
 
@@ -116,6 +117,34 @@ describe("connecting GitHub from the Git form", () => {
     expect(step?.step).toBe("grant")
     expect(step?.step === "grant" && step.installations.map((i) => i.id)).toEqual([2])
     expect(withProject(["blog"], "shop")).toEqual(["blog", "shop"])
+  })
+
+  test("a list to check, or an old Zeabur Builder, sends the person to the settings", () => {
+    const unsaved: Schemas.GitHubInstallation = {
+      ...installation(2, []),
+      grants: [
+        { namespace: "blog", state: "unsaved" },
+        { namespace: "docs", state: "recreated" },
+      ],
+    }
+    expect(projectsIn(unsaved, "granted", "unsaved")).toEqual(["blog"])
+    expect(connectStep(cluster({ installations: [unsaved] }), "shop")?.step).toBe("settings")
+    const step = connectStep(cluster({ installations: [unsaved, installation(3, [])] }), "shop")
+    expect(step?.step === "grant" && step.installations.map((i) => i.id)).toEqual([3])
+    const old = cluster({
+      builderUpdate: { needed: "0.4.0" },
+      installations: [installation(2, ["blog"])],
+    })
+    expect(connectStep(old, "shop")?.step).toBe("settings")
+    expect(connectStep(old, "blog")?.step).toBe("install")
+  })
+
+  test("a project made again is granted again", () => {
+    const again: Schemas.GitHubInstallation = {
+      ...installation(2, []),
+      grants: [{ namespace: "shop", state: "recreated" }],
+    }
+    expect(connectStep(cluster({ installations: [again] }), "shop")?.step).toBe("grant")
   })
 
   test("only someone who may change the App grants", () => {

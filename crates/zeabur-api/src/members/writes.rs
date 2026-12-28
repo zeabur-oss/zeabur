@@ -1,23 +1,27 @@
 //! Changing Zeabur Identity's people: setup links and removals.
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use kube::Resource;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::crypto::random;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_identity_api::credential::Credential;
+use zeabur_identity_api::grant::Grant;
 use zeabur_identity_api::invitation::{Invitation, InvitationSpec};
 use zeabur_identity_api::user::{AccountType, User, UserSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ObjectTarget, Preconditions, WriteBody, WriteRequest};
 
-use super::directory::{Directory, IdentityKind, Named, Read, read, read_error, request};
+use super::directory::{IdentityKind, Named, Read, read, read_error, request};
 use super::{API_VERSION, EXPIRES_AT_ANNOTATION, EXPIRY_BUCKET_LABEL, USER_LABEL};
 use crate::error::{ApiError, read_problem, to_json};
 
@@ -126,30 +130,42 @@ pub(crate) async fn delete<K: Resource + Sync>(
     }
 }
 
-/// Deletes `username`'s invitations, then credentials, then grants: invitations first, since
-/// each could enrol a passkey into the account.
+/// Deletes `username`'s invitations, then credentials, then grants. Each kind is read once the one
+/// before it is gone: an invitation can add a passkey until it is deleted, and a passkey can start
+/// a session.
 pub(crate) async fn clear(
     cluster: &dyn Cluster,
     namespace: &str,
-    directory: &Directory,
     username: &str,
 ) -> Result<(), ApiError> {
-    for invitation in directory
-        .invitations
-        .iter()
-        .filter(|i| i.spec.user == username)
-    {
-        delete(cluster, IdentityKind::Invitation, namespace, invitation).await?;
-    }
-    for credential in directory
-        .credentials
-        .iter()
-        .filter(|c| c.spec.user == username)
-    {
-        delete(cluster, IdentityKind::Credential, namespace, credential).await?;
-    }
-    for grant in directory.grants.iter().filter(|g| g.spec.user == username) {
-        delete(cluster, IdentityKind::Grant, namespace, grant).await?;
+    use IdentityKind::{Credential as Key, Grant as Session, Invitation as Link};
+    delete_all::<Invitation>(cluster, Link, namespace, |i| i.spec.user == username).await?;
+    delete_all::<Credential>(cluster, Key, namespace, |c| c.spec.user == username).await?;
+    delete_all::<Grant>(cluster, Session, namespace, |g| g.spec.user == username).await
+}
+
+/// Reads the objects of `kind` and deletes those that `chosen` picks.
+///
+/// # Errors
+///
+/// Also when an object does not decode, since it could be one of them.
+async fn delete_all<K>(
+    cluster: &dyn Cluster,
+    kind: IdentityKind,
+    namespace: &str,
+    chosen: impl Fn(&K) -> bool,
+) -> Result<(), ApiError>
+where
+    K: Resource + DeserializeOwned + Clone + Debug + Send + Sync,
+{
+    let failed = |error| read_error(error, namespace, kind);
+    if let Read::Objects(all) = read::<K>(cluster, namespace, kind).await.map_err(failed)? {
+        for object in all.objects.iter().filter(|object| chosen(object)) {
+            delete(cluster, kind, namespace, object).await?;
+        }
+        if let Some(error) = all.undecoded.into_iter().next() {
+            return Err(failed(zeabur_kube::ClusterError::Status(error)));
+        }
     }
     Ok(())
 }
@@ -347,7 +363,8 @@ pub(crate) async fn end_others(
     username: &str,
     kept: &str,
 ) -> Result<(), ApiError> {
-    delete_others(cluster, namespace, username, kept)
+    let older = |i: &Invitation| i.spec.user == username && i.name() != kept;
+    delete_all(cluster, IdentityKind::Invitation, namespace, older)
         .await
         .map_err(|ApiError(cause)| {
             let mut problem = Problem::new(
@@ -365,32 +382,6 @@ pub(crate) async fn end_others(
             problem.kubernetes = cause.kubernetes;
             ApiError::from(problem)
         })
-}
-
-async fn delete_others(
-    cluster: &dyn Cluster,
-    namespace: &str,
-    username: &str,
-    kept: &str,
-) -> Result<(), ApiError> {
-    let all = read::<Invitation>(cluster, namespace, IdentityKind::Invitation)
-        .await
-        .map_err(|e| read_error(e, namespace, IdentityKind::Invitation))?;
-    if let Read::Objects(all) = all {
-        for other in all
-            .objects
-            .iter()
-            .filter(|i| i.spec.user == username && i.name() != kept)
-        {
-            delete(cluster, IdentityKind::Invitation, namespace, other).await?;
-        }
-        // It could be theirs.
-        if let Some(error) = all.undecoded.into_iter().next() {
-            let error = zeabur_kube::ClusterError::Status(error);
-            return Err(read_error(error, namespace, IdentityKind::Invitation));
-        }
-    }
-    Ok(())
 }
 
 /// Reads `username`'s `User`; `None` when there is none.

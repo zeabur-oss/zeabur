@@ -111,6 +111,8 @@ describe("lists in Chinese", () => {
   test("space a Latin word from the 和 beside it, never from 、 or a Han word", () => {
     expect(listZh("zh-TW", ["blog.example.com", "私有位址"])).toBe("blog.example.com 和私有位址")
     expect(listZh("zh-CN", ["api", "web", "worker"])).toBe("api、web 和 worker")
+    expect(listZh("zh-TW", ["/tmp", "/cache"])).toBe("/tmp 和 /cache")
+    expect(listZh("zh-CN", ["/tmp", "/cache"])).toBe("/tmp 和 /cache")
     expect(listZh("zh-TW", ["網域", "位址"])).toBe("網域和位址")
   })
 })

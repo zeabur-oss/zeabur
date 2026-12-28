@@ -1,5 +1,5 @@
-# yaml-language-server: $schema=https://oss-catalog.zeabur.com/v3/schema/template.schema.json
-apiVersion: catalog.zeabur.com/v3
+# yaml-language-server: $schema=https://oss-catalog.zeabur.com/v4/schema/template.schema.json
+apiVersion: catalog.zeabur.com/v4
 kind: Template
 metadata:
   name: Miniflux

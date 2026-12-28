@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
@@ -90,7 +91,7 @@ export function StorageClassField({
   errors,
 }: {
   storage: ProjectStorage | undefined
-  label?: string
+  label?: ReactNode
   /** The chosen class; `undefined` for the default. */
   value: string | undefined
   onChange: (name: string) => void
@@ -116,6 +117,7 @@ export function StorageClassField({
     <FormField label={fieldLabel} hint={hint} errors={errors}>
       <Select
         size="sm"
+        className="w-full"
         value={chosen?.name ?? ""}
         disabled={disabled || (chosen !== undefined && classes.length < 2)}
         onValueChange={onChange}

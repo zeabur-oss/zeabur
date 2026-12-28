@@ -8,6 +8,7 @@ import { toProblem, isUnread } from "@/api/client"
 import { logsQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { RunPhases } from "@/components/build-phases"
+import { BuildsNotAllowed } from "@/components/builds-not-allowed"
 import { Problem } from "@/components/problem"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
@@ -113,6 +114,12 @@ function OutOfMemory() {
 /** Why a run failed, in a sentence. */
 function FailedRun({ run }: { run: BuildRun }) {
   const t = useT()
+  if (run.reason === "NamespaceNotAllowed")
+    return (
+      <div className="text-sm text-fail-strong">
+        <BuildsNotAllowed />
+      </div>
+    )
   if (run.reason === "OutOfMemory") return <OutOfMemory />
   return <p className="text-sm text-fail-strong">{t(reasonKey(run.reason))}</p>
 }

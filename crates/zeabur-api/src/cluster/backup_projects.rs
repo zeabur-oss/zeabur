@@ -239,6 +239,7 @@ pub(crate) async fn get(
     let lists = read_velero(cluster.as_ref(), at, history)
         .await
         .map_err(|e| ApiError::from(e.into_problem("Velero schedules")));
+    let now = (state.clock)();
     let read: Vec<_> = futures_util::stream::iter(projects)
         .map(|(name, created)| {
             let cluster = Arc::clone(&cluster);
@@ -247,7 +248,8 @@ pub(crate) async fn get(
             async move {
                 let read = match lists {
                     Ok(lists) => {
-                        read_with_velero(cluster.as_ref(), &components, &name, Some(lists)).await
+                        read_with_velero(cluster.as_ref(), &components, &name, now, Some(lists))
+                            .await
                     }
                     Err(error) => Err(error.clone()),
                 };

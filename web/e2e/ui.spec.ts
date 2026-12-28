@@ -551,14 +551,20 @@ async function confirmPlan(
   if (expectText) await expect(dialog).toContainText(expectText)
   await dialog.getByRole("button", { name: action, exact: typeof action === "string" }).click()
   await expect(dialog).toHaveCount(0)
-  const applied = toast(page, "Applied")
+  const applied =
+    typeof title === "string" && title.startsWith("Save changes to ")
+      ? page.locator("[data-slot=draft-bar]").filter({ hasText: "Applied" })
+      : toast(page, "Applied")
   await expect(applied).toBeVisible({ timeout: 15_000 })
   return applied
 }
 
 /** Sends the service page's pending changes to review. */
 const review = (page: Page) =>
-  page.getByRole("button", { name: "Review changes", exact: true }).click()
+  page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
 
 /** The names of the project's PersistentVolumeClaims. */
 async function claims(page: Page): Promise<string[]> {
@@ -632,7 +638,12 @@ test("variables are edited, added by pasting lines, and saved as one plan", asyn
     "two words",
   )
   await expect(panel).toContainText("Use letters, digits")
-  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeDisabled()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
+  ).toBeDisabled()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Apply", exact: true }),
+  ).toBeDisabled()
   await panel.getByRole("button", { name: "Edit bad name" }).click()
   await name.fill("E2E_FIXED")
   await expect(page.getByText("4 changes pending")).toBeVisible()
@@ -800,9 +811,7 @@ test("a change made meanwhile is planned again in the review, and saved from the
   await expect(panel).toContainText("E2E_REVIEWED", { timeout: 15_000 })
 })
 
-test("scaling goes through a plan from Settings, and is undone from its toast", async ({
-  page,
-}) => {
+test("scaling goes through a plan from Settings, and is undone from the bar", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#compute`)
   const panel = page.getByRole("region", { name: "Replicas and resources" })
   const replicas = panel.getByRole("textbox", { name: "Replicas" })

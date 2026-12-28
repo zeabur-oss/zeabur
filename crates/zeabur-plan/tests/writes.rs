@@ -334,6 +334,7 @@ mod tests {
             7 => (
                 w.clone(),
                 Change::Data {
+                    resource_version: None,
                     kind: DataKind::ConfigMap,
                     name: "settings".to_owned(),
                     changes: vec![DataEdit {
@@ -346,6 +347,7 @@ mod tests {
             8 => (
                 w.clone(),
                 Change::Data {
+                    resource_version: None,
                     kind: DataKind::Secret,
                     name: "credentials".to_owned(),
                     changes: vec![DataEdit {

@@ -347,6 +347,58 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/build-permissions/apply:
+    post:
+      tags:
+      - cluster
+      summary: Create only the reviewed bindings that still match the cluster.
+      operationId: applyBuildPermissions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BuildPermissionsPlan"
+        required: true
+      responses:
+        "204":
+          description: Created
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/build-permissions/plan:
+    post:
+      tags:
+      - cluster
+      summary: List the projects that need a grant to Zeabur Builder.
+      operationId: planBuildPermissions
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildPermissionsPlan"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/capabilities:
     get:
       tags:
@@ -493,7 +545,7 @@ paths:
         Writes the step the request names, dry run first, and answers with each object written and the
         plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
         read another catalog release, settings changed, or the step has a write the review did not list;
-        `422` while a required Secret key has no value or a release's values fail its schema.
+        `422` while a required Secret key has no value or a release's values fail its inputs.
       operationId: applyComponent
       parameters:
       - name: id
@@ -542,7 +594,7 @@ paths:
         nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
         read the catalog; `409` when settings changed, the component was installed by someone else, or
         another component needs it; `422` when Zeabur cannot install it on this cluster. A required
-        Secret key without a value is `missing` in the plan, and values that fail a release's schema are
+        Secret key without a value is `missing` in the plan, and values that fail an input's checks are
         its `problems`.
       operationId: planComponent
       parameters:
@@ -1892,6 +1944,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/tools/plan:
     post:
       tags:
@@ -1913,6 +1970,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -1943,6 +2005,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -2477,6 +2544,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/attacks":
     get:
       tags:
@@ -2696,7 +2768,8 @@ paths:
         source.
       description: |-
         `Content-Length` is the size, at most 256 MiB. `request` is the value of the `uploadToken`
-        change the controller has answered; the upload goes to the registry the token names.
+        change the controller has answered. The upload goes to the build registry that an administrator
+        set (`builds.registry`), which must be the one the token is for.
       operationId: uploadBuildSource
       parameters:
       - name: project
@@ -5018,6 +5091,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/placement":
     get:
       tags:
@@ -5085,6 +5163,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -5988,7 +6071,8 @@ paths:
       - pods
       summary: |-
         A container's log as it is written, as Server-Sent Events: one `data` line per log line; an
-        `error` event with a problem (JSON) when the stream fails, after which it ends.
+        `error` event with a problem (JSON) when the stream fails, after which it ends. It also ends
+        when the person's session does.
       operationId: followPodLogs
       parameters:
       - name: project
@@ -6308,11 +6392,9 @@ paths:
       - services
       summary: |-
         What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
-        also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
-        parameters are valid: `state` says when there is no log store, you may not read the history
-        (`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
-        `logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
-        is `get` on the log store's `services/proxy`, which is reading every project's logs.
+        also pods replaced since. When project history is on, members with `get logs.proxy.zeabur.com`
+        in the project can read these lines. With project history off, the read requires
+        `get services/proxy` on the log store. `historyUnavailable` says why there are no lines.
       operationId: getServiceLogHistory
       parameters:
       - name: project
@@ -6483,11 +6565,9 @@ paths:
         What a service's pods used over the last hour, 6 hours, day or week, from the metrics store,
         as you: CPU (nanocores) and memory (the working set, bytes) per pod, and restarts when the
         store has kube-state-metrics. Pods are the service's by name, so those a rollout replaced
-        are included. Always `200` once the parameters are valid: `state` says when there is no
-        store, you may not read it (`unreadable` names the right), or it did not answer. With Zeabur
-        Proxy and the default store, the right is `get` on `metrics.proxy.zeabur.com` in the project,
-        which project members have; otherwise it is `get` on the store's `services/proxy`, which is
-        reading every project's metrics: see the description of `GET /api/v1/settings/metrics-store`.
+        are included. The default store accepts `get metrics.proxy.zeabur.com` in the project
+        when project history is on. The other way to read is `get services/proxy` on the store.
+        `historyUnavailable` says why there are no samples.
       operationId: getServiceMetrics
       parameters:
       - name: project
@@ -7102,6 +7182,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
           content:
             application/problem+json:
               schema:
@@ -9815,6 +9900,17 @@ components:
           items:
             $ref: "#/components/schemas/NameValue"
           description: The variables to set, each with its value.
+    BuildPermissionsPlan:
+      type: object
+      description: One RoleBinding creation per project that needs one.
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes to review and send back unchanged.
     BuildPhase:
       type: object
       description: One phase of a run.
@@ -9999,6 +10095,15 @@ components:
       - succeeded
       - failed
       - unknown
+    BuilderUpdate:
+      type: object
+      description: The update Zeabur Builder needs before an installation can be granted.
+      required:
+      - needed
+      properties:
+        needed:
+          type: string
+          description: The oldest version that reads the grants.
     BuiltServiceChange:
       type: object
       description: A [`crate::Change::CreateBuiltService`].
@@ -10318,6 +10423,11 @@ components:
             type: string
             enum:
             - data
+          resourceVersion:
+            type:
+            - string
+            - "null"
+            description: The version read by the editor. Omit only for changes without a prior read.
       - type: object
         description: Keep one file across restarts.
         required:
@@ -10341,6 +10451,11 @@ components:
           path:
             type: string
             description: Its absolute path.
+          resourceVersion:
+            type:
+            - string
+            - "null"
+            description: The version of the kept file to replace. Omit to create a new file.
           secret:
             type: boolean
             description: Keep it in a Secret.
@@ -11022,6 +11137,7 @@ components:
         required:
         - build
         - digest
+        - request
         - op
         properties:
           build:
@@ -11034,6 +11150,9 @@ components:
             type: string
             enum:
             - archiveDigest
+          request:
+            type: string
+            description: The token request used to upload this folder.
       - allOf:
         - $ref: "#/components/schemas/BuildOptionsChange"
           description: |-
@@ -11466,10 +11585,7 @@ components:
               plan names it. For a database or an object store: the claims to delete with it, from
               those that only have the name of one of its data claims.
       - type: object
-        description: |-
-          Make the namespace a project: add the label `zeabur.com/project: "true"` to the
-          Namespace, and nothing else. Refused for the namespaces Kubernetes keeps for itself
-          (`kube-` prefix). Planned on its own or with the project's details only.
+        description: Add the project label and grant Zeabur Builder its role if needed.
         required:
         - op
         properties:
@@ -11478,9 +11594,7 @@ components:
             enum:
             - adopt
       - type: object
-        description: |-
-          Stop showing the namespace as a project: remove that label, and nothing else. Nothing in
-          the namespace is deleted.
+        description: Remove the project label and the matching Zeabur Builder RoleBinding.
         required:
         - op
         properties:
@@ -12775,6 +12889,7 @@ components:
       - homepage
       - license
       - summary
+      - security
       - distributions
       properties:
         capability:
@@ -12804,6 +12919,13 @@ components:
               The memory it uses, from Zeabur Catalog's measurement of its idle pods and the `use` of
               its work; absent when the catalogue has no measurement of it.
           - type: "null"
+        security:
+          type: object
+          description: What the component can access, by language tag.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
         summary:
           type: object
           description: |-
@@ -12879,6 +13001,23 @@ components:
           - $ref: "#/components/schemas/Awaited"
             description: What it waits for, while it is `waiting`.
           - type: "null"
+    ComponentForm:
+      type: object
+      description: What a component asks for, in catalog order.
+      required:
+      - inputs
+      - groups
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateGroup"
+          description: Headings for the fields.
+        inputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateInput"
+          description: Fields a person supplies.
     ComponentHealth:
       type: object
       description: Whether one installed component serves.
@@ -12930,6 +13069,22 @@ components:
           - $ref: "#/components/schemas/WorkUse"
             description: Its work whose `use` has the most memory; absent when the catalogue lists none.
           - type: "null"
+    ComponentPatch:
+      type: object
+      description: >-
+        One assignment in a release's values. A literal accompanies the input until it
+        is cleared.
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: array
+          items:
+            type: string
+          description: The keys and list indices of the value.
+        value:
+          description: The literal, or `$value` for the value of the input.
     ComponentPlan:
       type: object
       description: What installing or removing a component writes, and how far it has come.
@@ -12940,6 +13095,7 @@ components:
       - steps
       - checks
       - warnings
+      - forms
       - releases
       - secrets
       - leftovers
@@ -12964,6 +13120,13 @@ components:
         done:
           type: boolean
           description: Every step and check is ready.
+        forms:
+          type: object
+          description: Forms by component id.
+          additionalProperties:
+            $ref: "#/components/schemas/ComponentForm"
+          propertyNames:
+            type: string
         leftovers:
           type: array
           items:
@@ -13024,8 +13187,7 @@ components:
       - component
       - release
       - settingsVersion
-      - schema
-      - inputs
+      - patches
       - inline
       - catalog
       - layer
@@ -13043,22 +13205,24 @@ components:
           type: array
           items:
             type: string
-          description: The dotted paths of the values this plan generates.
+          description: Paths of generated values, including those already held.
         inline:
           type: boolean
           description: "An inline release: its values are its inputs', which patch its objects, not Helm values."
-        inputs:
-          type: array
-          items:
-            $ref: "#/components/schemas/ReleaseInput"
-          description: |-
-            The values a form shows a field for. A release without inputs has none, and its `schema`
-            says what a form can show.
         layer:
           type: object
           description: |-
             The person's layer: the given one, else the one on the cluster, with the values Zeabur
             generates.
+        patches:
+          type: object
+          description: Assignments by input name. Inline releases store each value under its name.
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/ComponentPatch"
+          propertyNames:
+            type: string
         problems:
           type: array
           items:
@@ -13067,11 +13231,6 @@ components:
         release:
           type: string
           description: The release, the key in `values.<component>.releases`.
-        schema:
-          $ref: "#/components/schemas/ValuesSchema"
-          description: |-
-            The JSON Schema of the values a person may set: the catalog's `settings`, or for an
-            inline release one property per input.
         settingsVersion:
           $ref: "#/components/schemas/ReleaseVersion"
           description: The object holding the current settings, or null if it does not exist.
@@ -13118,38 +13277,18 @@ components:
       required:
       - component
       - key
-      - description
-      - required
-      - generated
+      - input
       - state
       properties:
         component:
           type: string
           description: The component.
-        description:
+        input:
           type: string
-          description: What it is, in English, from the catalog.
-        generated:
-          type: boolean
-          description: Zeabur makes a random value when none is given or kept.
+          description: The input that supplies this key.
         key:
           type: string
           description: The key, `namespace/name/key`, the key in `values.<component>.secrets`.
-        label:
-          type:
-          - string
-          - "null"
-          description: A short name for the field, in English. A catalog before v0.7.20 has none.
-        locales:
-          type: object
-          description: The label and description in other languages.
-          additionalProperties:
-            $ref: "#/components/schemas/InputLocale"
-          propertyNames:
-            type: string
-        required:
-          type: boolean
-          description: An install needs a value.
         state:
           $ref: "#/components/schemas/InputState"
           description: Where the plan's value comes from.
@@ -14451,9 +14590,8 @@ components:
     DatabaseArchiveBreak:
       type: object
       description: |-
-        The last event that can leave a gap in a database's log archive. The provider does not say
-        whether there is one. With a gap, a restore to a time behind it fails, and the backups still
-        restore.
+        The first possible gap in the recovery window. One interval covers all known breaks.
+        Individual backups can still be restored by name.
       required:
       - reason
       - at
@@ -14467,9 +14605,9 @@ components:
           - string
           - "null"
           format: date-time
-          description: |-
-            When the first backup after it finished. The log has no gap from here on. Absent until
-            there is one.
+          description: >-
+            The finish time of the first usable backup that began after the last break, if
+            any.
         reason:
           $ref: "#/components/schemas/DatabaseArchiveBreakReason"
           description: What happened.
@@ -14540,14 +14678,20 @@ components:
           - string
           - "null"
           format: date-time
-          description: |-
-            Any time from this one to `restorable_to` can be restored; absent when only the times of
-            backups can.
+          description: >-
+            The first time available for a restore by time, excluding the gap in the
+            archive.
         archiveBreak:
           oneOf:
           - $ref: "#/components/schemas/DatabaseArchiveBreak"
-            description: Why a time may not be reachable, for the times before its `completeFrom`.
+            description: The event that interrupted the archive and when restores resume.
           - type: "null"
+        beforeBreakTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: The last safe time before the break, allowing for the archive lag.
         errors:
           type: array
           items:
@@ -14564,6 +14708,11 @@ components:
           - string
           - "null"
           description: Why, in the provider's words.
+        missedSchedule:
+          type:
+          - string
+          - "null"
+          description: The schedule that has missed every run from `failing_since` on.
         nextAt:
           type:
           - string
@@ -14907,7 +15056,7 @@ components:
           at:
             type: string
             format: date-time
-            description: The time, between `anyTimeFrom` and `restorableTo` of `backups.standing`.
+            description: A time in the recovery window outside the gap in the archive.
           type:
             type: string
             enum:
@@ -16703,6 +16852,24 @@ components:
     Fill:
       oneOf:
       - type: object
+        description: The value typed for a Secret key in the editor.
+        required:
+        - change
+        - key
+        - type
+        properties:
+          change:
+            type: integer
+            description: Index of the change in the request.
+            minimum: 0
+          key:
+            type: string
+            description: Name of the key in that change.
+          type:
+            type: string
+            enum:
+            - editedKey
+      - type: object
         description: The file contents from a secret keepFile change.
         required:
         - change
@@ -16997,6 +17164,15 @@ components:
     Fix:
       oneOf:
       - type: object
+        description: Grant Builder its role in each project that lacks it.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - allowBuilds
+      - type: object
         description: Let one service reach another, where the connection rules of `workload` are.
         required:
         - from
@@ -17252,6 +17428,7 @@ components:
       description: The rule a gap comes from. It is in the API by its name in kebab case.
       enum:
       - blocked-connection
+      - builds-permission
       - claim-lost
       - dangling-route
       - database-without-backup
@@ -17426,6 +17603,13 @@ components:
           - $ref: "#/components/schemas/GitHubAppView"
             description: The App; absent when there is none, or when the person may not read its Secret.
           - type: "null"
+        builderUpdate:
+          oneOf:
+          - $ref: "#/components/schemas/BuilderUpdate"
+            description: >-
+              Set when the Zeabur Builder in the cluster is too old for the grants Zeabur
+              writes.
+          - type: "null"
         canChange:
           $ref: "#/components/schemas/AccessReview"
           description: Whether the person may make the App and grant its installations.
@@ -17537,6 +17721,19 @@ components:
         state:
           type: string
           description: The `state` query parameter.
+    GitHubGrant:
+      type: object
+      description: A namespace that the grant of an installation names.
+      required:
+      - namespace
+      - state
+      properties:
+        namespace:
+          type: string
+          description: Its name.
+        state:
+          $ref: "#/components/schemas/GitHubGrantState"
+          description: Whether it may use the installation.
     GitHubGrantRequest:
       type: object
       description: An installation to grant to projects.
@@ -17555,6 +17752,14 @@ components:
           description: >-
             The namespaces that may use it, all of them; empty takes it from every
             namespace.
+    GitHubGrantState:
+      type: string
+      description: Whether a namespace that a grant names may use the installation.
+      enum:
+      - granted
+      - unsaved
+      - recreated
+      - gone
     GitHubInstallation:
       type: object
       description: One installation of the App, and the projects it is granted to.
@@ -17565,7 +17770,7 @@ components:
       - accountType
       - repositorySelection
       - settingsUrl
-      - namespaces
+      - grants
       - everyNamespace
       properties:
         account:
@@ -17577,6 +17782,11 @@ components:
         everyNamespace:
           type: boolean
           description: Every namespace may use it (`*`).
+        grants:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitHubGrant"
+          description: The namespaces its grant names, by name.
         id:
           type: integer
           format: int64
@@ -17584,11 +17794,6 @@ components:
         missing:
           type: boolean
           description: GitHub no longer lists this installation. Only its ID and grants are known.
-        namespaces:
-          type: array
-          items:
-            type: string
-          description: The namespaces that may use it.
         repositorySelection:
           type: string
           description: "`all` or `selected` repositories."
@@ -17802,12 +18007,20 @@ components:
           description: Its Service port, `namespace/name:port`.
         via:
           $ref: "#/components/schemas/HistoryVia"
-          description: How it was read, which decides who may read it.
+          description: The right used for this read.
+    HistoryUnavailable:
+      type: string
+      description: Why the read returned no history.
+      enum:
+      - disabled-by-admin
+      - denied
+      - unavailable
+      - empty
     HistoryVia:
       type: string
       description: How the store was read. An open set.
       enum:
-      - zeabur-proxy
+      - project-member
       - service-proxy
     Hop:
       type: object
@@ -19296,6 +19509,11 @@ components:
       - limit
       - truncated
       properties:
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/logs/history`."
@@ -19309,7 +19527,7 @@ components:
           description: |-
             The lines, oldest first: the newest ones when there were more than `limit`. Not read:
             `404` when there is no log store, a refusal when the person may not read it (`get` on
-            `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
+            `logs.proxy.zeabur.com` in the project's namespace, else `get` on the
             log store's `services/proxy`), else what did not answer.
         range:
           oneOf:
@@ -22029,6 +22247,12 @@ components:
             enum:
             - timeout
       description: Why a check failed.
+    OwnAccessError:
+      type: string
+      description: Why the server cannot use a permission of its own.
+      enum:
+      - disabled-by-admin
+      - unavailable
     OwnTerminalUse:
       type: string
       description: How terminals open where Zeabur runs on the person's computer.
@@ -22770,6 +22994,17 @@ components:
             enum:
             - gatewaysUnknown
       - type: object
+        description: >-
+          Listing Builds or `BuildRuns` was refused, so a Build of the deleted service
+          may stay.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - buildsUnknown
+      - type: object
         description: |-
           The namespaces could not be read, so whether the cluster's own ones are marked is not
           known. The new project gets no `NetworkPolicy`.
@@ -22780,6 +23015,24 @@ components:
             type: string
             enum:
             - networkPolicyUnknown
+      - type: object
+        description: Zeabur could not identify the controller or read its bindings.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - builderRoleUnknown
+      - type: object
+        description: The person cannot grant the role to Builder.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - buildsPermissionDenied
       - type: object
         description: |-
           A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads
@@ -25427,6 +25680,11 @@ components:
               Whether the component runs: `Ok`, `Fail` when no replica is available, `Idle` when it is
               not installed. Absent when the person may not read its Deployment.
           - type: "null"
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/uptime`."
@@ -26067,26 +26325,6 @@ components:
           - string
           - "null"
           description: Its value in this release; absent when the setting is not set.
-    ReleaseInput:
-      type: object
-      description: An input of a release, and where a form reads and writes its value.
-      required:
-      - input
-      - paths
-      properties:
-        input:
-          $ref: "#/components/schemas/TemplateInput"
-          description: The input.
-        paths:
-          type: array
-          items:
-            type: array
-            items:
-              type: string
-          description: |-
-            The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
-            form sets to the same value. A key indexes a list where the value there is one.
-          minItems: 1
     ReleaseProblem:
       type: object
       description: Why `apply` refuses a value of a release.
@@ -26714,12 +26952,6 @@ components:
         required:
         - type
         properties:
-          replicas:
-            type:
-            - integer
-            - "null"
-            format: int32
-            description: The replicas to start the claim's service again with. The `Restore` notes them.
           type:
             type: string
             enum:
@@ -28072,6 +28304,11 @@ components:
         name:
           type: string
           description: The Secret's name.
+        resourceVersion:
+          type:
+          - string
+          - "null"
+          description: The version of the Secret that held these keys.
     SecretKeysList:
       type: object
       description: The Secrets of a project by name and keys, never their values.
@@ -28488,6 +28725,11 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: The settings ConfigMap, when it could not be read.
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/metrics`."
@@ -28600,6 +28842,11 @@ components:
           type: string
           format: date-time
           description: Its end.
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/logs/requests`."
@@ -28648,6 +28895,11 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: The settings ConfigMap, when it could not be read.
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/services/{kind}/{name}/requests`."
@@ -29900,8 +30152,8 @@ components:
           oneOf:
           - $ref: "#/components/schemas/Generated"
             description: |-
-              For a generated input: how to make the value. The value goes into `secret`, and a deploy
-              never gives it.
+              For a generated input: how to make the value. The value goes into `secret`. A template's
+              deploy never gives it; a component's install may, and one it leaves out is generated.
           - type: "null"
         group:
           type:
@@ -30087,6 +30339,7 @@ components:
       - tagline
       - license
       - homepage
+      - documentation
       - version
       - revision
       - labels
@@ -30100,12 +30353,8 @@ components:
       - needsClusterIssuer
       properties:
         documentation:
-          type:
-          - string
-          - "null"
-          description: |-
-            The template's documentation, from the `org.opencontainers.image.documentation`
-            annotation of its objects, when that is an https URL.
+          type: string
+          description: The documentation from the template's metadata.
         groups:
           type: array
           items:
@@ -30530,6 +30779,11 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+        unavailable:
+          oneOf:
+          - $ref: "#/components/schemas/OwnAccessError"
+            description: Why tools are unavailable in the cluster.
+          - type: "null"
     TransportProtocol:
       type: string
       description: >-
@@ -31114,6 +31368,11 @@ components:
       - outages
       - unchecked
       properties:
+        historyUnavailable:
+          oneOf:
+          - $ref: "#/components/schemas/HistoryUnavailable"
+            description: Why this read returned no history.
+          - type: "null"
         id:
           type: string
           description: "`projects/{project}/uptime/history`."
@@ -31258,7 +31517,6 @@ components:
         unmanaged:
           type: boolean
           description: Zeabur shows it and cannot create or change it.
-    Value: {}
     ValueSource:
       type: object
       description: "The source of a value: its kind and, for references, the object and key it reads."
@@ -31288,22 +31546,6 @@ components:
         optional:
           type: boolean
           description: "The reference is marked optional: the container starts without it."
-    ValuesSchema:
-      type: object
-      description: |-
-        The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
-        wrote them.
-      properties:
-        properties:
-          type: object
-          description: The schema of each value, by name.
-          additionalProperties:
-            type: object
-          propertyNames:
-            type: string
-      additionalProperties:
-        $ref: "#/components/schemas/Value"
-        description: Its other keywords.
     VeleroBackup:
       type: object
       description: One backup.
@@ -31974,10 +32216,7 @@ components:
           - type: "null"
         overClaim:
           type: boolean
-          description: |-
-            The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-            it, so its service cannot use a new one. Every claim can be restored into a new claim, and
-            the others only so.
+          description: For a StatefulSet's own disk, whether the set is scaled to zero.
         restoredFrom:
           type:
           - string

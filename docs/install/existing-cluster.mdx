@@ -291,7 +291,7 @@ Some destinations never go through the proxy.
 
 Zeabur OSS still refuses the same targets as without a proxy. A registry or backup address that points to this machine or to a link-local address (`169.254.0.0/16`, `fe80::/10`) is refused even when the proxy could reach it. Zeabur OSS checks the address itself and asks the proxy to connect to that address, so the proxy's DNS answer cannot send the request somewhere else. The proxy's own address can be on a private network.
 
-This setting does not change Zeabur Proxy (`proxy.*`), which serves logs and metrics. Signing in with Identity and requests to the Kubernetes API don't use the proxy. If the proxy inspects TLS, also trust its CA. See [Trust a private CA](#trust-a-private-ca).
+Signing in with Identity and requests to the Kubernetes API don't use the proxy. If the proxy inspects TLS, also trust its CA. See [Trust a private CA](#trust-a-private-ca).
 
 ## Manage the chart with GitOps
 

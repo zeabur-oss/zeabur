@@ -366,11 +366,20 @@ cluster page's, not repeated here).
 
 **New things deploy without a review** unless a decision is needed. With `useDeploy` the server
 plans and exactly that plan's writes are applied; `needsDecision` (`model/deploy.ts`) opens the
-review for a high risk, a conflict or a warning the person should weigh. A change to something that
-runs keeps its review. A rename is reviewed on its own (`usePlanner` with `direct`), not held in
+review for a high risk, a conflict or a warning the person should weigh. A rename is reviewed on its own (`usePlanner` with `direct`), not held in
 the pending changes, since it restarts nothing: the pencil (`PageName`) puts the field in place of
 the title, and is absent for an object a tool manages or the person may not change. A database or
 object store is titled with `storeTitle`; its Kubernetes name stays in links and plans.
+
+**Service drafts** collect Networking, Variables and Settings in a sticky `DraftBar`. Details
+opens the dialog. Apply gets one plan and uses its writes unchanged. `needsDraftReview`
+(`model/draft-review.ts`) shows that same plan before writing for high risk, downtime, a stop,
+data loss, any warning, skipped services, field ownership or effects the bar cannot explain.
+The only exception for data loss is scratch space (`emptyDir`) whose paths the bar already
+named for that workload. Paths hidden by the list limit still need confirmation.
+While the page is open the bar reports refusals, replacement progress from the service rollout,
+failure with logs and recovery, or Applied with Undo when available. Applied closes after ten
+seconds. New edits take the bar back. The buttons share a full row on phones, 44 px high.
 
 Every other write is planned first: a page describes the change (`usePlanner`), Zeabur OSS answers with what
 it will write, and a confirmation shows it in three layers
@@ -409,7 +418,7 @@ place of typing the name (`PlanAsk.tick`) and offer one thing to do first (`Plan
 Undo's toast is titled by its count ("Scale
 45 services back up").
 
-Confirming closes the dialog at once; the outcome is a toast (Sonner, one toaster in the shell,
+Confirming closes the dialog at once. Outside the service draft, the outcome is a toast (Sonner, one toaster in the shell,
 loaded after the first page; `components/plan/outcome.ts`). Success says "Applied" with what
 changed and a View action to where it shows (Deployments after a restart or rollback,
 Variables, the object), or Undo where the change can be taken back as a change of its own
@@ -462,7 +471,7 @@ choice of places is a radio card with one line of consequence, and one place ask
 form does to the running service is a short list above Advanced. A removed disk keeps its claim and
 data, and edits join the same draft. Modules add their own sections after Settings' forms
 through `modules/service-settings.ts`, an explicit list; their changes are their provider's change
-types and still go through the confirmation. Releases lists the workload's templates newest first;
+types and use the same draft rules. Releases lists the workload's templates newest first;
 any one compares with the running one as a YAML diff, and Roll back plans a return to it (the
 confirmation says ConfigMap and Secret contents are not rolled back). YAML is editable where it is shown
 (Kubernetes objects): CodeMirror is its own chunk, loaded with the page. Once typing stops, the text

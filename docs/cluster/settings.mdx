@@ -37,7 +37,7 @@ Click **Use the default name** to restore the `clusterName` set during installat
 
 ## Choose a usage history source
 
-The service **Usage** charts and disk usage read data from a storage service that supports the Prometheus HTTP API. Zeabur OSS checks each person's Kubernetes permissions before reading the metrics store. It reads a server's current CPU and memory usage from metrics-server through the Kubernetes API. When Zeabur Proxy is enabled, the Proxy reads service usage history from the default storage service, and project members can see only their project's metrics.
+Service **Usage** charts and disk usage come from a store that supports the Prometheus HTTP API. Current CPU and memory usage come from metrics-server. To let members see their own project's history, set `metricsStore.service` in Helm to the Service and port number, for example `monitoring/prometheus:9090`.
 
 The default is VictoriaMetrics, which Zeabur OSS recommends: `observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`. To use another storage service, go to **Cluster** → **Settings** → **Source of the usage history**, click **Edit**, choose **Your own Prometheus or VictoriaMetrics**, and enter its Kubernetes Service in **Service address**, in the format `namespace/name:port`. After you click **Save changes**, the row shows the address, or what is wrong:
 
@@ -47,7 +47,7 @@ The default is VictoriaMetrics, which Zeabur OSS recommends: `observability/vmsi
 | **Couldn't find** the address | The Service doesn't exist. |
 | The address **doesn't respond** | The Service exists but doesn't respond to Prometheus API queries. The form shows the error. |
 
-Anyone who can read the storage service directly can see metrics for all projects, so grant access only to people who can view the entire cluster. If you switch to another storage service, Zeabur Proxy doesn't read it. Project members no longer see usage history; only people with direct read access do. Choose **VictoriaMetrics in this cluster** to go back to the default.
+A store selected in **Settings** requires access to metrics for every project in that store. Choose **VictoriaMetrics in this cluster** to use the installation default and let members read history with their project permissions.
 
 ## Set domains for new services
 

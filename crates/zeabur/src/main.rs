@@ -1,7 +1,8 @@
 //! `zeabur`: the in-cluster server.
 //!
-//! **Memory.** The server aims to sit under 30 MiB at rest. A session keeps one connection pool to
-//! kube-apiserver.
+//! **Memory.** The server aims to sit under 30 MiB at rest. The requests of a session
+//! that run at the same time share one client. All clients share a pool of connections to
+//! kube-apiserver that holds no credential.
 //!
 //! **One replica.** Sessions are held in memory (see `zeabur_auth::session`), so the server runs
 //! as one replica; a restart signs everyone out.
@@ -20,7 +21,6 @@ mod components;
 mod config;
 mod output;
 mod pages;
-mod proxy;
 mod server;
 mod telemetry;
 
@@ -181,16 +181,11 @@ async fn serve(args: &Args, config: Config) -> Result<(), String> {
             config.plan_key.derive("zeabur telemetry person"),
         )),
     });
-    let zeabur_proxy = config.proxy.map(|proxy| {
-        let proxy: Arc<dyn zeabur_api::services::proxy::ZeaburProxy> = Arc::new(proxy);
-        proxy
-    });
     let app = server::app(
         &auth,
         config.plan_key,
         config.settings,
         Arc::new(IssuerPage(passkeys)),
-        zeabur_proxy,
     );
 
     tokio::spawn(async move {

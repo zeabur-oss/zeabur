@@ -1,9 +1,8 @@
-# Tests, fixtures, fuzz targets, build scripts and xtask take only input that we write.
+# Tests, fixtures, build scripts and xtask take only input that we write.
 paths-ignore:
   - "**/tests/**"
   - "**/fixtures/**"
   - "**/testdata/**"
-  - "**/fuzz/**"
   - "**/*.test.ts"
   - "web/e2e/**"
   - "web/src/test/**"

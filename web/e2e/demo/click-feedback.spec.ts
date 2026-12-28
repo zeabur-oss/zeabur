@@ -60,7 +60,10 @@ async function saveWhileHeld(page: Page) {
   const panel = page.getByRole("tabpanel", { name: "Variables" })
   await panel.getByRole("button", { name: "Edit NODE_ENV" }).click()
   await panel.getByRole("textbox", { name: "Value of NODE_ENV" }).fill("click-feedback")
-  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   return { release, panel }
 }
 
@@ -109,7 +112,7 @@ test("a navigation to a page already loaded waits for no request", async ({ page
   release()
 })
 
-test("Save opens the review at once while its code loads", async ({ page }) => {
+test("Details opens the review at once while its code loads", async ({ page }) => {
   const { release, panel } = await saveWhileHeld(page)
   const dialog = page.getByRole("dialog", { name: `Save changes to ${service}` })
   await expect(dialog).toBeVisible()

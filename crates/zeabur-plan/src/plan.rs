@@ -71,12 +71,16 @@ pub struct Input<'a> {
 /// What the API read or checked for the request's changes.
 #[derive(Debug, Clone, Copy)]
 pub struct Reads<'a> {
+    /// Project resources the person could not list.
+    pub unreadable: &'a [zeabur_model::Status],
     /// Permissions observed in a replica, by change index.
     pub file_modes: &'a BTreeMap<usize, i32>,
     /// The objects the request edits as YAML or deletes, as read.
     pub objects: &'a [Fetched],
     /// The project's `BuildRun` objects, when the list was read.
     pub build_runs: Option<&'a [Fetched]>,
+    /// The person could not list Builds or `BuildRuns` when deleting a service.
+    pub builds_refused: bool,
     /// Secrets read for YAML edits or to check that a new key is free, by name.
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// The releases of the workloads the request rolls back.
@@ -112,9 +116,11 @@ static NO_MODES: BTreeMap<usize, i32> = BTreeMap::new();
 
 /// Nothing read.
 static NOTHING_READ: Reads<'static> = Reads {
+    unreadable: &[],
     file_modes: &NO_MODES,
     objects: &[],
     build_runs: None,
+    builds_refused: false,
     secret_values: &NO_SECRET_VALUES,
     releases: &NO_RELEASES,
     reclaim_policies: &NO_TEXTS,
@@ -149,6 +155,12 @@ pub struct ClusterInputs<'a> {
     /// Some namespace carries [`zeabur_model::kernel::isolation::PLATFORM_LABEL`]: a new project
     /// gets its `NetworkPolicy`. `None` when the namespaces could not be read.
     pub platform_namespaces: Option<bool>,
+    /// The namespace role of Zeabur Builder.
+    pub builder_role: &'a zeabur_model::kernel::builder::BuilderRole,
+    /// The project's bindings, empty for a new project.
+    pub role_bindings: &'a [zeabur_model::kernel::builder::RoleBinding],
+    /// Both access reviews permit a new binding.
+    pub can_allow_builds: bool,
     /// Whether a list of what may use an object of the project (its pods and workloads) could not
     /// be read: an object that seems unused may be in use.
     pub users_unread: bool,
@@ -168,6 +180,9 @@ impl Default for ClusterInputs<'_> {
             reloader: None,
             kinds: &[],
             platform_namespaces: Some(false),
+            builder_role: &zeabur_model::kernel::builder::BuilderRole::Absent,
+            role_bindings: &[],
+            can_allow_builds: false,
             users_unread: false,
             node_capacity: None,
             servers: None,
@@ -707,7 +722,16 @@ impl<'a> Planner<'a> {
                 path,
                 content,
                 secret,
-            } => self.keep_file(workload, container, path, content, *secret, index),
+                resource_version,
+            } => self.keep_file(
+                workload,
+                container,
+                path,
+                content,
+                *secret,
+                index,
+                resource_version.as_deref(),
+            ),
             Change::StopKeepingFile {
                 workload,
                 container,
@@ -717,7 +741,8 @@ impl<'a> Planner<'a> {
                 kind,
                 name,
                 changes,
-            } => self.data(*kind, name, changes),
+                resource_version,
+            } => self.data(*kind, name, changes, resource_version.as_deref()),
             Change::AddDomain(add) => self.add_domain(add),
             Change::Certificate(change) => {
                 self.certificate(&change.route, &change.hostname, &change.certificate)
@@ -806,7 +831,11 @@ impl<'a> Planner<'a> {
             } => self.image(workload, container.as_deref(), image),
             Change::Rebuild { build } => self.rebuild(build),
             Change::UploadToken { build, request } => self.upload_token(build, request),
-            Change::ArchiveDigest { build, digest } => self.archive_digest(build, digest),
+            Change::ArchiveDigest {
+                build,
+                digest,
+                request,
+            } => self.archive_digest(build, digest, request),
             Change::BuildOptions(change) => self.build_options(change),
             Change::AutoUpdate { workload, update } => self.auto_update(workload, update),
             Change::SetServiceDisplayName {

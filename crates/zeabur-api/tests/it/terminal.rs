@@ -8,6 +8,7 @@
 mod tests {
     use std::collections::BTreeMap;
     use std::net::SocketAddr;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use axum::Router;
@@ -19,6 +20,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::recording::Recording;
     use zeabur_kube::{Identity, NamespaceObjects, WriteBody};
     use zeabur_telemetry::Feature;
 
@@ -109,7 +111,7 @@ mod tests {
         TestApi::new(cluster)
             .signed_in(TOKEN)
             .with_settings(settings())
-            .with_terminals(zeabur)
+            .with_service_account(zeabur)
             .router()
     }
 
@@ -549,6 +551,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_tools_pod_being_deleted_is_like_a_missing_pod() {
+        let zeabur = zeabur();
+        let name = "zeabur-tools-going";
+        let mut going = tools_pod(name, "alice@example.com", "shop", "Running");
+        going.metadata.deletion_timestamp =
+            Some(serde_json::from_value(json!("2026-10-21T00:10:00Z")).unwrap());
+        zeabur.update(|s| s.objects.get_mut(TERMINALS).unwrap().pods.push(going));
+        set_pod_status(
+            &zeabur,
+            TERMINALS,
+            name,
+            json!({"phase": "Running", "containerStatuses": [
+                {"name": "tools", "image": "k8s", "imageID": "", "ready": true, "restartCount": 0,
+                 "state": {"running": {}}}
+            ]}),
+        );
+        let address = serve(signed(&cluster(), &zeabur)).await;
+        let mut socket = connect(
+            address,
+            &format!("/api/v1/projects/shop/tools/{name}/terminal"),
+        )
+        .await;
+        let refused = frame(&mut socket).await;
+        assert_eq!(refused["problem"]["status"], 404, "{refused}");
+    }
+
+    #[tokio::test]
+    async fn deleting_a_project_finishes_cleaning_up_tools_when_the_request_ends() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces = vec![
+                serde_json::from_value(json!({"metadata": {"name": "shop",
+                "labels": {"zeabur.com/project": "true"}}}))
+                .unwrap(),
+            ];
+        });
+        let zeabur = zeabur();
+        let name = "zeabur-tools-mine";
+        zeabur.update(|s| {
+            s.objects.get_mut(TERMINALS).unwrap().pods.push(tools_pod(
+                name,
+                "alice@example.com",
+                "shop",
+                "Running",
+            ));
+        });
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let held = Recording::new(zeabur.clone()).holding_writes_of(name, &gate);
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_settings(settings())
+            .with_service_account(&held)
+            .router();
+        let change = json!({"op": "deleteProject"});
+        let (status, planned) = plan(&app, change.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let request = tokio::spawn(async move { apply(&app, change, &planned).await });
+        tokio::time::timeout(WAIT, async {
+            while !held.calls().contains(&format!("write {name}")) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the pod deletion starts");
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        gate.add_permits(1);
+        tokio::time::timeout(WAIT, async {
+            while stored_pod(&zeabur, TERMINALS, name).is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the pod is deleted");
+    }
+
+    #[tokio::test]
     async fn deleting_the_project_deletes_the_persons_tools_pods_of_it_and_no_others() {
         let cluster = cluster();
         cluster.update(|state| {
@@ -616,7 +695,7 @@ mod tests {
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_settings(settings())
-            .with_terminals(&zeabur)
+            .with_service_account(&zeabur)
             .with_used(used)
             .router();
         let address = serve(app).await;

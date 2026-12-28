@@ -177,6 +177,7 @@ mod tests {
         ]);
         let request = PlanRequest {
             changes: vec![Change::Data {
+                resource_version: None,
                 kind: DataKind::ConfigMap,
                 name: "flags".to_owned(),
                 changes: vec![DataEdit {
@@ -200,6 +201,7 @@ mod tests {
         let snapshot = readers();
         let request = PlanRequest {
             changes: vec![Change::Data {
+                resource_version: None,
                 kind: DataKind::ConfigMap,
                 name: "flags".to_owned(),
                 changes: vec![DataEdit {
