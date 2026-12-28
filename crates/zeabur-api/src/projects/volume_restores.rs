@@ -208,11 +208,9 @@ pub(crate) async fn list(
     Ok(Json(ProjectVolumeRestores { items }))
 }
 
-fn owned_by(meta: &ObjectMeta, version: &str, kind: &str, name: &str, uid: &str) -> bool {
-    meta.owner_references
-        .iter()
-        .flatten()
-        .any(|r| r.api_version == version && r.kind == kind && r.name == name && r.uid == uid)
+fn owned_by(meta: &ObjectMeta, version: &str, kind: &str, uid: &str) -> bool {
+    zeabur_graph::controller_of(meta)
+        .is_some_and(|r| r.api_version == version && r.kind == kind && r.uid == uid)
 }
 
 fn finished_pod<'a>(restore: &RestoreView, jobs: &[Job], pods: &'a [Pod]) -> Option<&'a str> {
@@ -220,7 +218,7 @@ fn finished_pod<'a>(restore: &RestoreView, jobs: &[Job], pods: &'a [Pod]) -> Opt
     let uid = restore.log_uid.as_deref()?;
     let job = jobs.iter().find(|j| {
         j.metadata.name.as_ref() == Some(&name)
-            && owned_by(&j.metadata, "k8up.io/v1", "Restore", &restore.name, uid)
+            && owned_by(&j.metadata, "k8up.io/v1", "Restore", uid)
     })?;
     let job_uid = job.metadata.uid.as_deref()?;
     pods.iter()
@@ -234,7 +232,7 @@ fn finished_pod<'a>(restore: &RestoreView, jobs: &[Job], pods: &'a [Pod]) -> Opt
                     .get("batch.kubernetes.io/job-name")
                     .or_else(|| labels.get("job-name"))
                     == Some(&name)
-            }) && owned_by(meta, "batch/v1", "Job", &name, job_uid)
+            }) && owned_by(meta, "batch/v1", "Job", job_uid)
         })
         .max_by_key(|pod| pod.metadata.creation_timestamp.as_ref().map(|t| t.0))
         .and_then(|pod| pod.metadata.name.as_deref())
