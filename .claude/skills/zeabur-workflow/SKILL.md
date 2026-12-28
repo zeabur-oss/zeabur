@@ -22,7 +22,7 @@ Knope refreshes `release/next` from changesets on main. Review the dependency ta
 generated changelog, then merge after CI passes. The tag starts the verified release and
 Homebrew update (`docs/internal/releasing.md`). A change to a `scripts/release-*.sh` is
 checked with `shellcheck`, to `scripts/*.ts` with `bun check scripts/` and `bun test scripts/`, to
-the workflow with `jactionlint` and a manual run of the Release workflow, which rehearses, and on
+the workflow with `arbitre` and a manual run of the Release workflow, which rehearses, and on
 Linux by running `release-build-zeabur.sh`, `release-build-zeaburctl.sh` and `release-smoke.sh`; the macOS build runs on a Mac. A failed release run: `zeabur-ci`.
 
 ## Issues

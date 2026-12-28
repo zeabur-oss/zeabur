@@ -58,7 +58,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           nix-cache: false
       - name: Install the packages
@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           nix-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -164,7 +164,7 @@ jobs:
         with:
           persist-credentials: false
       - if: matrix.os != 'windows'
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           nix-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -229,7 +229,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           nix-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -352,7 +352,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           nix-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -376,14 +376,55 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # A rerun of the publish job takes this file. Helm writes the time into a new package.
+  package:
+    name: Package the chart
+    needs: zeabur-build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
+        with:
+          nix-cache: false
+      - name: Install the packages
+        run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: zeabur-linux-*
+          path: artifacts
+      - name: Package the chart with the image pinned by digest
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          release() { bun x zeabur-oss-release "$@"; }
+          image=$(release image-index "ghcr.io/${OWNER,,}/zeabur:${VERSION#v}" \
+            "linux/amd64=artifacts/zeabur-linux-amd64/image.tar" \
+            "linux/arm64=artifacts/zeabur-linux-arm64/image.tar")
+          cp -r deploy/chart/zeabur chart
+          helm dependency build chart
+          release pin-digest chart/values.yaml image "${image#*@}"
+          [[ "$(scripts/chart-images.sh chart)" == "$image" ]] ||
+            { echo "::error::the chart does not run the image just built"; exit 1; }
+          helm lint --strict chart --set global.domain=example.com
+          helm package chart --destination dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   # Nothing is pushed until every platform and every Zeabur Desktop package is built.
   publish:
     name: Push images and chart
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.zeabur-build.result == 'success' &&
-          needs.zeaburctl-build.result == 'success' && needs.smoke.result == 'success' &&
-          needs.desktop-build.result == 'success' && needs.desktop-updater.result != 'failure' }}
-    needs: [zeabur-build, zeaburctl-build, smoke, desktop-build, desktop-updater]
+          needs.zeaburctl-build.result == 'success' && needs.package.result == 'success' &&
+          needs.smoke.result == 'success' && needs.desktop-build.result == 'success' && needs.desktop-updater.result != 'failure' }}
+    needs: [zeabur-build, zeaburctl-build, package, smoke, desktop-build, desktop-updater]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -396,7 +437,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           nix-cache: false
       - name: Install the packages
@@ -405,10 +446,16 @@ jobs:
         with:
           pattern: zeabur*-*-*
           path: artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chart
+          path: chart
       - id: publish
         name: Push the image and the chart by digest and sign them
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE_REPOSITORY: ${{ github.repository }}
+          RELEASE_SOURCE_REF: ${{ github.ref }}
         run: |
           owner=${GITHUB_REPOSITORY_OWNER,,}
           plain=${VERSION#v}
@@ -422,37 +469,14 @@ jobs:
               { echo "::error::missing the build of $file"; exit 1; }
           done <<<"$assets"
           crane auth login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          release absent "ghcr.io/$owner/zeabur:$plain" \
-            "ghcr.io/$owner/charts/zeabur:$plain"
           scripts/release-default-images.sh >"$RUNNER_TEMP/default-images.txt"
-
-          cp -r deploy/chart/zeabur chart
-          helm dependency build chart
-          zeabur=$(release push-image --out published --pin chart/values.yaml:image \
-            "ghcr.io/$owner/zeabur:$plain" \
+          release publish --out published \
+            image "" "ghcr.io/$owner/zeabur:$plain" \
             "linux/amd64=artifacts/zeabur-linux-amd64/image.tar" \
-            "linux/arm64=artifacts/zeabur-linux-arm64/image.tar" | tail -n 1)
+            "linux/arm64=artifacts/zeabur-linux-arm64/image.tar" \
+            chart "oci://ghcr.io/$owner/charts" "chart/zeabur-$plain.tgz"
           cat "$RUNNER_TEMP/default-images.txt" >>published/digests.txt
-          [[ "$(scripts/chart-images.sh chart)" == "$zeabur" ]] ||
-            { echo "::error::the chart does not run the image just pushed"; exit 1; }
-          helm lint --strict chart --set global.domain=example.com
-          helm package chart --destination published
-          # Retry only Helm's missing digest during tagging. Each push-chart checks
-          # that the tag is still absent before writing the same packaged chart.
-          for delay in 5 15 45 0; do
-            if output=$(release push-chart --out published "oci://ghcr.io/$owner/charts" "published/zeabur-$plain.tgz" 2>&1); then
-              printf '%s\n' "$output"
-              break
-            else
-              status=$?
-            fi
-            printf '%s\n' "$output" >&2
-            if (( delay == 0 )) || ! grep -Eq 'failed to perform "Tag" on destination: sha256:[0-9a-f]{64}: not found$' <<<"$output"; then
-              exit "$status"
-            fi
-            echo "::warning::GHCR could not find the chart digest while tagging. Retrying in ${delay}s."
-            sleep "$delay"
-          done
+          cp "chart/zeabur-$plain.tgz" published/
           cat published/subjects.json published/digests.txt
           echo "subjects=$(jq -c . published/subjects.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -497,7 +521,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           nix-cache: false
       - name: Install the packages
@@ -512,7 +536,7 @@ jobs:
           while read -r file artifact; do
             cp "artifacts/$artifact/$file" assets/
           done <<<"$files"
-      - uses: zeabur-oss/.github/actions/release-draft@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/release-draft@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           version: ${{ env.VERSION }}
           name: Zeabur
@@ -537,7 +561,7 @@ jobs:
       attestations: read
     steps:
       - if: matrix.os != 'windows'
-        uses: zeabur-oss/.github/actions/release-verify@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/release-verify@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           version: ${{ env.VERSION }}
       - name: Verify the draft's assets as a user gets them
@@ -567,7 +591,7 @@ jobs:
     needs: verify
     permissions:
       contents: write
-    uses: zeabur-oss/.github/.github/workflows/publish-release.yml@04f6352ae505034516bbe14e08f1727367a897ec # main
+    uses: zeabur-oss/.github/.github/workflows/publish-release.yml@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
 
   # Homebrew installs from public release URLs. Retry it independently of the build.
   homebrew:
@@ -588,7 +612,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      - uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
       - name: Write the formula and the cask
         env:
           GH_TOKEN: ${{ github.token }}

@@ -19,7 +19,7 @@ static() {
   fmt
   shellcheck scripts/*.sh scripts/ci/*.sh scripts/hooks/*
   ./scripts/ci/patterns.sh
-  jactionlint
+  arbitre
   bun check scripts/
   bun test scripts/
 }
