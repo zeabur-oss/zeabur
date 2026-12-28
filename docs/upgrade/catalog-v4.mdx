@@ -12,7 +12,7 @@ Zeabur OSS v0.4.0 reads Zeabur Catalog v4. Four things may need a manual step. E
 | [Zeabur Builder](#zeabur-builder) with the AI builder on, or a build cache you changed | While you update Zeabur Builder |
 | [Your own copy of Zeabur Catalog](#your-own-catalog) | Together with the upgrade of Zeabur OSS |
 
-You need `kubectl` and `helm` with cluster administrator rights, in `bash` or `zsh`. To update Velero or SeaweedFS without the interface, you also need `zeaburctl` of the same version as Zeabur OSS, on a computer that can reach the public Zeabur Catalog.
+You need `kubectl` and `helm` with cluster administrator rights, in `bash` or `zsh`, and the [upgrade scripts](notes.mdx#run-the-upgrade-scripts) for Velero and the AI builder. To update Velero or SeaweedFS without the interface, you also need `zeaburctl` of the same version as Zeabur OSS, on a computer that can reach the public Zeabur Catalog.
 
 Run the commands of one section in order and in the same shell, because later ones use what earlier ones define. Go on only when the check of a step holds. No command prints a key.
 
@@ -20,108 +20,32 @@ The steps are for components that Zeabur OSS installed. If Flux, Argo CD or your
 
 ## Velero
 
-Velero from Catalog v4 no longer reads its S3 keys from its settings. If you updated it while the storage location is still in the settings, backups would stop, so Zeabur OSS v0.4.0 blocks that update. These steps move the location to where **Cluster** → **Backups** keeps it. The backups in the bucket stay as they are.
+Velero from Catalog v4 no longer reads its S3 keys from its settings. If you updated it while the storage location is still in the settings, backups would stop, so Zeabur OSS v0.4.0 blocks that update. A script moves the location to where **Cluster** → **Backups** keeps it. The backups in the bucket stay as they are.
 
 <Steps>
 <Step>
 
-### See whether Velero is affected
+### Move the location
 
-The first command reads the values that Helm installed. The second reads the settings that Zeabur OSS stores.
-
-```sh
-in_settings() { helm get all velero -n velero --template '{{range .Release.Config.configuration.backupStorageLocation}}{{.name}} {{.bucket}}{{"\n"}}{{end}}'; }
-in_settings
-kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.values.configuration.backupStorageLocation[*]}{.name} {.bucket}{"\n"}{end}'
-```
-
-- **Both print the same line, such as `default backups`:** Velero is affected. Go on.
-- **The first prints nothing, and the second prints nothing or says `NotFound`:** Velero isn't affected. Update it as usual. If Zeabur OSS still blocks the update or a new installation, the location has left the settings but still uses the old keys: go on with [Copy the keys](#copy-the-keys).
-- **Only the first prints a line:** see whether an early v0.3 saved the settings in another place:
-
-  ```sh
-  kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}{"\n"}'
-  ```
-
-  - **It prints settings, and Zeabur OSS is on v0.3:** update Velero once in **Cluster** → **Components**, then run the first two commands again. If Zeabur OSS is older than v0.3.15, upgrade it to v0.3.15 before you update Velero.
-  - **It prints nothing, or Zeabur OSS is already on v0.4:** stop, as in the next case.
-- **Anything else:** the location comes from somewhere these steps don't cover, such as `valuesContent` written by hand. Stop, and ask the person who set it up.
-
-</Step>
-<Step>
-
-### Save what is there
-
-This writes three files and changes nothing in the cluster.
+After you upgrade Zeabur OSS to v0.4.0, run:
 
 ```sh
-umask 077
-mkdir -p velero-v4 && cd velero-v4
-kubectl -n velero get backupstoragelocation default -o yaml > location-before.yaml
-kubectl -n kube-system get helmchartconfig velero -o yaml > settings-before.yaml
-kubectl -n velero get secret velero-backup-key -o yaml > backup-key.yaml
-kubectl -n velero get secret velero-backup-key -o go-template='{{len (index .data "key")}}{{"\n"}}'
-kubectl -n velero get backups.velero.io -o custom-columns=NAME:.metadata.name,PHASE:.status.phase
+bash v0.4/0003-velero-location.sh apply
 ```
 
-`backup-key.yaml` holds the key that encrypts every backup. Keep a copy outside the cluster, because nobody can read the backups without it.
+It saves the location and its Secrets in the folder `velero-before`, takes the location out of the settings, copies the S3 keys and the CA certificate to the Secrets that the Backups page uses, and waits until Velero can use the bucket. If it stops halfway, run it again.
 
-**Check:** the number is `44`, and every backup has ended: its phase is `Completed`, `PartiallyFailed`, `Failed` or `FailedValidation`.
+`velero-before/secrets.yaml` holds the key that encrypts every backup. Keep a copy outside the cluster. Without this key, nobody can read the backups.
 
-- **The number is different:** stop. This isn't the key that the backups need.
-- **A backup has another phase, or none:** wait until it ends.
+**Check:** the script ends with `The location is moved`. If it says `nothing to do`, Velero isn't affected: update it as usual, and skip the rest of this section.
 
-</Step>
-<Step>
+If the script stops, its message names the cause:
 
-### Empty the list in the settings
-
-This sets `configuration.backupStorageLocation` to an empty list and leaves your other settings. The cluster then runs Helm with the new settings, and Helm keeps the location itself. With `failurePolicy: retry`, the cluster tries a failed run again. Without it, the cluster would uninstall Velero first.
-
-```sh
-kubectl -n kube-system patch helmchartconfig velero --type=merge --field-manager=zeabur-settings \
-  -p '{"spec":{"failurePolicy":"retry","values":{"configuration":{"backupStorageLocation":[]}}}}'
-for i in $(seq 60); do sleep 5; [ -z "$(in_settings)" ] && helm status velero -n velero | grep -q '^STATUS: deployed' && break; done
-in_settings
-helm status velero -n velero | grep '^STATUS'
-kubectl -n velero get backupstoragelocation default
-```
-
-**Check:** `in_settings` prints nothing, the status is `deployed`, and the location `default` is still listed.
-
-- **`in_settings` still prints a line:** see why Helm failed with `kubectl -n kube-system logs job/helm-install-velero --tail=30`.
-- **The location is gone:** go on. [Point the location to the copied keys](#point-the-location-to-the-copied-keys) shows how to create it again. The backups are still in the bucket.
-
-</Step>
-<Step>
-
-### Copy the keys
-
-First see which keys the location uses:
-
-```sh
-kubectl -n velero get backupstoragelocation default -o jsonpath='{.spec.credential.name}{"\n"}'
-```
-
-If this prints `zeabur-backup-credentials`, someone changed the location in **Cluster** → **Backups**, and the right keys are already in place. Skip the rest of this step. In the next one, run only the lines that define `validated` and `recheck`, then `recheck`.
-
-Otherwise, copy the S3 keys and the CA certificate into the two Secrets that the Backups page uses. The output shows only the length of each value.
-
-```sh
-kubectl -n velero get secret velero-credentials -o jsonpath='{.data.cloud}' | base64 --decode |
-  kubectl -n velero create secret generic zeabur-backup-credentials --from-file=cloud=/dev/stdin --dry-run=client -o yaml |
-  kubectl apply --server-side --field-manager=zeabur -f -
-kubectl -n velero get secret velero-ca -o jsonpath='{.data.ca\.crt}' | base64 --decode |
-  kubectl -n velero create secret generic zeabur-backup-ca --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml |
-  kubectl apply --server-side --field-manager=zeabur -f -
-for s in velero-credentials zeabur-backup-credentials velero-ca zeabur-backup-ca; do
-  kubectl -n velero get secret $s -o go-template='{{.metadata.name}}{{range $k, $v := .data}} {{$k}} {{len $v}}{{end}}{{"\n"}}'
-done
-```
-
-**Check:** each new Secret has the same key and length as the old one: `cloud` for the S3 keys, `ca.crt` for the CA.
-
-- **`velero-credentials` is missing, or its length is 0:** write the keys to a file named `cloud` with an editor:
+- **`update Velero once first`:** an early v0.3 saved the settings in another place. While Zeabur OSS is still on v0.3.15, update Velero in **Cluster** → **Components**, then run the script again. If Zeabur OSS is older, upgrade it to v0.3.15 first.
+- **`the location comes from outside the settings` or `isn't the one that Helm installed`:** somebody set it another way, such as `valuesContent` written by hand. Ask the person who set it up.
+- **`velero-backup-key isn't the key that the backups need`:** stop here, and look for the right key before you change anything.
+- **`Velero can't use the bucket`:** with `AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`, the keys are wrong or aren't allowed to use the bucket. With `x509`, the CA certificate is wrong. With `NoSuchBucket`, compare the bucket with the one in `velero-before/location.yaml`. Correct it in **Cluster** → **Backups**, then run the script again.
+- **`the Secret velero-credentials has no S3 keys`:** write the keys to a file named `cloud`, then make the Secret from it and delete the file. Run the script again afterwards.
 
   ```ini
   [default]
@@ -129,70 +53,35 @@ done
   aws_secret_access_key=<secret access key>
   ```
 
-  Then create the Secret from the file, and delete the file:
-
   ```sh
-  kubectl -n velero delete secret zeabur-backup-credentials --ignore-not-found
-  kubectl -n velero create secret generic zeabur-backup-credentials --from-file=cloud
+  kubectl -n velero delete secret velero-credentials --ignore-not-found
+  kubectl -n velero create secret generic velero-credentials --from-file=cloud
   rm cloud
   ```
 
-- **The length of `ca.crt` is 0:** your storage service doesn't need a CA certificate. Run `kubectl -n velero delete secret zeabur-backup-ca`, and write `"caCertRef":null` in the next step.
+- **`the location is gone`:** create it again with the values from `velero-before/location.yaml`, then run the script again. Leave out what that file doesn't have, and add its `prefix` if it has one.
 
-</Step>
-<Step>
-
-### Point the location to the copied keys
-
-This makes the location `default` read the new Secrets. The bucket, the address and the encryption stay. `recheck` waits until Velero looks at the bucket again, which takes about a minute.
-
-```sh
-validated() { kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.lastValidationTime}'; }
-recheck() { was=$(validated); for i in $(seq 40); do [ "$(validated)" != "$was" ] && break; sleep 5; done
-  kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.phase} {.status.lastValidationTime} {.status.message}{"\n"}'; }
-kubectl -n velero patch backupstoragelocation default --type=merge -p '{"spec":{
-  "credential":{"name":"zeabur-backup-credentials","key":"cloud"},
-  "objectStorage":{"caCertRef":{"name":"zeabur-backup-ca","key":"ca.crt"}}}}'
-recheck
-```
-
-**Check:** the line starts with `Available`, and its time is later than your change.
-
-If it says `Unavailable`, the message names the cause:
-
-- **`AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`:** the keys are wrong, or they aren't allowed to use the bucket. If they are wrong, create the Secret from a file, as in [Copy the keys](#copy-the-keys).
-- **`x509`:** the CA is wrong.
-- **`NoSuchBucket`:** compare the bucket with the one in `location-before.yaml`.
-
-If the location was gone after you emptied the list, run only the lines that define `validated` and `recheck`, then create the location with the values from `location-before.yaml`:
-
-```sh
-bucket=backups
-endpoint=https://s3.example.com
-region=us-east-1
-kubectl create -f - <<EOF
-apiVersion: velero.io/v1
-kind: BackupStorageLocation
-metadata:
-  name: default
-  namespace: velero
-spec:
-  provider: aws
-  default: true
-  credential: {name: zeabur-backup-credentials, key: cloud}
-  objectStorage:
-    bucket: $bucket
-    caCertRef: {name: zeabur-backup-ca, key: ca.crt}
-  config:
-    region: $region
-    s3Url: $endpoint
-    s3ForcePathStyle: "true"
-    customerKeyEncryptionSecret: velero-backup-key/key
-EOF
-recheck
-```
-
-Leave out `caCertRef` for a storage service that doesn't need a CA certificate, and `s3Url` and `s3ForcePathStyle` for AWS S3. If `location-before.yaml` has a `prefix`, add it. If it has no `customerKeyEncryptionSecret`, leave that out too.
+  ```sh
+  kubectl create -f - <<EOF
+  apiVersion: velero.io/v1
+  kind: BackupStorageLocation
+  metadata:
+    name: default
+    namespace: velero
+  spec:
+    provider: aws
+    default: true
+    credential: {name: velero-credentials, key: cloud}
+    objectStorage:
+      bucket: backups
+      caCertRef: {name: velero-ca, key: ca.crt}
+    config:
+      region: us-east-1
+      s3Url: https://s3.example.com
+      s3ForcePathStyle: "true"
+      customerKeyEncryptionSecret: velero-backup-key/key
+  EOF
+  ```
 
 </Step>
 <Step>
@@ -211,6 +100,9 @@ kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/compone
 Then wait for the update:
 
 ```sh
+validated() { kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.lastValidationTime}'; }
+recheck() { was=$(validated); for i in $(seq 40); do [ "$(validated)" != "$was" ] && break; sleep 5; done
+  kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.phase} {.status.lastValidationTime} {.status.message}{"\n"}'; }
 for i in $(seq 60); do sleep 5; [ "$(helm get all velero -n velero --template '{{.Release.Config.credentials.useSecret}} {{.Release.Info.Status}}')" = 'false deployed' ] && break; done
 helm status velero -n velero | grep '^STATUS'
 kubectl -n velero rollout status deployment/velero --timeout=180s
@@ -292,7 +184,7 @@ recheck
 
 **Check:** `recheck` still says `Available`, with a later time than before.
 
-Store `backup-key.yaml` somewhere safe outside the cluster, then delete the folder `velero-v4`. The backup `after-v4` expires after 30 days.
+Store `velero-before/secrets.yaml` somewhere safe outside the cluster, then delete the folder `velero-before`. The backup `after-v4` expires after 30 days.
 
 </Step>
 </Steps>
@@ -394,16 +286,17 @@ If you need both parts, make both changes before you select **Update to …**.
 
 ### Keep the AI builder
 
-Only if you turned it on with `agent.enabled`. From Zeabur Builder 0.4 on, you create and edit the AI builder yourself. Helm would delete the one you have, so tell Helm to keep it before you update:
+Only if you turned it on with `agent.enabled`. From Zeabur Builder 0.4 on, you create and edit the AI builder yourself. Helm would delete the one you have, so run this script before you update:
 
 ```sh
-kubectl annotate clusterbuilder agent helm.sh/resource-policy=keep
-kubectl get clusterbuilder agent -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}{"\n"}'
+bash v0.4/0004-ai-builder.sh apply
 ```
 
-**Check:** it prints `keep`.
+It tells Helm to keep the AI builder and removes `agent` from the settings of Zeabur Builder. The Secrets with the model's API key stay as they are.
 
-Then open Zeabur Builder in **Cluster** → **Components**. Under **Other settings and YAML**, delete `agent`, and select **Update to …**. The Secrets with the model's API key stay as they are.
+**Check:** a second run says `nothing to do`.
+
+Then open Zeabur Builder in **Cluster** → **Components**, and select **Update to …**.
 
 When the update is done, check the AI builder:
 
