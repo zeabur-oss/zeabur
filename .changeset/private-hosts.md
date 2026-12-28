@@ -1,7 +1,9 @@
 ---
-default: minor
+default: major
 ---
 
-# Private registries are read only when an administrator allows them
+# Declare private hosts before upgrading the panel
 
-When you enter an image, Zeabur OSS reads its port from the registry. It no longer connects to a registry on a private network unless an administrator lists the host in `privateHosts`. You can still deploy the image and enter the port yourself. The registry in `builds.registry` is always allowed.
+Add each private host and port the panel needs to `privateHosts` or `ZEABUR_PRIVATE_HOSTS` (default port 443). Include Velero's S3 download endpoints, registries and their sign-in and layer hosts, GitHub App API overrides and catalog download hosts. Skip the build registry, metrics and logs Services, catalog and GitHub API already named at startup.
+
+The panel can no longer read backups from an undeclared private host. Velero can still make backups. If the panel can't read an image, enter its port to deploy it.

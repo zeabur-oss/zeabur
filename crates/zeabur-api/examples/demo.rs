@@ -5644,7 +5644,7 @@ async fn main() -> std::io::Result<()> {
         service_account: terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
         own_terminal: own_terminal(),
-        ..zeabur_api::Options::default()
+        ..zeabur_api::Options::local()
     };
     let app = zeabur_api::router_with(Arc::new(access), options).fallback_service(
         zeabur_ui::router_with_form_page(

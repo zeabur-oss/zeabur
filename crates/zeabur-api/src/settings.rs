@@ -98,9 +98,6 @@ pub struct Settings {
     /// makes from the API: to registries, object stores and GitHub (`--extra-ca-file`); `None`:
     /// the platform's roots only.
     pub trusted_ca: Option<Vec<u8>>,
-    /// The hosts with a private address that a person may name, such as the registry of an image:
-    /// the chart's `privateHosts` and the build registry.
-    pub private_hosts: Arc<[PrivateHost]>,
     /// The GitHub the cluster's GitHub App is made on (see [`crate::cluster::github_app`]).
     pub github: GitHubSettings,
     /// Where Zeabur reaches the registry of `builds` to push an uploaded folder, as `host:port` or
@@ -161,6 +158,33 @@ impl Default for GitHubSettings {
 }
 
 impl Settings {
+    /// The cluster's outbound hosts, from the deployment only. A named Service port goes
+    /// through kube-apiserver and has no numeric port to declare here.
+    ///
+    /// # Errors
+    ///
+    /// A declaration is not a host and port, or a URL has no authority.
+    pub fn private_hosts(&self, extra: &[String]) -> Result<Arc<[PrivateHost]>, String> {
+        let mut hosts = Vec::new();
+        for host in extra.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            hosts.push(host.parse().map_err(|e| format!("--private-hosts: {e}"))?);
+        }
+        if let Some(registry) = &self.builds.registry {
+            hosts.push(registry.parse()?);
+        }
+        for service in [&self.metrics_store, &self.logs_store] {
+            if let Ok(port) = service.port.parse::<u16>() {
+                hosts.push(format!("{}.{}.svc:{port}", service.name, service.namespace).parse()?);
+            }
+        }
+        for url in [&self.catalog_url, &self.github.api_url] {
+            let uri: axum::http::Uri = url.parse().map_err(|e| format!("Invalid API URL: {e}"))?;
+            let authority = uri.authority().ok_or("The API URL has no host")?;
+            hosts.push(authority.as_str().parse()?);
+        }
+        Ok(hosts.into())
+    }
+
     /// Zeabur's own namespaces: its own, its members', its terminals'. None is deleted as a
     /// project.
     #[must_use]
@@ -240,7 +264,6 @@ impl Default for Settings {
             domains: DomainSettings::default(),
             builds: BuildSettings::default(),
             trusted_ca: None,
-            private_hosts: Arc::default(),
             github: GitHubSettings::default(),
             upload_address: None,
             deployment: None,
@@ -458,6 +481,15 @@ mod tests {
         ] {
             assert_eq!(ServiceAddress::parse(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_github_api_setting_declares_only_its_authority() {
+        let mut settings = Settings::default();
+        settings.github.api_url = "https://git.internal:8443/api/v3".to_owned();
+        let hosts = settings.private_hosts(&[]).unwrap();
+        assert!(hosts.contains(&"git.internal:8443".parse().unwrap()));
+        assert!(!hosts.contains(&"git.internal".parse().unwrap()));
     }
 
     #[test]

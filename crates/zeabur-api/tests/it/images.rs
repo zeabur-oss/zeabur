@@ -143,12 +143,7 @@ mod tests {
                 _get: Get,
             ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>>
             {
-                Box::pin(async {
-                    Err(zeabur_http::Failed {
-                        why: "private address".to_owned(),
-                        private: true,
-                    })
-                })
+                Box::pin(async { Err(zeabur_http::Failed::Private("registry.test".to_owned())) })
             }
         }
 

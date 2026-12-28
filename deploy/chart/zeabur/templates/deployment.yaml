@@ -69,10 +69,6 @@ spec:
             - name: ZEABUR_CLUSTER_ISSUER
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.privateHosts }}
-            - name: ZEABUR_PRIVATE_HOSTS
-              value: {{ join "," . | quote }}
-            {{- end }}
             {{- with .Values.builds.registry }}
             - name: ZEABUR_BUILD_REGISTRY
               value: {{ . | quote }}

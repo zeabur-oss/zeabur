@@ -30,7 +30,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_http::PrivateHost;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_registry::reference::{Reference, registry_name};
@@ -55,20 +54,17 @@ pub struct Inspector {
     /// Registries reached over plain HTTP: loopback, where every address may be reached.
     insecure: Vec<String>,
     kept: Mutex<HashMap<String, (Instant, Inspected)>>,
-    /// Which addresses the server may connect to.
-    reach: zeabur_http::Reach,
-    /// How a read that brings its own CA connects.
     extra: Extra,
-    /// The registries on a private network that an administrator allows.
-    private: Arc<[PrivateHost]>,
 }
 
-/// How a read that brings the build registry's CA connects.
 enum Extra {
     /// Through the given transport, as any other read.
     Given,
     /// Over HTTPS to the registry's host, trusting the platform's roots, `trusted_ca` and the CA.
-    Https { trusted_ca: Option<Vec<u8>> },
+    Https {
+        reach: zeabur_http::Reach,
+        trusted_ca: Option<Vec<u8>>,
+    },
 }
 
 impl std::fmt::Debug for Inspector {
@@ -87,34 +83,20 @@ impl Inspector {
             transport,
             insecure,
             kept: Mutex::new(HashMap::new()),
-            reach: zeabur_http::Reach::Any,
             extra: Extra::Given,
-            private: Arc::default(),
         }
     }
 
-    /// Which addresses the server may connect to.
-    #[must_use]
-    pub const fn reach(&self) -> zeabur_http::Reach {
-        self.reach
-    }
-
     /// Through [`zeabur_http::Https`] reaching `reach`, trusting what `tls` trusts (see
-    /// [`zeabur_http::tls`]), which is the platform's roots and `trusted_ca`. In the cluster, a
-    /// registry with a private address is read only when `private` has it.
+    /// [`zeabur_http::tls`]), which is the platform's roots and `trusted_ca`.
     #[must_use]
     pub fn connected(
         reach: zeabur_http::Reach,
         tls: &Result<Arc<rustls::ClientConfig>, String>,
         trusted_ca: Option<Vec<u8>>,
-        private: Arc<[PrivateHost]>,
     ) -> Self {
         let transport: Arc<dyn Transport> = match tls {
-            Ok(tls) => Arc::new(zeabur_http::Https::for_typed_hosts(
-                reach,
-                tls,
-                Arc::clone(&private),
-            )),
+            Ok(tls) => Arc::new(zeabur_http::Https::new(reach.clone(), tls)),
             Err(error) => Arc::new(Broken(error.clone())),
         };
         let mut insecure: Vec<String> = Vec::new();
@@ -122,9 +104,7 @@ impl Inspector {
             insecure.extend(["localhost".to_owned(), "127.0.0.1".to_owned()]);
         }
         Self {
-            reach,
-            extra: Extra::Https { trusted_ca },
-            private,
+            extra: Extra::Https { reach, trusted_ca },
             ..Self::new(transport, insecure)
         }
     }
@@ -142,18 +122,14 @@ impl Inspector {
 
     /// The transport for a read of `reference` that also trusts the PEM `ca`, at its host only.
     fn trusting(&self, reference: &Reference, ca: &[u8]) -> Option<Pinned> {
-        let Extra::Https { trusted_ca } = &self.extra else {
+        let Extra::Https { reach, trusted_ca } = &self.extra else {
             return None;
         };
         let bundle = [trusted_ca.as_deref().unwrap_or_default(), b"\n", ca].concat();
         match zeabur_http::tls(Some(&bundle)) {
             Ok(tls) => Some(Pinned {
                 host: reference.api_host().to_ascii_lowercase(),
-                trusting: zeabur_http::Https::for_typed_hosts(
-                    self.reach,
-                    &tls,
-                    Arc::clone(&self.private),
-                ),
+                trusting: zeabur_http::Https::new(reach.clone(), &tls),
                 other: Arc::clone(&self.transport),
             }),
             Err(error) => {

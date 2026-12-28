@@ -51,6 +51,8 @@ Role 定义权限，RoleBinding 将权限授予账号。表中 `core` 代表空�
 
 服务器会连接 Kubernetes、登录服务、目录和存储服务。根据使用的功能，它也会访问镜像仓库、GitHub、对象存储、要检查的网站和用户体验计划。删除绑定不会更改网络规则。
 
+面板访问私有地址时会核对服务器启动配置中的主机和端口。其他私有主机需要添加到 [`privateHosts`](../install/existing-cluster.mdx#配置面板可访问的私有主机)。列表对面板的所有功能生效，不会授予读取机密变量的权限。检查网站还可以用集群公布的这个网站的地址。在“设置”中选择的指标服务由 Kubernetes 按登录用户的权限访问。连接 Kubernetes 和登录服务各有专用客户端。
+
 服务器挂载的 Secret 保存 OAuth 客户端密钥和为变更签名的密钥，默认名称是 `zeabur-client` 和 `zeabur-plan-key`。服务器另有自己的短期令牌。会话令牌保存在内存中。
 
 - 安装任务使用 `zeabur-components` 账号的 `cluster-admin` 权限安装组件，完成后删除绑定。设置 `components.install: []` 可跳过这项任务。

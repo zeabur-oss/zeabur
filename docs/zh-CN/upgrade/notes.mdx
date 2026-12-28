@@ -9,6 +9,8 @@ description: 每一版不兼容的变更，以及升级前要先做的事。一�
 
 ## v0.3 → v0.4.0
 
+升级前，请在 [`privateHosts`](../install/existing-cluster.mdx#配置面板可访问的私有主机) 或 `ZEABUR_PRIVATE_HOSTS` 里补上启动配置中没有的私有主机和端口。逐项核对 Velero 下载链接中的 S3 端点、镜像仓库及其登录和下载主机、GitHub App 机密变量中指定的 API 地址和目录中的下载地址。遗漏的地址会被面板拒绝，Velero 仍能创建备份。构建仓库、指标服务、日志服务、目录和 GitHub API 已在启动配置中指定的地址不用重复添加。
+
 Zeabur 开源版 v0.4.0 改用 Zeabur Catalog v4。[为 v0.4.0 调整组件和自己托管的 Catalog](catalog-v4.mdx) 说明如何检查你的集群需不需要手动调整，以及什么时候做。如果你使用 AI 构建器，更新 Zeabur Builder 之前请先[保留它](catalog-v4.mdx#zeabur-builder)。
 
 从 Helm values 中删除 `proxy.*`。如果原先用 `proxy.logs.url` 指定自己的 VictoriaLogs，请改用 `logsStore.service`，按 `namespace/name:port` 填写。三项[服务器权限](../cluster/server-permissions.mdx)默认全部开启。

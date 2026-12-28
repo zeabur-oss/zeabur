@@ -165,10 +165,9 @@ pub enum Unreadable {
 
 impl From<Failed> for Unreadable {
     fn from(failed: Failed) -> Self {
-        if failed.private {
-            Self::Private(failed.why)
-        } else {
-            Self::Unreachable(failed.why)
+        match failed {
+            Failed::Private(_) => Self::Private(failed.to_string()),
+            Failed::Other(why) => Self::Unreachable(why),
         }
     }
 }

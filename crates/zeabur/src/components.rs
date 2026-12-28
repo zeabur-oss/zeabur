@@ -65,6 +65,9 @@ struct InstallArgs {
     /// Where to read Zeabur Catalog's API: an `https://` URL, such as a mirror.
     #[arg(long, env = "ZEABUR_CATALOG_URL", default_value = zeabur_api::CATALOG_URL)]
     catalog_url: String,
+    /// Extra private hosts for downloads from the catalog.
+    #[arg(long, env = "ZEABUR_PRIVATE_HOSTS", value_delimiter = ',')]
+    private_hosts: Vec<String>,
     /// A PEM file of certificate authorities to trust, on top of the platform's roots, for
     /// reading the catalog.
     #[arg(long, env = "ZEABUR_EXTRA_CA_FILE")]
@@ -96,7 +99,7 @@ pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), String> {
     let endpoint = ClusterEndpoint::in_cluster().map_err(|e| e.to_string())?;
     let cluster =
         UserClient::with_token_file(&endpoint, Path::new(TOKEN_FILE)).map_err(|e| e.to_string())?;
-    let api = Api::new(cluster.clone(), settings);
+    let api = Api::new(cluster.clone(), settings, &args.private_hosts)?;
     let deadline = Instant::now() + args.timeout;
     for id in &args.components {
         tokio::time::timeout_at(deadline, install(&api, id))
@@ -268,16 +271,21 @@ struct Api {
 }
 
 impl Api {
-    fn new(cluster: UserClient, settings: zeabur_api::Settings) -> Self {
-        Self {
+    fn new(
+        cluster: UserClient,
+        settings: zeabur_api::Settings,
+        private_hosts: &[String],
+    ) -> Result<Self, String> {
+        Ok(Self {
             router: zeabur_api::router_with(
                 Arc::new(SingleCluster(Arc::new(cluster))),
                 zeabur_api::Options {
+                    reach: zeabur_http::Reach::Public(settings.private_hosts(private_hosts)?),
                     settings,
                     ..zeabur_api::Options::default()
                 },
             ),
-        }
+        })
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Box<Problem>> {

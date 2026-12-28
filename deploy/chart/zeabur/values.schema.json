@@ -165,7 +165,7 @@
       }
     },
     "privateHosts": {
-      "description": "The hosts on a private network Zeabur may connect to when a person types one, host[:port].",
+      "description": "Extra private hosts for the whole panel, including private backup download endpoints. Use host[:port] (default 443). The build registry, metrics and logs Services, catalog and GitHub API in startup settings are included.",
       "type": "array",
       "items": {
         "type": "string",

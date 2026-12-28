@@ -826,7 +826,7 @@ mod tests {
             Arc::new(SingleCluster(Arc::new(cluster.clone()))),
             zeabur_api::Options {
                 settings,
-                ..zeabur_api::Options::default()
+                ..zeabur_api::Options::local()
             },
         )
     }

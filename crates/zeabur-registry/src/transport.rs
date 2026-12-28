@@ -7,13 +7,12 @@ use bytes::Bytes;
 use http::{self, Request};
 use http_body_util::{BodyExt as _, Full, Limited};
 use secrecy::ExposeSecret as _;
-use zeabur_http::{DEADLINE, Failed, Https, refuse_named};
+use zeabur_http::{DEADLINE, Failed, Https};
 
 use crate::{Answer, Get, Transport};
 
 async fn send(client: &Https, get: Get) -> Result<Answer, Failed> {
     let uri: http::Uri = get.url.parse().map_err(|e| Failed::from(format!("{e}")))?;
-    refuse_named(client.reach(), &uri)?;
     let mut request = Request::get(uri).header(http::header::USER_AGENT, "zeabur");
     if let Some(accept) = &get.accept {
         request = request.header(http::header::ACCEPT, accept);

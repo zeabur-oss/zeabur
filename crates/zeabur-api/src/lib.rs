@@ -509,7 +509,7 @@ fn clashes(
 /// What [`router_with`] builds the API with.
 ///
 /// [`Options::default`] is what [`router`] uses: the system clock and resolver, a plan key made at
-/// start, no direct store access and no terminal namespace, with registries read at any address.
+/// start, no direct store access and no terminal namespace. No private hosts are declared.
 pub struct Options {
     /// Zeabur's settings (see [`settings`]).
     pub settings: Settings,
@@ -547,6 +547,17 @@ pub struct Options {
     pub own_terminal: Option<own_terminal::OwnTerminal>,
 }
 
+impl Options {
+    /// For the CLI and Desktop running on the person's computer.
+    #[must_use]
+    pub fn local() -> Self {
+        Self {
+            reach: zeabur_http::Reach::Any,
+            ..Self::default()
+        }
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Self {
@@ -558,7 +569,7 @@ impl Default for Options {
             sign_in: Arc::new(account::Fixed(None)),
             store_http: None,
             images: None,
-            reach: zeabur_http::Reach::Any,
+            reach: zeabur_http::Reach::Public(Arc::default()),
             sites: None,
             service_account: None,
             used: None,
@@ -604,26 +615,26 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
     let images = images.unwrap_or_else(|| {
         Arc::new(images::Inspector::connected(
-            reach,
+            reach.clone(),
             &tls,
             settings.trusted_ca.clone(),
-            Arc::clone(&settings.private_hosts),
         ))
     });
     let github = tls
         .as_ref()
         .ok()
-        .map(|tls| zeabur_http::Https::new(reach, tls));
+        .map(|tls| zeabur_http::Https::new(reach.clone(), tls));
     let sites = sites.or_else(|| {
         let tls = tls.as_ref().ok()?;
-        Some(Arc::new(zeabur_http::Sites::new(reach, tls)))
+        Some(Arc::new(zeabur_http::Sites::new(reach.clone(), tls)))
     });
     let catalog = catalog.map_or_else(
         || {
             tls.as_ref()
                 .map(|tls| {
-                    let fetch: Arc<dyn cluster::catalog::Fetch> =
-                        Arc::new(cluster::catalog::Https(zeabur_http::Https::new(reach, tls)));
+                    let fetch: Arc<dyn cluster::catalog::Fetch> = Arc::new(
+                        cluster::catalog::Https(zeabur_http::Https::new(reach.clone(), tls)),
+                    );
                     fetch
                 })
                 .map_err(Clone::clone)
@@ -653,8 +664,12 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         resolver,
         tools: Arc::new(tools::Sessions::default()),
         sign_in,
-        pusher: Arc::new(projects::oci_push::Pusher::new(reach, &tls, trusted_ca)),
-        store: Arc::new(cluster::object_store::Fetcher::new(images.reach(), &tls)),
+        pusher: Arc::new(projects::oci_push::Pusher::new(
+            reach.clone(),
+            &tls,
+            trusted_ca,
+        )),
+        store: Arc::new(cluster::object_store::Fetcher::new(reach, &tls)),
         images,
         github,
         sites,

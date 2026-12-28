@@ -269,20 +269,22 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 Zeabur 开源版登录 Identity、读取镜像、读取对象存储中的备份、连接 GitHub 时，除了内置的 Mozilla CA，也会信任这些证书。Zeabur 开源版只在启动时读取这个文件，修改配置文件后需要运行 `kubectl -n zeabur rollout restart deployment/zeabur`。
 
-## 允许私有网络中的镜像仓库
+## 配置面板可访问的私有主机
 
-填写镜像时，Zeabur 开源版会从仓库读取端口。除非管理员允许，Zeabur 开源版不会连接私有地址。镜像仍然可以部署，在表单中填写端口即可。如果要自动填入端口，把仓库加到 `privateHosts`：
+集群里的面板只能访问已配置的私有主机和端口，访问公网地址不受影响。面板还需要访问哪些私有主机，就把它们写进 `privateHosts`。例如，读取 Velero 备份要用到下载链接中的 S3 端点。读取镜像除了需要访问仓库，还可能用到单独的登录主机和镜像层下载主机。
 
 ```sh
 helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
   --version <version> \
   --namespace zeabur --reset-then-reuse-values \
-  --set 'privateHosts={registry.internal:5000}'
+  --set 'privateHosts={registry.internal:5000,storage.ops.svc:9000}'
 ```
 
-主机的写法与镜像名称中的相同，没有写端口就是 `443`。如果仓库使用另一台私有主机登录或存放镜像层，也要加上那台主机。`builds.registry` 的仓库始终允许。
+按网址中的名称或 IP 填写，去掉协议和路径。端口默认为 `443`，普通 HTTP 要写明 `:80`。同一台主机的不同端口分开填。更新列表时保留原有条目。面板的所有功能都能用这些地址。即使添加了回环地址或链路本地地址，面板也会拒绝连接。
 
-如果未使用 Helm，请设置环境变量 `ZEABUR_PRIVATE_HOSTS=registry.internal:5000,auth.internal`，然后重启服务器。多个条目用逗号分隔。Zeabur Desktop 和 `zeaburctl ui` 会从你的电脑读取镜像，无需这项设置。
+服务器启动时已读取 `builds.registry`、`metricsStore.service`、`logsStore.service`、`catalog.url` 和 GitHub API 地址，不用重复添加。在“设置”里选的指标服务只供查询指标使用。检查网站时，面板还可以访问 Ingress 或 Gateway 状态中记录的这个网站的地址。
+
+如果面板读不到镜像，填写应用监听的端口就能部署。不用 Helm 时，设置 `ZEABUR_PRIVATE_HOSTS=registry.internal:5000,storage.ops.svc:9000` 后重启服务器。Zeabur Desktop、`zeaburctl ui` 和 `zeaburctl` 使用你电脑的网络，不受这项配置限制。
 
 ## 让对外连接经过代理
 
