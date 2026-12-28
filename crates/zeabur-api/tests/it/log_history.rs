@@ -16,7 +16,7 @@ mod tests {
     use zeabur_kube::memory::MemoryCluster;
 
     use crate::common::send;
-    use crate::support::{TestApi, alice};
+    use crate::support::{TestApi, alice_with_shop};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-alice.sig";
     const NOW: i64 = 1_800_000_000;
@@ -49,7 +49,7 @@ mod tests {
             answer,
             asked: Mutex::new(Vec::new()),
         });
-        let app = TestApi::new(&MemoryCluster::new(alice()))
+        let app = TestApi::new(&MemoryCluster::new(alice_with_shop()))
             .signed_in(TOKEN)
             .with_clock(now)
             .with_store_http(Arc::<Fake>::clone(&fake))
@@ -83,7 +83,7 @@ mod tests {
     }
 
     fn without_proxy(answer: fn(&str) -> Result<String, Status>) -> (Router, MemoryCluster) {
-        let cluster = MemoryCluster::new(alice());
+        let cluster = MemoryCluster::new(alice_with_shop());
         cluster.update(|s| {
             s.proxied_text.insert(STORE.to_owned(), answer);
         });
@@ -208,7 +208,7 @@ mod tests {
 
     #[tokio::test]
     async fn in_the_cluster_only_the_right_in_the_project_opens_the_log_store() {
-        let cluster = MemoryCluster::new(alice());
+        let cluster = MemoryCluster::new(alice_with_shop());
         let store = Arc::new(Fake {
             answer: Read::Answer(200, LINES.as_bytes().to_vec()),
             asked: Mutex::default(),
@@ -248,7 +248,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_log_store_it_is_not_installed() {
-        let cluster = MemoryCluster::new(alice());
+        let cluster = MemoryCluster::new(alice_with_shop());
         for (app, via) in [
             (
                 TestApi::new(&cluster).signed_in(TOKEN).router(),

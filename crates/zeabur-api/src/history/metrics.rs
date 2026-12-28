@@ -1,8 +1,10 @@
 //! The metrics questions. Only the grant supplies the namespace.
 use std::collections::BTreeMap;
+use std::slice::from_ref;
 
 #[expect(clippy::disallowed_types, reason = "the metrics store's JSON answer")]
 use serde_json::Value;
+use serde_json::json;
 use zeabur_core::problem::Status;
 use zeabur_modules::blackbox_exporter as blackbox;
 use zeabur_modules::blackbox_exporter::history::{self, MINUTE};
@@ -19,7 +21,21 @@ fn unexpected(error: StoreError) -> Status {
     Status::from_code(502, error.message)
 }
 
-/// The answer to `promql`, over `times` with `over` (their step) or at an instant.
+/// How far before its time a point of a range query can read, besides its step. The longest
+/// window is a step, at least two minutes, or a step of one-minute windows.
+const BEFORE_STEP: i64 = 2 * MINUTE;
+
+/// The seconds from the project's creation to `end`. An instant query has to keep its window
+/// within them.
+fn age<Q>(source: &Authorized<'_, Q>, end: i64) -> i64
+where
+    Q: Question,
+{
+    end.saturating_sub(source.since().as_second())
+}
+
+/// The answer to `promql`, over `times` with `over` (their step) or at an instant. A time whose
+/// window starts before the project is left out.
 /// `VictoriaMetrics` adds `extra_label` to every selector.
 /// <https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements>
 #[expect(
@@ -32,10 +48,16 @@ async fn ask<Q: Question>(
     times: &[i64],
     over: Option<i64>,
 ) -> Result<Value, Status> {
-    let (start, end) = (
-        times.first().copied().unwrap_or_default(),
-        times.last().copied().unwrap_or_default(),
-    );
+    let reach = over.map_or(1, |step| step.saturating_add(BEFORE_STEP));
+    let mut whole = times
+        .iter()
+        .copied()
+        .filter(|&time| age(source, time) >= reach);
+    let Some(start) = whole.next() else {
+        let kind = if over.is_some() { "matrix" } else { "vector" };
+        return Ok(json!({"status": "success", "data": {"resultType": kind, "result": []}}));
+    };
+    let end = whole.next_back().unwrap_or(start);
     let (path, encoded) = {
         let mut encoded = form_urlencoded::Serializer::new(String::new());
         encoded
@@ -150,18 +172,23 @@ impl Question for Charts<'_> {
         if let Some(error) = unread {
             return Err(error.clone());
         }
-        let queries = requests::queries(source.namespace(), services, range);
+        let end = times.last().copied().unwrap_or_default();
+        let window = range.seconds().min(age(source, end));
+        let queries = requests::queries(source.namespace(), services, range, window);
         let step = requests::step(range);
 
         let last_counted = ask(source, &queries.last_counted, &[now], None).await?;
-        let Some(last_counted) = requests::last_counted(&last_counted).map_err(unexpected)? else {
+        let Some(last_counted) = requests::last_counted(&last_counted)
+            .map_err(unexpected)?
+            .filter(|&at| age(source, at) >= 0)
+        else {
             return Ok(ChartData::default());
         };
         let (counted, answered, latency, range_latency) = futures_util::try_join!(
             ask(source, &queries.counted, times, Some(step)),
             ask(source, &queries.requests, times, Some(step)),
             ask(source, &queries.latency, times, Some(step)),
-            ask(source, &queries.range_latency, times, None),
+            ask(source, &queries.range_latency, from_ref(&end), None),
         )?;
         Ok(ChartData {
             last_counted: Some(last_counted),
@@ -201,7 +228,7 @@ impl Question for Uptime {
     const RIGHT: Right = Right::Metrics;
     async fn ask(source: &Authorized<'_, Self>) -> Result<Self::Output, Status> {
         let now = source.question().now;
-        let queries = blackbox::queries(source.namespace());
+        let queries = blackbox::queries(source.namespace(), age(source, now));
 
         let instant = async |promql: &str| {
             let answer = ask(source, promql, &[now], None).await?;

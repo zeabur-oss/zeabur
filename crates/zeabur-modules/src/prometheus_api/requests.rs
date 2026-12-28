@@ -57,16 +57,19 @@ pub struct Queries {
     pub requests: String,
     /// Range: the duration that half and 95% of a step's requests stay within, in seconds.
     pub latency: String,
-    /// Instant, at the range's end: [`Queries::latency`] of the whole range.
+    /// Instant, at the range's end: [`Queries::latency`] of the whole range, or of the part that
+    /// the caller asks for.
     pub range_latency: String,
 }
 
-/// The request counts and durations for these Services.
+/// The request counts and durations for these Services. [`Queries::range_latency`] covers the last
+/// `window` seconds.
 #[must_use]
 pub fn queries(
     namespace: &crate::prometheus_api::Namespace,
     services: &[String],
     range: PrometheusRange,
+    window: i64,
 ) -> Queries {
     let step = step(range);
     let counted = format!("service_requests_counted{{namespace=\"{namespace}\"}}");
@@ -96,7 +99,7 @@ pub fn queries(
         counted: format!("max by (namespace) (count_over_time({counted}[{step}s]))"),
         requests: format!("sum by (code) (sum_over_time(service_requests{{{mine}}}[{step}s]))"),
         latency: latency(step),
-        range_latency: latency(range.seconds()),
+        range_latency: latency(window),
     }
 }
 
@@ -278,6 +281,7 @@ mod tests {
             &crate::prometheus_api::Namespace::parse("shop").unwrap(),
             &services,
             PrometheusRange::Day,
+            PrometheusRange::Day.seconds(),
         );
         assert_eq!(
             queries.requests,

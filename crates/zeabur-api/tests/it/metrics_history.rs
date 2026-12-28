@@ -16,7 +16,7 @@ mod tests {
     use zeabur_kube::{NamespaceObjects, ServicePort};
 
     use crate::common::send;
-    use crate::support::{TestApi, alice};
+    use crate::support::{TestApi, alice_with_shop, project_since};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-dana.sig";
     const NOW: i64 = 1_800_000_000;
@@ -90,7 +90,7 @@ mod tests {
             answer,
             asked: Mutex::new(Vec::new()),
         });
-        let memory = MemoryCluster::new(alice());
+        let memory = MemoryCluster::new(alice_with_shop());
         memory.update(|s| {
             s.review = Some(|right| {
                 Box::pin(std::future::ready(Ok(right.group == "proxy.zeabur.com"
@@ -184,7 +184,7 @@ mod tests {
             "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
         });
         memory.update(|s| {
-            s.namespaces = vec![from_value(json!({"metadata": {"name": "shop"}})).unwrap()];
+            s.namespaces = vec![project_since("shop", "2026-01-01T00:00:00Z")];
             s.objects = BTreeMap::from([(
                 "shop".to_owned(),
                 NamespaceObjects {
