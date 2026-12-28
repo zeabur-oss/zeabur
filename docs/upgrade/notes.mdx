@@ -9,7 +9,7 @@ If you're skipping versions, start at the version you run now and read every sec
 
 ## v0.3 → v0.4.0
 
-Before upgrading, add private hosts and ports absent from startup settings to [`privateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel) or `ZEABUR_PRIVATE_HOSTS`. Include private S3 endpoints in Velero download URLs, registries and their sign-in and layer hosts, API overrides in GitHub App Secrets, and catalog download hosts. Otherwise the panel can no longer read from them. Velero can still make backups. Skip hosts already set for builds, metrics, logs, the catalog and the GitHub API at startup.
+Before upgrading, add private hosts and ports absent from startup settings to [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel) or `ZEABUR_ALLOWED_PRIVATE_HOSTS`. Include private S3 endpoints in Velero download URLs, registries and their sign-in and layer hosts, API overrides in GitHub App Secrets, and catalog download hosts. Otherwise the panel can no longer read from them. Velero can still make backups. Skip hosts already set for builds, metrics, logs, the catalog and the GitHub API at startup.
 
 Zeabur OSS v0.4.0 reads Zeabur Catalog v4. [Prepare your components and your own Catalog for v0.4.0](catalog-v4.mdx) shows how to check whether your cluster needs a manual step, and when to do it.
 

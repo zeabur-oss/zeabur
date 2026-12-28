@@ -271,20 +271,20 @@ Zeabur 開源版登入 Identity、讀取映像檔、讀取物件儲存裡的備�
 
 ## 允許面板連線到私有主機
 
-叢集裡的面板只會連到已列出的私有主機和連接埠。公開位址照常使用。請把面板需要連線、其他設定沒列出的私有主機加到 `privateHosts`。例如，面板要讀取 Velero 備份，就要列出備份下載網址用的私有 S3 端點。映像檔倉庫、登入倉庫或下載映像層用的主機也要分別列出。
+叢集裡的面板只會連到已列出的私有主機和連接埠。公開位址照常使用。請把面板需要連線、其他設定沒列出的私有主機加到 `allowedPrivateHosts`。例如，面板要讀取 Velero 備份，就要列出備份下載網址用的私有 S3 端點。映像檔倉庫、登入倉庫或下載映像層用的主機也要分別列出。
 
 ```sh
 helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
   --version <version> \
   --namespace zeabur --reset-then-reuse-values \
-  --set 'privateHosts={registry.internal:5000,storage.ops.svc:9000}'
+  --set 'allowedPrivateHosts={registry.internal:5000,storage.ops.svc:9000}'
 ```
 
 照網址裡的主機名稱或 IP 填寫，不要加通訊協定或路徑。沒寫連接埠就用 `443`，一般 HTTP 請寫 `:80`。同一台主機用兩個連接埠就填兩筆。更新時請保留原有的項目。每一筆都適用於整個面板。即使列出本機回送或連結本地位址，面板也不會連線。
 
 `builds.registry`、`metricsStore.service`、`logsStore.service`、`catalog.url` 和伺服器設定的 GitHub API 位址不用重填。在「設定」選的指標服務只有讀取指標時才會用到。檢查網站時，面板也能連到 Ingress 或 Gateway 狀態中記錄的網站位址。
 
-面板讀不到映像檔時，填入應用程式監聽的連接埠就能部署。不用 Helm 的話，請設定 `ZEABUR_PRIVATE_HOSTS=registry.internal:5000,storage.ops.svc:9000`，再重新啟動伺服器。Zeabur Desktop、`zeaburctl ui` 和 `zeaburctl` 從你的電腦連線，不受這項設定限制。
+面板讀不到映像檔時，填入應用程式監聽的連接埠就能部署。不用 Helm 的話，請設定 `ZEABUR_ALLOWED_PRIVATE_HOSTS=registry.internal:5000,storage.ops.svc:9000`，再重新啟動伺服器。Zeabur Desktop、`zeaburctl ui` 和 `zeaburctl` 從你的電腦連線，不受這項設定限制。
 
 ## 讓對外連線經過代理
 

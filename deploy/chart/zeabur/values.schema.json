@@ -164,7 +164,7 @@
         "required": ["configMap", "secret"]
       }
     },
-    "privateHosts": {
+    "allowedPrivateHosts": {
       "description": "Extra private hosts for the whole panel, including private backup download endpoints. Use host[:port] (default 443). The build registry, metrics and logs Services, catalog and GitHub API in startup settings are included.",
       "type": "array",
       "items": {

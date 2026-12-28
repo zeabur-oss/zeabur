@@ -90,8 +90,8 @@ pub(crate) struct Args {
     #[arg(long, env = "ZEABUR_CLUSTER_ISSUER", default_value = "")]
     pub(crate) cluster_issuer: String,
     /// Extra private hosts the panel may contact, comma-separated. Use host:port or host for 443.
-    #[arg(long, env = "ZEABUR_PRIVATE_HOSTS", value_delimiter = ',')]
-    pub(crate) private_hosts: Vec<String>,
+    #[arg(long, env = "ZEABUR_ALLOWED_PRIVATE_HOSTS", value_delimiter = ',')]
+    pub(crate) allowed_private_hosts: Vec<String>,
     /// The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
     /// service deployed from Git runs `<registry>/<project>/<service>`. Empty: services are not
     /// deployed from Git.
@@ -166,7 +166,7 @@ pub(crate) struct Config {
     pub(crate) plan_key: PlanKey,
     pub(crate) limits: Limits,
     pub(crate) settings: zeabur_api::Settings,
-    pub(crate) private_hosts: Arc<[PrivateHost]>,
+    pub(crate) allowed_private_hosts: Arc<[PrivateHost]>,
 }
 
 fn session_seconds(text: &str) -> Result<i64, String> {
@@ -286,7 +286,7 @@ impl Args {
             client_secret: SecretString::from(secret),
             plan_key,
             limits: self.session_limits()?,
-            private_hosts: settings.private_hosts(&self.private_hosts)?,
+            allowed_private_hosts: settings.allowed_private_hosts(&self.allowed_private_hosts)?,
             settings,
         })
     }
@@ -655,7 +655,7 @@ mod tests {
         let files = Files::new("private-hosts");
         for (flag, value, host) in [
             (
-                "--private-hosts",
+                "--allowed-private-hosts",
                 "registry.internal, 10.0.0.5:5000",
                 "10.0.0.5:5000",
             ),
@@ -670,18 +670,24 @@ mod tests {
         ] {
             let config = args(&files, &[flag, value]).unwrap();
             assert!(
-                config.private_hosts.contains(&host.parse().unwrap()),
+                config
+                    .allowed_private_hosts
+                    .contains(&host.parse().unwrap()),
                 "{flag}"
             );
         }
         let config = args(&files, &["--metrics-service", "ops/prom:web"]).unwrap();
         assert!(
             !config
-                .private_hosts
+                .allowed_private_hosts
                 .contains(&"prom.ops.svc".parse().unwrap())
         );
-        let error = args(&files, &["--private-hosts", "https://registry.internal"]).unwrap_err();
-        assert!(error.starts_with("--private-hosts:"), "{error}");
+        let error = args(
+            &files,
+            &["--allowed-private-hosts", "https://registry.internal"],
+        )
+        .unwrap_err();
+        assert!(error.starts_with("--allowed-private-hosts:"), "{error}");
     }
 
     #[test]

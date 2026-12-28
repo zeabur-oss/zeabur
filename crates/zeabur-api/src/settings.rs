@@ -164,10 +164,13 @@ impl Settings {
     /// # Errors
     ///
     /// A declaration is not a host and port, or a URL has no authority.
-    pub fn private_hosts(&self, extra: &[String]) -> Result<Arc<[PrivateHost]>, String> {
+    pub fn allowed_private_hosts(&self, extra: &[String]) -> Result<Arc<[PrivateHost]>, String> {
         let mut hosts = Vec::new();
         for host in extra.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-            hosts.push(host.parse().map_err(|e| format!("--private-hosts: {e}"))?);
+            hosts.push(
+                host.parse()
+                    .map_err(|e| format!("--allowed-private-hosts: {e}"))?,
+            );
         }
         if let Some(registry) = &self.builds.registry {
             hosts.push(registry.parse()?);
@@ -487,7 +490,7 @@ mod tests {
     fn a_github_api_setting_declares_only_its_authority() {
         let mut settings = Settings::default();
         settings.github.api_url = "https://git.internal:8443/api/v3".to_owned();
-        let hosts = settings.private_hosts(&[]).unwrap();
+        let hosts = settings.allowed_private_hosts(&[]).unwrap();
         assert!(hosts.contains(&"git.internal:8443".parse().unwrap()));
         assert!(!hosts.contains(&"git.internal".parse().unwrap()));
     }

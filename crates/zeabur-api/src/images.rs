@@ -275,7 +275,7 @@ pub enum UnreadableReason {
     Credentials,
     /// The registry did not answer, or not in time.
     Unreachable,
-    /// The registry has a private address, and no administrator allows it (`privateHosts`).
+    /// The registry has a private address, and no administrator allows it (`allowedPrivateHosts`).
     PrivateAddress,
     /// The registry answered something Zeabur cannot read.
     Unexpected,

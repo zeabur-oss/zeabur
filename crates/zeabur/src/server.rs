@@ -109,7 +109,7 @@ pub(crate) fn app(
     auth: &Arc<Auth>,
     plan_key: PlanKey,
     settings: zeabur_api::Settings,
-    private_hosts: Arc<[zeabur_http::PrivateHost]>,
+    allowed_private_hosts: Arc<[zeabur_http::PrivateHost]>,
     sign_in: Arc<dyn SignInPage>,
 ) -> Router {
     let access = Arc::new(SessionAccess {
@@ -121,7 +121,7 @@ pub(crate) fn app(
         zeabur_api::cluster::github_app::CONTINUE_PATH,
         settings.github.web_origin().as_deref(),
     );
-    let reach = zeabur_http::Reach::Public(private_hosts);
+    let reach = zeabur_http::Reach::Public(allowed_private_hosts);
     let options = zeabur_api::Options {
         service_account: zeabur_api::access::connect(settings.token_file.as_deref()),
         store_http: Some(zeabur_api::history::StoreHttp::new(
