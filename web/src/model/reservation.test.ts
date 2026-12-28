@@ -11,6 +11,7 @@ import {
   labelProblem,
   labelsElsewhere,
   listed,
+  nextReservation,
   otherArchitectures,
   reservationForm,
   reservationRequest,
@@ -52,6 +53,12 @@ describe("a server for builds", () => {
     ] as const
     expect(otherArchitectures(own, [own, same, other])).toEqual(["amd64"])
     expect(otherArchitectures(own, [own, same])).toEqual([])
+  })
+
+  it("can be asked for the same choice again only while builds wait", () => {
+    const same = { who: "all", now: "all", form: undefined } as const
+    expect(nextReservation({ ...same, services: [], waiting: false })).toBeUndefined()
+    expect(nextReservation({ ...same, services: [], waiting: true })).toEqual({ type: "all" })
   })
 
   it("has builds wait only while none is left for them", () => {
