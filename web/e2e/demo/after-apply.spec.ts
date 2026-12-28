@@ -235,6 +235,15 @@ test("a draft that removes the readiness check stops promising the service stays
   await expect(bar(page)).not.toContainText("stay online")
 })
 
+test("a draft says how the replicas it asks for are replaced", async ({ page }) => {
+  await page.goto(settings)
+  await page.getByRole("textbox", { name: "Version" }).fill("9.0.1")
+  await expect(bar(page)).toContainText("stay online while replicas are replaced in batches")
+  await replicasOf(page).fill("1")
+  await expect(bar(page)).not.toContainText("in batches")
+  await expect(bar(page)).toContainText("will be offline while the only replica is replaced")
+})
+
 test("a replacement reports readiness before Applied and a new edit replaces it", async ({
   page,
 }) => {

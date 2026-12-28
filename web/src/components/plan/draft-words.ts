@@ -53,8 +53,9 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   const workload: Schemas.WorkloadRef = { kind: service.kind, name: service.name }
   const changes = draft.withHeld()
   const changed = changes.some((change) => replaces.has(change.op))
-  const probes = changes.filter((change) => change.op === "probe")
-  const restart = useReplacement(project, workload, changed, probes)
+  // Variables have no say in how the replicas are replaced, and their values stay here.
+  const planned = changes.filter(({ op }) => op === "scale" || (op !== "env" && replaces.has(op)))
+  const restart = useReplacement(project, workload, changed, planned)
   if (service.kind === "CronJob" && changes.some((c) => replaces.has(c.op) || c.op === "editTask"))
     return { text: t("draft.nextRun"), expected: "quiet" } as const
   if (changes.length > 0 && changes.every((change) => quiet.has(change.op))) {
@@ -76,16 +77,16 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   }
 }
 
-/** `probes` are the draft's health checks: they decide whether the service stays online. */
+/** How the replicas are replaced once `changes`, such as another number of replicas, apply too. */
 export function useReplacement(
   project: string,
   workload: Schemas.WorkloadRef,
   enabled = true,
-  probes: Schemas.Change[] = [],
+  changes: Schemas.Change[] = [],
 ) {
   const t = useT()
   const plan = useQuery({
-    ...projectPlanQuery(project, { changes: [...probes, { op: "restart", workload }] }),
+    ...projectPlanQuery(project, { changes: [...changes, { op: "restart", workload }] }),
     enabled: enabled && rolled.has(workload.kind),
   })
   const rollout = plan.data?.preview.rollouts.find(
