@@ -462,11 +462,13 @@ export const zhCN: Messages = {
   "reserve.builds.architecture": (own, others) =>
     `这台构建的镜像只适用于 ${own}，无法在 ${others.join("、")} 的服务器上运行。`,
   "reserve.builds.here": "还在这台运行的服务",
-  "reserve.builds.here.why": "下次重启或部署时，会移到其他服务器。",
+  "reserve.builds.here.why":
+    "会继续运行，下次重启或部署时才移到其他服务器。磁盘只在这台的服务，会在下一步列出。",
   "reserve.builds.move": (node) => `构建会移到 ${node}`,
   "reserve.builds.anywhere": "构建可以在任何服务器运行",
   "reserve.builds.cache":
-    "每个项目会在 10 分钟没有构建之后移过去。之后的第一次构建没有缓存，需要更长时间。",
+    "项目有 10 分钟没有构建之后，构建才会移过去。之后的第一次构建没有缓存，需要更长时间。",
+  "reserve.builds.open": (node) => `服务可以再放到 ${node}，也不会重启任何服务。`,
   "reserve.builds.quiet": (node) => `不会重启任何服务。服务无法在 ${node} 启动。`,
   "reserve.builds.stranded": (node) =>
     `磁盘只在 ${node} 上。先把数据移到其他服务器，或把这台保留给指定的服务。`,

@@ -463,11 +463,13 @@ export const zhTW: Messages = {
   "reserve.builds.architecture": (own, others) =>
     `這台建置的映像檔只適用於 ${own}，無法在 ${others.join("、")} 的伺服器上執行。`,
   "reserve.builds.here": "還在這台運作的服務",
-  "reserve.builds.here.why": "下次重新啟動或部署時，會移到其他伺服器。",
+  "reserve.builds.here.why":
+    "會繼續運作，下次重新啟動或部署時才移到其他伺服器。磁碟只在這台的服務，會在下一步列出。",
   "reserve.builds.move": (node) => `建置會移到 ${node}`,
   "reserve.builds.anywhere": "建置可以在任何伺服器執行",
   "reserve.builds.cache":
-    "每個專案會在 10 分鐘沒有建置之後移過去。之後的第一次建置沒有快取，需要比較久。",
+    "專案有 10 分鐘沒有建置之後，建置才會移過去。之後的第一次建置沒有快取，需要比較久。",
+  "reserve.builds.open": (node) => `服務可以再放到 ${node}，也不會重新啟動任何服務。`,
   "reserve.builds.quiet": (node) => `不會重新啟動任何服務。服務無法在 ${node} 啟動。`,
   "reserve.builds.stranded": (node) =>
     `磁碟只在 ${node} 上。先把資料移到其他伺服器，或把這台保留給指定的服務。`,

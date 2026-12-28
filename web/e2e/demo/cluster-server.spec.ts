@@ -358,6 +358,7 @@ test.describe("with Zeabur Builder", () => {
     await expect(drawer.getByRole("button", { name: "Review changes" })).toBeDisabled()
     await drawer.getByRole("radio", { name: /All services/ }).click()
     await drawer.getByRole("button", { name: "Review changes" }).click()
+    await expect(review).toContainText("Services can start on vps-3 again")
     await expect(review).toContainText("Builds can run on any server again")
     await review.getByRole("button", { name: "Apply" }).click()
     await expect(settings).toContainText("All services")

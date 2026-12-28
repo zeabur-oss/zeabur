@@ -476,17 +476,20 @@ export const en = {
   "reserve.chosen.hint": "Other services don't start here.",
   "reserve.builds": "Only for builds",
   "reserve.builds.hint":
-    "New builds of every project run here, and services don't start here. While this server is down or removed, builds wait.",
+    "New builds of every project run here, and services don't start here. If this server is down or removed, builds wait for a server that takes them.",
   "reserve.builds.waiting":
     "Builds are waiting for a server. Choose “Only for builds” to run them here, or “All services” to let them run on any server.",
   "reserve.builds.architecture": (own: string, others: string[]) =>
     `Images built here are for ${own}, so they can't run on your ${others.join(" or ")} servers.`,
   "reserve.builds.here": "Services still running here",
-  "reserve.builds.here.why": "They move to another server the next time they restart or deploy.",
+  "reserve.builds.here.why":
+    "They keep running until their next restart or deployment, then start on another server. The review names any whose disk is only here.",
   "reserve.builds.move": (node: string) => `Builds move to ${node}`,
   "reserve.builds.anywhere": "Builds can run on any server again",
   "reserve.builds.cache":
-    "Each project moves after 10 minutes without a build. Its next build starts without a cache and takes longer.",
+    "Each project's builds move after 10 minutes without a build. The next one starts without a cache and takes longer.",
+  "reserve.builds.open": (node: string) =>
+    `Services can start on ${node} again, and nothing restarts.`,
   "reserve.builds.quiet": (node: string) => `Nothing restarts. Services can't start on ${node}.`,
   "reserve.builds.stranded": (node: string) =>
     `The disk is only on ${node}. Move the data to another server first, or keep this server for chosen services.`,

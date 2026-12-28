@@ -81,12 +81,17 @@ New builds of every project then run on this node, and services no longer start 
 
 - Services that already run on the node stay. They move to another node the next time they restart or deploy. The form lists them, and the review names those that can't move because their disk is only on this node.
 - A project's builds move after 10 minutes without a build. The next build of that project starts without a cache and takes longer.
-- While every node for builds is down, builds wait until one is back. Before you remove the only one, select **Only for builds** on another node, or **All services** on this one.
+- While every node for builds is down, builds wait until one is back. When you remove the only one, select **Only for builds** on another node, or **All services** on any node.
+- A build cache can stay on a node that no longer takes builds, for example after you replaced it with another node for builds. Builds of that project then keep waiting. Delete the project's builder together with its cache, and the next build creates a new one:
+
+  ```sh
+  kubectl -n builder-system delete statefulset buildkitd-<project>
+  ```
 - Images are built for the node's processor architecture. Choose a node with the same architecture as the nodes that run your services.
 
 Select **All services** to undo it. When no node is kept for builds anymore, builds can run on every node again, and each project's first build after the move starts without a cache too.
 
-On a service's **Deployments** tab, a build shows the server it ran on while the cluster still has the Pod that tells it.
+On a service's **Deployments** tab, a build shows the server it ran on as long as its Pod still exists in the cluster.
 
 Zeabur OSS writes the label and the taint `builder.zeabur.com/builds=true` on the node, and sets `builds.nodeSelector` and `builds.tolerations` of Zeabur Builder. If you installed Zeabur Builder with another tool, set them there as in [Run builds on a build node](https://oss.zeabur.com/docs/builder/builds/build-nodes/).
 

@@ -58,7 +58,13 @@ export function ReserveDrawer({
   }
   if (asked)
     return (
-      <Review node={name} request={asked} onBack={() => setAsked(undefined)} onClose={onClose} />
+      <Review
+        node={name}
+        forBuilds={now === "builds"}
+        request={asked}
+        onBack={() => setAsked(undefined)}
+        onClose={onClose}
+      />
     )
   const request = next()
   const review = () => setAsked(request)
@@ -113,11 +119,14 @@ function Chosen({
 
 function Review({
   node,
+  forBuilds,
   request,
   onBack,
   onClose,
 }: {
   node: string
+  /** The server is kept for builds now. */
+  forBuilds: boolean
   request: Schemas.ReservationRequest
   onBack: () => void
   onClose: () => void
@@ -160,7 +169,14 @@ function Review({
         ) : (
           <PlanDiffs
             writes={plan.data.writes}
-            describe={<Consequences node={node} request={request} plan={plan.data} />}
+            describe={
+              <Consequences
+                node={node}
+                opened={forBuilds ? "reserve.builds.open" : "reserve.open"}
+                request={request}
+                plan={plan.data}
+              />
+            }
           />
         )}
         {apply.isError ? <Problem error={apply.error} /> : null}
@@ -174,10 +190,13 @@ const quietKey = { chosen: "reserve.quiet", builds: "reserve.builds.quiet" } as 
 /** What happens to the services, the worst first. One that can't start again has only that row. */
 function Consequences({
   node,
+  opened,
   request,
   plan: { writes, replaced, stranded, stillAllowed, system, buildsMove },
 }: {
   node: string
+  /** What to say when every service can use the server again. */
+  opened: "reserve.open" | "reserve.builds.open"
   request: Schemas.ReservationRequest
   plan: Schemas.ReservationPlan
 }) {
@@ -197,7 +216,7 @@ function Consequences({
       <div className="flex flex-col gap-4">
         {writes.some((write) => write.target.kind === "Node") ? (
           <p className="text-pretty">
-            {t(request.type === "all" ? "reserve.open" : quietKey[request.type], node)}
+            {t(request.type === "all" ? opened : quietKey[request.type], node)}
           </p>
         ) : null}
         {moved ? <Sheet>{moved}</Sheet> : null}
