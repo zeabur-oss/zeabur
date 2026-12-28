@@ -702,31 +702,6 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
     }
 
-    /// Applies `body` through `app` once on each of `times` tasks that start together: the
-    /// answers that succeeded.
-    async fn apply_together(app: &axum::Router, body: &Value, times: usize) -> Vec<Value> {
-        let barrier = Arc::new(tokio::sync::Barrier::new(times));
-        let mut tasks = Vec::new();
-        for _ in 0..times {
-            let app = app.clone();
-            let barrier = Arc::clone(&barrier);
-            let body = body.clone();
-            tasks.push(tokio::spawn(async move {
-                barrier.wait().await;
-                let (status, answer) =
-                    send(&app, "POST", "/api/v1/members/apply", Some(&body)).await;
-                (status == StatusCode::OK).then_some(answer)
-            }));
-        }
-        let mut applied = Vec::new();
-        for task in tasks {
-            if let Some(answer) = task.await.unwrap() {
-                applied.push(answer);
-            }
-        }
-        applied
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn of_concurrent_applies_of_one_create_plan_one_issues_a_token() {
         let cluster = signed_in("zeabur:ada");
@@ -749,10 +724,8 @@ mod tests {
             3600,
         );
         let body = json!({"change": change, "writes": plan["writes"]});
-        let applied = apply_together(&app, &body, 64).await;
-        let [won] = applied.as_slice() else {
-            panic!("not exactly one apply won: {applied:?}");
-        };
+        let applied = crate::common::apply_together(&app, "/api/v1/members/apply", &body, 64).await;
+        let won = crate::common::winner(applied);
         assert!(won["issued"]["token"].is_string(), "{won}");
         let asked = cluster.inspect(|s| s.issued_tokens.clone()).unwrap();
         assert_eq!(asked, [(format!("{TOKENS}/ci"), 3600)]);

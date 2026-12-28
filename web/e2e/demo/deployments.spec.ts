@@ -5,6 +5,7 @@ import type {
   Service,
   WorkloadReleaseList,
 } from "../../src/api/zeabur.ts"
+import { projectDocument } from "../api"
 import { expect, openMore, test } from "../fixtures"
 
 test("a deployment is named by its change, and Compare lists the settings that differ", async ({
@@ -27,7 +28,13 @@ test("a deployment is named by its change, and Compare lists the settings that d
   await expect(rows.nth(2)).toContainText("containerPort: 3000")
 
   await rows.nth(1).getByRole("button", { name: "Roll back to this version" }).click()
-  await expect(page.getByRole("dialog", { name: "Roll back web to #2" })).toBeVisible()
+  const image = async () =>
+    (await projectDocument(page, "shop")).services.find((s) => s.name === "web")?.containers[0]
+      .image
+  expect(await image()).toBe("ghcr.io/example/shop-web:1.4.2")
+  const review = page.getByRole("dialog", { name: "Roll back web to #2" })
+  await review.getByRole("button", { name: "Roll back to revision 2" }).click()
+  await expect.poll(image).toBe("ghcr.io/example/shop-web:1.4.1")
 })
 
 test("nothing is compared while no release is known to run", async ({ page }) => {

@@ -98,6 +98,45 @@ pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Va
     planned
 }
 
+pub(crate) fn now() -> Timestamp {
+    "2026-12-20T08:00:00Z".parse().unwrap()
+}
+
+pub(crate) fn fixed_app<C: Cluster + Clone + 'static>(cluster: &C) -> Router {
+    crate::common::app_at(cluster, now)
+}
+
+/// Deletes web with its managed objects and reads the remaining rules.
+pub(crate) async fn delete_web(cluster: &MemoryCluster, kind: &str) -> Vec<String> {
+    let changes = json!([{"op": "delete", "name": "web", "owned": true,
+        "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]);
+    let deployments = || {
+        cluster
+            .inspect(|s| {
+                s.objects["shop"]
+                    .deployments
+                    .iter()
+                    .map(|d| d.metadata.name.clone().unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+    };
+    let mut kept = deployments();
+    assert!(kept.iter().any(|d| d == "web"));
+    kept.retain(|d| d != "web");
+    planned_and_applied(&crate::common::app(cluster), "shop", changes).await;
+    assert_eq!(deployments(), kept);
+    cluster
+        .inspect(|s| {
+            s.dynamic
+                .iter()
+                .filter(|o| o.types.as_ref().is_some_and(|t| t.kind == kind))
+                .map(|o| o.metadata.name.clone().unwrap())
+                .collect()
+        })
+        .unwrap()
+}
+
 /// The API over one cluster, as one person, with [`Options::default`] but for each `with_*`.
 pub(crate) struct TestApi {
     cluster: Arc<dyn Cluster>,

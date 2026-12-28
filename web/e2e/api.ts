@@ -5,6 +5,7 @@ import type { Page, Route } from "@playwright/test"
 
 import * as api from "../src/api/zeabur.ts"
 import type { Problem } from "../src/api/zeabur.ts"
+import { expect } from "./fixtures.ts"
 
 type Api = typeof api
 
@@ -109,6 +110,13 @@ export async function change<K extends Operation>(
   })
 }
 
+/** Keep a response pending while the test checks what the person sees. */
+export function gate() {
+  let release!: () => void
+  const until = new Promise<void>((resolve) => (release = resolve))
+  return { until, release }
+}
+
 /** Holds the operation's requests until `until` settles, then lets them through. */
 export async function hold<K extends Operation>(
   page: Page,
@@ -121,4 +129,35 @@ export async function hold<K extends Operation>(
     // The page may have closed meanwhile.
     await route.continue().catch(() => undefined)
   })
+}
+
+/** A partial list cannot show that an object is gone. */
+export async function claims(page: Page, project: string) {
+  const response = await page.request.get(
+    `/api/v1/projects/${encodeURIComponent(project)}/objects?kinds=core/persistentvolumeclaims`,
+  )
+  expect(response.ok()).toBe(true)
+  const list = (await response.json()) as api.ObjectList
+  expect(list.errors).toEqual([])
+  const kind = list.items.find((k) => !k.group && k.resource === "persistentvolumeclaims")
+  if (!kind?.listed) throw new Error(`Claims of ${project} were not listed`)
+  return kind.items.map((claim) => claim.name).sort()
+}
+
+export async function projectDocument(page: Page, project: string) {
+  const response = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}`)
+  expect(response.ok()).toBe(true)
+  const document = (await response.json()) as api.ProjectDocument
+  expect(document.errors).toEqual([])
+  return document
+}
+
+export async function databases(page: Page, project: string) {
+  const response = await page.request.get(
+    `/api/v1/projects/${encodeURIComponent(project)}/databases`,
+  )
+  expect(response.ok()).toBe(true)
+  const list = (await response.json()) as api.ProjectDatabases
+  expect(list.errors).toEqual([])
+  return list.items
 }

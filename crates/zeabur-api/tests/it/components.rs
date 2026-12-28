@@ -658,6 +658,13 @@ mod tests {
         json!({"id": id, "writes": writes})
     }
 
+    fn step_body(version: &str, request: &Value, step: &Value) -> Value {
+        let mut body = request.clone();
+        body["catalogVersion"] = json!(version);
+        body["step"] = step.clone();
+        body
+    }
+
     async fn apply_step(
         app: &Router,
         id: &str,
@@ -665,9 +672,7 @@ mod tests {
         request: &Value,
         step: &Value,
     ) -> (StatusCode, Value) {
-        let mut body = request.clone();
-        body["catalogVersion"] = json!(version);
-        body["step"] = step.clone();
+        let body = step_body(version, request, step);
         let path = format!("/api/v1/cluster/components/{id}/apply");
         send(app, "POST", &path, Some(&body)).await
     }
@@ -2108,7 +2113,7 @@ mod tests {
         assert_eq!(written_kinds(&cluster), before);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_step_two_tabs_ask_for_is_written_once() {
         let cluster = cluster();
         let app = app(&cluster, false);
@@ -2116,9 +2121,14 @@ mod tests {
         let request = json!({"action": "install", "settingsVersions":versions(&plan)});
         let step = reviewed(&plan, "cert-manager/cert-manager");
         let version = catalog_version();
-        let tab = || apply_step(&app, "cert-manager", &version, &request, &step);
-
-        let answers = <[_; 2]>::from(tokio::join!(tab(), tab()));
+        let body = step_body(&version, &request, &step);
+        let answers = crate::common::apply_together(
+            &app,
+            "/api/v1/cluster/components/cert-manager/apply",
+            &body,
+            2,
+        )
+        .await;
 
         assert_eq!(written_kinds(&cluster), ["Namespace", "HelmChart"]);
         for (status, applied) in answers {
@@ -2128,7 +2138,7 @@ mod tests {
 
         // A tab left behind asks for it again once a later step is due.
         chart_installed(&cluster);
-        let (_, late) = tab().await;
+        let (_, late) = apply_step(&app, "cert-manager", &version, &request, &step).await;
         assert_eq!(late["written"], json!([]));
         assert_eq!(late["plan"]["next"], "cert-manager/issuers");
         assert!(dynamic(&cluster, "ClusterIssuer", "letsencrypt").is_none());

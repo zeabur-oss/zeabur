@@ -443,6 +443,12 @@ mod tests {
                 .unwrap(),
             );
         });
+        let claims = || {
+            cluster
+                .inspect(|s| s.objects["shop"].persistent_volume_claims.clone())
+                .unwrap()
+        };
+        let before = claims();
         let app = app(&cluster);
         crate::support::planned_and_applied(
             &app,
@@ -460,10 +466,7 @@ mod tests {
             "web-data-restored"
         );
         assert_eq!(web["spec"]["strategy"], json!({"type": "Recreate"}));
-        let claims = cluster
-            .inspect(|s| s.objects["shop"].persistent_volume_claims.len())
-            .unwrap();
-        assert_eq!(claims, 3, "the old claim stays");
+        assert_eq!(claims(), before);
 
         let (status, _) = crate::common::plan_and_apply(
             &app,

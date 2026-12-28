@@ -18,8 +18,8 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, send};
-    use crate::support::{TestApi, grant_offered_role, refused_requests};
+    use crate::common::send;
+    use crate::support::{TestApi, fixed_app as app, grant_offered_role, refused_requests};
     use crate::velero::run_velero;
 
     #[tokio::test]
@@ -156,7 +156,7 @@ mod tests {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Schedule",
             "metadata": {"name": "zeabur", "namespace": "velero", "resourceVersion": "8",
-                         "creationTimestamp": Timestamp::now().to_string()},
+                         "creationTimestamp": crate::support::now().to_string()},
             "spec": {"schedule": "0 3 * * *",
                      "template": {"includedNamespaces": ["*"], "ttl": "168h0m0s",
                                   "defaultVolumesToFsBackup": true}}
@@ -1206,7 +1206,10 @@ mod tests {
             s.namespaces
                 .retain(|n| n.metadata.name.as_deref() != Some("blog"));
         });
-        applied(&app, &request).await;
+        let (_, done) = applied(&app, &request).await;
+        let restore = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
+        assert_eq!(restore["spec"]["backupName"], "zeabur-1");
+        assert_eq!(restore["spec"]["includedNamespaces"], json!(["blog"]));
         let made = cluster
             .inspect(|s| {
                 s.namespaces

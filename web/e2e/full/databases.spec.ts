@@ -3,7 +3,8 @@ import { promisify } from "node:util"
 
 import type { Page } from "@playwright/test"
 
-import type { ObjectList, ProjectDatabases, ProjectDocument } from "../../src/api/zeabur.ts"
+import { claims, databases, projectDocument } from "../api.ts"
+import { present } from "../present.ts"
 import { expect, openMore, pageBar, test } from "../fixtures.ts"
 import { deployForm, invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
@@ -70,17 +71,19 @@ interface Engine {
   /** Its operator backs it up only on its schedule. */
   scheduleOnly?: boolean
   /** What its claims' names start with. */
-  claims: string
+  claims: (name: string) => string
   /** The command that runs `script` in the server's container of the database `name`. */
   shell: (name: string, script: string, login: Login) => string[]
   /** The script that writes the row `text`, and the one that prints it. */
   write: (text: string) => string
+  update: (text: string) => string
   read: string
 }
 const sql = {
   // MOCO's `mysql` starts with `autocommit=0`.
   write: (text: string) =>
     `CREATE TABLE notes (body varchar(80)); BEGIN; INSERT INTO notes VALUES ('${text}'); COMMIT;`,
+  update: (text: string) => `BEGIN; UPDATE notes SET body = '${text}'; COMMIT;`,
   read: "SELECT body FROM notes;",
 }
 const engines: Engine[] = [
@@ -99,7 +102,7 @@ const engines: Engine[] = [
       metadata: { name: `${postgres}-viewer` },
       spec: { cluster: { name: postgres } },
     },
-    claims: `${postgres}-`,
+    claims: (name) => `${name}-`,
     shell: (name, script, { database }) => [
       `${name}-1`,
       "-c",
@@ -130,7 +133,7 @@ if (env("ZEABUR_E2E_MONGODB") === "1")
       metadata: { name: `${mongo}-viewer` },
       spec: { clusterName: mongo, storageName: "backups" },
     },
-    claims: `mongod-data-${mongo}-`,
+    claims: (name) => `mongod-data-${name}-`,
     shell: (name, script, { user, password }) => {
       const login = ["-u", user, "-p", password, "--authenticationDatabase", "admin"]
       return [
@@ -146,6 +149,7 @@ if (env("ZEABUR_E2E_MONGODB") === "1")
       ]
     },
     write: (text) => `db.notes.insertOne({ body: "${text}" })`,
+    update: (text) => `db.notes.updateOne({}, { $set: { body: "${text}" } })`,
     read: "print(db.notes.findOne()?.body)",
   })
 if (env("ZEABUR_E2E_MYSQL") === "1")
@@ -165,7 +169,7 @@ if (env("ZEABUR_E2E_MYSQL") === "1")
       metadata: { name: `${mysql}-viewer` },
       spec: {},
     },
-    claims: `mysql-data-moco-${mysql}-`,
+    claims: (name) => `mysql-data-moco-${name}-`,
     shell: (name, script, { user, password, database }) => {
       const client = ["mysql", "-h", "127.0.0.1", "--get-server-public-key", "-u", user]
       const run = ["env", `MYSQL_PWD=${password}`, ...client, database, "-Ne", script]
@@ -182,7 +186,7 @@ if (env("ZEABUR_E2E_MARIADB") === "1")
     variable: `${prefix}_MARIADB_DATABASE_URL`,
     variables: [`${prefix}_MARIADB_MYSQLPASSWORD`, `${prefix}_MARIADB_DATABASE_URL`],
     resource: { group: "k8s.mariadb.com", version: "v1alpha1", resource: "mariadbs" },
-    claims: `storage-${mariadb}-`,
+    claims: (name) => `storage-${name}-`,
     location: `s3://backups/${mariadb}`,
     backup: {
       apiVersion: "k8s.mariadb.com/v1alpha1",
@@ -206,19 +210,6 @@ const clockIn = (page: Page, minutes: number) =>
     return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":")
   }, minutes)
 
-/** The project's claims whose names start with `prefix`. */
-async function claimsOf(page: Page, prefix: string): Promise<string[]> {
-  const response = await page.request.get(
-    `/api/v1/projects/${encodeURIComponent(project)}/objects?kinds=core/persistentvolumeclaims`,
-  )
-  expect(response.status()).toBe(200)
-  const list = (await response.json()) as ObjectList
-  return list.items
-    .filter((k) => k.group === "" && k.resource === "persistentvolumeclaims")
-    .flatMap((k) => k.items.map((i) => i.name))
-    .filter((name) => name.startsWith(prefix))
-}
-
 const kubectl = async (args: string[]) =>
   (
     await promisify(execFile)("kubectl", ["-n", project, ...args], { timeout: 60_000 })
@@ -227,8 +218,7 @@ const kubectl = async (args: string[]) =>
 /** Runs `script` in the server of the database `name` of `db`'s engine, as the user its services
  * connect as; what it prints. */
 async function run(page: Page, db: Engine, name: string, script: string): Promise<string> {
-  const answer = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}/databases`)
-  const { items } = (await answer.json()) as ProjectDatabases
+  const items = await databases(page, project)
   const connection = items.find((d) => d.kind === db.kind && d.name === name)?.connection
   if (!connection) throw new Error(`no connection of ${name}`)
   const { secretName, usernameKey, passwordKey, username, database } = connection
@@ -360,11 +350,14 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect
         .poll(
           async () => {
-            const answer = await developer.request.get(
-              `/api/v1/projects/${encodeURIComponent(project)}`,
+            const body = await projectDocument(developer, project)
+            const own = present(
+              body.services.find((s) => s.name === service),
+              service,
             )
-            const body = (await answer.json()) as ProjectDocument
-            const pods = body.services.find((s) => s.name === service)?.pods ?? []
+            const variables = own.containers.flatMap((c) => c.env.map((e) => e.name))
+            expect(variables).toEqual(expect.arrayContaining(db.variables))
+            const pods = own.pods
             // Old replicas leave once the new ones are ready; a new one stuck on the Secret stays.
             return pods.length > 0 && pods.every((pod) => pod.ready)
           },
@@ -435,6 +428,10 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         .click()
       const drawer = developer.getByRole("dialog", { name: `Restore ${db.name}` })
       const copy = await drawer.getByRole("textbox", { name: "New database name" }).inputValue()
+      expect(copy).not.toBe(db.name)
+      const later = `written after the backup of ${db.name}`
+      await run(developer, db, db.name, db.update(later))
+      expect(await run(developer, db, db.name, db.read)).toBe(later)
       restored.set(db, copy)
       await drawer.getByRole("button", { name: "Start restore" }).click()
       await apply(developer, `Restore ${db.name} to a new database named ${copy}`)
@@ -446,6 +443,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(async () => {
         expect(await run(developer, db, copy, db.read)).toBe(row)
       }).toPass({ timeout: 300_000 })
+      expect(await run(developer, db, db.name, db.read)).toBe(later)
     })
   }
 
@@ -504,29 +502,43 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect
         .poll(
           async () => {
-            const answer = await developer.request.get(
-              `/api/v1/projects/${encodeURIComponent(project)}`,
+            const body = await projectDocument(developer, project)
+            const own = present(
+              body.services.find((s) => s.name === service),
+              service,
             )
-            const body = (await answer.json()) as ProjectDocument
-            const own = body.services.find((s) => s.name === service)
-            return (own?.containers.flatMap((c) => c.env.map((e) => e.name)) ?? []).filter((n) =>
-              db.variables.includes(n),
-            )
+            return own.containers
+              .flatMap((c) => c.env.map((e) => e.name))
+              .filter((n) => db.variables.includes(n))
           },
           { timeout: 30_000 },
         )
         .toEqual([])
       await expect(developer.getByRole("main")).not.toContainText(`From database ${db.name}`)
-      const deleted = await planAndApply(developer, project, [
-        { op: "delete", resource: db.resource, name: db.name },
-      ])
-      expect(deleted.status, JSON.stringify(deleted.body)).toBe(200)
-      const gone = await planAndApply(developer, project, [
-        { op: "delete", resource: db.resource, name: restored.get(db) },
-      ])
-      expect(gone.status, JSON.stringify(gone.body)).toBe(200)
-      // Its volumes go with it.
-      await expect.poll(() => claimsOf(developer, db.claims), { timeout: 300_000 }).toEqual([])
+      const copy = present(restored.get(db))
+      const names = [db.name, copy]
+      const remaining = async () => {
+        const items = await databases(developer, project)
+        return names.filter((name) =>
+          items.some((item) => item.kind === db.kind && item.name === name),
+        )
+      }
+      expect(await remaining()).toEqual(names)
+      const before = await claims(developer, project)
+      const volumes = (name: string) => before.filter((claim) => claim.startsWith(db.claims(name)))
+      const copied = volumes(copy)
+      const original = volumes(db.name).filter((claim) => !copied.includes(claim))
+      expect(original).not.toEqual([])
+      expect(copied).not.toEqual([])
+      for (const name of names) {
+        const deleted = await planAndApply(developer, project, [
+          { op: "delete", resource: db.resource, name },
+        ])
+        expect(deleted.status, JSON.stringify(deleted.body)).toBe(200)
+        await expect.poll(remaining, { timeout: 300_000 }).toEqual(name === copy ? [] : [copy])
+      }
+      const kept = before.filter((claim) => !original.includes(claim) && !copied.includes(claim))
+      await expect.poll(() => claims(developer, project), { timeout: 300_000 }).toEqual(kept)
     }
     await developer.context().close()
   })
