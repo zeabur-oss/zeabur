@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { volumeRestoresQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
@@ -18,7 +18,7 @@ import { useDiskInUse } from "@/components/volume-users"
 import { type Translate, useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { plainAmount } from "@/lib/quantity"
-import { unreadError } from "@/lib/status"
+import { isRefused, unreadError } from "@/lib/status"
 import { restoredName } from "@/model/database-restore"
 import type { RestoreChoice, RestoreForm as Form } from "@/model/restore-form"
 import { fits } from "@/model/rules"
@@ -259,8 +259,15 @@ function StoppedSource({ read }: { read: Schemas.VolumeRestores }) {
 
 /** The rows of the restores of a volume that have something left to do, and the way back after a switch. */
 export function VolumeRestores({ project, service, claim }: VolumeProps) {
-  const data = useQuery(volumeRestoresQuery(project, claim)).data
-  return <VolumeRestoreRows project={project} service={service} claim={claim} data={data} />
+  const read = reading(useQuery(volumeRestoresQuery(project, claim)))
+  if (read.state === "loading") return null
+  if (read.state === "failed")
+    return (
+      <li className="p-4">
+        <Problem error={read.error} />
+      </li>
+    )
+  return <VolumeRestoreRows project={project} service={service} claim={claim} data={read.data} />
 }
 
 export function VolumeRestoreRows({
@@ -323,20 +330,40 @@ function VolumeRow(props: RowProps) {
   const { restore, claim } = props
   const t = useT()
   if (restore.outcome === "running") return <RunningRow {...props} />
-  if (restore.outcome === "failed") return <FailedRow {...props} />
-  if (
-    restore.outcome === "partiallyFailed" ||
-    (restore.outcome === "unknown" && !restore.finishedAt)
-  ) {
+  if (restore.outcome === "failed" || restore.outcome === "partiallyFailed")
+    return <FailedRow {...props} />
+  if (restore.outcome === "unknown")
     return (
       <RestoreRow
         tone="warn"
         title={t("restore.volume.unknown", restore.into ?? restore.name)}
-        sub={[restore.message]}
-      />
+        sub={[restore.message, missingResult(t, restore)]}
+      >
+        <HideButton onHide={props.onHide} />
+        {restore.finishedAt ? <RestoreAgain {...props} retry /> : null}
+      </RestoreRow>
     )
-  }
   return restore.into === claim ? <DoneOverRow {...props} /> : <DoneNewRow {...props} />
+}
+
+function deniedLog(t: Translate, resource: string | undefined) {
+  if (resource === "jobs" || resource === "pods") return t("restore.volume.listDenied", resource)
+  return t("restore.volume.logDenied")
+}
+
+const lostLog = {
+  NotFound: "restore.volume.logGone",
+  LogLimit: "restore.volume.logLimit",
+  LogLimitBytes: "restore.volume.logIncomplete",
+} as const
+
+/** Why the result is not known, and what helps. */
+function missingResult(t: Translate, { logError, finishedAt }: Restore) {
+  if (!logError) return t(finishedAt ? "restore.volume.logIncomplete" : "restore.volume.noStatus")
+  if (isRefused(logError)) return deniedLog(t, logError.denied?.resource)
+  const lost = Object.entries(lostLog).find(([reason]) => reason === logError.reason)?.[1]
+  if (lost) return t(lost)
+  return [t("restore.volume.logUnread"), logError.message].join(t("common.gap"))
 }
 
 /** The time the restored files are from, while the backup is still listed. */
@@ -364,22 +391,24 @@ function RunningRow(props: RowProps) {
   )
 }
 
-function FailedRow({ project, service, claim, restore, onHide }: RowProps) {
+function FailedRow(props: RowProps) {
+  const { restore, onHide } = props
   const t = useT()
-  const into = restore.into ?? restore.name
   return (
-    <RestoreRow tone="fail" title={t("restore.volume.failed", into)} sub={[restore.message]}>
+    <RestoreRow
+      tone="fail"
+      title={t("restore.volume.failed", restore.into ?? restore.name)}
+      sub={[restore.message]}
+    >
       <HideButton onHide={onHide} />
-      {into === claim && service ? (
-        <StartAgain project={project} service={service} restore={restore} />
-      ) : null}
+      <RestoreAgain {...props} retry />
     </RestoreRow>
   )
 }
 
 function newDiskHint(overClaim: Schemas.VolumeRestores["overClaim"]) {
   if (overClaim === false) return "restore.volume.stopFirst"
-  return overClaim ? "restore.volume.onlyOwn" : "restore.volume.checkThenSwitch"
+  return overClaim ? "restore.volume.onlyOwn" : "restore.volume.switch"
 }
 
 function DoneNewRow(props: RowProps) {
@@ -389,16 +418,13 @@ function DoneNewRow(props: RowProps) {
   const next = newDiskHint(read.overClaim)
   return (
     <RestoreRow
-      tone={restore.outcome === "succeeded" ? "ok" : "warn"}
-      title={t(
-        restore.outcome === "succeeded" ? "restore.volume.done" : "restore.volume.check",
-        into,
-      )}
+      tone="ok"
+      title={t("restore.volume.done", into)}
       sub={[useFilesFrom(props), service && t(next, service.name)]}
     >
       <HideButton onHide={onHide} />
       {!service || read.overClaim === false ? null : read.overClaim ? (
-        <RestoreOver {...props} />
+        <RestoreAgain {...props} />
       ) : (
         <Swap
           project={project}
@@ -413,8 +439,14 @@ function DoneNewRow(props: RowProps) {
   )
 }
 
-/** Opens the form with the backup of this restore, for the disk the service uses. */
-function RestoreOver({ project, service, claim, restore, read }: RowProps) {
+function RestoreAgain({
+  project,
+  service,
+  claim,
+  restore,
+  read,
+  retry,
+}: RowProps & { retry?: boolean }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const gate = useGate(project, "restoreVolumes")
@@ -423,7 +455,7 @@ function RestoreOver({ project, service, claim, restore, read }: RowProps) {
     <>
       <GateTip gate={gate}>
         <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
-          {t("restore.volume.over")}
+          {t(retry ? "restore.volume.retry" : "restore.volume.over")}
         </Button>
       </GateTip>
       {open ? (
@@ -433,7 +465,7 @@ function RestoreOver({ project, service, claim, restore, read }: RowProps) {
           claim={claim}
           read={read}
           start={restore.snapshot}
-          into="current"
+          into={retry && restore.into !== claim ? "new" : "current"}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -445,22 +477,16 @@ function DoneOverRow(props: RowProps) {
   const { project, service, restore, onHide } = props
   const t = useT()
   const filesFrom = useFilesFrom(props)
-  if (!service) return null
-  const stopped = !service.replicas?.desired
+  const stopped = service?.replicas?.desired === 0
   return (
     <RestoreRow
-      tone={restore.outcome === "succeeded" ? "ok" : "warn"}
+      tone="ok"
       title={
-        restore.outcome === "succeeded"
-          ? t("restore.volume.doneOver", service.name)
-          : t("restore.volume.check", props.claim)
+        service ? t("restore.volume.doneOver", service.name) : t("restore.volume.done", props.claim)
       }
-      sub={[
-        filesFrom,
-        stopped ? t("restore.volume.checkThenStart", service.name) : t("restore.volume.checkFiles"),
-      ]}
+      sub={[filesFrom, stopped && t("restore.volume.stopped", service.name)]}
     >
-      {stopped ? (
+      {stopped && service ? (
         <StartAgain project={project} service={service} restore={restore} />
       ) : (
         <HideButton onHide={onHide} />

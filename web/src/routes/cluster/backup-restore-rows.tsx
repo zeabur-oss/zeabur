@@ -79,7 +79,12 @@ function Running({ restore, backup }: RestoreProps) {
           ? t("clusterBackups.history.unknown")
           : t("clusterBackups.done.running", projectOf(restore))
       }
-      sub={[from, restore.outcome === "unknown" ? restore.reason : t("restore.mayLeave")]
+      sub={[
+        from,
+        restore.outcome === "unknown"
+          ? (restore.reason ?? (restore.error && reasonOf(restore.error)))
+          : t("restore.mayLeave"),
+      ]
         .filter(Boolean)
         .join(t("common.sep"))}
     />
@@ -114,9 +119,7 @@ function Done({ restore, backup, gate, onPlan, onHide }: RestoreProps) {
             ? t("clusterBackups.done.title", project)
             : t("clusterBackups.done.incomplete", project)
         }
-        sub={[from, whole ? "" : t("clusterBackups.done.partial")]
-          .filter(Boolean)
-          .join(t("common.sep"))}
+        sub={[from, whole ? "" : restore.reason].filter(Boolean).join(t("common.sep"))}
       >
         <HideButton onHide={onHide} />
         <Link

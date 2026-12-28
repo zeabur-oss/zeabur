@@ -30,7 +30,8 @@ const SHOWN = 4
 /** What went wrong, in everyday words. */
 function failureWords(t: Translate, backup: Backup): string | undefined {
   if (backup.failure) return t(`clusterBackups.failure.${backup.failure}`)
-  return backup.error ? t("clusterBackups.history.unreadable") : undefined
+  if (backup.error) return t("clusterBackups.history.unreadable")
+  return backup.outcome === "failed" ? t("clusterBackups.cause.failedRun") : undefined
 }
 
 function useBackupWords() {

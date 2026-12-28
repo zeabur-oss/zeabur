@@ -877,7 +877,7 @@ export const en = {
   "deletion.dataDeletedOf": (s: string) => `The data of ${s} is deleted too.`,
   "deletion.dataKept": (s: string) => `The data of ${s} stays in the cluster.`,
   "deletion.dataUnknown": (s: string) =>
-    `Couldn't read the settings of ${s}. The data may be deleted.`,
+    `Couldn't read the storage settings for ${s}. If the disk policy is Delete, deleting the project deletes the files too. Save a copy first.`,
   "deletion.config": "Domains, variables, and secrets",
   "deletion.configHint": "You won't be able to reach the project through these domains.",
   "deletion.backUpFirst": "Back up first",
@@ -892,9 +892,9 @@ export const en = {
   "deletion.backupsGo": (names: string, place: string) =>
     `Backups of ${names} are kept in ${place}, which will be deleted with the project. First, copy the backups elsewhere or move them to another S3 storage location.`,
   "deletion.backupsUnknown": (names: string) =>
-    `Can't tell where the backups of ${names} are kept, so they may be deleted with the project. Check their S3 storage location first.`,
+    `Couldn't locate the backups for ${names}. Deleting the project also deletes backups stored inside it. Keep a copy elsewhere first.`,
   "deletion.projectBackupUnknown":
-    "A cluster backup couldn't be read. Can't tell whether it has this project.",
+    "Some cluster backups couldn't be read. Ask the cluster admin for a restore point for this project before deleting it.",
   "deletion.staysBackups": (names: string) => `Backups of ${names} in S3 stay.`,
   "deletion.thisProject": "the project",
   "deletion.resticPassword":
@@ -1961,9 +1961,10 @@ export const en = {
     `${service} can no longer read the files in ${path}.`,
   "disk.delete.lastBackup": (at: string) => `Its last backup is from ${at}.`,
   "disk.delete.lastRun": (at: string) =>
-    `Its last backup ended ${at}. Can't tell whether it can still be restored.`,
+    `Its last backup ended ${at}. No disk restore point is listed. Back up the disk before deleting it.`,
   "disk.delete.noBackup": "This disk has no backup.",
-  "disk.delete.backupUnknown": "Can't tell whether this disk has a backup.",
+  "disk.delete.backupUnknown":
+    "Disk backup records unavailable. Save a copy of the files before deleting this disk.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
       ? `I understand the service can no longer read the files on ${disk}`
@@ -3794,34 +3795,34 @@ export const en = {
   "dataBackups.restorableTo": "Can be restored to",
   "dataBackups.none": "No backup",
   "dataBackups.waiting": "No backup has finished yet",
-  "dataBackups.unknown": "Can't tell",
+  "dataBackups.unknown": "Restore time unavailable",
   "dataBackups.unsupported": "Can't back up this database",
   "dataBackups.failing": "New backups are failing",
   "dataBackups.noRestorable": "No backup to restore",
   "dataBackups.stopped": "Automatic backups are stopped",
   "dataBackups.noSeparate": "No separate disk backup",
-  "dataBackups.inProject": "Project backup is set to copy files",
+  "dataBackups.inProject": "Files included in the project backup",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",
-  "dataBackups.unread": "Couldn't read every backup, so some may be missing or unknown.",
   "dataBackups.outage": (place: string) => `Backups to ${place} are failing`,
   "dataBackups.since": (time: string) => `Nothing new has been saved since ${time}.`,
   "dataBackups.affects": (names: string) => `Affects ${names}.`,
   "dataBackups.check": "Check settings",
   "dataBackups.notInstalled": "Backups need a component that isn't installed",
   "dataBackups.whole": "The whole project",
-  "dataBackups.wholeUnknown": "Can't tell whether the whole project is backed up",
+  "dataBackups.wholeUnknown":
+    "Project backup status unavailable. Open cluster backups for details.",
   "dataBackups.notBackedUp": "The whole project isn't backed up",
   "dataBackups.wholeNone": "If the project is deleted by mistake, it can't be restored.",
   "dataBackups.canRestoreTo": (time: string) => `Can be restored to ${time}`,
   "dataBackups.canRestoreToWith": (time: string, holds: string) =>
     `Can be restored to ${time}. ${holds}`,
-  "dataBackups.wholeFailed": "The last backup didn't fully succeed",
+  "dataBackups.wholeFailed": "The last project backup failed",
   "dataBackups.holds": "Includes services, settings, and domains.",
-  "dataBackups.holdsDisks": "Set to copy the files on mounted disks. Check them after restoring.",
+  "dataBackups.holdsDisks": "Includes services, settings, domains, and files on disks.",
   "dataBackups.holdsBut": (names: string) =>
-    `Not set to copy the files on ${names}. Check them after restoring.`,
+    `Includes services, settings, and domains, but not the files on ${names}.`,
   "dataBackups.databasesApart": "Restore databases on their own rows.",
   "dataBackups.restoreProject": "Restore project",
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
@@ -3832,23 +3833,23 @@ export const en = {
   "backups.namespace": "All objects in the project",
   "backups.unscheduled": "No schedule",
   "backups.none": "Not backed up",
-  "backups.unreadable": (names: string) => `Can't tell: couldn't read ${names}`,
+  "backups.unreadable": (names: string) => `Couldn't read ${names}. Open the object for details.`,
   "backups.noRun": "No backup yet",
   "backups.seeComponents": "Open components",
   "backups.refused": (module: string) =>
-    `You don't have permission to read backups for ${module}. Ask a cluster administrator.`,
+    `Ask a cluster admin for permission to read ${module} backups.`,
   "backups.settings": "Backup settings",
   "backups.settings.object": "Schedule",
   "backups.settings.provider": "Backup tool",
   "backups.settings.keys": "Storage keys",
-  "backups.volume.inProject":
-    "The project backup is set to copy the files on mounted disks. Check them after restoring.",
+  "backups.volume.inProject": (names: string) =>
+    `The project backup includes the files on ${names}.`,
   "backups.paused": "Paused",
   "backups.succeeded": "Succeeded",
   "backups.partiallyFailed": "Partly failed",
   "backups.failed": "Failed",
   "backups.running": "Running",
-  "backups.unknown": "Unknown",
+  "backups.unknown": "Status unavailable",
   "backups.veleroVolumesNeedSnapshots": "disk data only with snapshots",
   "backups.volume.set": "Back up this disk",
   "backups.volume.body":
@@ -3874,8 +3875,7 @@ export const en = {
   "backups.volume.stopSaid": (claim: string) =>
     `${claim} is no longer backed up. The backups taken stay in the bucket, and the secret with the restore password is kept too.`,
   "backups.volume.long": "This disk can't be backed up: its name is longer than 63 characters.",
-  "backups.volume.notInstalled":
-    "This cluster can't back up disks yet. Ask a cluster administrator to install the required components.",
+  "backups.volume.notInstalled": "Ask a cluster admin to install K8up for disk backups.",
   "backups.volume.openK8up": "Open the component",
   "backups.volume.planNow": (claim: string) => `Back up ${claim} now`,
   "backups.volume.keeps": (list: string) => `keeps ${list}`,
@@ -3919,10 +3919,11 @@ export const en = {
   "clusterBackups.verdict.failed": "The last backup didn't finish.",
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unknown": "Can't tell whether backups are running.",
-  "clusterBackups.sizeUnknown":
-    "Couldn't read the size of some disk backups, so the total size is unknown.",
-  "clusterBackups.unreadable": (names: string) => `Can't tell: couldn't read ${names}`,
+  "clusterBackups.verdict.unknown":
+    "Backup status unavailable. Open cluster backups to see the run history.",
+  "clusterBackups.sizeUnknown": "Some disk backup sizes are missing, so there's no total.",
+  "clusterBackups.unreadable": (names: string) =>
+    `Couldn't read ${names}. Open the records below for details.`,
   "clusterBackups.lastGood": "Last complete backup",
   "clusterBackups.coverage.title": "Backups by kind of data",
   "clusterBackups.coverage.data": "Data",
@@ -3964,7 +3965,7 @@ export const en = {
   "clusterBackups.phase.unknown": "Not checked yet",
   "clusterBackups.phase.lastFailed": "Last backup failed",
   "clusterBackups.phase.noBackup": "Reachable, no backup yet",
-  "clusterBackups.phase.backupUnknown": "Reachable, last backup unclear",
+  "clusterBackups.phase.backupUnknown": "Connected. See backup history for the last run.",
   "clusterBackups.locationProblem.accessDenied":
     "The storage refused the keys. Check the access key and what it may do.",
   "clusterBackups.locationProblem.notFound": "The bucket doesn't exist. Check its name.",
@@ -3975,9 +3976,9 @@ export const en = {
   "clusterBackups.lastRun": "Last run",
   "clusterBackups.noneYet": "None yet",
   "clusterBackups.noDefault": "No default location, so its backups fail",
-  "clusterBackups.locationUnread": "Can't tell where: couldn't read a storage location",
-  "clusterBackups.scheduleUnread": "Can't tell when: couldn't read a schedule",
-  "clusterBackups.historyUnread": "Can't tell: couldn't read backups",
+  "clusterBackups.locationUnread": "Storage location unavailable",
+  "clusterBackups.scheduleUnread": "Couldn't read the backup schedule",
+  "clusterBackups.historyUnread": "Couldn't read the backup history",
   "clusterBackups.locationGone": "Velero has no location by this name",
   "clusterBackups.checked": "checked",
   "clusterBackups.inside":
@@ -3995,8 +3996,22 @@ export const en = {
   "clusterBackups.keepDays": (days: number) => plural(days, "day", "days"),
   "clusterBackups.except": (scope: string, names: string) => `${scope} except ${names}`,
   "clusterBackups.done.incomplete": (name: string) => `Only part of ${name} was restored`,
-  "restore.volume.unknown": (name: string) => `K8up hasn't confirmed the restore to ${name}`,
-  "restore.volume.check": (name: string) => `The restore to ${name} has ended. Check its files`,
+  "restore.volume.listDenied": (resource: string) =>
+    `Ask a project admin for permission to list ${resource} to find the restore log.`,
+  "restore.volume.noStatus":
+    "K8up hasn't reported a result. Open the restore in Objects to see its status.",
+  "restore.volume.logLimit":
+    "Only recent logs are shown. Open this restore's Job in Objects to read its log.",
+  "restore.volume.logUnread": "Couldn't read the restore log. Reload the page to try again.",
+  "restore.volume.logIncomplete":
+    "The log has no result from restic. Restore again to see the result.",
+  "restore.volume.logGone": "The restore log is gone. Restore again to see the result.",
+  "restore.volume.logDenied": "Ask a project admin for permission to read replica logs.",
+  "restore.volume.retry": "Try restore again",
+  "restore.volume.stopped": (service: string) => `${service} is still stopped`,
+  "restore.volume.switch": (service: string) =>
+    `${service} still uses the original disk. You can switch back later`,
+  "restore.volume.unknown": (name: string) => `No restore result for ${name}`,
   "clusterBackups.covers": "Covers",
   "clusterBackups.wholeCluster": "Whole cluster",
   "clusterBackups.wholeClusterHint": "Every project and namespace, including ones added later.",
@@ -4049,15 +4064,14 @@ export const en = {
   "clusterBackups.copy.sameName": (source: string) =>
     `${source} no longer exists, so the backup goes back under its own name. If someone creates it again before you apply, the restore is refused.`,
   "clusterBackups.copy.domainsStay": (source: string, into: string) =>
-    `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can change domains and addresses on each service's page.`,
+    `Domains stay on ${source}. In ${into}, replace any service addresses that point to ${source}.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
     `Domains stay out of the restore (${routes}). Once you've checked the project, bring them back with "Bring domains back".`,
   "clusterBackups.copy.domainsLastAny":
     'Domains stay out of the restore. Once you\'ve checked the project, bring them back with "Bring domains back".',
   "clusterBackups.copy.cronJobs": (n: number) =>
     `${plural(n, "scheduled job starts", "scheduled jobs start")} paused, so nothing runs twice. Resume each on its page when the new project is ready:`,
-  "clusterBackups.copy.unread": (reason: string) =>
-    `Couldn't read what the backup holds, so it can't be listed here: ${reason}`,
+  "clusterBackups.copy.unread": (reason: string) => `Couldn't list the backup contents. ${reason}`,
   "clusterBackups.attach.action": "Bring domains back",
   "clusterBackups.attach.title": (to: string) => `Bring domains back to ${to}`,
   "clusterBackups.attach.hosts": (hosts: string, to: string) =>
@@ -4085,6 +4099,7 @@ export const en = {
   "clusterBackups.thing.Namespace": (name: string) => `project ${name}`,
   "clusterBackups.kube.keys": "Keys",
   "clusterBackups.advanced": "Advanced",
+  "clusterBackups.cause.failedRun": "Backup failed",
   "clusterBackups.cause.accessDenied": (name: string) => `${name} refused the keys`,
   "clusterBackups.cause.notFound": (name: string) => `${name} has no such bucket`,
   "clusterBackups.cause.unreachable": (name: string) => `Can't reach ${name}`,
@@ -4100,9 +4115,9 @@ export const en = {
   "clusterBackups.cause.scheduleRefused": "The schedule isn't valid, so no backups run",
   "clusterBackups.cause.missed": "Scheduled backups have stopped",
   "clusterBackups.cause.timesUnknown": (schedule: string) =>
-    `Can't tell whether ${schedule} runs on time`,
+    `The run times for ${schedule} are unavailable. Compare the schedule with the backup history.`,
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
-  "clusterBackups.cause.unknown": "Couldn't read some backups, so it's unclear what's backed up",
+  "clusterBackups.cause.unknown": "Backup status unavailable. See the run history below.",
   "clusterBackups.cause.waiting": "No backup has finished yet",
   "clusterBackups.cause.running": "Backing up",
   "clusterBackups.cause.ok": "Backups are running as planned",
@@ -4112,7 +4127,6 @@ export const en = {
     `Affects ${plural(n, "project", "projects")}: ${names}.`,
   "clusterBackups.cause.told": (channels: string) => `A notice goes to ${channels}.`,
   "clusterBackups.cause.nobody": "Nobody is notified.",
-  "clusterBackups.cause.toldUnknown": "Can't tell whether anyone is notified.",
   "clusterBackups.step.updateKeys": "Update the keys",
   "clusterBackups.step.checkLocation": "Check the location",
   "clusterBackups.step.addLocation": "Set a location",
@@ -4132,13 +4146,14 @@ export const en = {
   "clusterBackups.table.deleted": "Deleted",
   "clusterBackups.table.none": "No backup to restore",
   "clusterBackups.table.partial": (at: string) => `${at}, some items missing`,
-  "clusterBackups.table.coverageUnknown": "Couldn't check which data is backed up.",
+  "clusterBackups.table.coverageUnknown":
+    "Some backup records couldn’t be read. Open the project’s backups for details.",
   "clusterBackups.table.unread": "Couldn't read",
   "clusterBackups.table.failed": "The last backup failed",
   "clusterBackups.table.failing": (names: string) => `Backups of ${names} fail`,
   "clusterBackups.table.findingDeleted": "Looking for deleted projects…",
   "clusterBackups.table.deletedUnread": (reason: string) =>
-    `Couldn't look for deleted projects: ${reason}`,
+    `Couldn't look up deleted projects. ${reason}`,
   "clusterBackups.table.searched": (n: number, total: number) =>
     `Searched the latest ${n} of ${total} backups for deleted projects.`,
   "clusterBackups.table.empty": "No projects yet.",
@@ -4149,29 +4164,27 @@ export const en = {
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,
   "clusterBackups.form.recreate": (source: string) => `Make ${source} again under its own name`,
-  "clusterBackups.form.copy": "Restore its services, settings, and any files the backup contains",
+  "clusterBackups.form.copy": "Restore services, settings, and backed-up files",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
   "clusterBackups.form.domains": "Domains stay on the original project",
-  "clusterBackups.form.domainsGone":
-    "Domains stay off until you have checked it and bring them back",
-  "clusterBackups.form.missing": (names: string) => `No confirmed backup for ${names}`,
+  "clusterBackups.form.domainsGone": "Bring domains back when the services are running",
+  "clusterBackups.form.missing": (names: string) => `No complete backup includes ${names}`,
   "clusterBackups.form.missingBody":
-    "The backup list can't confirm that this data was saved. Check the copy before using it.",
-  "clusterBackups.form.noFiles": "The files on disks may not come back",
-  "clusterBackups.form.checkFiles": "Can't tell which disks' files are in this backup.",
-  "clusterBackups.form.noFilesBody": "This backup wasn't set to copy the files on every disk.",
-  "clusterBackups.form.partial": "This backup left some items out",
+    "If you need this data, copy it from the original project before deleting it.",
+  "clusterBackups.form.noFiles": "This backup doesn't include the files of every disk",
+  "clusterBackups.form.noFilesBody": "For files you need, restore the disk from its own backup.",
+  "clusterBackups.form.partial":
+    "Some items failed to back up. Choose a complete backup to restore them.",
   "clusterBackups.done.running": (name: string) => `Restoring ${name}`,
   "clusterBackups.done.title": (name: string) => `${name} is restored`,
-  "clusterBackups.done.partial": "Some items weren't restored",
   "clusterBackups.done.failed": (name: string) => `Restoring ${name} failed`,
   "clusterBackups.done.cron": "Scheduled jobs are paused",
   "clusterBackups.done.cronBody":
-    "So the two projects don't run them both. Resume them in the new project when you're ready.",
+    "Stop the original jobs before resuming them in the new project to avoid duplicate runs.",
   "clusterBackups.done.domains": (source: string) => `Domains stay on ${source}`,
   "clusterBackups.done.domainsBody": (into: string) =>
-    `Services in ${into} may still use the original project's addresses. Change domains and addresses on each service's page.`,
+    `In ${into}, replace any addresses that still point to the original project on each service’s page.`,
   "clusterBackups.done.domainsGone": "Domains aren't connected yet",
   "clusterBackups.done.domainsGoneBody": "Bring them back once the project works.",
   "clusterBackups.settings.allProjects": "every project",
@@ -4180,7 +4193,8 @@ export const en = {
   "clusterBackups.settings.noticeNobody": "Nobody is told when a backup fails.",
   "clusterBackups.settings.noticeTold": (channels: string) =>
     `A failed backup sends a notice to ${channels}`,
-  "clusterBackups.settings.noticeUnknown": "Can't tell whether anyone is told when a backup fails",
+  "clusterBackups.settings.noticeUnknown":
+    "Couldn't read notification settings. Open cluster settings to see who gets alerts.",
   "clusterBackups.settings.setNotice": "Set up notices",
   "clusterBackups.settings.method": "How each kind of data is backed up",
   "clusterBackups.history.title": "History",
@@ -4189,8 +4203,8 @@ export const en = {
   "clusterBackups.history.partial": "Some items weren't backed up",
   "clusterBackups.history.restoredPartly": (backup: string, into: string) =>
     `Restored part of ${into} from the backup of ${backup}`,
-  "clusterBackups.history.unreadable": "Couldn't read this backup",
-  "clusterBackups.history.unknown": "Can't tell whether it worked",
+  "clusterBackups.history.unreadable": "Couldn't read this backup. Open the record to see why.",
+  "clusterBackups.history.unknown": "Velero hasn't reported a result. Open the record for details.",
   "clusterBackups.history.restored": (backup: string, into: string) =>
     `Restore of ${into} from the backup of ${backup}`,
   "clusterBackups.history.domains": (backup: string, into: string) =>
@@ -4986,8 +5000,9 @@ export const en = {
   "db.revealFailed": "Couldn't read the secret.",
   "db.command.describe": "View with kubectl",
   "db.command.shell": "Open a shell with kubectl",
+  "dbBackups.scheduleUnknown": "Open backup settings to see when the next backup is due.",
   "dbBackups.restorableTo": (at: string) => `Restorable to ${at}`,
-  "dbBackups.unknown": "Can't tell how backups stand",
+  "dbBackups.unknown": "Backup status unavailable",
   "dbBackups.first": "Waiting for the first backup",
   "dbBackups.nothing": "No backup to restore",
   "dbBackups.next": (at: string) => `Next backup ${at}`,
@@ -5000,8 +5015,8 @@ export const en = {
   "dbBackups.unscheduled": "No schedule is active. New data isn't backed up",
   "dbBackups.off": "Backups are off. Data written since then isn't backed up",
   "dbBackups.offNone": "Data that is lost or deleted by mistake can't be recovered.",
-  "dbBackups.partlyRead": "Couldn't read some backups, so there may be a newer one",
-  "dbBackups.unread": "Couldn't read the backups. There may still be some",
+  "dbBackups.partlyRead": "Only readable restore points are shown. Reload to try again.",
+  "dbBackups.unread": "Reload to get the latest backup records.",
   "dbBackups.start": "Start backups",
   "dbBackups.adjust": "Change settings",
   "dbBackups.check": "Check settings",
@@ -5022,7 +5037,7 @@ export const en = {
   "dbBackups.logFailedSince": (at: string) =>
     `Changes haven't reached the storage location since ${at}`,
   "dbBackups.logFailed": "Changes aren't reaching the storage location",
-  "dbBackups.runUnread": "Couldn't read this backup, so it's unclear whether it succeeded.",
+  "dbBackups.runUnread": "Couldn't read this backup record. Reload to try again.",
   "dbBackups.earlier": "This backup is in an earlier storage location.",
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
@@ -5032,7 +5047,7 @@ export const en = {
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
-  "dbBackups.outcome.unknown": "Whether it succeeded isn't known",
+  "dbBackups.outcome.unknown": "No result reported. Open the backup for details.",
 
   "restore.action": "Restore",
   "restore.title": (name: string) => `Restore ${name}`,
@@ -5061,27 +5076,30 @@ export const en = {
   "restore.originalKept": (name: string) =>
     `${name} is kept with the original data. Delete it once you're sure`,
   "restore.stillOriginal": (services: string) => `original data still used by ${services}`,
+  "restore.db.denied":
+    "Ask a project admin for read access to restore records and events before switching.",
+  "restore.db.jobGone": "MariaDB no longer lists the restore Job or a failure event.",
   "restore.db.create": (name: string, when: string) =>
     `${name} is created with the data as of ${when}`,
   "restore.db.earlierKeys": (name: string) =>
     `This backup is in an earlier storage location and is read with the current keys. The restore fails if they don't have access. ${name} isn't affected.`,
   "restore.db.unchanged": (name: string) =>
     `${name} keeps running, and the restore doesn't change its data`,
-  "restore.db.check": "You check the data, then decide whether to switch",
+  "restore.db.check": "After a successful restore, switch services to the new database",
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
   "restore.db.primaryChanged": (at: string) =>
-    `The database switched replicas at ${at}. Some changes around that time may be missing.`,
+    `The primary changed at ${at}. Choose a time outside the gap.`,
   "restore.db.scheduleChanged": (at: string) =>
-    `The backup settings changed at ${at}. Some changes around that time may be missing.`,
-  "sentence.database.archiveGap": () => "The database log may be incomplete",
+    `Backup settings changed at ${at}. Choose a time outside the gap.`,
+  "sentence.database.archiveGap": () => "Some restore times are unavailable",
   "sentence.database.restoreFrom": (p: P) => `After the gap, you can restore from ${p.at} onward.`,
   "sentence.database.restoreAfterBackup": () =>
     "A new backup must finish before you can restore to a later time.",
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
-  "restore.db.done": (name: string) => `${name} is restored. Check its data`,
+  "restore.db.done": (name: string) => `${name} is restored`,
   "restore.volume.stop": (service: string) => `${service} stays stopped until you start it`,
   "restore.volume.checkingUse": "Checking whether the disk is in use",
   "restore.volume.inUse": (name: string) => `${name} uses this disk. Stop it before you restore.`,
@@ -5091,14 +5109,14 @@ export const en = {
   "restore.volume.inUseByOther": (name: string) =>
     `${name} is using this disk. You can restore once it no longer does.`,
   "restore.volume.useUnread":
-    "Couldn't check whether the disk is in use, so you can't restore to it now.",
+    "Couldn't list everything using this disk. Restore to a new disk instead.",
   "restore.volume.startAfter": (service: string) =>
     `${service} is stopped. Start it when the restore is done`,
   "restore.db.mariaFailed": (name: string) =>
-    `The restore stopped after several attempts. ${name} is unchanged. Check the access keys of the backup location, then restore into a new database.`,
-  "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
+    `The restore ran out of retries. ${name} is unchanged. Restore the backup to a new database.`,
+  "restore.db.unknown": (name: string) => `No restore result for ${name}`,
   "restore.db.unknownHint":
-    "It may be empty. Open the new database and look for your tables and recent rows. Keep the original until then.",
+    "Keep the original database. Compare the tables and recent rows with the original as of the backup time before switching.",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}.`,
   "restore.volume.create": (name: string, when: string) =>
@@ -5110,7 +5128,7 @@ export const en = {
     "Files added after that time will be deleted, and changes made after that time will be lost.",
   "restore.volume.restoring": (claim: string) => `Restoring ${claim}`,
   "restore.volume.creating": (name: string) => `Creating ${name}`,
-  "restore.volume.failed": (name: string) => `${name} couldn't be restored`,
+  "restore.volume.failed": (name: string) => `Restore to ${name} failed`,
   "restore.place": "Storage location",
   "restore.keys": "Keys",
   "restore.placeNow": "Current storage location",
@@ -5128,21 +5146,16 @@ export const en = {
   "restore.volume.stopFirst": (service: string) =>
     `${service} can only use its own disk. To restore to that disk, stop ${service} first`,
   "restore.volume.thenSwitch": (service: string) =>
-    `When it's done, you decide whether ${service} switches to the new disk`,
+    `Switch ${service} to the new disk after the restore`,
   "restore.volume.thenStart": (service: string) => `When it's done, you start ${service}`,
   "restore.volume.filesFrom": (at: string) => `Files as of ${at}`,
   "restore.volume.done": (name: string) => `${name} is restored`,
   "restore.volume.doneOver": (service: string) => `The disk of ${service} is restored`,
-  "restore.volume.checkThenSwitch": (service: string) =>
-    `${service} still uses the original disk. Check the files before switching. You can switch back later`,
   "restore.volume.onlyOwn": (service: string) =>
     `${service} can only use its own disk. To get these files back, restore to the current disk`,
-  "restore.volume.checkThenStart": (service: string) =>
-    `${service} is still stopped. Check the files before starting it`,
-  "restore.volume.checkFiles": "check the files",
   "restore.volume.moveBack": "Switch back to the original disk",
   "restore.volume.originalKept": (claim: string) =>
-    `Check the files. The original disk ${claim} is kept, and you can delete it once you're sure`,
+    `The original disk ${claim} is kept until you delete it`,
   "restore.volume.earlier": (count: number, place: string) =>
     count === 1
       ? `1 backup in ${place} can't be restored yet`
@@ -5151,16 +5164,15 @@ export const en = {
     `The secret ${secret} is gone. It held the keys of these backups`,
 
   "db.backup.unmanaged":
-    "This database runs on MongoDB Controllers for Kubernetes, which doesn't support backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
+    "MongoDB Controllers for Kubernetes doesn't back up MongoDBCommunity databases. Use mongodump to save a copy.",
   "db.backup.unmanagedTitle": "This database can't be backed up here",
   "db.backup.none": "Not backed up",
-  "db.backup.unknown":
-    "Can't tell how backups are set up, so they won't be changed. The fields that couldn't be read are listed above.",
+  "db.backup.unknown": "Fix the unreadable fields above before editing backup settings.",
   "db.backup.ended.succeeded": "Backup finished",
   "db.backup.ended.partiallyFailed": "Backup finished with errors",
   "db.backup.ended.failed": "Backup failed",
   "db.backup.ended.running": "Backup running",
-  "db.backup.ended.unknown": "Backup not confirmed",
+  "db.backup.ended.unknown": "No result reported for this backup",
   "db.seeBackups": "See backups",
   "db.backupsFailed": "Couldn't read the backups.",
   "db.backup.noRun": "No backup yet",
@@ -5280,7 +5292,7 @@ export const en = {
   "db.backup.unfinished": (ago: string) => `The backup started ${ago} hasn't finished`,
   "db.backup.failedAgo": (ago: string) => `The backup ${ago} failed`,
   "db.backup.stalledNote":
-    "Running for over an hour, so it may be stuck. The next backup doesn't start until it ends or is removed.",
+    "This backup has run for over an hour. The next one waits until it ends or you remove it.",
   "db.backup.remove": "Remove",
   "db.backup.removeTitle": (name: string) => `Remove backup ${name}`,
   "db.backup.saidRemove": (name: string) =>
@@ -5322,14 +5334,11 @@ export const en = {
   "db.restore.againFrom": (name: string, at?: string) =>
     `${at ? `The backup from ${at}` : "The same backup"} is restored into ${name} again.`,
   "db.restore.againReplaces": (name: string) =>
-    `The backup replaces the collections it holds. Data written to ${name} since the failed restore may be lost.`,
+    `Restoring replaces the backed-up collections in ${name}. Changes to those collections since the failed restore will be lost.`,
   "db.restore.copiedSecret": (from: string, into: string) =>
     `The new database gets its own secret ${into} with values copied from ${from}. It keeps using that secret if the original database is deleted.`,
-  "db.restored.incomplete":
-    "This database may be empty or incomplete. Don't point services to it yet.",
+  "db.restored.incomplete": "Keep services off this database until the restore succeeds.",
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
-  "db.restored.removeChecked": (name: string) =>
-    `After you have checked the data, delete ${name} if you no longer need it.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
   "db.restored.from": (name: string, time: string) => `Restored from ${name}'s backup of ${time}`,
@@ -5341,7 +5350,8 @@ export const en = {
     `Services that can be switched from ${name}: ${services}.`,
   "db.restored.noReaders": (name: string, here: string) =>
     `No service that uses ${name} was found. If you have one, change its connection to ${here}.`,
-  "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
+  "db.restored.readersUnknown": (name: string) =>
+    `Couldn't list services using ${name}. Compare their connection settings before deleting it.`,
   "db.restored.waiting": (name: string) => `Once ${name} is ready, you can switch services to it.`,
 
   // Usage and history

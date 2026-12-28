@@ -295,9 +295,6 @@ function NotBack({ row, point }: { row: ProjectRow; point: Schemas.ProjectRestor
           {note.body ? <span className="text-secondary">{note.body}</span> : null}
         </div>
       ))}
-      {point.fsBackup ? (
-        <p className="type-body text-secondary">{t("clusterBackups.form.checkFiles")}</p>
-      ) : null}
     </>
   )
 }

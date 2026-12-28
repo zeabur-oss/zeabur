@@ -4,12 +4,13 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import DatabaseIcon from "~icons/ph/database"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, toProblem, type Schemas } from "@/api/client"
 import { OpenComponentButton } from "@/components/component-installs"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { useGate } from "@/components/gate"
 import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
+import { Refused, UnreadKinds } from "@/components/refused"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { RestoreRows } from "@/components/restore-rows"
@@ -60,8 +61,16 @@ export function Backups({
   const open = (row: Row, drawer: Opened["drawer"]) => setOpened({ key: row.key, drawer })
   return (
     <div className="flex flex-col gap-8">
-      {read.error ? <Problem error={read.error} /> : null}
-      {read.complete ? null : <p className="type-body text-secondary">{t("dataBackups.unread")}</p>}
+      {isStatus(read.error, 403) ? (
+        <Refused
+          refusal={toProblem(read.error)}
+          what={t("refused.see", t("refused.backups"))}
+          line
+        />
+      ) : read.error ? (
+        <Problem error={read.error} />
+      ) : null}
+      <UnreadKinds errors={read.errors} />
       <Causes project={project} outages={stopped} rows={rows} data={read.data} onOpen={open} />
       <Restores project={project} rows={rows} databases={read.databases} restores={read.restores} />
       <section className="flex flex-col gap-3">

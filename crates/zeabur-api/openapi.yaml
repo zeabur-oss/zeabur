@@ -32188,6 +32188,11 @@ components:
           - string
           - "null"
           description: The claim it restores into; absent for a restore to anywhere else.
+        logError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why the Job log could not be read.
+          - type: "null"
         message:
           type:
           - string
@@ -32198,7 +32203,7 @@ components:
           description: Its name.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
-          description: A completed folder restore is unknown until the files are checked.
+          description: A folder restore succeeds only with a restic summary and no fatal error.
         replicas:
           type:
           - integer

@@ -13,22 +13,25 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{RawQuery, State};
+use futures_util::TryFutureExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{Controller, OwnerGraph, Stage, Workload};
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
+use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret,
+    LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec, Pod, Secret,
     VolumeResourceRequirements,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
+use zeabur_kube::{Cluster, ClusterExt, DynamicObject, LogOptions, unavailable_log};
 use zeabur_model::kernel::names::REPLICAS;
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
+use zeabur_modules::backups::Outcome;
 use zeabur_modules::k8up::crd::Restore;
 use zeabur_modules::k8up::{
     self, JobSettings, REPOSITORY_ANNOTATION, RestoreInto, RestoreView, SnapshotView,
@@ -39,12 +42,12 @@ use zeabur_plan::{Change, Draft, Write};
 use super::backups::read_all;
 use super::database_changes::unread;
 use super::volume_backups::{REGION, backend, pod_config, root};
-use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_of, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
 
-/// How many claims to read at a time.
+/// How many claims to read at a time, and how many logs to read per request.
 const CONCURRENCY: usize = 8;
 
 /// The annotations of a claim a restore makes: the claim and the snapshot it came from.
@@ -138,9 +141,9 @@ pub(crate) async fn get(
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<VolumeRestores>, ApiError> {
     let lists = lists(cluster.as_ref(), &project).await;
-    Ok(Json(
-        of_claim(cluster.as_ref(), &project, &claim, &lists).await,
-    ))
+    let mut read = of_claim(cluster.as_ref(), &project, &claim, &lists).await;
+    read_logs(cluster.as_ref(), &project, read.restores.iter_mut()).await;
+    Ok(Json(read))
 }
 
 /// What each disk can be restored from.
@@ -196,7 +199,127 @@ pub(crate) async fn list(
             read,
         }));
     }
+    read_logs(
+        cluster,
+        &project,
+        items.iter_mut().flat_map(|item| &mut item.read.restores),
+    )
+    .await;
     Ok(Json(ProjectVolumeRestores { items }))
+}
+
+fn owned_by(meta: &ObjectMeta, version: &str, kind: &str, name: &str, uid: &str) -> bool {
+    meta.owner_references
+        .iter()
+        .flatten()
+        .any(|r| r.api_version == version && r.kind == kind && r.name == name && r.uid == uid)
+}
+
+fn finished_pod<'a>(restore: &RestoreView, jobs: &[Job], pods: &'a [Pod]) -> Option<&'a str> {
+    let name = format!("restore-{}", restore.name);
+    let uid = restore.log_uid.as_deref()?;
+    let job = jobs.iter().find(|j| {
+        j.metadata.name.as_ref() == Some(&name)
+            && owned_by(&j.metadata, "k8up.io/v1", "Restore", &restore.name, uid)
+    })?;
+    let job_uid = job.metadata.uid.as_deref()?;
+    pods.iter()
+        .filter(|pod| {
+            let meta = &pod.metadata;
+            matches!(
+                pod.status.as_ref().and_then(|s| s.phase.as_deref()),
+                Some("Succeeded" | "Failed")
+            ) && meta.labels.as_ref().is_some_and(|labels| {
+                labels
+                    .get("batch.kubernetes.io/job-name")
+                    .or_else(|| labels.get("job-name"))
+                    == Some(&name)
+            }) && owned_by(meta, "batch/v1", "Job", &name, job_uid)
+        })
+        .max_by_key(|pod| pod.metadata.creation_timestamp.as_ref().map(|t| t.0))
+        .and_then(|pod| pod.metadata.name.as_deref())
+}
+
+async fn read_logs<'a>(
+    cluster: &dyn Cluster,
+    project: &str,
+    restores: impl Iterator<Item = &'a mut RestoreView>,
+) {
+    let mut completed: Vec<_> = restores.filter(|r| r.log_uid.is_some()).collect();
+    if completed.is_empty() {
+        return;
+    }
+    completed.sort_by_key(|r| std::cmp::Reverse(r.started_at));
+    for r in completed.iter_mut().skip(CONCURRENCY) {
+        r.log_error = Some(Status::new(
+            429,
+            "LogLimit",
+            "Only the newest restores have logs in this view.",
+        ));
+    }
+    completed.truncate(CONCURRENCY);
+    let (jobs, pods) = match tokio::try_join!(
+        cluster
+            .list::<Job>(Some(project))
+            .map_err(|e| crate::views::unread(list_of::<Job>(Some(project)), e)),
+        cluster
+            .list::<Pod>(Some(project))
+            .map_err(|e| crate::views::unread(list_of::<Pod>(Some(project)), e))
+    ) {
+        Ok(lists) => lists,
+        Err(status) => {
+            for r in completed {
+                r.log_error = Some(status.clone());
+            }
+            return;
+        }
+    };
+    futures_util::future::join_all(completed.into_iter().map(|r| {
+        let pod = finished_pod(r, &jobs, &pods);
+        async move {
+            match restore_log(cluster, project, pod).await {
+                Ok(result) => (r.outcome, r.message) = result,
+                Err(error) => r.log_error = Some(error),
+            }
+        }
+    }))
+    .await;
+}
+
+async fn restore_log(
+    cluster: &dyn Cluster,
+    project: &str,
+    pod: Option<&str>,
+) -> Result<(Outcome, Option<String>), Status> {
+    const LIMIT: u32 = 64 * 1024;
+    let gone = || Status::new(404, "NotFound", "The restore log is gone.");
+    let options = LogOptions {
+        tail_lines: Some(200),
+        limit_bytes: Some(i64::from(LIMIT)),
+        ..LogOptions::default()
+    };
+    let pod = pod.ok_or_else(gone)?;
+    let log = cluster
+        .pod_logs(project, pod, &options)
+        .await
+        .map_err(|e| crate::views::unread(get_read("", "pods/log", Some(project), pod), e));
+    match log {
+        Err(e) if e.code == 400 && unavailable_log(&e.message).is_some() => Err(gone()),
+        Ok(text) if unavailable_log(&text).is_some() => Err(gone()),
+        Ok(text) => {
+            let result = k8up::restore_result(&text);
+            // The byte limit can cut off a fatal error after the summary.
+            if text.len() >= LIMIT as usize && result.0 != Outcome::Failed {
+                return Err(Status::new(
+                    413,
+                    "LogLimitBytes",
+                    "The restore log was cut short.",
+                ));
+            }
+            Ok(result)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[expect(

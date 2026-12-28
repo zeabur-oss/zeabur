@@ -96,7 +96,7 @@ mod tests {
     fn restore(name: &str, method: &Value, reason: &str) -> DynamicObject {
         object(json!({
             "apiVersion": "k8up.io/v1", "kind": "Restore",
-            "metadata": {"name": name, "namespace": "shop",
+            "metadata": {"name": name, "namespace": "shop", "uid":"restore-id",
                          "labels": {"zeabur.com/backup-volume": "data"},
                          "creationTimestamp": "2026-10-25T04:00:00Z"},
             "spec": {"snapshot": "aaaaaaaa1111", "restoreMethod": method},
@@ -155,6 +155,90 @@ mod tests {
             );
         });
         cluster
+    }
+
+    #[tokio::test]
+    async fn completed_folder_restores_report_the_last_attempt_as_the_reader() {
+        let cluster = k8up(vec![restore(
+            "copy",
+            &json!({"folder":{"claimName":"new"}}),
+            "Succeeded",
+        )]);
+        let read = async || {
+            let (status, body) = send(
+                &app(&cluster),
+                "GET",
+                "/api/v1/projects/shop/volumes/data/restores",
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body["restores"][0].clone()
+        };
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.jobs.push(serde_json::from_value(json!({
+                "metadata":{"name":"restore-copy","uid":"job-id","ownerReferences":[
+                    {"apiVersion":"k8up.io/v1","kind":"Restore","name":"copy","uid":"restore-id","controller":true}]}
+            })).unwrap());
+            for (name, uid, time, phase) in [
+                ("retry", "job-id", "04:00:30", "Succeeded"),
+                ("first", "job-id", "04:00:00", "Failed"),
+                ("other", "old-job", "04:00:50", "Succeeded"),
+                ("active", "job-id", "04:00:55", "Running"),
+            ] {
+                objects.pods.push(serde_json::from_value(json!({
+                    "metadata":{"name":name,"creationTimestamp":format!("2026-10-25T{time}Z"),
+                        "labels":{"batch.kubernetes.io/job-name":"restore-copy"},
+                        "ownerReferences":[{"apiVersion":"batch/v1","kind":"Job","name":"restore-copy","uid":uid,"controller":true}]},
+                    "status":{"phase":phase}
+                })).unwrap());
+            }
+            s.logs.insert("shop/retry".into(),"Summary: Restored 12 files/dirs (3.100 KiB) in 0:01\n".into());
+        });
+        assert_eq!(read().await["outcome"], "succeeded");
+        cluster.update(|s| s.dynamic[0].metadata.uid = Some("replacement".into()));
+        assert_eq!(read().await["outcome"], "unknown");
+        cluster.update(|s| s.dynamic[0].metadata.uid = Some("restore-id".into()));
+        cluster.update(|s| {
+            s.logs.insert(
+                "shop/retry".into(),
+                "Fatal: wrong password or no key found\n".into(),
+            );
+        });
+        let (_, batch) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/volume-restores?claims=data,other",
+            None,
+        )
+        .await;
+        let failed = &batch["items"][0]["read"]["restores"][0];
+        assert_eq!(failed["outcome"], "failed");
+        assert_eq!(failed["message"], "wrong password or no key found");
+        let long_log = |end: &str| {
+            cluster.update(|s| {
+                s.logs.insert(
+                    "shop/retry".into(),
+                    format!("{}\n{end}", "x".repeat(64 * 1024)),
+                );
+            });
+        };
+        long_log("Fatal: no space left on device\n");
+        assert_eq!(read().await["outcome"], "failed");
+        long_log("Summary: Restored 1 files/dirs (3 B) in 0:01\n");
+        assert_eq!(read().await["outcome"], "unknown");
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods/log".into());
+        });
+        let denied = read().await;
+        assert_eq!(denied["outcome"], "unknown");
+        assert_eq!(denied["logError"]["code"], 403);
+        assert_eq!(denied["logError"]["denied"]["resource"], "pods/log");
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().pods.clear());
+        let gone = read().await;
+        assert_eq!(gone["outcome"], "unknown");
+        assert_eq!(gone["logError"]["code"], 404);
     }
 
     #[tokio::test]

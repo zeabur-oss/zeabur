@@ -26,8 +26,8 @@
 //! (`restoreMethod.folder.claimName`). The snapshot's path is trimmed, so the files land at the
 //! claim's root. restic keeps files the snapshot does not have unless the `Restore` sets
 //! `delete: true`, which passes `--delete` [restic-restore]. K8up 2.16 does not check restic's exit
-//! status here, so a restore that failed can still report `Completed` [k8up-folder-restore]; the
-//! files must be checked.
+//! status here, so a restore that failed can still report `Completed` [k8up-folder-restore]; read
+//! restic's summary and errors from the Job's log.
 //!
 //! # Stored backups
 //!
@@ -360,10 +360,7 @@ fn holds(status: Option<&RunStatus>, kind: ConditionType) -> Option<&Condition> 
         .find(|c| c.kind == kind && c.status == ConditionStatus::True)
 }
 
-fn run_result(
-    status: Option<&RunStatus>,
-    success: Outcome,
-) -> (Outcome, Option<Timestamp>, Option<String>) {
+fn run_result(status: Option<&RunStatus>) -> (Outcome, Option<Timestamp>, Option<String>) {
     let completed = holds(status, ConditionType::Completed);
     let progress = status.and_then(|s| {
         s.conditions
@@ -371,7 +368,7 @@ fn run_result(
             .find(|c| c.kind == ConditionType::Progressing)
     });
     let outcome = match completed.map(|c| c.reason) {
-        Some(Reason::Succeeded) => success,
+        Some(Reason::Succeeded) => Outcome::Succeeded,
         Some(Reason::Failed) => Outcome::Failed,
         Some(Reason::Unknown) => Outcome::Unknown,
         None => match progress.map(|c| c.status) {
@@ -585,8 +582,7 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
             return row;
         }
     };
-    (row.outcome, row.finished_at, row.message) =
-        run_result(backup.status.as_ref(), Outcome::Succeeded);
+    (row.outcome, row.finished_at, row.message) = run_result(backup.status.as_ref());
     row.targets = covered(&backup.spec.label_selectors, volumes);
     row
 }
@@ -622,7 +618,13 @@ pub struct RestoreView {
     pub into: Option<String>,
     /// It deletes what the snapshot does not have.
     pub delete: bool,
-    /// A completed folder restore is unknown until the files are checked.
+    /// The UID of a completed folder restore whose Job log we need.
+    #[serde(skip)]
+    pub log_uid: Option<String>,
+    /// Why the Job log could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_error: Option<Status>,
+    /// A folder restore succeeds only with a restic summary and no fatal error.
     pub outcome: Outcome,
     /// When it was created.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -823,19 +825,27 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
     let mut out: Vec<RestoreView> = read
         .into_iter()
         .map(|o| {
-            // K8up up to v2.16.1 reports a folder restore as completed when restic fails
-            // (k8up-io/k8up@c1bcf337d fixes it).
-            let (outcome, finished_at, message) = run_result(o.status.as_ref(), Outcome::Unknown);
+            let (mut outcome, finished_at, message) = run_result(o.status.as_ref());
+            let into = o
+                .spec
+                .restore_method
+                .as_ref()
+                .and_then(|m| m.folder.as_ref())
+                .and_then(|f| filled(Some(&f.claim_name)));
+            let mut log_uid = None;
+            if outcome == Outcome::Succeeded {
+                outcome = Outcome::Unknown;
+                if into.is_some() {
+                    log_uid = o.metadata.uid;
+                }
+            }
             RestoreView {
                 name: o.metadata.name.clone().unwrap_or_default(),
                 snapshot: filled(o.spec.snapshot.as_ref()).unwrap_or_default(),
-                into: o
-                    .spec
-                    .restore_method
-                    .as_ref()
-                    .and_then(|m| m.folder.as_ref())
-                    .and_then(|f| filled(Some(&f.claim_name))),
+                into,
                 delete: o.spec.delete == Some(true),
+                log_uid,
+                log_error: None,
                 outcome,
                 started_at: o.metadata.creation_timestamp.as_ref().map(|t| t.0),
                 finished_at,
@@ -851,6 +861,95 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
         .collect();
     out.sort_by_key(|r| std::cmp::Reverse(r.started_at));
     Listed::new(out, unread)
+}
+
+/// A line of a K8up log: its message, and whether restic wrote it to stderr.
+struct LogLine<'a> {
+    stderr: bool,
+    message: std::borrow::Cow<'a, str>,
+}
+
+fn log_line(line: &str) -> LogLine<'_> {
+    #[derive(serde::Deserialize)]
+    struct Entry {
+        #[serde(default)]
+        logger: String,
+        msg: String,
+    }
+    if line.starts_with('{')
+        && let Ok(entry) = serde_json::from_str::<Entry>(line)
+    {
+        return LogLine {
+            stderr: entry.logger.ends_with(".restic.stderr"),
+            message: entry.msg.into(),
+        };
+    }
+    let mut fields = line.split('\t');
+    if let (Some(time), Some("INFO" | "ERROR" | "WARN"), Some(logger), Some(message)) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+        && time.parse::<Timestamp>().is_ok()
+        && logger.starts_with("k8up")
+    {
+        return LogLine {
+            stderr: logger.ends_with(".restic.stderr"),
+            message: message.into(),
+        };
+    }
+    LogLine {
+        stderr: false,
+        message: line.into(),
+    }
+}
+
+fn summary(line: &str) -> bool {
+    let Some((count, rest)) = line
+        .strip_prefix("Summary: Restored ")
+        .and_then(|s| s.split_once(" files/dirs ("))
+    else {
+        return false;
+    };
+    let Some((size, elapsed)) = rest.split_once(") in ") else {
+        return false;
+    };
+    count.parse::<u64>().is_ok()
+        && !size.is_empty()
+        && elapsed.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// What the log of a finished folder restore says.
+///
+/// K8up through 2.16.1 ignores restic's exit code. restic can print the summary before a fatal
+/// error, and it does not mark each error as fatal: a restore that started and has no summary
+/// failed.
+#[must_use]
+pub fn restore_result(log: &str) -> (Outcome, Option<String>) {
+    let mut started = false;
+    let mut restored = false;
+    let mut files: Vec<String> = Vec::new();
+    let mut last_error = None;
+    for line in log.lines().map(log_line) {
+        let message = line.message;
+        if let Some(reason) = message.strip_prefix("Fatal:") {
+            let lines: Vec<_> = std::iter::once(reason.trim().to_owned())
+                .chain(files)
+                .collect();
+            return (Outcome::Failed, Some(lines.join("\n")));
+        }
+        if let Some(error) = message.strip_prefix("ignoring error for ") {
+            if files.len() < 2 {
+                files.push(error.to_owned());
+            }
+        } else if started && line.stderr && last_error.is_none() {
+            last_error = Some(message.to_string());
+        }
+        started |= message == "folder restore";
+        restored |= summary(&message);
+    }
+    match (restored, started) {
+        (true, _) if files.is_empty() => (Outcome::Succeeded, None),
+        (false, true) => (Outcome::Failed, last_error),
+        _ => (Outcome::Unknown, None),
+    }
 }
 
 /// Where a `Restore` writes a snapshot of a claim.
@@ -1390,6 +1489,58 @@ mod tests {
         let names: Vec<&str> = unread.iter().map(|u| u.name.as_str()).collect();
         assert_eq!(names, ["ffffffff", "aaaaaaaa"]);
         assert!(unread.iter().all(|u| u.kind == "Snapshot"));
+    }
+
+    #[test]
+    fn restic_reports_the_copy_even_when_k8up_keeps_logging() {
+        let summary = "2026-10-25T04:00:01Z\tINFO\tk8up.restic\tSummary: Restored 2 files/dirs (3.100 KiB) in 0:01";
+        let json = json!({"level":"info","msg":"Summary: Restored 2 files/dirs (3.100 KiB) in 0:01","path":"Fatal: x"});
+        assert_eq!(
+            restore_result(&json.to_string()),
+            (Outcome::Succeeded, None)
+        );
+        let log = format!("restoring /data/Fatal: x\n{summary}\nfinished restore");
+        assert_eq!(restore_result(&log), (Outcome::Succeeded, None));
+        let errors = format!(
+            "ignoring error for /a: permission denied\nignoring error for /b: read only\n{summary}\nFatal: There were 2 errors\nfinished restore"
+        );
+        assert_eq!(
+            restore_result(&errors),
+            (
+                Outcome::Failed,
+                Some("There were 2 errors\n/a: permission denied\n/b: read only".into())
+            )
+        );
+        for reason in [
+            "wrong password or no key found",
+            "write /data/x: no space left on device",
+        ] {
+            assert_eq!(
+                restore_result(&format!("Fatal: {reason}\n")),
+                (Outcome::Failed, Some(reason.into()))
+            );
+        }
+        let started = "2026-10-25T04:00:00Z\tINFO\tk8up.restic.restic.restore\tfolder restore\t{\"restoreDir\": \"/restore\"}";
+        let locked = format!(
+            "{started}\n2026-10-25T04:00:01Z\tINFO\tk8up.restic.restic.restore.restic.stderr\trepository is already locked\nfinished restore"
+        );
+        assert_eq!(
+            restore_result(&locked),
+            (Outcome::Failed, Some("repository is already locked".into()))
+        );
+        assert_eq!(restore_result(started), (Outcome::Failed, None));
+        assert_eq!(
+            restore_result(&format!("{started}\n{summary}")),
+            (Outcome::Succeeded, None)
+        );
+        for line in [
+            "",
+            "Summary: Restored 2 files/dirs (3.100 KiB) in ",
+            "restoring /Summary: Restored 1 files/dirs (2 B) in 0:00",
+            "restoring /data/Fatal: x",
+        ] {
+            assert_eq!(restore_result(line), (Outcome::Unknown, None));
+        }
     }
 
     #[test]

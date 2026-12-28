@@ -282,7 +282,10 @@ function useReaders(project: string, database: Database) {
 }
 
 function unknownHint(t: Translate, copy: Database) {
-  return [copy.restored?.unread?.message, t("restore.db.unknownHint")]
+  const error = copy.restored?.unread
+  if (error?.code === 403) return t("restore.db.denied")
+  const gone = !error && copy.engine === "mariadb"
+  return [gone && t("restore.db.jobGone"), error?.message, t("restore.db.unknownHint")]
     .filter(Boolean)
     .join(t("common.gap"))
 }
@@ -496,7 +499,7 @@ function RestoredSteps({ project, database, restored, source }: RestoredProps) {
           <li>{t("db.restored.check", database.name)}</li>
           {source ? (
             <li>
-              {t(unknown ? "db.restored.removeChecked" : "db.restored.remove", from)}{" "}
+              {t("db.restored.remove", from)}{" "}
               <Link {...databaseLink(project, source)} className="underline">
                 {t("db.restored.open", from)}
               </Link>
