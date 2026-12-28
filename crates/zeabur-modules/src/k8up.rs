@@ -930,10 +930,13 @@ pub fn restore_result(log: &str) -> (Outcome, Option<String>) {
     for line in log.lines().map(log_line) {
         let message = line.message;
         if let Some(reason) = message.strip_prefix("Fatal:") {
-            let lines: Vec<_> = std::iter::once(reason.trim().to_owned())
-                .chain(files)
-                .collect();
-            return (Outcome::Failed, Some(lines.join("\n")));
+            let reason = reason.trim().to_owned();
+            let message = if files.is_empty() {
+                reason
+            } else {
+                format!("{reason}: {}", files.join("; "))
+            };
+            return (Outcome::Failed, Some(message));
         }
         if let Some(error) = message.strip_prefix("ignoring error for ") {
             if files.len() < 2 {
@@ -1508,7 +1511,7 @@ mod tests {
             restore_result(&errors),
             (
                 Outcome::Failed,
-                Some("There were 2 errors\n/a: permission denied\n/b: read only".into())
+                Some("There were 2 errors: /a: permission denied; /b: read only".into())
             )
         );
         for reason in [
