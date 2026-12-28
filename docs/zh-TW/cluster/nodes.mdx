@@ -182,6 +182,8 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 **伺服器終端機**會在主機上開啟 shell，身分是 root。用管理員帳號登入，點伺服器上的**終端機**，就會在下方的面板開啟。也可以從側邊欄打開面板，在**伺服器**裡選一台。在自己的電腦上，[Zeabur Desktop](../install/desktop.mdx#終端機) 會用你的終端機 App 開啟，`zeaburctl ui` 則顯示指令，讓你在終端機執行。
 
+在叢集裡，伺服器終端機和**移走副本**都要用到工具副本。管理員[關閉 kubectl 終端機](./server-permissions.mdx)後，仍可選擇保留副本並開始維護，也可以在自己的電腦上執行指令。
+
 <Callout type="warn">
 伺服器終端機能動主機上所有的檔案、程序和網路介面。在裡面做的事不經過 Zeabur 開源版和 Kubernetes 的權限檢查，也無法復原。
 </Callout>

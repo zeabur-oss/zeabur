@@ -1437,9 +1437,10 @@ export const zhCN: Messages = {
   "history.denied": "你没有查看此项目可用性历史记录的权限。",
   "history.unavailable": "暂时无法获取可用性历史记录，请稍后重试。",
   "history.empty": "这段时间没有检查结果，请换一个时间范围。",
-  "tools.disabled": "管理员已停用 kubectl 终端。你仍可在容器中打开终端。",
+  "tools.disabled": "kubectl 终端已停用。如需使用，请联系集群管理员启用。",
+  "tools.disabledAdmin":
+    "kubectl 和服务器终端已停用。如需启用，请将 Helm 配置中的 ownAccess.terminals 改为 true。",
   "tools.denied": "你没有在这里使用 kubectl 终端的权限。",
-  "tools.unavailable": "现在无法打开 kubectl 终端，请稍后重试。",
   "logs.queryRejected": "日志存储服务拒绝了这次查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",

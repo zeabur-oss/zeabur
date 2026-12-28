@@ -1439,9 +1439,10 @@ export const zhTW: Messages = {
   "history.denied": "你沒有權限查看這個專案的連線紀錄。",
   "history.unavailable": "暫時無法讀取連線紀錄，請稍後再試。",
   "history.empty": "這段時間沒有連線檢查結果，請改選其他時段。",
-  "tools.disabled": "管理員已關閉 kubectl 終端機。你仍可開啟容器裡的終端機。",
+  "tools.disabled": "kubectl 終端機已關閉。需要的話，請找叢集管理員開啟。",
+  "tools.disabledAdmin":
+    "kubectl 和伺服器終端機已關閉。要重新開啟，請把 Helm 設定裡的 ownAccess.terminals 改成 true。",
   "tools.denied": "你沒有權限在這裡開啟 kubectl 終端機。",
-  "tools.unavailable": "暫時無法開啟 kubectl 終端機，請稍後再試。",
   "logs.queryRejected": "日誌儲存服務拒絕了這筆查詢",
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",

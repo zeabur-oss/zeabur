@@ -6,7 +6,7 @@ import {
   parseFrame,
   terminalUrl,
   toolsTerminalUrl,
-  toolsNotice,
+  toolsLauncher,
   type TerminalEvent,
   type TerminalState,
 } from "@/model/terminal"
@@ -31,16 +31,28 @@ const refused: Problem = {
   denied: { verb: "get", group: "", resource: "pods/exec", name: "web-1", namespace: "shop" },
 }
 
-test("a tools notice distinguishes permission, availability and a local terminal", () => {
-  expect(toolsNotice({ available: true }, undefined)).toBeUndefined()
-  expect(toolsNotice({ available: false }, undefined)).toBeUndefined()
-  expect(toolsNotice({ available: false, unavailable: "disabled-by-admin" }, undefined)).toBe(
-    "tools.disabled",
-  )
-  expect(toolsNotice({ available: false, unavailable: "unavailable" }, undefined)).toBe(
-    "tools.unavailable",
-  )
-  expect(toolsNotice(undefined, new ApiError(403, refused))).toBe("tools.denied")
+test("a failed tools check leaves the start available for a fresh check", () => {
+  expect(toolsLauncher({ available: false, unavailable: "unavailable" }, null).ready).toBe(true)
+  expect(toolsLauncher(undefined, new Error("offline")).ready).toBe(true)
+})
+
+test("only a confirmed tools refusal explains why the launcher is closed", () => {
+  expect(toolsLauncher({ available: true }, null).ready).toBe(true)
+  expect(toolsLauncher({ available: false }, null)).toEqual({ ready: false, offered: false })
+  expect(toolsLauncher(undefined, null).ready).toBe(false)
+  expect(toolsLauncher({ available: false, unavailable: "disabled-by-admin" }, null)).toEqual({
+    ready: false,
+    offered: true,
+    notice: "tools.disabled",
+  })
+  expect(
+    toolsLauncher({ available: false, unavailable: "disabled-by-admin" }, null, true).notice,
+  ).toBe("tools.disabledAdmin")
+  expect(toolsLauncher(undefined, new ApiError(403, refused))).toEqual({
+    ready: false,
+    offered: false,
+    notice: "tools.denied",
+  })
 })
 
 describe("terminal states", () => {
