@@ -9,35 +9,55 @@ If you're skipping versions, start at the version you run now and read every sec
 
 ## v0.3 → v0.4.0
 
-Zeabur OSS v0.4.0 reads Zeabur Catalog v4. [Prepare your components and your own Catalog for v0.4.0](catalog-v4.mdx) shows how to check whether your cluster needs a manual step, and when to do it. If you use the AI builder, [keep it](catalog-v4.mdx#zeabur-builder) before you update Zeabur Builder.
+Zeabur OSS v0.4.0 reads Zeabur Catalog v4. [Prepare your components and your own Catalog for v0.4.0](catalog-v4.mdx) shows how to check whether your cluster needs a manual step, and when to do it.
 
-Remove `proxy.*` from your Helm values. If `proxy.logs.url` pointed to your own VictoriaLogs, use `logsStore.service` in the form `namespace/name:port`. All three [server permissions](../cluster/server-permissions.mdx) default to on.
+### Run the upgrade scripts
 
-Deleting or stopping something now removes only what Zeabur OSS made for it. Two kinds of objects from v0.3 don't say who made them, so they stay behind:
+Seven small scripts find what v0.3 left in your cluster. You need `bash`, `kubectl` and `helm` with cluster administrator rights. Download the scripts and run them all before you upgrade. Without `apply` they change nothing, and each one tells you whether there is something to do:
 
-- **The Secret of your own certificate**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
+```sh
+curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
+  tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
+for script in v0.4/0*.sh; do bash "$script"; done
+```
 
-  ```sh
-  kubectl -n <project> delete secret <secret>
-  ```
+On a server you set up with [Zeatend](../install/one-command.mdx), first open a root shell. On K3s:
 
-- **Ports opened before v0.3.14** stay open. You can still see their addresses, but there's no **Close** button. To close a port, delete its Service.
+```sh
+sudo -i
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+```
 
-  ```sh
-  kubectl -n <project> delete service <service>-public-<port>
-  ```
+On RKE2:
 
-  To bring back **Close** instead, label the Service. If the workload's name isn't `<service>`, use the workload's name as the label value.
+```sh
+sudo -i
+export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/bin"
+```
 
-  ```sh
-  kubectl -n <project> label service <service>-public-<port> zeabur.com/service=<service>
-  ```
+If a script has something to change, run it again with `apply`, for example `bash v0.4/0001-admin-sign-in.sh apply`. It asks before it changes anything. You can run each script on its own and as often as you want: it goes on where it stopped.
+
+| Script | What it does | When |
+| --- | --- | --- |
+| `0001-admin-sign-in.sh` | Keeps **Security keys only** for administrators, which has a new name in the settings | Before the upgrade |
+| `0002-old-public-ports.sh` | Brings back **Close** for ports opened before v0.3.14 | Any time |
+| `0003-velero-location.sh` | [Moves Velero's storage location](catalog-v4.mdx#velero) out of its settings | After you upgrade Zeabur OSS, before you update Velero |
+| `0004-ai-builder.sh` | [Keeps the AI builder](catalog-v4.mdx#keep-the-ai-builder) | Before you update Zeabur Builder |
+| `0005-proxy-values.sh` | Lists `proxy.*` in your Helm values. Remove them. If `proxy.logs.url` pointed to your own VictoriaLogs, set `logsStore.service` in the form `namespace/name:port` | Together with the upgrade |
+| `0006-github-projects.sh` | Lists the GitHub accounts whose [projects you save once more](#save-the-projects-of-each-github-account-once) | After the upgrade |
+| `0007-old-certificates.sh` | Lists the Secrets of your own certificates that no domain uses any more, with the command that deletes each one | Any time |
+
+### What changed
+
+All three [server permissions](../cluster/server-permissions.mdx) default to on.
+
+Deleting or stopping something now removes only what Zeabur OSS made for it.
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
 
 ### Save the projects of each GitHub account once
 
-Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step.
+Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step. `0006-github-projects.sh` lists the accounts that need both.
 
 1. Update Zeabur Builder to 0.4.0. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
 2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.

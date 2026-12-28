@@ -26,6 +26,7 @@ if [[ -z "$chart" ]]; then
   exit
 fi
 
+version=$(kubectl -n zeabur get deployment zeabur --ignore-not-found -o jsonpath='{.metadata.labels.app\.kubernetes\.io/version}')
 settings=$(in_settings)
 release=$(in_helm)
 exists=$(location '{.metadata.name}')
@@ -45,9 +46,12 @@ elif [[ -n "$release" ]]; then
   # An earlier run emptied the settings, or an early v0.3 kept them on the HelmChart.
   early=$(kubectl -n kube-system get helmchart velero -o jsonpath='{.metadata.annotations.catalog\.zeabur\.com/inputs}')
   config=$(kubectl -n kube-system get helmchartconfig velero --ignore-not-found -o jsonpath='{.metadata.name}{.spec.valuesContent}')
+  if [[ -n "$early" && "$version" == 0.[0-3].* ]]; then
+    echo "Velero: not yet. Before you upgrade Zeabur OSS, update Velero once first in Cluster > Components."
+    exit
+  fi
   [[ -z "$early" && "$config" == velero ]] || stop "the location comes from outside the settings."
 fi
-version=$(kubectl -n zeabur get deployment zeabur --ignore-not-found -o jsonpath='{.metadata.labels.app\.kubernetes\.io/version}')
 if [[ "$version" == 0.[0-3].* ]]; then
   echo "Velero: not yet. Upgrade Zeabur OSS to v0.4.0 first (now $version), and don't update Velero before this script."
   exit
