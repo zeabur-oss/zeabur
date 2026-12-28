@@ -531,7 +531,9 @@ export const zhCN: Messages = {
   "node.reservedRoom.note": "剩余的 CPU 和内存都要能满足新副本的预留需求。",
   "node.word.ok": "运行中",
   "node.word.noRoom": (resource, percent) =>
-    percent === undefined ? `${resource} 预留量较高` : `${resource} 已预留 ${percent}%`,
+    percent === undefined
+      ? `${resource}${latinEnd(resource)}预留量较高`
+      : `${resource}${latinEnd(resource)}已预留 ${percent}%`,
   "unreachable.title": (name) => `无法连接到 ${name}`,
   "unreachable.zeabur": "Zeabur 开源版没有响应",
   "unreachable.lastHeard": "上次响应",

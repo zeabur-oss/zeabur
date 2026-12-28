@@ -532,7 +532,9 @@ export const zhTW: Messages = {
   "node.reservedRoom.note": "新副本需要的 CPU 和記憶體都要放得下。",
   "node.word.ok": "運作中",
   "node.word.noRoom": (resource, percent) =>
-    percent === undefined ? `${resource} 保留量偏高` : `${resource} 已保留 ${percent}%`,
+    percent === undefined
+      ? `${resource}${latinEnd(resource)}保留量偏高`
+      : `${resource}${latinEnd(resource)}已保留 ${percent}%`,
   "unreachable.title": (name) => `無法連線到 ${name}`,
   "unreachable.zeabur": "Zeabur 開源版沒有回應",
   "unreachable.lastHeard": "上次回應",
