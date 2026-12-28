@@ -104,7 +104,7 @@ kubectl get storageclasses
 
 ## 成员权限和准入策略
 
-卸载 Chart 会移除 `zeabur-member`、项目的聚合 ClusterRole、其规则集，以及 `zeabur-project-*` ValidatingAdmissionPolicy 和 binding。
+卸载 Chart 会移除 `zeabur-member`、项目的聚合 ClusterRole、其规则集，以及 `zeabur-project-namespace`、`zeabur-project-middlewares` 这两个 ValidatingAdmissionPolicy 和 binding。
 
 Chart 也会移除 `zeabur-system-hosts` 策略和对应的 binding，之后项目可以使用 Zeabur 开源版或 Zeabur Identity 的域名。见 [Zeabur 开源版和 Zeabur Identity 的域名](../reference/security.mdx#zeabur-开源版和-zeabur-identity-的域名)。
 
@@ -223,4 +223,4 @@ sudo zeatend uninstall
 - 服务网址在移除后失效：对比 Ingress／HTTPRoute、ingress controller、Gateway、证书和后端副本，确认没有一起删除共同依赖的组件。
 - 成员无法操作，但服务正常：chart 的成员角色已移除，保留的 binding 不再授予任何权限。请按替代 RBAC 重新授权。
 
-需要重新安装管理界面时，使用[已有集群流程](../install/existing-cluster.mdx)，不要删除现有项目后再重新创建。安装完成后重启 kube-apiserver，让它重新读取 [Zeabur 开源版和 Zeabur Identity 的域名](../reference/security.mdx#确认策略仍在阻止请求)。
+需要重新安装管理界面时，使用[已有集群流程](../install/existing-cluster.mdx)，不要删除现有项目后再重新创建。

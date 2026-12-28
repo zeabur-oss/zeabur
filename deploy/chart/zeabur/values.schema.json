@@ -226,18 +226,6 @@
       "additionalProperties": false,
       "properties": { "enabled": { "type": "boolean" } }
     },
-    "projectRules": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "reservedLoadBalancerPorts": {
-          "description": "Ports of the servers that a project's Service of type LoadBalancer can't open, besides the ones Kubernetes, K3s and SSH use.",
-          "type": "array",
-          "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
-        }
-      }
-    },
     "systemHosts": {
       "type": "object",
       "additionalProperties": false,

@@ -9,9 +9,8 @@
 //! project endpoints and the identity from `GET /whoami`. A read the cluster refuses is skipped
 //! with the rule the API names in `denied`; it is not a failure.
 //!
-//! `setup-rights` and `project-rules` read the cluster themselves: no page shows the
-//! `ClusterRoleBinding` of the chart's set-up Job, nor what the chart's admission policies would
-//! refuse now, so the API has no answer about them.
+//! The one exception is `setup-rights`, which reads the cluster itself: no page shows the
+//! `ClusterRoleBinding` of the chart's set-up Job, so the API has no answer about it.
 //!
 //! Only the Zeabur dashboard running in the cluster signs people in through Zeabur Identity. When
 //! the projects the person can see hold no Deployment with the chart's selector label, the Zeabur
@@ -28,8 +27,6 @@
 //! usage error is also 2.
 //!
 //! [nagios]: https://nagios-plugins.org/doc/guidelines.html
-
-mod project_rules;
 
 use std::collections::BTreeMap;
 use std::process::ExitCode;
@@ -264,7 +261,7 @@ async fn examine(
     );
     let zeabur_identity_namespace =
         format!("/api/v1/projects/{ZEABUR_IDENTITY_NAMESPACE}/namespace");
-    let (upgrades, capabilities, gaps, kinds, namespace, dashboard, setup, rules) = tokio::join!(
+    let (upgrades, capabilities, gaps, kinds, namespace, dashboard, setup) = tokio::join!(
         api.get::<Upgrades>("/api/v1/cluster/upgrades"),
         api.get::<CapabilityList>("/api/v1/cluster/capabilities"),
         api.get::<GapList>("/api/v1/cluster/gaps"),
@@ -272,7 +269,6 @@ async fn examine(
         api.get::<ProjectNamespace>(&zeabur_identity_namespace),
         zeabur_dashboard(api),
         setup_rights(cluster, kubectl),
-        project_rules::project_rules(cluster),
     );
     let client_kind = kinds.as_ref().ok().and_then(|list| {
         list.items
@@ -294,7 +290,6 @@ async fn examine(
         components(api, &capabilities).await,
         cluster_gaps(&gaps),
         setup,
-        rules,
     ];
     if dashboard == Some(false) {
         checks.extend(

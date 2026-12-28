@@ -3,51 +3,9 @@ title: 安全性
 description: 了解登录、机密、应用变更、终端和主机的权限及数据边界。
 ---
 
-把同事设为**开发者**之前，先检查项目里有哪些机密变量和 ServiceAccount，因为开发者全都能用。打开**服务器终端**就等于获得整台主机的 root 权限。
+把同事设为**开发者**之前，先检查项目里有哪些 Secret 和 ServiceAccount：开发者都能访问。打开**服务器终端**就等于获得整台主机的 root 权限。Zeabur 开源版沿用 Kubernetes 的身份和准入规则，下面按功能说明各类访问的范围。
 
 角色对照见[权限](./permissions.mdx)，安装配置见[在已有集群中安装](../install/existing-cluster.mdx)。
-
-## 项目保证什么
-
-项目成员只有管理员授予的权限，也只能看到管理员允许的数据。其他项目的机密变量、日志、用量和文件，角色以外的权限，以及 Zeabur 开源版和 Zeabur Identity 的域名，成员都无法访问或使用。如果你找到绕过的方法，那就是漏洞，请[私下报告](#私下报告漏洞)。
-
-**开发者**在自己的项目里始终可以：
-
-- 读取和修改所有机密变量。
-- 用项目里任何一个 ServiceAccount 运行服务，并获得管理员授予这个账号的权限。
-
-下面这些情况，项目无法防范：
-
-- **互不信任的人**。请使用不同的集群。
-- **服务用光 CPU、内存或磁盘容量**。所有项目共用服务器。
-- **容器通过内核或容器运行时逃逸到服务器**。新项目只应用 Pod Security 的 `baseline` 级别。
-- **两个项目使用同一个域名**。见[项目之间的域名](#项目之间的域名)。
-- **管理员账号或 Zeabur 开源版本身被人控制**。见[登录与凭证](#登录与凭证)。
-
-### 项目里的对象有哪些规则
-
-Kubernetes 的角色只能允许或拒绝整类对象。Chart 另外安装了准入策略，检查对象的具体配置。凡是带有 `zeabur.com/project` 标签的 Namespace 都适用，数据库 operator 在其中创建的对象也一样。
-
-| 对象 | 项目里不能使用 |
-|---|---|
-| Service | `externalIPs`、服务器自己在用的负载均衡器端口（例如 `22` 或 `6443`）、`svccontroller.k3s.cattle.io` 开头的 annotation，以及其他 Namespace 的 Traefik 配置 |
-| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 开源版不认识的类型，以及其他 Namespace 的对象名称。错误页面只能来自同一个 Namespace 的 Service |
-| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 选项、指向 Service 以外对象的 HTTPRoute、没有 host 的规则，以及 Zeabur 开源版和 Zeabur Identity 的域名（写在 cert-manager 的 annotation 里也不行） |
-| Traefik Middleware 的名称，以及路由指向的 Service 名称 | Traefik 会和其他 Namespace 混淆的名称。例如有 `shop-staging` 项目时，`shop` 项目不能使用 `staging-` 开头的名称 |
-| Pod 和工作负载 | `system-` 开头的 PriorityClass |
-| SeaweedFS 的存储桶和访问密钥 | 其他 Namespace 的对象存储 |
-
-成员需要其中一项时，可以请管理员创建。域名规则对管理员也有效。
-
-#### 策略安装前已有的对象
-
-策略安装前就在项目里的对象会继续运行，成员也还能修改这些对象的其他配置。之后才创建 `shop-staging` 这类项目时，原来的名称也一样能继续使用。安装或升级 chart 后，请管理员检查一次：
-
-1. 运行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。`project-rules` 这一项会列出每个对象，以及策略现在不接受的配置。
-2. 向项目成员确认这个对象的用途。项目确实需要那项配置时，保持原样即可。
-3. 不需要的话，就移除那项配置或删除对象。移除之后，成员无法自己加回去。
-
-服务器还有其他端口要保留时，加到 chart 的 `projectRules.reservedLoadBalancerPorts`。
 
 ## 登录与凭证
 
@@ -183,7 +141,7 @@ Pod Security 不管理网络，项目之间的连接见下一节。
 
 ## 项目之间的网络
 
-新项目只接受自己的服务和集群组件的连接。服务出问题或遭到入侵时，无法连接其他项目的服务。
+Zeabur 开源版的信任范围是整个集群：能登录的人都是可信用户，Zeabur 开源版没有团队的概念。要隔开互不信任的用户，就使用不同的集群。项目之间的网络隔离是为了减少意外：服务出问题或遭到入侵时，不会直接连接其他项目。
 
 ### 新项目里有什么
 
@@ -262,6 +220,10 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 ### 项目之间的域名
 
 同一集群内，项目之间不会相互保护域名。两个项目可以配置同一个域名，Traefik 会合并这些路由，请求可能发往另一个项目的服务。需要隔开的团队应使用不同的集群。
+
+### 使用外部 IP 的 Service
+
+Service 设置 `externalIPs` 后，可以截走原本发往其他地址的流量，包括其他项目的流量。用 Zeatend 安装的 K3s 和 RKE2 集群会拒绝新增这项设置。其他集群请在 kube-apiserver 中开启准入插件 [`DenyServiceExternalIPs`](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#denyserviceexternalips)。
 
 ## 终端
 
@@ -399,10 +361,8 @@ RKE2 需要把路径中的 `k3s` 换成 `rke2`。`watch` 开始时记录一条 `
 - 不能使用涵盖这些域名的通配符域名。例如 Zeabur 开源版使用 `zeabur.example.com` 时，策略会阻止 `*.example.com`。
 - Ingress 的每条规则都必须填写 `host`，HTTPRoute 至少要有一个 `hostnames`。路由未填写域名时，会接收每个域名的请求，包括 Zeabur 开源版的域名。
 - Ingress 不能设置 `spec.defaultBackend`。默认后端会接收所有没有规则的域名的请求。
-- cert-manager 的 `cert-manager.io/alt-names` 和 `cert-manager.io/common-name` annotation 也不能填写这些域名。
-- 路径不能包含反引号或双引号，HTTPRoute 匹配的请求头和查询参数也一样。`traefik.ingress.kubernetes.io/router.pathmatcher` annotation 只能是 `Path`、`PathPrefix` 或 `PathRegexp`。
 
-策略直接读取这两个 Namespace 的路由，Zeabur 开源版或 Zeabur Identity 更换域名时，不用修改策略。带有 `zeabur.com/platform: "true"` 标签的 Namespace 可以不填写域名，但同样不能使用 Zeabur 开源版和 Zeabur Identity 的域名。更新时如果没有改动 `spec` 和上面这些 annotation，策略就不检查。管理员也受这条策略限制。
+策略直接读取这两个 Namespace 的路由，Zeabur 开源版或 Zeabur Identity 更换域名时，不用修改策略。带有 `zeabur.com/platform: "true"` 标签的 Namespace 可以不填写域名，但同样不能使用 Zeabur 开源版和 Zeabur Identity 的域名。只修改标签或 annotation、未改动 `spec` 的更新不检查。管理员也受这条策略限制。
 
 策略只在写入时检查，安装前已有的路由会保留。使用以下命令找出使用 Zeabur 开源版域名或未填写域名的 Ingress，再自行处理：
 
@@ -441,8 +401,6 @@ kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
 ```
 
 `zeabur-system-hosts-zeabur-identity` 的修改方式相同。开启 `httpRoute.enabled` 时，也要检查 `zeabur-system-hosts-httproutes-zeabur`。
-
-卸载 chart 再重新安装，或把策略关闭再打开之后，请在每台控制平面服务器上重启 kube-apiserver。K3s 的命令是 `sudo systemctl restart k3s`。重启之前，策略可能保护不到 Zeabur 开源版和 Zeabur Identity 的域名。需要重启时，[`zeaburctl doctor`](./zeaburctl.mdx#doctor) 的 `project-rules` 会告诉你。
 
 ## 私下报告漏洞
 

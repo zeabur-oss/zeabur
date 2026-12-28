@@ -7,8 +7,6 @@ skipped  components
          fix: Ask a cluster administrator for access, or use an account that has it.
 ok       cluster-gaps
 ok       setup-rights
-skipped  project-rules
-         skipped: the chart's policies for projects are not installed
 ok       zeabur-identity-installed
          identity.zeabur.com serves OAuthClient, User
          namespace zeabur-identity exists

@@ -104,7 +104,7 @@ Check that database and backup operators are still running, then check backup re
 
 ## Member permissions and admission policies
 
-Uninstalling the chart removes `zeabur-member`, the aggregated ClusterRoles for projects, their rule sets, and the `zeabur-project-*` ValidatingAdmissionPolicies and their bindings.
+Uninstalling the chart removes `zeabur-member`, the aggregated ClusterRoles for projects, their rule sets, and the `zeabur-project-namespace` and `zeabur-project-middlewares` ValidatingAdmissionPolicies and their bindings.
 
 The chart also removes the `zeabur-system-hosts` policy and its bindings, so nothing stops a project from using Zeabur OSS's or Zeabur Identity's domain afterward. See [Zeabur OSS and Zeabur Identity domains](../reference/security.mdx#domains-for-zeabur-oss-and-zeabur-identity).
 
@@ -223,4 +223,4 @@ To remove only a node that joined the cluster, follow [Remove a node](../cluster
 - A service URL stops working after removal: Compare the Ingress or HTTPRoute, ingress controller, Gateway, certificates, and backend replicas. Check that you haven't deleted shared dependencies.
 - Members can't make changes, but services work: The chart's member roles have been removed, so the bindings that stay give no permissions. Grant permissions again through replacement RBAC.
 
-To reinstall the management interface, use the [existing cluster process](../install/existing-cluster.mdx). Don't delete and recreate existing projects. After the reinstall, restart kube-apiserver so that it reads the [domains of Zeabur OSS and Zeabur Identity](../reference/security.mdx#check-that-the-policy-still-blocks-requests) again.
+To reinstall the management interface, use the [existing cluster process](../install/existing-cluster.mdx). Don't delete and recreate existing projects.

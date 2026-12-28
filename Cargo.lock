@@ -4124,7 +4124,6 @@ dependencies = [
  "zeabur-api",
  "zeabur-catalog",
  "zeabur-core",
- "zeabur-graph",
  "zeabur-http",
  "zeabur-kube",
  "zeabur-local",

@@ -130,14 +130,6 @@ systemHosts:
   enabled: true
   namespaces: [zeabur-identity]
 
-# The ValidatingAdmissionPolicies zeabur-project-* (Kubernetes 1.30+): objects in a project can't ask
-# for what reaches beyond it, such as a port of the servers, a Traefik plugin or an object of
-# another namespace. Whoever may manage the namespace, such as a cluster administrator, still can.
-# `reservedLoadBalancerPorts`: more ports of your servers that a project can't open.
-projectRules:
-  enabled: true
-  reservedLoadBalancerPorts: []
-
 # The key that signs plan tokens. Empty `existingSecret`: the chart creates a Secret with a random
 # key on install and keeps it on upgrades. A new key only invalidates plans not yet applied.
 planKey:

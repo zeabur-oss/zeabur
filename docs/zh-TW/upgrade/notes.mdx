@@ -35,8 +35,6 @@ Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。[為 v0.4.0 調整元件和�
 
 移走伺服器上的副本前，Zeabur 開源版不再預測每個服務會受到什麼影響，改成列出這台伺服器上有什麼，並可以點**先試跑**讓 Kubernetes 檢查。除非你勾選，移走副本時也不再刪除暫存空間（`emptyDir`）。請看[要先移走副本再維護](../cluster/nodes.mdx#要先移走副本再維護)。
 
-Chart 新增了檢查專案物件的准入政策。成員不能再建立 `forwardAuth` 類型的 Traefik Middleware、帶有 `externalIPs` 的 Service 等物件，已經有的會繼續執行。升級後執行 `zeaburctl doctor` 列出這些物件，再依[政策安裝前就有的物件](../reference/security.mdx#政策安裝前就有的物件)處理。伺服器還有其他連接埠要保留時，加到 `projectRules.reservedLoadBalancerPorts`。
-
 ### 每個 GitHub 帳號的專案清單都要儲存一次
 
 只有用 GitHub App 部署私有儲存庫的叢集要做。開放 GitHub 儲存庫給專案時，現在認的是專案的 UID，不是名稱。完成下面的步驟之前，私有儲存庫的建置會停下來。開放給所有專案的帳號只要做第一步。

@@ -54,7 +54,7 @@ Chart 的 `memberRoles.enabled` 預設是 `true`，會建立：
 - `zeabur-project-viewer-rules`、`zeabur-project-developer-rules`、`zeabur-project-builds-read`、`zeabur-project-builds-write`：上面兩個角色實際的 verb 和 resource。檢視者看得到建置，開發者還能從 Git 部署和重新建置。
 - `zeabur-registry-client`：讀取 Kubernetes Service、列出 EndpointSlice，以及轉送連接埠。Zeabur 開源版只在建置用 registry 所在的 Namespace 綁定這個角色，讓 `zeaburctl up` 經由 kube-apiserver 推送映像檔，見[建置用 registry 裡的映像檔](#建置用-registry-裡的映像檔)。
 - `zeabur-project-namespace` ValidatingAdmissionPolicy 和對應的 binding：限制開發者能改 Namespace 的哪些欄位，需要 Kubernetes 1.30 以上。
-- `zeabur-project-services`、`zeabur-project-middlewares`、`zeabur-project-routes`、`zeabur-project-pods`、`zeabur-project-object-storage` 和 `zeabur-project-names` 政策和對應的 binding：擋下會影響到專案以外的設定，見[專案裡的物件有哪些規則](./security.mdx#專案裡的物件有哪些規則)。不要安裝的話，把 `projectRules.enabled` 設為 `false`。
+- `zeabur-project-middlewares` ValidatingAdmissionPolicy 和對應的 binding：開發者不能建立 `plugin` 和 `forwardAuth` 類型的 Traefik Middleware。Traefik 會用自己的權限執行這兩種，範圍是整個叢集。管理員仍然可以建立。
 
 Chart 本身不綁定任何人。管理員在 Zeabur 開源版邀請或變更成員時，Zeabur 開源版用管理員的權限建立：
 

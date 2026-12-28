@@ -202,8 +202,9 @@ zeabur-project-developer:
   - apiGroups: [gateway.networking.k8s.io]
     resources: [httproutes]
     verbs: [get, list, watch, create, update, patch, delete]
-  # Traefik reads a Middleware only from its own namespace (`allowCrossNamespace: false`), and the
-  # policy `zeabur-project-middlewares` accepts only the types that stay with the request.
+  # Traefik reads a Middleware only from its own namespace (`allowCrossNamespace: false`), so it
+  # changes only this project's routers. The policy `zeabur-project-middlewares` refuses the types
+  # that use Traefik's own rights.
   - apiGroups: [traefik.io]
     resources: [middlewares]
     verbs: [get, list, watch, create, update, patch, delete]

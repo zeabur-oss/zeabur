@@ -35,8 +35,6 @@ Deleting or stopping something now removes only what Zeabur OSS made for it. Two
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
 
-The chart adds admission policies for the objects in a project. A member can no longer create, for example, a Traefik Middleware of the type `forwardAuth` or a Service with `externalIPs`. What is already there keeps running. After the upgrade, run `zeaburctl doctor` to list it, then follow [Objects from before the policies](../reference/security.mdx#objects-from-before-the-policies). To reserve more ports of your servers, add them to `projectRules.reservedLoadBalancerPorts`.
-
 ### Save the projects of each GitHub account once
 
 Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step.

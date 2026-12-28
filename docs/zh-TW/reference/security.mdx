@@ -3,51 +3,9 @@ title: 安全性
 description: 了解登入、機密、變更套用、終端機與主機的權限及資料邊界。
 ---
 
-把同事設為**開發者**之前，先檢查專案裡有哪些機密變數和 ServiceAccount，因為開發者全都能用。開啟**伺服器終端機**等於取得整台主機的 root 權限。
+把同事設為**開發者**之前，先檢查專案裡有哪些 Secret 和 ServiceAccount：開發者都拿得到。開啟**伺服器終端機**等於取得整台主機的 root。Zeabur 開源版沿用 Kubernetes 的身分和准入規則，下面依功能說明每一種存取的範圍。
 
 角色對照見[權限](./permissions.mdx)，安裝設定見[在既有叢集安裝](../install/existing-cluster.mdx)。
-
-## 專案保證什麼
-
-專案成員只有管理員給的權限，也只看得到管理員給的資料。其他專案的機密變數、日誌、用量和檔案，角色以外的權限，以及 Zeabur 開源版和 Zeabur Identity 的網域，成員都碰不到。如果你找到繞過的方法，那就是漏洞，請[私下回報](#私下回報漏洞)。
-
-**開發者**在自己的專案裡一定能做這些事：
-
-- 讀取和修改所有機密變數。
-- 用專案裡任何一個 ServiceAccount 執行服務，並取得管理員給這個帳號的權限。
-
-下面這些情況，專案擋不住：
-
-- **彼此不信任的人**。請分成不同的叢集。
-- **服務用光 CPU、記憶體或磁碟容量**。所有專案共用伺服器。
-- **容器透過核心或容器執行環境逃逸到伺服器**。新專案只套用 Pod Security 的 `baseline` 等級。
-- **兩個專案用同一個網域**。見[專案之間的網域](#專案之間的網域)。
-- **管理員帳號或 Zeabur 開源版本身被人控制**。見[登入與認證資訊](#登入與認證資訊)。
-
-### 專案裡的物件有哪些規則
-
-Kubernetes 的角色只能允許或拒絕整類物件。Chart 另外安裝了准入政策，檢查物件的設定內容。凡是帶有 `zeabur.com/project` 標籤的 Namespace 都適用，資料庫 operator 在裡面建立的物件也一樣。
-
-| 物件 | 專案裡不能用 |
-|---|---|
-| Service | `externalIPs`、伺服器自己在用的負載平衡器連接埠（例如 `22` 或 `6443`）、`svccontroller.k3s.cattle.io` 開頭的 annotation，以及其他 Namespace 的 Traefik 設定 |
-| Traefik Middleware | `plugin`、`forwardAuth`、`rateLimit.redis`、Zeabur 開源版不認得的類型，以及其他 Namespace 的物件名稱。錯誤頁面只能來自同一個 Namespace 的 Service |
-| Ingress 和 HTTPRoute | 其他 Namespace 的 Middleware 和 TLS 選項、導向 Service 以外物件的 HTTPRoute、沒有 host 的規則，以及 Zeabur 開源版和 Zeabur Identity 的網域（寫在 cert-manager 的 annotation 裡也不行） |
-| Traefik Middleware 的名稱，以及路由導向的 Service 名稱 | Traefik 會和其他 Namespace 搞混的名稱。例如有 `shop-staging` 專案時，`shop` 專案不能用 `staging-` 開頭的名稱 |
-| Pod 和工作負載 | `system-` 開頭的 PriorityClass |
-| SeaweedFS 的儲存貯體和存取金鑰 | 其他 Namespace 的物件儲存 |
-
-成員需要其中一項時，可以請管理員建立。網域的規則對管理員也有效。
-
-#### 政策安裝前就有的物件
-
-政策安裝前就在專案裡的物件會繼續執行，成員也還能修改這些物件的其他設定。之後才建立 `shop-staging` 這類專案時，原本的名稱也一樣能繼續用。安裝或升級 chart 後，請管理員檢查一次：
-
-1. 執行 [`zeaburctl doctor`](./zeaburctl.mdx#doctor)。`project-rules` 這一項會列出每個物件，以及政策現在不接受的設定。
-2. 問專案成員這個物件的用途。專案真的需要那項設定時，保留原樣就好。
-3. 不需要的話，就移除那項設定或刪除物件。移除之後，成員無法自己加回去。
-
-伺服器還有其他連接埠要保留時，加到 chart 的 `projectRules.reservedLoadBalancerPorts`。
 
 ## 登入與認證資訊
 
@@ -183,7 +141,7 @@ Pod Security 不管網路，專案之間的連線見下一節。
 
 ## 專案之間的網路
 
-新專案只接受自己的服務和叢集元件的連線。服務出問題或被入侵時，連不到其他專案的服務。
+Zeabur 開源版的信任範圍是整個叢集：能登入的人都是可信任的使用者，Zeabur 開源版沒有團隊的概念。要把彼此不信任的人分開，就分成不同的叢集。專案之間的網路隔離是為了減少意外：一個服務出問題或被入侵時，不會直接連到別的專案。
 
 ### 新專案裡有什麼
 
@@ -262,6 +220,10 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 ### 專案之間的網域
 
 同一個叢集裡，專案之間不會互相保護網域。兩個專案可以設定同一個網域，Traefik 會把這些路由合併，請求可能送到另一個專案的服務。需要分開的團隊，就使用不同的叢集。
+
+### 使用外部 IP 的 Service
+
+Service 設定 `externalIPs` 後，可以接走原本要送到其他位址的流量，包括其他專案的流量。用 Zeatend 安裝的 K3s 和 RKE2 叢集會拒絕新增這項設定。其他叢集請在 kube-apiserver 開啟准入外掛 [`DenyServiceExternalIPs`](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#denyserviceexternalips)。
 
 ## 終端機
 
@@ -399,10 +361,8 @@ RKE2 把路徑裡的 `k3s` 換成 `rke2`。`watch` 開始時記一筆 `ResponseS
 - 不能用涵蓋這些網域的萬用網域。例如 Zeabur 開源版在 `zeabur.example.com` 時，政策會擋下 `*.example.com`。
 - Ingress 的每條規則都要寫 `host`，HTTPRoute 至少要有一個 `hostnames`。路由沒寫網域時，會接下每個網域的請求，包括 Zeabur 開源版的。
 - Ingress 不能設 `spec.defaultBackend`。預設後端會接下所有沒有規則的網域的請求。
-- cert-manager 的 `cert-manager.io/alt-names` 和 `cert-manager.io/common-name` annotation 也不能寫這些網域。
-- 路徑不能有反引號或雙引號，HTTPRoute 比對的標頭和查詢參數也一樣。`traefik.ingress.kubernetes.io/router.pathmatcher` annotation 只能是 `Path`、`PathPrefix` 或 `PathRegexp`。
 
-政策直接讀這兩個 Namespace 的路由，Zeabur 開源版或 Zeabur Identity 換網域時不用改政策。帶有 `zeabur.com/platform: "true"` 標籤的 Namespace 可以不寫網域，但一樣不能用 Zeabur 開源版和 Zeabur Identity 的網域。更新時如果沒動 `spec` 和上面這些 annotation，政策就不檢查。管理員也受這條政策限制。
+政策直接讀這兩個 Namespace 的路由，Zeabur 開源版或 Zeabur Identity 換網域時不用改政策。帶有 `zeabur.com/platform: "true"` 標籤的 Namespace 可以不寫網域，但一樣不能用 Zeabur 開源版和 Zeabur Identity 的網域。只改標籤或 annotation、沒動 `spec` 的更新不檢查。管理員也受這條政策限制。
 
 政策只在寫入時檢查，安裝前就有的路由會留著。用下面的指令找出用到 Zeabur 開源版網域或沒寫網域的 Ingress，再自己處理：
 
@@ -441,8 +401,6 @@ kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
 ```
 
 `zeabur-system-hosts-zeabur-identity` 的改法相同。開啟 `httpRoute.enabled` 時，也要檢查 `zeabur-system-hosts-httproutes-zeabur`。
-
-移除 chart 再裝回來，或把政策關掉再打開之後，請在每台控制平面伺服器重新啟動 kube-apiserver。K3s 的指令是 `sudo systemctl restart k3s`。重新啟動之前，政策可能保護不到 Zeabur 開源版和 Zeabur Identity 的網域。需要重新啟動時，[`zeaburctl doctor`](./zeaburctl.mdx#doctor) 的 `project-rules` 會告訴你。
 
 ## 私下回報漏洞
 
