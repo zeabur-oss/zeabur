@@ -788,6 +788,7 @@ mod tests {
     /// What helm-controller and cert-manager do once the chart is written: the Job completes,
     /// the CRDs and the Deployments come.
     fn chart_installed(cluster: &MemoryCluster) {
+        deployed(cluster, "cert-manager", "cert-manager");
         let mut chart = dynamic(cluster, "HelmChart", "cert-manager").unwrap();
         chart["status"] = json!({"jobName": "helm-install-cert-manager"});
         put(cluster, chart);
@@ -945,6 +946,9 @@ mod tests {
         issuers_registered(&cluster);
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(plan["done"], true, "{plan}");
+        progress_is(&plan, "done");
+        let (_, capabilities) = send(&app, "GET", "/api/v1/cluster/capabilities", None).await;
+        assert!(capabilities.get("unfinished").is_none(), "{capabilities}");
         assert!(
             plan["checks"]
                 .as_array()
@@ -971,6 +975,7 @@ mod tests {
         assert_eq!(applied["plan"]["done"], true, "{applied}");
         assert_eq!(applied["written"][0]["verb"], "delete", "{applied}");
         assert!(dynamic(&cluster, "HelmChart", "cert-manager").is_none());
+        remove_release(&cluster, "sh.helm.release.v1.cert-manager.v1");
         // The page reads the plan until the removal is done, also after the last object is gone.
         let (status, plan) = call(&app, "plan", "remove", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
@@ -1032,6 +1037,163 @@ mod tests {
             ns.deployments
                 .push(serde_json::from_value(deployment).unwrap());
         });
+    }
+
+    fn progress_is(plan: &Value, case: &str) {
+        let cases: BTreeMap<String, Value> =
+            serde_json::from_str(include_str!("../../../../fixtures/component-progress.json"))
+                .unwrap();
+        assert_eq!(plan.get("progress"), cases.get(case), "{case}");
+    }
+
+    #[tokio::test]
+    async fn evidence_unavailable_does_not_advance_an_install() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        let (_, plan) = call_for(&app, "tailscale-operator", "plan", "install", "").await;
+        progress_is(&plan, "needsInput");
+        let (_, applied) = call(&app, "apply", "install", &catalog_version()).await;
+        progress_is(&applied["plan"], "waiting");
+        chart_installed(&cluster);
+        let before = written_kinds(&cluster);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("secrets".to_owned());
+        });
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        progress_is(&plan, "releaseDenied");
+        assert!(plan.get("next").is_none());
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.clear();
+            s.forbidden_in_namespaces.insert("jobs.batch".to_owned());
+        });
+        let (status, problem) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            problem["denied"],
+            serde_json::from_str::<Value>(include_str!(
+                "../../../../fixtures/component-job-denied.json"
+            ))
+            .unwrap()
+        );
+        cluster.update(|s| s.forbidden_in_namespaces.clear());
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        progress_is(&plan, "interrupted");
+        assert_eq!(before, written_kinds(&cluster));
+    }
+
+    fn supports_retry(cluster: &MemoryCluster) {
+        let mut crd = config_crd(true);
+        crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"]
+            ["failurePolicy"] = json!({"enum":["abort","reinstall","retry"]});
+        put(cluster, crd);
+    }
+
+    #[tokio::test]
+    async fn changing_the_crd_makes_the_stopped_chart_writable_after_review() {
+        for (version, next) in [
+            ("v1.36.2+k3s1", "updateKubernetes"),
+            ("v1.36.2+rke2r1", "check"),
+            ("v1.36.2+kubesolo1", "check"),
+            ("v1.36.2", "check"),
+        ] {
+            let cluster = cluster();
+            cluster.update(|s| s.version = version.to_owned());
+            let app = app(&cluster, false);
+            call(&app, "apply", "install", &catalog_version()).await;
+            chart_failed(&cluster, &[(1, "failed", 1)], true);
+            let (_, plan) = call(&app, "plan", "install", "").await;
+            assert_eq!(plan["progress"]["next"], next);
+            progress_is(
+                &plan,
+                if next == "check" {
+                    "otherCluster"
+                } else {
+                    "abort"
+                },
+            );
+            assert!(plan.get("next").is_none());
+            supports_retry(&cluster);
+            let (_, review) = call(&app, "plan", "install", "").await;
+            assert_eq!(review["next"], "cert-manager/cert-manager", "{review}");
+            assert_eq!(review["progress"]["verdict"], "needsReview");
+            call(&app, "apply", "install", &catalog_version()).await;
+            assert_eq!(
+                dynamic(&cluster, "HelmChart", "cert-manager").unwrap()["spec"]["failurePolicy"],
+                "retry"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_release_is_not_a_wait_or_a_successful_job() {
+        let cluster = cluster();
+        supports_retry(&cluster);
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", &catalog_version()).await;
+        chart_failed(&cluster, &[(9, "deployed", 1), (10, "failed", 2)], true);
+        let before = written_kinds(&cluster);
+        let (_, capabilities) = send(&app, "GET", "/api/v1/cluster/capabilities", None).await;
+        assert_eq!(capabilities["unfinished"], json!(["cert-manager"]));
+        for (expected, verdict) in [
+            ("10", "failed"),
+            ("11", "failedAndTryingAgain"),
+            ("", "failed"),
+        ] {
+            cluster.update(|s| {
+                let job = s
+                    .objects
+                    .get_mut("kube-system")
+                    .unwrap()
+                    .jobs
+                    .first_mut()
+                    .unwrap();
+                job.spec = Some(
+                    serde_json::from_value(json!({"template":{"spec":{"containers":[{
+                        "name":"helm","env":[{"name":"EXPECTED_RELEASE_REVISION","value":expected}]
+                    }]}}}))
+                    .unwrap(),
+                );
+                job.status = Some(
+                    serde_json::from_value(if expected.is_empty() {
+                        json!({"conditions":[{"type":"Complete","status":"True"}]})
+                    } else {
+                        json!({"active":1,"startTime":"2030-01-01T00:01:00Z"})
+                    })
+                    .unwrap(),
+                );
+            });
+            let (_, plan) = call(&app, "plan", "install", "").await;
+            assert_eq!(plan["progress"]["verdict"], verdict);
+            progress_is(
+                &plan,
+                match expected {
+                    "10" => "sameRevision",
+                    "11" => "retry",
+                    _ => "completedJob",
+                },
+            );
+            assert_eq!(plan["progress"]["next"], "changeSettings");
+            assert_eq!(written_kinds(&cluster), before);
+        }
+        deployed(&cluster, "cert-manager", "cert-manager");
+        cluster.update(|s| {
+            s.dynamic.retain(|o| {
+                o.metadata.name.as_deref() != Some("sh.helm.release.v1.cert-manager.v10")
+            });
+            let job = s
+                .objects
+                .get_mut("kube-system")
+                .unwrap()
+                .jobs
+                .first_mut()
+                .unwrap();
+            job.status = Some(
+                serde_json::from_value(json!({"active":1,"startTime":"2030-01-01T00:01:00Z"}))
+                    .unwrap(),
+            );
+        });
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        progress_is(&plan, "running");
     }
 
     #[tokio::test]
@@ -1098,10 +1260,22 @@ mod tests {
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(diagnosis(&plan), "fieldConflict");
         cluster.update(|s| {
+            s.logs.insert(
+                "kube-system/current".to_owned(),
+                "no chart version found for private-version".to_owned(),
+            );
+        });
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(diagnosis(&plan), "chartNotFound");
+        assert_eq!(plan["progress"]["cause"], "chartNotFound");
+        assert!(plan.get("next").is_none());
+        cluster.update(|s| {
             s.forbidden_in_namespaces.insert("pods/log".to_owned());
         });
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(diagnosis(&plan), "unreadable");
+        assert_eq!(plan["progress"]["unreadable"], json!(["log"]));
+        progress_is(&plan, "logDenied");
     }
 
     #[tokio::test]
@@ -2190,6 +2364,7 @@ mod tests {
 
         let restarted = app(&cluster, false);
         let (_, plan) = call(&restarted, "plan", "install", "").await;
+        progress_is(&plan, "lostAnswer");
         assert_eq!(plan["next"], "cert-manager/cert-manager");
         let (status, applied) = call(&restarted, "apply", "install", &catalog_version()).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -2926,8 +3101,23 @@ mod tests {
         assert_eq!(values["deployment"], Value::Null);
     }
 
+    fn remove_release(cluster: &MemoryCluster, name: &str) {
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some(name));
+        });
+    }
+
+    fn deployed(cluster: &MemoryCluster, namespace: &str, name: &str) {
+        put(
+            cluster,
+            json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":format!("sh.helm.release.v1.{name}.v1"),"namespace":namespace,"labels":{"owner":"helm","name":name,"status":"deployed","version":"1"}}}),
+        );
+    }
+
     /// helm-controller installs the packaged Traefik with its config, after Zeabur's writes.
     fn traefik_installed(cluster: &MemoryCluster) {
+        deployed(cluster, "kube-system", "traefik");
         let mut chart = dynamic(cluster, "HelmChart", "traefik").unwrap();
         chart["status"] = json!({"jobName": "helm-install-traefik"});
         put(cluster, chart);

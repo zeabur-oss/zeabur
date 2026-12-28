@@ -67,7 +67,14 @@ describe("the installed components", () => {
     expect(words([capability("databases", ["moco"], [left])], [])).toEqual([])
   })
 
-  test("what this tab does to a component is its state", () => {
+  test("a refused plan leaves the installation unread even when its workloads are healthy", () => {
+    const capabilities = [capability("image-updates", ["keel"], [installation("keel")])]
+    expect(words(capabilities, [{ component: "keel" }], [["keel", "unread"]])).toEqual([
+      ["keel", "unread", "warn"],
+    ])
+  })
+
+  test("the observed verdict survives a drawer close", () => {
     const capabilities = [
       capability("image-updates", ["keel"]),
       capability("config-reload", ["reloader"], [installation("reloader")]),
@@ -78,9 +85,9 @@ describe("the installed components", () => {
         capabilities,
         [{ component: "reloader" }],
         [
-          ["keel", { action: "install", state: "running" }],
-          ["reloader", { action: "remove", state: "running" }],
-          ["moco", { action: "install", state: "stopped" }],
+          ["keel", { action: "install", verdict: "running" }],
+          ["reloader", { action: "remove", verdict: "running" }],
+          ["moco", { action: "install", verdict: "failed" }],
         ],
       ),
     ).toEqual([
@@ -115,4 +122,28 @@ test("a component without a measurement adds nothing to the idle memory", () => 
     new Map(),
   )
   expect(idleMemory(entries)).toBe(50)
+})
+
+test("a removal receipt cannot put a component back in the installed list", () => {
+  const empty = [capability("metrics", ["keel"])]
+  expect(words(empty, [], [["keel", { action: "remove", verdict: "done" }]])).toEqual([])
+})
+
+test("a completed install supersedes the old incomplete state until capabilities refresh", () => {
+  const old = installation("keel", { unstarted: ["keel/chart"] })
+  expect(
+    words(
+      [capability("metrics", ["keel"], [old])],
+      [],
+      [["keel", { action: "install", verdict: "done" }]],
+    ),
+  ).toEqual([["keel", "installed", "idle"]])
+})
+
+test("a completed install still shows that its workload stopped later", () => {
+  const down = { kind: "Deployment", name: "keel" } as Schemas.ObjectReference
+  const list = [capability("metrics", ["keel"], [installation("keel")])]
+  const done: [string, Job][] = [["keel", { action: "install", verdict: "done" }]]
+  expect(words(list, [{ component: "keel", down }], done)).toEqual([["keel", "down", "fail"]])
+  expect(words(list, [{ component: "keel" }], done)).toEqual([["keel", "running", "ok"]])
 })

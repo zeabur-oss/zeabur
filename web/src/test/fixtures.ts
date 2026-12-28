@@ -297,6 +297,7 @@ export const componentPlan = (
 ): Schemas.ComponentPlan => ({
   action: "install",
   catalogVersion: "v1",
+  progress: { component: "keel", action: "install", verdict: "needsReview", next: "review" },
   checks: [],
   components: [],
   done: false,

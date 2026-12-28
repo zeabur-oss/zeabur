@@ -20,7 +20,10 @@ test("an install writes a step once, and then only reads what it waits for", asy
   expect(written).toContainEqual(expect.objectContaining({ kind: "HelmChart", name: "keda" }))
   const step = plan.steps[0]
   expect(step).toMatchObject({ state: "waiting", waitsFor: { kind: "HelmChart" } })
-  await expect(drawer.getByText("Installing keda").first()).toBeVisible()
+  await expect(drawer.getByText("Waiting for KEDA to be ready").first()).toBeVisible()
+  await expect(drawer.getByText(/kube-system\/keda/)).toBeHidden()
+  await drawer.getByRole("button", { name: "Details", exact: true }).click()
+  await expect(drawer.getByText(/kube-system\/keda/).first()).toBeVisible()
 
   // No helm-controller runs in the demo. Each poll must find the same pending chart.
   const polls: Response[] = []

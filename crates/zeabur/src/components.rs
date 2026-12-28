@@ -19,9 +19,9 @@ use serde::de::DeserializeOwned;
 use tokio::time::Instant;
 use tower::ServiceExt as _;
 use zeabur_api::access::SingleCluster;
+use zeabur_api::cluster::components::progress::Verdict;
 use zeabur_api::cluster::components::{
     ComponentAction, ComponentApplied, ComponentPlan, ComponentRequest, ComponentStepRequest,
-    StepState,
 };
 use zeabur_api::views::CapabilityList;
 use zeabur_catalog::InstallSource;
@@ -209,41 +209,53 @@ fn installed_by_other(capabilities: &CapabilityList, id: &str) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 enum Progress {
     Ready,
-    /// The first step or check that will not get ready without a change, and why.
+    /// The step or check that will not get ready without a change, and why.
     Failed(String),
-    /// The first step or check that is not ready.
+    /// The step or check that is not ready.
     Waiting(String),
 }
 
+/// What the server's verdict means for a wait with no person to answer it.
 fn progress(plan: &ComponentPlan) -> Progress {
-    if let Some(problem) = plan.releases.iter().find_map(|r| r.problems.first()) {
-        return Progress::Failed(problem.detail.clone());
-    }
-    if plan.done {
-        return Progress::Ready;
-    }
-    let steps = plan
-        .steps
-        .iter()
-        .map(|s| (&s.release, s.state, s.message.as_deref()));
-    let checks = plan
+    let at = &plan.progress;
+    let current = plan
         .checks
         .iter()
-        .map(|c| (&c.name, c.state, c.message.as_deref().or(Some(&c.advice))));
-    let mut waiting = None;
-    for (name, state, message) in steps.chain(checks) {
-        match state {
-            StepState::Ready => {}
-            StepState::Failed => {
-                let message = message.map_or_else(String::new, |m| format!(": {m}"));
-                return Progress::Failed(format!("{name} failed{message}"));
-            }
-            StepState::Pending | StepState::Waiting => {
-                waiting.get_or_insert_with(|| name.clone());
+        .find(|c| at.check == Some(format!("{}/{}", c.component, c.name)))
+        .map(|c| (&c.name, c.message.as_ref().or(Some(&c.advice))))
+        .or_else(|| {
+            let step = plan
+                .steps
+                .iter()
+                .find(|s| at.step.as_ref() == Some(&s.id))?;
+            Some((&step.release, step.message.as_ref()))
+        });
+    let name = current.map_or(&at.component, |(name, _)| name);
+    match at.verdict {
+        Verdict::Done => Progress::Ready,
+        Verdict::NeedsInput => Progress::Failed(
+            plan.releases
+                .iter()
+                .find_map(|r| r.problems.first())
+                .map_or_else(
+                    || format!("{name} needs settings"),
+                    |problem| problem.detail.clone(),
+                ),
+        ),
+        Verdict::Failed | Verdict::FailedAndTryingAgain => {
+            let why = current.and_then(|(_, message)| message);
+            let why = why.map_or_else(String::new, |m| format!(": {m}"));
+            let failed = format!("{name} failed{why}");
+            if at.continues {
+                Progress::Waiting(failed)
+            } else {
+                Progress::Failed(failed)
             }
         }
+        Verdict::Running | Verdict::Waiting | Verdict::NeedsReview | Verdict::ResultUnknown => {
+            Progress::Waiting(name.clone())
+        }
     }
-    Progress::Waiting(waiting.unwrap_or_default())
 }
 
 fn describe(problem: Box<Problem>) -> String {
@@ -324,25 +336,20 @@ mod tests {
 
     use super::*;
 
-    fn plan(done: bool, steps: &[(&str, &str)], checks: &[(&str, &str)]) -> ComponentPlan {
-        let steps: Vec<_> = steps
-            .iter()
-            .map(|(release, state)| {
-                json!({"id": format!("cert-manager/{release}"), "component": "cert-manager",
-                       "release": release, "state": state,
-                       "message": "image pull failed", "writes": []})
-            })
-            .collect();
-        let checks: Vec<_> = checks
-            .iter()
-            .map(|(name, state)| {
-                json!({"component": "cert-manager", "name": name, "state": state,
-                       "advice": "look at the pods", "timeoutSeconds": 300})
-            })
-            .collect();
+    fn plan(progress: &serde_json::Value) -> ComponentPlan {
+        let mut at = json!({"component": "cert-manager", "action": "install"});
+        at.as_object_mut()
+            .unwrap()
+            .extend(progress.as_object().unwrap().clone());
         serde_json::from_value(json!({
             "action": "install", "catalogVersion": "0.6.1", "components": ["cert-manager"],
-            "steps": steps, "checks": checks, "warnings": [], "forms": {}, "releases": [], "secrets": [], "leftovers": [], "done": done,
+            "steps": [{"id": "cert-manager/issuers", "component": "cert-manager",
+                       "release": "issuers", "state": "waiting",
+                       "message": "image pull failed", "writes": []}],
+            "checks": [{"component": "cert-manager", "name": "pods", "state": "waiting",
+                        "advice": "look at the pods", "timeoutSeconds": 300}],
+            "warnings": [], "forms": {}, "releases": [], "secrets": [], "leftovers": [],
+            "done": false, "progress": at,
         }))
         .unwrap()
     }
@@ -363,7 +370,7 @@ mod tests {
 
     #[test]
     fn a_blocked_upgrade_reports_the_reason_instead_of_waiting() {
-        let mut blocked = plan(false, &[("velero", "pending")], &[]);
+        let mut blocked = plan(&json!({"verdict": "needsInput", "step": "cert-manager/issuers"}));
         blocked.releases.push(serde_json::from_value(json!({
             "component":"velero","settingsVersion": null, "release":"velero","patches":{},"inline":false,
             "catalog":{},"layer":{},"generated":[],"write":false,
@@ -376,33 +383,47 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_is_ready_only_when_it_is_done() {
-        let done = plan(true, &[("cert-manager", "ready")], &[("pods", "ready")]);
-        assert_eq!(progress(&done), Progress::Ready);
+    fn a_finished_install_is_ready() {
+        assert_eq!(
+            progress(&plan(&json!({"verdict": "done"}))),
+            Progress::Ready
+        );
     }
 
     #[test]
-    fn the_first_step_or_check_that_is_not_ready_is_what_it_waits_for() {
-        let waiting = plan(
-            false,
-            &[("crds", "ready"), ("cert-manager", "waiting")],
-            &[("pods", "pending")],
-        );
-        assert_eq!(progress(&waiting), Progress::Waiting("cert-manager".into()));
-        let checking = plan(false, &[("crds", "ready")], &[("pods", "waiting")]);
-        assert_eq!(progress(&checking), Progress::Waiting("pods".into()));
+    fn it_waits_for_the_step_or_check_that_the_server_names() {
+        for verdict in ["running", "waiting", "needsReview", "resultUnknown"] {
+            let step = plan(&json!({"verdict": verdict, "step": "cert-manager/issuers"}));
+            assert_eq!(progress(&step), Progress::Waiting("issuers".into()));
+        }
+        let check = plan(&json!({"verdict": "waiting", "check": "cert-manager/pods"}));
+        assert_eq!(progress(&check), Progress::Waiting("pods".into()));
+    }
+
+    #[test]
+    fn a_failure_that_k3s_tries_again_does_not_stop_the_wait() {
+        for verdict in ["failed", "failedAndTryingAgain"] {
+            let retrying = plan(
+                &json!({"verdict": verdict, "step": "cert-manager/issuers", "continues": true}),
+            );
+            assert_eq!(
+                progress(&retrying),
+                Progress::Waiting("issuers failed: image pull failed".into())
+            );
+        }
     }
 
     #[test]
     fn a_failed_step_or_check_stops_the_wait_and_says_why() {
-        let step = plan(false, &[("cert-manager", "failed")], &[]);
+        let step = plan(&json!({"verdict": "failed", "step": "cert-manager/issuers"}));
         assert_eq!(
             progress(&step),
-            Progress::Failed("cert-manager failed: image pull failed".into())
+            Progress::Failed("issuers failed: image pull failed".into())
         );
-        let check = plan(false, &[("cert-manager", "ready")], &[("pods", "failed")]);
-        assert!(
-            matches!(progress(&check), Progress::Failed(why) if why.starts_with("pods failed"))
+        let check = plan(&json!({"verdict": "failed", "check": "cert-manager/pods"}));
+        assert_eq!(
+            progress(&check),
+            Progress::Failed("pods failed: look at the pods".into())
         );
     }
 

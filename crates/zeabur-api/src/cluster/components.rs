@@ -143,6 +143,8 @@ use crate::writes::after;
 )]
 type ChartValue = Value;
 
+pub mod progress;
+use progress::{ComponentProgress, Evidence, Observation};
 mod settings;
 
 const WHAT: &str = "installing components";
@@ -441,7 +443,7 @@ pub struct ChartJob {
 #[serde(rename_all = "camelCase")]
 pub struct HelmRecord {
     /// The revision (`version` label).
-    pub revision: u32,
+    pub revision: u64,
     /// Helm's status, such as `deployed` or `failed` (`status` label).
     pub status: String,
     /// When Helm last wrote the record: its `modifiedAt` label, else `createdAt`.
@@ -649,6 +651,8 @@ pub struct ComponentSecret {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentPlan {
+    /// The safe summary for the page and terminal.
+    pub progress: ComponentProgress,
     /// Install or remove.
     pub action: ComponentAction,
     /// The catalog release it is made from; send it to `apply`.
@@ -1087,7 +1091,7 @@ impl World {
         let (snapshot, _) = super::catalog::read(state).await?;
         let facts = engine::facts::facts(&PersonCluster::new(cluster))
             .await
-            .map_err(|e| read_problem(e, "the cluster's installed components"))?;
+            .map_err(super::facts_problem)?;
         if !facts
             .served
             .iter()
@@ -1140,7 +1144,10 @@ impl World {
         let downloads = world.downloads(action, id).map_err(plan_problem)?;
         let manifests = self.catalog.manifests(downloads).await?;
         let reads = Reads::default();
-        let person = PersonCluster::new(cluster).recording(&reads);
+        let denied = std::sync::Mutex::default();
+        let person = PersonCluster::new(cluster)
+            .recording(&reads)
+            .track_denials(&denied);
         let mut asked = Request {
             action,
             component: id,
@@ -1149,7 +1156,18 @@ impl World {
             take_over: &[],
         };
         let mut random = zeabur::fill_random;
-        let failed = |error| settings::plan_error(self, request, &reads, error);
+        let failed = |error| {
+            let mut problem = settings::plan_error(self, request, &reads, error);
+            if problem.0.kind == Kind::Forbidden
+                && let Some(read) = denied
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+            {
+                problem.0.deny(read);
+            }
+            problem
+        };
         let mut plan = world
             .plan(&person, &asked, &mut random)
             .await
@@ -1172,7 +1190,14 @@ impl World {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let releases = settings::checked(self, &plan, &reads, request, reviewed)?;
         let view = self
-            .view(cluster, request.action, &plan, releases, &conflicts, &taken)
+            .view(
+                cluster,
+                ComponentProgress::new(id, request.action),
+                &plan,
+                releases,
+                &conflicts,
+                &taken,
+            )
             .await?;
         Ok(Planned { view, plan, reads })
     }
@@ -1180,12 +1205,13 @@ impl World {
     async fn view(
         &self,
         cluster: &dyn Cluster,
-        action: ComponentAction,
+        progress: ComponentProgress,
         plan: &Plan,
         mut releases: Vec<ComponentRelease>,
         conflicts: &Conflicts,
         taken: &[Place],
     ) -> Result<ComponentPlan, ApiError> {
+        let action = progress.action;
         let mut warnings: Vec<ComponentWarning> = plan
             .warnings
             .iter()
@@ -1204,6 +1230,7 @@ impl World {
             }
         }
         let mut view = ComponentPlan {
+            progress,
             action,
             catalog_version: self.snapshot.index.catalog.version.clone(),
             components: plan.components.clone(),
@@ -1222,18 +1249,35 @@ impl World {
             done: plan.done,
             next: None,
         };
-        // A step whose fields another manager owns is failed here and pending in the engine's
-        // plan.
-        view.next = (view.steps.iter())
-            .find(|step| step.state != StepState::Ready)
-            .filter(|step| step.state == StepState::Pending && !plan.held && plan.missing.is_none())
-            .filter(|_| view.releases.iter().all(|r| r.problems.is_empty()))
-            .map(|step| step.id.clone());
-        for (step, shown) in plan.steps.iter().zip(&mut view.steps) {
-            if matches!(step.progress, Progress::Failed(_)) {
-                shown.chart = chart_of(cluster, step).await?;
+        let mut observed = None;
+        if action == ComponentAction::Install {
+            for (step, shown) in plan.steps.iter().zip(&mut view.steps) {
+                if step.progress == Progress::Pending {
+                    break;
+                }
+                if let Some((state, evidence)) = chart_of(cluster, step).await? {
+                    if evidence.unconfirmed {
+                        shown.state = StepState::Waiting;
+                        shown.waits_for.clone_from(&evidence.job);
+                    }
+                    if shown.state != StepState::Ready {
+                        shown.chart = Some(state);
+                        observed = Some(evidence);
+                    }
+                }
+                if shown.state != StepState::Ready {
+                    break;
+                }
             }
         }
+        progress::summarize(
+            &mut view,
+            plan.held,
+            plan.missing.is_some(),
+            &self.facts,
+            observed,
+        );
+        view.done = view.progress.verdict == progress::Verdict::Done;
         Ok(view)
     }
 }
@@ -1523,13 +1567,63 @@ fn step_view(id: String, step: &StepPlan, conflicts: &Conflicts, taken: &[Place]
     }
 }
 
+fn release_namespace<'a>(chart: &'a HelmChart, namespace: &'a str) -> &'a str {
+    chart
+        .spec
+        .target_namespace
+        .as_deref()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(namespace)
+}
+
+/// Detection also calls a failed release "running". Check only the charts Zeabur wrote.
+pub(super) async fn unfinished(
+    cluster: &dyn Cluster,
+    written: BTreeMap<String, String>,
+) -> BTreeSet<String> {
+    let ns = Some(engine::objects::CHART_NAMESPACE);
+    let secrets = ResourceRef::of::<Secret>();
+    let (Ok(charts), Ok(jobs), Ok(records)) = futures_util::join!(
+        cluster.list::<HelmChart>(ns),
+        cluster.list::<Job>(ns),
+        cluster.list_labelled(&secrets, None, "owner", "helm")
+    ) else {
+        return written.into_values().collect();
+    };
+    let mut pending = BTreeSet::new();
+    for chart in charts {
+        let Some(name) = chart.metadata.name.as_deref() else {
+            continue;
+        };
+        let namespace = engine::objects::CHART_NAMESPACE;
+        let Some(id) = written.get(&format!("{namespace}/{name}")) else {
+            continue;
+        };
+        let target = release_namespace(&chart, namespace);
+        let job = chart
+            .status
+            .as_ref()
+            .and_then(|s| s.job_name.as_ref())
+            .and_then(|n| jobs.iter().find(|j| j.metadata.name.as_ref() == Some(n)));
+        if job.is_none_or(|j| readiness::job(j).reason != readiness::Reason::JobComplete)
+            || latest(name, target, &records).is_none_or(|r| r.status != "deployed")
+        {
+            pending.insert(id.clone());
+        }
+    }
+    pending
+}
+
 /// The [`ChartState`] of the chart a step writes, or of the chart a `HelmChartConfig` of the step
 /// changes; `None` when the step has neither or the chart is gone. helm-controller runs the Job in
 /// the chart's namespace and finds the release by the chart's name, in `spec.targetNamespace` or
 /// else the chart's namespace [helm-controller-chart].
 ///
 /// [helm-controller-chart]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/controllers/chart/chart.go#L705-L712
-async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<ChartState>, ApiError> {
+async fn chart_of(
+    cluster: &dyn Cluster,
+    step: &StepPlan,
+) -> Result<Option<(ChartState, Observation)>, ApiError> {
     let Some((namespace, name)) = step
         .writes
         .iter()
@@ -1541,36 +1635,73 @@ async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<Chart
     let Some(chart) = cluster
         .find::<HelmChart>(Some(namespace), name)
         .await
-        .map_err(|e| read_failed(e, &format!("HelmChart {name}")))?
+        .map_err(|e| {
+            crate::error::read_problem(
+                e,
+                &format!("HelmChart {name}"),
+                ResourceRef::of::<HelmChart>().got(Some(namespace), name),
+            )
+        })?
     else {
         return Ok(None);
     };
+    let target = release_namespace(&chart, namespace);
+    let mut evidence = Observation {
+        release: format!("{target}/{name}"),
+        ..Observation::default()
+    };
     let job = match chart.status.as_ref().and_then(|s| s.job_name.as_deref()) {
-        Some(job) => cluster
-            .find::<Job>(Some(namespace), job)
-            .await
-            .ok()
-            .flatten(),
+        Some(job) => {
+            evidence.job = Some(Awaited {
+                kind: "Job".to_owned(),
+                namespace: Some(namespace.to_owned()),
+                name: Some(job.to_owned()),
+                reason: None,
+            });
+            cluster
+                .find::<Job>(Some(namespace), job)
+                .await
+                .unwrap_or_else(|_| {
+                    evidence.unreadable.push(Evidence::Job);
+                    None
+                })
+        }
         None => None,
     };
-    let target = chart.spec.target_namespace.as_deref().unwrap_or(namespace);
+    evidence.expected = job
+        .as_ref()
+        .filter(|j| readiness::job(j).reason == readiness::Reason::JobRunning)
+        .and_then(|j| progress::helm_env(j, "EXPECTED_RELEASE_REVISION"))
+        .and_then(|s| s.parse().ok());
     let records = cluster
         .list_labelled(&ResourceRef::of::<Secret>(), Some(target), "owner", "helm")
         .await
-        .map_err(|e| read_failed(e, "Helm release records"))?;
-    let workloads = cluster
-        .namespace_workloads(target)
-        .await
-        .map_err(|e| read_failed(e, &format!("workloads of {target}")))?;
-    let mut state = chart_state(name, target, job.as_ref(), &records, &workloads);
+        .unwrap_or_else(|_| {
+            evidence.unreadable.push(Evidence::Release);
+            Vec::new()
+        });
+    let mut state = chart_state(name, target, job.as_ref(), &records);
+    let failed = state.release.as_ref().is_some_and(|r| r.status == "failed");
+    evidence.unconfirmed = step.progress == Progress::Ready
+        && (job.is_none()
+            || state
+                .release
+                .as_ref()
+                .is_none_or(|r| r.status != "deployed"));
+    if failed {
+        evidence.policy = policy_of(cluster, namespace, name, &chart, job.as_ref()).await;
+    }
+    if failed || matches!(step.progress, Progress::Failed(_)) {
+        match cluster.namespace_workloads(target).await {
+            Ok(workloads) => workload_state(&mut state, name, target, &workloads),
+            Err(_) => evidence.unreadable.push(Evidence::Workloads),
+        }
+    }
     if let (Some(job), Some(view)) = (&job, &mut state.job)
-        && job
-            .status
-            .iter()
-            .flat_map(|s| s.conditions.iter().flatten())
-            .any(|c| c.type_ == "Failed" && c.status == "True")
+        && (readiness::job(job).status == ReadyStatus::Failed
+            || failed && matches!(step.progress, Progress::Failed(_)))
     {
-        let cause = installer_cause(cluster, namespace, job).await;
+        let cause = installer_cause(cluster, namespace, job, &mut evidence.unreadable).await;
         #[expect(
             clippy::wildcard_enum_match_arm,
             reason = "new catalog causes fall back to the generic diagnosis"
@@ -1586,16 +1717,57 @@ async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<Chart
         };
         view.failure = Some(failure);
     }
-    Ok(Some(state))
+    Ok(Some((state, evidence)))
+}
+
+async fn policy_of(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    name: &str,
+    chart: &HelmChart,
+    job: Option<&Job>,
+) -> Option<engine::objects::FailurePolicy> {
+    use engine::objects::FailurePolicy;
+    use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfigFailurePolicy as Config;
+    use zeabur_kube::helm_controller::helmcharts::HelmChartFailurePolicy as Chart;
+    if let Some(policy) = job.and_then(|j| progress::helm_env(j, "FAILURE_POLICY")) {
+        return match policy {
+            "retry" => Some(FailurePolicy::Retry),
+            "abort" => Some(FailurePolicy::Abort),
+            _ => None,
+        };
+    }
+    if let Some(config) = cluster
+        .find::<HelmChartConfig>(Some(namespace), name)
+        .await
+        .ok()?
+    {
+        return match config.spec.failure_policy {
+            Some(Config::Retry) => Some(FailurePolicy::Retry),
+            Some(Config::Abort) => Some(FailurePolicy::Abort),
+            _ => None,
+        };
+    }
+    match chart.spec.failure_policy {
+        Some(Chart::Retry) => Some(FailurePolicy::Retry),
+        Some(Chart::Abort) => Some(FailurePolicy::Abort),
+        _ => None,
+    }
 }
 
 /// A replacement Job can reuse a name while the previous Job's Pods still exist.
 /// Keep only a category, even when kube-apiserver refuses the log read.
-async fn installer_cause(cluster: &dyn Cluster, namespace: &str, job: &Job) -> Cause {
+async fn installer_cause(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    job: &Job,
+    unreadable: &mut Vec<Evidence>,
+) -> Cause {
     let Some(uid) = job.metadata.uid.as_deref() else {
         return Cause::Unreadable;
     };
     let Ok(mut pods) = cluster.list::<Pod>(Some(namespace)).await else {
+        unreadable.push(Evidence::Pods);
         return Cause::Unreadable;
     };
     pods.retain(|p| {
@@ -1618,6 +1790,7 @@ async fn installer_cause(cluster: &dyn Cluster, namespace: &str, job: &Job) -> C
                 },
             )
             .await
+            .inspect_err(|_| unreadable.push(Evidence::Log))
             .ok(),
         None => None,
     };
@@ -1670,24 +1843,14 @@ fn release_owns(meta: &ObjectMeta, name: &str, namespace: &str) -> bool {
 
 /// The [`ChartState`] of release `name` in `namespace`, from the chart's Job, the metadata of the
 /// Helm release Secrets in `namespace` and its workloads.
-fn chart_state(
-    name: &str,
-    namespace: &str,
-    job: Option<&Job>,
-    records: &[ObjectMeta],
-    workloads: &NamespaceObjects,
-) -> ChartState {
-    let job = job.map(|job| ChartJob {
-        name: job.metadata.name.clone().unwrap_or_default(),
-        namespace: job.metadata.namespace.clone().unwrap_or_default(),
-        failure: None,
-        failed_at: job_failure::condition(job).1,
-    });
-    let release = records
+fn latest(name: &str, namespace: &str, records: &[ObjectMeta]) -> Option<HelmRecord> {
+    records
         .iter()
+        .filter(|m| m.namespace.as_deref() == Some(namespace))
         .filter_map(|m| m.labels.as_ref())
         .filter(|l| l.get("name").is_some_and(|n| n == name))
-        .filter_map(|l| {
+        .max_by_key(|l| l.get("version").and_then(|v| v.parse::<u64>().ok()))
+        .and_then(|l| {
             let at = |key: &str| {
                 let seconds = l.get(key)?.parse().ok()?;
                 Timestamp::from_second(seconds).ok()
@@ -1698,7 +1861,40 @@ fn chart_state(
                 changed_at: at("modifiedAt").or_else(|| at("createdAt")),
             })
         })
-        .max_by_key(|r| r.revision);
+}
+
+fn chart_state(
+    name: &str,
+    namespace: &str,
+    job: Option<&Job>,
+    records: &[ObjectMeta],
+) -> ChartState {
+    let job = job.map(|job| ChartJob {
+        name: job.metadata.name.clone().unwrap_or_default(),
+        namespace: job.metadata.namespace.clone().unwrap_or_default(),
+        failure: None,
+        failed_at: job_failure::condition(job).1,
+    });
+    let release = latest(name, namespace, records);
+    let failed_at = job.as_ref().and_then(|j| j.failed_at);
+    let deployed_outside = release.as_ref().is_some_and(|r| {
+        r.status == "deployed" && failed_at.is_some_and(|f| r.changed_at.is_some_and(|c| c > f))
+    });
+    ChartState {
+        job,
+        release,
+        workloads: 0,
+        ready_workloads: 0,
+        deployed_outside,
+    }
+}
+
+fn workload_state(
+    state: &mut ChartState,
+    name: &str,
+    namespace: &str,
+    workloads: &NamespaceObjects,
+) {
     let ours = |m: &ObjectMeta| release_owns(m, name, namespace);
     let ready: Vec<bool> = (workloads.deployments.iter())
         .filter(|w| ours(&w.metadata))
@@ -1714,17 +1910,8 @@ fn chart_state(
                 .map(|w| readiness::daemon_set(w).status == ReadyStatus::Current),
         )
         .collect();
-    let failed_at = job.as_ref().and_then(|j| j.failed_at);
-    let deployed_outside = release.as_ref().is_some_and(|r| {
-        r.status == "deployed" && failed_at.is_some_and(|f| r.changed_at.is_some_and(|c| c > f))
-    });
-    ChartState {
-        job,
-        release,
-        workloads: ready.len(),
-        ready_workloads: ready.iter().filter(|r| **r).count(),
-        deployed_outside,
-    }
+    state.workloads = ready.len();
+    state.ready_workloads = ready.iter().filter(|r| **r).count();
 }
 
 /// A state as the plan shows it, with why it failed.
@@ -1917,7 +2104,13 @@ async fn read(
     cluster
         .find_object(&target.resource(), target.namespace(), &target.name)
         .await
-        .map_err(|e| ApiError::from(e.into_problem(&format!("{} {}", target.kind, target.name))))
+        .map_err(|e| {
+            crate::error::read_problem(
+                e,
+                &format!("{} {}", target.kind, target.name),
+                target.resource().got(target.namespace(), &target.name),
+            )
+        })
 }
 
 #[expect(
