@@ -38,12 +38,12 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Check release dependencies
         if: github.head_ref == 'release/next' || github.event_name == 'merge_group'
-        uses: zeabur-oss/.github/actions/release-check@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/release-check@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
       - name: Install dependencies
         run: nix develop -c bun install --frozen-lockfile
       - parallel:
@@ -70,11 +70,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Run tests
-        uses: zeabur-oss/.github/actions/ci-test@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-test@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
 
   ui:
     name: Web UI
@@ -88,7 +88,7 @@ jobs:
           # fallow audit compares HEAD with HEAD^.
           fetch-depth: 2
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Check web UI
@@ -108,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Test the demo server in a browser
@@ -133,7 +133,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Check desktop workspace
@@ -150,7 +150,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Build without embedded UI
@@ -167,7 +167,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Run cluster tests
@@ -185,7 +185,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Run browser tests on a cluster
@@ -210,7 +210,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Run end-to-end tests
@@ -271,7 +271,7 @@ jobs:
           persist-credentials: false
       - name: Set up Nix
         if: steps.changed.outputs.run == 'true'
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
       - name: Read tool versions and build web assets
         id: versions
         if: steps.changed.outputs.run == 'true'
@@ -354,6 +354,6 @@ jobs:
       actions: read
     steps:
       - name: Report failed jobs
-        uses: zeabur-oss/.github/actions/ci-result@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-result@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           results: ${{ toJSON(needs) }}
