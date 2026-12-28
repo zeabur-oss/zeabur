@@ -595,8 +595,11 @@ async fn buildkitd(cluster: &dyn Cluster, runs: &[BuildRun]) -> Option<Pod> {
 }
 
 /// The node `run` ran on: that of `buildkitd` when it is the one that ran it. The pod of the run
-/// itself may be on another node.
-fn node_of(run: &ZeaburBuilderRun, buildkitd: &Pod) -> Option<String> {
+/// itself may be on another node, and a run that waits has no buildkitd yet.
+fn node_of(run: &ZeaburBuilderRun, object: &BuildRun, buildkitd: &Pod) -> Option<String> {
+    if object.status.as_ref()?.buildkitd_instance != buildkitd.metadata.name {
+        return None;
+    }
     let since = buildkitd.metadata.creation_timestamp.as_ref()?.0;
     if run.finished_at.is_some_and(|end| end < since) {
         return None;
@@ -633,18 +636,20 @@ fn with_pod(
             .map(|c| c.name.clone())
             .collect()
     });
-    let phases = objects
+    let object = objects
         .iter()
-        .find(|o| o.metadata.name.as_deref() == Some(&run.name))
-        .map_or_default(|object| {
-            phases::phases(object, pod, Logs::default())
-                .into_iter()
-                .map(BuildPhase::summary)
-                .collect()
-        });
+        .find(|o| o.metadata.name.as_deref() == Some(&run.name));
+    let phases = object.map_or_default(|object| {
+        phases::phases(object, pod, Logs::default())
+            .into_iter()
+            .map(BuildPhase::summary)
+            .collect()
+    });
     ProjectBuildRun {
         health: run_health(&run),
-        node: buildkitd.and_then(|daemon| node_of(&run, daemon)),
+        node: object
+            .zip(buildkitd)
+            .and_then(|(object, daemon)| node_of(&run, object, daemon)),
         run,
         pod: pod.and_then(|p| p.metadata.name.clone()),
         containers,
