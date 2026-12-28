@@ -138,8 +138,8 @@ for values in "$chart"/ci/*-values.yaml; do
     "[select(.kind == \"ClusterRole\") | .metadata.name as \$n | .rules[] | select(.resources[] == \"namespaces\") | .verbs[] | select(. != \"get\" and . != \"list\") | \$n + \" \" + .] | join(\",\")" \
     "zeabur-project-developer-rules patch"
   # With an HTTPRoute for Zeabur, a second policy keeps its domains, which no Ingress holds.
-  policies="zeabur-project-namespace,Fail,namespaces/UPDATE,zeabur-system-hosts,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
-  bindings="zeabur-project-namespace,Deny,,zeabur-system-hosts,Deny,zeabur,zeabur-system-hosts,Deny,zeabur-identity"
+  policies="zeabur-project-middlewares,Fail,middlewares/CREATE/UPDATE,zeabur-project-namespace,Fail,namespaces/UPDATE,zeabur-system-hosts,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
+  bindings="zeabur-project-middlewares,Deny,,zeabur-project-namespace,Deny,,zeabur-system-hosts,Deny,zeabur,zeabur-system-hosts,Deny,zeabur-identity"
   params="zeabur-system-hosts=Ingress"
   if [[ "$(yq '.httpRoute.enabled // false' "$values")" == true ]]; then
     policies+=",zeabur-system-hosts-httproutes,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"

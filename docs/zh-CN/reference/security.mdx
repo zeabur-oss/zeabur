@@ -221,6 +221,10 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 同一集群内，项目之间不会相互保护域名。两个项目可以配置同一个域名，Traefik 会合并这些路由，请求可能发往另一个项目的服务。需要隔开的团队应使用不同的集群。
 
+### 使用外部 IP 的 Service
+
+Service 设置 `externalIPs` 后，可以截走原本发往其他地址的流量，包括其他项目的流量。用 Zeatend 安装的 K3s 和 RKE2 集群会拒绝新增这项设置。其他集群请在 kube-apiserver 中开启准入插件 [`DenyServiceExternalIPs`](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#denyserviceexternalips)。
+
 ## 终端
 
 ### 容器终端与调试容器

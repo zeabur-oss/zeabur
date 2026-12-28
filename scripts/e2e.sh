@@ -236,6 +236,27 @@ YAML
   # A deploy from Git with the token's kubeconfig only, as docs/deploy/kubectl.mdx teaches.
   "$root/scripts/e2e-git.sh" "$project" "$token_config"
 fi
+# A Middleware of a type that uses Traefik's own rights is an administrator's to create
+# (the chart's templates/middleware-policy.yaml).
+if kubectl get crd middlewares.traefik.io >/dev/null 2>&1; then
+  middleware() { # $1 = kubectl or kt, $2 = spec
+    jq -n --arg ns "$project" --argjson spec "$2" '{apiVersion: "traefik.io/v1alpha1", kind: "Middleware",
+      metadata: {name: "token-probe", namespace: $ns}, spec: $spec}' |
+      "$1" create --dry-run=server -f - 2>&1
+  }
+  forward='{"forwardAuth": {"address": "http://auth.example.test"}}'
+  for spec in "$forward" '{"plugin": {"any": {"key": "value"}}}'; do
+    if out=$(middleware kt "$spec"); then
+      echo "error: the API token may create the Middleware $spec" >&2
+      exit 1
+    fi
+    [[ "$out" == *zeabur-project-middlewares* ]] || { echo "error: unexpected refusal: $out" >&2; exit 1; }
+  done
+  out=$(middleware kt '{"ipAllowList": {"sourceRange": ["203.0.113.0/24"]}}') ||
+    { echo "error: the API token may not create an IP limit: $out" >&2; exit 1; }
+  out=$(middleware kubectl "$forward") ||
+    { echo "error: an administrator may not create a forwardAuth Middleware: $out" >&2; exit 1; }
+fi
 kubectl -n "$project" delete deployment/token-probe secret/token-probe deployment/token-web service/token-web --timeout=180s >/dev/null
 kubectl delete rolebindings,clusterrolebindings -A -l "zeabur.com/api-token=$token_name" --timeout=60s >/dev/null
 kubectl -n zeabur-api-tokens delete serviceaccount "$token_name" --timeout=60s >/dev/null

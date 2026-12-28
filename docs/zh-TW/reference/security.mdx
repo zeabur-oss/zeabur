@@ -221,6 +221,10 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 同一個叢集裡，專案之間不會互相保護網域。兩個專案可以設定同一個網域，Traefik 會把這些路由合併，請求可能送到另一個專案的服務。需要分開的團隊，就使用不同的叢集。
 
+### 使用外部 IP 的 Service
+
+Service 設定 `externalIPs` 後，可以接走原本要送到其他位址的流量，包括其他專案的流量。用 Zeatend 安裝的 K3s 和 RKE2 叢集會拒絕新增這項設定。其他叢集請在 kube-apiserver 開啟准入外掛 [`DenyServiceExternalIPs`](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#denyserviceexternalips)。
+
 ## 終端機
 
 ### 容器終端機與除錯容器

@@ -104,7 +104,7 @@ kubectl get storageclasses
 
 ## 成员权限和准入策略
 
-卸载 Chart 会移除 `zeabur-member`、项目的聚合 ClusterRole、其规则集，以及 `zeabur-project-namespace` ValidatingAdmissionPolicy 和 binding。
+卸载 Chart 会移除 `zeabur-member`、项目的聚合 ClusterRole、其规则集，以及 `zeabur-project-namespace`、`zeabur-project-middlewares` 这两个 ValidatingAdmissionPolicy 和 binding。
 
 Chart 也会移除 `zeabur-system-hosts` 策略和对应的 binding，之后项目可以使用 Zeabur 开源版或 Zeabur Identity 的域名。见 [Zeabur 开源版和 Zeabur Identity 的域名](../reference/security.mdx#zeabur-开源版和-zeabur-identity-的域名)。
 

@@ -221,6 +221,10 @@ Projects created before this feature don't have `zeabur-project`. The `cluster-g
 
 Projects in the same cluster don't protect domains from each other. Two projects can configure the same domain. Traefik merges these routes, so requests may reach a service in the other project. Use separate clusters for teams that need to be kept apart.
 
+### Services with external IPs
+
+A Service with `externalIPs` can take traffic meant for another address, including traffic for other projects. Clusters that Zeatend installs with K3s or RKE2 refuse new ones. On other clusters, turn on the [`DenyServiceExternalIPs`](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#denyserviceexternalips) admission plugin in kube-apiserver.
+
 ## Terminals
 
 ### Container terminals and debug containers
