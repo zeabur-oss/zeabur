@@ -147,6 +147,12 @@ kubectl create namespace zeabur
 kubectl -n zeabur create deployment zeabur --image=example.test/zeabur --replicas=0
 kubectl -n zeabur label deployment zeabur app.kubernetes.io/version=0.3.15
 says "not yet" 0003-velero-location.sh apply
+kubectl -n kube-system annotate helmchart velero catalog.zeabur.com/inputs='{}'
+kubectl -n kube-system patch helmchartconfig velero --type=merge -p '{"spec":{"values":{"configuration":null}}}'
+says "update Velero once first" 0003-velero-location.sh apply
+kubectl -n kube-system annotate helmchart velero catalog.zeabur.com/inputs-
+kubectl -n kube-system patch helmchartconfig velero --type=merge \
+  -p '{"spec":{"values":{"configuration":{"backupStorageLocation":[{"name":"default","bucket":"backups"}]}}}}'
 kubectl -n zeabur label deployment zeabur app.kubernetes.io/version=0.4.0 --overwrite
 says "run: bash" 0003-velero-location.sh
 # As if an earlier run stopped right after its first change.
