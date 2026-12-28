@@ -21,7 +21,7 @@ pub(crate) struct Planner<'a> {
     /// Their token, where Zeabur holds one.
     pub(crate) handoff: Option<&'a Handoff>,
     /// Zeabur's own service account in the terminal namespace, where there is one.
-    pub(crate) zeabur: Option<&'a dyn Cluster>,
+    pub(crate) zeabur: &'a crate::access::OwnAccess,
 }
 
 /// The plan for a request with a terminal change, which must be its only change.
@@ -193,14 +193,15 @@ async fn tools(
     cluster: &dyn Cluster,
     project: &str,
 ) -> Result<Plan, ApiError> {
-    let (Some(handoff), Some(zeabur)) = (planner.handoff, planner.zeabur) else {
+    let Some(handoff) = planner.handoff else {
         return Err(local_mode());
     };
     crate::tools::Scope::Project(project.to_owned())
         .allowed(cluster)
         .await?;
     let namespace = planner.settings.namespace.as_str();
-    let pods = list_pods(zeabur, namespace).await?;
+    let zeabur = crate::tools::client(planner.zeabur, namespace).await?;
+    let pods = list_pods(zeabur.as_ref(), namespace).await?;
     Ok(tools_plan(
         planner,
         handoff,

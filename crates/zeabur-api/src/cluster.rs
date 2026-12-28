@@ -57,6 +57,7 @@ pub mod admin_asks;
 pub mod backup_download;
 pub mod backup_projects;
 pub mod backups;
+pub mod build_permissions;
 pub mod capacity;
 pub mod catalog;
 pub mod component_health;
@@ -247,6 +248,22 @@ pub(crate) async fn capabilities_head(Person(cluster): Person) -> axum::http::St
     crate::head::status(cluster.as_ref(), &capabilities_reads()).await
 }
 
+fn facts_problem(e: zeabur_catalog_engine::cluster::ClusterError) -> ApiError {
+    let mut problem =
+        zeabur_catalog::cluster::to_zeabur(e).into_problem("the cluster's installed components");
+    // The engine records refused list probes in unreadable. It also reads
+    // the HelmChartConfig CRD directly to check support for spec.values.
+    if problem.kind == Kind::Forbidden {
+        problem.deny(crate::error::get_read(
+            "apiextensions.k8s.io",
+            "customresourcedefinitions",
+            None,
+            "helmchartconfigs.helm.cattle.io",
+        ));
+    }
+    ApiError::from(problem)
+}
+
 /// Which capabilities the cluster has, by Zeabur Catalog, with the version of each installed
 /// component.
 ///
@@ -264,21 +281,7 @@ pub(crate) async fn capabilities(
         cluster.as_ref(),
     ))
     .await
-    .map_err(|e| {
-        let mut problem = zeabur_catalog::cluster::to_zeabur(e)
-            .into_problem("the cluster's installed components");
-        // The engine records refused list probes in unreadable. It also reads
-        // the HelmChartConfig CRD directly to check support for spec.values.
-        if problem.kind == Kind::Forbidden {
-            problem.deny(crate::error::get_read(
-                "apiextensions.k8s.io",
-                "customresourcedefinitions",
-                None,
-                "helmchartconfigs.helm.cattle.io",
-            ));
-        }
-        ApiError::from(problem)
-    })?;
+    .map_err(facts_problem)?;
     let facts = &read.cluster;
     if let Some(refused) = facts.unreadable.first() {
         let mut problem = Problem {
@@ -322,7 +325,23 @@ pub(crate) async fn capabilities(
                 components::zeaburs_outdated(cluster.as_ref(), installation).await?;
         }
     }
+    let mut unfinished = BTreeSet::new();
+    let written = zeabur_catalog_engine::installed::written(facts);
+    if !written.is_empty() && crate::account::cluster_admin(cluster.as_ref()).await {
+        unfinished = components::unfinished(cluster.as_ref(), written).await;
+        unfinished.extend(
+            capabilities
+                .iter()
+                .flat_map(|c| &c.installations)
+                .filter(|i| {
+                    i.source == zeabur_catalog::InstallSource::Zeabur
+                        && (!i.running || !i.unstarted.is_empty())
+                })
+                .map(|i| i.component.clone()),
+        );
+    }
     Ok(Json(CapabilityList {
+        unfinished,
         catalogue_commit,
         items: capabilities,
     }))
@@ -547,7 +566,7 @@ pub(crate) async fn node_list(
         cluster.list::<Node>(None),
         cluster.cluster_pods(WIDE_LIMIT),
         node_metrics(cluster),
-        disks::ask(cluster, state, disks::NODE_FILESYSTEMS)
+        disks::ask(cluster, state, disks::Disks::Nodes)
     );
     let nodes = nodes.map_err(|e| {
         refused(

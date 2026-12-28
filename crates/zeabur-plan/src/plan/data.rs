@@ -10,6 +10,16 @@ use crate::change::{DataEdit, DataKind, Target, Warning};
 use crate::edit::edit_operations;
 use crate::json::pointer;
 
+fn set_value(edit: &DataEdit) -> Result<&str, PlanError> {
+    edit.value.as_deref().ok_or_else(|| {
+        error(
+            ErrorKind::BadRequest,
+            "missing_value",
+            "Supply a value for the key.",
+        )
+    })
+}
+
 #[expect(
     clippy::multiple_inherent_impl,
     reason = "the planner's change kinds are split across modules by area"
@@ -64,6 +74,7 @@ impl Planner<'_> {
         kind: DataKind,
         name: &str,
         edits: &[DataEdit],
+        resource_version: Option<&str>,
     ) -> Result<(), PlanError> {
         if edits.is_empty() {
             return Err(error(
@@ -95,6 +106,9 @@ impl Planner<'_> {
                 format!("There is no {kind_name} named {name}."),
             ));
         };
+        if let Some(version) = resource_version {
+            super::files::check_version(Some(version), meta.resource_version.as_deref())?;
+        }
         Self::refuse_managed(&meta, kind_name, name)?;
         let json_object = json_object?;
         let target = Target {
@@ -168,7 +182,7 @@ impl Planner<'_> {
             .unwrap_or_default();
         for edit in edits {
             if edit.op == "set" {
-                let value = edit.value.as_deref().unwrap_or_default();
+                let value = set_value(edit)?;
                 data.insert(edit.key.clone(), json!(value));
             } else if data.remove(&edit.key).is_none() {
                 return Err(error(
@@ -221,7 +235,7 @@ impl Planner<'_> {
             if edit.op == "remove" {
                 changes.remove(&edit.key);
             } else {
-                changes.set(&edit.key, edit.value.as_deref().unwrap_or_default());
+                changes.set(&edit.key, set_value(edit)?);
             }
         }
         Ok(())

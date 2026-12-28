@@ -75,6 +75,8 @@ Click **Edit** on the location again and wait for **Status** to show **Reachable
 
 Schedules created outside Zeabur OSS are marked as set up outside Zeabur. Edit them where they were created.
 
+Excluded projects stay out even when the schedule covers the whole cluster. In **History**, open **Details** for the backup to see its schedule, scope, and storage location. If a file copy failed, Velero marks the backup as partial. Open the details to see why or choose a complete backup.
+
 ## Restore from a backup
 
 If the original project still exists, the backup restores to a new project while the original keeps running and keeps its domains. If the original project has been deleted, the backup restores under its original name, and you bring its domains back after you've checked it.

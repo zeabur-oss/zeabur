@@ -250,6 +250,15 @@ struct SourceMetrics {
 #[derive(Deserialize)]
 struct Allowlist {
     name: String,
+    items: Option<Vec<Exception>>,
+}
+
+#[derive(Deserialize)]
+struct Exception {
+    value: String,
+    #[serde(default)]
+    description: String,
+    expiration: Option<Timestamp>,
 }
 
 #[derive(Deserialize)]
@@ -417,7 +426,11 @@ fn blocked(alerts: Vec<Alert>, now: Timestamp) -> Vec<BlockedAddress> {
     all
 }
 
-async fn decisions(cluster: &dyn Cluster, lapi: &Place) -> Result<Decisions, ApiError> {
+async fn decisions(
+    cluster: &dyn Cluster,
+    lapi: &Place,
+    clock: fn() -> Timestamp,
+) -> Result<Decisions, ApiError> {
     let (most, latest) = (MAX_BLOCKED.to_string(), MAX_ATTACKS.to_string());
     let active = ["decisions", "list", "--limit", &most];
     let seen = ["alerts", "list", "--limit", &latest];
@@ -427,7 +440,7 @@ async fn decisions(cluster: &dyn Cluster, lapi: &Place) -> Result<Decisions, Api
     )?;
     Ok(Decisions {
         more: active.len() >= MAX_BLOCKED,
-        blocked: blocked(active, Timestamp::now()),
+        blocked: blocked(active, clock()),
         attacks: seen
             .into_iter()
             .map(|alert| SeenAttack {
@@ -513,7 +526,11 @@ async fn enabled(cluster: &dyn Cluster) -> Result<Option<bool>, ApiError> {
     }))
 }
 
-async fn blocking(cluster: &dyn Cluster, lapi: Option<&Place>) -> Result<Blocking, ApiError> {
+async fn blocking(
+    cluster: &dyn Cluster,
+    lapi: Option<&Place>,
+    clock: fn() -> Timestamp,
+) -> Result<Blocking, ApiError> {
     let enabled = enabled(cluster).await?;
     let bouncers: Vec<Bouncer> = match lapi {
         Some(lapi) => read(cluster, lapi, &["bouncers", "list"]).await?,
@@ -529,7 +546,7 @@ async fn blocking(cluster: &dyn Cluster, lapi: Option<&Place>) -> Result<Blockin
         (None, _) => ProtectionState::Stopped,
         (Some(true), _) if lapi.is_none() => ProtectionState::Unknown,
         (Some(true), None) => ProtectionState::Waiting,
-        (Some(true), Some(at)) if Timestamp::now().duration_since(at) > PULL_LATE => {
+        (Some(true), Some(at)) if clock().duration_since(at) > PULL_LATE => {
             ProtectionState::Stopped
         }
         (Some(true), Some(_)) => ProtectionState::Works,
@@ -641,7 +658,7 @@ fn attack(alert: EventfulAlert, follows: bool) -> Attack {
     operation_id = "getCrowdSec",
     responses((status = 200, body = CrowdSec), Problems<403>, Problems<404>, Problems<409>))]
 pub(crate) async fn get(
-    State(_): State<AppState>,
+    State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<CrowdSec>, ApiError> {
     let cluster = cluster.as_ref();
@@ -649,13 +666,13 @@ pub(crate) async fn get(
     let lapi = lapi(&pods)?;
     let decided = async {
         match &lapi {
-            Some(lapi) => decisions(cluster, lapi).await.map(Some),
+            Some(lapi) => decisions(cluster, lapi, state.clock).await.map(Some),
             None => Ok(None),
         }
     };
     let (reading, blocking, decisions) = futures_util::try_join!(
         reading(cluster, &pods),
-        blocking(cluster, lapi.as_ref()),
+        blocking(cluster, lapi.as_ref(), state.clock),
         decided,
     )?;
     Ok(Json(CrowdSec {
@@ -679,6 +696,45 @@ fn parse(address: &str) -> Option<(String, bool)> {
         .then(|| (format!("{start}/{length}"), true))
 }
 
+async fn add_exception(
+    cluster: &dyn Cluster,
+    lapi: &Place,
+    address: &str,
+    comment: &str,
+    time: Option<&str>,
+) -> Result<(), ApiError> {
+    let mut add = vec!["allowlists", "add", ALLOWLIST, address, "-d", comment];
+    if let Some(time) = time {
+        add.extend(["-e", time]);
+    }
+    cscli(cluster, lapi, &add).await?;
+    Ok(())
+}
+
+async fn restore_exception(
+    cluster: &dyn Cluster,
+    lapi: &Place,
+    old: &Exception,
+    now: Timestamp,
+) -> Result<(), ApiError> {
+    // Go's zero time means the exception never expires.
+    let expires = old
+        .expiration
+        .filter(|t| *t != Timestamp::constant(-62_135_596_800, 0));
+    if expires.is_some_and(|t| t <= now) {
+        return Ok(());
+    }
+    let time = expires.map(|t| {
+        let left = t.duration_since(now);
+        if left.subsec_nanos() == 0 {
+            format!("{}s", left.as_secs())
+        } else {
+            format!("{}ns", left.as_nanos())
+        }
+    });
+    add_exception(cluster, lapi, &old.value, &old.description, time.as_deref()).await
+}
+
 /// Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
 /// and deletes the decisions against it. Traefik follows at its next pull, within a minute.
 #[utoipa::path(post, path = "/api/v1/cluster/components/crowdsec/allow", tag = "cluster",
@@ -686,7 +742,7 @@ fn parse(address: &str) -> Option<(String, bool)> {
     responses((status = 204, description = "CrowdSec lets the address through"),
               Problems<400>, Problems<403>, Problems<404>, Problems<409>))]
 pub(crate) async fn allow(
-    State(_): State<AppState>,
+    State(state): State<AppState>,
     Person(cluster): Person,
     Json(request): Json<AllowAddress>,
 ) -> Result<StatusCode, ApiError> {
@@ -707,7 +763,8 @@ pub(crate) async fn allow(
     let lapi = lapi(&pods(cluster, NAMESPACE).await?)?
         .ok_or_else(|| failed("CrowdSec's local API does not run."))?;
     let lists: Option<Vec<Allowlist>> = read(cluster, &lapi, &["allowlists", "list"]).await?;
-    if lists.iter().flatten().any(|list| list.name == ALLOWLIST) {
+    let list = lists.iter().flatten().find(|list| list.name == ALLOWLIST);
+    if list.is_some() {
         // `add` skips an address the list already holds, also one whose time is over.
         cscli(
             cluster,
@@ -727,11 +784,27 @@ pub(crate) async fn allow(
     let time = request
         .days
         .map(|days| format!("{}h", days.saturating_mul(24)));
-    let mut add = vec!["allowlists", "add", ALLOWLIST, &address, "-d", comment];
-    if let Some(time) = &time {
-        add.extend(["-e", time]);
+    if let Err(error) = add_exception(cluster, &lapi, &address, comment, time.as_deref()).await {
+        let old = list
+            .and_then(|l| l.items.as_ref())
+            .and_then(|items| items.iter().find(|item| item.value == address));
+        if let Some(old) = old
+            && let Err(restore) = restore_exception(cluster, &lapi, old, (state.clock)()).await
+        {
+            let mut problem = Problem::new(
+                Kind::Conflict,
+                format!(
+                    "{address} no longer has an exception. Unblock it again. {} ({})",
+                    error.0.detail, restore.0.detail
+                ),
+            );
+            problem.summary = Message::new("crowdsec.exceptionLost").with("address", address);
+            "Unblock the address again.".clone_into(&mut problem.fix);
+            problem.fix_key = Some(Message::new("crowdsec.exceptionLost.fix"));
+            return Err(ApiError::from(problem));
+        }
+        return Err(error);
     }
-    cscli(cluster, &lapi, &add).await?;
     let which = if range { "--range" } else { "--ip" };
     cscli(cluster, &lapi, &["decisions", "delete", which, &address]).await?;
     Ok(StatusCode::NO_CONTENT)

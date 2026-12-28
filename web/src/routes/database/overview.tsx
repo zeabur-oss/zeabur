@@ -27,8 +27,8 @@ import { Warnings } from "@/components/store-detail"
 import { useStorage } from "@/components/storage-class"
 import { useI18n, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
-import { formatAgo } from "@/lib/format"
-import { backupTrouble } from "@/model/backup-standing"
+import { formatAgo, formatDayTime } from "@/lib/format"
+import { backupStanding, backupTrouble } from "@/model/backup-standing"
 import { outcomeHealth } from "@/model/cluster-backups"
 import { workloadsOf } from "@/model/database-parts"
 import {
@@ -58,11 +58,13 @@ interface Shown {
 }
 
 export function DatabaseOverview({
+  all,
   events,
   onLogs,
   onEvents,
   ...shown
 }: Shown & {
+  all: Database[]
   events: Event[]
   onLogs: (pod: string) => void
   onEvents: () => void
@@ -75,7 +77,7 @@ export function DatabaseOverview({
   return (
     <div className="@container">
       <div className="flex flex-col gap-4 @3xl:gap-5">
-        <Restored project={project} database={database} />
+        <Restored all={all} project={project} database={database} />
         <StoreNumbers
           project={project}
           store={database}
@@ -169,7 +171,6 @@ function OperatorSays({ database }: { database: Database }) {
   )
 }
 
-/** That the last backup did not finish or failed. */
 function BackupNotice({ database, onTab }: Shown) {
   const { t, locale } = useI18n()
   const trouble = backupTrouble(database)
@@ -180,7 +181,9 @@ function BackupNotice({ database, onTab }: Shown) {
       dot={<StatusDot health="warn" />}
       action={<More onClick={() => onTab("backups")}>{t("db.seeBackups")}</More>}
     >
-      {t(words[trouble.as], formatAgo(trouble.at, locale))}
+      {trouble.as === "standing"
+        ? backupStanding(t, database, (iso) => formatDayTime(iso, locale)).outlook
+        : t(words[trouble.as], formatAgo(trouble.at, locale))}
     </NoticeRow>
   )
 }
@@ -210,17 +213,12 @@ function Password({ project, database, onTab }: Shown) {
   )
 }
 
-/** Whether the server could read how its backups stand. */
-const backupsRead = ({ backups }: Database) => backups.standing.state !== "unknown"
-
 /** The last backup, unless the notice above the numbers tells of it. */
 function LastBackup({ database, onTab }: Shown) {
   const t = useT()
   const run = lastRun(database)
   if (!backsUp(database.engine) || backupTrouble(database)) return null
-  const none = backupsRead(database)
-    ? t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none")
-    : t("db.backupsFailed")
+  const none = t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none")
   return (
     <OverviewFact label={t("db.tab.backups")}>
       <LineButton onClick={() => onTab("backups")}>
@@ -300,7 +298,7 @@ function Recent({ project, database, onTab }: Shown) {
   return (
     <Activity
       items={[...stops, ...backups]}
-      failed={backupsRead(database) ? undefined : t("db.backupsFailed")}
+      failed={database.backups.standing.errors?.length ? t("db.backupsFailed") : undefined}
       action={
         backsUp(database.engine) ? (
           <More onClick={() => onTab("backups")}>{t("db.seeBackups")}</More>

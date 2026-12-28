@@ -1,0 +1,171 @@
+{
+  "waiting": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "waiting",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "HelmChart",
+      "namespace": "kube-system",
+      "name": "cert-manager"
+    },
+    "next": "wait",
+    "continues": true
+  },
+  "running": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "running",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager",
+      "reason": "JobRunning"
+    },
+    "next": "wait",
+    "continues": true
+  },
+  "completedJob": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "failed",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager"
+    },
+    "cause": "gone",
+    "next": "changeSettings",
+    "continues": true
+  },
+  "sameRevision": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "failed",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager",
+      "reason": "JobRunning"
+    },
+    "next": "changeSettings",
+    "continues": true
+  },
+  "retry": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "failedAndTryingAgain",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager",
+      "reason": "JobRunning"
+    },
+    "next": "changeSettings",
+    "continues": true
+  },
+  "abort": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "failed",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager"
+    },
+    "cause": "gone",
+    "next": "updateKubernetes",
+    "retryFrom": "v1.36.3"
+  },
+  "otherCluster": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "failed",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager"
+    },
+    "cause": "gone",
+    "next": "check"
+  },
+  "logDenied": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "failed",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager"
+    },
+    "cause": "unreadable",
+    "next": "updateKubernetes",
+    "unreadable": [
+      "log"
+    ]
+  },
+  "releaseDenied": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "resultUnknown",
+    "release": "cert-manager/cert-manager",
+    "waitsFor": {
+      "kind": "Job",
+      "namespace": "kube-system",
+      "name": "helm-install-cert-manager"
+    },
+    "next": "check",
+    "unreadable": [
+      "release"
+    ]
+  },
+  "lostAnswer": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/cert-manager",
+    "verdict": "needsReview",
+    "next": "review"
+  },
+  "interrupted": {
+    "component": "cert-manager",
+    "action": "install",
+    "step": "cert-manager/issuers",
+    "completed": [
+      "cert-manager/cert-manager"
+    ],
+    "verdict": "needsReview",
+    "next": "review"
+  },
+  "needsInput": {
+    "component": "tailscale-operator",
+    "action": "install",
+    "step": "tailscale-operator/tailscale-operator",
+    "verdict": "needsInput",
+    "next": "changeSettings"
+  },
+  "done": {
+    "component": "cert-manager",
+    "action": "install",
+    "completed": [
+      "cert-manager/cert-manager",
+      "cert-manager/issuers"
+    ],
+    "verdict": "done"
+  }
+}

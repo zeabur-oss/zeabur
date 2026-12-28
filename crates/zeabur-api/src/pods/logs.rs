@@ -3,6 +3,7 @@
 use std::convert::Infallible;
 
 use axum::extract::{RawQuery, State};
+use axum::http::request::Parts;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use futures_util::{Stream, StreamExt as _};
 use utoipa::IntoParams;
@@ -14,6 +15,7 @@ use zeabur_telemetry::Feature;
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+use crate::pods::exec::signed_out_signal;
 use crate::views::LogSnapshot;
 
 /// Which part of a container's log to read.
@@ -127,7 +129,8 @@ pub(crate) async fn logs(
 }
 
 /// A container's log as it is written, as Server-Sent Events: one `data` line per log line; an
-/// `error` event with a problem (JSON) when the stream fails, after which it ends.
+/// `error` event with a problem (JSON) when the stream fails, after which it ends. It also ends
+/// when the person's session does.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/logs/follow", tag = "pods",
     operation_id = "followPodLogs",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), LogQuery),
@@ -138,9 +141,10 @@ pub(crate) async fn follow_logs(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
-    RawQuery(query): RawQuery,
+    request: Parts,
 ) -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, ApiError> {
-    let query = LogQuery::parse(query.as_deref())?;
+    let query = LogQuery::parse(request.uri.query())?;
+    let mut signed_out = state.access.signed_out(&request);
     let what = format!("the log of pod {pod}");
     let lines = cluster
         .follow_pod_logs(&project, &pod, &query.options())
@@ -165,5 +169,6 @@ pub(crate) async fn follow_logs(
         };
         std::future::ready(Some(Ok(event)))
     });
+    let events = events.take_until(async move { signed_out_signal(&mut signed_out).await });
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }

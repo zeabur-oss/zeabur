@@ -69,6 +69,27 @@ const history = (releases: Schemas.WorkloadRelease[], runs: Schemas.ProjectBuild
 }
 
 describe("A service's history", () => {
+  test("credits only the chosen producer of an identical digest", () => {
+    const alternate = { ...build, name: "other" }
+    const runs = [
+      run("other-run", 1, { build: "other", digest: digest("a") }),
+      run("chosen-run", 1, { digest: digest("a") }),
+    ]
+    const releases = releasesOf([release(1, image("a"), { current: true })])
+    const rows = (chosen: string[]) =>
+      named(
+        historyOf(
+          releases,
+          [alternate, build],
+          runs,
+          { [image("a")]: build.repository ?? "" },
+          chosen,
+        ).now,
+      )
+    expect(rows(["web"])).toEqual(["web-1 from chosen-run"])
+    expect(rows([])).toEqual(["web-1"])
+  })
+
   test("keeps deployed runs when the source changes", () => {
     const next = { ...build, name: "nightly" }
     const { now, earlier } = historyOf(

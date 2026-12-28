@@ -287,7 +287,7 @@ async fn examine(
     };
     let mut checks = vec![
         cluster_version(&upgrades),
-        components(&capabilities),
+        components(api, &capabilities).await,
         cluster_gaps(&gaps),
         setup,
     ];
@@ -454,13 +454,34 @@ fn cluster_version(answer: &Result<Upgrades, Box<Problem>>) -> Check {
 }
 
 /// Installed components behind the tested version, from `GET /cluster/capabilities`.
-fn components(answer: &Result<CapabilityList, Box<Problem>>) -> Check {
+async fn components(api: &InProcess, answer: &Result<CapabilityList, Box<Problem>>) -> Check {
     const NAME: &str = "components";
     let capabilities = match answer {
         Ok(capabilities) => capabilities,
         Err(problem) => return Check::from_problem(NAME, problem),
     };
     let mut check = Check::new(NAME);
+    for id in &capabilities.unfinished {
+        use zeabur_api::cluster::components::ComponentAction;
+        use zeabur_api::cluster::components::progress::Verdict;
+        match crate::components::read(api, id, ComponentAction::Install).await {
+            Ok(p) if p.verdict == Verdict::Done => (),
+            Ok(p) => {
+                check.raise(
+                    if matches!(p.verdict, Verdict::Failed | Verdict::FailedAndTryingAgain) {
+                        Status::Critical
+                    } else {
+                        Status::Warning
+                    },
+                );
+                check.findings.push(crate::components::finding(&p));
+            }
+            Err(failure) => {
+                check.raise(Status::Error);
+                check.findings.push(failure.detail);
+            }
+        }
+    }
     for capability in &capabilities.items {
         check.findings.extend(
             capability
@@ -520,6 +541,9 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
         }
         Fix::LimitConnections => {
             "choose who can connect in the project's settings in `zeaburctl ui`".to_owned()
+        }
+        Fix::AllowBuilds => {
+            "allow builds under Suggestions on the cluster page in `zeaburctl ui`".to_owned()
         }
         Fix::FenceStore { store } => {
             format!("create the NetworkPolicy {store} in `zeaburctl ui`")
@@ -1098,6 +1122,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unfinished_installation_raises_the_component_check() {
+        use axum::routing::post;
+        use axum::{Json, Router};
+        use zeabur_api::cluster::components::progress::ComponentProgress;
+        let cases: BTreeMap<String, ComponentProgress> =
+            serde_json::from_str(include_str!("../../../fixtures/component-progress.json"))
+                .unwrap();
+        for (case, status, advice) in [
+            ("completedJob", Status::Critical, "Check the settings"),
+            (
+                "interrupted",
+                Status::Warning,
+                "Review the remaining changes",
+            ),
+            ("abort", Status::Critical, "Update K3s"),
+        ] {
+            let plan = serde_json::json!({"progress":cases[case]});
+            let api = InProcess::new(Router::new().route(
+                "/api/v1/cluster/components/cert-manager/plan",
+                post(async move || Json(plan)),
+            ));
+            let list = CapabilityList {
+                catalogue_commit: String::new(),
+                items: vec![],
+                unfinished: ["cert-manager".to_owned()].into(),
+            };
+            let check = components(&api, &Ok(list)).await;
+            assert_eq!(check.status, status);
+            assert!(check.findings.iter().any(|f| {
+                f.contains("zeaburctl components status cert-manager")
+                    && f.contains(advice)
+                    && !f.contains("v1.36.3")
+                    && !f.contains("cert-manager/")
+                    && !f.contains('\n')
+            }));
+        }
+    }
+
+    #[tokio::test]
     async fn missing_components_are_not_a_finding() {
         let report = report(&cluster("v1.36.5+k3s1")).await;
         let components = check(&report, "components");
@@ -1203,6 +1266,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_project_without_build_permissions_names_the_fix() {
+        let cluster = cluster("v1.36.5+k3s1");
+        cluster.update(|s| {
+            s.namespaces.push(serde_json::from_value(json!({
+                "metadata": {"name": "shop", "labels": {"zeabur.com/project": "true"}}
+            })).unwrap());
+            s.dynamic.push(object(json!({
+                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+                "metadata": {"name": "custom", "labels": {"builder.zeabur.com/controller-namespace": "ci"}}
+            })));
+        });
+        let report = report(&cluster).await;
+        let gaps = check(&report, "cluster-gaps");
+        assert_eq!(gaps.status, Status::Warning);
+        assert!(
+            gaps.findings
+                .iter()
+                .any(|f| f.contains("builds-permission") && f.contains("shop"))
+        );
+        assert!(gaps.fix.as_deref().unwrap().contains("allow builds"));
     }
 
     #[tokio::test]

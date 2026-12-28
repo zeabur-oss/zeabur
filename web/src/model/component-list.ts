@@ -1,13 +1,70 @@
 // The components page: which components are installed, the state of each, and the order.
 import type { Schemas } from "@/api/client"
-import { needOf } from "@/model/component-state"
+import type { Translate } from "@/i18n"
+import type { Install } from "@/model/installs"
+import { needOf, updateOf } from "@/model/component-state"
 import type { Health } from "@/model/service"
 
-/** What this tab does to a component, or how that ended. */
-export type Job = { action: Schemas.ComponentAction; state: "running" | "stopped" }
+type Progress = Pick<Schemas.ComponentProgress, "action" | "verdict"> & Pick<Install, "change">
+
+export function progressTitle(
+  t: Translate,
+  { action, verdict, change }: Progress,
+  name: string,
+  installation?: Schemas.Installation,
+) {
+  const verb = action === "remove" ? action : (change ?? changeOf(installation))
+  switch (verdict) {
+    case "needsInput":
+    case "needsReview":
+      return t(`components.verdict.${verdict}`)
+    case "waiting":
+      return verb === "remove" ? t("components.remove.waiting") : t("components.waitsFor", name)
+    case "running":
+    case "failed":
+    case "failedAndTryingAgain": {
+      const word = actionWord(t, { action, verdict }, verb)
+      return verdict === "failedAndTryingAgain" ? t("components.tryingAgain", word) : word
+    }
+    case "resultUnknown":
+      return t(`components.${verb ?? "install"}.resultUnknown`)
+    case "done":
+      return verb ? t(`components.${verb}.done`) : t("components.word.installed")
+  }
+}
+
+function actionWord(
+  t: Translate,
+  { action, verdict }: Progress,
+  verb: ReturnType<typeof changeOf> | "remove",
+) {
+  if (verb === "remove" || !verb) return t(`components.word.${progressWord({ action, verdict })}`)
+  return t(`components.${verb}.${verdict === "running" ? "running" : "failed"}`)
+}
+
+function changeOf(installation?: Schemas.Installation) {
+  if (!installation || installation.unstarted?.length) return undefined
+  if (updateOf(installation)) return "update"
+  if (installation.outdated) return "applyChanges"
+  return installation.version ? "change" : undefined
+}
+
+export type Job = Progress | "unread"
+
+export const progressHealth = {
+  running: "progress",
+  waiting: "progress",
+  failed: "fail",
+  failedAndTryingAgain: "fail",
+  needsInput: "warn",
+  needsReview: "warn",
+  resultUnknown: "warn",
+  done: "ok",
+} satisfies Record<Schemas.Verdict, Health>
 
 /** `installed`: it is there, and nothing says whether it serves. */
 export type ComponentWord =
+  | "unread"
   | "installFailed"
   | "removeFailed"
   | "down"
@@ -25,6 +82,7 @@ export type ComponentEntry = {
   /** Absent when it is not installed. */
   installed?: {
     installation?: Schemas.Installation
+    progress?: Progress
     word: ComponentWord
     health: Health
     /** The workload without a ready replica, of a component that is down. */
@@ -39,6 +97,7 @@ const isInstalled = (installation: Schemas.Installation) =>
   (installation.unstarted?.length ?? 0) > 0
 
 const healthOf: Record<Exclude<ComponentWord, "update">, Health> = {
+  unread: "warn",
   installFailed: "fail",
   removeFailed: "fail",
   down: "fail",
@@ -50,11 +109,6 @@ const healthOf: Record<Exclude<ComponentWord, "update">, Health> = {
   installed: "idle",
 }
 
-const jobWords: Record<Job["state"], Record<Schemas.ComponentAction, ComponentWord>> = {
-  running: { install: "installing", remove: "removing" },
-  stopped: { install: "installFailed", remove: "removeFailed" },
-}
-
 function wordOf(
   installation: Schemas.Installation | undefined,
   health: Schemas.ComponentHealth | undefined,
@@ -64,12 +118,45 @@ function wordOf(
   return need ?? (health ? "running" : "installed")
 }
 
+function progressWord({ action, verdict }: Progress): ComponentWord {
+  switch (verdict) {
+    case "failed":
+    case "failedAndTryingAgain":
+      return action === "install" ? "installFailed" : "removeFailed"
+    case "running":
+    case "waiting":
+      return action === "install" ? "installing" : "removing"
+    default:
+      return "incomplete"
+  }
+}
+
+/** An install that ended shows the health of its workload. */
+function finished(
+  installation: Schemas.Installation | undefined,
+  health: Schemas.ComponentHealth | undefined,
+): NonNullable<ComponentEntry["installed"]> {
+  const running = health?.down ? "down" : "running"
+  const word = health ? running : "installed"
+  return { installation, word, health: healthOf[word], down: health?.down ?? undefined }
+}
+
 function stateOf(
   installation: Schemas.Installation | undefined,
   health: Schemas.ComponentHealth | undefined,
   job: Job | undefined,
 ): NonNullable<ComponentEntry["installed"]> {
-  const word = job ? jobWords[job.state][job.action] : wordOf(installation, health)
+  if (job === "unread") return { installation, word: job, health: healthOf[job] }
+  if (job) {
+    if (job.verdict === "done") return finished(installation, health)
+    return {
+      installation,
+      progress: job,
+      word: progressWord(job),
+      health: progressHealth[job.verdict],
+    }
+  }
+  const word = wordOf(installation, health)
   return {
     installation,
     word,
@@ -90,7 +177,11 @@ export const entriesOf = (
       const installation = capability.installations.find(
         (i) => i.component === component.id && isInstalled(i),
       )
-      const job = jobs.get(component.id)
+      const progress = jobs.get(component.id)
+      const job =
+        progress !== "unread" && progress?.action === "remove" && progress.verdict === "done"
+          ? undefined
+          : progress
       if (!installation && !job) return { component, capability }
       const state = health?.find((h) => h.component === component.id)
       return { component, capability, installed: stateOf(installation, state, job) }
@@ -99,7 +190,7 @@ export const entriesOf = (
 
 const order: ComponentWord[][] = [
   ["installFailed", "removeFailed", "down"],
-  ["incomplete", "changed", "installing", "removing"],
+  ["unread", "incomplete", "changed", "installing", "removing"],
   ["update"],
 ]
 const rankOf = (word: ComponentWord) => {

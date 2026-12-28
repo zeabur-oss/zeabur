@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { clusterQuery, upgradesQuery } from "@/api/queries"
 import { OpenClusterKubectl } from "@/components/dock/open-in-terminal"
+import { useClusterTools } from "@/components/open-terminal"
 import { PageTabsList } from "@/components/page-tabs"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
@@ -76,6 +77,7 @@ function KubernetesVersion({
 function Heading() {
   const t = useT()
   const cluster = useQuery(clusterQuery)
+  const { ready } = useClusterTools()
   const upgrades = useQuery(upgradesQuery)
   const badge = useUpgradeBadge(upgrades.data)
   const data = upgrades.data
@@ -83,7 +85,7 @@ function Heading() {
   const plansRefused = data?.errors?.some((e) => resourceOf(e) === "plans.upgrade.cattle.io")
   const name = useReachability().name
   return (
-    <PageHeader title={t("cluster.title")} actions={<OpenClusterKubectl />}>
+    <PageHeader title={t("cluster.title")} actions={<OpenClusterKubectl ready={ready} />}>
       <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 type-meta text-secondary">
         {name ? (
           <span className={cluster.data ? "font-medium text-main" : "font-medium"} translate="no">

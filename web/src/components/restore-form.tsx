@@ -10,7 +10,7 @@ import { Problem } from "@/components/problem"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { timeZoneChoice } from "@/lib/stores"
-import { inputTime, timeOfInput } from "@/model/database-restore"
+import { inputInstants, inputTime, timeOfInput, utcOffset } from "@/model/database-restore"
 import {
   insideRange,
   restoreChoice,
@@ -143,10 +143,12 @@ export function RestoreForm(props: RestoreFormProps) {
   )
 }
 
+const wholeSecond = (time: Date) => new Date(Math.floor(time.getTime() / 1000) * 1000)
+
 const initialForm = ({ moments, range, start, into, newName }: RestoreFormProps): Form => ({
   mode: range && start === undefined ? "time" : "backup",
   backup: start ?? moments[0]?.id ?? "",
-  time: range?.to,
+  time: range && wholeSecond(range.to),
   into: into ?? "new",
   name: newName.initial,
   sure: false,
@@ -157,7 +159,13 @@ function useWhen(form: Form, moments: Moment[]) {
   const { t, locale } = useI18n()
   const at =
     form.mode === "time" ? form.time?.toISOString() : moments.find((m) => m.id === form.backup)?.at
-  return at ? formatDayTime(at, locale) : t("restore.thatTime")
+  const utc = timeZoneChoice.useValue() === "utc"
+  if (!at) return t("restore.thatTime")
+  const shown = formatDayTime(at, locale)
+  if (form.mode !== "time" || !form.time || utc) return shown
+  return inputInstants(inputTime(form.time, false), false).length > 1
+    ? `${shown} (${utcOffset(form.time)})`
+    : shown
 }
 
 /** Plans the restore, then hands over to the drawer's plan step. */
@@ -265,29 +273,65 @@ function TimeField({
 }) {
   const { t, locale } = useI18n()
   const utc = timeZoneChoice.useValue() === "utc"
-  const [text, setText] = useState(() => (time ? inputTime(time, utc) : ""))
-  const from = formatDayTime(range.from.toISOString(), locale)
-  const to = formatDayTime(range.to.toISOString(), locale)
+  const [invalid, setInvalid] = useState("")
+  const text = time ? inputTime(time, utc) : invalid
+  const choices = inputInstants(text, utc)
+  const [current, other] =
+    time && range.earlier && time <= range.earlier.to
+      ? [range.earlier, range]
+      : [range, range.earlier]
+  const day = (at: Date) => formatDayTime(at.toISOString(), locale)
+  const from = day(current.from)
+  const to = day(current.to)
   const outside = !insideRange(time, range)
   return (
-    <FormField
-      label={t("restore.when")}
-      hint={outside ? undefined : t("restore.range", from, to)}
-      errors={outside ? [t("restore.outside", from, to)] : []}
-    >
-      <Input
-        size="sm"
-        type="datetime-local"
-        step={1}
-        min={inputTime(range.from, utc)}
-        max={inputTime(range.to, utc)}
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value)
-          onTime(timeOfInput(event.target.value, utc))
-        }}
-      />
-    </FormField>
+    <>
+      <FormField
+        label={t("restore.when")}
+        hint={outside ? undefined : t("restore.range", from, to)}
+        errors={outside ? [t("restore.outside", from, to)] : []}
+      >
+        <Input
+          size="sm"
+          type="datetime-local"
+          step={1}
+          value={text}
+          onChange={(event) => {
+            const value = event.target.value
+            const selected = timeOfInput(value, utc, time)
+            setInvalid(selected ? "" : value)
+            onTime(selected)
+          }}
+        />
+      </FormField>
+      {choices.length > 1 ? (
+        <RadioGroup
+          aria-label={t("restore.when")}
+          value={time?.toISOString()}
+          onValueChange={(value) => onTime(new Date(value))}
+        >
+          {choices.map((at) => (
+            <RadioOption
+              key={at.toISOString()}
+              value={at.toISOString()}
+              label={utcOffset(at)}
+              disabled={!insideRange(at, range)}
+            />
+          ))}
+        </RadioGroup>
+      ) : null}
+      {other ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() => onTime(wholeSecond(other.to))}
+        >
+          {t("restore.otherRange", day(other.from), day(other.to))}
+        </Button>
+      ) : null}
+    </>
   )
 }
 

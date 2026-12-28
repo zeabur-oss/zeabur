@@ -12,22 +12,22 @@
     # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
     # the catalog only from its API.
     catalog = {
-      url = "github:zeabur-oss/catalog/v0.7.22";
+      url = "github:zeabur-oss/catalog/v0.8.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
     # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
     catalog-api = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/api-v3.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.8.0/api-v4.tar.gz";
       flake = false;
     };
     catalog-bundle = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/bundle.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.8.0/bundle.tar.gz";
       flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
     oss = {
-      url = "github:zeabur-oss/.github/04f6352ae505034516bbe14e08f1727367a897ec";
+      url = "github:zeabur-oss/.github/0a44550c8505667011a18ed5b763e1dbfa08da44";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -58,26 +58,9 @@
         );
     in
     {
-      overlays.default = final: prev: {
+      overlays.default = final: _: {
         # The nightly, components and targets of rust-toolchain.toml, the same file rustup reads.
         rustToolchain = final.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
-        # Nixpkgs has 2.12.4, whose RPM bundle refuses a pre-release version such as 0.3.0-beta.0
-        # (tauri-apps/tauri#16336, fixed in 2.12.5). Drop this once nixpkgs-unstable has 2.12.5.
-        cargo-tauri = prev.cargo-tauri.overrideAttrs (
-          finalAttrs: _: {
-            version = "2.12.6";
-            src = final.fetchFromGitHub {
-              owner = "tauri-apps";
-              repo = "tauri";
-              tag = "tauri-cli-v${finalAttrs.version}";
-              hash = "sha256-GPmPwKloggoRL38BS1GVgkzsSG95zgmGPcJFnstR63s=";
-            };
-            cargoDeps = final.rustPlatform.fetchCargoVendor {
-              inherit (finalAttrs) pname version src;
-              hash = "sha256-gJyKD3SZUwv/sk3VFr9wkjzcaSkm0xV3mwzIBhrS8hY=";
-            };
-          }
-        );
       };
 
       devShells = forEachSupportedSystem (
@@ -95,8 +78,6 @@
               cargo-cyclonedx
               # Pattern rules (scripts/ci/patterns.sh)
               ripgrep
-              # Zeabur Proxy's parser fuzz target (crates/zeabur-proxy/fuzz)
-              cargo-fuzz
               # Web interfaces (the Bun workspace: dependencies come from the root bun.lock)
               brotli
               # Documentation screenshots (scripts/docs-shots.sh)
@@ -165,7 +146,16 @@
             nativeBuildInputs =
               old.nativeBuildInputs
               ++ [ pkgs.cargo-tauri ]
-              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
+              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (
+                with pkgs;
+                [
+                  pkg-config
+                  # scripts/ci/desktop-launch.sh starts the app on a display and a bus of its own.
+                  dbus
+                  xdotool
+                  xvfb-run
+                ]
+              );
             buildInputs =
               old.buildInputs
               ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (

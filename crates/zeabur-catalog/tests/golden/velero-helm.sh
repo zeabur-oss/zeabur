@@ -1,12 +1,10 @@
+# If upgrading Velero with a location in its settings:
+# Velero's storage location still uses the old settings, and this update would stop your backups. Move the location first, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero
 
 kubectl create namespace velero --dry-run=client -o yaml | kubectl apply -f -
 kubectl label namespace velero --overwrite \
   zeabur.com/platform=true
 # kubectl refuses to create a Secret that exists, and its values stay.
-# cloud: Velero reads the bucket's credentials for the location in the settings from this AWS-style credentials file. Leave it empty when Zeabur's Backups page sets the location.
-kubectl -n velero create secret generic velero-credentials --from-literal=cloud='<cloud>'
-# ca.crt: The CA certificate, in PEM, that signs the S3 endpoint's certificate, such as a self-hosted MinIO's own CA. Leave it empty for a store with a public certificate.
-kubectl -n velero create secret generic velero-ca --from-literal=ca.crt='<ca.crt>'
 # key: The S3 server encrypts every backup object, Secrets included, with this SSE-C key. The AWS plugin needs exactly 32 bytes.
 kubectl -n velero create secret generic velero-backup-key --from-literal=key="$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=')"
 
@@ -21,8 +19,7 @@ containerSecurityContext:
     drop:
     - ALL
 credentials:
-  existingSecret: velero-credentials
-  useSecret: true
+  useSecret: false
 deployNodeAgent: false
 image:
   repository: docker.io/velero/velero

@@ -107,9 +107,8 @@ extraTrustedCA:
 privateHosts: []
 
 # A proxy for Zeabur's own outbound HTTP and HTTPS (reading images from registries, backups from
-# object stores, GitHub), for a network that only lets a proxy out. It does not touch `proxy.*`,
-# which is Zeabur Proxy for logs and metrics, and it is not used for the Kubernetes API, the issuer
-# or the other Zeabur components. Zeabur tunnels HTTPS through an `http://` proxy with CONNECT and
+# object stores, GitHub). Zeabur bypasses it for Kubernetes, the issuer and cluster services.
+# Zeabur tunnels HTTPS through an HTTP proxy with CONNECT and
 # never sends a local address to it. `noProxy` is added to the built-in bypass list, which holds
 # localhost, `.svc`, `.cluster.local` and `clusterNetwork`. Off: no proxy, nothing changes.
 outboundProxy:
@@ -144,11 +143,22 @@ planKey:
   existingSecret: ""
   key: plan-key
 
+# Manage the server's Roles and RoleBindings outside Helm with create: false.
+rbac:
+  create: true
+
+ownAccess:
+  # Run kubectl and helm in a tools pod.
+  terminals: true
+  # Keep a copy of the catalog across restarts.
+  catalogCopy: true
+  # Let members read history in their own project.
+  projectHistory: true
+
 # The metrics store usage history, node disk and volume use are read from, until someone
 # chooses another in Settings (kept in the ConfigMap zeabur-settings of this namespace, by
 # whoever may change it): a Service port serving the Prometheus HTTP API, namespace/name:port.
-# Zeabur reads this store at its Service address after checking that the person may `get` its
-# `services/proxy`; with a port name instead of a number, it reads through that proxy.
+# Use a numbered port for project history. A named port requires access to the whole Service.
 # Empty: where Zeabur Catalog installs VictoriaMetrics
 # (observability/vmsingle-vm-victoria-metrics-k8s-stack:8428).
 metricsStore:
@@ -158,11 +168,9 @@ metricsStore:
   # read the ConfigMap gets the default store, and the page says why.
   everyoneReads: true
 
-# The log store log history is read from when Zeabur has no Zeabur Proxy (proxy.enabled off): a
-# Service port serving VictoriaLogs' HTTP API, namespace/name:port. Zeabur reads it at its Service
-# address after checking that the person may `get` its `services/proxy`, which is reading every
-# project's logs; with a port name instead of a number, it reads through that proxy. Empty: where Zeabur Catalog installs VictoriaLogs
-# (observability/vlsingle-victoria-logs:9428).
+# The VictoriaLogs Service for log lines and request lists, namespace/name:port.
+# Use a numbered port for project history. A named port requires access to the whole Service.
+# Empty selects observability/vlsingle-victoria-logs:9428.
 logsStore:
   service: ""
 
@@ -192,64 +200,6 @@ terminal:
     limits:
       cpu: "1"
       memory: 512Mi
-
-# Zeabur Proxy (crates/zeabur-proxy): lets members read their project's log history from the shared
-# VictoriaLogs Zeabur Catalog installs. Every query goes as the person, who must be allowed `get`
-# on `logs.proxy.zeabur.com` in the project's namespace (the ClusterRole zeabur-proxy-logs-reader,
-# aggregated into the project roles and into view, edit and admin), and reads that namespace only.
-# Off: the Logs tab shows what the kubelet still has.
-proxy:
-  enabled: false
-  image:
-    # Published next to Zeabur's image, from the same commit.
-    repository: ghcr.io/zeabur-oss/proxy
-    # Defaults to the chart's version. Ignored when digest is set.
-    tag: ""
-    # A released chart sets it to the image index published with it, as image.digest.
-    digest: ""
-    pullPolicy: IfNotPresent
-  logs:
-    # Off when the cluster has no VictoriaLogs: the proxy then serves usage history only.
-    enabled: true
-    # VictoriaLogs' HTTP API, http://host:port.
-    url: http://vlsingle-victoria-logs.observability.svc:9428
-    # The pods behind that URL, for the proxy's NetworkPolicy; Zeabur Catalog's VLSingle by default.
-    namespace: observability
-    podLabels:
-      app.kubernetes.io/name: vlsingle
-      app.kubernetes.io/instance: victoria-logs
-    port: 9428
-    # The most lines one query returns.
-    maxLimit: 1000
-  # Usage history for project members: the proxy reads the metrics store Zeabur reads by default
-  # (metricsStore.service, or Zeabur Catalog's VictoriaMetrics) for one namespace at a time. Its
-  # Service port must be a number, the same as its pods' port. A store chosen later in Settings
-  # is read directly, so only people who may reach that store see its history.
-  metrics:
-    enabled: true
-    # The store's pods, for the proxy's NetworkPolicy; Zeabur Catalog's VMSingle by default.
-    podLabels:
-      app.kubernetes.io/name: vmsingle
-      app.kubernetes.io/instance: vm-victoria-metrics-k8s-stack
-  # Zeabur reaches the proxy over TLS. Empty `existingSecret`: the chart makes a CA and a
-  # certificate for the proxy's Service (ten years), keeps them on upgrades, and gives Zeabur the
-  # CA; to replace them, delete the Secret, upgrade and restart both Deployments. Otherwise a
-  # Secret with tls.crt, tls.key and ca.crt, such as a cert-manager Certificate's for
-  # <release>-proxy.<namespace>.svc: the proxy picks up a renewed certificate by itself, and
-  # Zeabur reads the CA when it starts.
-  tls:
-    existingSecret: ""
-  # kube-apiserver's addresses for the proxy's egress (CIDRs). Empty: the endpoints of the
-  # Service default/kubernetes when installing, else TCP 443 and 6443 to anywhere. Addresses set
-  # here are reached on 443, 6443 and the port of those endpoints.
-  apiServer: []
-  replicas: 1
-  resources:
-    requests:
-      cpu: 10m
-      memory: 16Mi
-    limits:
-      memory: 64Mi
 
 service:
   type: ClusterIP
@@ -297,9 +247,9 @@ updateCheck:
   enabled: true
 
 # Where Zeabur reads Zeabur Catalog: the components it installs and newer templates. An https://
-# address, such as a mirror of a release's api-v1.tar.gz.
+# address, such as a mirror of a release's api-v4.tar.gz.
 catalog:
-  url: https://oss-catalog.zeabur.com/v3/
+  url: https://oss-catalog.zeabur.com/v4/
 
 # Components installed once, right after `helm install`, as Cluster → Components installs them:
 # a Job runs `zeabur components install <id>` for each, as cluster-admin until it finishes. It runs
@@ -340,7 +290,7 @@ helmController:
 templateFetch:
   enabled: true
 
-# The pod's and the container's security context for Zeabur, Zeabur Proxy and the install-time Job
+# The pod's and the container's security context for Zeabur and the install-time Job
 # (the Job's container keeps its own, which does not set runAsNonRoot). Map values merge with these
 # defaults: set a key to null to drop it.
 podSecurityContext:
@@ -359,11 +309,14 @@ securityContext:
     drop: [ALL]
 
 serviceAccount:
+  create: true
+  # Empty uses the release’s full name.
+  name: ""
   # Annotations on Zeabur's ServiceAccount, such as the cloud identity a managed cluster's
   # workload identity maps it to.
   annotations: {}
 
-# The PriorityClass of the pods of Zeabur, Zeabur Proxy and the install-time Job. Empty: the
+# The PriorityClass of the pods of Zeabur and the install-time Job. Empty: the
 # cluster's default.
 priorityClassName: ""
 

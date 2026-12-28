@@ -955,6 +955,63 @@ mod tests {
         )
     }
 
+    #[test]
+    fn only_deleting_with_owned_objects_warns_about_unread_builds() {
+        let object = running("example.com/site:v1", false);
+        let snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            deployments: vec![serde_json::from_value(object.clone()).unwrap()],
+            ..Snapshot::default()
+        };
+        let resource = zeabur_plan::ResourceRef {
+            group: "apps".to_owned(),
+            version: "v1".to_owned(),
+            resource: "deployments".to_owned(),
+        };
+        let objects = [Fetched {
+            resource: resource.clone(),
+            name: "site".to_owned(),
+            object,
+        }];
+        for owned in [false, true] {
+            let planned = plan(
+                Input {
+                    reads: &Reads {
+                        objects: &objects,
+                        builds_refused: true,
+                        ..Reads::default()
+                    },
+                    cluster: ClusterInputs {
+                        kinds: &[kind("apps", "Deployment", "deployments")],
+                        ..ClusterInputs::default()
+                    },
+                    ..Input::new(&snapshot, "2026-11-26T00:00:00Z")
+                },
+                &PlanRequest {
+                    changes: vec![Change::Delete {
+                        resource: resource.clone(),
+                        name: "site".to_owned(),
+                        resource_version: None,
+                        uid: None,
+                        owned,
+                        with: None,
+                    }],
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                write(&planned, "Deployment", "site"),
+                Some(Write::Delete { .. })
+            ));
+            assert_eq!(
+                planned
+                    .warnings
+                    .contains(&zeabur_plan::Warning::BuildsUnknown),
+                owned
+            );
+        }
+    }
+
     fn deployment() -> WorkloadRef {
         WorkloadRef {
             kind: WorkloadKind::Deployment,
@@ -1046,7 +1103,7 @@ mod tests {
         let deployment = after(&plan, "Deployment", "site").unwrap();
         assert_eq!(
             deployment["metadata"]["annotations"],
-            json!({"keel.sh/policy": "force"})
+            json!({"keel.sh/policy": "force", "zeabur.com/builds":json!({"site":"site"}).to_string()})
         );
     }
 
@@ -1066,6 +1123,45 @@ mod tests {
             "up-1"
         );
         fits_the_crd(&build);
+    }
+
+    #[test]
+    fn a_rebuild_needs_an_uploaded_folder() {
+        let site = served(build_of(upload("up-1")), "site", None);
+        let request = Change::Rebuild {
+            build: "site".to_owned(),
+        };
+        let result = on_cluster(request, running(LATEST, true), vec![site], &[]);
+        assert_eq!(result.unwrap_err().code, "upload_required");
+    }
+
+    #[test]
+    fn a_source_edit_keeps_the_existing_keel_webhook() {
+        let mut site = served(build_of(upload("up-1")), "site", Some(LATEST));
+        let target = json!([{"type":"keel","url":"https://keel.example.org/native"}]);
+        site["spec"]["notify"] = target.clone();
+        let input = repository("https://github.com/acme/site", GitAccess::Public);
+        let plan = on_cluster(set_build(input), running(LATEST, true), vec![site], &[]).unwrap();
+        assert_eq!(
+            after(&plan, "Build", "site").unwrap()["spec"]["notify"],
+            target
+        );
+    }
+
+    #[test]
+    fn changing_source_with_keel_already_on_links_the_build() {
+        let mut site = served(build_of(upload("up-1")), "site", Some(LATEST));
+        site["spec"]["notify"] = json!([]);
+        let input = repository("https://github.com/acme/site", GitAccess::Public);
+        let plan = on_cluster(set_build(input), running(LATEST, true), vec![site], &[]).unwrap();
+        assert_eq!(
+            after(&plan, "Build", "site").unwrap()["spec"]["notify"][0]["type"],
+            "keel"
+        );
+        assert_eq!(
+            after(&plan, "Deployment", "site").unwrap()["metadata"]["annotations"]["zeabur.com/builds"],
+            json!({"site":"site"}).to_string()
+        );
     }
 
     /// An uploaded folder's `Build` builds the repository instead, with the credentials it is
@@ -1098,7 +1194,10 @@ mod tests {
             created(&plan, "Secret").unwrap()["metadata"]["name"],
             "site-git"
         );
-        assert!(after(&plan, "Deployment", "site").is_none());
+        assert_eq!(
+            after(&plan, "Deployment", "site").unwrap()["metadata"]["annotations"]["zeabur.com/builds"],
+            json!({"site":"site"}).to_string()
+        );
     }
 
     /// A repository's `Build` builds an uploaded folder instead: it asks for an upload token, and
@@ -1297,6 +1396,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(string_data(&plan, "site-build-env")["NPM_TOKEN"], "npm_2");
+    }
+
+    #[test]
+    fn a_build_can_use_its_variables_secret_again_after_removing_the_last_variable() {
+        let mut input = repository("https://github.com/acme/site", GitAccess::Public);
+        let site = served(build_of(input.clone()), "site", Some(LATEST));
+        input.build_variables.push(NameValue {
+            name: "NPM_TOKEN".to_owned(),
+            value: "new".to_owned(),
+        });
+        let mut kept = secret("site-build-env", "Opaque");
+        kept["metadata"]["labels"] = json!({"zeabur.com/service": "site"});
+        let plan =
+            on_cluster(set_build(input), running(LATEST, true), vec![site], &[kept]).unwrap();
+        assert!(!matches!(
+            write(&plan, "Secret", "site-build-env"),
+            Some(Write::Create { .. })
+        ));
+        assert_eq!(string_data(&plan, "site-build-env")["NPM_TOKEN"], "new");
     }
 
     /// The same settings change nothing for the container that runs the `Build`'s image, but move

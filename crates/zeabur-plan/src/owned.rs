@@ -38,7 +38,8 @@ use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{
-    Controller, Evidence, Snapshot, controller_of, ingress_backends, is_machinery_secret, workloads,
+    Controller, Evidence, Snapshot, controller_of, ingress_backends, ingress_routes_only_to,
+    is_machinery_secret, workloads,
 };
 use zeabur_model::adapters::label;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
@@ -459,10 +460,6 @@ fn offer_ingresses(
     let mut made_certificates: BTreeSet<String> = BTreeSet::new();
     for ingress in &snapshot.ingresses {
         let object = ingress.metadata.name.as_deref().unwrap_or_default();
-        let backends: BTreeSet<&str> = ingress_backends(ingress)
-            .into_iter()
-            .map(|(service, _)| service)
-            .collect();
         let tls = ingress
             .spec
             .iter()
@@ -475,7 +472,11 @@ fn offer_ingresses(
             &ingress.metadata,
             false,
         );
-        let gone = offered && backends.iter().all(|b| services.contains(b));
+        let backends: BTreeSet<&str> = ingress_backends(ingress)
+            .into_iter()
+            .map(|(service, _)| service)
+            .collect();
+        let gone = offered && ingress_routes_only_to(ingress, |s| services.contains(s));
         if offered && !gone {
             out.stays
                 .push(Stay::new("Ingress", object).because(KeptReason::RoutesElsewhere));

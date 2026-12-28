@@ -26,12 +26,14 @@ Open the service's **Settings** → **Disks and schedules** and click **Add disk
 
 Enter the **Mount path**, the folder the application keeps its files in, such as `/data`. Use an absolute path. Each mount in a container needs its own path, but two containers can both use `/data`.
 
+Mount the disk at the folder the database writes to. For example, `postgres:17` uses `/var/lib/postgresql/data` by default. If you mount only its parent, the image volume hides the disk at `data`. A nested scratch mount also loses its files when the replica goes away.
+
 If the cluster has more than one kind of storage, choose a **Location**:
 
 - **A copy on each of 2 servers** (the number comes from the cluster) keeps the data usable when one server fails. Writes are slower, and the disk takes that many times the space. The form picks it when the cluster has it and more than one server.
 - **On one server only** reads and writes fastest and takes its space once, but the data can't be used while that server is down. Pick it for data you can make again, such as a cache.
 
-Then enter a **Size** if the form asks for one; the default is `1Gi`. K3s's built-in local storage doesn't enforce a size. A disk there shares the space of its server, so the form doesn't ask.
+Then enter a **Size** if the form asks for one; the default is `1Gi`. With built-in K3s storage or Local Path Provisioner from Zeabur Catalog, disks share the server's space. Neither enforces a size, so the form skips this field.
 
 ![The Add disk form with mount path /data](../images/shots/volume-add.avif)
 
@@ -62,7 +64,7 @@ A StatefulSet's disks are fixed at creation (`volumeClaimTemplates` can't change
 
 ## Expand capacity or change mounts
 
-In **Disks and schedules**, click **Edit** on the disk's row. To expand the disk, increase **Size**, click **Add to changes**, then click **Review changes** at the bottom of the page and apply. Only storage classes that support expansion can grow, and disks can't shrink. If the drawer has no **Size**, it says why. If multiple services mount the same disk, they all share the expanded space.
+In **Disks and schedules**, click **Edit** on the disk's row. To expand the disk, increase **Size**, click **Add to changes**, then click **Details** at the bottom of the page and apply. Only storage classes that support expansion can grow, and disks can't shrink. If the drawer has no **Size**, it says why. If multiple services mount the same disk, they all share the expanded space.
 
 You can also change **Mount path**, or **Read-only** under **Advanced**. Changing the path only changes where the data appears in the container. Update the data path in the application's configuration too. If the path is set in an [environment variable](./variables.mdx), you can review the variable and mount changes together in the same draft.
 
@@ -136,12 +138,16 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 ## Restore files from a backup
 
-In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**. The files go to a new disk, and the original disk stays as it is. When the restore is done, click **Switch** in the same place to move the service to the new disk, then check the files. If something is wrong, click **Switch back to the original disk**.
+In **Backups**, select **Restore** next to the disk and choose a backup under **Restore to when**. Files go to a new disk. When the disk shows as restored, select **Switch** to use it. To undo the switch, select **Switch back to the original disk**.
 
-A StatefulSet can only use the disks it made for itself. For such a disk, choose where the files go:
+If the restore fails, fix the problem restic reports and select **Try restore again** to use the same backup. If access to the log is denied, ask a project admin for permission to read replica logs. If the log is gone, restore to a new disk to get a fresh result.
+
+For a disk created by a StatefulSet, scale the StatefulSet to zero replicas to see both options.
 
 - **A new disk** keeps the current files, but the service can't switch to it.
-- **The current disk** clears the files there now, then puts the backup in their place. The cleared files can't be recovered. Stop the service first, tick the confirmation, then click **Clear and restore**. When the restore is done, start the service and check the files.
+- Select **The current disk**, tick the confirmation, then select **Clear and restore**. This replaces the disk contents with the backup. Files added and changes made since that backup are lost. When the restore succeeds, select **Start** to run the service again.
+
+There is a short delay before K8up opens the disk after confirmation, so keep the disk idle until the restore finishes.
 
 You can still restore a disk after you stop its backups. Keep its backup secret, because the restore reads the backups with the keys in it. Backups in an earlier storage location are listed, but can't be restored yet.
 

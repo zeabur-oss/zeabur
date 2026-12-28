@@ -15,14 +15,16 @@ import { ClusterToolsDialog } from "@/components/cluster-tools"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { Session } from "@/components/dock/session"
 import { EmptyPage } from "@/components/empty-page"
+import { useClusterAdmin } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { ToolsOff } from "@/components/tools-off"
 import { useI18n, useT } from "@/i18n"
 import { clearInput, openClusterKubectl, openKubectl, updateShell, type DockTab } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { shortPodName, type Pod } from "@/model/service"
-import { terminalUrl, toolsTerminalUrl } from "@/model/terminal"
+import { terminalUrl, toolsTerminalUrl, toolsLauncher } from "@/model/terminal"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionLabel } from "@zeabur-oss/design-system/components/card"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -263,6 +265,21 @@ type KubectlTabProps = { tab: Extract<DockTab, { kind: "kubectl" }>; shown: bool
 const toolsOf = (project: string | undefined) =>
   project === undefined ? clusterToolsQuery : toolsQuery(project)
 
+export function useTools(project: string | undefined, waiting = false) {
+  const { data, error, isPending } = useQuery({
+    ...toolsOf(project),
+    refetchInterval: (query) =>
+      waiting || query.state.data?.pods.some((p) => !p.ready) ? 1500 : 15_000,
+  })
+  return {
+    ...toolsLauncher(data, error, useClusterAdmin()),
+    isPending,
+    pods: data?.pods ?? [],
+    namespace: project ?? data?.namespace,
+    listed: data?.available,
+  }
+}
+
 /** Plans a tools pod: in a project as any change, for the cluster in a plan of its own. */
 function useStartTools({ project, server }: KubectlTabProps["tab"], onApplied: () => void) {
   const t = useT()
@@ -306,18 +323,15 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
   const t = useT()
   const { project, server } = tab
   const [waiting, setWaiting] = useState(false)
-  const tools = useQuery({
-    ...toolsOf(project),
-    refetchInterval: (query) =>
-      waiting || query.state.data?.pods.some((p) => !p.ready) ? 1500 : 15_000,
-  })
+  const tools = useTools(project, waiting)
+  const { pods, isPending, ready: canStart } = tools
   const [open, setOpen] = useState<string>()
   const [attempt, setAttempt] = useState(0)
   const { start, starting = false, dialog } = useStartTools(tab, () => setWaiting(true))
-  const pods = tools.data?.pods ?? []
   const ready = pods.find((p) => p.ready)?.name
   const current = pods.find((p) => p.name === open)
-  const shownPod = current?.name
+  // A failed review returns no pods. Keep the existing socket until the list is known.
+  const shownPod = tools.listed ? current?.name : open
   const failed = waiting ? pods.find((p) => p.problem)?.problem : undefined
 
   const attach = (name: string) => {
@@ -326,42 +340,30 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
   }
 
   useEffect(() => {
-    if (!waiting || !ready) return
-    setWaiting(false)
-    setOpen(ready)
-  }, [waiting, ready])
+    if (!canStart) {
+      setWaiting(false)
+      setOpen(undefined)
+    } else if (waiting && ready) {
+      setWaiting(false)
+      setOpen(ready)
+    }
+  }, [canStart, waiting, ready])
 
   // Each ask from outside the tab, once the list is known.
   const answered = useRef(0)
-  const data = tools.data
   useEffect(() => {
-    if (!data || answered.current === tab.asked) return
+    if (isPending || answered.current === tab.asked) return
     answered.current = tab.asked
-    if (!data.available || waiting) return
-    const named = data.pods.find((p) => p.name === tab.pod && p.ready)?.name
-    if (named) setOpen(named)
-    else if (!shownPod && ready) setOpen(ready)
-    else if (!shownPod) start()
+    if (!canStart || waiting) return
+    const named = pods.find((p) => p.name === tab.pod && p.ready)?.name
+    const target = named ?? shownPod ?? ready
+    if (target) setOpen(target)
+    else start()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- answers the ask, once per ask
-  }, [tab.asked, data])
+  }, [tab.asked, isPending, canStart])
 
-  if (tools.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
-  if (isUnread(tools))
-    return (
-      <Problem
-        error={tools.error}
-        what={project === undefined ? t("clusterTools.what") : undefined}
-      />
-    )
-  if (!tools.data.available)
-    return (
-      <EmptyPage
-        icon={TerminalWindowIcon}
-        title={t("tools.localTitle")}
-        text={t("sentence.problem.badRequest.fix.toolsLocally")}
-        framed
-      />
-    )
+  if (isPending) return <LoadingRows label={t("common.loading")} rows={2} />
+  if (!canStart) return <NoTools notice={tools.notice} />
   if (shownPod)
     return (
       <>
@@ -369,7 +371,7 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
         <Session
           url={toolsTerminalUrl(window.location, project, shownPod, server)}
           attempt={attempt}
-          project={project ?? tools.data.namespace}
+          project={tools.namespace ?? ""}
           shown={shown}
           focus={focus}
           grant={project !== undefined}
@@ -388,6 +390,19 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
         <ToolsPods project={project} pods={pods} onOpen={attach} />
       ) : null}
     </div>
+  )
+}
+
+function NoTools({ notice }: { notice: ReturnType<typeof toolsLauncher>["notice"] }) {
+  const t = useT()
+  if (notice) return <ToolsOff notice={notice} />
+  return (
+    <EmptyPage
+      icon={TerminalWindowIcon}
+      title={t("tools.localTitle")}
+      text={t("sentence.problem.badRequest.fix.toolsLocally")}
+      framed
+    />
   )
 }
 

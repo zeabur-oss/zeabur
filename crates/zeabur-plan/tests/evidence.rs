@@ -10,12 +10,15 @@
 
 #[cfg(test)]
 mod tests {
+    use k8s_openapi::api::apps::v1::Deployment;
+    use k8s_openapi::api::core::v1::Service;
+    use k8s_openapi::api::networking::v1::Ingress;
     use serde_json::{Value, json};
     use zeabur_graph::{Snapshot, evidence};
     use zeabur_model::{WorkloadKind, WorkloadRef};
     use zeabur_plan::{
         Change, DataEdit, DataKind, Input, KeptReason, ObjectName, PlanRequest, ResourceRef,
-        Warning, owned, plan,
+        ResumedObject, Target, Warning, owned, plan, plan_left,
     };
 
     fn snapshot(objects: Vec<Value>) -> Snapshot {
@@ -174,6 +177,7 @@ mod tests {
         ]);
         let request = PlanRequest {
             changes: vec![Change::Data {
+                resource_version: None,
                 kind: DataKind::ConfigMap,
                 name: "flags".to_owned(),
                 changes: vec![DataEdit {
@@ -197,6 +201,7 @@ mod tests {
         let snapshot = readers();
         let request = PlanRequest {
             changes: vec![Change::Data {
+                resource_version: None,
                 kind: DataKind::ConfigMap,
                 name: "flags".to_owned(),
                 changes: vec![DataEdit {
@@ -324,6 +329,79 @@ mod tests {
                 ("Secret/cache".to_owned(), vec![], vec!["web-0-b"]),
             ]
         );
+    }
+
+    fn mixed_ingress(resource_default: bool) -> Value {
+        let web = json!({"service": {"name": "web", "port": {"number": 80}}});
+        let bucket =
+            json!({"resource": {"apiGroup": "example.com", "kind": "Bucket", "name": "assets"}});
+        let (default, path) = if resource_default {
+            (bucket, web)
+        } else {
+            (web, bucket)
+        };
+        json!({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+        "metadata": {"name": "public", "namespace": "shop", "uid": "route", "resourceVersion": "7"},
+        "spec": {"defaultBackend": default, "rules": [{"http": {"paths": [
+            {"path": "/", "pathType": "Prefix", "backend": path}
+        ]}}]}})
+    }
+
+    fn routes_elsewhere(warning: &Warning) -> bool {
+        matches!(warning, Warning::Stays { object, reason: KeptReason::RoutesElsewhere, .. }
+            if object.kind == "Ingress" && object.name == "public")
+    }
+
+    #[test]
+    fn deleting_a_service_keeps_an_ingress_with_a_resource_default() {
+        let labels = json!({"app": "web"});
+        let snapshot = snapshot(vec![
+            deployment(
+                "web",
+                &labels,
+                &json!({"containers": [container(&json!({}))]}),
+            ),
+            service("web", &labels),
+            mixed_ingress(true),
+        ]);
+        let found = owned(&snapshot, &evidence(&snapshot), &[], &deployment_ref("web"));
+        assert!(found.offered.iter().any(|(_, name)| name == "web"));
+        assert!(!found.offered.iter().any(|(_, name)| name == "public"));
+        assert!(found.stays.iter().any(routes_elsewhere));
+    }
+
+    #[test]
+    fn continuing_a_deletion_keeps_an_ingress_with_a_resource_path() {
+        let snapshot = snapshot(vec![mixed_ingress(false)]);
+        let deletion = |target, uid: &str, done| ResumedObject {
+            target,
+            uid: Some(uid.to_owned()),
+            deletes: true,
+            done,
+        };
+        let resume = [
+            deletion(Target::of::<Deployment>("web"), "web-uid", true),
+            deletion(Target::of::<Service>("web"), "service-uid", true),
+            deletion(Target::of::<Ingress>("public"), "route", false),
+        ];
+        let request = PlanRequest {
+            changes: vec![Change::Delete {
+                resource: resume[0].resource(),
+                name: "web".to_owned(),
+                resource_version: None,
+                uid: None,
+                owned: true,
+                with: None,
+            }],
+        };
+        let left = plan_left(
+            Input::new(&snapshot, "2026-11-06T00:00:00Z"),
+            &request,
+            &resume,
+        )
+        .unwrap();
+        assert!(left.warnings.iter().any(routes_elsewhere));
+        assert!(!left.objects.iter().any(|o| o.target.kind == "Ingress"));
     }
 
     #[test]

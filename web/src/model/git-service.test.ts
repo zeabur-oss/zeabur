@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { branchOf, buildProblem, sourceContainer, type Build } from "@/model/builds"
+import { branchOf, sourceContainer, type Build } from "@/model/builds"
 import {
   branchProblem,
   buildProfile,
@@ -24,13 +24,7 @@ import {
   type GitNeeds,
   type GitService,
 } from "@/model/git-service"
-import {
-  build as buildOf,
-  buildRun,
-  capability,
-  container,
-  service as serviceOf,
-} from "@/test/fixtures"
+import { build as buildOf, capability, container, service as serviceOf } from "@/test/fixtures"
 
 /** The repository a change's Build reads. */
 const source = (change: Schemas.BuiltServiceChange) =>
@@ -434,22 +428,6 @@ describe("the Builds tab", () => {
     expect(branchOf(build({ gitRef: "release/1.2" }))).toBe("release/1.2")
     expect(branchOf(build({ gitRef: "main", resolvedRef: "refs/heads/main" }))).toBe("main")
     expect(branchOf(build({ gitRef: "develop", resolvedRef: "refs/heads/main" }))).toBe("develop")
-  })
-
-  test("a source problem counts unless a run is under way", () => {
-    const problem = {
-      condition: "SourceReady",
-      reason: "RefNotFound",
-      message: "no branch or tag `main`",
-      startedAt: null,
-      lasting: true,
-    }
-    const failed = build({ problem })
-    const run = (phase: string) => buildRun({ name: "site-1", build: "site", phase })
-    expect(buildProblem(failed, undefined)).toEqual(problem)
-    expect(buildProblem(failed, run("Failed"))).toEqual(problem)
-    expect(buildProblem(failed, run("Building"))).toBeUndefined()
-    expect(buildProblem(build({}), undefined)).toBeUndefined()
   })
 })
 

@@ -3,6 +3,8 @@
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axum::http::StatusCode;
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
@@ -10,6 +12,7 @@ mod tests {
     use zeabur_api::Settings;
     use zeabur_api::settings::IdentitySettings;
     use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::recording::Recording;
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
 
     use crate::common::send;
@@ -184,6 +187,48 @@ mod tests {
     fn create(name: &str, projects: &Value, seconds: i64) -> Value {
         json!({"op": "createToken", "name": name, "projects": projects,
                "expirationSeconds": seconds})
+    }
+
+    #[tokio::test]
+    async fn a_token_is_issued_when_the_request_ends_after_making_its_account() {
+        let cluster = signed_in("zeabur:ada");
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let recording =
+            Recording::new(cluster.clone()).holding_writes_of("zeabur-api-token-ci", &gate);
+        let app = TestApi::new(&recording).with_settings(settings()).router();
+        let change = create("ci", &json!([]), 86_400);
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&change)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let body = json!({"change": change, "writes": plan["writes"]});
+        let request =
+            tokio::spawn(
+                async move { send(&app, "POST", "/api/v1/members/apply", Some(&body)).await },
+            );
+        let patience = std::time::Duration::from_secs(10);
+        tokio::time::timeout(patience, async {
+            while held(&cluster, "ci").is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the account is made");
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        gate.add_permits(1);
+        tokio::time::timeout(patience, async {
+            while !writes(&cluster)
+                .iter()
+                .any(|w| w == "patch ServiceAccount/zeabur-api-tokens/ci")
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the issued token's expiry is recorded");
+        assert_eq!(
+            item(&tokens(&cluster).await, "ci").unwrap()["expiresAt"],
+            "2026-11-07T00:00:00Z"
+        );
     }
 
     #[tokio::test]
@@ -505,6 +550,24 @@ mod tests {
         );
     }
 
+    /// Given a token renewed for a shorter time than the earlier one has left, then the list shows
+    /// when the earlier one expires, since that is when the last one stops working.
+    #[tokio::test]
+    async fn a_shorter_renewal_keeps_the_later_expiry_in_the_list() {
+        let cluster = signed_in("zeabur:ada");
+        let (status, ..) = change(&cluster, create("ci", &json!([]), 7200)).await;
+        assert_eq!(status, StatusCode::OK);
+        let listed = item(&tokens(&cluster).await, "ci").unwrap()["expiresAt"].clone();
+        let renew = json!({"op": "renewToken", "name": "ci", "expirationSeconds": 3600});
+        let (status, applied, _) = change(&cluster, renew).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_ne!(applied["issued"]["expiresAt"], listed);
+        assert_eq!(
+            item(&tokens(&cluster).await, "ci").unwrap()["expiresAt"],
+            listed
+        );
+    }
+
     #[tokio::test]
     async fn the_kubeconfig_of_a_token_has_the_api_server_the_admin_set() {
         let cluster = signed_in("zeabur:ada");
@@ -639,31 +702,6 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
     }
 
-    /// Applies `body` through `app` once on each of `times` tasks that start together: the
-    /// answers that succeeded.
-    async fn apply_together(app: &axum::Router, body: &Value, times: usize) -> Vec<Value> {
-        let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(times));
-        let mut tasks = Vec::new();
-        for _ in 0..times {
-            let app = app.clone();
-            let barrier = std::sync::Arc::clone(&barrier);
-            let body = body.clone();
-            tasks.push(tokio::spawn(async move {
-                barrier.wait().await;
-                let (status, answer) =
-                    send(&app, "POST", "/api/v1/members/apply", Some(&body)).await;
-                (status == StatusCode::OK).then_some(answer)
-            }));
-        }
-        let mut applied = Vec::new();
-        for task in tasks {
-            if let Some(answer) = task.await.unwrap() {
-                applied.push(answer);
-            }
-        }
-        applied
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn of_concurrent_applies_of_one_create_plan_one_issues_a_token() {
         let cluster = signed_in("zeabur:ada");
@@ -686,10 +724,8 @@ mod tests {
             3600,
         );
         let body = json!({"change": change, "writes": plan["writes"]});
-        let applied = apply_together(&app, &body, 64).await;
-        let [won] = applied.as_slice() else {
-            panic!("not exactly one apply won: {applied:?}");
-        };
+        let applied = crate::common::apply_together(&app, "/api/v1/members/apply", &body, 64).await;
+        let won = crate::common::winner(applied);
         assert!(won["issued"]["token"].is_string(), "{won}");
         let asked = cluster.inspect(|s| s.issued_tokens.clone()).unwrap();
         assert_eq!(asked, [(format!("{TOKENS}/ci"), 3600)]);
@@ -851,6 +887,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_binding_beside_the_token_names_it_without_a_namespace() {
+        let cluster = with_a_viewer_token(vec![binding(
+            TOKENS,
+            "by-hand",
+            "reads-secrets",
+            &json!({"kind": "ServiceAccount", "name": "ci"}),
+        )])
+        .await;
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], TOKENS, "{body}");
+        assert_eq!(body["places"][0]["more"], json!(["readSecrets"]));
+        assert_eq!(body["places"][0]["outside"][0]["name"], "by-hand");
+    }
+
+    #[tokio::test]
     async fn a_token_bound_to_the_whole_cluster_by_hand_says_so_once() {
         let cluster =
             with_a_viewer_token(vec![binding("", "too-much", "cluster-admin", &ci())]).await;
@@ -927,9 +978,8 @@ mod tests {
         assert_eq!(body["places"][0]["more"], json!(["readSecrets"]), "{body}");
     }
 
-    /// The list of tokens still shows the role then.
     #[tokio::test]
-    async fn a_binding_that_no_longer_names_the_token_says_what_is_missing() {
+    async fn a_binding_that_no_longer_names_the_token_gives_it_no_role() {
         let cluster = with_a_viewer_token(vec![]).await;
         cluster.update(|s| {
             let binding = s
@@ -939,9 +989,11 @@ mod tests {
                 .unwrap();
             binding.data["subjects"][0]["name"] = json!("another");
         });
+        let all = tokens(&cluster).await;
+        let listed = item(&all, "ci").unwrap();
+        assert_eq!(listed["projects"], json!([]), "{listed}");
         let (_, body) = rights(&cluster, "ci").await;
-        assert_eq!(body["places"][0]["namespace"], "blog", "{body}");
-        assert_eq!(body["places"][0]["missing"], json!(["see"]));
+        assert_eq!(body, json!({"places": [], "notChecked": 0}));
     }
 
     #[tokio::test]

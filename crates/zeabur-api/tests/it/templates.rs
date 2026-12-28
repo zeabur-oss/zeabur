@@ -118,15 +118,31 @@ mod tests {
                 .count(),
             1
         );
+        let hosts = || {
+            cluster
+                .inspect(|s| {
+                    s.objects["shop"]
+                        .ingresses
+                        .iter()
+                        .flat_map(|i| i.spec.as_ref().unwrap().rules.iter().flatten())
+                        .filter_map(|rule| rule.host.clone())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap()
+        };
+        assert_eq!(hosts(), ["rss.example.com"]);
         let mut second = next_release(1);
         second["changes"][0]["domain"] = json!("new.example.com");
         plan_and_apply(&app, &second).await;
+        assert_eq!(hosts(), ["new.example.com"]);
         assert_eq!(replicas(&cluster).await, json!(3));
         let (status, _) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&second)).await;
         assert_eq!(status, StatusCode::CONFLICT);
         let mut rollback = next_release(2);
         rollback["changes"][0]["restoreRevision"] = json!(1);
         plan_and_apply(&app, &rollback).await;
+        assert_eq!(hosts(), ["rss.example.com"]);
+        assert_eq!(replicas(&cluster).await, json!(3));
         let reads = cluster.inspect(|s| s.secret_reads).unwrap();
         let (status, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -464,6 +480,13 @@ mod tests {
                 let (_, stopped) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
                 assert_eq!(stopped["items"][0]["releaseRevision"], number);
                 assert_eq!(stopped["items"][0]["workloadRevision"], number - 1);
+                assert_eq!(
+                    stopped["items"][0]
+                        .get("releaseHistory")
+                        .cloned()
+                        .unwrap_or(json!([])),
+                    if number == 2 { json!([]) } else { json!([1]) }
+                );
             }
             let left = left_of(&request, &planned, &problem);
             let (status, again) = send(&app, "POST", path, Some(&left)).await;
@@ -909,6 +932,40 @@ mod tests {
         ] {
             assert!(objects.contains(object), "{problem}");
         }
+    }
+
+    /// `SearXNG` and `SillyTavern` give their generated Secret the same name. The second one is
+    /// refused at the review, by the name of that Secret, and the first keeps its values.
+    #[tokio::test]
+    async fn a_template_whose_secret_another_template_made_is_refused_before_a_write() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let deploy = |template: &str| {
+            json!({"op": "template", "template": template, "revision": revision(template),
+                "domain": format!("{template}.example.com")})
+        };
+        let (first, second) = (deploy("searxng"), deploy("sillytavern"));
+        let both = json!({"changes": [first.clone(), second.clone()]});
+        let (status, problem) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&both)).await;
+        assert!(status.is_client_error(), "{problem}");
+        assert!(problem.to_string().contains("app-secrets"), "{problem}");
+
+        plan_and_apply(&app, &json!({"changes": [first]})).await;
+        let state = || cluster.inspect(|s| (s.writes.len(), s.secret_values.clone()));
+        let before = state();
+        let second = json!({"changes": [second]});
+        let (status, problem) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&second)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["summary"]["params"]["objects"], "Secret app-secrets",
+            "{problem}"
+        );
+        // Without that Secret the first template loses its password.
+        let fix = problem["fix"].as_str().unwrap();
+        assert!(fix.contains("another project"), "{problem}");
+        assert!(!fix.contains("elete"), "{problem}");
+        assert_eq!(state(), before);
     }
 
     /// A template's objects are created: an apply of the same reviewed install again is refused

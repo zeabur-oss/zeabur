@@ -104,6 +104,17 @@ pub struct Bootstrap {
     /// A new, empty database.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initdb: Option<Initdb>,
+    /// A database started from a backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<Recovery>,
+}
+
+/// The external cluster named in a recovery bootstrap.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct Recovery {
+    /// The name in externalClusters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// The `initdb` bootstrap: the application database and its owner, `app` when absent.

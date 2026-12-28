@@ -13,11 +13,11 @@ test or the code rather than retrying.
 ## Jobs
 
 The jobs of `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`, each `nix develop -c scripts/ci/<job>.sh`: `lint`
-(format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test`, `ui`, `demo` and
-`cluster-ui` (browser tests in local mode on a cluster) on every pull request; `no-ui`, `wording`,
-`cluster` (cluster tests, `zeaburctl doctor`) and `e2e` (Zeabur and Zeabur Identity in a cluster,
-`scripts/e2e.sh`) only in the merge queue, nightly and by hand; `fuzz`, `canary` (Zeabur Proxy
-against VictoriaLogs, `scripts/e2e-proxy.sh`) and `e2e-full` (`scripts/e2e.sh` on the full profile) only
+(format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test`, `ui` and
+`demo` on every pull request; `no-ui`, `wording`, `cluster` (cluster tests, `zeaburctl doctor`),
+`cluster-ui` (browser tests in local mode on a cluster) and `e2e` (Zeabur and Zeabur Identity in a cluster,
+`scripts/e2e.sh`) only in the merge queue, nightly and by hand; `canary` (project history
+with VictoriaLogs, VictoriaMetrics and Prometheus, `scripts/e2e-history.sh`) and `e2e-full` (`scripts/e2e.sh` on the full profile) only
 nightly and by hand, where a failure opens or updates the issue "Nightly <job> failing"
 (`scripts/nightly-issues.sh`); the cluster jobs run on `scripts/dev-cluster.sh`. What each cluster job runs is in
 `zeabur-cluster-tests`.

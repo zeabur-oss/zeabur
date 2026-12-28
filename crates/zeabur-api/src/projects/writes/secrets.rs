@@ -4,9 +4,91 @@ use std::collections::BTreeMap;
 
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::{Cluster, ClusterError};
-use zeabur_plan::{Change, DataKind, PlanRequest, SecretValues};
+use zeabur_plan::{
+    Change, DataKind, FILLED_AT_APPLY, Fill, Plan, PlanRequest, SecretValues, Target,
+};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
+
+/// The dry run needs the actual bytes for Secrets with a specific format.
+pub(super) fn hide_edits(plan: &mut Plan, request: &PlanRequest) -> Result<(), ApiError> {
+    for object in &mut plan.objects {
+        if object.target.kind != "Secret" {
+            continue;
+        }
+        let keys = object.write.set_keys();
+        let mut edited = BTreeMap::new();
+        for (change, item) in request.changes.iter().enumerate() {
+            if let Change::Data {
+                kind: DataKind::Secret,
+                name,
+                resource_version,
+                changes,
+            } = item
+                && name == &object.target.name
+            {
+                for edit in changes {
+                    if resource_version.is_some() && edit.op != "remove" && keys.contains(&edit.key)
+                    {
+                        edited.insert(edit.key.clone(), change);
+                    } else {
+                        edited.remove(&edit.key);
+                    }
+                }
+            }
+        }
+        if !edited.is_empty() {
+            object
+                .write
+                .set_string_data(
+                    edited
+                        .keys()
+                        .map(|key| (key.clone(), FILLED_AT_APPLY.to_owned())),
+                )
+                .ok_or_else(missing_edit)?;
+            object.fills.extend(
+                edited
+                    .into_iter()
+                    .map(|(key, change)| Fill::EditedKey { change, key }),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn missing_edit() -> ApiError {
+    Problem::new(Kind::BadRequest, "Couldn't find the edited secret key.").into()
+}
+
+pub(super) fn edited_key(
+    target: &Target,
+    change: Option<&Change>,
+    key: &str,
+) -> Result<String, ApiError> {
+    let Some(Change::Data {
+        kind: DataKind::Secret,
+        name,
+        changes,
+        resource_version: Some(_),
+    }) = change
+    else {
+        return Err(missing_edit());
+    };
+    if target.kind != "Secret"
+        || target.api_version != "v1"
+        || target.plural != "secrets"
+        || &target.name != name
+    {
+        return Err(missing_edit());
+    }
+    changes
+        .iter()
+        .rev()
+        .find(|e| e.key == key)
+        .filter(|e| matches!(e.op.as_str(), "set" | "add"))
+        .and_then(|e| e.value.clone())
+        .ok_or_else(missing_edit)
+}
 
 /// The Secrets edited as YAML or checked for a new key. Ordinary sets and removals need no read.
 ///
@@ -49,6 +131,7 @@ pub(super) async fn secret_values(
             kind: DataKind::Secret,
             name,
             changes,
+            ..
         } = change
             && changes.iter().any(|edit| edit.op == "add")
         {

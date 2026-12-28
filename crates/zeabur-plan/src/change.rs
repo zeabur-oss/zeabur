@@ -86,11 +86,18 @@ pub enum Change {
         kind: DataKind,
         /// Its name.
         name: String,
+        /// The version read by the editor. Omit only for changes without a prior read.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resource_version: Option<String>,
         /// The keys to set or remove.
         changes: Vec<DataEdit>,
     },
     /// Keep one file across restarts.
+    #[serde(rename_all = "camelCase")]
     KeepFile {
+        /// The version of the kept file to replace. Omit to create a new file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resource_version: Option<String>,
         /// The service.
         workload: WorkloadRef,
         /// The container that reads it.
@@ -368,6 +375,8 @@ pub enum Change {
         build: String,
         /// The manifest digest of the pushed folder, `sha256:` and 64 hexadecimal digits.
         digest: String,
+        /// The token request used to upload this folder.
+        request: String,
     },
     /// Set what a Zeabur Builder `Build` builds: its directory, its Dockerfile and its build
     /// variables (see the `builds` module).
@@ -551,12 +560,9 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<Vec<ObjectName>>,
     },
-    /// Make the namespace a project: add the label `zeabur.com/project: "true"` to the
-    /// Namespace, and nothing else. Refused for the namespaces Kubernetes keeps for itself
-    /// (`kube-` prefix). Planned on its own or with the project's details only.
+    /// Add the project label and grant Zeabur Builder its role if needed.
     Adopt,
-    /// Stop showing the namespace as a project: remove that label, and nothing else. Nothing in
-    /// the namespace is deleted.
+    /// Remove the project label and the matching Zeabur Builder RoleBinding.
     Unadopt,
     /// Delete the project: its database objects, then its Namespace and everything in it, as
     /// `kubectl delete namespace` does (see the `project_deletion` module). Planned on its own.
@@ -716,8 +722,7 @@ pub enum Change {
 pub enum PlanClass {
     /// Changes to the objects in the project.
     Objects,
-    /// Changes to the project's Namespace only: adopting it, letting it go, its details. The
-    /// objects in it are not read.
+    /// Project details, adoption and removal, including the Builder RoleBinding.
     Namespace,
     /// A new project's Namespace. Planned alone.
     CreateProject,
@@ -1983,6 +1988,13 @@ pub enum RandomEncoding {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fill {
+    /// The value typed for a Secret key in the editor.
+    EditedKey {
+        /// Index of the change in the request.
+        change: usize,
+        /// Name of the key in that change.
+        key: String,
+    },
     /// The file contents from a secret keepFile change.
     KeptFile {
         /// Index in the request.
@@ -2230,9 +2242,15 @@ pub enum Warning {
     NodeCapacityUnknown,
     /// The Gateways could not be read to check the route's hostname.
     GatewaysUnknown,
+    /// Listing Builds or `BuildRuns` was refused, so a Build of the deleted service may stay.
+    BuildsUnknown,
     /// The namespaces could not be read, so whether the cluster's own ones are marked is not
     /// known. The new project gets no `NetworkPolicy`.
     NetworkPolicyUnknown,
+    /// Zeabur could not identify the controller or read its bindings.
+    BuilderRoleUnknown,
+    /// The person cannot grant the role to Builder.
+    BuildsPermissionDenied,
     /// A rollback returns the pod template only; the ConfigMaps and Secrets the workload reads
     /// keep their current contents.
     #[serde(rename_all = "camelCase")]

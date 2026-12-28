@@ -67,12 +67,11 @@
 //! - The `ObjectStore` points to another place and back. The segments of the time between are in
 //!   the other place. A write that changed only how long backups are kept counts too.
 //!
-//! A base backup that finished after such an event starts a complete archive, since it waits for
-//! its own segments. So a time before the end of the first one that began after the last event may
-//! not be reachable. It is offered, and says so: the restore makes a new database, so one that
-//! fails loses nothing. The new `Cluster` names
-//! the time as `recoveryTarget.targetTime` in RFC 3339, and CloudNativePG picks the newest backup
-//! that ended before it [cnpg-recovery].
+//! A base backup waits for its own segments. The API has one gap. Restores by time stop
+//! one archive timeout before the first event and resume after a backup that began after
+//! the last event. This can omit usable times between events. The new
+//! `Cluster` names the time as `recoveryTarget.targetTime` in RFC 3339. CloudNativePG picks the
+//! newest backup that ended before it [cnpg-recovery].
 //!
 //! [cnpg-api]: https://cloudnative-pg.io/docs/devel/cloudnative-pg.v1
 //! [cnpg-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/backup_types.go
@@ -348,35 +347,26 @@ fn changed(object: &DynamicObject) -> Option<Timestamp> {
     databases::last_write(&object.metadata).filter(|time| made.is_none_or(|made| *time > made))
 }
 
-/// When the `ScheduledBackup`s of the cluster `name` were last written after they were made.
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the objects of the generic list (`crate::Reading::Objects`)"
-)]
-fn schedule_changed(name: &str, scheduled: &[DynamicObject]) -> Option<Timestamp> {
-    scheduled
-        .iter()
-        .filter(|o| cluster_of(o) == Some(name))
-        .filter_map(changed)
-        .max()
-}
-
-/// The last event that can leave a gap in the archive: see the module's "Recovery window".
-fn last_break(
+fn archive_break(
+    first: Timestamp,
     promoted: Timestamp,
-    settings_changed: Option<Timestamp>,
+    changes: impl Iterator<Item = Timestamp>,
     runs: &[Run],
-) -> ArchiveBreak {
-    let (reason, at) = settings_changed
-        .filter(|at| *at > promoted)
-        .map_or((ArchiveBreakReason::PrimaryChanged, promoted), |at| {
-            (ArchiveBreakReason::ScheduleChanged, at)
-        });
-    ArchiveBreak {
-        reason,
+) -> Option<ArchiveBreak> {
+    let mut events = changes.chain([promoted]).filter(|at| *at > first);
+    let start = events.next()?;
+    let (at, last) = events.fold((start, start), |(lo, hi), event| {
+        (lo.min(event), hi.max(event))
+    });
+    Some(ArchiveBreak {
+        reason: if at == promoted {
+            ArchiveBreakReason::PrimaryChanged
+        } else {
+            ArchiveBreakReason::ScheduleChanged
+        },
         at,
-        complete_from: first_backup_after(at, runs),
-    }
+        complete_from: first_backup_after(last, runs),
+    })
 }
 
 /// When the first backup that started after `at` finished.
@@ -395,20 +385,22 @@ struct Archive<'a> {
     spec: &'a ClusterSpec,
     status: &'a ClusterStatus,
     store: Option<&'a StoreRead<'a>>,
-    settings_changed: Option<Timestamp>,
     /// Every backup of the cluster.
     runs: &'a [Run],
 }
 
 /// The times a new database can start from: see the module's "Recovery window".
-fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option<RecoveryWindow> {
+fn recovery_window(
+    archive: &Archive<'_>,
+    changes: impl Iterator<Item = Timestamp>,
+    errors: &mut Vec<ApiStatus>,
+) -> Option<RecoveryWindow> {
     let &Archive {
         name,
         server,
         spec,
         status,
         store,
-        settings_changed,
         runs,
     } = archive;
     let archiving = status
@@ -455,7 +447,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         ));
         return None;
     };
-    let archive_break = Some(last_break(promoted, settings_changed, runs)).filter(|b| b.at > first);
+    let archive_break = archive_break(first, promoted, changes, runs);
     Some(RecoveryWindow {
         earliest_at: first,
         lag_seconds,
@@ -657,6 +649,25 @@ pub fn database(
     let ready = status.ready_instances.unwrap_or(0);
     let phase = filled(status.phase.as_ref());
     let primary = filled(status.current_primary.as_ref());
+    // Recovery runs before the first primary can become ready.
+    let recovery = spec
+        .bootstrap
+        .as_ref()
+        .and_then(|b| b.recovery.as_ref())
+        .and_then(|r| r.source.as_ref());
+    let copy = if primary.is_some()
+        && recovery.is_some_and(|source| {
+            object
+                .metadata
+                .annotations
+                .as_ref()
+                .and_then(|a| a.get(databases::RESTORED_FROM))
+                == Some(source)
+        }) {
+        Outcome::Succeeded
+    } else {
+        Outcome::Unknown
+    };
     let image = filled(status.image.as_ref()).or_else(|| filled(spec.image_name.as_ref()));
     let version = image
         .as_deref()
@@ -747,10 +758,13 @@ pub fn database(
             spec,
             status: &status,
             store: window_store,
-            settings_changed: schedule_changed(&name, scheduled)
-                .max(read_store.as_ref().and_then(|s| changed(s.object))),
             runs: &found.runs,
         },
+        scheduled
+            .iter()
+            .filter(|o| cluster_of(o) == Some(&name))
+            .filter_map(changed)
+            .chain(read_store.as_ref().and_then(|s| changed(s.object))),
         &mut backup_errors,
     );
     newest(&mut found.runs, 20);
@@ -839,7 +853,7 @@ pub fn database(
         per_thread_caches: None,
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state),
+        restored: databases::restored(&object.metadata, state, copy),
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -977,6 +991,7 @@ fn all_findings(
             name,
             provider: MODULE.id.to_owned(),
             cron: spec.schedule,
+            created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
             paused: spec.suspend.unwrap_or(false),
             targets: vec![target],
             note: None,
@@ -1004,7 +1019,7 @@ fn all_findings(
             .plugin_configuration
             .as_ref()
             .and_then(writes::recorded_location);
-        out.runs.push(Run {
+        let run = Run {
             name: object_name,
             provider: MODULE.id.to_owned(),
             targets: vec![target],
@@ -1023,7 +1038,20 @@ fn all_findings(
             location,
             object: link,
             error: None,
-        });
+        };
+        let parent = zeabur_graph::OwnerGraph::references(&object.metadata)
+            .iter()
+            .find(|owner| owner.api_version == OPERATOR && owner.kind == SCHEDULED_BACKUPS.kind)
+            .map(|owner| &owner.name)
+            .or_else(|| {
+                object
+                    .metadata
+                    .labels
+                    .as_ref()?
+                    .get("cnpg.io/scheduled-backup")
+            });
+        databases::record_run(&mut out.schedules, parent.map(String::as_str), &run);
+        out.runs.push(run);
     }
     out
 }
@@ -1217,6 +1245,68 @@ mod tests {
         let db = database("shop", &pg, &[], &[], &[]);
         assert_eq!(db.version.as_deref(), Some("17"));
         assert_eq!(db.image, None);
+    }
+
+    #[test]
+    fn a_weekly_backup_cannot_hide_a_stopped_daily_schedule() {
+        use crate::database_standing::{BackupState, standing};
+
+        let pg = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg"}, "spec": {"instances": 1, "plugins": [{
+                "name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true,
+                "parameters": {"barmanObjectName": "store"}}]}
+        }));
+        let store = object(serde_json::json!({
+            "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
+            "metadata": {"name": "store"}, "spec": {"configuration": {"destinationPath": "s3://b/p"}}
+        }));
+        let schedule = |name: &str, cron: &str, made: &str| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
+                "metadata": {"name": name, "creationTimestamp": made},
+                "spec": {"schedule": cron, "cluster": {"name": "pg"}}
+            }))
+        };
+        let run = |name: &str, at: &str| {
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "labels": {"cnpg.io/scheduled-backup": name}},
+                "spec": {"cluster": {"name": "pg"}},
+                "status": {"phase": "completed", "startedAt": at}
+            }))
+        };
+        let old = "2026-10-01T00:00:00Z";
+        let daily = run("daily", "2026-10-23T03:00:00Z");
+        let weekly = run("weekly", "2026-10-25T03:00:00Z");
+        let check = |made: &str, runs: &[DynamicObject]| {
+            let schedules = [
+                schedule("daily", "0 0 3 * * *", made),
+                schedule("weekly", "0 0 3 * * 0", old),
+            ];
+            let db = database("shop", &pg, std::slice::from_ref(&store), &schedules, runs);
+            standing(&db, None, "2026-10-26T09:00:00Z".parse().unwrap())
+        };
+        let stopped = check(old, &[daily.clone(), weekly.clone()]);
+        assert_eq!(stopped.state, BackupState::Failing);
+        assert_eq!(stopped.missed_schedule.as_deref(), Some("daily"));
+        assert_eq!(
+            stopped.failing_since,
+            Some("2026-10-24T03:00:00Z".parse().unwrap())
+        );
+        assert_eq!(
+            check(old, std::slice::from_ref(&weekly)).state,
+            BackupState::Unknown
+        );
+        assert_eq!(
+            check("2026-10-26T08:00:00Z", &[daily.clone(), weekly.clone()]).state,
+            BackupState::Ok
+        );
+        let mut unnamed = weekly;
+        unnamed.metadata.labels = None;
+        let manual = check(old, &[daily, unnamed]);
+        assert_eq!(manual.missed_schedule.as_deref(), Some("daily"));
+        assert_eq!(manual.failing_since, stopped.failing_since);
     }
 
     #[test]
@@ -1466,8 +1556,8 @@ mod tests {
                 "backups on again, after another primary",
                 ("2026-10-21T10:00:00Z", "2026-10-22T12:00:00Z", &nights[..]),
                 Some((
-                    ArchiveBreakReason::ScheduleChanged,
-                    "2026-10-22T12:00:00Z".to_owned(),
+                    ArchiveBreakReason::PrimaryChanged,
+                    "2026-10-21T10:00:00Z".to_owned(),
                     from("2026-10-23T03:05:00Z"),
                 )),
             ),
@@ -1587,6 +1677,32 @@ mod tests {
             State::Progressing
         );
         assert_eq!(state(serde_json::json!({})), State::Progressing);
+    }
+
+    #[test]
+    fn a_ready_cluster_needs_a_recovery_bootstrap_to_confirm_a_restore() {
+        let stage = |bootstrap: serde_json::Value| {
+            let copy = object(serde_json::json!({
+                "apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster",
+                "metadata":{"name":"copy","annotations":{"zeabur.com/restored-from":"pg"}},
+                "spec":{"instances":1,"bootstrap":bootstrap},
+                "status":{"readyInstances":1,"currentPrimary":"copy-1",
+                    "conditions":[{"type":"Ready","status":"True","reason":"Ready",
+                        "message":"","lastTransitionTime":"2026-10-22T16:02:41Z"}]}
+            }));
+            database("shop", &copy, &[], &[], &[])
+                .restored
+                .unwrap()
+                .stage
+        };
+        assert_eq!(
+            stage(serde_json::json!({"initdb":{}})),
+            databases::RestoreStage::Unknown
+        );
+        assert_eq!(
+            stage(serde_json::json!({"recovery":{"source":"pg"}})),
+            databases::RestoreStage::Restored
+        );
     }
 
     #[test]
@@ -1736,7 +1852,7 @@ mod tests {
         }));
         let found = findings("shop", &[broken], &[broken_run]);
         let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
-        let covered = crate::backups::coverage(&targets, &[found]);
+        let covered = crate::backups::coverage(Timestamp::UNIX_EPOCH, &targets, &[found]);
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
         let points: Vec<_> = covered[0].points.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(points, ["odd"]);
@@ -1787,6 +1903,7 @@ mod tests {
         assert_eq!(found.runs.len(), 1);
         assert!(found.runs[0].error.is_some());
         let covered = crate::backups::coverage(
+            Timestamp::UNIX_EPOCH,
             &[target_named("db").unwrap()],
             &[findings("shop", &[], &[nameless])],
         );
@@ -1797,8 +1914,11 @@ mod tests {
             name: "data".to_owned(),
             engine: None,
         };
-        let volume =
-            crate::backups::coverage(&[claim], &[findings("shop", &[], &[nameless_again()])]);
+        let volume = crate::backups::coverage(
+            Timestamp::UNIX_EPOCH,
+            &[claim],
+            &[findings("shop", &[], &[nameless_again()])],
+        );
         assert_eq!(volume[0].errors, []);
         assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
     }

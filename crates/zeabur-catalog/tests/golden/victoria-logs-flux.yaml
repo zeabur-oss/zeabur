@@ -19,9 +19,11 @@ metadata:
   name: victoria-logs
   namespace: observability
 spec:
-  # Two weeks, or less when the volume reaches 8GiB of its 10Gi.
+  # Two weeks, or less when the logs reach the limit. The same number in GB is 93% of the
+  # volume in GiB, so the oldest day goes before the volume is full. local-path does not
+  # limit a volume's size, and there only this limit keeps the logs from filling the node.
   retentionPeriod: 14d
-  retentionMaxDiskSpaceUsageBytes: 8GiB
+  retentionMaxDiskSpaceUsageBytes: 10GB
   storage:
     resources:
       requests: {storage: 10Gi}
@@ -43,7 +45,7 @@ metadata:
 spec:
   k8sCollector:
     enabled: true
-    # Their lines are noise that shares the 8GiB budget with the project logs, and
+    # Their lines are noise that shares the disk with the project logs, and
     # observability would feed the collector's own errors back.
     excludeFilter: kubernetes.pod_namespace:in(kube-system, kube-public, kube-node-lease, observability)
   # Namespace, pod and container suffice; labels add cardinality. The

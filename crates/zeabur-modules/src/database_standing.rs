@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_model::Status;
 
-use crate::backups::{Outcome, Run};
+use crate::backups::{Outcome, Run, Schedule};
 use crate::database_backups::Time;
 use crate::databases::{ArchiveBreak, Database, Engine, RecoveryWindow};
 
@@ -55,19 +55,24 @@ pub struct Standing {
     /// newest backup. Absent when it cannot be restored, or that is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restorable_to: Option<Timestamp>,
-    /// Any time from this one to `restorable_to` can be restored; absent when only the times of
-    /// backups can.
+    /// The first time available for a restore by time, excluding the gap in the archive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_time_from: Option<Timestamp>,
-    /// Why a time may not be reachable, for the times before its `completeFrom`.
+    /// The event that interrupted the archive and when restores resume.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_break: Option<ArchiveBreak>,
+    /// The last safe time before the break, allowing for the archive lag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before_break_to: Option<Timestamp>,
     /// When the next scheduled backup starts, for a schedule that runs daily or weekly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_at: Option<Timestamp>,
     /// Since when it is not backed up, while `state` is `failing`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failing_since: Option<Timestamp>,
+    /// The schedule that has missed every run from `failing_since` on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missed_schedule: Option<String>,
     /// Why, in the provider's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -142,12 +147,24 @@ fn stalled(engine: Engine, runs: &[Run], now: Timestamp) -> Vec<String> {
         .collect()
 }
 
-/// The first and last times `window` can restore at `now`. Once archiving fails, the last one stays
-/// where it was then.
-fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Timestamp, Timestamp)> {
+fn lagged(window: &RecoveryWindow, at: Timestamp) -> Option<Timestamp> {
     let lag = SignedDuration::from_secs(i64::try_from(window.lag_seconds).ok()?);
-    let to = window.stopped_at.unwrap_or(now).checked_sub(lag).ok()?;
-    (to > window.earliest_at).then_some((window.earliest_at, to))
+    at.checked_sub(lag).ok()
+}
+
+/// The outer limits of the available times, possibly on both sides of a break.
+fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Timestamp, Timestamp)> {
+    let mut to = lagged(window, window.stopped_at.unwrap_or(now))?;
+    let mut from = window.earliest_at;
+    if let Some(gap) = window.archive_break {
+        let before = lagged(window, gap.at)?;
+        if gap.complete_from.is_none_or(|start| start > to) {
+            to = to.min(before);
+        } else if before < from {
+            from = gap.complete_from?;
+        }
+    }
+    (to >= from).then_some((from, to))
 }
 
 /// When backups stopped, for a schedule that took none at the two times after `newest`.
@@ -164,19 +181,29 @@ pub fn missed(
     (now.duration_since(second) > LATE_AFTER).then_some(first)
 }
 
-/// When every schedule in `times` stopped, from the newest of `runs`.
-fn all_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
-    let newest = runs
-        .iter()
-        .filter(|r| r.error.is_none())
-        .filter_map(Run::time)
-        .max()?;
-    times
-        .iter()
-        .map(|time| missed(newest, now, |after| time.next_after(after)))
-        .collect::<Option<Vec<_>>>()?
-        .into_iter()
-        .min()
+/// A known missed run takes precedence over an uncertain schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Timing<'a> {
+    Missed(Timestamp, &'a str),
+    Unknown,
+    Current,
+}
+
+pub(crate) fn timing(schedule: &Schedule, now: Timestamp) -> Timing<'_> {
+    let Some(time) = Time::of_cron(&schedule.cron) else {
+        return Timing::Unknown;
+    };
+    let Some(start) = schedule.last_run.or(schedule.created_at) else {
+        return Timing::Unknown;
+    };
+    let Some(since) = missed(start, now, |after| time.next_after(after)) else {
+        return Timing::Current;
+    };
+    // Earlier runs may have been removed or may not name their schedule.
+    if schedule.last_run.is_none() {
+        return Timing::Unknown;
+    }
+    Timing::Missed(since, schedule.name.rsplit('/').next().unwrap_or_default())
 }
 
 const fn failed(run: &Run) -> bool {
@@ -230,10 +257,11 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .iter()
         .filter(|s| !s.paused && s.error.is_none())
         .collect();
-    let times: Option<Vec<Time>> = active.iter().map(|s| Time::of_cron(&s.cron)).collect();
-    let missed = times
-        .as_deref()
-        .and_then(|times| all_missed(&backups.runs, times, now));
+    let timing = active.iter().map(|s| timing(s, now)).min();
+    let missed = match timing {
+        Some(Timing::Missed(since, name)) => Some((since, name)),
+        _ => None,
+    };
     let in_use = backups.store.as_ref().is_some_and(|s| s.in_use);
     let archive = backups.archive_failure.as_ref().filter(|_| in_use);
     let broken = finished.filter(|r| failed(r));
@@ -245,38 +273,38 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         BackupState::Failing
     } else if !stalled.is_empty() {
         BackupState::Stalled
-    } else if broken.is_some() {
+    } else if missed.is_some() || broken.is_some() {
         BackupState::Failing
     } else if active.is_empty() {
         BackupState::Unscheduled
-    } else if missed.is_some() {
-        BackupState::Failing
     } else {
         match finished.map(|r| r.outcome) {
             None => BackupState::Waiting,
             Some(Outcome::Unknown) => BackupState::Unknown,
+            Some(_) if timing == Some(Timing::Unknown) => BackupState::Unknown,
             Some(_) => BackupState::Ok,
         }
     };
-    let (failing_since, message) = match (state, archive, broken) {
-        (BackupState::Failing, Some(archive), _) => (archive.since, archive.message.clone()),
-        (BackupState::Failing, None, Some(run)) => (run.time(), run.message.clone()),
-        (BackupState::Failing, None, None) => (missed, None),
+    let missed = missed.filter(|_| state == BackupState::Failing && archive.is_none());
+    let (failing_since, message) = match (state, archive, missed, broken) {
+        (BackupState::Failing, Some(archive), ..) => (archive.since, archive.message.clone()),
+        (BackupState::Failing, None, Some((since, _)), _) => (Some(since), None),
+        (BackupState::Failing, None, None, Some(run)) => (run.time(), run.message.clone()),
         _ => (None, None),
     };
     Standing {
         state,
         restorable_to: window.map(|(_, to)| to).or(newest),
         any_time_from: window.map(|(from, _)| from),
-        archive_break: recovery_window
-            .filter(|_| window.is_some())
-            .and_then(|w| w.archive_break),
+        archive_break: recovery_window.and_then(|w| w.archive_break),
+        before_break_to: recovery_window.and_then(|w| lagged(w, w.archive_break?.at)),
         next_at: active
             .iter()
             .filter(|_| in_use)
             .filter_map(|s| Time::of_cron(&s.cron)?.next_after(now))
             .min(),
         failing_since,
+        missed_schedule: missed.map(|(_, name)| name.to_owned()),
         message,
         stalled,
         errors,
@@ -286,7 +314,6 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backups::Schedule;
     use crate::databases::{ArchiveFailure, Backups, DatabaseProvider, Store};
 
     fn at(time: &str) -> Timestamp {
@@ -345,6 +372,7 @@ mod tests {
             schedules: vec![Schedule {
                 name: "shop/db".to_owned(),
                 cron: "0 3 * * *".to_owned(),
+                last_run: runs.iter().filter_map(Run::time).max(),
                 ..Schedule::default()
             }],
             runs,
@@ -406,6 +434,22 @@ mod tests {
     }
 
     #[test]
+    fn only_the_daily_schedule_is_late_when_both_last_ran_on_friday() {
+        let mut db = database(
+            POSTGRES,
+            vec![run("a", Outcome::Succeeded, "2026-10-23T03:00:00Z")],
+        );
+        db.backups.schedules.push(Schedule {
+            name: "shop/weekly".to_owned(),
+            cron: "0 4 * * 0".to_owned(),
+            ..db.backups.schedules[0].clone()
+        });
+        let found = of(&db);
+        assert_eq!(found.state, BackupState::Failing);
+        assert_eq!(found.failing_since, Some(at("2026-10-24T03:00:00Z")));
+    }
+
+    #[test]
     fn an_archived_log_restores_to_now_and_to_the_failure_once_archiving_fails() {
         let mut db = database(
             POSTGRES,
@@ -447,6 +491,8 @@ mod tests {
         assert_eq!(postgres("2026-10-26T07:59:00Z").stalled, ["b"]);
         assert_eq!(postgres("2026-10-26T07:59:00Z").state, BackupState::Stalled);
         assert_eq!(postgres("2026-10-26T08:01:00Z").state, BackupState::Waiting);
+        // The runs a schedule misses behind it have the same cause.
+        assert_eq!(postgres("2026-10-20T03:00:00Z").state, BackupState::Stalled);
         let mysql = of(&database(MYSQL, vec![running("2026-10-26T01:00:00Z")]));
         assert_eq!(mysql.state, BackupState::Waiting);
     }

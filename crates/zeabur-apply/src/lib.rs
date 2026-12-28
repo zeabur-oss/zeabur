@@ -596,7 +596,13 @@ pub async fn carry_out(
     cluster: &Arc<dyn Cluster>,
     writes: &[ClusterWrite],
 ) -> Result<Vec<AppliedObject>, Box<Problem>> {
-    let steps: Vec<Step> = writes
+    run_to_end(cluster, steps(writes)).await
+}
+
+/// The steps of a cluster plan, for use inside an apply that has more work to finish.
+#[must_use]
+pub fn steps(writes: &[ClusterWrite]) -> Vec<Step> {
+    writes
         .iter()
         .map(|w| Step {
             request: request(&w.target.object(), &w.write),
@@ -604,8 +610,7 @@ pub async fn carry_out(
             change: None,
             owned: matches!(w.fill, Some(Fill::OwnerUid)),
         })
-        .collect();
-    run_to_end(cluster, steps).await
+        .collect()
 }
 
 #[cfg(test)]

@@ -36,7 +36,6 @@ use zeabur_api::ApiError;
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::account::SignInPage;
 use zeabur_api::sealing::PlanKey;
-use zeabur_api::services::proxy::ZeaburProxy;
 use zeabur_auth::client::{AuthError, OAuthClient};
 use zeabur_auth::cookie;
 use zeabur_auth::flow::{FlowKey, LIFETIME_SECONDS, Pending, return_path};
@@ -111,7 +110,6 @@ pub(crate) fn app(
     plan_key: PlanKey,
     settings: zeabur_api::Settings,
     sign_in: Arc<dyn SignInPage>,
-    zeabur_proxy: Option<Arc<dyn ZeaburProxy>>,
 ) -> Router {
     let access = Arc::new(SessionAccess {
         origin: auth.public.origin(),
@@ -123,15 +121,14 @@ pub(crate) fn app(
         settings.github.web_origin().as_deref(),
     );
     let options = zeabur_api::Options {
-        terminals: zeabur_api::tools::connect(&settings.terminal),
-        store_http: Some(Arc::new(zeabur_api::services::direct::Direct::new(
+        service_account: zeabur_api::access::connect(settings.token_file.as_deref()),
+        store_http: Some(zeabur_api::history::StoreHttp::new(
             zeabur_http::Reach::Public,
             &zeabur_http::tls(settings.trusted_ca.as_deref()),
-        ))),
+        )),
         settings,
         plan_key: Some(Arc::new(plan_key)),
         sign_in,
-        zeabur_proxy,
         used: auth.telemetry.is_on().then(|| {
             let telemetry = Arc::clone(&auth.telemetry);
             let clock = Arc::clone(&auth.clock);
@@ -241,10 +238,7 @@ async fn sign_in_first(State(auth): State<Arc<Auth>>, request: Request, next: Ne
         return next.run(request).await;
     }
     let signed_in = match cookie::get(request.headers(), cookie::SESSION) {
-        Some(id) => !matches!(
-            auth.sessions.current(id, Activity::Person).await,
-            Lookup::SignedOut
-        ),
+        Some(id) => auth.sessions.signed_in(id).await,
         None => false,
     };
     if signed_in {
@@ -290,6 +284,9 @@ async fn session(State(auth): State<Arc<Auth>>, mut request: Request, next: Next
     } else {
         None
     };
+    // Held until the response starts, so requests of the session at the same time share its client,
+    // and `zeabur_api` reads a project once for them.
+    let _held = signed.clone();
     if let Some(signed) = signed {
         request.extensions_mut().insert(signed);
     }
@@ -502,7 +499,7 @@ async fn sign_in(
         tracing::warn!(event = "auth.sign_in", outcome = "failure", %error, "the cluster did not accept the token");
         failed(SignInProblem::ClusterRefused)
     };
-    let connection = match (auth.connect)(tokens.access_token) {
+    let connection = match (auth.connect)(tokens.access_token.clone()) {
         Ok(connection) => connection,
         Err(error) => return refused(&error),
     };
@@ -510,6 +507,7 @@ async fn sign_in(
         Ok(identity) => identity,
         Err(error) => return refused(&error),
     };
+    drop(connection);
     let username = identity.username;
     // A session is never carried over a sign-in: the previous one ends (session fixation,
     // OWASP Session Management Cheat Sheet, "Renew the Session ID After Any Privilege Level
@@ -519,7 +517,7 @@ async fn sign_in(
     }
     match auth.sessions.start(
         username.clone(),
-        connection,
+        tokens.access_token,
         tokens.expires_in,
         tokens.refresh_token,
         tokens.refresh_expires_in,

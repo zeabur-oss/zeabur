@@ -69,10 +69,10 @@ export function useNewVersion({ project, service, onTab }: Standing) {
   const change = useHereGate("changeServices")
   const { plan, dialog } = usePlanner(project, undefined, true)
   const [choosing, setChoosing] = useState(false)
-  const first = service.containers.find((c) => service.buildSources?.[c.name])?.name
-  const made = first && service.buildSources?.[first]?.build
+  const { first, source: made, primary } = useServiceBuilds(project, service)
   const choice = buildChoices(service).find((c) => c.container === first && !c.build)
-  if (service.kind === "Job" || (service.provenance.tool && !made))
+  const managed = service.provenance.tool && !made
+  if (service.kind === "Job" || primary?.awaitingUpload || managed)
     return { act: undefined, dialog: null }
   if (choice)
     return {
@@ -130,7 +130,7 @@ export const isBuilding = (service: Service) =>
 /** The build a service waits for before its first image. */
 export function BuildActions({ project, service, onTab }: Standing) {
   const t = useT()
-  const build = useServiceBuilds(project, service).built[0]?.build
+  const build = useServiceBuilds(project, service).primary
   const waits = statusOf(service).word === "waitingUpload" && build?.archive
   return (
     <>
@@ -142,9 +142,9 @@ export function BuildActions({ project, service, onTab }: Standing) {
 
 /** How far a build's upload has come. */
 export function Uploading({ project, service }: Omit<Standing, "onTab">) {
-  const upload = useServiceBuilds(project, service).built.find(({ build }) => build.archive)
-  if (!isBuilding(service) || !upload) return null
-  return <UploadProgress project={project} build={upload.build.name} />
+  const { primary } = useServiceBuilds(project, service)
+  if (!isBuilding(service) || !primary?.archive) return null
+  return <UploadProgress project={project} build={primary.name} />
 }
 
 /**

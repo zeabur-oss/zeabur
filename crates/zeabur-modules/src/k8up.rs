@@ -26,8 +26,8 @@
 //! (`restoreMethod.folder.claimName`). The snapshot's path is trimmed, so the files land at the
 //! claim's root. restic keeps files the snapshot does not have unless the `Restore` sets
 //! `delete: true`, which passes `--delete` [restic-restore]. K8up 2.16 does not check restic's exit
-//! status here, so a restore that failed can still report `Completed` [k8up-folder-restore]; the
-//! files must be checked.
+//! status here, so a restore that failed can still report `Completed` [k8up-folder-restore]; read
+//! restic's summary and errors from the Job's log.
 //!
 //! # Stored backups
 //!
@@ -63,6 +63,7 @@ use serde_json::Value;
 use zeabur_kube::{DynamicObject, Listed};
 use zeabur_model::Status;
 use zeabur_model::adapters::selector::matches;
+use zeabur_model::kernel::names::REPLICAS;
 
 use self::crd::{
     Backend, Backup, BackupSpec, Condition, ConditionStatus, ConditionType, FolderRestore, Reason,
@@ -359,6 +360,41 @@ fn holds(status: Option<&RunStatus>, kind: ConditionType) -> Option<&Condition> 
         .find(|c| c.kind == kind && c.status == ConditionStatus::True)
 }
 
+fn run_result(status: Option<&RunStatus>) -> (Outcome, Option<Timestamp>, Option<String>) {
+    let completed = holds(status, ConditionType::Completed);
+    let progress = status.and_then(|s| {
+        s.conditions
+            .iter()
+            .find(|c| c.kind == ConditionType::Progressing)
+    });
+    let outcome = match completed.map(|c| c.reason) {
+        Some(Reason::Succeeded) => Outcome::Succeeded,
+        Some(Reason::Failed) => Outcome::Failed,
+        Some(Reason::Unknown) => Outcome::Unknown,
+        None => match progress.map(|c| c.status) {
+            Some(ConditionStatus::True) => Outcome::Running,
+            None if holds(status, ConditionType::Ready).is_some()
+                || status.is_none_or(|s| s.conditions.is_empty()) =>
+            {
+                Outcome::Running
+            }
+            _ => Outcome::Unknown,
+        },
+    };
+    let message = completed
+        .or(progress)
+        .filter(|c| {
+            c.reason != Reason::Succeeded && matches!(outcome, Outcome::Failed | Outcome::Unknown)
+        })
+        .map(|c| c.message.clone())
+        .filter(|m| !m.is_empty());
+    (
+        outcome,
+        completed.map(|c| c.last_transition_time.0),
+        message,
+    )
+}
+
 /// The rows of a `Schedule` that does not read: it may cover any annotated claim.
 ///
 /// Edge: the object does not read as a `Schedule`, so only its generic fields are known.
@@ -424,7 +460,6 @@ pub fn findings(
         };
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         out.schedules.push(Schedule {
-            time_zone: None,
             error: None,
             object: Some(SCHEDULES.object(namespace, object_name)),
             name: format!("{namespace}/{object_name}"),
@@ -439,6 +474,7 @@ pub fn findings(
                 .and_then(s3)
                 .map(|(endpoint, _)| endpoint.to_owned()),
             retention: retention(&schedule),
+            ..Schedule::default()
         });
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
@@ -546,25 +582,8 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
             return row;
         }
     };
-    let status = backup.status.as_ref();
-    let completed = holds(status, ConditionType::Completed);
-    row.outcome = match completed.map(|c| c.reason) {
-        Some(Reason::Succeeded) => Outcome::Succeeded,
-        Some(Reason::Failed) => Outcome::Failed,
-        None if holds(status, ConditionType::Progressing).is_some()
-            || holds(status, ConditionType::Ready).is_some()
-            || status.is_none_or(|s| s.conditions.is_empty()) =>
-        {
-            Outcome::Running
-        }
-        Some(Reason::Unknown) | None => Outcome::Unknown,
-    };
+    (row.outcome, row.finished_at, row.message) = run_result(backup.status.as_ref());
     row.targets = covered(&backup.spec.label_selectors, volumes);
-    row.finished_at = completed.map(|c| c.last_transition_time.0);
-    row.message = completed
-        .filter(|_| row.outcome == Outcome::Failed)
-        .map(|c| c.message.clone())
-        .filter(|m| !m.is_empty());
     row
 }
 
@@ -599,15 +618,21 @@ pub struct RestoreView {
     pub into: Option<String>,
     /// It deletes what the snapshot does not have.
     pub delete: bool,
-    /// How it went, as K8up reports it.
+    /// The UID of a completed folder restore whose Job log we need.
+    #[serde(skip)]
+    pub log_uid: Option<String>,
+    /// Why the Job log could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_error: Option<Status>,
+    /// A folder restore succeeds only with a restic summary and no fatal error.
     pub outcome: Outcome,
     /// When it was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<Timestamp>,
-    /// When it finished.
+    /// When the Job ended. This does not confirm that the files were copied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<Timestamp>,
-    /// Why it failed.
+    /// Why the run failed or stopped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// The replicas to start the workload again with, which Zeabur notes on a restore into the
@@ -615,9 +640,6 @@ pub struct RestoreView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replicas: Option<i32>,
 }
-
-/// The annotation Zeabur puts on a restore into the claim itself: the replicas the workload had.
-pub const REPLICAS: &str = "zeabur.com/replicas";
 
 /// Each of `objects` as a `K`.
 ///
@@ -803,30 +825,31 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
     let mut out: Vec<RestoreView> = read
         .into_iter()
         .map(|o| {
-            let completed = holds(o.status.as_ref(), ConditionType::Completed);
-            let outcome = match completed.map(|c| c.reason) {
-                Some(Reason::Succeeded) => Outcome::Succeeded,
-                Some(Reason::Failed) => Outcome::Failed,
-                Some(Reason::Unknown) => Outcome::Unknown,
-                None => Outcome::Running,
-            };
+            let (mut outcome, finished_at, message) = run_result(o.status.as_ref());
+            let into = o
+                .spec
+                .restore_method
+                .as_ref()
+                .and_then(|m| m.folder.as_ref())
+                .and_then(|f| filled(Some(&f.claim_name)));
+            let mut log_uid = None;
+            if outcome == Outcome::Succeeded {
+                outcome = Outcome::Unknown;
+                if into.is_some() {
+                    log_uid = o.metadata.uid;
+                }
+            }
             RestoreView {
                 name: o.metadata.name.clone().unwrap_or_default(),
                 snapshot: filled(o.spec.snapshot.as_ref()).unwrap_or_default(),
-                into: o
-                    .spec
-                    .restore_method
-                    .as_ref()
-                    .and_then(|m| m.folder.as_ref())
-                    .and_then(|f| filled(Some(&f.claim_name))),
+                into,
                 delete: o.spec.delete == Some(true),
+                log_uid,
+                log_error: None,
                 outcome,
                 started_at: o.metadata.creation_timestamp.as_ref().map(|t| t.0),
-                finished_at: completed.map(|c| c.last_transition_time.0),
-                message: completed
-                    .filter(|_| outcome == Outcome::Failed)
-                    .map(|c| c.message.clone())
-                    .filter(|m| !m.is_empty()),
+                finished_at,
+                message,
                 replicas: o
                     .metadata
                     .annotations
@@ -840,16 +863,108 @@ pub fn restores(objects: &[DynamicObject], claim: &str) -> Listed<RestoreView, N
     Listed::new(out, unread)
 }
 
+/// A line of a K8up log: its message, and whether restic wrote it to stderr.
+struct LogLine<'a> {
+    stderr: bool,
+    message: std::borrow::Cow<'a, str>,
+}
+
+fn log_line(line: &str) -> LogLine<'_> {
+    #[derive(serde::Deserialize)]
+    struct Entry {
+        #[serde(default)]
+        logger: String,
+        msg: String,
+    }
+    if line.starts_with('{')
+        && let Ok(entry) = serde_json::from_str::<Entry>(line)
+    {
+        return LogLine {
+            stderr: entry.logger.ends_with(".restic.stderr"),
+            message: entry.msg.into(),
+        };
+    }
+    let mut fields = line.split('\t');
+    if let (Some(time), Some("INFO" | "ERROR" | "WARN"), Some(logger), Some(message)) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+        && time.parse::<Timestamp>().is_ok()
+        && logger.starts_with("k8up")
+    {
+        return LogLine {
+            stderr: logger.ends_with(".restic.stderr"),
+            message: message.into(),
+        };
+    }
+    LogLine {
+        stderr: false,
+        message: line.into(),
+    }
+}
+
+fn summary(line: &str) -> bool {
+    let Some((count, rest)) = line
+        .strip_prefix("Summary: Restored ")
+        .and_then(|s| s.split_once(" files/dirs ("))
+    else {
+        return false;
+    };
+    let Some((size, elapsed)) = rest.split_once(") in ") else {
+        return false;
+    };
+    count.parse::<u64>().is_ok()
+        && !size.is_empty()
+        && elapsed.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// What the log of a finished folder restore says.
+///
+/// K8up through 2.16.1 ignores restic's exit code. restic can print the summary before a fatal
+/// error, and it does not mark each error as fatal: a restore that started and has no summary
+/// failed.
+#[must_use]
+pub fn restore_result(log: &str) -> (Outcome, Option<String>) {
+    let mut started = false;
+    let mut restored = false;
+    let mut files: Vec<String> = Vec::new();
+    let mut last_error = None;
+    for line in log.lines().map(log_line) {
+        let message = line.message;
+        if let Some(reason) = message.strip_prefix("Fatal:") {
+            let reason = reason.trim().to_owned();
+            let message = if files.is_empty() {
+                reason
+            } else {
+                format!("{reason}: {}", files.join("; "))
+            };
+            return (Outcome::Failed, Some(message));
+        }
+        if let Some(error) = message.strip_prefix("ignoring error for ") {
+            if files.len() < 2 {
+                files.push(error.to_owned());
+            }
+        } else if started && line.stderr && last_error.is_none() {
+            last_error = Some(message.to_string());
+        }
+        started |= message == "folder restore";
+        restored |= summary(&message);
+    }
+    match (restored, started) {
+        (true, _) if files.is_empty() => (Outcome::Succeeded, None),
+        (false, true) => (Outcome::Failed, last_error),
+        _ => (Outcome::Unknown, None),
+    }
+}
+
 /// Where a `Restore` writes a snapshot of a claim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RestoreInto<'a> {
     /// A new claim of this name. The files of the claim itself stay.
     NewClaim(&'a str),
-    /// The claim itself: restic deletes the files the snapshot does not have. The workload had
-    /// `replicas`, which the `Restore` notes ([`REPLICAS`]) to start it again with.
+    /// The claim itself: restic deletes the files the snapshot does not have.
     Claim {
-        /// The replicas of the workload before the restore.
-        replicas: i32,
+        /// What the `Restore` notes: the versions reviewed before replacing the files, and the
+        /// replicas to start the workload again with ([`REPLICAS`]).
+        annotations: BTreeMap<String, String>,
     },
 }
 
@@ -884,14 +999,7 @@ pub fn restore(
     let claim = owner.name.as_str();
     let (target, delete, annotations) = match into {
         RestoreInto::NewClaim(target) => (target, None, None),
-        RestoreInto::Claim { replicas } => (
-            claim,
-            Some(true),
-            Some(BTreeMap::from([(
-                REPLICAS.to_owned(),
-                replicas.to_string(),
-            )])),
-        ),
+        RestoreInto::Claim { annotations } => (claim, Some(true), Some(annotations)),
     };
     serde_json::to_value(Restore {
         metadata: ObjectMeta {
@@ -1081,7 +1189,9 @@ mod tests {
                 &uploads,
                 "r",
                 "abc",
-                RestoreInto::Claim { replicas: 2 }
+                RestoreInto::Claim {
+                    annotations: BTreeMap::from([(REPLICAS.to_owned(), "2".to_owned())])
+                }
             )
             .unwrap(),
             json!({
@@ -1156,7 +1266,7 @@ mod tests {
             name: "cache".to_owned(),
             engine: None,
         };
-        let covered = crate::backups::coverage(&[cache], &[found]);
+        let covered = crate::backups::coverage(Timestamp::UNIX_EPOCH, &[cache], &[found]);
         assert_eq!(covered[0].state, crate::backups::CoverageState::Failing);
     }
 
@@ -1385,6 +1495,58 @@ mod tests {
     }
 
     #[test]
+    fn restic_reports_the_copy_even_when_k8up_keeps_logging() {
+        let summary = "2026-10-25T04:00:01Z\tINFO\tk8up.restic\tSummary: Restored 2 files/dirs (3.100 KiB) in 0:01";
+        let json = json!({"level":"info","msg":"Summary: Restored 2 files/dirs (3.100 KiB) in 0:01","path":"Fatal: x"});
+        assert_eq!(
+            restore_result(&json.to_string()),
+            (Outcome::Succeeded, None)
+        );
+        let log = format!("restoring /data/Fatal: x\n{summary}\nfinished restore");
+        assert_eq!(restore_result(&log), (Outcome::Succeeded, None));
+        let errors = format!(
+            "ignoring error for /a: permission denied\nignoring error for /b: read only\n{summary}\nFatal: There were 2 errors\nfinished restore"
+        );
+        assert_eq!(
+            restore_result(&errors),
+            (
+                Outcome::Failed,
+                Some("There were 2 errors: /a: permission denied; /b: read only".into())
+            )
+        );
+        for reason in [
+            "wrong password or no key found",
+            "write /data/x: no space left on device",
+        ] {
+            assert_eq!(
+                restore_result(&format!("Fatal: {reason}\n")),
+                (Outcome::Failed, Some(reason.into()))
+            );
+        }
+        let started = "2026-10-25T04:00:00Z\tINFO\tk8up.restic.restic.restore\tfolder restore\t{\"restoreDir\": \"/restore\"}";
+        let locked = format!(
+            "{started}\n2026-10-25T04:00:01Z\tINFO\tk8up.restic.restic.restore.restic.stderr\trepository is already locked\nfinished restore"
+        );
+        assert_eq!(
+            restore_result(&locked),
+            (Outcome::Failed, Some("repository is already locked".into()))
+        );
+        assert_eq!(restore_result(started), (Outcome::Failed, None));
+        assert_eq!(
+            restore_result(&format!("{started}\n{summary}")),
+            (Outcome::Succeeded, None)
+        );
+        for line in [
+            "",
+            "Summary: Restored 2 files/dirs (3.100 KiB) in ",
+            "restoring /Summary: Restored 1 files/dirs (2 B) in 0:00",
+            "restoring /data/Fatal: x",
+        ] {
+            assert_eq!(restore_result(line), (Outcome::Unknown, None));
+        }
+    }
+
+    #[test]
     fn a_restore_that_does_not_read_is_unread_and_the_others_list() {
         let restore = |name: &str, conditions: Value| {
             object(json!({
@@ -1421,11 +1583,27 @@ mod tests {
         .partial();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "good");
-        assert_eq!(listed[0].outcome, Outcome::Succeeded);
+        assert_eq!(listed[0].outcome, Outcome::Unknown);
+        assert!(listed[0].finished_at.is_some());
         assert!(listed[0].delete);
         assert_eq!(listed[0].into.as_deref(), Some("uploads"));
         let names: Vec<&str> = unread.iter().map(|u| u.name.as_str()).collect();
         assert_eq!(names, ["odd", "no-reason", "no-spec"]);
+    }
+
+    #[test]
+    fn a_restore_that_stops_progressing_has_no_confirmed_result() {
+        let stopped = object(json!({
+            "apiVersion":"k8up.io/v1","kind":"Restore",
+            "metadata":{"name":"copy","labels":{VOLUME_LABEL:"uploads"}},
+            "spec":{"snapshot":"aaaaaaaa","restoreMethod":{"folder":{"claimName":"copy"}}},
+            "status":{"conditions":[{"type":"Progressing","status":"False","reason":"Stopped",
+                "message":"Waiting for the disk","lastTransitionTime":"2026-10-14T02:01:00Z"}]}
+        }));
+        let listed = restores(&[stopped], "uploads").complete().unwrap();
+        assert_eq!(listed[0].outcome, Outcome::Unknown);
+        assert_eq!(listed[0].message.as_deref(), Some("Waiting for the disk"));
+        assert_eq!(listed[0].finished_at, None);
     }
 
     #[test]

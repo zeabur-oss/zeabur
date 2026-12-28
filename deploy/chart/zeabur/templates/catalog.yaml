@@ -8,6 +8,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "zeabur.labels" . | nindent 4 }}
+{{- if and (dig "create" true (.Values.rbac | default dict)) (dig "catalogCopy" true (.Values.ownAccess | default dict)) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -35,5 +36,6 @@ roleRef:
   name: {{ include "zeabur.fullname" . }}-catalog
 subjects:
   - kind: ServiceAccount
-    name: {{ include "zeabur.fullname" . }}
+    name: {{ include "zeabur.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- end }}

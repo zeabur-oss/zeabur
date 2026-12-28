@@ -10,15 +10,9 @@ const service = "web"
 const project = `/projects/${encodeURIComponent(namespace)}`
 const shots = process.env.ZEABUR_E2E_SHOTS
 
-function released() {
-  let release!: () => void
-  const until = new Promise<void>((resolve) => (release = resolve))
-  return { until, release }
-}
-
 /** Holds the plan dialog's code until `release`. */
 async function holdPlanChunk(page: Page) {
-  const { until, release } = released()
+  const { until, release } = api.gate()
   await page.route(/\/assets\/plan-dialog-[^/]*\.js$/, async (route) => {
     await until
     await route.continue().catch(() => undefined)
@@ -29,7 +23,7 @@ async function holdPlanChunk(page: Page) {
 // The project page waits for its events, which Home never reads. Home can already hold the
 // project and its namespace: a problem row reads the namespace to offer its logs.
 async function holdProjectEvents(page: Page) {
-  const { until, release } = released()
+  const { until, release } = api.gate()
   await api.hold(page, "listProjectEvents", [namespace], until)
   return release
 }
@@ -60,7 +54,10 @@ async function saveWhileHeld(page: Page) {
   const panel = page.getByRole("tabpanel", { name: "Variables" })
   await panel.getByRole("button", { name: "Edit NODE_ENV" }).click()
   await panel.getByRole("textbox", { name: "Value of NODE_ENV" }).fill("click-feedback")
-  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
   return { release, panel }
 }
 
@@ -77,17 +74,13 @@ test("a navigation shows progress before the page's data arrives, and keeps the 
 
 test("the skeleton that replaces the old page shows at once", async ({ page }) => {
   const release = await navigateWhileHeld(page)
-  await page.evaluate(() => {
-    const observer = new MutationObserver(() => {
-      const row = document.querySelector("main output > div")
-      if (!row) return
-      observer.disconnect()
-      // Before its own 300 ms delay ends, a skeleton that waited for it is still transparent.
-      setTimeout(() => (window.skeleton = Number(getComputedStyle(row).opacity)), 100)
-    })
-    observer.observe(document.body, { childList: true, subtree: true })
-  })
-  await expect.poll(() => page.evaluate(() => window.skeleton)).toBeGreaterThan(0)
+  const skeleton = page.locator('main output [data-slot="skeleton"]').first()
+  await expect(skeleton).toBeVisible()
+  const entrance = await skeleton.evaluate(
+    (row) => getComputedStyle(row).animationDelay.split(",")[0],
+  )
+  expect(entrance).toBe("0s")
+  await expect(skeleton).not.toHaveCSS("opacity", "0")
   release()
 })
 
@@ -99,7 +92,7 @@ test("a navigation to a page already loaded waits for no request", async ({ page
   await expect(page.getByRole("heading", { level: 1, name: namespace })).toBeVisible()
   await page.goBack()
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-  const { until, release } = released()
+  const { until, release } = api.gate()
   await page.route("**/api/v1/**", async (route) => {
     await until
     await route.continue().catch(() => undefined)
@@ -109,7 +102,7 @@ test("a navigation to a page already loaded waits for no request", async ({ page
   release()
 })
 
-test("Save opens the review at once while its code loads", async ({ page }) => {
+test("Details opens the review at once while its code loads", async ({ page }) => {
   const { release, panel } = await saveWhileHeld(page)
   const dialog = page.getByRole("dialog", { name: `Save changes to ${service}` })
   await expect(dialog).toBeVisible()
@@ -127,11 +120,10 @@ test("a popup pressed before its code arrives opens when it does, by click and b
 }) => {
   // Holds back the popups' code (@zeabur-oss/design-system's popup.tsx) until `release`.
   const hold = async () => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
+    const { until, release } = api.gate()
     await page.unrouteAll()
     await page.route(/\/assets\/popup-parts-[^/]*\.js$/, async (route) => {
-      await held
+      await until
       await route.continue()
     })
     return release

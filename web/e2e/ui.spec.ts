@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
-import type { ObjectList, PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
+import type { PlanResponse } from "../src/api/zeabur.ts"
+import { claims, gate, hold, projectDocument } from "./api.ts"
 import { comeBack, expect, openReplicas, openTerminalFromLogs, pageBar, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
@@ -447,10 +448,13 @@ test("Refresh next to the update time asks the cluster again, also after a faile
 
   await page.unroute(document)
   const refresh = header.getByRole("button", { name: "Refresh" })
+  const { until, release } = gate()
+  await hold(page, "getProject", [namespace], until)
   const asked = page.waitForResponse(document)
   await refresh.click()
   await expect(refresh).toBeDisabled()
-  await asked
+  release()
+  expect((await asked).ok()).toBe(true)
   await expect(header).toContainText("Updated just now")
   await expect(failed).toHaveCount(0)
   await expect(refresh).toBeEnabled()
@@ -551,30 +555,31 @@ async function confirmPlan(
   if (expectText) await expect(dialog).toContainText(expectText)
   await dialog.getByRole("button", { name: action, exact: typeof action === "string" }).click()
   await expect(dialog).toHaveCount(0)
-  const applied = toast(page, "Applied")
+  const applied =
+    typeof title === "string" && title.startsWith("Save changes to ")
+      ? page.locator("[data-slot=draft-bar]").filter({ hasText: "Applied" })
+      : toast(page, "Applied")
   await expect(applied).toBeVisible({ timeout: 15_000 })
   return applied
 }
 
 /** Sends the service page's pending changes to review. */
 const review = (page: Page) =>
-  page.getByRole("button", { name: "Review changes", exact: true }).click()
+  page
+    .locator("[data-slot=draft-bar]")
+    .getByRole("button", { name: "Details", exact: true })
+    .click()
 
-/** The names of the project's PersistentVolumeClaims. */
-async function claims(page: Page): Promise<string[]> {
-  const answer = await page.request.get(
-    `/api/v1/projects/${namespace}/objects?kinds=core/persistentvolumeclaims`,
+async function editorDeployment(page: Page) {
+  const body = await projectDocument(page, namespace)
+  return present(
+    body.services.find((s) => s.kind === "Deployment" && s.name === editor),
+    editor,
   )
-  const { items } = (await answer.json()) as ObjectList
-  return items
-    .filter((kind) => kind.resource === "persistentvolumeclaims")
-    .flatMap((kind) => kind.items.map((claim) => claim.name))
 }
 
 async function editorReplicas(page: Page): Promise<number | undefined> {
-  const answer = await page.request.get(`/api/v1/projects/${namespace}`)
-  const body = (await answer.json()) as ProjectDocument
-  return body.services.find((s) => s.kind === "Deployment" && s.name === editor)?.replicas?.desired
+  return (await editorDeployment(page)).replicas?.desired
 }
 
 async function applyNow(page: Page, change: Record<string, unknown>) {
@@ -632,7 +637,12 @@ test("variables are edited, added by pasting lines, and saved as one plan", asyn
     "two words",
   )
   await expect(panel).toContainText("Use letters, digits")
-  await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeDisabled()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
+  ).toBeDisabled()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Apply", exact: true }),
+  ).toBeDisabled()
   await panel.getByRole("button", { name: "Edit bad name" }).click()
   await name.fill("E2E_FIXED")
   await expect(page.getByText("4 changes pending")).toBeVisible()
@@ -800,9 +810,7 @@ test("a change made meanwhile is planned again in the review, and saved from the
   await expect(panel).toContainText("E2E_REVIEWED", { timeout: 15_000 })
 })
 
-test("scaling goes through a plan from Settings, and is undone from its toast", async ({
-  page,
-}) => {
+test("scaling goes through a plan from Settings, and is undone from the bar", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#compute`)
   const panel = page.getByRole("region", { name: "Replicas and resources" })
   const replicas = panel.getByRole("textbox", { name: "Replicas" })
@@ -845,6 +853,10 @@ test("disks are added, changed and unmounted from their rows in Settings", async
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
   await expect(part).toContainText("This service has no disk")
+  const before = await claims(page, namespace)
+  const disks = async () =>
+    (await editorDeployment(page)).containers[0].mounts.filter((m) => m.claimName)
+  expect(await disks()).toEqual([])
   for (const path of ["/e2e-data", "/e2e-cache"]) {
     await part.getByRole("button", { name: "Add disk" }).click()
     const drawer = page.getByRole("dialog", { name: "Add disk" })
@@ -860,8 +872,11 @@ test("disks are added, changed and unmounted from their rows in Settings", async
   await data.getByRole("button", { name: "Advanced" }).click()
   await data.getByRole("switch", { name: "Read-only" }).click()
   await data.getByRole("button", { name: "Add to changes" }).click()
-  const added = await claims(page)
-  expect(added).toHaveLength(2)
+  const added = await claims(page, namespace)
+  const mounts = await disks()
+  const dataClaim = present(mounts.find((m) => m.mountPath === "/e2e-data")?.claimName)
+  const cacheClaim = present(mounts.find((m) => m.mountPath === "/e2e-cache")?.claimName)
+  expect(added).toEqual([...before, dataClaim, cacheClaim].sort())
   await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
   const cache = page.getByRole("dialog")
   await cache.getByRole("button", { name: "Unmount disk" }).click()
@@ -872,28 +887,32 @@ test("disks are added, changed and unmounted from their rows in Settings", async
   await expect(part.getByText("/e2e-data")).toBeVisible()
   await expect(part).toContainText("Read-only")
   // The disk that is no longer mounted stays, with its data.
-  expect(await claims(page)).toEqual(added)
+  expect(await disks()).toMatchObject([
+    { mountPath: "/e2e-data", claimName: dataClaim, readOnly: true },
+  ])
+  expect(await claims(page, namespace)).toEqual(added)
 })
 
 test("Deployments lists the releases and rolls back to one through a plan", async ({ page }) => {
+  const variables = async () =>
+    (await editorDeployment(page)).containers[0].env.map(({ name, value }) => ({ name, value }))
+  const before = await variables()
+  expect(before.map((v) => v.name)).not.toContain("E2E_ROLLBACK")
+  await setVariables(page, { E2E_ROLLBACK: "rollback-marker" })
+  expect(await variables()).toContainEqual({ name: "E2E_ROLLBACK", value: "rollback-marker" })
   await page.goto(`${project}/services/Deployment/${editor}?tab=deployments`)
-  // Guarantees a second template to roll back to.
-  await applyNow(page, {
-    op: "restart",
-    workload: { kind: "Deployment", name: editor },
-  })
   const panel = page.getByRole("tabpanel", { name: "Deployments" })
   const rows = panel.getByRole("region", { name: "Deployments" }).getByRole("listitem")
   const earlier = rows.nth(1)
-  // The Deployment controller writes the new ReplicaSet a moment after the apply. Other tests left
-  // releases here, so only the restart at the top shows that it is there.
+  // Wait for the controller to record this change, even if older revisions already exist.
   await expect(async () => {
     await page.reload()
-    await expect(rows.first()).toContainText("Restarted")
+    await expect(rows.first()).toContainText("in use")
+    await earlier.getByRole("button", { name: "Compare" }).click()
+    await expect(earlier.getByRole("row", { name: /^Variable E2E_ROLLBACK/ })).toContainText(
+      "rollback-marker",
+    )
   }).toPass({ timeout: 30_000 })
-  await expect(rows.first()).toContainText("in use")
-  await earlier.getByRole("button", { name: "Compare" }).click()
-  await expect(earlier).toContainText("The settings are the same as in the version in use.")
   await earlier.getByRole("button", { name: "Roll back to this version" }).click()
   await confirmPlan(
     page,
@@ -901,6 +920,7 @@ test("Deployments lists the releases and rolls back to one through a plan", asyn
     /^Roll back to revision \d+$/,
     "A rollback leaves config file and secret contents as they are.",
   )
+  expect(await variables()).toEqual(before)
 })
 
 // CodeMirror and Sonner insert <style> elements at run time, which the CSP must allow; the
@@ -1105,6 +1125,9 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
   page,
 }) => {
   const policy = `zeabur-allow-ingress-${editor}`
+  const address = `networking.k8s.io/v1/networkpolicies/${policy}`
+  const status = async () =>
+    (await page.request.get(`/api/v1/projects/${namespace}/objects/${address}`)).status()
   const allowIngress = async () => {
     await page.goto(`${project}/services/Deployment/${editor}?tab=networking`)
     const panel = page.getByRole("tabpanel", { name: "Networking" })
@@ -1112,6 +1135,7 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
     await page.getByRole("menuitem", { name: "Allow traffic from public domains" }).click()
     const applied = await confirmPlan(page, `Let public domains reach ${editor}`, "Allow")
     await expect(panel).toContainText(policy, { timeout: 15_000 })
+    expect(await status()).toBe(200)
     return { panel, applied }
   }
 
@@ -1120,8 +1144,8 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
   await expect(toast(page, "Undone")).toBeVisible({ timeout: 15_000 })
   await expect(panel).not.toContainText(policy, { timeout: 15_000 })
 
+  expect(await status()).toBe(404)
   await allowIngress()
-  const address = `networking.k8s.io/v1/networkpolicies/${policy}`
   await page.goto(`${project}/objects?object=${encodeURIComponent(address)}`)
   await page.locator("main").getByRole("button", { name: "More", exact: true }).click()
   await page.getByRole("menuitem", { name: "Delete" }).click()
@@ -1134,10 +1158,7 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
   await dialog.getByRole("textbox", { name: `Type ${policy} to confirm` }).fill(policy)
   await confirm.click()
   await expect(toast(page, "Applied")).toBeVisible({ timeout: 15_000 })
-  const gone = await page.request.get(
-    `/api/v1/projects/${namespace}/objects/networking.k8s.io/v1/networkpolicies/${policy}`,
-  )
-  expect(gone.status()).toBe(404)
+  expect(await status()).toBe(404)
 })
 
 test("a namespace is adopted, named, and let go, through plans", async ({ page }) => {

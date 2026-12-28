@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query"
 
 import { historyQuery, usageQuery } from "@/api/queries"
 import { StatusDot } from "@/components/status"
-import { useI18n, useT } from "@/i18n"
+import { useAsOf } from "@/components/freshness"
+import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { unreadError } from "@/lib/status"
 import type { Pod } from "@/model/service"
@@ -25,18 +26,6 @@ import type { TrendMoment } from "@/routes/service/trend-mark"
 import { useKept } from "@/routes/service/use-kept"
 
 type Metric = "memory" | "cpu"
-
-/** The time of a value that could not be read again. */
-export function useAsOf() {
-  const { t, locale, timeZone } = useI18n()
-  const clock = new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone,
-  })
-  return (since: number) => t("numbers.asOf", clock.format(since))
-}
 
 /** How amounts of CPU or memory are written, and the step their axis is rounded to. */
 export function useMetricFormat(metric: Metric) {

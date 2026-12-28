@@ -18,8 +18,9 @@ use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
 use zeabur_model::ObjectReference;
+use zeabur_registry::reference::registry_name;
 
-use super::oci_push::{MAX_LAYER, PushError, Target};
+use super::oci_push::{BuildRegistry, MAX_LAYER, PushError, Target};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -41,7 +42,8 @@ pub struct UploadedSource {
 /// Pushes the request's body, a gzip tar of the folder, as the `Build`'s next source.
 ///
 /// `Content-Length` is the size, at most 256 MiB. `request` is the value of the `uploadToken`
-/// change the controller has answered; the upload goes to the registry the token names.
+/// change the controller has answered. The upload goes to the build registry that an administrator
+/// set (`builds.registry`), which must be the one the token is for.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/builds/{build}/source", tag = "projects",
     operation_id = "uploadBuildSource",
     params(("project" = crate::rules::ProjectName, Path), ("build" = String, Path),
@@ -152,8 +154,10 @@ struct RegistryAuth {
     _auth: Option<String>,
 }
 
-/// Where and with what the registry takes the folder of `build`: read as the person, from the
-/// `Build` and the upload Secret the controller wrote for `request`.
+/// The build registry, and the token it takes the folder of `build` with: read as the person, from
+/// the `Build` and the upload Secret the controller wrote for `request`.
+///
+/// Who can write to the project can write that Secret, so it does not say where to connect.
 async fn issued_target(
     cluster: &dyn Cluster,
     state: &AppState,
@@ -161,6 +165,22 @@ async fn issued_target(
     build: &str,
     request: &str,
 ) -> Result<Target, ApiError> {
+    let registry = BuildRegistry::of(&state.settings, state.pusher.reach())
+        .ok_or_else(|| {
+            // Zeabur on the person's computer keeps no settings of its own.
+            let detail = if state.settings.namespace.is_none() {
+                "Zeabur found no build registry in the ConfigMap zeabur-info in the namespace kube-public. Ask an administrator to set builds.registry, and check that you can read that ConfigMap."
+            } else {
+                "Zeabur has no registry to upload to. Ask an administrator to set builds.registry."
+            };
+            ApiError::from(Problem::new(Kind::Conflict, detail))
+        })?
+        .map_err(|error| {
+            ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!("Zeabur cannot upload to the registry in builds.registry: {error}."),
+            ))
+        })?;
     let builds = ResourceRef::new("builder.zeabur.com", "v1alpha1", "builds", "Build");
     let object = cluster
         .find_object(&builds, Some(project), build)
@@ -215,23 +235,26 @@ async fn issued_target(
         .and_then(|t| String::from_utf8(t.clone()).ok())
         .map(SecretString::from)
         .ok_or_else(|| bad("The upload Secret holds no token."))?;
-    let host = values
+    let other = values
         .get(".dockerconfigjson")
         .and_then(|c| serde_json::from_slice::<DockerConfig>(c).ok())
-        .and_then(|c| c.auths.into_keys().next());
-    let ca = match &host {
-        Some(host) => crate::images::published_ca(cluster, state, host).await,
-        None => None,
-    };
-    let address = state
-        .settings
-        .upload_address
-        .clone()
-        .or(host)
-        .ok_or_else(|| bad("The upload Secret names no registry."))?;
+        .and_then(|c| {
+            let name = registry_name(registry.name());
+            c.auths.into_keys().find(|host| registry_name(host) != name)
+        });
+    if let Some(other) = other {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!(
+                "The upload token is for the registry {other}, but Zeabur uploads only to {}, which is set in builds.registry. Ask an administrator to set the same registry in Zeabur and in Zeabur Builder.",
+                registry.name()
+            ),
+        )));
+    }
+    let ca = crate::images::published_ca(cluster, state, registry.name()).await;
 
     Ok(Target {
-        address,
+        registry,
         repository: format!("{project}/{build}/source"),
         token,
         ca,

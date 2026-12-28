@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
-import { change } from "../api"
+import { change, claims } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
@@ -15,7 +15,8 @@ type PodTemplateSpec = {
   template: { spec: { containers: { securityContext?: Record<string, unknown> }[] } }
 }
 
-const review = (page: Page) => page.getByRole("button", { name: "Review changes", exact: true })
+const review = (page: Page) =>
+  page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true })
 
 test("edits wait in the bar by name, and leaving asks before they are lost", async ({ page }) => {
   // Other specs read the numbers of `web`, so what is saved here goes to `api`.
@@ -327,6 +328,7 @@ test("a new disk cannot take the path of one that waits to be unmounted", async 
 
 test("a disk is added in plain words, and deleted only after a tick", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
+  const before = await claims(page, "shop")
   const storage = page.locator("#storage")
   await expect(storage).toContainText("its files are lost when it restarts")
   await storage.getByRole("button", { name: "Add disk" }).click()
@@ -352,6 +354,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await expect(form).toBeHidden()
 
   await storage.getByRole("button", { name: "Edit /uploads" }).click()
+  expect(await claims(page, "shop")).toEqual([...before, "web-uploads"].sort())
   await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
   const deletion = page.getByRole("dialog", { name: /^Delete / })
   const apply = deletion.getByRole("button", { name: "Delete disk" })
@@ -361,6 +364,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await deletion.getByRole("checkbox", { name: /^I understand/ }).click()
   await apply.click()
   await expect(storage).not.toContainText("/uploads")
+  expect(await claims(page, "shop")).toEqual(before)
 })
 
 test("a disk of a StatefulSet is changed in place, never added or removed", async ({ page }) => {
@@ -435,6 +439,17 @@ test("on a phone the bar has the names of the edits only", async ({ page }) => {
   await settings.getByRole("textbox", { name: "Maximum memory" }).fill("777Mi")
   const bar = page.locator("[data-slot=draft-bar]")
   await expect(bar.getByText("Maximum memory")).toBeVisible()
+  const buttons = bar.getByRole("button")
+  await expect(buttons).toHaveCount(3)
+  for (const button of await buttons.all()) await expect(button).toHaveCSS("height", "44px")
+  const row = await buttons.evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect()),
+  )
+  expect(new Set(row.map((r) => r.y)).size).toBe(1)
+  expect(row[0]?.y).toBeGreaterThan(
+    (await bar.getByText("Maximum memory").boundingBox())?.y ?? Infinity,
+  )
+  expect(row.reduce((width, r) => width + r.width, 0)).toBeGreaterThan(260)
   await expect(bar.getByText("→ 777 MiB")).toBeHidden()
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(bar.getByText("→ 777 MiB")).toBeVisible()

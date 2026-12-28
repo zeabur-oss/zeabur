@@ -23,8 +23,6 @@ use crate::process::{INSTALL, QUICK, random_hex, wait_for};
 pub(crate) struct Install<'a> {
     pub(crate) profile: Profile,
     pub(crate) zeabur_image: &'a str,
-    /// Zeabur Proxy's image, when it was built here; otherwise Zeabur Proxy stays off.
-    pub(crate) proxy_image: Option<&'a str>,
     pub(crate) chart: &'a Path,
 }
 
@@ -50,10 +48,7 @@ pub(crate) fn install(dev: &DevCluster, install: &Install<'_>) -> Result<(), Str
     secrets(dev)?;
     dev.apply_object(&identity_ingress())?;
 
-    let values = dev.write(
-        "values.json",
-        &values(install.zeabur_image, install.proxy_image).to_string(),
-    )?;
+    let values = dev.write("values.json", &values(install.zeabur_image).to_string())?;
     dev.cmd("helm", INSTALL)
         .args(["upgrade", "--install", "zeabur"])
         .arg(install.chart)
@@ -213,14 +208,12 @@ fn identity_ingress() -> Ingress {
     }
 }
 
-/// The chart's values for this cluster, with Zeabur Proxy when its image is built here. Zeabur
-/// Identity is at the chart's identity dependency, and the cluster's components are installed
-/// already.
-fn values(image: &str, proxy_image: Option<&str>) -> Value {
+/// The chart values for a cluster that already has Identity and its components.
+fn values(image: &str) -> Value {
     let (repository, tag) = split_tag(image);
     // The templates prefer a digest: an empty one clears the one a released chart pins.
     let digest = image.split_once('@').map_or("", |(_, digest)| digest);
-    let mut values = json!({
+    json!({
         "image": {"repository": repository, "tag": tag.unwrap_or("latest"), "digest": digest,
                   "pullPolicy": "IfNotPresent"},
         "global": {"domain": "localhost"},
@@ -241,18 +234,7 @@ fn values(image: &str, proxy_image: Option<&str>) -> Value {
             "clusterIssuer": ISSUER,
             "tls": {"secretName": "zeabur-tls"},
         },
-    });
-    let proxy = proxy_image.map(|image| {
-        let (repository, tag) = split_tag(image);
-        json!({
-            "enabled": true,
-            "image": {"repository": repository, "tag": tag.unwrap_or("latest")},
-        })
-    });
-    if let (Some(map), Some(proxy)) = (values.as_object_mut(), proxy) {
-        map.insert("proxy".to_owned(), proxy);
-    }
-    values
+    })
 }
 
 /// Whether Zeabur runs `image` and answers over HTTPS.
@@ -348,8 +330,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_profile_sets_neither_builds_nor_the_proxy() {
-        let values = values("zeabur:dev-0123456789ab", None);
+    fn the_default_profile_leaves_builds_off() {
+        let values = values("zeabur:dev-0123456789ab");
         assert_eq!(
             values["image"],
             json!({"repository": "zeabur", "tag": "dev-0123456789ab", "digest": "",
@@ -357,28 +339,12 @@ mod tests {
         );
         assert_eq!(values["issuer"]["url"], "https://identity.localhost");
         assert!(values.get("builds").is_none());
-        assert!(values.get("proxy").is_none());
     }
 
     #[test]
     fn a_digest_reference_keeps_its_digest() {
-        let values = values("ghcr.io/zeabur-oss/zeabur@sha256:0123", None);
+        let values = values("ghcr.io/zeabur-oss/zeabur@sha256:0123");
         assert_eq!(values["image"]["repository"], "ghcr.io/zeabur-oss/zeabur");
         assert_eq!(values["image"]["digest"], "sha256:0123");
-    }
-
-    #[test]
-    fn a_proxy_built_here_is_enabled_with_its_image() {
-        let values = values(
-            "zeabur:dev-1",
-            Some("docker.io/library/zeabur-proxy:dev-0123456789ab"),
-        );
-        assert_eq!(
-            values["proxy"],
-            json!({
-                "enabled": true,
-                "image": {"repository": "docker.io/library/zeabur-proxy", "tag": "dev-0123456789ab"},
-            })
-        );
     }
 }

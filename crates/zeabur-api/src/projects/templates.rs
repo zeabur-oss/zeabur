@@ -888,7 +888,7 @@ pub(crate) async fn deployed(
         item.release_history = index
             .history
             .into_keys()
-            .filter(|n| *n != index.active)
+            .filter(|n| *n != index.active && Some(*n) != item.workload_revision)
             .rev()
             .collect();
     }

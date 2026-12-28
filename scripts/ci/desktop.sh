@@ -25,6 +25,13 @@ export CARGO_TARGET_DIR="$PWD/target/desktop"
   cargo lint
   cargo nextest run --workspace --all-features --locked --no-tests=warn
 )
+if [[ $(uname) == Linux ]]; then
+  cargo build --manifest-path desktop/Cargo.toml --all-features --locked
+  # Nix's D-Bus has its configuration in the store, not in /etc.
+  dbus=$(dirname "$(dirname "$(readlink -f "$(command -v dbus-run-session)")")")
+  dbus-run-session --config-file="$dbus/share/dbus-1/session.conf" -- \
+    xvfb-run -a scripts/ci/desktop-launch.sh "$CARGO_TARGET_DIR/debug/zeabur-desktop"
+fi
 # deny.toml's targets are the container image's; these are the desktop app's.
 for target in aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
   x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do

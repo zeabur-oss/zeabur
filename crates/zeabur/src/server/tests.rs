@@ -79,6 +79,7 @@ fn cluster(user: &str) -> MemoryCluster {
 struct Rig {
     issuer: FakeIssuer,
     app: Router,
+    connections: Arc<AtomicI64>,
     now: Arc<AtomicI64>,
 }
 
@@ -112,20 +113,24 @@ impl Rig {
         let clock: zeabur_auth::session::Clock = Arc::new(move || read.load(Ordering::SeqCst));
         // Tokens read `<user>:<n>`, or are a JWT with the user as `sub`; kube-apiserver refuses
         // `mallory`.
-        let connect: zeabur_auth::session::Bind<Connection> = Arc::new(|token: SecretString| {
-            let text = token.expose_secret();
-            let user =
-                sub_of(text).unwrap_or_else(|| text.split(':').next().unwrap_or("").to_owned());
-            let user = user.as_str();
-            if user == "mallory" {
-                return Err("Unauthorized".to_owned());
-            }
-            let cluster = Arc::new(cluster(user));
-            Ok(Connection {
-                cluster,
-                token: UserToken::new(token).map_err(|e| e.to_string())?,
-            })
-        });
+        let connections = Arc::new(AtomicI64::new(0));
+        let count = Arc::clone(&connections);
+        let connect: zeabur_auth::session::Bind<Connection> =
+            Arc::new(move |token: SecretString| {
+                count.fetch_add(1, Ordering::SeqCst);
+                let text = token.expose_secret();
+                let user =
+                    sub_of(text).unwrap_or_else(|| text.split(':').next().unwrap_or("").to_owned());
+                let user = user.as_str();
+                if user == "mallory" {
+                    return Err("Unauthorized".to_owned());
+                }
+                let cluster = Arc::new(cluster(user));
+                Ok(Connection {
+                    cluster,
+                    token: UserToken::new(token).map_err(|e| e.to_string())?,
+                })
+            });
         let sessions = Arc::new(Sessions::new(
             Arc::clone(&oauth),
             Arc::clone(&connect),
@@ -144,12 +149,12 @@ impl Rig {
         });
         Self {
             issuer,
+            connections,
             app: app(
                 &auth,
                 PlanKey::from_bytes([3; 32]),
                 zeabur_api::Settings::default(),
                 Arc::new(zeabur_api::account::Fixed(None)),
-                None,
             ),
             now,
         }
@@ -467,7 +472,10 @@ async fn a_signed_in_page_load_gets_the_interface() {
     let session = rig.sign_in("alice").await;
     let page = [HOST, NAVIGATE[0], NAVIGATE[1], ("cookie", &session)];
     assert_eq!(open_page(&rig, "/projects/shop", &page).await, None);
+    rig.now.fetch_add(590, Ordering::SeqCst);
     assert_eq!(open_page(&rig, "/", &page).await, None);
+    assert_eq!(rig.issuer.with(|r| r.refreshes), 1);
+    assert_eq!(rig.connections.load(Ordering::SeqCst), 1);
 }
 
 #[cfg(feature = "ui")]
@@ -547,9 +555,13 @@ async fn signing_in_sends_the_browser_to_the_issuer_with_a_sealed_flow_cookie() 
 async fn a_signed_in_person_uses_the_api_as_themselves() {
     let rig = Rig::new().await;
     let session = rig.sign_in("alice").await;
-    let (status, whoami) = rig.get_json("/api/v1/whoami", &session).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(whoami["username"], "alice");
+    assert_eq!(rig.connections.load(Ordering::SeqCst), 1);
+    for count in [2, 3] {
+        let (status, whoami) = rig.get_json("/api/v1/whoami", &session).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(whoami["username"], "alice");
+        assert_eq!(rig.connections.load(Ordering::SeqCst), count);
+    }
     let (_, view) = rig.get_json("/api/v1/session", &session).await;
     assert_eq!(view["signsIn"], true);
 }
@@ -842,10 +854,10 @@ fn every_request_goes_with_the_session_token() {
 
     use super::{SessionAccess, Signed};
 
-    let base = Connection {
+    let base = Arc::new(Connection {
         cluster: Arc::new(cluster("alice")),
         token: UserToken::new(SecretString::from("alice:1")).unwrap(),
-    };
+    });
     let access = SessionAccess {
         origin: PUBLIC.to_owned(),
     };
@@ -856,7 +868,7 @@ fn every_request_goes_with_the_session_token() {
     parts.extensions.insert(Signed::In(Credentials {
         username: "alice".to_owned(),
         base: Bound {
-            value: base.clone(),
+            value: Arc::clone(&base),
             expires_at: NOW + 600,
         },
         signed_out: tokio::sync::watch::channel(false).1,

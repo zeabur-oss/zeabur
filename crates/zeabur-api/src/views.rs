@@ -20,7 +20,7 @@
 //! [aip-131]: https://google.aip.dev/131
 //! [aip-132]: https://google.aip.dev/132
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -540,6 +540,9 @@ pub struct RevealedSecret {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretKeys {
+    /// The version of the Secret that held these keys.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_version: Option<String>,
     /// The Secret's name.
     pub name: String,
     /// The keys of its `data` and `stringData`, sorted.
@@ -558,6 +561,9 @@ pub struct SecretKeysList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilityList {
+    /// Zeabur installations with unfinished steps or installer evidence to inspect.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unfinished: BTreeSet<String>,
     /// Zeabur Catalog's commit.
     pub catalogue_commit: String,
     /// Each capability, sorted by name: existing (with evidence) or not (with what to install).

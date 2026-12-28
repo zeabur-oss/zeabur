@@ -1,4 +1,7 @@
 [profile.default]
+# The bare cluster has no MOCO. See docs/internal/testing.md for the operator run.
+default-filter = 'not (binary(kubernetes) & test(=templates::two_mysql_instances_finish_their_setup_with_separate_secrets))'
+
 # Marked slow after 5 seconds, stopped after 5 minutes.
 slow-timeout = { period = "5s", terminate-after = 60 }
 global-timeout = "20m"

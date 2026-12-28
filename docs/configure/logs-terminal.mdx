@@ -28,7 +28,7 @@ When a replica is replaced, its logs disappear from the cluster. To read logs fr
 
 ### Logs from replaced replicas
 
-A time range lists logs from all replicas, including those that have been replaced. It reads from a log storage service. For project members to see it, a cluster administrator enables `proxy.enabled` in Zeabur OSS's Helm chart. The proxy reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
+Select a time range to see logs that VictoriaLogs kept, including logs from replaced replicas. Developers can read their project's logs by default. To use a different VictoriaLogs instance, an administrator can set `logsStore.service` in Helm to `namespace/name:port` with a port number.
 
 ## View requests
 
@@ -66,7 +66,7 @@ Current usage needs Metrics Server in the cluster. Without it, the page still sh
 
 Charts, restart times, and volume usage need Prometheus-compatible metrics storage, such as VictoriaMetrics or Prometheus. If none is installed, the page shows current usage as bars. Click **Install VictoriaMetrics**, or if you already have a store, click **Choose another store** and specify its Kubernetes Service.
 
-Once a cluster administrator enables `proxy.enabled` in the Helm chart, Viewers and Developers can see the charts for their own projects. Zeabur Proxy checks that you're a member of the project and limits queries to that project's metrics. If the proxy isn't enabled, or you select another storage service in settings, Zeabur OSS reads the storage service directly. Anyone who can read it this way can see metrics for all projects, so only administrators have access.
+Viewers and Developers can see usage and request charts for their projects by default. To use an existing Prometheus server for members, ask an administrator to set `metricsStore.service` in Helm. Choosing a store in **Settings** requires readers to have access to metrics for all projects.
 
 ![The service's Usage tab, with charts for requests, error rate, response time, CPU and memory](../images/shots/service-usage.avif)
 
@@ -142,6 +142,8 @@ Mounted folders and files are labeled with their type:
 | Image | Only files saved with **Save and keep** or **Save as a secret** are kept |
 | Config file, secret | Kept, and shared by all replicas. Edits are reviewed before they're applied. |
 
+If someone changes a config file or secret while you edit it, Zeabur OSS keeps their version. Copy your edits, reopen the file and compare before saving. If the contents or version can’t be read, check your read access and reopen the file.
+
 File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't have `tar`, click **Add a debug container** to read volumes through a debug container instead. It can't read files from the image itself.
 
 ### Keep a file after a restart
@@ -160,7 +162,9 @@ When Zeabur OSS runs in the cluster, you can use kubectl or helm in the browser.
 
 Admins can open a cluster-wide one with **Open kubectl terminal** on the **Cluster** page. Check that the dialog title is **Open a kubectl terminal for the cluster**. It defaults to the `default` namespace, and you can work in any namespace you have permission to access.
 
-This container runs for at most 30 minutes and is deleted 1 minute after the last terminal closes. Its credentials expire. Reopening the terminal replaces them with new ones.
+By default this container runs for up to 30 minutes. With permission, Zeabur clears the shared kubeconfig when the last terminal closes and deletes the container one minute later. Reconnecting refreshes the token.
+
+If an administrator turned off kubectl terminals, choosing **kubectl** in the terminal panel tells you so. You can still connect to a container or open a debug terminal. If Zeabur could not check its permissions, you can still try to connect. See [Server permissions](../cluster/server-permissions.mdx).
 
 ## Do the same with kubectl
 
@@ -235,7 +239,6 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **The request list needs VictoriaLogs** | Click **Install VictoriaLogs**, or ask an administrator to install it. |
 | **Requests aren't recorded on this cluster** | Something other than the Traefik that Zeabur installs serves the cluster's domains, so there is no list. |
 | **Log history isn't turned on** | Click **Install VictoriaLogs**, or ask an administrator to set up log storage. |
-| **History** of logs or usage stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Metrics Server isn't installed** | Click **Install Metrics Server**, or ask a cluster administrator to install it. |
 | **Closed after 15 minutes without input or output.** | Click **Reopen**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |

@@ -17,7 +17,6 @@ pub(crate) const BUSYBOX: &str = "busybox:1.37";
 const CHART: &str = "deploy/chart/zeabur/Chart.yaml";
 const IDENTITY_DEV: &str = "docker.io/library/zeabur-identity:dev";
 const ZEABUR_DEV: &str = "docker.io/library/zeabur:dev";
-const PROXY_DEV: &str = "docker.io/library/zeabur-proxy:dev";
 
 /// One plain busybox image: Docker's containerd store keeps busybox as a multi-platform index.
 pub(crate) fn busybox(dev: &DevCluster) -> Result<(), String> {
@@ -35,15 +34,11 @@ pub(crate) fn busybox(dev: &DevCluster) -> Result<(), String> {
 pub(crate) struct Built {
     pub(crate) identity: String,
     pub(crate) zeabur: String,
-    /// Zeabur Proxy's image, when Zeabur's was built here.
-    pub(crate) proxy: Option<String>,
     /// The local images to push to the registry.
     pub(crate) push: Vec<String>,
 }
 
-/// Zeabur Identity and its `zeabur-identityctl`, and, unless `zeabur_image` is given, Zeabur and
-/// Zeabur Proxy built from this checkout. Zeabur Identity is built from `identity_src`, else it is
-/// the published release that the chart's `identity` dependency names.
+/// Build Zeabur unless supplied. Use the chart's Identity release unless built from source.
 pub(crate) fn build(
     dev: &DevCluster,
     identity_src: Option<&Path>,
@@ -69,17 +64,13 @@ pub(crate) fn build(
         release.image
     };
 
-    let (zeabur, proxy) = match zeabur_image {
+    let zeabur = match zeabur_image {
         None => {
             let script = dev.root.join("scripts/build-image.sh");
             dev.cmd(&script, BUILD).arg(ZEABUR_DEV).run()?;
-            dev.cmd(&script, BUILD)
-                .args([PROXY_DEV, "zeabur-proxy"])
-                .run()?;
             let zeabur = content_tag(dev, ZEABUR_DEV)?;
-            let proxy = content_tag(dev, PROXY_DEV)?;
-            push.extend([zeabur.clone(), proxy.clone()]);
-            (zeabur, Some(proxy))
+            push.push(zeabur.clone());
+            zeabur
         }
         Some(image)
             if dev
@@ -89,14 +80,13 @@ pub(crate) fn build(
         {
             let zeabur = content_tag(dev, image)?;
             push.push(zeabur.clone());
-            (zeabur, None)
+            zeabur
         }
-        Some(image) => (image.to_owned(), None),
+        Some(image) => image.to_owned(),
     };
     Ok(Built {
         identity,
         zeabur,
-        proxy,
         push,
     })
 }

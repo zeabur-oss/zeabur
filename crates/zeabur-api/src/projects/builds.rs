@@ -1,10 +1,7 @@
 //! Zeabur Builder in the API: `GET /projects/{p}/builds`, the project's `Build`s and their runs
 //! (see `zeabur_modules::zeabur_builder`), read as the person.
 //!
-//! Which service a `Build` builds for is the page's to decide, by image repository; the answer
-//! gives each run the pod whose logs show it, when the pod is still there (its Job is deleted
-//! ten minutes after it finishes). Whether Keel updates a service is the service's
-//! (`zeabur_model::ImageUpdates`).
+//! The workload selects a Build for each container. The run list is newest first within each Build.
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
@@ -54,6 +51,8 @@ pub struct ProjectBuild {
     /// The `Build`.
     #[serde(flatten)]
     pub build: ZeaburBuilderBuild,
+    /// The selected attempt in the project's run list, if known.
+    pub current_run: Option<String>,
     /// The credentials the Git host rejected, when it rejected them and no run is under way.
     pub rejected_credentials: Option<RejectedCredentials>,
     /// Its newest build ran out of memory: a higher build memory fixes it.
@@ -74,9 +73,6 @@ pub enum RejectedCredentials {
 
 /// How long a request to build again may wait for its run.
 const REBUILD_WINDOW: SignedDuration = SignedDuration::from_mins(2);
-
-/// How long after a build its service may still be waiting for the new image.
-const HANDOVER: SignedDuration = SignedDuration::from_mins(2);
 
 /// Whether `run` came to an end.
 fn finished(run: &ZeaburBuilderRun) -> bool {
@@ -124,53 +120,176 @@ fn rejected(build: &ZeaburBuilderBuild, reason: Option<&str>) -> Option<Rejected
     })
 }
 
-/// Whether the `Build`, for the `reason` it cannot build, or its `newest` run ran out of memory.
-fn out_of_memory(reason: Option<&str>, newest: Option<&ZeaburBuilderRun>) -> bool {
-    reason == Some("OutOfMemory")
-        || newest.is_some_and(|r| {
-            r.phase.as_deref() == Some("Failed") && r.reason.as_deref() == Some("OutOfMemory")
-        })
-}
-
-/// Why `build` cannot build. A run under way may clear it, so it does not count until the run
-/// ends.
-fn problem_of<'a>(
-    build: &'a ZeaburBuilderBuild,
+/// A source condition that appeared after a run describes the next attempt.
+fn problem_of(
+    build: &ZeaburBuilderBuild,
     newest: Option<&ZeaburBuilderRun>,
-) -> Option<&'a ZeaburBuilderProblem> {
-    build
-        .problem
-        .as_ref()
-        .filter(|_| newest.is_none_or(finished))
+) -> Option<ZeaburBuilderProblem> {
+    // Earlier runs built another source. The Build's own problem still stops the upload.
+    if build.awaiting_upload {
+        return build.problem.clone();
+    }
+    if let Some(run) = newest {
+        if finished(run)
+            && build.problem.as_ref().is_some_and(|p| {
+                p.started_at
+                    .zip(run.finished_at.or(run.created_at))
+                    .is_some_and(|(since, end)| since > end)
+            })
+        {
+            return build.problem.clone();
+        }
+        let failed = run.phase.as_deref() == Some("Failed");
+        return (failed || run.reason.as_deref() == Some("ModelKeyMissing")).then(|| {
+            ZeaburBuilderProblem {
+                condition: "BuildRun".to_owned(),
+                reason: run.reason.clone(),
+                message: run
+                    .message
+                    .clone()
+                    .or_else(|| run.plan.as_ref()?.detail.clone()),
+                started_at: run.finished_at.or(run.created_at),
+                lasting: failed,
+            }
+        });
+    }
+    build.problem.clone().or_else(|| {
+        let ready = build
+            .conditions
+            .iter()
+            .find(|c| c.type_ == "Ready" && c.status == "False")?;
+        Some(ZeaburBuilderProblem {
+            condition: ready.type_.clone(),
+            reason: ready.reason.clone(),
+            message: ready.message.clone(),
+            started_at: ready.last_transition_time,
+            lasting: true,
+        })
+    })
 }
 
-/// `build` with what its problem and its newest run in `runs` (newest first) say.
-/// Without a readable run list, a retry may already be clearing the reported problem.
-fn judged(build: ZeaburBuilderBuild, runs: Option<&[ProjectBuildRun]>) -> ProjectBuild {
-    let newest = runs.and_then(|runs| runs.iter().map(|r| &r.run).find(|r| r.build == build.name));
-    let reason = runs
-        .and_then(|_| problem_of(&build, newest))
-        .and_then(|p| p.reason.as_deref());
+impl ProjectBuild {
+    fn run<'a>(&self, runs: &'a [ZeaburBuilderRun]) -> Option<&'a ZeaburBuilderRun> {
+        let name = self.current_run.as_deref()?;
+        runs.iter().find(|r| r.name == name)
+    }
+}
+
+fn judged(mut build: ZeaburBuilderBuild, runs: Option<&[ZeaburBuilderRun]>) -> ProjectBuild {
+    let newest = runs.and_then(|runs| runs.iter().find(|r| r.build == build.name));
+    build.problem = runs.and_then(|_| problem_of(&build, newest));
+    let reason = build.problem.as_ref().and_then(|p| p.reason.as_deref());
     ProjectBuild {
+        current_run: newest
+            .filter(|_| !build.awaiting_upload)
+            .map(|r| r.name.clone()),
         env_secret: zeabur_plan::variables_name(&build.name),
         rejected_credentials: rejected(&build, reason),
-        out_of_memory: out_of_memory(reason, newest),
+        out_of_memory: reason == Some("OutOfMemory"),
         build,
     }
+}
+
+/// How long the updater may take to replace the pending tag.
+const HANDOVER: SignedDuration = SignedDuration::from_mins(2);
+
+/// The reason a service shows when the build of its image failed.
+const BUILD_FAILED: &str = "BuildFailed";
+
+/// Gives a service that runs a `Build`'s image the build's status when it matters, and returns the
+/// `Build` when it failed.
+///
+/// Only a service waiting on the pending image with no ready replicas takes the build's status
+/// and drops its diagnoses. A failed build warns while the earlier image still serves.
+fn built_image<'a>(
+    service: &mut zeabur_model::Service,
+    builds: &'a [ProjectBuild],
+    runs: &[ZeaburBuilderRun],
+    now: Timestamp,
+) -> Option<&'a ProjectBuild> {
+    let (container, selected) = service.containers.iter().find_map(|c| {
+        let name = service.build_sources.get(&c.name)?.build.as_deref()?;
+        Some((c, builds.iter().find(|b| b.build.name == name)?))
+    })?;
+    let build = &selected.build;
+    let newest = selected.run(runs);
+    let running = newest.is_some_and(|r| !finished(r));
+    let failed = build.problem.as_ref().is_some_and(|p| p.lasting);
+    let build_failed = |health, word| zeabur_model::ServiceStatus {
+        health,
+        word,
+        reason: Some(BUILD_FAILED.to_owned()),
+        cause: Some(zeabur_model::PodCause::BuildFailed),
+    };
+    let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
+    let pending = container.image.as_deref().is_some_and(|image| {
+        zeabur_graph::builds::is_placeholder(image)
+            && build.repository.as_deref() == Some(zeabur_graph::builds::repository(image).as_str())
+    });
+    if pending
+        && !serving
+        && !failed
+        && !build.awaiting_upload
+        && newest.is_some_and(|r| r.phase.as_deref() == Some("Succeeded"))
+    {
+        if newest.is_some_and(|run| handing_over(run, now)) {
+            service.status = zeabur_model::ServiceStatus {
+                health: Health::Progress,
+                word: zeabur_model::StatusWord::RollingOut,
+                reason: None,
+                cause: None,
+            };
+            service.diagnoses.clear();
+        }
+        return None;
+    }
+    if build.latest_image.is_some() || serving || !pending {
+        if failed && service.status.health != Health::Fail {
+            let health = if serving { Health::Warn } else { Health::Fail };
+            service.status = build_failed(health, zeabur_model::StatusWord::RolloutStuck);
+        }
+        return failed.then_some(selected);
+    }
+    if build.suspended && !running && !failed {
+        return None;
+    }
+    service.status = if failed {
+        build_failed(Health::Fail, zeabur_model::StatusWord::Failed)
+    } else if build.awaiting_upload {
+        zeabur_model::ServiceStatus {
+            health: Health::Idle,
+            word: zeabur_model::StatusWord::WaitingUpload,
+            reason: None,
+            cause: None,
+        }
+    } else {
+        zeabur_model::ServiceStatus {
+            health: Health::Progress,
+            word: zeabur_model::StatusWord::Building,
+            reason: None,
+            cause: None,
+        }
+    };
+    service.diagnoses.clear();
+    failed.then_some(selected)
 }
 
 /// Whether a build is under way or about to be at `now`: a run not finished, a `Build` with no
 /// image, run or problem yet, or a request to build again, at most [`REBUILD_WINDOW`] old, that no
 /// run has answered yet.
-fn building(builds: &[&ZeaburBuilderBuild], runs: &[&ZeaburBuilderRun], now: Timestamp) -> bool {
-    if runs.iter().any(|r| !finished(r)) {
-        return true;
-    }
-    builds.iter().any(|build| {
+fn building(builds: &[ProjectBuild], runs: &[ZeaburBuilderRun], now: Timestamp) -> bool {
+    builds.iter().any(|selected| {
+        let build = &selected.build;
+        if build.awaiting_upload {
+            return false;
+        }
+        let newest = selected.run(runs);
+        if newest.is_some_and(|r| !finished(r)) {
+            return true;
+        }
         if build.suspended {
             return false;
         }
-        let newest = runs.iter().find(|r| r.build == build.name);
         if build.latest_image.is_none() && build.problem.is_none() && newest.is_none() {
             return true;
         }
@@ -189,12 +308,11 @@ fn building(builds: &[&ZeaburBuilderBuild], runs: &[&ZeaburBuilderRun], now: Tim
 }
 
 /// Whether a run succeeded within [`HANDOVER`], so its image may not have reached its service yet.
-fn handing_over(runs: &[&ZeaburBuilderRun], now: Timestamp) -> bool {
-    runs.iter().any(|r| {
-        r.phase.as_deref() == Some("Succeeded")
-            && r.finished_at
-                .is_some_and(|at| now.duration_since(at) <= HANDOVER)
-    })
+fn handing_over(run: &ZeaburBuilderRun, now: Timestamp) -> bool {
+    run.phase.as_deref() == Some("Succeeded")
+        && run
+            .finished_at
+            .is_some_and(|at| now.duration_since(at) <= HANDOVER)
 }
 
 /// A project's builds.
@@ -250,8 +368,8 @@ pub(crate) async fn get(
 /// The Build supplies the source and last good image independently of run history.
 /// Only a complete run list can establish the newest attempt or its absence.
 type Sources = (
-    Result<Vec<ZeaburBuilderBuild>, Status>,
-    Result<Vec<BuildRun>, Status>,
+    Result<Vec<ProjectBuild>, Status>,
+    Result<(Vec<BuildRun>, Vec<ZeaburBuilderRun>), Status>,
 );
 
 fn read_error(read: &zeabur_modules::Read, project: &str, error: ClusterError) -> Status {
@@ -284,6 +402,17 @@ async fn sources(cluster: &dyn Cluster, project: &str, now: Timestamp) -> Source
         Ok(Reading::NotInstalled(status) | Reading::Refused(status)) => Err(status),
         Err(e) => Err(read_error(&BUILD_RUNS, project, e)),
     };
+    let runs = runs.map(|objects: Vec<BuildRun>| {
+        let ordered = zeabur_builder::runs(&objects);
+        (objects, ordered)
+    });
+    let history = runs.as_ref().ok().map(|(_, ordered)| ordered.as_slice());
+    let builds = builds.map(|items| {
+        items
+            .into_iter()
+            .map(|build| judged(build, history))
+            .collect()
+    });
     (builds, runs)
 }
 
@@ -314,10 +443,12 @@ pub(crate) async fn apply_build_status(
         Err(status) if status.is_not_found() => return failed(None),
         Err(status) => return failed(Some(status)),
     };
-    let runs = zeabur_builder::runs(objects.as_deref().unwrap_or_default());
+    let runs = objects
+        .as_ref()
+        .map_or(&[][..], |(_, runs)| runs.as_slice());
     let sources = zeabur_graph::builds::Sources::new(
         snapshot,
-        builds.iter().filter_map(|b| {
+        builds.iter().map(|b| &b.build).filter_map(|b| {
             Some((
                 b.name.as_str(),
                 b.repository.as_deref()?,
@@ -342,11 +473,10 @@ pub(crate) async fn apply_build_status(
         if objects.is_err() {
             continue;
         }
-        let failed = zeabur_builder::built_image(service, &builds, &runs);
+        let failed = built_image(service, &builds, runs, now);
         problems::wrong_port(service, &builds, now);
         if let Some(build) = failed {
-            let newest = runs.iter().find(|run| run.build == build.name);
-            let found = problems::build_failed(service, build, newest);
+            let found = problems::build_failed(service, build);
             service.diagnoses.push(found);
         }
         service.diagnoses.sort_by_key(|d| d.severity);
@@ -354,10 +484,12 @@ pub(crate) async fn apply_build_status(
     if let Err(status) = objects {
         return failed(Some(status));
     }
-    let runs: Vec<_> = runs.iter().collect();
     BuildStatus {
-        moving: building(&builds.iter().collect::<Vec<_>>(), &runs, now)
-            || handing_over(&runs, now),
+        moving: building(&builds, runs, now)
+            || builds
+                .iter()
+                .filter_map(|b| b.run(runs))
+                .any(|r| handing_over(r, now)),
         error: None,
     }
 }
@@ -510,20 +642,19 @@ async fn read(
             }
         }
     };
-    let runs = Listed::from(runs.map(|objects| {
-        zeabur_builder::runs(&objects)
-            .into_iter()
-            .map(|run| with_pod(run, &objects, &pods))
-            .collect()
-    }));
     let (builds, error) = match builds {
         Ok(builds) => (builds, None),
         Err(error) => (Vec::new(), Some(error)),
     };
-    let builds: Vec<ProjectBuild> = builds
-        .into_iter()
-        .map(|build| judged(build, runs.items()))
-        .collect();
+    let building = runs
+        .as_ref()
+        .is_ok_and(|(_, runs)| building(&builds, runs, now));
+    let runs = Listed::from(runs.map(|(objects, ordered)| {
+        ordered
+            .into_iter()
+            .map(|run| with_pod(run, &objects, &pods))
+            .collect()
+    }));
     // Every member may read `ClusterBuilder`s (`zeabur-member`); a person who cannot is not
     // offered the agent, and the form says nothing more.
     let agent = if error.is_some() {
@@ -540,13 +671,7 @@ async fn read(
         error,
         agent,
         component: crate::cluster::modules::component(catalogue, &zeabur_builder::MODULE),
-        building: runs.items().is_some_and(|runs| {
-            building(
-                &builds.iter().map(|b| &b.build).collect::<Vec<_>>(),
-                &runs.iter().map(|r| &r.run).collect::<Vec<_>>(),
-                now,
-            )
-        }),
+        building,
         builds,
         runs,
         keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
@@ -559,6 +684,58 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+
+    fn pending_service() -> zeabur_model::Service {
+        let mut snapshot = zeabur_graph::Snapshot::default();
+        snapshot.insert(serde_json::json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"},
+          "spec":{"selector":{},"template":{"spec":{"containers":[{"name":"web","image":"r/web:pending"}]}}}})).unwrap();
+        let mut service = zeabur_graph::project(&snapshot).services.pop().unwrap();
+        service.build_sources.insert(
+            "web".to_owned(),
+            zeabur_model::BuildSourceMatch {
+                candidates: vec!["web".to_owned()],
+                build: Some("web".to_owned()),
+                reason: Some(zeabur_model::BuildMatchReason::Repository),
+            },
+        );
+        service
+    }
+
+    #[test]
+    fn while_the_image_propagates_a_pending_tag_is_not_a_pull_failure() {
+        let mut service = pending_service();
+        let build = build(&json!({"repository":"docker.io/r/web","latestImage":"r/web:v1"}));
+        let mut success = run(Some("Succeeded"), None, None).run;
+        let now = "2026-10-23T00:00:00Z".parse().unwrap();
+        success.finished_at = Some(now);
+        let runs = [success];
+        let builds = [judged(build, Some(&runs))];
+        let mut later = service.clone();
+        built_image(&mut service, &builds, &runs, now);
+        assert_eq!(service.status.word, zeabur_model::StatusWord::RollingOut);
+        let status = later.status.clone();
+        built_image(
+            &mut later,
+            &builds,
+            &runs,
+            now + SignedDuration::from_mins(3),
+        );
+        assert_eq!(later.status, status);
+    }
+
+    #[test]
+    fn suspended_builds_leave_service_health_alone() {
+        let mut service = pending_service();
+        let build = build(&json!({"suspended":true,"repository":"docker.io/r/web"}));
+        let status = service.status.clone();
+        let mut builds = [judged(build, Some(&[]))];
+        let now = "2026-10-23T00:00:00Z".parse().unwrap();
+        assert!(built_image(&mut service, &builds, &[], now).is_none());
+        assert_eq!(service.status, status);
+        builds[0].build.suspended = false;
+        built_image(&mut service, &builds, &[], now);
+        assert_eq!(service.status.word, zeabur_model::StatusWord::Building);
+    }
 
     fn build(extra: &Value) -> ZeaburBuilderBuild {
         let mut value = json!({
@@ -631,7 +808,7 @@ mod tests {
             "problem": problem("AuthFailed"),
         }));
         assert_eq!(
-            judged(b, Some(&[run(Some("Building"), None, None)])).rejected_credentials,
+            judged(b, Some(&[run(Some("Building"), None, None).run])).rejected_credentials,
             None
         );
     }
@@ -639,9 +816,9 @@ mod tests {
     #[test]
     fn out_of_memory_comes_from_the_problem_or_the_failed_run() {
         let failed = run(Some("Failed"), Some("OutOfMemory"), None);
-        assert!(judged(build(&json!({})), Some(&[failed])).out_of_memory);
+        assert!(judged(build(&json!({})), Some(&[failed.run])).out_of_memory);
         let other = run(Some("Failed"), Some("BuildFailed"), None);
-        assert!(!judged(build(&json!({})), Some(&[other])).out_of_memory);
+        assert!(!judged(build(&json!({})), Some(&[other.run])).out_of_memory);
         let problem = build(&json!({"problem": problem("OutOfMemory")}));
         assert!(judged(problem, Some(&[])).out_of_memory);
     }
@@ -650,8 +827,13 @@ mod tests {
     fn building_covers_runs_new_builds_and_fresh_rebuild_requests() {
         let now: Timestamp = "2026-10-23T08:01:00Z".parse().unwrap();
         let building = |builds: &[ZeaburBuilderBuild], runs: &[ProjectBuildRun]| {
-            let runs: Vec<_> = runs.iter().map(|r| &r.run).collect();
-            building(&builds.iter().collect::<Vec<_>>(), &runs, now)
+            let runs: Vec<_> = runs.iter().map(|r| r.run.clone()).collect();
+            let builds: Vec<_> = builds
+                .iter()
+                .cloned()
+                .map(|b| judged(b, Some(&runs)))
+                .collect();
+            building(&builds, &runs, now)
         };
         let built = |extra: &Value| vec![build(extra)];
         let done = run(Some("Succeeded"), None, Some("2026-10-23T07:00:00Z"));
@@ -679,6 +861,38 @@ mod tests {
     }
 
     #[test]
+    fn an_older_success_does_not_hide_a_newer_failure() {
+        let now: Timestamp = "2026-10-23T08:05:00Z".parse().unwrap();
+        let mut success = run(Some("Succeeded"), None, None).run;
+        success.finished_at = Some(now);
+        let mut failed = run(Some("Failed"), None, None).run;
+        failed.name = "web-2".into();
+        let runs = [failed, success];
+        let selected = judged(build(&json!({})), Some(&runs));
+        assert_eq!(selected.current_run.as_deref(), Some("web-2"));
+        assert!(!handing_over(selected.run(&runs).unwrap(), now));
+    }
+
+    #[test]
+    fn a_build_that_waits_for_a_folder_keeps_its_own_problem() {
+        let failed = run(Some("Failed"), Some("OutOfMemory"), None).run;
+        let waiting = json!({"archive": true, "awaitingUpload": true});
+        assert_eq!(
+            judged(build(&waiting), Some(std::slice::from_ref(&failed)))
+                .build
+                .problem,
+            None
+        );
+        let mut blocked = waiting;
+        blocked["problem"] = problem("NamespaceNotAllowed");
+        let kept = judged(build(&blocked), Some(&[failed])).build.problem;
+        assert_eq!(
+            kept.and_then(|p| p.reason).as_deref(),
+            Some("NamespaceNotAllowed")
+        );
+    }
+
+    #[test]
     fn a_new_image_is_handed_over_for_a_while_after_its_build() {
         let now: Timestamp = "2026-10-23T08:05:00Z".parse().unwrap();
         let ended = |phase: &str, at: &str| {
@@ -687,16 +901,13 @@ mod tests {
             run
         };
         assert!(handing_over(
-            &[&ended("Succeeded", "2026-10-23T08:04:00Z")],
+            &ended("Succeeded", "2026-10-23T08:04:00Z"),
             now
         ));
         assert!(!handing_over(
-            &[&ended("Succeeded", "2026-10-23T08:00:00Z")],
+            &ended("Succeeded", "2026-10-23T08:00:00Z"),
             now
         ));
-        assert!(!handing_over(
-            &[&ended("Failed", "2026-10-23T08:04:00Z")],
-            now
-        ));
+        assert!(!handing_over(&ended("Failed", "2026-10-23T08:04:00Z"), now));
     }
 }

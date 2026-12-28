@@ -1,7 +1,7 @@
 // Cluster → Settings → GitHub: the App Zeabur Builder builds private GitHub repositories with, made through
 // GitHub's manifest flow, and which projects may use each installation.
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { getRouteApi, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -29,6 +29,7 @@ import {
   appName,
   grantChoices,
   nameProblem,
+  projectsIn,
   webhookProblem,
 } from "@/model/github-app"
 import { ClusterFrame } from "@/routes/cluster/frame"
@@ -272,6 +273,7 @@ function Accounts({
   const [grant, setGrant] = useState<Grant>()
   return (
     <>
+      {data.builderUpdate ? <UpdateBuilder update={data.builderUpdate} /> : null}
       {data.installationsProblem ? (
         <div className="p-4">
           <Problem problem={data.installationsProblem} />
@@ -284,6 +286,7 @@ function Accounts({
             key={installation.id}
             installation={installation}
             editable={editable}
+            outdated={Boolean(data.builderUpdate)}
             onReview={(namespaces) => setGrant({ installation, namespaces })}
           />
         ))
@@ -296,6 +299,21 @@ function Accounts({
       </SettingLine>
       {grant ? <ReviewGrant {...grant} onClose={() => setGrant(undefined)} /> : null}
     </>
+  )
+}
+
+function UpdateBuilder({ update }: { update: Schemas.BuilderUpdate }) {
+  const t = useT()
+  return (
+    <SettingLine
+      title={t("clusterSettings.github.updateBuilder")}
+      now={t("clusterSettings.github.updateBuilderHint", update.needed)}
+      health="warn"
+    >
+      <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
+        {t("clusterSettings.github.components")}
+      </Link>
+    </SettingLine>
   )
 }
 
@@ -328,8 +346,9 @@ function NotInstalled({ href }: { href?: string }) {
   )
 }
 
-function grantedTo(t: Translate, { everyNamespace, namespaces }: Installation): string {
-  if (everyNamespace) return t("clusterSettings.github.everyProject")
+function grantedTo(t: Translate, i: Installation): string {
+  if (i.everyNamespace) return t("clusterSettings.github.everyProject")
+  const namespaces = projectsIn(i, "granted")
   if (namespaces.length === 0) return t("clusterSettings.github.noProject")
   return t("clusterSettings.github.projects", t("common.list", namespaces))
 }
@@ -337,10 +356,13 @@ function grantedTo(t: Translate, { everyNamespace, namespaces }: Installation): 
 function AccountRow({
   installation: i,
   editable,
+  outdated,
   onReview,
 }: {
   installation: Installation
   editable: boolean
+  /** Zeabur Builder has to be updated before a list with projects can be saved. */
+  outdated: boolean
   onReview: (namespaces: string[]) => void
 }) {
   const t = useT()
@@ -358,16 +380,23 @@ function AccountRow({
         ) : null}
       </SettingLine>
     )
+  const unsaved = i.everyNamespace ? [] : projectsIn(i, "unsaved")
   return (
     <SettingLine
       title={<span translate="no">{i.account}</span>}
-      now={grantedTo(t, i)}
+      now={
+        unsaved.length > 0
+          ? t("clusterSettings.github.saveOnce", t("common.list", unsaved))
+          : grantedTo(t, i)
+      }
+      health={unsaved.length > 0 ? "warn" : undefined}
       button={t("githubApp.choose")}
       drawer={
         editable
           ? (close) => (
               <GrantDrawer
                 installation={i}
+                outdated={outdated}
                 onClose={close}
                 onReview={(namespaces) => {
                   close()
@@ -381,12 +410,21 @@ function AccountRow({
   )
 }
 
+const grantNote = {
+  granted: undefined,
+  unsaved: "clusterSettings.github.unsaved",
+  recreated: "clusterSettings.github.recreated",
+  gone: "clusterSettings.github.gone",
+} as const
+
 function GrantDrawer({
   installation,
+  outdated,
   onClose,
   onReview,
 }: {
   installation: Installation
+  outdated: boolean
   onClose: () => void
   onReview: (namespaces: string[]) => void
 }) {
@@ -395,17 +433,28 @@ function GrantDrawer({
   const projects = useQuery(projectsQuery).data
   const choices = grantChoices(
     (projects?.items ?? []).filter((p) => p.adopted && !p.system).map((p) => p.name),
-    installation.namespaces,
+    installation.grants.map((g) => g.namespace),
   )
-  const [chosen, setChosen] = useState<string[]>(installation.namespaces)
+  const states = new Map(installation.grants.map((g) => [g.namespace, g.state]))
+  const [chosen, setChosen] = useState(() => projectsIn(installation, "granted", "unsaved"))
   const toggle = (name: string, on: boolean) =>
     setChosen((c) => (on ? [...c, name] : c.filter((n) => n !== name)))
-  const review = () => onReview([...chosen].sort())
+  const blocked = outdated && chosen.length > 0
+  const review = () => {
+    if (!blocked) onReview([...chosen].sort())
+  }
   return (
     <FormDrawer
       title={t("clusterSettings.github.who", installation.account)}
       onClose={onClose}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
+      footer={
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          disabled={blocked}
+          note={blocked ? t("clusterSettings.github.updateFirst") : undefined}
+        />
+      }
     >
       <ReviewForm onReview={review}>
         <p id={legend} className="text-sm text-secondary">
@@ -413,18 +462,13 @@ function GrantDrawer({
         </p>
         <Card variant="list" role="group" aria-labelledby={legend}>
           {choices.map((name) => (
-            <label
+            <GrantChoice
               key={name}
-              className="flex min-w-0 items-center gap-3 px-4 py-3 type-body text-main"
-            >
-              <Checkbox
-                checked={chosen.includes(name)}
-                onCheckedChange={(on) => toggle(name, on)}
-              />
-              <span className="min-w-0 truncate" translate="no">
-                {name}
-              </span>
-            </label>
+              name={name}
+              state={states.get(name)}
+              checked={chosen.includes(name)}
+              onChange={(on) => toggle(name, on)}
+            />
           ))}
         </Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -437,6 +481,32 @@ function GrantDrawer({
         </div>
       </ReviewForm>
     </FormDrawer>
+  )
+}
+
+function GrantChoice({
+  name,
+  state,
+  checked,
+  onChange,
+}: {
+  name: string
+  state?: Schemas.GitHubGrantState
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  const t = useT()
+  const note = state && grantNote[state]
+  return (
+    <label className="flex min-w-0 items-center gap-3 px-4 py-3 type-body text-main">
+      <Checkbox checked={checked} disabled={state === "gone"} onCheckedChange={onChange} />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate" translate="no">
+          {name}
+        </span>
+        {note ? <span className="text-xs text-secondary">{t(note)}</span> : null}
+      </span>
+    </label>
   )
 }
 

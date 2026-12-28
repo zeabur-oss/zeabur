@@ -46,7 +46,7 @@ If the project doesn’t have a page server yet, the panel says **Applying this 
 
 ### Review and apply
 
-Click **Add to changes** in the side panel. The **Maintenance mode** row shows **Changed**. Then click **Review changes** at the bottom of the page, confirm the target domain and page, and apply. If the page server needs to be deployed, the list also includes its Deployment, Service, config file, and NetworkPolicy.
+Click **Add to changes** in the side panel. The **Maintenance mode** row shows **Changed**. Then click **Details** at the bottom of the page, confirm the target domain and page, and apply. If the page server needs to be deployed, the list also includes its Deployment, Service, config file, and NetworkPolicy.
 
 ![The review changes dialog, showing that shop.example.com will display a maintenance page](../images/shots/domain-pages-review.avif)
 
@@ -76,7 +76,7 @@ If an Ingress domain has a [redirect or password](./domains.mdx), neither applie
 
 1. Confirm that the application is ready to receive traffic and that its [environment variables](./variables.mdx) and [volumes](./volumes.mdx) are correct.
 2. On the same domain’s page, click **End maintenance**. **Open this service** is already selected.
-3. Click **Add to changes** in the panel, then **Review changes** at the bottom of the page. Confirm that the domain will route back to the original service, then apply.
+3. Click **Add to changes** in the panel, then **Details** at the bottom of the page. Confirm that the domain will route back to the original service, then apply.
 4. Reopen the domain and subpath. Confirm that the application responds normally and the domain row no longer shows **Maintenance**.
 
 When you turn maintenance mode off, Zeabur OSS deletes the `-maintenance` Ingress for an Ingress domain. For an HTTPRoute domain, it removes the page server and changes backends with a weight of 0 back to 1. The original rules stay on the object throughout maintenance. Routing is restored even if you edited those rules during maintenance. If you delete the original Ingress, Kubernetes also deletes its maintenance Ingress.
@@ -234,7 +234,7 @@ During maintenance, `kubectl get ingress` shows an additional Ingress ending in 
 | You can’t click **Start maintenance**, or the button is missing | Confirm that you have permission to modify routes and that the route isn’t marked as managed by another tool. |
 | The application still appears after you apply the changes | Confirm that the URL you opened uses the domain you put into maintenance mode, and check for a CDN or proxy cache in front of it. Return to **Networking** and check whether the domain row shows **Maintenance**. |
 | The maintenance page won’t load | Check the project’s `error-pages` replicas and events, and confirm that the `error-pages` NetworkPolicy allows connections from the cluster’s Ingress controller. |
-| Review changes reports multiple page servers in the project | Keep the `zeabur.com/page-server` label on only one Service. Remove it from the others. |
+| The review lists multiple page servers in the project | Keep the `zeabur.com/page-server` label on only one Service. Remove it from the others. |
 | The page still shows the old HTML | Wait for the mounted files to update, then refresh. |
 | Maintenance mode can’t be turned on for an HTTPRoute domain because the route splits traffic by weight | The route’s backend weights aren’t all 1. Use kubectl to send traffic to the page server, or first change the weights back to 1. |
 | The **Error page** row has no **Edit** button and says **Only available for an Ingress served by Traefik** | Traefik doesn’t serve this domain. Use the Ingress controller’s own error page settings. |

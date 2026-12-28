@@ -118,19 +118,10 @@ mod tests {
             };
             s.objects.insert("shop".to_owned(), shop);
         });
-        let request = json!({"changes": [{"op": "delete", "name": "web", "owned": true,
-            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]});
-        let path = "/api/v1/projects/shop/plan";
-        let (status, planned) = send(&app(&cluster), "POST", path, Some(&request)).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        let rules: Vec<&Value> = planned["objects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|o| o["target"]["kind"] == "ScaledObject")
-            .map(|o| &o["target"]["name"])
-            .collect();
-        assert_eq!(rules, ["web"], "{planned}");
+        assert_eq!(
+            crate::support::delete_web(&cluster, "ScaledObject").await,
+            ["web-queue"]
+        );
     }
 
     /// `triggers` is missing, so nobody can say what scales the service.

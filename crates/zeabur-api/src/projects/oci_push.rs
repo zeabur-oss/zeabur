@@ -16,8 +16,6 @@
 //! [archive-source]: https://github.com/zeabur-oss/builder/blob/main/docs/archive-source.md
 //! [oci-push]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#push
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -30,6 +28,8 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use zeabur_http::{Connector, Reach, Tls, connector, describe, refuse_named};
+
+use crate::settings::Settings;
 
 /// The largest compressed folder, as Zeabur Builder's download allows.
 pub(crate) const MAX_LAYER: u64 = 256 * 1024 * 1024;
@@ -45,11 +45,57 @@ const QUICK: Duration = Duration::from_secs(30);
 const TRANSFER: Duration = Duration::from_mins(15);
 const ANSWER_LIMIT: usize = 64 * 1024;
 
+/// The build registry, as the administrator set it. It has no other constructor, so nothing that a
+/// project holds decides where a push connects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BuildRegistry {
+    /// `builds.registry`.
+    name: String,
+    /// Scheme, host and port.
+    origin: String,
+}
+
+impl BuildRegistry {
+    /// The registry of `builds.registry`, reached at `upload_address` when that is set. `None`:
+    /// no registry is set. A bare host is reached over HTTPS, except loopback where `reach` is
+    /// any address.
+    pub(crate) fn of(settings: &Settings, reach: Reach) -> Option<Result<Self, String>> {
+        let name = settings.builds.registry.as_deref()?;
+        let address = settings.upload_address.as_deref().unwrap_or(name);
+        Some(origin(address, reach).map(|origin| Self {
+            name: name.to_owned(),
+            origin,
+        }))
+    }
+
+    /// `builds.registry`.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+fn origin(address: &str, reach: Reach) -> Result<String, String> {
+    let url = if address.starts_with("http://") || address.starts_with("https://") {
+        address.to_owned()
+    } else {
+        let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
+        let local = reach == Reach::Any && matches!(host, "localhost" | "127.0.0.1");
+        format!("{}://{address}", if local { "http" } else { "https" })
+    };
+    let uri: http::Uri = url.parse().map_err(|e| format!("{address}: {e}"))?;
+    match (uri.scheme_str(), uri.authority()) {
+        (Some(scheme), Some(host))
+            if uri.path() == "/" && uri.query().is_none() && !host.as_str().contains('@') =>
+        {
+            Ok(format!("{scheme}://{host}"))
+        }
+        _ => Err(format!("{address} is not the host and port of a registry")),
+    }
+}
+
 /// Where and how to push.
 pub(crate) struct Target {
-    /// `host:port` or a URL; a bare host is reached over HTTPS, except loopback when the server
-    /// may reach any address.
-    pub(crate) address: String,
+    pub(crate) registry: BuildRegistry,
     /// `<namespace>/<build>/source`.
     pub(crate) repository: String,
     /// The bearer token of the upload Secret.
@@ -153,16 +199,9 @@ impl Pusher {
         }
     }
 
-    fn base(&self, address: &str) -> String {
-        if address.starts_with("http://") || address.starts_with("https://") {
-            return address.trim_end_matches('/').to_owned();
-        }
-        let bare = address.rsplit_once(':').map_or(address, |(h, _)| h);
-        if self.reach == Reach::Any && matches!(bare, "localhost" | "127.0.0.1") {
-            format!("http://{address}")
-        } else {
-            format!("https://{address}")
-        }
+    /// Which addresses this pusher may connect to.
+    pub(crate) const fn reach(&self) -> Reach {
+        self.reach
     }
 
     async fn call(
@@ -278,66 +317,70 @@ impl Pusher {
         body: Body,
         length: u64,
     ) -> Result<Pushed, PushError> {
-        let base = self.base(&target.address);
-        let empty = self.start(&base, target).await?;
+        let base = target.registry.origin.as_str();
+        let empty = self.start(base, target).await?;
         let sep = if empty.contains('?') { '&' } else { '?' };
         let url = format!("{empty}{sep}digest={EMPTY_DIGEST}");
         let answer = self
             .call(
-                &base,
+                base,
                 &target.token,
                 Call::new(Method::PUT, &url).blob(Body::from("{}"), 2),
             )
             .await?;
         expect(&answer, &[StatusCode::CREATED])?;
 
-        let upload = self.start(&base, target).await?;
-        let hash = Arc::new(Mutex::new(Sha256::new()));
-        let seen = Arc::new(AtomicU64::new(0));
-        let counted = {
-            let (hash, seen) = (Arc::clone(&hash), Arc::clone(&seen));
-            body.into_data_stream().map(move |chunk| {
-                let chunk = chunk?;
-                let total =
-                    seen.fetch_add(chunk.len() as u64, Ordering::Relaxed) + chunk.len() as u64;
-                if total > length {
-                    return Err(axum::Error::new(std::io::Error::other(
-                        "longer than declared",
-                    )));
+        let upload = self.start(base, target).await?;
+        let (send, mut result) = tokio::sync::oneshot::channel();
+        let mut input = body.into_data_stream();
+        let mut hash = Sha256::new();
+        let mut remaining = length;
+        let mut sender = Some(send);
+        let counted = futures_util::stream::poll_fn(move |cx| {
+            use std::task::{Poll, ready};
+            if remaining == 0 {
+                return Poll::Ready(None);
+            }
+            let next = ready!(input.poll_next_unpin(cx));
+            let Some(Ok(bytes)) =
+                next.filter(|part| part.as_ref().is_ok_and(|b| b.len() as u64 <= remaining))
+            else {
+                if let Some(send) = sender.take() {
+                    drop(send.send(Err(PushError::Length)));
                 }
-                if let Ok(mut hash) = hash.lock() {
-                    hash.update(&chunk);
-                }
-                Ok(chunk)
-            })
-        };
+                return Poll::Ready(Some(Err(std::io::Error::other("wrong upload length"))));
+            };
+            hash.update(&bytes);
+            remaining -= bytes.len() as u64;
+            if remaining == 0
+                && let Some(send) = sender.take()
+            {
+                drop(send.send(Ok(format!(
+                    "sha256:{}",
+                    hex::encode(std::mem::take(&mut hash).finalize())
+                ))));
+            }
+            Poll::Ready(Some(Ok(bytes)))
+        });
         let answer = self
             .call(
-                &base,
+                base,
                 &target.token,
                 Call {
                     deadline: TRANSFER,
                     ..Call::new(Method::PATCH, &upload).blob(Body::from_stream(counted), length)
                 },
             )
-            .await
-            .map_err(|error| {
-                if seen.load(Ordering::Relaxed) == length {
-                    error
-                } else {
-                    PushError::Length
-                }
-            })?;
+            .await;
+        // A registry can close the connection before it asks for the next chunk.
+        let layer = result.try_recv().ok().transpose()?;
+        let answer = answer?;
         expect(&answer, &[StatusCode::ACCEPTED, StatusCode::CREATED])?;
-        if seen.load(Ordering::Relaxed) != length {
-            return Err(PushError::Length);
-        }
-        let layer = hash
-            .lock()
-            .map(|hash| format!("sha256:{}", hex::encode(hash.clone().finalize())))
-            .map_err(|_poisoned| PushError::Unexpected("the digest was lost".to_owned()))?;
-        let next = location(&answer, &base)?;
-        self.finish(&base, target, &next, &layer).await?;
+        let layer = layer.ok_or_else(|| {
+            PushError::Unexpected("the registry stopped reading the folder".to_owned())
+        })?;
+        let next = location(&answer, base)?;
+        self.finish(base, target, &next, &layer).await?;
 
         let manifest = serde_json::to_vec(&json!({
             "schemaVersion": 2,
@@ -352,7 +395,7 @@ impl Pusher {
         let size = manifest.len() as u64;
         let answer = self
             .call(
-                &base,
+                base,
                 &target.token,
                 Call {
                     content_type: Some(MANIFEST_TYPE),
@@ -432,6 +475,41 @@ fn within(base: &str, url: &str) -> Result<String, PushError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_registry_is_a_host_and_a_port_and_nothing_else() {
+        let at = |address: &str, reach| origin(address, reach).ok();
+        for (address, reach, expected) in [
+            (
+                "zot.zot.svc:5000",
+                Reach::Public,
+                "https://zot.zot.svc:5000",
+            ),
+            (
+                "https://127.0.0.1:4242",
+                Reach::Any,
+                "https://127.0.0.1:4242",
+            ),
+            ("127.0.0.1:4242", Reach::Any, "http://127.0.0.1:4242"),
+            ("127.0.0.1:4242", Reach::Public, "https://127.0.0.1:4242"),
+            (
+                "https://registry.test/",
+                Reach::Public,
+                "https://registry.test",
+            ),
+        ] {
+            assert_eq!(at(address, reach).as_deref(), Some(expected), "{address}");
+        }
+        for refused in [
+            "https://registry.test/v2/other",
+            "https://registry.test?a=b",
+            "https://person@registry.test",
+            "registry.test/team",
+            "",
+        ] {
+            assert_eq!(at(refused, Reach::Any), None, "{refused}");
+        }
+    }
 
     #[test]
     fn a_location_on_another_origin_never_gets_the_token() {

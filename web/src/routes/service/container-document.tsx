@@ -4,7 +4,7 @@ import EyeSlashIcon from "~icons/ph/eye-slash"
 import FileIcon from "~icons/ph/file"
 import LockIcon from "~icons/ph/file-lock"
 
-import { useDataObject } from "@/components/data-object"
+import { saveProblem, useDataObject } from "@/components/data-object"
 import { EmptyPage } from "@/components/empty-page"
 import {
   DocumentShell,
@@ -20,6 +20,7 @@ import { useGate, useGateReason } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { SaveProblem } from "@/components/save-problem"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { nameOf } from "@/api/paths"
@@ -72,7 +73,19 @@ export function ContainerDocument(props: DocumentProps) {
   const mount = mountOf(mounts, props.path)
   const object = sourceOf(mount)
   return mount && object ? (
-    <KeyDocument {...props} project={project} mount={mount} object={object} />
+    <KeyDocument
+      key={JSON.stringify([
+        project,
+        object.kind,
+        object.name,
+        props.path,
+        keyOf(mount, props.path),
+      ])}
+      {...props}
+      project={project}
+      mount={mount}
+      object={object}
+    />
   ) : (
     <PlainDocument
       {...props}
@@ -173,7 +186,68 @@ function useKeyValue(
   }
 }
 
-/** Saving is a reviewed change of the object. */
+/** Whether the object was read without the key that the file is made of. */
+const missing = (
+  { values, binary, binaryKeys }: ReturnType<typeof useDataObject>,
+  key: string | undefined,
+) =>
+  key !== undefined &&
+  !Object.hasOwn(values, key) &&
+  !Object.hasOwn(binary, key) &&
+  !binaryKeys.includes(key)
+
+/** The edit of one key, saved as a reviewed change of the object at the version it was read. */
+function useKeyEdit(
+  project: string,
+  { kind, name }: Source,
+  {
+    path,
+    keyName: key,
+    kept,
+    data,
+    value,
+    locked,
+  }: {
+    path: string
+    keyName: string | undefined
+    kept: boolean | undefined
+    data: ReturnType<typeof useDataObject>
+    value: string | undefined
+    locked: boolean
+  },
+) {
+  const t = useT()
+  const { keeping } = use(ContainerFiles)
+  const secret = kind === "Secret"
+  const draft = useDraft()
+  const { resourceVersion } = data
+  const problem = missing(data, key)
+    ? "unavailable"
+    : (saveProblem(data) ?? (draft.stale(value, resourceVersion) ? "stale" : undefined))
+  const readOnly = locked || problem !== undefined
+  const disabled = readOnly || draft.behind(resourceVersion)
+  const { plan, dialog } = usePlanner(project, undefined, true)
+  const save = (original: string, text: string) => {
+    if (key === undefined || !resourceVersion || disabled) return
+    const file = withLineEndsOf(original, text)
+    const onApplied = () => draft.saved(text, file, resourceVersion)
+    if (kept && keeping) {
+      keeping.keep(path, { text: file }, secret, onApplied, { resourceVersion })
+      return
+    }
+    void plan(
+      {
+        title: t("title.data", kindName(t, kind), name),
+        changes: [
+          { op: "data", kind, name, resourceVersion, changes: [{ key, op: "set", value: file }] },
+        ],
+      },
+      { onApplied },
+    )
+  }
+  return { draft, problem, readOnly, disabled, save, dialog }
+}
+
 function KeyDocument({
   source,
   path,
@@ -191,33 +265,28 @@ function KeyDocument({
   const [editing, setEditing] = useState(false)
   const key = keyOf(mount, path)
   const { data, value, why } = useKeyValue(project, object, key, visible)
-  const draft = useDraft()
-  const { plan, dialog } = usePlanner(project, undefined, true)
+  const { draft, problem, readOnly, disabled, save, dialog } = useKeyEdit(project, object, {
+    path,
+    keyName: key,
+    kept,
+    data,
+    value,
+    locked: !visible || value === undefined || why !== undefined,
+  })
   const href = source.download({ path, name: nameOf(path), folder: false, opens: true })
-  const save = (original: string, text: string) => {
-    if (key === undefined) return
-    const file = withLineEndsOf(original, text)
-    if (kept && keeping) {
-      keeping.keep(path, { text: file }, secret, () => draft.saved(text, file))
-      return
-    }
-    void plan(
-      {
-        title: t("title.data", kindName(t, kind), name),
-        changes: [{ op: "data", kind, name, changes: [{ key, op: "set", value: file }] }],
-      },
-      { onApplied: () => draft.saved(text, file) },
-    )
-  }
   const contents = () => {
     if (!visible) return <Hidden onShow={() => setVisible(true)} />
+    if (problem === "unavailable" && !data.pending && !data.error)
+      return <EmptyPage framed icon={FileIcon} title={t("data.unavailable")} />
     if (value !== undefined)
-      return <DocumentText path={path} text={value} readOnly={why !== undefined} draft={draft} />
+      return <DocumentText path={path} text={value} readOnly={readOnly} draft={draft} />
     return (
       <NoValue
         data={data}
         name={kept ? undefined : name}
-        onEdit={() => (kept ? keeping?.replace(path, secret) : setEditing(true))}
+        onEdit={() =>
+          kept ? keeping?.replace(path, secret, data.resourceVersion) : setEditing(true)
+        }
       />
     )
   }
@@ -227,9 +296,13 @@ function KeyDocument({
         path={path}
         tools={tools}
         draft={draft}
-        save={{ label: t("edit.review"), busy: false, run: save }}
+        save={{ label: t("edit.review"), busy: false, disabled, run: save }}
         notice={
-          value !== undefined && why ? <p className="text-sm text-secondary">{why}</p> : undefined
+          problem === "stale" ? (
+            <SaveProblem problem={problem} data={data} />
+          ) : value !== undefined && why ? (
+            <p className="text-sm text-secondary">{why}</p>
+          ) : undefined
         }
         actions={
           <>

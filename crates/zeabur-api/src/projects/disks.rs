@@ -366,21 +366,20 @@ fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
             (workload.user.kind == WorkloadKind::StatefulSet).then_some(workload.key.name.as_str());
         let mut seen = BTreeSet::new();
         for (volume, mount_path) in &workload.mounts {
+            // A claim template takes precedence over a volume with the same name.
             let template = workload.templates.get(volume);
-            let mounted = match (workload.volumes.get(volume), template) {
-                (Some(claim), _) => claim,
-                (None, Some(_)) => volume,
+            let mounted = match (template, workload.volumes.get(volume)) {
+                (Some(_), _) => volume,
+                (None, Some(claim)) => claim,
                 (None, None) => continue,
             };
             if !seen.insert(mounted) {
                 continue;
             }
             let claims: Vec<&Claim> = (namespace.claims.iter())
-                .filter(|claim| {
-                    claim.name() == mounted
-                        || set.is_some_and(|set| {
-                            created_by_claim_template(claim.name(), mounted, set)
-                        })
+                .filter(|claim| match (template, set) {
+                    (Some(_), Some(set)) => created_by_claim_template(claim.name(), mounted, set),
+                    _ => claim.name() == mounted,
                 })
                 .collect();
             let names: Vec<String> = if claims.is_empty() {

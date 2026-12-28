@@ -74,17 +74,124 @@ mod tests {
             "container":"app","path":path,"content":{"text":text},"secret":true})
     }
 
+    async fn file_version(app: &Router, secret: bool) -> String {
+        let (path, pointer) = if secret {
+            ("secrets", "/items/0/resourceVersion")
+        } else {
+            ("configmaps", "/items/0/origin/resourceVersion")
+        };
+        let (status, body) = send(app, "GET", &format!("/api/v1/projects/shop/{path}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        body.pointer(pointer).unwrap().as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_file_edit_respects_the_version_opened_before_review_and_apply() {
+        for secret in [false, true] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            let mut kept = keep_file("/config", "original");
+            kept["secret"] = json!(secret);
+            let created = crate::support::planned_and_applied(&app, "shop", json!([kept])).await;
+            let name = created.pointer("/objects/0/target/name").unwrap();
+            let kind = if secret { "Secret" } else { "ConfigMap" };
+            let version = file_version(&app, secret).await;
+            let plan_url = "/api/v1/projects/shop/plan";
+            let (status, _) = post(app.clone(), plan_url, &json!({"changes":[kept]})).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            kept["content"] = json!({"text":"draft"});
+            kept["resourceVersion"] = json!(version);
+            let edit = |value: &str| {
+                json!({"op":"data","kind":kind,"name":name,"resourceVersion":version,
+                "changes":[{"op":"set","key":"file","value":value}]})
+            };
+            let draft = edit("draft");
+            let reviewed = plan(&app, &json!({"changes":[draft]})).await;
+            if secret {
+                assert!(!reviewed.to_string().contains("draft"));
+                assert!(!reviewed.to_string().contains(&STANDARD.encode("original")));
+            }
+            crate::support::planned_and_applied(&app, "shop", json!([edit("later")])).await;
+            for stale in [&draft, &kept] {
+                let (status, problem) =
+                    post(app.clone(), plan_url, &json!({"changes":[stale]})).await;
+                assert_eq!(status, StatusCode::CONFLICT, "{kind}");
+                assert_eq!(problem.pointer("/code"), Some(&json!("file_changed")));
+            }
+            let (status, _) = post(
+                app.clone(),
+                "/api/v1/projects/shop/apply",
+                &apply_body(&json!([draft]), &reviewed),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            cluster
+                .inspect(|s| {
+                    if secret {
+                        let at = format!("shop/{}", name.as_str().unwrap());
+                        assert_eq!(s.secret_values[&at]["file"], b"later");
+                    } else {
+                        assert_eq!(
+                            s.objects["shop"].config_maps[0].data.as_ref().unwrap()["file"],
+                            "later"
+                        );
+                    }
+                })
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_value_is_not_an_explicit_empty_edit() {
+        for secret in [false, true] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            let mut kept = keep_file("/config", "original");
+            kept["secret"] = json!(secret);
+            let created = crate::support::planned_and_applied(&app, "shop", json!([kept])).await;
+            let name = created
+                .pointer("/objects/0/target/name")
+                .unwrap()
+                .as_str()
+                .unwrap();
+            let kind = if secret { "Secret" } else { "ConfigMap" };
+            let mut edit = json!({"op":"data","kind":kind,"name":name,
+                "resourceVersion":file_version(&app,secret).await,
+                "changes":[{"op":"set","key":"file"}]});
+            let (status, _) = post(
+                app.clone(),
+                "/api/v1/projects/shop/plan",
+                &json!({"changes":[edit]}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            edit["changes"][0]["value"] = json!("");
+            crate::support::planned_and_applied(&app, "shop", json!([edit])).await;
+            cluster
+                .inspect(|s| {
+                    if secret {
+                        assert_eq!(s.secret_values[&format!("shop/{name}")]["file"], b"");
+                    } else {
+                        assert_eq!(
+                            s.objects["shop"].config_maps[0].data.as_ref().unwrap()["file"],
+                            ""
+                        );
+                    }
+                })
+                .unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn a_secret_file_is_filled_only_at_apply() {
         let cluster = cluster();
         let app = app(&cluster);
         for value in ["private-value", "new-private-value"] {
-            let planned = crate::support::planned_and_applied(
-                &app,
-                "shop",
-                json!([keep_file("/token", value)]),
-            )
-            .await;
+            let mut change = keep_file("/token", value);
+            if value == "new-private-value" {
+                change["resourceVersion"] = json!(file_version(&app, true).await);
+            }
+            let planned = crate::support::planned_and_applied(&app, "shop", json!([change])).await;
             let answer = planned.to_string();
             assert!(!answer.contains(value));
             assert!(!answer.contains(&STANDARD.encode(value)));
@@ -123,6 +230,7 @@ mod tests {
         let created = crate::support::planned_and_applied(&app, "shop", json!([change])).await;
         let name = created["objects"][0]["target"]["name"].as_str().unwrap();
         let bytes = vec![255; 1024 * 1024];
+        change["resourceVersion"] = json!(file_version(&app, false).await);
         change["content"] = json!({"base64":STANDARD.encode(&bytes)});
         crate::support::planned_and_applied(&app, "shop", json!([change])).await;
         let stop = json!({"op":"stopKeepingFile","workload":{"kind":"Deployment","name":"web"},
@@ -745,33 +853,33 @@ mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn of_sixty_four_concurrent_applies_of_one_plan_exactly_one_succeeds() {
         let cluster = cluster();
         let app = app(&cluster);
         let planned = plan(&app, &set_env("web")).await;
         let body = apply_body(&set_env("web")["changes"], &planned);
-        let applies = (0..64).map(|_| {
-            let app = app.clone();
-            let body = body.clone();
-            tokio::spawn(async move { post(app, "/api/v1/projects/shop/apply", &body).await.0 })
-        });
-        let mut statuses = Vec::new();
-        for apply in applies {
-            statuses.push(apply.await.unwrap());
-        }
-        assert_eq!(
-            statuses.iter().filter(|s| **s == StatusCode::OK).count(),
-            1,
-            "{statuses:?}"
-        );
-        assert!(
-            statuses
-                .iter()
-                .all(|s| *s == StatusCode::OK || *s == StatusCode::CONFLICT),
-            "{statuses:?}"
-        );
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(1));
+        let mode = || {
+            cluster
+                .inspect(|s| {
+                    let web = &s.objects["shop"].deployments[0];
+                    let pod = web.spec.as_ref()?.template.spec.as_ref()?;
+                    pod.containers
+                        .first()?
+                        .env
+                        .as_ref()?
+                        .iter()
+                        .find(|var| var.name == "MODE")?
+                        .value
+                        .clone()
+                })
+                .flatten()
+        };
+        assert_eq!(mode().as_deref(), Some("production"));
+        let answers =
+            crate::common::apply_together(&app, "/api/v1/projects/shop/apply", &body, 64).await;
+        crate::common::winner(answers);
+        assert_eq!(mode().as_deref(), Some("maintenance"));
     }
 
     #[tokio::test]
@@ -1358,7 +1466,8 @@ mod tests {
         let objects = [
             json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"},
                 "spec": {"selector": {"app": "web"}, "ports": [{"port": 8080}]}}),
-            json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "other-public-8080"},
+            json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "other-public-8080",
+                    "labels": {"app.kubernetes.io/name": "other", "zeabur.com/service": "other"}},
                 "spec": {"type": "LoadBalancer", "selector": {"app": "other"},
                     "ports": [{"port": 8080}]}}),
         ];
@@ -1673,33 +1782,53 @@ mod tests {
     /// A claim of a third member, from before the MongoDB had two, stays and is offered.
     #[tokio::test]
     async fn a_claim_no_member_of_the_mongodb_uses_goes_only_when_chosen() {
-        let cluster = cluster();
-        with_mongodb(&cluster, &json!([]));
-        cluster.update(|s| {
-            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
-            let mut older = claims[0].clone();
-            older.metadata.name = Some("mongod-data-mongo-rs0-2".to_owned());
-            older.metadata.uid = Some("u-older".to_owned());
-            claims.push(older);
-        });
-        let app = app(&cluster);
-        let mut request = delete(&mongodbs(), "mongo", None);
-        request["changes"][0]["owned"] = json!(true);
-        let older = json!({"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-2"});
-        let goes = |planned: &Value| {
-            let mut objects = planned["objects"].as_array().unwrap().iter();
-            objects.any(|o| o["target"]["name"] == older["name"])
-        };
-        let planned = plan(&app, &request).await;
-        assert!(!goes(&planned), "{planned}");
-        let stays = json!({"type": "stays", "object": older, "reason": "notSelected"});
-        assert!(
-            planned["warnings"].as_array().unwrap().contains(&stays),
-            "{planned}"
-        );
-        request["changes"][0]["with"] = json!([older]);
-        let planned = plan(&app, &request).await;
-        assert!(goes(&planned), "{planned}");
+        for selected in [false, true] {
+            let cluster = cluster();
+            with_mongodb(&cluster, &json!([]));
+            cluster.update(|s| {
+                let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+                let mut older = claims[0].clone();
+                older.metadata.name = Some("mongod-data-mongo-rs0-2".to_owned());
+                older.metadata.uid = Some("u-older".to_owned());
+                claims.push(older);
+            });
+            let mut request = delete(&mongodbs(), "mongo", None);
+            let older = json!({"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-2"});
+            request["changes"][0]["owned"] = json!(true);
+            if selected {
+                request["changes"][0]["with"] = json!([older]);
+            }
+            let planned = crate::support::planned_and_applied(
+                &app(&cluster),
+                "shop",
+                request["changes"].take(),
+            )
+            .await;
+            let stays = json!({"type": "stays", "object": older, "reason": "notSelected"});
+            assert_eq!(
+                planned["warnings"].as_array().unwrap().contains(&stays),
+                !selected,
+                "{planned}"
+            );
+            assert!(
+                cluster
+                    .inspect(|s| s
+                        .dynamic
+                        .iter()
+                        .all(|o| o.metadata.name.as_deref() != Some("mongo")))
+                    .unwrap()
+            );
+            let mut kept = vec![
+                "mongod-data-mongo-rs0-00",
+                "mongod-data-mongo-rs0-extra-0",
+                "mongod-data-mongo2-rs0-0",
+                "data",
+            ];
+            if !selected {
+                kept.push("mongod-data-mongo-rs0-2");
+            }
+            assert_eq!(claims_left(&cluster), kept);
+        }
     }
 
     /// Given a MongoDB with the finalizer, when it is deleted, then the plan deletes only the
@@ -1808,7 +1937,16 @@ mod tests {
         let app = app(&cluster);
         let mut request = delete(&clusters(), "pg", None);
         request["changes"][0]["owned"] = json!(true);
-        let planned = plan(&app, &request).await;
+        let planned =
+            crate::support::planned_and_applied(&app, "shop", request["changes"].take()).await;
+        assert!(
+            cluster
+                .inspect(|s| s
+                    .dynamic
+                    .iter()
+                    .all(|o| !matches!(o.metadata.name.as_deref(), Some("pg" | "pg-daily"))))
+                .unwrap()
+        );
         let deleted: Vec<&Value> = planned["objects"]
             .as_array()
             .unwrap()
@@ -1882,7 +2020,18 @@ mod tests {
                     "secretKeyRef": {"name": "files-secrets", "key": "accessKey"}}}]}}});
             s.dynamic.push(serde_json::from_value(other).unwrap());
         });
-        let planned = plan(&app(&cluster), &request).await;
+        let planned =
+            crate::support::planned_and_applied(&app(&cluster), "shop", request["changes"].take())
+                .await;
+        let left = cluster
+            .inspect(|s| {
+                s.dynamic
+                    .iter()
+                    .filter_map(|o| o.metadata.name.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        assert_eq!(left, ["files-secrets", "files-app", "photos"]);
         assert!(
             planned["warnings"]
                 .as_array()

@@ -13,35 +13,41 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{RawQuery, State};
+use futures_util::TryFutureExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_graph::{Controller, Stage, Workload};
+use zeabur_graph::{Controller, OwnerGraph, Stage, Workload};
+use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
+use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret,
+    LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec, Pod, Secret,
     VolumeResourceRequirements,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
+use zeabur_kube::{Cluster, ClusterExt, DynamicObject, LogOptions, unavailable_log};
+use zeabur_model::kernel::names::REPLICAS;
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
-use zeabur_modules::NotReadable;
+use zeabur_modules::backups::Outcome;
+use zeabur_modules::k8up::crd::Restore;
 use zeabur_modules::k8up::{
     self, JobSettings, REPOSITORY_ANNOTATION, RestoreInto, RestoreView, SnapshotView,
 };
-use zeabur_plan::{Change, Draft};
+use zeabur_modules::{NotReadable, Reading};
+use zeabur_plan::{Change, Draft, Write};
 
 use super::backups::read_all;
 use super::database_changes::unread;
 use super::volume_backups::{REGION, backend, pod_config, root};
-use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_of, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
 
-/// How many claims to read at a time.
+/// How many claims to read at a time, and how many logs to read per request.
 const CONCURRENCY: usize = 8;
 
 /// The annotations of a claim a restore makes: the claim and the snapshot it came from.
@@ -56,18 +62,17 @@ const NAME_MAX: usize = 63;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeRestores {
-    /// Why K8up's objects could not be read: `404 NotFound` when K8up is not installed, the
-    /// refusal when the person may not read them. Absent when they were read.
+    /// Why restore points could not be determined. The schedule and restore history
+    /// are still shown when available. A missing K8up API gives 404.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Status>,
     /// The schedule of the claim's backups. Without one a restore uses `keys`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
-    /// The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-    /// it, so its service cannot use a new one. Every claim can be restored into a new claim, and
-    /// the others only so.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub over_claim: bool,
+    /// For a StatefulSet's own disk, whether the set is scaled to zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub over_claim: Option<bool>,
     /// The snapshots of the claim, newest first. Only these times can be restored, except from a
     /// repository the claim's backups no longer go to.
     pub snapshots: Vec<SnapshotView>,
@@ -97,27 +102,11 @@ pub struct SnapshotKeys {
     pub exists: Option<bool>,
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a module reads any kind through the generic list path"
-)]
-async fn k8up_objects(
-    cluster: &dyn Cluster,
-    project: &str,
-    unreadable: &mut Vec<Status>,
-) -> Result<Result<[Vec<DynamicObject>; 3], Status>, ApiError> {
-    read_all(
-        cluster,
-        [&k8up::SCHEDULES, &k8up::SNAPSHOTS, &k8up::RESTORES],
-        Some(project),
-        unreadable,
-    )
-    .await
-    .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))
-}
-
-fn annotation<'a>(claim: Option<&'a PersistentVolumeClaim>, key: &str) -> Option<&'a str> {
-    let annotations = claim?.metadata.annotations.as_ref()?;
+fn annotation<'a>(
+    object: Option<&'a impl zeabur_kube::k8s_openapi::Metadata<Ty = ObjectMeta>>,
+    key: &str,
+) -> Option<&'a str> {
+    let annotations = object?.metadata().annotations.as_ref()?;
     annotations.get(key).map(String::as_str)
 }
 
@@ -151,10 +140,10 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<VolumeRestores>, ApiError> {
-    let lists = lists(cluster.as_ref(), &project).await?;
-    Ok(Json(
-        of_claim(cluster.as_ref(), &project, &claim, &lists).await,
-    ))
+    let lists = lists(cluster.as_ref(), &project).await;
+    let mut read = of_claim(cluster.as_ref(), &project, &claim, &lists).await;
+    read_logs(cluster.as_ref(), &project, read.restores.iter_mut()).await;
+    Ok(Json(read))
 }
 
 /// What each disk can be restored from.
@@ -198,7 +187,7 @@ pub(crate) async fn list(
         )));
     }
     let cluster = cluster.as_ref();
-    let lists = lists(cluster, &project).await?;
+    let lists = lists(cluster, &project).await;
     let mut items = Vec::new();
     for part in claims.into_iter().collect::<Vec<_>>().chunks(CONCURRENCY) {
         let reads = part
@@ -210,7 +199,125 @@ pub(crate) async fn list(
             read,
         }));
     }
+    read_logs(
+        cluster,
+        &project,
+        items.iter_mut().flat_map(|item| &mut item.read.restores),
+    )
+    .await;
     Ok(Json(ProjectVolumeRestores { items }))
+}
+
+fn owned_by(meta: &ObjectMeta, version: &str, kind: &str, uid: &str) -> bool {
+    zeabur_graph::controller_of(meta)
+        .is_some_and(|r| r.api_version == version && r.kind == kind && r.uid == uid)
+}
+
+fn finished_pod<'a>(restore: &RestoreView, jobs: &[Job], pods: &'a [Pod]) -> Option<&'a str> {
+    let name = format!("restore-{}", restore.name);
+    let uid = restore.log_uid.as_deref()?;
+    let job = jobs.iter().find(|j| {
+        j.metadata.name.as_ref() == Some(&name)
+            && owned_by(&j.metadata, "k8up.io/v1", "Restore", uid)
+    })?;
+    let job_uid = job.metadata.uid.as_deref()?;
+    pods.iter()
+        .filter(|pod| {
+            let meta = &pod.metadata;
+            matches!(
+                pod.status.as_ref().and_then(|s| s.phase.as_deref()),
+                Some("Succeeded" | "Failed")
+            ) && meta.labels.as_ref().is_some_and(|labels| {
+                labels
+                    .get("batch.kubernetes.io/job-name")
+                    .or_else(|| labels.get("job-name"))
+                    == Some(&name)
+            }) && owned_by(meta, "batch/v1", "Job", job_uid)
+        })
+        .max_by_key(|pod| pod.metadata.creation_timestamp.as_ref().map(|t| t.0))
+        .and_then(|pod| pod.metadata.name.as_deref())
+}
+
+async fn read_logs<'a>(
+    cluster: &dyn Cluster,
+    project: &str,
+    restores: impl Iterator<Item = &'a mut RestoreView>,
+) {
+    let mut completed: Vec<_> = restores.filter(|r| r.log_uid.is_some()).collect();
+    if completed.is_empty() {
+        return;
+    }
+    completed.sort_by_key(|r| std::cmp::Reverse(r.started_at));
+    for r in completed.iter_mut().skip(CONCURRENCY) {
+        r.log_error = Some(Status::new(
+            429,
+            "LogLimit",
+            "Only the newest restores have logs in this view.",
+        ));
+    }
+    completed.truncate(CONCURRENCY);
+    let (jobs, pods) = match tokio::try_join!(
+        cluster
+            .list::<Job>(Some(project))
+            .map_err(|e| crate::views::unread(list_of::<Job>(Some(project)), e)),
+        cluster
+            .list::<Pod>(Some(project))
+            .map_err(|e| crate::views::unread(list_of::<Pod>(Some(project)), e))
+    ) {
+        Ok(lists) => lists,
+        Err(status) => {
+            for r in completed {
+                r.log_error = Some(status.clone());
+            }
+            return;
+        }
+    };
+    futures_util::future::join_all(completed.into_iter().map(|r| {
+        let pod = finished_pod(r, &jobs, &pods);
+        async move {
+            match restore_log(cluster, project, pod).await {
+                Ok(result) => (r.outcome, r.message) = result,
+                Err(error) => r.log_error = Some(error),
+            }
+        }
+    }))
+    .await;
+}
+
+async fn restore_log(
+    cluster: &dyn Cluster,
+    project: &str,
+    pod: Option<&str>,
+) -> Result<(Outcome, Option<String>), Status> {
+    const LIMIT: u32 = 64 * 1024;
+    let gone = || Status::new(404, "NotFound", "The restore log is gone.");
+    let options = LogOptions {
+        tail_lines: Some(200),
+        limit_bytes: Some(i64::from(LIMIT)),
+        ..LogOptions::default()
+    };
+    let pod = pod.ok_or_else(gone)?;
+    let log = cluster
+        .pod_logs(project, pod, &options)
+        .await
+        .map_err(|e| crate::views::unread(get_read("", "pods/log", Some(project), pod), e));
+    match log {
+        Err(e) if e.code == 400 && unavailable_log(&e.message).is_some() => Err(gone()),
+        Ok(text) if unavailable_log(&text).is_some() => Err(gone()),
+        Ok(text) => {
+            let result = k8up::restore_result(&text);
+            // The byte limit can cut off a fatal error after the summary.
+            if text.len() >= LIMIT as usize && result.0 != Outcome::Failed {
+                return Err(Status::new(
+                    413,
+                    "LogLimitBytes",
+                    "The restore log was cut short.",
+                ));
+            }
+            Ok(result)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[expect(
@@ -218,14 +325,40 @@ pub(crate) async fn list(
     reason = "K8up reads schedules, snapshots and restores through the generic list path"
 )]
 struct Lists {
-    found: Result<[Vec<DynamicObject>; 3], Status>,
+    schedules: Vec<DynamicObject>,
+    snapshots: Vec<DynamicObject>,
+    restores: Vec<DynamicObject>,
+    error: Option<Status>,
     sets: Vec<StatefulSet>,
     errors: Vec<Status>,
 }
 
-async fn lists(cluster: &dyn Cluster, project: &str) -> Result<Lists, ApiError> {
+async fn lists(cluster: &dyn Cluster, project: &str) -> Lists {
     let mut errors = Vec::new();
-    let found = k8up_objects(cluster, project, &mut errors).await?;
+    let read =
+        async |kind| match crate::cluster::modules::read_in(cluster, kind, Some(project)).await {
+            Ok(Reading::Objects(objects)) => Ok(objects),
+            Ok(Reading::NotInstalled(status) | Reading::Refused(status)) => Err(status),
+            Err(error) => Err(crate::views::status_of(error)),
+        };
+    let schedules = read(&k8up::SCHEDULES).await;
+    let snapshots = read(&k8up::SNAPSHOTS).await;
+    let error = schedules
+        .as_ref()
+        .err()
+        .or_else(|| snapshots.as_ref().err())
+        .cloned();
+    if let (Err(_), Err(other)) = (&schedules, &snapshots)
+        && !other.is_not_found()
+    {
+        errors.push(other.clone());
+    }
+    let restores = read(&k8up::RESTORES).await.unwrap_or_else(|status| {
+        if !status.is_not_found() || !error.as_ref().is_some_and(Status::is_not_found) {
+            errors.push(status);
+        }
+        Vec::new()
+    });
     let sets = match cluster.list::<StatefulSet>(Some(project)).await {
         Ok(sets) => sets,
         Err(error) => {
@@ -233,11 +366,14 @@ async fn lists(cluster: &dyn Cluster, project: &str) -> Result<Lists, ApiError> 
             Vec::new()
         }
     };
-    Ok(Lists {
-        found,
+    Lists {
+        schedules: schedules.unwrap_or_default(),
+        snapshots: snapshots.unwrap_or_default(),
+        restores,
+        error,
         sets,
         errors,
-    })
+    }
 }
 
 async fn of_claim(
@@ -247,9 +383,9 @@ async fn of_claim(
     lists: &Lists,
 ) -> VolumeRestores {
     let mut out = VolumeRestores {
-        error: None,
+        error: lists.error.clone(),
         schedule: None,
-        over_claim: from_template(&lists.sets, claim),
+        over_claim: template_owner(&lists.sets, claim).map(stopped),
         snapshots: Vec::new(),
         keys: None,
         restores: Vec::new(),
@@ -270,24 +406,32 @@ async fn of_claim(
         Ok(from) => out.restored_from = from,
         Err(error) => out.errors.push(crate::views::status_of(error)),
     }
-    match &lists.found {
-        Ok([schedules, snapshots, restores]) => {
-            let (restores, mut unread) = k8up::restores(restores, claim).partial();
-            out.restores = restores;
-            let (schedules, odd) = k8up::schedules(schedules).partial();
-            unread.extend(odd);
-            let schedule = k8up::schedule_of(schedules, claim);
-            let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
-            let (snapshots, odd) =
-                k8up::snapshots(snapshots, schedule.as_ref(), noted, claim).partial();
-            out.snapshots = snapshots;
-            unread.extend(odd);
-            out.schedule = schedule.and_then(|s| s.metadata.name);
-            out.errors.extend(unread.iter().map(NotReadable::status));
+    {
+        let Lists {
+            schedules,
+            snapshots,
+            restores,
+            ..
+        } = lists;
+        let (restores, mut unread) = k8up::restores(restores, claim).partial();
+        out.restores = restores;
+        let (schedules, odd) = k8up::schedules(schedules).partial();
+        let schedule = k8up::schedule_of(schedules, claim);
+        if schedule.is_none()
+            && let Some(reason) = odd.first()
+        {
+            out.error = Some(reason.status());
         }
-        Err(error) => out.error = Some(error.clone()),
+        unread.extend(odd);
+        let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
+        let (snapshots, odd) =
+            k8up::snapshots(snapshots, schedule.as_ref(), noted, claim).partial();
+        out.snapshots = snapshots;
+        unread.extend(odd);
+        out.schedule = schedule.and_then(|s| s.metadata.name);
+        out.errors.extend(unread.iter().map(NotReadable::status));
     }
-    if out.schedule.is_none() && !out.snapshots.is_empty() {
+    if out.error.is_none() && out.schedule.is_none() && !out.snapshots.is_empty() {
         let secret = k8up::schedule_name(claim);
         let exists = match cluster.find::<Secret>(Some(project), &secret).await {
             Ok(found) => Some(found.is_some()),
@@ -323,10 +467,7 @@ pub enum RestoreTarget {
     },
     /// The claim itself, which a StatefulSet's claim template must have made and nothing may use
     /// ([`ClaimUsers`]). The files the snapshot does not have are deleted.
-    Claim {
-        /// The replicas to start the claim's service again with. The `Restore` notes them.
-        replicas: Option<i32>,
-    },
+    Claim,
 }
 
 fn internal(what: &str, error: &serde_json::Error) -> ApiError {
@@ -458,9 +599,12 @@ fn users_of(snapshot: &zeabur_graph::Snapshot, claim: &str) -> Vec<ClaimUser> {
     all.into_iter().collect()
 }
 
-/// Whether a claim template of one of `sets` made `claim`.
-fn from_template(sets: &[StatefulSet], claim: &str) -> bool {
-    sets.iter().any(|set| {
+fn stopped(set: &StatefulSet) -> bool {
+    set.spec.as_ref().and_then(|spec| spec.replicas) == Some(0)
+}
+
+fn template_owner<'a>(sets: &'a [StatefulSet], claim: &str) -> Option<&'a StatefulSet> {
+    sets.iter().find(|set| {
         let name = set.metadata.name.as_deref().unwrap_or_default();
         set.spec
             .iter()
@@ -517,8 +661,9 @@ async fn can_restore_over(
     cluster: &dyn Cluster,
     project: &str,
     claim: &str,
+    disk: &ObjectMeta,
     now: Timestamp,
-) -> Result<(), ApiError> {
+) -> Result<BTreeMap<String, String>, ApiError> {
     let (snapshot, errors) = around_claim(cluster, project, claim, now).await?;
     if let Some(status) = errors.first() {
         return Err(ApiError::from(Problem::new(
@@ -529,7 +674,7 @@ async fn can_restore_over(
             ),
         )));
     }
-    if !from_template(&snapshot.stateful_sets, claim) {
+    let Some(set) = template_owner(&snapshot.stateful_sets, claim) else {
         return Err(ApiError::from(Problem::new(
             Kind::Invalid,
             format!(
@@ -537,19 +682,99 @@ async fn can_restore_over(
                  made for itself can. Restore into a new disk, then switch the service to it."
             ),
         )));
-    }
+    };
     let users = users_of(&snapshot, claim);
-    if users.is_empty() {
-        return Ok(());
+    if !users.is_empty() {
+        let names: Vec<_> = users.into_iter().map(|user| user.name).collect();
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!(
+                "The disk {claim} is still in use by {}. Stop it and wait until it has ended.",
+                names.join(", ")
+            ),
+        )));
     }
-    let names: Vec<_> = users.into_iter().map(|user| user.name).collect();
-    Err(ApiError::from(Problem::new(
-        Kind::Conflict,
-        format!(
-            "The disk {claim} is still in use by {}. Stop it and wait until it has ended.",
-            names.join(", ")
+    let unverified = || review_again(claim, "The disk or service could not be verified.");
+    if !stopped(set) || disk.uid.as_deref().is_none_or(str::is_empty) {
+        return Err(unverified());
+    }
+    [
+        ("zeabur.com/claim-version", &disk.resource_version),
+        ("zeabur.com/statefulset-uid", &set.metadata.uid),
+        (
+            "zeabur.com/statefulset-version",
+            &set.metadata.resource_version,
         ),
-    )))
+    ]
+    .into_iter()
+    .map(|(key, value)| {
+        let value = value
+            .as_ref()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(unverified)?;
+        Ok((key.to_owned(), value.clone()))
+    })
+    .chain(annotation(Some(set), REPLICAS).map(|n| Ok((REPLICAS.to_owned(), n.to_owned()))))
+    .collect()
+}
+
+fn review_again(claim: &str, reason: &str) -> ApiError {
+    crate::pods::files::refuse(
+        Kind::Conflict,
+        &format!(
+            "{reason} Review disk {claim}, what uses it and its StatefulSet again before restoring."
+        ),
+        "reviewRestore",
+        &[("claim", claim)],
+    )
+}
+
+/// A create checks only the new Restore. Check its disk before the first write of the plan.
+pub(super) async fn check_restores(
+    cluster: &dyn Cluster,
+    project: &str,
+    writes: &[super::writes::ReviewedWrite],
+    now: Timestamp,
+) -> Result<(), ApiError> {
+    for write in writes {
+        if write.target.kind != k8up::RESTORES.kind
+            || write.target.api_version != k8up::RESTORES.resource().api_version()
+        {
+            continue;
+        }
+        let Write::Create { body } = &write.write else {
+            continue;
+        };
+        let restore: Restore = zeabur_plan::json::read(body)?;
+        let Some(folder) = restore.spec.restore_method.and_then(|m| m.folder) else {
+            continue;
+        };
+        let claim = folder.claim_name;
+        let owner = OwnerGraph::references(&restore.metadata)
+            .iter()
+            .find(|o| o.kind == PersistentVolumeClaim::KIND && o.name == claim);
+        if owner.is_none() && restore.spec.delete != Some(true) {
+            continue;
+        }
+        let again = || review_again(&claim, "The disk or service no longer matches the plan.");
+        let disk = cluster
+            .find::<PersistentVolumeClaim>(Some(project), &claim)
+            .await
+            .map_err(|error| review_again(&claim, &error.to_string()))?
+            .ok_or_else(again)?;
+        let versions = can_restore_over(cluster, project, &claim, &disk.metadata, now)
+            .await
+            .map_err(|error| review_again(&claim, &error.0.detail))?;
+        let reviewed = restore.metadata.annotations.as_ref().ok_or_else(again)?;
+        if owner.map(|o| &o.uid) != disk.metadata.uid.as_ref()
+            || versions
+                .iter()
+                .any(|(key, version)| reviewed.get(key) != Some(version))
+        {
+            return Err(again());
+        }
+    }
+    Ok(())
 }
 
 /// Whether a pod of `workload` runs or can start on its own. A Job that finished, and a suspended
@@ -642,9 +867,15 @@ pub(crate) async fn draft(
         odd.first()
             .map_or_else(|| missing(what), |e| unread(e.status()))
     };
-    let [schedules, snapshots, _] = k8up_objects(cluster.as_ref(), &project, &mut unreadable)
-        .await?
-        .map_err(unread)?;
+    let [schedules, snapshots] = read_all(
+        cluster.as_ref(),
+        [&k8up::SCHEDULES, &k8up::SNAPSHOTS],
+        Some(&project),
+        &mut unreadable,
+    )
+    .await
+    .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))?
+    .map_err(unread)?;
     let (schedules, mut odd) = k8up::schedules(&schedules).partial();
     let schedule = k8up::schedule_of(schedules, &claim);
     // One that does not read may be the claim's.
@@ -707,10 +938,10 @@ pub(crate) async fn draft(
                 restore(RestoreInto::NewClaim(into))?,
             ]
         }
-        RestoreTarget::Claim { replicas } => {
-            can_restore_over(cluster.as_ref(), &project, &claim, now).await?;
-            let replicas = replicas.filter(|r| *r > 0).unwrap_or(1);
-            vec![restore(RestoreInto::Claim { replicas })?]
+        RestoreTarget::Claim => {
+            let annotations =
+                can_restore_over(cluster.as_ref(), &project, &claim, &source.metadata, now).await?;
+            vec![restore(RestoreInto::Claim { annotations })?]
         }
     };
     Ok(Json(Draft::of(changes)))

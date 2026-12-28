@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
-import { change, hold } from "../api"
+import type { ApplyRequest } from "../../src/api/zeabur.ts"
+import { change, databases, gate, hold, projectDocument } from "../api"
 import { expect, test } from "../fixtures"
 
 const create = "/projects/shop/create"
@@ -48,12 +49,8 @@ test("each way to deploy is found by its word, and the sidebar row is current", 
 test("a database's form opened by its address waits until the databases are read", async ({
   page,
 }) => {
-  let answer = () => {}
-  const held = new Promise<void>((resolve) => (answer = resolve))
-  await page.route(/\/projects\/shop\/databases$/, async (route) => {
-    await held
-    await route.continue()
-  })
+  const { until, release } = gate()
+  await hold(page, "getProjectDatabases", ["shop"], until)
   const [asked] = await Promise.all([
     page.waitForRequest(/\/projects\/shop\/databases$/),
     page.goto(`${create}/postgresql`),
@@ -61,12 +58,16 @@ test("a database's form opened by its address waits until the databases are read
   expect(asked.method()).toBe("GET")
   await expect(page.getByRole("main").getByText("Loading")).toBeAttached()
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0)
-  answer()
+  release()
   await expect(page.getByRole("heading", { level: 1, name: "Deploy PostgreSQL" })).toBeVisible()
 })
 
 const main = (page: Page) => page.getByRole("main")
 const field = (page: Page, name: string) => main(page).getByRole("textbox", { name, exact: true })
+const deployment = async (page: Page, name: string) =>
+  (await projectDocument(page, "shop")).services.find(
+    (s) => s.kind === "Deployment" && s.name === name,
+  )
 const created = (page: Page) => main(page).getByRole("region", { name: "Will be created" })
 const deploy = (page: Page, name = "Deploy") =>
   main(page).getByRole("button", { name, exact: true }).click()
@@ -98,18 +99,75 @@ test("the keyboard opens a pasted image and a database at 390 px", async ({ page
   await expect(page.getByRole("heading", { level: 1, name: "Deploy MariaDB" })).toBeVisible()
 })
 
+test("a slow repository list keeps the URL entered while waiting", async ({ page }) => {
+  await withKeel(page)
+  let answer = () => {}
+  const ready = new Promise<void>((resolve) => (answer = resolve))
+  await page.route("**/projects/shop/github-app", async (route) => {
+    await ready
+    await route.fulfill({
+      json: {
+        installations: [
+          {
+            account: "acme",
+            id: 1,
+            refreshedAt: "2026-10-01T01:00:00Z",
+            repositories: Array.from({ length: 1000 }, (_, i) => ({
+              fullName: "acme/app" + i,
+              defaultBranch: "main",
+              private: false,
+            })),
+          },
+        ],
+      },
+    })
+  })
+  await page.goto(create + "/git")
+  const url = "https://example.org/acme/web.git"
+  await field(page, "Repository").fill(url)
+  await expect(field(page, "Name")).toHaveValue("web-2")
+  answer()
+  await expect(main(page).getByText("Git URL", { exact: true })).toBeVisible()
+  await expect(field(page, "Repository")).toHaveValue(url)
+})
+
+test("a failed repository read keeps the URL usable", async ({ page }) => {
+  await withKeel(page)
+  await page.route("**/projects/shop/github-app", (route) =>
+    route.fulfill({ status: 403, json: { status: 403, title: "Can't read repositories" } }),
+  )
+  await page.goto(create + "/git")
+  await field(page, "Repository").fill("https://github.com/acme/web")
+  await expect(field(page, "Name")).toHaveValue("web-2")
+  await expect(main(page)).toContainText("Couldn't load the repository list")
+})
+
+test("a managed Compose service reports the missing temporary folder and a taken store name", async ({
+  page,
+}) => {
+  await page.goto("/projects/lab/create/compose")
+  await main(page)
+    .getByRole("textbox", { name: "Compose file" })
+    .fill("services: {files: {image: 'postgres:17', tmpfs: /scratch}}")
+  await expect(created(page)).toContainText("PostgreSQL")
+  await expect(main(page)).toContainText("separate temporary folder at /scratch")
+  await deploy(page)
+  await expect(main(page).getByRole("alert")).toContainText("already has this name")
+})
+
 test("a public repository with a Dockerfile deploys without More settings", async ({ page }) => {
   await withKeel(page)
   await page.goto(create)
   await search(page).fill("github.com/acme/web")
   await page.getByRole("button", { name: /^Deploy from Git/ }).click()
   await expect(field(page, "Repository")).toHaveValue("https://github.com/acme/web")
+  expect(await deployment(page, "storefront")).toBeUndefined()
   await field(page, "Name").fill("storefront")
   await expect(created(page)).toContainText("storefront-shop.apps.example.com")
-  const applied = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/plan"))
   await deploy(page)
-  expect((await applied).postData()).toMatch(/"port":3000/)
   await expect(page).toHaveURL(/\/services\/Deployment\/storefront/)
+  const service = await deployment(page, "storefront")
+  expect(service?.containers[0].ports).toContainEqual(expect.objectContaining({ port: 3000 }))
 })
 
 test("a repository Zeabur can't look into asks how to build it", async ({ page }) => {
@@ -192,10 +250,10 @@ test("a click on Deploy waits for the image to be read, and an edit drops it", a
 })
 
 test("a plan with something to decide is confirmed once, in its review", async ({ page }) => {
-  const sent: string[] = []
+  const sent: ApplyRequest[] = []
   page.on("request", (request) => {
-    const step = /\/projects\/shop\/(plan|apply)$/.exec(new URL(request.url()).pathname)?.[1]
-    if (step) sent.push(step)
+    if (request.url().endsWith("/projects/shop/apply"))
+      sent.push(request.postDataJSON() as ApplyRequest)
   })
   await page.route("**/api/v1/projects/shop/plan", async (route) => {
     const response = await route.fetch()
@@ -211,10 +269,14 @@ test("a plan with something to decide is confirmed once, in its review", async (
   await deploy(page)
   const review = page.getByRole("dialog", { name: "Deploy careful" })
   await expect(review).toBeVisible()
-  expect(sent).not.toContain("apply")
+  expect(sent).toEqual([])
+  expect(await deployment(page, "careful")).toBeUndefined()
   await review.getByRole("button", { name: "Create", exact: true }).click()
   await expect(page).toHaveURL(/\/services\/Deployment\/careful/)
-  expect(sent.filter((step) => step === "apply")).toHaveLength(1)
+  expect((await deployment(page, "careful"))?.containers[0].image).toBe("nginx:1.29")
+  expect(sent).toMatchObject([
+    { changes: [{ op: "createImageService", name: "careful", image: "nginx:1.29" }] },
+  ])
 })
 
 test("a Compose file is read as it is pasted, then deployed", async ({ page }) => {
@@ -298,11 +360,20 @@ test("a new database is used by the services picked, and opens its own page", as
   await page.getByRole("button", { name: /^PostgreSQL Relational/ }).click()
   await expect(main(page).getByRole("radio", { name: /A copy on each of 2/ })).toBeChecked()
   await field(page, "Name").fill("ledger")
+  const ledger = async () => (await databases(page, "shop")).find((db) => db.name === "ledger")
+  expect(await ledger()).toBeUndefined()
   await main(page).getByRole("checkbox", { name: "api", exact: true }).click()
   await expect(main(page)).toContainText("api will get ")
   await deploy(page, "Create")
   await expect(page).toHaveURL(/\/databases\/postgresql\/ledger/)
   await expect(page.getByRole("heading", { level: 1, name: "ledger" })).toBeVisible()
+  const saved = await ledger()
+  expect(saved).toMatchObject({ kind: "Cluster", connection: { secretName: "ledger-app" } })
+  expect((await deployment(page, "api"))?.containers[0].env).toContainEqual(
+    expect.objectContaining({
+      source: expect.objectContaining({ kind: "Secret", name: "ledger-app" }),
+    }),
+  )
 })
 
 test("a port that arrives while the person is in its field gives way to what they type", async ({

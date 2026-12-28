@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Zeabur Proxy's canary (scripts/e2e-proxy.sh) against the real VictoriaLogs, on the development
-# cluster with Zeabur Proxy: the catalog's VictoriaMetrics operator and VictoriaLogs go in as the
-# Helm commands Zeabur Catalog gives. The cluster is deleted at the end; ZEABUR_CI_KEEP=1 keeps it.
+# Project history on a disposable cluster. Set ZEABUR_CI_KEEP=1 to keep the cluster.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/lib.sh
@@ -11,7 +9,7 @@ source scripts/lib.sh
 install() {
   local work
   work=$(mktemp -d)
-  curl -fsSL -o "$work/component.json" "${ZEABUR_CATALOG_URL:-https://oss-catalog.zeabur.com/v3/}components/$1.json"
+  curl -fsSL -o "$work/component.json" "${ZEABUR_CATALOG_URL:-https://oss-catalog.zeabur.com/v4/}components/$1.json"
   cargo run -q --locked -p zeabur-catalog --example install -- "$work/component.json" >"$work/install.sh"
   (cd "$work" && bash -euo pipefail install.sh)
   kubectl label namespace "$2" zeabur.com/platform=true --overwrite
@@ -21,7 +19,6 @@ install() {
 if [[ -z "${ZEABUR_CI_KEEP:-}" ]]; then
   trap './scripts/dev-cluster.sh down' EXIT
 fi
-# Zeabur and its proxy, with cert-manager, which the operator takes its certificate from.
 ./scripts/dev-cluster.sh up
 export KUBECONFIG="$PWD/target/dev-cluster/kubeconfig"
 install victoria-metrics-operator observability
@@ -29,6 +26,9 @@ install victoria-logs observability
 # The log store and its collector report operational once they are up.
 kubectl -n observability wait vlsingle/victoria-logs --for=jsonpath='{.status.updateStatus}'=operational --timeout=300s
 kubectl -n observability wait vlagent/collector --for=jsonpath='{.status.updateStatus}'=operational --timeout=300s
-# The policy Zeabur suggests for the log store, as a cluster admin applies it from the cluster page.
-cargo run -q --locked -p zeabur-model --example store-policy -- zeabur-log-store zeabur | kubectl apply -f -
-./scripts/e2e-proxy.sh
+install victoria-metrics observability
+kubectl -n observability wait vmsingle/vm-victoria-metrics-k8s-stack --for=jsonpath='{.status.updateStatus}'=operational --timeout=300s
+for policy in zeabur-log-store zeabur-metrics-store; do
+  cargo run -q --locked -p zeabur-model --example store-policy -- "$policy" zeabur | kubectl apply -f -
+done
+./scripts/e2e-history.sh

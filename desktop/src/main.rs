@@ -364,7 +364,7 @@ fn main() -> ExitCode {
     chrome::set_app_id(&context.config().identifier);
     let builder = tauri::Builder::default();
     // It comes first, as the plugin requires.
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
         if let Err(err) = chrome::show_chooser(app) {
             output::warn(&format!("cannot open the chooser: {err}"));
@@ -398,6 +398,8 @@ fn main() -> ExitCode {
         ])
         .build(context);
     match app {
+        #[cfg(target_os = "linux")]
+        Ok(_) if chrome::show_running_app() => ExitCode::SUCCESS,
         Ok(app) => {
             app.run(|handle, event| {
                 if let tauri::RunEvent::WindowEvent {

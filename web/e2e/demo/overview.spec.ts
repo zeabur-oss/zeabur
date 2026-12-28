@@ -1,5 +1,7 @@
 import type { Page, Route } from "@playwright/test"
 
+import { gate, hold } from "../api"
+import { planAndApply } from "../full/members.ts"
 import type { Schemas } from "../../src/api/client"
 import { expect, openMore, pageBar, test } from "../fixtures"
 
@@ -180,9 +182,14 @@ test("the menu says how old the page is and reads it again", async ({ page }) =>
   await page.goto(service("web"))
   const refresh = (await openMore(page)).getByRole("menuitem", { name: /^Refresh/ })
   await expect(refresh).toContainText("Updated just now")
-  const asked = page.waitForResponse(/\/projects\/shop$/)
+  await expect(state(page)).toHaveText("Running")
+  const stopped = await planAndApply(page, "shop", [
+    { op: "scale", workload: { kind: "Deployment", name: "web" }, replicas: 0 },
+  ])
+  expect(stopped.status, JSON.stringify(stopped.body)).toBe(200)
+  await expect(state(page)).toHaveText("Running")
   await refresh.click()
-  await asked
+  await expect(state(page)).toHaveText("Scaled to 0")
 })
 
 test("deployments that could not be read do not look like none", async ({ page }) => {
@@ -196,10 +203,16 @@ test("deployments that could not be read do not look like none", async ({ page }
 })
 
 test("deployments still being read do not look like none", async ({ page }) => {
-  await page.route(/services\/deployment\/web\/releases/i, () => {})
+  const { until, release } = gate()
+  await hold(page, "listServiceReleases", ["shop", "deployment", "web"], until)
+  const asked = page.waitForRequest("**/services/deployment/web/releases")
   await page.goto(service("web"))
+  await asked
   await expect(details(page)).toContainText("Memory")
   await expect(recent(page)).toBeVisible()
+  await expect(recent(page)).not.toContainText("Image updated")
+  release()
+  await expect(recent(page)).toContainText("Image updated")
 })
 
 test("without deployments or restarts there is no card for them", async ({ page }) => {

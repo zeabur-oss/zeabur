@@ -306,7 +306,7 @@ HTTPS 目标设置 `outboundProxy.httpsProxy`，HTTP 目标设置 `outboundProxy
 
 Zeabur 开源版拒绝连接的目标与没有代理时相同。镜像仓库或备份地址指向这台机器或链路本地地址（`169.254.0.0/16`、`fe80::/10`）时，即使代理能连上也会被拒绝。Zeabur 开源版会自己检查地址，再请代理连接那个地址，所以代理的 DNS 应答无法把请求带到别处。代理本身的地址可以在私有网络内。
 
-这个设置不影响提供日志和指标的 Zeabur Proxy（`proxy.*`）。通过 Identity 登录和调用 Kubernetes API 都不经过代理。如果代理会检查 TLS，还需要信任代理的 CA，见[信任私有 CA](#信任私有-ca)。
+通过 Identity 登录和调用 Kubernetes API 都不经过代理。如果代理会检查 TLS，还需要信任代理的 CA，见[信任私有 CA](#信任私有-ca)。
 
 ## 用 GitOps 管理 chart
 

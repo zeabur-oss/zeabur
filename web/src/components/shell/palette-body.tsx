@@ -52,6 +52,7 @@ import { cn } from "@/lib/utils"
 import { engineName } from "@/model/databases"
 import { readable } from "@/model/project"
 import { serviceTitle, isTask, serviceId, type Service } from "@/model/service"
+import { toolsLauncher } from "@/model/terminal"
 import { cycleTheme } from "@/theme"
 
 const projectHint = (project: Schemas.ProjectSummary) => {
@@ -138,7 +139,8 @@ export function PaletteBody() {
     })
   if (current && place.project) items.push(...verbs(place.project, current, "action"))
   const project = place.project
-  if (project && tools.data?.available) items.push(toolsItem(t, g.actions, project))
+  if (project && toolsLauncher(tools.data, tools.error).ready)
+    items.push(toolsItem(t, g.actions, project))
   if (added && adds)
     items.push(
       ...addItems(
