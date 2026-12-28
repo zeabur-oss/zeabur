@@ -4059,20 +4059,17 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
     series
 }
 
-/// `ZEABUR_DEMO_LONGHORN`: a cluster that can keep more copies.
-fn longhorn_install() -> Vec<DynamicObject> {
+/// The `HelmChart` that the components page writes for a release, and its Helm name and namespace.
+fn component_chart(component: &str, release: &str) -> (DynamicObject, String, String) {
     use zeabur_catalog_engine::steps::{ChartRelease, chart_object, dynamic, label_release};
 
-    if std::env::var_os("ZEABUR_DEMO_LONGHORN").is_none() {
-        return Vec::new();
-    }
     let catalog = zeabur_catalog::api::fixture().expect("demo catalog");
-    let file = catalog.components.get("longhorn").expect("Longhorn");
+    let file = catalog.components.get(component).expect("a component");
     let release = file
         .declaration
-        .release("longhorn")
+        .release(release)
         .and_then(zeabur_catalog::format::component::Release::helm)
-        .expect("Longhorn chart");
+        .expect("a chart release");
     let mut chart = chart_object(
         &ChartRelease {
             name: release.helm_name(),
@@ -4083,13 +4080,54 @@ fn longhorn_install() -> Vec<DynamicObject> {
         },
         &release.values,
     )
-    .expect("Longhorn values");
+    .expect("the values of the release");
     label_release(&mut chart.metadata, &file.id, &release.name);
-    vec![
+    (
         from_typed(dynamic(&chart).expect("HelmChart")),
+        release.helm_name().to_owned(),
+        release.namespace.clone(),
+    )
+}
+
+/// `ZEABUR_DEMO_BUILDER`: Zeabur Builder as the components page installs it, whose buildkitd for
+/// `blog` runs on vps-2.
+fn builder_install(s: &mut State) {
+    let (chart, _, namespace) = component_chart("zeabur-builder", "builder");
+    s.dynamic.push(chart);
+    let daemon = "buildkitd-blog-0";
+    for run in &mut s.dynamic {
+        if run.types.as_ref().is_some_and(|t| t.kind == "BuildRun")
+            && run.metadata.namespace.as_deref() == Some("blog")
+        {
+            set_status(run, "buildkitdInstance", json!(daemon));
+        }
+    }
+    let objects = s
+        .objects
+        .entry(namespace.clone())
+        .or_insert_with(|| NamespaceObjects {
+            namespace: namespace.clone(),
+            ..NamespaceObjects::default()
+        });
+    objects.pods.push(from(json!({
+        "metadata": {"name": daemon, "namespace": namespace,
+                     "creationTimestamp": "2026-10-23T07:59:30Z"},
+        "spec": {"nodeName": "vps-2", "containers": [{"name": "buildkitd", "image": "example"}]},
+        "status": {"phase": "Running"}
+    })));
+}
+
+/// `ZEABUR_DEMO_LONGHORN`: a cluster that can keep more copies.
+fn longhorn_install() -> Vec<DynamicObject> {
+    if std::env::var_os("ZEABUR_DEMO_LONGHORN").is_none() {
+        return Vec::new();
+    }
+    let (chart, name, namespace) = component_chart("longhorn", "longhorn");
+    vec![
+        chart,
         from(json!({
             "apiVersion":"apps/v1","kind":"DaemonSet",
-            "metadata":{"namespace":release.namespace,"name":"longhorn-manager","labels":{"app":"longhorn-manager","app.kubernetes.io/instance":release.helm_name()}},
+            "metadata":{"namespace":namespace,"name":"longhorn-manager","labels":{"app":"longhorn-manager","app.kubernetes.io/instance":name}},
             "spec":{"selector":{"matchLabels":{"app":"longhorn-manager"}},"template":{"spec":{
                 "containers":[{"name":"longhorn-manager"}],"tolerations":[{"operator":"Exists"}]
             }}}
@@ -5603,6 +5641,9 @@ async fn main() -> std::io::Result<()> {
             });
         }
         crowdsec(s);
+        if std::env::var_os("ZEABUR_DEMO_BUILDER").is_some() {
+            builder_install(s);
+        }
         // A debug container's patch tests the pod's uid.
         for (namespace, objects) in &mut s.objects {
             for pod in &mut objects.pods {

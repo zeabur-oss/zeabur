@@ -1315,6 +1315,86 @@ mod tests {
             builds["runs"]["items"][0]["containers"],
             json!(["fetch", "build"])
         );
+        assert_eq!(builds["runs"]["items"][0].get("node"), None);
+    }
+
+    #[tokio::test]
+    async fn a_build_names_the_node_of_the_builder_that_ran_it() {
+        let node = async |daemon: Value, status: Value| {
+            let cluster = cluster();
+            cluster.update(|s| {
+                for (resource, kind) in [("builds", "Build"), ("buildruns", "BuildRun")] {
+                    s.served.push(ServedResource::readable(
+                        "builder.zeabur.com",
+                        "v1alpha1",
+                        resource,
+                        kind,
+                        true,
+                    ));
+                }
+                s.dynamic.push(
+                    serde_json::from_value(json!({
+                        "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
+                        "metadata": {"name": "web-x1", "namespace": "shop",
+                            "creationTimestamp": "2026-10-23T08:00:00Z"},
+                        "spec": {"buildRef": "web",
+                            "revision": "1ce75d01b6978863647da42557a707a479da3a51"},
+                        "status": status
+                    }))
+                    .unwrap(),
+                );
+                // A build before it, which the same buildkitd ran.
+                s.dynamic.push(
+                    serde_json::from_value(json!({
+                        "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
+                        "metadata": {"name": "web-x0", "namespace": "shop",
+                            "creationTimestamp": "2026-10-23T07:00:00Z"},
+                        "spec": {"buildRef": "web",
+                            "revision": "1ce75d01b6978863647da42557a707a479da3a51"},
+                        "status": {"phase": "Succeeded", "buildkitdInstance": "buildkitd-shop-0",
+                            "completionTime": "2026-10-23T07:05:00Z"}
+                    }))
+                    .unwrap(),
+                );
+                if let Some(objects) = s.objects.get_mut("shop") {
+                    objects.pods.push(
+                        serde_json::from_value(json!({
+                            "metadata": {"name": "web-x1-abcde", "namespace": "shop",
+                                "labels": {"builder.zeabur.com/buildrun": "web-x1"}},
+                            "spec": {"nodeName": "job-node",
+                                "containers": [{"name": "build"}]}
+                        }))
+                        .unwrap(),
+                    );
+                }
+                s.objects.insert(
+                    "builder-system".to_owned(),
+                    NamespaceObjects {
+                        namespace: "builder-system".to_owned(),
+                        pods: vec![
+                            serde_json::from_value(json!({
+                                "metadata": {"name": "buildkitd-shop-0",
+                                    "namespace": "builder-system", "creationTimestamp": daemon},
+                                "spec": {"nodeName": "daemon-node", "containers": []}
+                            }))
+                            .unwrap(),
+                        ],
+                        ..NamespaceObjects::default()
+                    },
+                );
+            });
+            let builds = get(&cluster, "/api/v1/projects/shop/builds").await;
+            let runs = builds["runs"]["items"].as_array().unwrap();
+            let run = runs.iter().find(|run| run["name"] == "web-x1").unwrap();
+            run["node"].clone()
+        };
+        let (during, later) = (json!("2026-10-23T07:59:00Z"), json!("2026-10-23T09:00:00Z"));
+        let finished = json!({"phase": "Succeeded", "buildkitdInstance": "buildkitd-shop-0",
+            "completionTime": "2026-10-23T08:05:00Z"});
+        assert_eq!(node(during.clone(), finished.clone()).await, "daemon-node");
+        assert_eq!(node(later, finished).await, Value::Null, "another ran it");
+        let waits = json!({"phase": "Pending"});
+        assert_eq!(node(during, waits).await, Value::Null, "none runs it yet");
     }
 
     /// The test cluster with a custom resource besides the built-in kinds.

@@ -21,8 +21,16 @@ use crate::handlers::{AppState, Person};
 use crate::writes::{self, ClusterWrite};
 
 /// The domains whose labels Kubernetes and its distributions write
-/// (<https://kubernetes.io/docs/reference/labels-annotations-taints/> for the first two).
-const SYSTEM: [&str; 5] = ["kubernetes.io", "k8s.io", "k3s.io", "rke2.io", "cattle.io"];
+/// (<https://kubernetes.io/docs/reference/labels-annotations-taints/> for the first two), and that
+/// of the label that keeps a node for builds, which **Who can use it** sets.
+const SYSTEM: [&str; 6] = [
+    "kubernetes.io",
+    "k8s.io",
+    "k3s.io",
+    "rke2.io",
+    "cattle.io",
+    "builder.zeabur.com",
+];
 
 fn is_system(key: &str) -> bool {
     key.split_once('/').is_some_and(|(domain, _)| {

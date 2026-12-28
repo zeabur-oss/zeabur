@@ -1,23 +1,46 @@
-//! Reserving a node for chosen services: a taint on the node, and a toleration on each service that
+//! Keeping a node for chosen services or for builds: a taint on the node, and a toleration on what
 //! may use it [dedicated-nodes].
 //!
-//! The taint is `dedicated=<node>`. It is the only one Zeabur adds or removes: those of other
-//! tools, such as `nvidia.com/gpu`, stay, and a chosen service gets a toleration for each that
-//! would keep it off.
+//! The taint is `dedicated=<node>` for services and [`BUILDS`] for builds. Zeabur adds and removes
+//! only these two: those of other tools, such as `nvidia.com/gpu`, stay, and what may use the node
+//! gets a toleration for each that would keep it off.
+//!
+//! A node for builds also has a label of the same name, and the values of Zeabur Builder select it
+//! [build-nodes].
 //!
 //! [dedicated-nodes]: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#example-use-cases
+//! [build-nodes]: https://github.com/zeabur-oss/builder/blob/main/docs/builds/build-nodes.mdx
+
+use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{Taint, Toleration};
-use serde_json::{Value, json};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
 use zeabur_model::tolerations::{restricts, tolerated, toleration_lists, toleration_of};
 
-use crate::json::{read_at, test};
+use crate::json::{ReadError, pointer, read_at, test};
 
 #[expect(clippy::disallowed_types, reason = "a JSON Patch operation is JSON")]
 type PatchOperation = Value;
 
 /// The key of the taint Zeabur writes.
 pub const DEDICATED: &str = "dedicated";
+
+/// The key of the label and of the taint of a node for builds; the value is `true`.
+pub const BUILDS: &str = "builder.zeabur.com/builds";
+
+const ON: &str = "true";
+
+/// What may start on a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// Every service.
+    All,
+    /// The services with a toleration for [`own_taint`].
+    Chosen,
+    /// Builds.
+    Builds,
+}
 
 /// The longest value of a taint, as of a label.
 const MAX_VALUE: usize = 63;
@@ -35,39 +58,92 @@ pub fn own_taint(name: &str, uid: &str) -> Taint {
     }
 }
 
+/// The taint of a node for builds.
+#[must_use]
+pub fn builds_taint() -> Taint {
+    Taint {
+        key: BUILDS.to_owned(),
+        value: Some(ON.to_owned()),
+        effect: "NoSchedule".to_owned(),
+        ..Taint::default()
+    }
+}
+
+/// Whether a node with `taints` takes only builds.
+#[must_use]
+pub fn is_for_builds(taints: &[Taint]) -> bool {
+    let builds = builds_taint();
+    taints.iter().any(|t| reserves(t, &builds))
+}
+
+/// Whether Zeabur Builder's node selector picks a node with `labels`.
+#[must_use]
+pub fn has_builds_label(labels: Option<&BTreeMap<String, String>>) -> bool {
+    labels.is_some_and(|l| l.get(BUILDS).is_some_and(|value| value == ON))
+}
+
 /// Whether `taint` reserves the node: it is `own`, with an effect that keeps pods off.
 #[must_use]
 pub fn reserves(taint: &Taint, own: &Taint) -> bool {
     restricts(taint) && taint.key == own.key && taint.value == own.value
 }
 
-/// `taints` with the node reserved by `own`, or not.
+/// `taints` with the one that `now` needs, and without the other of the two Zeabur writes; `own`
+/// is the node's [`own_taint`]. `keep_builds` leaves the taint for builds, which another tool set.
 #[must_use]
-pub fn with_reservation(taints: &[Taint], own: &Taint, reserved: bool) -> Vec<Taint> {
-    let has = |t: &Taint| reserves(t, own);
-    if !reserved {
-        return taints.iter().filter(|t| !has(t)).cloned().collect();
-    }
-    let missing = (!taints.iter().any(has)).then_some(own);
-    taints.iter().chain(missing).cloned().collect()
+pub fn taints_for(taints: &[Taint], own: &Taint, now: Use, keep_builds: bool) -> Vec<Taint> {
+    let builds = builds_taint();
+    let (wanted, own_goes, builds_go) = match now {
+        Use::All => (None, true, !keep_builds),
+        Use::Chosen => (Some(own), false, !keep_builds),
+        Use::Builds => (Some(&builds), true, false),
+    };
+    let missing = wanted.filter(|w| !taints.iter().any(|t| reserves(t, w)));
+    taints
+        .iter()
+        .filter(|t| !(own_goes && reserves(t, own) || builds_go && reserves(t, &builds)))
+        .chain(missing)
+        .cloned()
+        .collect()
 }
 
-/// The patch that gives the node `node`, as read, the taints `taints`; `None` when it has them.
-/// Refused when the node was replaced or its spec changed.
+/// The patch that gives the node `node`, as read, the taints `taints`, and the label of a node for
+/// builds or not; `None` when it is so already.
+///
+/// Refused when the node was replaced, or its spec or
+/// that label changed.
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn taint_node(node: &Value, taints: &[Taint]) -> Option<Vec<PatchOperation>> {
+pub fn change_node(node: &Value, taints: &[Taint], builds: bool) -> Option<Vec<PatchOperation>> {
     let current: Vec<Taint> = read_at(node, "/spec/taints").ok()?.unwrap_or_default();
-    if current == taints {
+    let labels: Option<BTreeMap<String, String>> = read_at(node, "/metadata/labels").ok()?;
+    let relabel = has_builds_label(labels.as_ref()) != builds;
+    if current == taints && !relabel {
         return None;
     }
     let mut out = Vec::new();
     if let Some(uid) = node.pointer("/metadata/uid") {
         out.push(test("/metadata/uid", uid.clone()));
+    }
+    if relabel {
+        let at = pointer(&["metadata", "labels", BUILDS]);
+        match labels.as_ref().map(|l| l.get(BUILDS)) {
+            Some(Some(value)) => out.push(test(&at, json!(value))),
+            Some(None) => {}
+            None => out.push(json!({"op": "add", "path": "/metadata/labels", "value": {}})),
+        }
+        out.push(if builds {
+            json!({"op": "add", "path": at, "value": ON})
+        } else {
+            json!({"op": "remove", "path": at})
+        });
+    }
+    if current == taints {
+        return Some(out);
     }
     match node.pointer("/spec") {
         Some(spec) => {
@@ -81,6 +157,86 @@ pub fn taint_node(node: &Value, taints: &[Taint]) -> Option<Vec<PatchOperation>>
         None => out.push(json!({"op": "add", "path": "/spec", "value": {"taints": taints}})),
     }
     Some(out)
+}
+
+/// Whether the values of Zeabur Builder send every build to a node for builds.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "Helm values, whose schema the chart owns"
+)]
+pub fn selects_build_nodes(node_selector: Option<&Value>) -> bool {
+    let labels: Option<BTreeMap<String, String>> =
+        node_selector.and_then(|v| Deserialize::deserialize(v).ok());
+    has_builds_label(labels.as_ref())
+}
+
+/// A label besides [`BUILDS`] that the values of Zeabur Builder select and a node with `labels`
+/// does not have, as `key=value`: with it, no build starts there.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "Helm values, whose schema the chart owns"
+)]
+pub fn missing_build_label(
+    node_selector: Option<&Value>,
+    labels: Option<&BTreeMap<String, String>>,
+) -> Option<String> {
+    let selected: BTreeMap<String, String> =
+        node_selector.and_then(|v| Deserialize::deserialize(v).ok())?;
+    selected
+        .iter()
+        .filter(|(key, _)| *key != BUILDS)
+        .find(|(key, value)| labels.and_then(|l| l.get(*key)) != Some(value))
+        .map(|(key, value)| format!("{key}={value}"))
+}
+
+/// The values of Zeabur Builder, `values`, that send every build to a node for builds, or no
+/// longer.
+///
+/// `node` is the taints of a node that builds are sent to: they get a toleration for each. Without
+/// it, only the toleration for [`BUILDS`] goes. Those for taints of other tools stay, as on
+/// services: an administrator may have set them before.
+///
+/// # Errors
+///
+/// `builds.tolerations` is no list of tolerations.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Helm values, whose schema the chart owns"
+)]
+pub fn with_build_nodes(
+    values: Map<String, Value>,
+    node: Option<&[Taint]>,
+) -> Result<Map<String, Value>, ReadError> {
+    const SELECTOR: &str = "/builds/nodeSelector";
+    const TOLERATIONS: &str = "/builds/tolerations";
+    let mut out = Value::Object(values);
+    let mut selector: BTreeMap<String, String> = read_at(&out, SELECTOR)?.unwrap_or_default();
+    let list: Vec<Toleration> = read_at(&out, TOLERATIONS)?.unwrap_or_default();
+    let list = if let Some(taints) = node {
+        selector.insert(BUILDS.to_owned(), ON.to_owned());
+        adjusted(&list, &[], taints)
+    } else {
+        selector.remove(BUILDS);
+        adjusted(&list, &[builds_taint()], &[])
+    };
+    let selector = if selector.is_empty() {
+        Value::Null
+    } else {
+        json!(selector)
+    };
+    set(&mut out, SELECTOR, selector);
+    set(&mut out, TOLERATIONS, json!(list));
+    let builds: Option<BTreeMap<String, Value>> = read_at(&out, "/builds")?;
+    if builds.is_some_and(|b| b.is_empty()) {
+        set(&mut out, "/builds", Value::Null);
+    }
+    if let Value::Object(values) = out {
+        Ok(values)
+    } else {
+        Ok(Map::new())
+    }
 }
 
 /// Whether pods with `lists` of tolerations may run on a node with `taints`.
@@ -258,15 +414,15 @@ mod tests {
         let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
         let team = taint("dedicated", "team", "NoExecute");
         let others = [role, gpu.clone(), team];
-        assert_eq!(with_reservation(&others, &own, false), others);
+        assert_eq!(taints_for(&others, &own, Use::All, false), others);
 
         let before = [own.clone(), gpu.clone()];
         assert_eq!(
-            with_reservation(&before, &own, true),
+            taints_for(&before, &own, Use::Chosen, false),
             before,
             "a node already reserved so keeps the order of its taints"
         );
-        assert_eq!(with_reservation(&before, &own, false), [gpu]);
+        assert_eq!(taints_for(&before, &own, Use::All, false), [gpu]);
     }
 
     #[test]
@@ -276,21 +432,105 @@ mod tests {
         let node = json!({"metadata": {"uid": "u"}, "spec": {"podCIDR": "10.0.0.0/24",
                           "taints": [soft]}});
         let read = slice::from_ref(&soft);
-        let reserved = with_reservation(read, &own, true);
-        let patched = apply_patch(&node, &taint_node(&node, &reserved).unwrap()).unwrap();
+        let reserved = taints_for(read, &own, Use::Chosen, false);
+        let patched = apply_patch(&node, &change_node(&node, &reserved, false).unwrap()).unwrap();
         assert_eq!(patched["spec"]["taints"], json!([soft, own]));
         assert_eq!(patched["spec"]["podCIDR"], "10.0.0.0/24");
 
-        let open = with_reservation(&reserved, &own, false);
-        let back = apply_patch(&patched, &taint_node(&patched, &open).unwrap()).unwrap();
+        let open = taints_for(&reserved, &own, Use::All, false);
+        let back = apply_patch(&patched, &change_node(&patched, &open, false).unwrap()).unwrap();
         assert_eq!(back, node);
-        assert_eq!(taint_node(&node, read), None, "nothing to write");
+        assert_eq!(change_node(&node, read, false), None, "nothing to write");
+    }
+
+    #[test]
+    fn a_node_for_builds_has_the_taint_and_the_label_of_the_guide_and_loses_both() {
+        let own = own_taint("vps-3", "u");
+        for labels in [json!(null), json!({"disk": "ssd"})] {
+            let mut node = json!({"metadata": {"uid": "u"}, "spec": {"taints": [own]}});
+            if !labels.is_null() {
+                node["metadata"]["labels"] = labels;
+            }
+            let taints = taints_for(slice::from_ref(&own), &own, Use::Builds, false);
+            assert_eq!(taints, [builds_taint()], "no longer for chosen services");
+            let patched = apply_patch(&node, &change_node(&node, &taints, true).unwrap()).unwrap();
+            assert_eq!(patched["metadata"]["labels"][BUILDS], "true");
+            assert_eq!(
+                patched["spec"]["taints"],
+                json!([{"key": BUILDS, "value": "true", "effect": "NoSchedule"}])
+            );
+            assert_eq!(change_node(&patched, &taints, true), None);
+
+            let open = taints_for(&taints, &own, Use::All, false);
+            let back = change_node(&patched, &open, false).unwrap();
+            let back = apply_patch(&patched, &back).unwrap();
+            assert_eq!(back["metadata"]["labels"].get(BUILDS), None);
+            assert_eq!(back["spec"].get("taints"), None);
+        }
+    }
+
+    #[test]
+    fn a_label_that_changed_since_refuses_the_patch() {
+        let node = json!({"metadata": {"uid": "u", "labels": {BUILDS: "true"}},
+                          "spec": {"taints": [builds_taint()]}});
+        let operations = change_node(&node, &[], false).unwrap();
+        let mut changed = node;
+        changed["metadata"]["labels"][BUILDS] = json!("later");
+        assert!(apply_patch(&changed, &operations).is_err());
+    }
+
+    #[test]
+    fn builds_are_sent_to_the_nodes_for_builds_and_every_other_value_stays() {
+        let taints = [builds_taint()];
+        for before in [
+            json!({}),
+            json!({"buildkitd": {"cacheSize": "20Gi"}}),
+            json!({"builds": {"nodeSelector": {"disk": "ssd"},
+                              "tolerations": [{"key": "spot", "operator": "Exists"}]}}),
+        ] {
+            let change = |values: &Value, on: Option<&[Taint]>| {
+                let values = serde_json::from_value(values.clone()).unwrap();
+                Value::Object(with_build_nodes(values, on).unwrap())
+            };
+            let on = change(&before, Some(&taints));
+            assert!(selects_build_nodes(on.pointer("/builds/nodeSelector")));
+            let list: Vec<Toleration> = read_at(&on, "/builds/tolerations").unwrap().unwrap();
+            assert!(admitted(&[list], &taints), "{on}");
+            assert_eq!(change(&on, Some(&taints)), on);
+            assert_eq!(change(&on, None), before);
+        }
+        assert!(!selects_build_nodes(None));
+        assert!(!selects_build_nodes(Some(&json!({"disk": "ssd"}))));
+    }
+
+    #[test]
+    fn a_label_that_builds_select_and_the_node_lacks_is_named() {
+        let selector = json!({"disk": "ssd", BUILDS: "true"});
+        let labels = |disk: &str| BTreeMap::from([("disk".to_owned(), disk.to_owned())]);
+        let missing = |disk| missing_build_label(Some(&selector), Some(&labels(disk)));
+        assert_eq!(missing("ssd"), None);
+        assert_eq!(missing("hdd").as_deref(), Some("disk=ssd"));
+        assert_eq!(
+            missing_build_label(Some(&selector), None).as_deref(),
+            Some("disk=ssd")
+        );
+        assert_eq!(missing_build_label(None, None), None);
+    }
+
+    #[test]
+    fn opening_a_node_for_builds_keeps_the_tolerations_for_taints_of_other_tools() {
+        let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
+        let before = json!({"builds": {"tolerations": [
+            {"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]}});
+        let values = serde_json::from_value(before.clone()).unwrap();
+        let on = with_build_nodes(values, Some(&[gpu, builds_taint()])).unwrap();
+        assert_eq!(Value::Object(with_build_nodes(on, None).unwrap()), before);
     }
 
     #[test]
     fn a_node_whose_spec_changed_refuses_the_patch() {
         let node = json!({"metadata": {"uid": "u"}, "spec": {}});
-        let operations = taint_node(&node, &[own_taint("vps-3", "u")]).unwrap();
+        let operations = change_node(&node, &[own_taint("vps-3", "u")], false).unwrap();
         let changed = json!({"metadata": {"uid": "u"}, "spec": {"unschedulable": true}});
         assert!(apply_patch(&changed, &operations).is_err());
     }

@@ -14,6 +14,31 @@ export interface ReservationForm {
   added: ReadonlySet<string>
 }
 
+export type Who = "all" | "chosen" | "builds"
+
+/** Who can use the server now. */
+export function whoNow({ builds, reserved }: Pick<Schemas.NodeView, "builds" | "reserved">): Who {
+  if (builds) return "builds"
+  return reserved ? "chosen" : "all"
+}
+
+/** Every build waits for a server for builds, and there is none. */
+export const buildsWait = (builds: Schemas.Reservation["builds"]) =>
+  builds?.only === true && builds.servers.length === 0
+
+/** The services that stay on a server for builds until they are placed again. */
+export const stayingHere = (services: Service[]) =>
+  services.filter((s) => s.here && s.fixed?.type !== "everywhere").map((s) => s.workload)
+
+/** The processors of the other servers that can't run what `node` builds. */
+export const otherArchitectures = (
+  node: Pick<Schemas.NodeView, "name" | "architecture">,
+  servers: Pick<Schemas.NodeView, "name" | "architecture">[],
+) =>
+  [...new Set(servers.map((s) => s.architecture))]
+    .filter((architecture) => architecture && architecture !== node.architecture)
+    .sort()
+
 /** The form as the server is now. One that is open starts with what runs on it ticked. */
 export function reservationForm(reserved: boolean, services: Service[]): ReservationForm {
   const ticked = services.filter((s) => s.allowed || (!reserved && s.here && !s.fixed))
@@ -97,8 +122,9 @@ export interface LabelRow {
 
 const isEmpty = ({ key, value }: LabelRow) => key === "" && value === ""
 
-/** The domains whose labels Kubernetes and its distributions write; the form does not show them. */
-const SYSTEM = /(^|\.)(kubernetes\.io|k8s\.io|k3s\.io|rke2\.io|cattle\.io)\//
+/** The domains whose labels Kubernetes and its distributions write, and that of the label for
+ * builds; the form does not show them. */
+const SYSTEM = /(^|\.)(kubernetes\.io|k8s\.io|k3s\.io|rke2\.io|cattle\.io|builder\.zeabur\.com)\//
 
 export type LabelProblem = "key" | "value" | "twice" | "system"
 
@@ -135,4 +161,26 @@ export function labelsElsewhere(
       .map(([key, value]) => [`${key}=${value}`, [key, value] as [string, string]]),
   )
   return [...found.values()].sort(([a], [b]) => a.localeCompare(b))
+}
+
+/** What to ask the server for, or nothing while the form says what is so already. */
+export function nextReservation({
+  who,
+  now,
+  builds,
+  services,
+  form,
+}: {
+  who: Who
+  now: Who
+  builds: Schemas.Reservation["builds"]
+  services: Service[] | undefined
+  form: ReservationForm | undefined
+}): Schemas.ReservationRequest | undefined {
+  // Zeabur Builder does not say what the servers say: the same choice again sets it.
+  const again = buildsWait(builds) || (now === "builds" && builds?.only === false)
+  if (who !== "chosen") return who !== now || again ? { type: who } : undefined
+  if (!services || !form) return undefined
+  if (now === "chosen" && !isChanged(services, form)) return undefined
+  return reservationRequest(services, form)
 }

@@ -107,7 +107,7 @@ use zeabur_kube::{ClusterError, ClusterExt as _, ClusterPod, DynamicObject, PodW
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{Health, ObjectReference, ResourceList};
 use zeabur_modules::Reading;
-use zeabur_plan::reservation::{own_taint, reserves};
+use zeabur_plan::reservation::{is_for_builds, own_taint, reserves};
 
 use crate::error::{ApiError, Problems, list_read, list_read_of_key};
 use crate::extract::Json;
@@ -413,9 +413,8 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
     let allocatable_map = status.and_then(|s| s.allocatable.as_ref()).or(capacity_map);
     let spec = node.spec.as_ref();
     let own = own_taint(&name, node.metadata.uid.as_deref().unwrap_or_default());
-    let reserved = spec
-        .and_then(|s| s.taints.as_ref())
-        .is_some_and(|taints| taints.iter().any(|t| reserves(t, &own)));
+    let taints = spec.and_then(|s| s.taints.as_deref()).unwrap_or_default();
+    let reserved = taints.iter().any(|t| reserves(t, &own));
     NodeView {
         id: format!("cluster/nodes/{name}"),
         origin: ObjectReference::complete("v1", "Node", None, &name),
@@ -424,17 +423,11 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
         readiness,
         conditions: generic.conditions,
         cordoned: spec.and_then(|s| s.unschedulable).unwrap_or(false),
-        taints: spec
-            .and_then(|s| s.taints.as_ref())
-            .into_iter()
-            .flatten()
-            .map(Taint::from)
-            .collect(),
+        taints: taints.iter().map(Taint::from).collect(),
         labels: node_labels::of_people(node.metadata.labels.as_ref()),
-        restricted: spec
-            .and_then(|s| s.taints.as_ref())
-            .is_some_and(|taints| taints.iter().any(zeabur_model::tolerations::restricts)),
+        restricted: taints.iter().any(zeabur_model::tolerations::restricts),
         reserved,
+        builds: is_for_builds(taints),
         internal_ip: status
             .and_then(|s| s.addresses.as_ref())
             .and_then(|a| a.iter().find(|a| a.type_ == "InternalIP"))

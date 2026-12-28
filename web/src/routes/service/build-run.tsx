@@ -46,7 +46,7 @@ const triggers = {
   manual: "builds.trigger.manual",
 } as const
 
-/** What started a run and how long it took. */
+/** What started a run, how long it took and its server. */
 export function useRunFacts(run: BuildRun): string[] {
   const t = useT()
   const now = useNow(1000, !!run.startedAt && !runFinished(run))
@@ -55,6 +55,7 @@ export function useRunFacts(run: BuildRun): string[] {
   return [
     trigger ? t(trigger) : undefined,
     ms === undefined ? undefined : t("builds.took", Math.round(ms / 1000)),
+    run.node ? t("builds.server", run.node) : undefined,
   ].filter((fact) => fact !== undefined)
 }
 

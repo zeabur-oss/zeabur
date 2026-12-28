@@ -17,6 +17,9 @@ pub const FIELD_MANAGER: &str = "zeabur";
 /// `kubectl`, is the person's, and an upgrade asks before it writes that field.
 pub const CATALOG_FIELD_MANAGER: &str = "zeabur-catalog";
 
+/// The field manager of the settings a person gives a cluster component.
+pub const SETTINGS_FIELD_MANAGER: &str = "zeabur-settings";
+
 /// Label on a namespace that makes it an Zeabur project. Adopting a namespace adds only this
 /// label; removing it (or Zeabur) leaves the namespace as it was.
 pub const LABEL_PROJECT: &str = "zeabur.com/project";

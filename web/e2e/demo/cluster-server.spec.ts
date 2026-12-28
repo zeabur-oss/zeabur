@@ -323,3 +323,49 @@ test("a disconnected server shows last measurements and unclassified services wh
   await expect(services).toContainText("needs more permissions")
   await expect(services).not.toContainText(/No project services|Only services from projects/)
 })
+
+test("without Zeabur Builder, a server can't be kept for builds", async ({ page }) => {
+  await page.goto("/cluster/servers/vps-3")
+  const answered = page.waitForResponse("**/nodes/vps-3/reservation")
+  await page.getByRole("button", { name: "Edit: Who can use it" }).click()
+  await answered
+  await expect(page.getByRole("radio", { name: /Only chosen services/ })).toBeVisible()
+  await expect(page.getByRole("radio", { name: /Only for builds/ })).toBeHidden()
+})
+
+test.describe("with Zeabur Builder", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_BUILDER: "1" } })
+
+  test("a server takes only builds until it is opened again", async ({ page }) => {
+    await page.goto("/cluster/servers/vps-3")
+    const settings = page.getByRole("region", { name: "Settings" })
+    const edit = settings.getByRole("button", { name: "Edit: Who can use it" })
+    const drawer = page.getByRole("dialog", { name: "Who can use vps-3" })
+    const review = page.getByRole("dialog", { name: "Changes to vps-3" })
+    await edit.click()
+    await drawer.getByRole("radio", { name: /Only for builds/ }).click()
+    await expect(drawer.getByRole("region", { name: "Services still running here" })).toContainText(
+      "analytics/alerts",
+    )
+    await drawer.getByRole("button", { name: "Review changes" }).click()
+    await expect(review).toContainText("Builds move to vps-3")
+    await expect(review).toContainText("starts without a cache")
+    await expect(review).toContainText("can't start again after")
+    await review.getByRole("button", { name: "Apply" }).click()
+    await expect(settings).toContainText("Only for builds")
+
+    await edit.click()
+    await expect(drawer.getByRole("button", { name: "Review changes" })).toBeDisabled()
+    await drawer.getByRole("radio", { name: /All services/ }).click()
+    await drawer.getByRole("button", { name: "Review changes" }).click()
+    await expect(review).toContainText("Services can start on vps-3 again")
+    await expect(review).toContainText("Builds can run on any server again")
+    await review.getByRole("button", { name: "Apply" }).click()
+    await expect(settings).toContainText("All services")
+  })
+
+  test("a build shows the server it runs on", async ({ page }) => {
+    await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
+    await expect(page.getByRole("main").getByText("on vps-2").first()).toBeVisible()
+  })
+})

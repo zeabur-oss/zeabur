@@ -20,6 +20,7 @@ use zeabur_model::WorkloadKind;
 use zeabur_model::node_match::usable_on;
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco};
 use zeabur_plan::json::read_at;
+use zeabur_plan::reservation::is_for_builds;
 use zeabur_plan::servers::{Server, ServerChoice, choice_of, goes_everywhere};
 
 use super::storage::persistent_volume;
@@ -48,7 +49,8 @@ pub struct ServiceServers {
     /// or is on several nodes, and when `errors` says that it is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_on: Option<String>,
-    /// The nodes, by name.
+    /// The nodes, by name. One that takes only builds is left out, unless the service runs there
+    /// or its choice names it.
     pub servers: Vec<ServiceServer>,
     /// What could not be read: its replicas, or the volumes that tell where its data is.
     pub errors: Vec<Status>,
@@ -218,6 +220,7 @@ pub(crate) async fn get(
             }
         })
         .collect();
+    leave_out_build_servers(&mut servers, &known, choice.as_ref());
     servers.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Json(ServiceServers {
         id: format!("projects/{project}/servers/{resource}/{name}"),
@@ -232,6 +235,25 @@ pub(crate) async fn get(
         servers,
         errors,
     }))
+}
+
+/// Leaves out the nodes that take only builds, except where the service runs or its choice names.
+fn leave_out_build_servers(
+    servers: &mut Vec<ServiceServer>,
+    known: &[Server],
+    choice: Option<&ServerChoice>,
+) {
+    let chosen = |name: &String| match choice {
+        Some(ServerChoice::All { reserved }) => reserved.contains(name),
+        Some(ServerChoice::Servers { servers, .. }) => servers.contains(name),
+        Some(ServerChoice::Labels { .. }) | None => false,
+    };
+    let for_builds: BTreeSet<&str> = known
+        .iter()
+        .filter(|s| is_for_builds(&s.taints))
+        .map(|s| s.name.as_str())
+        .collect();
+    servers.retain(|s| s.here || chosen(&s.name) || !for_builds.contains(s.name.as_str()));
 }
 
 /// The workloads whose pods run a service: itself, and those an operator made for a database.

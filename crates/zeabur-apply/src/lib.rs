@@ -285,6 +285,16 @@ pub fn body(write: &Write) -> WriteBody {
             field_manager: FieldManager::Zeabur,
             take,
         } if take.is_empty() => WriteBody::Apply(with_uid(body, uid.as_deref())),
+        // Settings someone made since the plan are not overwritten.
+        Write::Apply {
+            uid: None,
+            body,
+            field_manager: FieldManager::Settings,
+            ..
+        } => WriteBody::CreateAs {
+            field_manager: FieldManager::Settings.name(),
+            object: body.clone(),
+        },
         Write::Apply {
             uid,
             body,
@@ -293,7 +303,7 @@ pub fn body(write: &Write) -> WriteBody {
         } => WriteBody::ApplyAs {
             field_manager: field_manager.name(),
             object: with_uid(body, uid.as_deref()),
-            force: !take.is_empty(),
+            force: *field_manager == FieldManager::Settings || !take.is_empty(),
         },
         Write::EphemeralContainers { operations } => {
             WriteBody::EphemeralContainers(Value::Array(operations.clone()))

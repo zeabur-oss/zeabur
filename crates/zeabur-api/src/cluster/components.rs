@@ -78,7 +78,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{
@@ -135,7 +135,7 @@ use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::after;
+use crate::writes::{ClusterWrite, WriteTarget, after};
 
 #[expect(
     clippy::disallowed_types,
@@ -1336,6 +1336,83 @@ async fn loses_agent(cluster: &dyn Cluster, release: &ComponentRelease) -> Resul
             .and_then(|a| a.get("helm.sh/resource-policy"))
             .is_none_or(|policy| policy != "keep")
     }))
+}
+
+/// The write that gives the installed component `id` the settings `edit` makes of those of chart
+/// release `release`, as the components page writes them; `None` when they are the same. It
+/// installs and upgrades nothing.
+///
+/// # Errors
+///
+/// The refusal of anyone but a cluster administrator, and what `edit` refuses.
+pub(super) async fn component_settings(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    id: &str,
+    release: &str,
+    edit: impl FnOnce(Map<String, ChartValue>) -> Result<Map<String, ChartValue>, ApiError>,
+) -> Result<Option<ClusterWrite>, ApiError> {
+    require_admin(cluster, WHAT, WHY).await?;
+    let world = World::read(state, cluster).await?;
+    let mut request = ComponentRequest {
+        action: ComponentAction::Install,
+        values: Values::new(),
+        settings_versions: BTreeMap::new(),
+        take_over: Vec::new(),
+    };
+    let now = world.plan(cluster, id, &request, None).await?;
+    let unknown = || {
+        ApiError::from(Problem::new(
+            Kind::Invalid,
+            format!("The catalog has no chart release {release} of {id}."),
+        ))
+    };
+    let settings = (now.view.releases.iter())
+        .find(|s| s.component == id && s.release == release)
+        .ok_or_else(unknown)?;
+    let layer = edit(settings.layer.clone())?;
+    if layer == settings.layer {
+        return Ok(None);
+    }
+    request
+        .settings_versions
+        .insert(format!("{id}/{release}"), settings.settings_version.clone());
+    request
+        .values
+        .entry(id.to_owned())
+        .or_default()
+        .releases
+        .insert(release.to_owned(), layer);
+    let Planned {
+        mut plan, reads, ..
+    } = world.plan(cluster, id, &request, None).await?;
+    settings::guard(&mut plan, &reads);
+    let write = (plan.steps.into_iter())
+        .filter(|s| s.component == id && s.release == release)
+        .flat_map(|s| s.writes)
+        .find(|w| w.op == Op::ApplySettings)
+        .ok_or_else(unknown)?;
+    let place = write.place.as_ref().ok_or_else(unknown)?;
+    let at = target(&place.resource, place.namespace.as_deref(), &place.name);
+    let before = read(cluster, &at).await?.map(|object| json!(object));
+    let after = json!(write.object);
+    Ok(Some(ClusterWrite::new(
+        WriteTarget {
+            api_version: at.api_version,
+            kind: at.kind,
+            plural: at.plural,
+            namespace: at.namespace,
+            name: at.name,
+        },
+        zeabur_plan::Write::Apply {
+            uid: write.object.metadata.uid.clone(),
+            body: after.clone(),
+            field_manager: zeabur_plan::FieldManager::Settings,
+            take: Vec::new(),
+        },
+        before.as_ref(),
+        Some(&after),
+    )))
 }
 
 /// The value at `path` that helm-controller gives Helm for release `name`. The `HelmChartConfig`
