@@ -1154,6 +1154,9 @@ export const zhCN: Messages = {
   "builds.earlierLines": (count) => `前面还有 ${count} 行，可在原始日志中查看。`,
   "builds.rawLog": "原始日志",
   "builds.hideRawLog": "收起原始日志",
+  "builds.reason.ModelKeyMissing": "请联系管理员，给这个项目的 AI 构建工具配置模型密钥。",
+  "builds.reason.ModelFailed":
+    "模型服务请求失败。请查看下方的服务商回复，并联系管理员检查模型配置。",
   "builds.reason.PlanFailed":
     "无法判断这个项目的构建方式。上传项目的源代码，或在项目中添加 Dockerfile。",
   "builds.reason.SourceFailed": "无法获取源代码。确认仓库地址、分支和访问权限，然后重新构建。",
@@ -1450,9 +1453,11 @@ export const zhCN: Messages = {
   "history.denied": "你没有查看此项目可用性历史记录的权限。",
   "history.unavailable": "暂时无法获取可用性历史记录，请稍后重试。",
   "history.empty": "这段时间没有检查结果，请换一个时间范围。",
-  "tools.disabled": "管理员已停用 kubectl 终端。你仍可在容器中打开终端。",
-  "tools.denied": "你没有在这里使用 kubectl 终端的权限。",
-  "tools.unavailable": "现在无法打开 kubectl 终端，请稍后重试。",
+  "tools.off": "kubectl 终端已停用",
+  "tools.askAdmin": "需要时请联系集群管理员启用。",
+  "tools.offAdmin": "kubectl 和服务器终端已停用",
+  "tools.turnOn": "把 Helm 配置中的 ownAccess.terminals 改为 true，即可重新启用。",
+  "tools.denied": "你没有在这里使用 kubectl 终端的权限",
   "logs.queryRejected": "日志存储服务拒绝了这次查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
@@ -4147,6 +4152,8 @@ export const zhCN: Messages = {
     `跳过 cap_add（${capabilities}）：服务不能获得更多 Linux capability。`,
   "add.composeFinding.dockerSocket": (source) =>
     `不会挂载 ${source}：Docker socket 能控制整台服务器，而且服务器不一定运行 Docker。`,
+  "add.composeFinding.ambiguous": (variable, services) =>
+    `无法确定 ${variable} 指向哪个服务，可能是 ${services}。导入时会保留原值，请确认连接目标。`,
   "add.composeFinding.tmpfs": (target) =>
     `服务启动时不会在 ${target} 挂载独立的临时文件夹。写到这里的文件会保存在容器自己的文件系统中。`,
   "add.composeFinding.hostPath": (source, target) =>
@@ -4197,6 +4204,7 @@ export const zhCN: Messages = {
   "add.source": "来源",
   "add.source.github": "GitHub",
   "add.source.url": "Git 地址",
+  "add.githubUnread": "仓库列表加载失败。可以直接填写 Git 地址，或稍后重试。",
   "add.githubSearch": "搜索仓库",
   "add.githubEmpty": "没有匹配的仓库。",
   "add.githubListed": (date) =>

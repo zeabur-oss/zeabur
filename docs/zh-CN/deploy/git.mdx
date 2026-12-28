@@ -35,6 +35,8 @@ GitHub Actions 可以替你构建镜像，不必升级服务器或另外买编�
 
   应用变更后，表单会切换为 GitHub 仓库列表。这些步骤需要修改 `builder-system` 中的机密变量和配置文件，通常只有集群管理员有此权限。其他成员会看到“要直接选择 GitHub 仓库，请集群管理员把 GitHub 开放给这个项目。”
 
+如果仓库列表一直没加载出来，可以直接输入 Git 地址。稍后即使加载成功，已经填写的地址也不会被覆盖。
+
 不使用 GitHub 时，如果页面上有**来源**，就选择 **Git 地址**，再在**仓库**中填写 HTTPS 或 SSH 地址，例如 `https://gitlab.com/acme/web`。如果填写的是已向项目开放的 GitHub 仓库地址，仍会通过 GitHub App 读取。
 
 ![从 GitHub 部署，来源为 GitHub，通过搜索选择仓库，访问方式显示通过集群的 GitHub App 读取](../images/shots/git-github.avif)
@@ -102,6 +104,8 @@ GitHub 上的公开仓库，Zeabur 开源版会自行决定如何构建：有 Do
 </Steps>
 
 ## 确认结果
+
+Deployment 的 `zeabur.com/builds` 注解记录了每个容器选用的 Build。即使后来另一个 Build 向同一仓库推送了摘要相同的镜像，服务也会沿用你选的 Build。在**部署记录**和服务设置中都能看到它最近一次构建的报错。构建成功后，Keel 需要一点时间来替换占位镜像，可以等两分钟再检查。
 
 在**部署记录**中确认已有成功构建的镜像，再到**概览**确认服务就绪。如果开启了公开域名，到**网络**打开网址，确认能看到应用。
 
@@ -190,6 +194,7 @@ metadata:
     app.kubernetes.io/name: web
   annotations:
     keel.sh/policy: force
+    zeabur.com/builds: '{"web":"web"}'
 spec:
   replicas: 1
   selector:

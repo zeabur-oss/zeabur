@@ -1,6 +1,6 @@
 import TerminalIcon from "~icons/ph/terminal"
 
-import { useOpening, useOpenTerminal, useServerShell } from "@/components/open-terminal"
+import { useOpening, useOpenTerminal, useClusterTools } from "@/components/open-terminal"
 import { useT } from "@/i18n"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -18,8 +18,8 @@ export function ServerTerminal({
   const t = useT()
   const open = useOpenTerminal()
   const opening = useOpening("server", server)
-  const { ready } = useServerShell()
-  if (!ready) return null
+  const { serverReady } = useClusterTools()
+  if (!serverReady) return null
   return (
     <Tooltip content={t("nodeShell.action")}>
       <Button

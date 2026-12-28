@@ -13,14 +13,7 @@ import { useI18n, useT, type Translate } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { listItems } from "@/lib/status"
 import { applyPlan } from "@/model/apply"
-import {
-  buildErrors,
-  branchOf,
-  runsOf,
-  type Build,
-  type BuildChoice,
-  type BuildRun,
-} from "@/model/builds"
+import { buildErrors, branchOf, type Build, type BuildChoice, type BuildRun } from "@/model/builds"
 import type { Service } from "@/model/service"
 import { phaseWord } from "@/routes/service/build-run"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -134,7 +127,11 @@ function Sources({
                   {runs ? (
                     <>
                       <br />
-                      <LastRun run={runsOf(runs, build)[0]} />
+                      {build.awaitingUpload ? (
+                        t("builds.word.waitingUpload")
+                      ) : (
+                        <LastRun run={runs.find((r) => r.name === build.currentRun)} />
+                      )}
                     </>
                   ) : null}
                 </span>

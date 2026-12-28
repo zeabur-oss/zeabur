@@ -273,8 +273,17 @@ async fn removing_the_tools_binding_stops_new_tools_on_the_same_server() {
     let terminals = terminals().await;
     let app = with_terminals(&sandbox, &terminals, WAIT);
     let path = format!("/api/v1/projects/{}/tools", sandbox.namespace());
-    let (_, before) = send(&app, "GET", &path, None).await;
-    assert_eq!(before["available"], true, "{before}");
+    let (_, applied) =
+        plan_and_apply(&app, sandbox.namespace(), json!({"op": "clusterTools"})).await;
+    let name = applied
+        .pointer("/applied/0/target/name")
+        .and_then(Value::as_str)
+        .unwrap();
+    let before = answered(&app, &path, WAIT, |t| {
+        t.pointer("/pods/0/ready") == Some(&Value::Bool(true))
+    })
+    .await;
+    assert_eq!(before.get("available"), Some(&Value::Bool(true)));
     terminals
         .admin_api::<RoleBinding>()
         .delete(PERSON, &kube::api::DeleteParams::default())
@@ -292,6 +301,29 @@ async fn removing_the_tools_binding_stops_new_tools_on_the_same_server() {
             }
         },
     )
+    .await;
+
+    // Shorten the existing deadline so it expires before the container's sleep ends.
+    let pods = terminals.admin_api::<Pod>();
+    let pod = pods.get(name).await.unwrap();
+    assert_eq!(pod.spec.unwrap().active_deadline_seconds, Some(1800));
+    pods.patch(
+        name,
+        &kube::api::PatchParams::default(),
+        &kube::api::Patch::Merge(json!({"spec": {"activeDeadlineSeconds": 5}})),
+    )
+    .await
+    .unwrap();
+    until("the tools pod deadline after removal", WAIT, async || {
+        let status = pods.get(name).await.unwrap().status.unwrap();
+        if status.phase.as_deref() == Some("Failed")
+            && status.reason.as_deref() == Some("DeadlineExceeded")
+        {
+            Ok(())
+        } else {
+            Err(format!("{status:?}"))
+        }
+    })
     .await;
 }
 

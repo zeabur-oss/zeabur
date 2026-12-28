@@ -81,7 +81,7 @@ function useDeploymentWords(
   const words = useReleaseWords()
   return (release: Schemas.WorkloadRelease): string => {
     const run = release.images.flatMap(
-      (image) => madeBy(image, builds.candidates, builds.runs, repositories) ?? [],
+      (image) => madeBy(image, builds.candidates, builds.runs, repositories, builds.chosen) ?? [],
     )[0]
     const changed = release.changed ?? []
     const image = changed.find(({ key }) => key === "release.changed.image")
