@@ -35,7 +35,7 @@
 //!
 //! # Connected apps
 //!
-//! An app that members sign in to is an `OAuthClient` ([`apps`]). Only a cluster administrator
+//! An app that members sign in to is an `OAuthClient`. Only a cluster administrator
 //! reads or changes them. The clients of Zeabur itself and of kubectl do not change here.
 //!
 //! # Labels and last use

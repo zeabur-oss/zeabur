@@ -65,7 +65,10 @@ function useAppForm(
   }
   const review = () => {
     setTried(true)
-    const addresses = form.addresses.filter(({ value }) => value)
+    // Without empty lines, and with each address once.
+    const addresses = form.addresses.filter(
+      ({ value }, index, all) => value && all.findIndex((row) => row.value === value) === index,
+    )
     if (!validAppName(form.name) || (addresses.length === 0 && form.addresses.length > 0)) return
     setForm({ ...form, addresses })
     setReviewing(true)

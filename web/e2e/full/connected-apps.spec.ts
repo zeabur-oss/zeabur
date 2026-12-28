@@ -78,7 +78,9 @@ test("a connected app signs a person in, and no longer does once disconnected", 
   await test.step("connect the app", async () => {
     await signInAdmin(page, adminLink)
     await page.goto("/members/apps")
-    await expect(page.getByRole("region", { name: "Used by Zeabur" })).toContainText("kubectl")
+    await expect(page.getByRole("region", { name: "Used by Zeabur" })).toContainText(
+      "zeabur.localhost",
+    )
     await page.getByRole("button", { name: "Connect app" }).click()
     const form = page.getByRole("dialog", { name: "Connect an app" })
     await form.getByRole("textbox", { name: "App name" }).fill("E2E app")
