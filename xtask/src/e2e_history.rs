@@ -243,6 +243,13 @@ pub(crate) fn run() -> Result<(), String> {
     result.and(restored)
 }
 
+fn seconds() -> Result<u64, String> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_secs())
+        .map_err(|e| e.to_string())
+}
+
 fn upgrade(values: &[&str]) -> Result<(), String> {
     dev("helm", INSTALL)
         .args([
@@ -287,6 +294,7 @@ impl Canary {
     fn prepare(&self) -> Result<(), String> {
         self.a.prepare(&self.b)?;
         self.b.prepare(&self.a)?;
+        let created = seconds()?;
         create(&spoofer(&self.a.name, &self.b.name, &self.spoof))?;
         let forged = forged_line(&self.b.name, &self.spoof);
         writer(
@@ -322,11 +330,22 @@ impl Canary {
             ])
             .quiet()?;
         ready("observability", name)?;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_secs();
-        let at = (now / 300 * 300 - 10) * 1000;
+        // Zeabur leaves out a point whose window starts before the project: five minutes and two
+        // more for uptime history.
+        let point = (created + 420).next_multiple_of(300);
+        wait_for(
+            "a five-minute step that starts after the projects were created",
+            Duration::from_secs(780),
+            || {
+                let left = point.saturating_sub(seconds()?);
+                if left == 0 {
+                    Ok(())
+                } else {
+                    Err(format!("{left}s left"))
+                }
+            },
+        )?;
+        let at = (point - 10) * 1000;
         let samples = |memory: &str| self.a.samples(at, memory) + &self.b.samples(at, memory);
         kubectl()
             .args([
