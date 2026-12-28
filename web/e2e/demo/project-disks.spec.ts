@@ -51,13 +51,13 @@ test("a disk whose backups can't be restored is deleted with the offer to back u
     "Its last backup is from",
   )
   const ran = await deletionOf({})
-  await expect(ran).toContainText(/Its last backup ended .* Can't tell whether it can still be/)
+  await expect(ran).toContainText(/Its last backup ended .* No disk restore point is listed/)
   await expect(ran.getByRole("button", { name: "Back up first" })).toBeVisible()
   const none = await deletionOf({ points: [], backedUp: false })
   await expect(none).toContainText("This disk has no backup.")
   await expect(none.getByRole("button", { name: "Back up first" })).toBeVisible()
   await expect(await deletionOf({ state: "unknown", points: [] })).toContainText(
-    "Can't tell whether this disk has a backup",
+    "Disk backup records unavailable",
   )
 })
 

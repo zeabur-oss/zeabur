@@ -5,7 +5,7 @@ import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 import WarningIcon from "~icons/ph/warning"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { namespaceQuery, volumeRestoresQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CoverageRow, ObjectName, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
@@ -68,14 +68,16 @@ export function VolumeBackups({
   mounts?: Record<string, Schemas.Mount>
 }) {
   const t = useT()
-  const data = useBackups(project).data
-  if (!data || claims.length === 0) return null
+  const read = reading(useBackups(project))
+  if (claims.length === 0 || read.state === "loading") return null
+  if (read.state === "failed") return <Problem error={read.error} />
+  const { data } = read
   const state = k8upState(data)
   const k8up = k8upOf(data)?.component
   const rows = data.coverage.filter(
     (c) => c.target.kind === "volume" && claims.includes(c.target.name),
   )
-  const inProject = rows.some((r) => r.scheduledBy.some((s) => s.startsWith("velero:")))
+  const inProject = rows.filter((r) => r.projectCopy).map((r) => r.target.name)
   return (
     // The service can mount a volume that does not exist: then nothing goes under the title.
     <section
@@ -106,9 +108,9 @@ export function VolumeBackups({
             ))}
           </ul>
         ) : null}
-        {inProject ? (
+        {inProject.length > 0 ? (
           <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-            {t("backups.volume.inProject")}
+            {t("backups.volume.inProject", t("common.list", inProject))}
           </p>
         ) : null}
         {state === "not-installed" ? (

@@ -54,7 +54,7 @@ pub struct ProjectBackups {
     /// One row per claim, then per database, then the namespace. A database's claims have no
     /// row of their own: they are backed up with the database.
     pub coverage: Vec<Coverage>,
-    /// Claims and databases no active schedule covers.
+    /// Volumes and databases without a known active schedule.
     pub unscheduled: Vec<Target>,
     /// Every schedule that covers something of the project.
     pub schedules: Vec<Schedule>,
@@ -402,9 +402,8 @@ async fn volumes(
 }
 
 /// Backups of a project: which claims, databases and the namespace a schedule covers, and how
-/// the latest backups went, from every backup provider this build has (K8up, Velero,
-/// CloudNativePG), read as the person. Outcomes are as each provider reports them; Zeabur does
-/// not test restores.
+/// the latest runs went, read as the person. A schedule describes what was requested.
+/// A snapshot or operator result is separate evidence. Zeabur does not test restores.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/backups", tag = "projects",
     operation_id = "getProjectBackups",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),

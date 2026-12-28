@@ -136,9 +136,13 @@ fn may_hold(read: &Read, name: &str, targets: Vec<Target>) -> Unread {
     }
 }
 
-/// How a backup in `phase` went.
-pub(crate) const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
-    match phase {
+/// A finished backup can still have errors. `status.progress` is no evidence: it can be stale.
+fn backup_outcome(backup: &Backup) -> Outcome {
+    let status = backup.status.as_ref();
+    match status.and_then(|s| s.phase.as_ref()) {
+        Some(BackupPhase::Completed) if status.and_then(|s| s.errors).unwrap_or_default() > 0 => {
+            Outcome::PartiallyFailed
+        }
         Some(BackupPhase::Completed) => Outcome::Succeeded,
         Some(BackupPhase::PartiallyFailed) => Outcome::PartiallyFailed,
         Some(BackupPhase::Failed | BackupPhase::FailedValidation) => Outcome::Failed,
@@ -155,10 +159,6 @@ pub(crate) const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
         | None => Outcome::Running,
         Some(BackupPhase::Deleting) => Outcome::Unknown,
     }
-}
-
-fn backup_outcome(backup: &Backup) -> Outcome {
-    outcome(backup.status.as_ref().and_then(|s| s.phase.as_ref()))
 }
 
 /// Whether one of `backups` holds the project `namespace` and is in its store. A backup that does

@@ -20,17 +20,13 @@ import {
   mainSchedule,
   otherSchedules,
   scheduleForm,
+  scopeWords,
   scheduleSetup,
 } from "@/model/cluster-backups"
 import { BackupCoverage } from "@/routes/cluster/backup-coverage"
 import { LocationEditor, LocationView } from "@/routes/cluster/backup-location"
 import type { OnPlan } from "@/routes/cluster/backup-plan"
-import {
-  ScheduleDestination,
-  ScheduleEditor,
-  ScheduleRows,
-  useScope,
-} from "@/routes/cluster/backup-schedule"
+import { ScheduleDestination, ScheduleEditor, ScheduleRows } from "@/routes/cluster/backup-schedule"
 import { S3DestinationRows } from "@/routes/cluster/s3-destinations"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -103,7 +99,6 @@ function Row({
 /** When it runs, how long it keeps them and what it covers, in one line. */
 function ScheduleLine({ schedule }: { schedule: Schemas.VeleroSchedule }) {
   const t = useT()
-  const scope = useScope()
   return (
     <>
       <Schedule cron={schedule.cron} />
@@ -111,9 +106,7 @@ function ScheduleLine({ schedule }: { schedule: Schemas.VeleroSchedule }) {
         "",
         schedule.paused ? t("backups.paused") : undefined,
         schedule.keepDays ? t("dbBackups.keepsDays", schedule.keepDays) : undefined,
-        schedule.namespaces.length === 0
-          ? t("clusterBackups.settings.allProjects")
-          : scope(schedule.namespaces),
+        scopeWords(t, schedule, t("clusterBackups.settings.allProjects")),
       ]
         .filter((part) => part !== undefined)
         .join(t("common.sep"))}
@@ -301,13 +294,9 @@ function LocationRows({ data, gate, onEdit }: SettingsProps) {
   )
 }
 
-/** Why it fails, else where it is. */
-function locationState(
-  location: Schemas.VeleroLocation,
-  badge?: { health: string; label: string },
-) {
+/** The storage address when the location could be read. */
+function locationState(location: Schemas.VeleroLocation) {
   if (location.error) return reasonOf(location.error)
-  if (badge && badge.health !== "ok") return badge.label
   return location.prefix ? `${location.bucket}/${location.prefix}` : location.bucket
 }
 
@@ -322,12 +311,18 @@ function LocationRow({
 }) {
   const t = useT()
   const badge = location.error ? undefined : locationBadge(t, location)
-  const state = locationState(location, badge)
+  const state = locationState(location)
   return (
     <Row
       lead={<StatusDot health={badge?.health ?? "fail"} />}
       title={<span translate="no">{locationName(data, location)}</span>}
-      sub={[t("clusterBackups.location"), state].filter(Boolean).join(t("common.sep"))}
+      sub={[
+        t("clusterBackups.location"),
+        state,
+        badge && badge.health !== "ok" ? badge.label : undefined,
+      ]
+        .filter(Boolean)
+        .join(t("common.sep"))}
     >
       {onEdit ? (
         <Button size="sm" variant="secondary" onClick={onEdit}>

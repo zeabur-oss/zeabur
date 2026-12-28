@@ -1702,8 +1702,9 @@ mod tests {
         let run = |name: &str, phase: &str, day: u8| {
             object(json!({
                 "apiVersion": "velero.io/v1", "kind": "Backup",
-                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
-                "spec": {"includedNamespaces": ["*"], "excludedNamespaces": ["blog"]},
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4",
+                    "labels": {"velero.io/schedule-name":"weekly"}},
+                "spec": {"storageLocation":"archive","includedNamespaces": ["*"], "excludedNamespaces": ["blog"]},
                 "status": {"phase": phase,
                            "startTimestamp": format!("2026-12-{day:02}T03:00:00Z"),
                            "completionTimestamp": format!("2026-12-{day:02}T03:05:00Z")}
@@ -1742,6 +1743,8 @@ mod tests {
         let [blog, shop] = [&found["items"][0], &found["items"][1]];
         assert_eq!(blog["points"], json!([]), "left out of every backup");
         assert_eq!(shop["restorableTo"], "2026-12-03T03:05:00Z", "{shop}");
+        assert_eq!(shop["points"][0]["location"], "archive");
+        assert_eq!(shop["points"][0]["schedule"], "weekly");
         let points: Vec<&str> = shop["points"]
             .as_array()
             .unwrap()

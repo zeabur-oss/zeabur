@@ -16,6 +16,19 @@ describe("how backups stand", () => {
     })
   })
 
+  test("a missing run result does not repeat the headline", () => {
+    const db = database({
+      backups: {
+        ready: true,
+        schedules: [],
+        runs: [{ name: "nightly", provider: "S3", targets: [], outcome: "unknown" }],
+        standing: { state: "unknown" },
+      },
+    })
+    const { headline, outlook } = backupStanding(t, db, (at) => at)
+    expect(outlook).not.toBe(headline)
+  })
+
   test("backups that fail still say how far back the data can come", () => {
     expect(words({ state: "failing", restorableTo: "monday" })).toEqual({
       tone: "warn",
@@ -76,7 +89,7 @@ describe("the trouble with the last backup", () => {
       },
     })
     expect(backupTrouble(db)).toEqual({ as: "standing" })
-    expect(backupStanding(t, db, (at) => at).outlook).toBe("dbBackups.unknown")
+    expect(backupStanding(t, db, (at) => at).outlook).toBe("dbBackups.scheduleUnknown")
   })
 
   test("is one that did not finish, since its start", () => {

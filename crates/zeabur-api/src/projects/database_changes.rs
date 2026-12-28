@@ -169,7 +169,10 @@ async fn find_backed_up(
     engine: Engine,
     name: &str,
 ) -> Result<Database, ApiError> {
-    let database = find(cluster, project, engine, name).await?;
+    let (database, error) = find_with_backups(cluster, project, engine, name).await?;
+    if let Some(status) = error {
+        return Err(unread(status));
+    }
     if !database.backups.errors.is_empty() {
         return Err(refused(format!(
             "Zeabur could not read the backups of database {name}, so it does not change them."
