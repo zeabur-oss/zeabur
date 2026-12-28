@@ -4,14 +4,17 @@ import type { Schemas } from "@/api/client"
 import {
   add,
   addable,
+  buildsWait,
   isChanged,
   isTicked,
   labelChange,
   labelProblem,
   labelsElsewhere,
   listed,
+  otherArchitectures,
   reservationForm,
   reservationRequest,
+  stayingHere,
   tick,
   allowAll,
   validKey,
@@ -30,6 +33,34 @@ const service = (
 const helm = { type: "tool", tool: "Helm" } as const
 
 const names = (services: Schemas.ReservationService[]) => services.map((s) => s.workload.name)
+
+describe("a server for builds", () => {
+  it("lists the services that still run there", () => {
+    const services = [
+      service("api", { here: true }),
+      service("agent", { here: true, fixed: { type: "everywhere" } }),
+      service("elsewhere"),
+    ]
+    expect(stayingHere(services).map((s) => s.name)).toEqual(["api"])
+  })
+
+  it("names the processors its images don't run on", () => {
+    const [own, same, other] = [
+      { name: "vps-1", architecture: "arm64" },
+      { name: "vps-2", architecture: "arm64" },
+      { name: "vps-3", architecture: "amd64" },
+    ] as const
+    expect(otherArchitectures(own, [own, same, other])).toEqual(["amd64"])
+    expect(otherArchitectures(own, [own, same])).toEqual([])
+  })
+
+  it("has builds wait only while none is left for them", () => {
+    expect(buildsWait({ only: true, servers: [] })).toBe(true)
+    expect(buildsWait({ only: true, servers: ["vps-1"] })).toBe(false)
+    expect(buildsWait({ only: false, servers: [] })).toBe(false)
+    expect(buildsWait(undefined)).toBe(false)
+  })
+})
 
 describe("who can use a server", () => {
   it("clears and selects the whole list, except what another tool writes", () => {

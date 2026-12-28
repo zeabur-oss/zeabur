@@ -1,4 +1,5 @@
-//! Reserving a node for chosen services, and the labels of a node, against an in-memory cluster.
+//! Keeping a node for chosen services or for builds, and the labels of a node, against an
+//! in-memory cluster.
 
 #[cfg(test)]
 mod tests {
@@ -549,6 +550,269 @@ mod tests {
             let (status, body) = send(&app, "POST", &path, Some(&body)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         }
+    }
+
+    const TAINT: &str = "builder.zeabur.com/builds";
+
+    /// The same cluster with Zeabur Builder, installed from the components page with these
+    /// settings.
+    fn with_builder(settings: &Value) -> MemoryCluster {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.version = "v1.37.2+k3s1".to_owned();
+            for (resource, kind) in [
+                ("helmcharts", "HelmChart"),
+                ("helmchartconfigs", "HelmChartConfig"),
+            ] {
+                s.served.push(ServedResource::readable(
+                    "helm.cattle.io",
+                    "v1",
+                    resource,
+                    kind,
+                    true,
+                ));
+            }
+            s.served.push(ServedResource::readable(
+                "apiextensions.k8s.io",
+                "v1",
+                "customresourcedefinitions",
+                "CustomResourceDefinition",
+                false,
+            ));
+            let labels = json!({"app.kubernetes.io/managed-by": "zeabur",
+                                "catalog.zeabur.com/component": "zeabur-builder"});
+            s.dynamic.extend(
+                [
+                    json!({"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+                           "metadata": {"name": "traefik", "namespace": "kube-system"},
+                           "spec": {"chart": "traefik"}}),
+                    json!({"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+                           "metadata": {"name": "builder", "namespace": "kube-system",
+                                        "uid": "hc", "labels": labels},
+                           "spec": {"targetNamespace": "builder-system"}}),
+                    json!({"apiVersion": "helm.cattle.io/v1", "kind": "HelmChartConfig",
+                           "metadata": {"name": "builder", "namespace": "kube-system",
+                                        "uid": "hcc", "resourceVersion": "5", "labels": labels},
+                           "spec": {"failurePolicy": "retry", "values": settings}}),
+                    json!({"apiVersion": "apiextensions.k8s.io/v1",
+                           "kind": "CustomResourceDefinition",
+                           "metadata": {"name": "helmchartconfigs.helm.cattle.io"},
+                           "spec": {"group": "helm.cattle.io", "scope": "Namespaced",
+                               "names": {"kind": "HelmChartConfig", "plural": "helmchartconfigs"},
+                               "versions": [{"name": "v1", "served": true, "storage": true,
+                                   "schema": {"openAPIV3Schema": {"type": "object", "properties":
+                                       {"spec": {"type": "object", "properties": {"values":
+                                           {"x-kubernetes-preserve-unknown-fields": true}}}}}}}]}}),
+                ]
+                .map(read::<DynamicObject>),
+            );
+        });
+        cluster
+    }
+
+    fn settings(cluster: &MemoryCluster) -> Value {
+        let found = cluster.inspect(|s| {
+            let config = s.dynamic.iter().find(|o| {
+                o.types
+                    .as_ref()
+                    .is_some_and(|t| t.kind == "HelmChartConfig")
+                    && o.metadata.name.as_deref() == Some("builder")
+            });
+            config.unwrap().data["spec"]["values"].clone()
+        });
+        found.unwrap()
+    }
+
+    fn label(cluster: &MemoryCluster) -> Option<String> {
+        cluster
+            .inspect(|s| {
+                let labels = s.nodes.last().unwrap().metadata.labels.as_ref();
+                labels.unwrap().get(TAINT).cloned()
+            })
+            .flatten()
+    }
+
+    #[tokio::test]
+    async fn a_node_for_builds_takes_every_build_and_no_service_until_it_is_opened() {
+        let cached = json!({"buildkitd": {"cacheSize": "20Gi"}});
+        let cluster = with_builder(&cached);
+        let app = app(&cluster);
+        assert_eq!(
+            get(&app).await["builds"],
+            json!({"servers": [], "only": false})
+        );
+
+        let plan = reserve(&app, json!({"type": "builds"})).await;
+        assert_eq!(
+            written(&plan),
+            ["Node/vps-3", "HelmChartConfig/builder"],
+            "the node is ready before builds are sent there"
+        );
+        assert_eq!(plan["buildsMove"], true);
+        assert_eq!(plan["replaced"], json!([]));
+        assert_eq!(plan["system"][0]["name"], "agent");
+        assert_eq!(
+            taints(&cluster),
+            json!([{"key": TAINT, "value": "true", "effect": "NoSchedule"}])
+        );
+        assert_eq!(label(&cluster).as_deref(), Some("true"));
+        assert_eq!(
+            settings(&cluster),
+            json!({"buildkitd": {"cacheSize": "20Gi"},
+                   "builds": {"nodeSelector": {TAINT: "true"},
+                              "tolerations": [{"key": TAINT, "operator": "Equal",
+                                               "value": "true"}]}})
+        );
+        let now = get(&app).await;
+        assert_eq!(now["builds"], json!({"servers": ["vps-3"], "only": true}));
+        assert_eq!(now["others"], json!([]));
+        let (_, nodes) = send(&app, "GET", "/api/v1/cluster/nodes", None).await;
+        assert_eq!(nodes["items"][1]["builds"], true);
+        assert_eq!(nodes["items"][1]["labels"], json!({"disk": "hdd"}));
+        let again = self::plan(&app, json!({"type": "builds"})).await;
+        assert_eq!(written(&again), Vec::<String>::new());
+
+        let plan = reserve(&app, json!({"type": "all"})).await;
+        assert_eq!(
+            written(&plan),
+            ["HelmChartConfig/builder", "Node/vps-3"],
+            "no build waits for a node that is gone"
+        );
+        assert_eq!(settings(&cluster), cached);
+        assert_eq!(taints(&cluster), Value::Null);
+        assert_eq!(label(&cluster), None);
+    }
+
+    #[tokio::test]
+    async fn builds_stay_on_the_other_nodes_for_builds_when_one_is_opened() {
+        let cluster = with_builder(&json!({}));
+        let app = app(&cluster);
+        reserve(&app, json!({"type": "builds"})).await;
+        let other = "/api/v1/cluster/nodes/vps-1/reservation";
+        let (_, plan) = send(
+            &app,
+            "POST",
+            &format!("{other}/plan"),
+            Some(&json!({"type": "builds"})),
+        )
+        .await;
+        assert_eq!(written(&plan), ["Node/vps-1"], "builds go there already");
+        let body = json!({"writes": plan["writes"]});
+        send(&app, "POST", &format!("{other}/apply"), Some(&body)).await;
+
+        let request = json!({"type": "chosen", "services": [service("Deployment", "api")]});
+        let plan = reserve(&app, request).await;
+        assert_eq!(written(&plan), ["Deployment/api", "Node/vps-3"]);
+        assert_eq!(plan["buildsMove"], false);
+        assert_eq!(
+            get(&app).await["builds"],
+            json!({"servers": ["vps-1"], "only": true})
+        );
+    }
+
+    #[tokio::test]
+    async fn builds_that_wait_for_a_removed_node_run_again_from_the_one_that_is_left() {
+        let cluster = with_builder(&json!({}));
+        let app = app(&cluster);
+        let path = "/api/v1/cluster/nodes/vps-1/reservation";
+        let request = json!({"type": "builds"});
+        let (_, plan) = send(&app, "POST", &format!("{path}/plan"), Some(&request)).await;
+        let body = json!({"writes": plan["writes"]});
+        send(&app, "POST", &format!("{path}/apply"), Some(&body)).await;
+        cluster.update(|s| {
+            s.nodes.remove(0);
+        });
+        assert_eq!(
+            get(&app).await["builds"],
+            json!({"servers": [], "only": true})
+        );
+        let plan = reserve(&app, json!({"type": "all"})).await;
+        assert_eq!(written(&plan), ["HelmChartConfig/builder"]);
+        assert_eq!(settings(&cluster), json!({}));
+        assert_eq!(
+            get(&app).await.get("builds"),
+            None,
+            "one node has no choice"
+        );
+    }
+
+    #[tokio::test]
+    async fn settings_someone_changes_during_the_review_are_kept() {
+        let cluster = with_builder(&json!({}));
+        let app = app(&cluster);
+        let plan = plan(&app, json!({"type": "builds"})).await;
+        let theirs = json!({"buildkitd": {"cacheSize": "50Gi"}});
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                if object.metadata.uid.as_deref() == Some("hcc") {
+                    object.metadata.resource_version = Some("6".to_owned());
+                    object.data["spec"]["values"] = theirs.clone();
+                }
+            }
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            &format!("{NODE}/reservation/apply"),
+            Some(&json!({"writes": plan["writes"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(settings(&cluster), theirs);
+    }
+
+    #[tokio::test]
+    async fn a_builder_of_another_tool_keeps_its_nodes() {
+        let cluster = with_builder(&json!({}));
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                if object.metadata.uid.as_deref() == Some("hc") {
+                    object.metadata.labels = None;
+                }
+            }
+            let node = s.nodes.last_mut().unwrap();
+            node.metadata
+                .labels
+                .get_or_insert_default()
+                .insert(TAINT.to_owned(), "true".to_owned());
+            node.spec.get_or_insert_default().taints =
+                read(json!([{"key": TAINT, "value": "true", "effect": "NoSchedule"}]));
+        });
+        let app = app(&cluster);
+        let now = get(&app).await;
+        assert_eq!(now.get("builds"), None);
+        assert_eq!(now["others"][0]["key"], TAINT);
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("{NODE}/reservation/plan"),
+            Some(&json!({"type": "builds"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let plan = plan(&app, json!({"type": "all"})).await;
+        assert_eq!(written(&plan), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn an_apply_writes_no_other_component_and_only_for_an_administrator() {
+        let cluster = with_builder(&json!({}));
+        let app = app(&cluster);
+        let plan = plan(&app, json!({"type": "builds"})).await;
+        let path = format!("{NODE}/reservation/apply");
+        let mut other = plan["writes"][1].clone();
+        other["target"]["name"] = json!("traefik");
+        other["write"]["body"]["metadata"]["name"] = json!("traefik");
+        let (status, body) = send(&app, "POST", &path, Some(&json!({"writes": [other]}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        cluster.update(|s| {
+            s.refused_rights.insert("* *".to_owned());
+        });
+        let body = json!({"writes": plan["writes"]});
+        let (status, body) = send(&app, "POST", &path, Some(&body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(taints(&cluster), Value::Null);
     }
 
     #[tokio::test]

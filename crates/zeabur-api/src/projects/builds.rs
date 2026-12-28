@@ -22,6 +22,9 @@ use zeabur_modules::zeabur_builder::{
 
 mod problems;
 
+use zeabur_plan::reservation::has_builds_label;
+
+use crate::cluster::github_app::NAMESPACE;
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -35,6 +38,9 @@ pub struct ProjectBuildRun {
     pub run: ZeaburBuilderRun,
     /// Its pod, while it is there.
     pub pod: Option<String>,
+    /// The node it ran on, while the pods that tell it are there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
     /// The pod's containers, in the order they run (`fetch`, `plan`, `build`).
     pub containers: Vec<String>,
     /// `ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`.
@@ -581,8 +587,38 @@ async fn run_pod(cluster: &dyn Cluster, project: &str, run: &str) -> Option<Pod>
     cluster.find::<Pod>(Some(project), &name).await.ok()?
 }
 
+/// The project's buildkitd, which runs the steps of its builds. Only someone who may read the
+/// namespace of Zeabur Builder sees it, and only until it has been idle for some minutes.
+async fn buildkitd(cluster: &dyn Cluster, runs: &[BuildRun]) -> Option<Pod> {
+    let name = runs
+        .iter()
+        .find_map(|run| run.status.as_ref()?.buildkitd_instance.as_deref())?;
+    cluster.find::<Pod>(Some(NAMESPACE), name).await.ok()?
+}
+
+/// The node `run` ran on: that of `buildkitd` when it is the one that ran it. The pod of the run
+/// itself may be on another node, unless builds have nodes of their own.
+fn node_of(run: &ZeaburBuilderRun, pod: Option<&Pod>, buildkitd: Option<&Pod>) -> Option<String> {
+    let node = |pod: &Pod| pod.spec.as_ref()?.node_name.clone();
+    let ran = |daemon: &&Pod| {
+        let since = daemon.metadata.creation_timestamp.as_ref().map(|t| t.0);
+        since.is_some_and(|since| run.finished_at.is_none_or(|end| since <= end))
+    };
+    let on_build_node =
+        |pod: &&Pod| has_builds_label(pod.spec.as_ref().and_then(|s| s.node_selector.as_ref()));
+    buildkitd
+        .filter(ran)
+        .and_then(node)
+        .or_else(|| pod.filter(on_build_node).and_then(node))
+}
+
 /// `run` with its newest pod among `pods` and its phases, which `objects` holds.
-fn with_pod(run: ZeaburBuilderRun, objects: &[BuildRun], pods: &[Pod]) -> ProjectBuildRun {
+fn with_pod(
+    run: ZeaburBuilderRun,
+    objects: &[BuildRun],
+    pods: &[Pod],
+    buildkitd: Option<&Pod>,
+) -> ProjectBuildRun {
     let pod = pods
         .iter()
         .filter(|p| {
@@ -616,6 +652,7 @@ fn with_pod(run: ZeaburBuilderRun, objects: &[BuildRun], pods: &[Pod]) -> Projec
         });
     ProjectBuildRun {
         health: run_health(&run),
+        node: node_of(&run, pod, buildkitd),
         run,
         pod: pod.and_then(|p| p.metadata.name.clone()),
         containers,
@@ -649,10 +686,14 @@ async fn read(
     let building = runs
         .as_ref()
         .is_ok_and(|(_, runs)| building(&builds, runs, now));
+    let daemon = match &runs {
+        Ok((objects, _)) => buildkitd(cluster, objects).await,
+        Err(_) => None,
+    };
     let runs = Listed::from(runs.map(|(objects, ordered)| {
         ordered
             .into_iter()
-            .map(|run| with_pod(run, &objects, &pods))
+            .map(|run| with_pod(run, &objects, &pods, daemon.as_ref()))
             .collect()
     }));
     // Every member may read `ClusterBuilder`s (`zeabur-member`); a person who cannot is not
@@ -758,6 +799,7 @@ mod tests {
         ProjectBuildRun {
             health: run_health(&run),
             run,
+            node: None,
             pod: None,
             containers: Vec::new(),
             phases: Vec::new(),

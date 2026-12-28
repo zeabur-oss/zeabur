@@ -115,7 +115,7 @@ function ServerNotes({
   const t = useT()
   const notes = [
     managesCluster(node) ? t("node.managesCluster") : "",
-    node.restricted ? t("node.restricted") : "",
+    node.builds ? t("reserve.builds") : node.restricted ? t("node.restricted") : "",
   ].filter(Boolean)
   if (notes.length === 0 && !skew) return null
   return (

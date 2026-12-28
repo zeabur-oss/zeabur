@@ -474,6 +474,24 @@ export const en = {
   "reserve.all.hint": "New replicas of any service can start here.",
   "reserve.chosen": "Only chosen services",
   "reserve.chosen.hint": "Other services don't start here.",
+  "reserve.builds": "Only for builds",
+  "reserve.builds.hint":
+    "New builds of every project run here, and services don't start here. While this server is down or removed, builds wait.",
+  "reserve.builds.waiting":
+    "Builds are waiting for a server. Choose “Only for builds” to run them here, or “All services” to let them run on any server.",
+  "reserve.builds.architecture": (own: string, others: string[]) =>
+    `Images built here are for ${own}, so they can't run on your ${others.join(" or ")} servers.`,
+  "reserve.builds.here": "Services still running here",
+  "reserve.builds.here.why": "They move to another server the next time they restart or deploy.",
+  "reserve.builds.move": (node: string) => `Builds move to ${node}`,
+  "reserve.builds.anywhere": "Builds can run on any server again",
+  "reserve.builds.cache":
+    "Each project moves after 10 minutes without a build. Its next build starts without a cache and takes longer.",
+  "reserve.builds.quiet": (node: string) => `Nothing restarts. Services can't start on ${node}.`,
+  "reserve.builds.stranded": (node: string) =>
+    `The disk is only on ${node}. Move the data to another server first, or keep this server for chosen services.`,
+  "reserve.builds.disksUnread": (node: string) =>
+    `A service can't start again if its disk is only on ${node}.`,
   "reserve.stays": "Services you don't choose keep the replicas that already run here.",
   "reserve.for": (services: string[]) =>
     `Reserved for ${new Intl.ListFormat("en").format(services)}`,
@@ -1192,6 +1210,7 @@ export const en = {
   "builds.trigger.manual": "Started manually",
   "builds.took": (seconds: number) =>
     seconds < 60 ? `took ${seconds} s` : `took ${Math.floor(seconds / 60)} min ${seconds % 60} s`,
+  "builds.server": (node: string) => `on ${node}`,
   "builds.showPhases": "Show details",
   "builds.hidePhases": "Hide details",
   "builds.phase.fetch": "Get the source",

@@ -621,6 +621,8 @@ pub struct NodeView {
     pub restricted: bool,
     /// Zeabur keeps it for chosen services, with its own taint.
     pub reserved: bool,
+    /// It takes only builds.
+    pub builds: bool,
     /// Its address inside the cluster's network (`InternalIP`), when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub internal_ip: Option<String>,

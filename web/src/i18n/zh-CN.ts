@@ -454,6 +454,23 @@ export const zhCN: Messages = {
   "reserve.all.hint": "任何服务的新副本都可以放到这台。",
   "reserve.chosen": "保留给指定的服务",
   "reserve.chosen.hint": "其他服务不会放到这台。",
+  "reserve.builds": "只用来构建",
+  "reserve.builds.hint":
+    "所有项目的新构建都在这台运行，服务不会放到这台。这台停机或移除时，构建会等到有服务器可用。",
+  "reserve.builds.waiting":
+    "构建正在等待服务器。选择“只用来构建”就会在这台运行，选择“所有服务”则可以在任何一台运行。",
+  "reserve.builds.architecture": (own, others) =>
+    `这台构建的镜像只适用于 ${own}，无法在 ${others.join("、")} 的服务器上运行。`,
+  "reserve.builds.here": "还在这台运行的服务",
+  "reserve.builds.here.why": "下次重启或部署时，会移到其他服务器。",
+  "reserve.builds.move": (node) => `构建会移到 ${node}`,
+  "reserve.builds.anywhere": "构建可以在任何服务器运行",
+  "reserve.builds.cache":
+    "每个项目会在 10 分钟没有构建之后移过去。之后的第一次构建没有缓存，需要更长时间。",
+  "reserve.builds.quiet": (node) => `不会重启任何服务。服务无法在 ${node} 启动。`,
+  "reserve.builds.stranded": (node) =>
+    `磁盘只在 ${node} 上。先把数据移到其他服务器，或把这台保留给指定的服务。`,
+  "reserve.builds.disksUnread": (node) => `服务的磁盘如果只在 ${node} 上，之后就无法再启动。`,
   "reserve.stays": "未勾选的服务如果已经在这台运行，现有的副本会留下来。",
   "reserve.for": (services) => `保留给 ${services.join("、")}`,
   "reserve.nobody": "已保留，还没有指定服务",
@@ -1098,6 +1115,7 @@ export const zhCN: Messages = {
   "builds.trigger.manual": "手动开始",
   "builds.took": (seconds) =>
     seconds < 60 ? `耗时 ${seconds} 秒` : `耗时 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`,
+  "builds.server": (node) => `在 ${node} 运行`,
   "builds.showPhases": "展开详细信息",
   "builds.hidePhases": "收起详细信息",
   "builds.phase.fetch": "获取代码",

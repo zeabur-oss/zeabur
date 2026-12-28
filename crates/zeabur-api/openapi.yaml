@@ -1433,8 +1433,9 @@ paths:
       tags:
       - cluster
       summary: |-
-        Sends the writes of a plan in order. When one fails, the ones before it stay: the tolerations
-        come first, and without the taint they change nothing about where pods run.
+        Sends the writes of a plan in order. When one fails, the ones before it stay: tolerations come
+        before the taint and change nothing without it, and builds are sent only to a node that is
+        ready for them.
       operationId: applyNodeReservation
       parameters:
       - name: node
@@ -1472,8 +1473,8 @@ paths:
       tags:
       - cluster
       summary: |-
-        Works out the writes that reserve the node for the chosen services or open it to all, and which
-        services they restart; writes nothing.
+        Works out the writes that keep the node for the chosen services or for builds, or open it to
+        all, and which services they restart; writes nothing.
       operationId: planNodeReservation
       parameters:
       - name: node
@@ -10392,6 +10393,21 @@ components:
           description: |-
             Its steps (build and push): from the build container's log while the pod is there, else
             the last ones `status.steps` keeps, without output.
+    BuildServers:
+      type: object
+      description: The nodes for builds.
+      required:
+      - servers
+      - only
+      properties:
+        only:
+          type: boolean
+          description: Every build goes to one of `servers`, and waits while there is none.
+        servers:
+          type: array
+          items:
+            type: string
+          description: The nodes that take builds, by name.
     BuildSettings:
       type: object
       description: |-
@@ -17025,6 +17041,7 @@ components:
       enum:
       - zeabur
       - zeabur-catalog
+      - zeabur-settings
     FileContent:
       oneOf:
       - type: object
@@ -21849,6 +21866,7 @@ components:
       - labels
       - restricted
       - reserved
+      - builds
       - kubeletVersion
       - osImage
       - kernelVersion
@@ -21864,6 +21882,9 @@ components:
         architecture:
           type: string
           description: The CPU architecture (`arm64`, `amd64`).
+        builds:
+          type: boolean
+          description: It takes only builds.
         capacity:
           $ref: "#/components/schemas/ResourceList"
           description: The machine's capacity.
@@ -25427,6 +25448,11 @@ components:
           health:
             $ref: "#/components/schemas/Health"
             description: "`ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`."
+          node:
+            type:
+            - string
+            - "null"
+            description: The node it ran on, while the pods that tell it are there.
           phases:
             type: array
             items:
@@ -27218,6 +27244,11 @@ components:
       - limited
       - services
       properties:
+        builds:
+          oneOf:
+          - $ref: "#/components/schemas/BuildServers"
+            description: The nodes for builds, when the node can become or stop being one.
+          - type: "null"
         id:
           type: string
           description: "`cluster/nodes/<node>/reservation`."
@@ -27295,7 +27326,13 @@ components:
       - replaced
       - stillAllowed
       - system
+      - buildsMove
       properties:
+        buildsMove:
+          type: boolean
+          description: |-
+            Builds go to other nodes than before: the next build of each project after its builder was
+            idle starts without its cache.
         replaced:
           type: array
           items:
@@ -27356,6 +27393,15 @@ components:
             type: string
             enum:
             - chosen
+      - type: object
+        description: Only builds, and every build goes to such a node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - builds
       description: Who may use the node from now on.
     ReservationService:
       type: object
@@ -29636,7 +29682,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ServiceServer"
-          description: The nodes, by name.
+          description: |-
+            The nodes, by name. One that takes only builds is left out, unless the service runs there
+            or its choice names it.
     ServiceStatus:
       type: object
       description: A service's health, the word for it, and why when a pod keeps failing.

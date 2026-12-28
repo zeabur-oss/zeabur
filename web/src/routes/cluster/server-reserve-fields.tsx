@@ -1,6 +1,6 @@
 // The fields of the form that says who can use a server.
 import type { Schemas } from "@/api/client"
-import { FoldedRows, Sheet } from "@/components/section"
+import { FoldedNames, FoldedRows, Sheet } from "@/components/section"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import {
@@ -11,7 +11,9 @@ import {
   tick,
   allowAll,
   workloadKey,
+  workloadName,
   type ReservationForm,
+  type Who,
 } from "@/model/reservation"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
@@ -31,15 +33,22 @@ interface FormProps {
   onChange: (form: ReservationForm) => void
 }
 
-export type Who = "all" | "chosen"
-
-export function WhoField({ who, onChange }: { who: Who; onChange: (who: Who) => void }) {
+export function WhoField({
+  who,
+  builds,
+  onChange,
+}: {
+  who: Who
+  /** The server can be kept for builds. */
+  builds: boolean
+  onChange: (who: Who) => void
+}) {
   const t = useT()
   return (
     <RadioGroup
       aria-label={t("reserve.who")}
       value={who}
-      onValueChange={(value) => onChange(value === "chosen" ? "chosen" : "all")}
+      onValueChange={(value: Who) => onChange(value)}
     >
       <RadioOption value="all" label={t("reserve.all")} description={t("reserve.all.hint")} />
       <RadioOption
@@ -47,7 +56,41 @@ export function WhoField({ who, onChange }: { who: Who; onChange: (who: Who) => 
         label={t("reserve.chosen")}
         description={t("reserve.chosen.hint")}
       />
+      {builds ? (
+        <RadioOption
+          value="builds"
+          label={t("reserve.builds")}
+          description={t("reserve.builds.hint")}
+        />
+      ) : null}
     </RadioGroup>
+  )
+}
+
+/** The services that run on a server for builds, and what its images don't run on. */
+export function ForBuilds({
+  architecture,
+  others,
+  services,
+}: {
+  architecture: string
+  others: string[]
+  services: Schemas.NodeWorkload[]
+}) {
+  const t = useT()
+  return (
+    <>
+      {others.length > 0 ? (
+        <p className="text-pretty">{t("reserve.builds.architecture", architecture, others)}</p>
+      ) : null}
+      {services.length > 0 ? (
+        <section aria-label={t("reserve.builds.here")} className="flex min-w-0 flex-col gap-1">
+          <h3 className="text-sm font-medium text-main">{t("reserve.builds.here")}</h3>
+          <p className="text-pretty text-secondary">{t("reserve.builds.here.why")}</p>
+          <FoldedNames names={services.map(workloadName)} />
+        </section>
+      ) : null}
+    </>
   )
 }
 

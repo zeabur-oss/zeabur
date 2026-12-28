@@ -455,6 +455,23 @@ export const zhTW: Messages = {
   "reserve.all.hint": "任何服務的新副本都可以放到這台。",
   "reserve.chosen": "保留給指定的服務",
   "reserve.chosen.hint": "其他服務不會放到這台。",
+  "reserve.builds": "只用來建置",
+  "reserve.builds.hint":
+    "所有專案的新建置都在這台執行，服務不會放到這台。這台停機或移除時，建置會等到有伺服器可用。",
+  "reserve.builds.waiting":
+    "建置正在等待伺服器。選擇「只用來建置」就會在這台執行，選擇「所有服務」則可以在任何一台執行。",
+  "reserve.builds.architecture": (own, others) =>
+    `這台建置的映像檔只適用於 ${own}，無法在 ${others.join("、")} 的伺服器上執行。`,
+  "reserve.builds.here": "還在這台運作的服務",
+  "reserve.builds.here.why": "下次重新啟動或部署時，會移到其他伺服器。",
+  "reserve.builds.move": (node) => `建置會移到 ${node}`,
+  "reserve.builds.anywhere": "建置可以在任何伺服器執行",
+  "reserve.builds.cache":
+    "每個專案會在 10 分鐘沒有建置之後移過去。之後的第一次建置沒有快取，需要比較久。",
+  "reserve.builds.quiet": (node) => `不會重新啟動任何服務。服務無法在 ${node} 啟動。`,
+  "reserve.builds.stranded": (node) =>
+    `磁碟只在 ${node} 上。先把資料移到其他伺服器，或把這台保留給指定的服務。`,
+  "reserve.builds.disksUnread": (node) => `服務的磁碟如果只在 ${node} 上，之後就無法再啟動。`,
   "reserve.stays": "未勾選的服務如果已經在這台執行，現有的副本會留下來。",
   "reserve.for": (services) => `保留給 ${services.join("、")}`,
   "reserve.nobody": "已保留，還沒有指定服務",
@@ -1098,6 +1115,7 @@ export const zhTW: Messages = {
   "builds.trigger.manual": "手動開始",
   "builds.took": (seconds) =>
     seconds < 60 ? `耗時 ${seconds} 秒` : `耗時 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`,
+  "builds.server": (node) => `在 ${node} 執行`,
   "builds.showPhases": "展開詳細資訊",
   "builds.hidePhases": "收起詳細資訊",
   "builds.phase.fetch": "取得程式碼",

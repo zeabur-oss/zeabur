@@ -1,4 +1,4 @@
-//! Who can use a node: every service, or only chosen ones.
+//! Who can use a node: every service, only chosen ones, or only builds.
 //!
 //! Reserving a node is a taint on it and a toleration on each chosen service
 //! ([`zeabur_plan::reservation`]). It decides only where new pods go: what already runs on the node
@@ -11,6 +11,10 @@
 //!
 //! The taints of other tools stay in both cases, so a node Zeabur did not reserve can still be
 //! limited.
+//!
+//! A node for builds takes no service, and the settings of Zeabur Builder send every build to such
+//! nodes ([`builds`]). The node is written first, and the settings are cleared before the last of
+//! these nodes is opened, so a build never waits for a node that is not there.
 //!
 //! Everything is read and written as the person.
 
@@ -43,14 +47,14 @@ use zeabur_plan::Write;
 use zeabur_plan::edit::guarded_edit;
 use zeabur_plan::json::read_at;
 use zeabur_plan::reservation::{
-    adjusted, admitted, database_stops, keeps_running_pods, own_taint, reserves, taint_node,
-    with_reservation, with_tolerations,
+    Use, adjusted, admitted, builds_taint, change_node, database_stops, has_builds_label,
+    is_for_builds, keeps_running_pods, own_taint, reserves, taints_for, with_tolerations,
 };
 
-use super::WIDE_LIMIT;
 use super::maintenance::drain::kept_by_volumes;
 use super::maintenance::{find_node, hostname};
 use super::node_services::NodeWorkload;
+use super::{WIDE_LIMIT, require_admin};
 use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -58,6 +62,9 @@ use crate::problems::CONCURRENCY;
 use crate::projects::writes::preview::strategy;
 use crate::views::Taint;
 use crate::writes::{self, ClusterWrite, WriteTarget};
+
+pub mod builds;
+use builds::{BuildServers, Builder, Installed};
 
 /// The kinds a person can choose: the workloads of Kubernetes, and the databases of the operators
 /// whose pods take tolerations from a field of the database.
@@ -94,6 +101,9 @@ pub struct Reservation {
     pub others: Vec<Taint>,
     /// One of `others` keeps off the services that do not tolerate it, reserved or not.
     pub limited: bool,
+    /// The nodes for builds, when the node can become or stop being one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub builds: Option<BuildServers>,
     /// The services of every project, those on the node first.
     pub services: Vec<ReservationService>,
 }
@@ -147,6 +157,8 @@ pub enum ReservationRequest {
         /// The services.
         services: Vec<NodeWorkload>,
     },
+    /// Only builds, and every build goes to such a node.
+    Builds,
 }
 
 /// What a plan writes, and what happens to the services.
@@ -166,6 +178,9 @@ pub struct ReservationPlan {
     /// What runs on the node outside the projects and does not tolerate the taint. It keeps
     /// running, but does not start here again. Empty when the node was reserved already.
     pub system: Vec<NodeWorkload>,
+    /// Builds go to other nodes than before: the next build of each project after its builder was
+    /// idle starts without its cache.
+    pub builds_move: bool,
 }
 
 /// A service whose replicas are replaced, because its settings change.
@@ -481,10 +496,12 @@ pub(crate) async fn get(
 ) -> Result<Json<Reservation>, ApiError> {
     let cluster = cluster.as_ref();
     let Tainted { taints, own, .. } = Tainted::read(cluster, &name).await?;
-    let now = Now::read(cluster, &name).await?;
+    let (now, builder) = futures_util::join!(Now::read(cluster, &name), Builder::read(cluster));
+    let (now, builder) = (now?, builder?);
     let here = now.here()?;
-    let reserved = with_reservation(&taints, &own, true);
-    let others: Vec<&NodeTaint> = taints
+    let kept = builder.installed == Installed::Elsewhere;
+    let reserved = taints_for(&taints, &own, Use::Chosen, kept);
+    let others: Vec<&NodeTaint> = reserved
         .iter()
         .filter(|t| !reserves(t, &own) && !t.key.starts_with("node.kubernetes.io/"))
         .collect();
@@ -503,16 +520,17 @@ pub(crate) async fn get(
         id: format!("cluster/nodes/{name}/reservation"),
         limited: others.iter().any(|t| restricts(t)),
         others: others.into_iter().map(Taint::from).collect(),
+        builds: builder.offered(is_for_builds(&taints)),
         services,
     }))
 }
 
-/// Refuses a node that has another `dedicated` taint with the same effect: a node has one taint of
-/// a key and effect, and this one is not Zeabur's to replace.
-fn check_free(Tainted { taints, own, .. }: &Tainted) -> Result<(), ApiError> {
+/// Refuses a node that has another taint with the key and effect of `wanted`: a node has one of a
+/// key and effect, and this one is not Zeabur's to replace.
+fn check_free(taints: &[NodeTaint], wanted: &NodeTaint) -> Result<(), ApiError> {
     let clash = taints
         .iter()
-        .find(|t| t.key == own.key && t.effect == own.effect && !reserves(t, own));
+        .find(|t| t.key == wanted.key && t.effect == wanted.effect && !reserves(t, wanted));
     let Some(NodeTaint {
         key, value, effect, ..
     }) = clash
@@ -529,8 +547,8 @@ fn check_free(Tainted { taints, own, .. }: &Tainted) -> Result<(), ApiError> {
     )))
 }
 
-/// Works out the writes that reserve the node for the chosen services or open it to all, and which
-/// services they restart; writes nothing.
+/// Works out the writes that keep the node for the chosen services or for builds, or open it to
+/// all, and which services they restart; writes nothing.
 #[utoipa::path(post, path = "/api/v1/cluster/nodes/{node}/reservation/plan", tag = "cluster",
     operation_id = "planNodeReservation", request_body = ReservationRequest,
     params(("node" = String, Path, description = "The node's name")),
@@ -539,6 +557,7 @@ fn check_free(Tainted { taints, own, .. }: &Tainted) -> Result<(), ApiError> {
               Problems<403>,
               Problems<404>))]
 pub(crate) async fn plan(
+    State(state): State<AppState>,
     Person(cluster): Person,
     Path(name): Path<String>,
     Json(request): Json<ReservationRequest>,
@@ -546,26 +565,41 @@ pub(crate) async fn plan(
     let cluster = cluster.as_ref();
     let tainted = Tainted::read(cluster, &name).await?;
     let services = match request {
-        ReservationRequest::All => {
-            let taints = with_reservation(&tainted.taints, &tainted.own, false);
-            return Ok(Json(ReservationPlan {
-                writes: node_write(&name, &tainted.node, &taints)
-                    .into_iter()
-                    .collect(),
-                replaced: Vec::new(),
-                stranded: Some(Vec::new()),
-                still_allowed: Vec::new(),
-                system: Vec::new(),
-            }));
+        ReservationRequest::Builds => {
+            return plan_builds(&state, cluster, &name, &tainted)
+                .await
+                .map(Json);
         }
-        ReservationRequest::Chosen { services } => services,
+        ReservationRequest::All => None,
+        ReservationRequest::Chosen { services } => Some(services),
     };
-    check_free(&tainted)?;
+    let builder = Builder::read(cluster).await?;
+    let kept = builder.installed == Installed::Elsewhere;
+    let for_builds = kept && has_builds_label(tainted.node.metadata.labels.as_ref());
+    let builds_anywhere = if builder.waits_without(&name) {
+        builds::settings_write(&state, cluster, &tainted.taints, false).await?
+    } else {
+        None
+    };
+    let builds_move = builds_anywhere.is_some();
+    let mut writes: Vec<ClusterWrite> = builds_anywhere.into_iter().collect();
+    let Some(services) = services else {
+        let taints = taints_for(&tainted.taints, &tainted.own, Use::All, kept);
+        writes.extend(node_write(&name, &tainted.node, &taints, for_builds));
+        return Ok(Json(ReservationPlan {
+            writes,
+            replaced: Vec::new(),
+            stranded: Some(Vec::new()),
+            still_allowed: Vec::new(),
+            system: Vec::new(),
+            builds_move,
+        }));
+    };
+    check_free(&tainted.taints, &tainted.own)?;
     let now = Now::read(cluster, &name).await?;
     let chosen: BTreeSet<NodeWorkload> = services.into_iter().collect();
-    let taints = with_reservation(&tainted.taints, &tainted.own, true);
+    let taints = taints_for(&tainted.taints, &tainted.own, Use::Chosen, kept);
     let changes = changes(&now.services, &chosen, &tainted.own, &taints)?;
-    let mut writes = Vec::new();
     let mut replaced: Vec<ReplacedService> = Vec::new();
     let mut edited: BTreeSet<NodeWorkload> = BTreeSet::new();
     for (workload, write, stops) in edit(cluster, changes.edits).await? {
@@ -573,7 +607,7 @@ pub(crate) async fn plan(
         writes.extend(write);
         replaced.extend(stops.map(|stops| ReplacedService { workload, stops }));
     }
-    writes.extend(node_write(&name, &tainted.node, &taints));
+    writes.extend(node_write(&name, &tainted.node, &taints, for_builds));
     let was_reserved = tainted.taints.iter().any(|t| reserves(t, &tainted.own));
     let left_out: BTreeSet<&NodeWorkload> = if was_reserved {
         edited.iter().collect()
@@ -595,7 +629,59 @@ pub(crate) async fn plan(
         } else {
             now.system(&tainted.own)?
         },
+        builds_move,
     }))
+}
+
+/// The plan that keeps the node for builds and sends every build to such nodes. The tolerations of
+/// the services it was reserved for stay: without that taint they do nothing.
+async fn plan_builds(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    name: &str,
+    tainted: &Tainted,
+) -> Result<ReservationPlan, ApiError> {
+    require_admin(cluster, "a node for builds", "it changes Zeabur Builder.").await?;
+    let builder = Builder::read(cluster).await?;
+    let refusal = if builder.installed != Installed::Here {
+        Some("Install Zeabur Builder under Cluster components first, then keep a node for builds.")
+    } else if builder.nodes < 2 {
+        Some("This is the only node, and services need one. Add another node first.")
+    } else {
+        None
+    };
+    if let Some(detail) = refusal {
+        return Err(ApiError::from(Problem::new(Kind::BadRequest, detail)));
+    }
+    let own = builds_taint();
+    check_free(&tainted.taints, &own)?;
+    let taints = taints_for(&tainted.taints, &tainted.own, Use::Builds, false);
+    let now = Now::read(cluster, name).await?;
+    let may = |found: &Found, taints: &[NodeTaint]| admitted(&found.tolerations, taints);
+    let left_out = (now.services.iter())
+        .filter(|(_, found)| may(found, &tainted.taints) && !may(found, &taints))
+        .map(|(workload, _)| workload)
+        .collect();
+    let host = hostname(&tainted.node.metadata);
+    let settings = builds::settings_write(state, cluster, &taints, true).await?;
+    Ok(ReservationPlan {
+        builds_move: settings.is_some(),
+        writes: node_write(name, &tainted.node, &taints, true)
+            .into_iter()
+            .chain(settings)
+            .collect(),
+        replaced: Vec::new(),
+        stranded: now.stranded(cluster, &left_out, &host).await?,
+        still_allowed: (now.services.iter())
+            .filter(|(_, found)| may(found, &taints))
+            .map(|(workload, _)| workload.clone())
+            .collect(),
+        system: if is_for_builds(&tainted.taints) {
+            Vec::new()
+        } else {
+            now.system(&own)?
+        },
+    })
 }
 
 /// A service whose tolerations change: without those made for `drop`, and with what `add` needs.
@@ -739,14 +825,20 @@ fn stops_when_replaced(kind: &str, object: &Value) -> Result<Option<bool>, ApiEr
     Ok(replaces.then_some(stops))
 }
 
-/// The write that gives the node `taints`; `None` when it has them.
+/// The write that gives the node `taints`, and the label of a node for builds or not; `None` when
+/// it is so already.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn node_write(name: &str, node: &DynamicObject, taints: &[NodeTaint]) -> Option<ClusterWrite> {
+fn node_write(
+    name: &str,
+    node: &DynamicObject,
+    taints: &[NodeTaint],
+    for_builds: bool,
+) -> Option<ClusterWrite> {
     let before: Value = json!(node);
-    let operations = taint_node(&before, taints)?;
+    let operations = change_node(&before, taints, for_builds)?;
     let after = zeabur_plan::json::apply_patch(&before, &operations).ok();
     Some(ClusterWrite::new(
         super::maintenance::node_target(name),
@@ -759,6 +851,9 @@ fn node_write(name: &str, node: &DynamicObject, taints: &[NodeTaint]) -> Option<
 /// Why `write` is not one a reservation of the node `name` makes.
 fn out_of_scope(name: &str, write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
+    if builds::is_settings(write) {
+        return None;
+    }
     if !matches!(write.write, Write::Patch { .. }) {
         return Some("a reservation only patches");
     }
@@ -769,8 +864,9 @@ fn out_of_scope(name: &str, write: &ClusterWrite) -> Option<&'static str> {
     (!made).then_some("a reservation writes the node and services")
 }
 
-/// Sends the writes of a plan in order. When one fails, the ones before it stay: the tolerations
-/// come first, and without the taint they change nothing about where pods run.
+/// Sends the writes of a plan in order. When one fails, the ones before it stay: tolerations come
+/// before the taint and change nothing without it, and builds are sent only to a node that is
+/// ready for them.
 #[utoipa::path(post, path = "/api/v1/cluster/nodes/{node}/reservation/apply", tag = "cluster",
     operation_id = "applyNodeReservation", request_body = ReservationApply,
     params(("node" = String, Path, description = "The node's name")),
@@ -785,6 +881,14 @@ pub(crate) async fn apply(
     Json(apply): Json<ReservationApply>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     writes::in_scope(&apply.writes, |w| out_of_scope(&name, w))?;
+    if apply.writes.iter().any(builds::is_settings) {
+        require_admin(
+            cluster.as_ref(),
+            "a node for builds",
+            "it changes Zeabur Builder.",
+        )
+        .await?;
+    }
     writes::apply(&state, &cluster, apply.writes).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }

@@ -1683,6 +1683,10 @@ pub enum FieldManager {
     /// they are created and when the template is upgraded.
     #[serde(rename = "zeabur-catalog")]
     Catalog,
+    /// `zeabur-settings`: the settings of a cluster component, as the components page writes them.
+    /// They are the person's, so an apply takes every field.
+    #[serde(rename = "zeabur-settings")]
+    Settings,
 }
 
 impl FieldManager {
@@ -1692,6 +1696,7 @@ impl FieldManager {
         match self {
             Self::Zeabur => zeabur_model::kernel::names::FIELD_MANAGER,
             Self::Catalog => zeabur_model::kernel::names::CATALOG_FIELD_MANAGER,
+            Self::Settings => zeabur_model::kernel::names::SETTINGS_FIELD_MANAGER,
         }
     }
 

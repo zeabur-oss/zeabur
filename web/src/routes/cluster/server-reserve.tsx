@@ -1,4 +1,4 @@
-// Who can use a server: every service, or only the ones ticked. The form is the drawer's first
+// Who can use a server: every service, only the ones ticked, or only builds. The form is the drawer's first
 // step; the second says what the change does before anything is written. Opening a server to every
 // service does not wait for the list of services.
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
@@ -14,34 +14,45 @@ import { Problem } from "@/components/problem"
 import { Entry, FoldedNames, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import {
+  buildsWait,
   isChanged,
+  otherArchitectures,
   reservationForm,
   reservationRequest,
+  stayingHere,
+  whoNow,
   workloadKey,
   workloadName,
   type ReservationForm,
+  type Who,
 } from "@/model/reservation"
-import { Others, Services, WhoField, type Who } from "@/routes/cluster/server-reserve-fields"
+import { ForBuilds, Others, Services, WhoField } from "@/routes/cluster/server-reserve-fields"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 export function ReserveDrawer({
-  node: { name, reserved: now },
+  node,
+  servers,
   onClose,
 }: {
   node: Schemas.NodeView
+  servers: Schemas.NodeView[]
   onClose: () => void
 }) {
   const t = useT()
-  const [reserved] = useState(now)
-  const [who, setWho] = useState<Who>(reserved ? "chosen" : "all")
+  const { name } = node
+  const [now] = useState(whoNow(node))
+  const reserved = now === "chosen"
+  const [who, setWho] = useState<Who>(now)
   const [edited, setEdited] = useState<ReservationForm>()
   const [asked, setAsked] = useState<Schemas.ReservationRequest>()
   // The list must not move under the person while the drawer is open.
   const read = useQuery({ ...reservationQuery(name), refetchOnWindowFocus: false })
   const services = read.data?.services
+  const builds = read.data?.builds
+  const waiting = buildsWait(builds)
   const form = edited ?? (services && reservationForm(reserved, services))
   const next = (): Schemas.ReservationRequest | undefined => {
-    if (who === "all") return reserved ? { type: "all" } : undefined
+    if (who !== "chosen") return who !== now || waiting ? { type: who } : undefined
     if (!services || !form || (reserved && !isChanged(services, form))) return undefined
     return reservationRequest(services, form)
   }
@@ -58,7 +69,19 @@ export function ReserveDrawer({
       footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!request} />}
     >
       <ReviewForm onReview={review}>
-        <WhoField who={who} onChange={setWho} />
+        <WhoField
+          who={who}
+          builds={now === "builds" || (Boolean(builds) && servers.length > 1)}
+          onChange={setWho}
+        />
+        {waiting ? <p className="text-pretty">{t("reserve.builds.waiting")}</p> : null}
+        {who === "builds" ? (
+          <ForBuilds
+            architecture={node.architecture}
+            others={otherArchitectures(node, servers)}
+            services={stayingHere(services ?? [])}
+          />
+        ) : null}
         {read.data ? <Others now={read.data} /> : null}
         {who === "chosen" ? (
           <>
@@ -146,21 +169,41 @@ function Review({
   )
 }
 
+const quietKey = { chosen: "reserve.quiet", builds: "reserve.builds.quiet" } as const
+
 /** What happens to the services, the worst first. One that can't start again has only that row. */
 function Consequences({
   node,
   request,
-  plan: { replaced, stranded, stillAllowed, system },
+  plan: { writes, replaced, stranded, stillAllowed, system, buildsMove },
 }: {
   node: string
   request: Schemas.ReservationRequest
   plan: Schemas.ReservationPlan
 }) {
   const t = useT()
-  if (request.type === "all") return <p className="text-pretty">{t("reserve.open", node)}</p>
-  if (stranded && [replaced, stranded, stillAllowed, system].every((group) => group.length === 0))
-    return <p className="text-pretty">{t("reserve.quiet", node)}</p>
-  const chosen = new Set(request.services.map(workloadKey))
+  const forBuilds = request.type === "builds"
+  const moved = buildsMove ? (
+    <Entry
+      health="idle"
+      title={forBuilds ? t("reserve.builds.move", node) : t("reserve.builds.anywhere")}
+    >
+      <p className="text-pretty text-secondary">{t("reserve.builds.cache")}</p>
+    </Entry>
+  ) : null
+  const quiet = [replaced, stranded, stillAllowed, system].every((group) => group?.length === 0)
+  if (request.type === "all" || quiet)
+    return (
+      <div className="flex flex-col gap-4">
+        {writes.some((write) => write.target.kind === "Node") ? (
+          <p className="text-pretty">
+            {t(request.type === "all" ? "reserve.open" : quietKey[request.type], node)}
+          </p>
+        ) : null}
+        {moved ? <Sheet>{moved}</Sheet> : null}
+      </div>
+    )
+  const chosen = new Set(request.type === "chosen" ? request.services.map(workloadKey) : [])
   const lost = new Set(stranded?.map(workloadKey))
   const back = replaced.filter((service) => !lost.has(workloadKey(service.workload)))
   const stopping = new Set(replaced.map((service) => workloadKey(service.workload)))
@@ -177,11 +220,13 @@ function Consequences({
         warn
         services={stranded?.filter((service) => !stopping.has(workloadKey(service))) ?? []}
         title={(n) => t("reserve.strandedLater", n)}
-        why={t("reserve.strandedLater.why", node)}
+        why={t(forBuilds ? "reserve.builds.stranded" : "reserve.strandedLater.why", node)}
       />
       {stranded ? null : (
         <Entry health="warn" title={t("reserve.disksUnread")}>
-          <p className="text-pretty text-secondary">{t("reserve.disksUnread.why", node)}</p>
+          <p className="text-pretty text-secondary">
+            {t(forBuilds ? "reserve.builds.disksUnread" : "reserve.disksUnread.why", node)}
+          </p>
         </Entry>
       )}
       <Effect
@@ -212,6 +257,7 @@ function Consequences({
         title={(n) => t("reserve.still", n)}
         why={t("reserve.still.why")}
       />
+      {moved}
     </Sheet>
   )
 }

@@ -56,7 +56,7 @@ export function ServerSettings({ node, servers }: { node: NodeView; servers: Nod
           ) : null}
         </SettingRow>
       </Card>
-      {open === "who" ? <ReserveDrawer node={node} onClose={close} /> : null}
+      {open === "who" ? <ReserveDrawer node={node} servers={servers} onClose={close} /> : null}
       {open === "labels" ? <LabelsDrawer node={node} servers={servers} onClose={close} /> : null}
     </Section>
   )
@@ -68,6 +68,7 @@ const NAMES_SHOWN = 4
 function Who({ node }: { node: NodeView }) {
   const t = useT()
   const { data } = useQuery({ ...reservationQuery(node.name), enabled: node.reserved })
+  if (node.builds) return t("reserve.builds")
   if (!node.reserved) return t(node.restricted ? "reserve.limited" : "reserve.all")
   if (!data) return t("node.restricted")
   const names = data.services.filter((s) => s.allowed).map((s) => s.workload.name)
