@@ -663,26 +663,108 @@ mod tests {
         assert_eq!(download(&app, "/data/app.yaml").await.1, b"port: 80\n");
     }
 
-    /// The container goes on with a copy that Zeabur no longer waits for, so nothing may touch it.
+    fn file_of(cluster: &MemoryCluster, path: &str) -> Option<Vec<u8>> {
+        let mut found = None;
+        cluster.update(|s| {
+            if let Some(MemoryNode::File(data)) = s.files["shop/web-1"].nodes.get(path) {
+                found = Some(data.clone());
+            }
+        });
+        found
+    }
+
+    fn staged(cluster: &MemoryCluster) -> bool {
+        let mut staged = false;
+        cluster.update(|s| {
+            let mut paths = s.files["shop/web-1"].nodes.keys();
+            staged = paths.any(|path| path.contains(".zeabur-"));
+        });
+        staged
+    }
+
+    /// The container goes on with a copy that nobody waits for, and it never writes to the
+    /// destination itself.
     #[tokio::test(start_paused = true)]
-    async fn a_replacement_that_does_not_end_keeps_both_files_and_says_where_the_new_one_is() {
-        for (uri, program) in [("copies", "cp"), ("moves", "mv")] {
+    async fn a_copy_that_does_not_end_leaves_both_files_as_they_were() {
+        for (uri, replace) in [("copies", true), ("copies", false), ("moves", true)] {
             let cluster = cluster();
             cluster.update(|s| {
                 let files = s.files.get_mut("shop/web-1").unwrap();
-                files.stalled.push(program.to_owned());
+                files.stalled.push("cp".to_owned());
             });
             let app = app(&cluster);
-            let body = json!({"path": "/data/image.bin", "to": "/data/report.csv",
-                              "replace": true});
+            let to = if replace {
+                "/data/report.csv"
+            } else {
+                "/data/new.log"
+            };
+            let before = file_of(&cluster, to);
+            let body = json!({"path": "/tmp/big.log", "to": to, "replace": replace});
             let (status, problem) = send(&app, "POST", &format!("{BASE}/{uri}"), Some(&body)).await;
             assert_eq!(status, StatusCode::CONFLICT, "{uri}: {problem}");
-            assert_eq!(download(&app, "/data/report.csv").await.1, b"a,b\n1,2\n");
-            assert_eq!(download(&app, "/data/image.bin").await.1, binary());
-            assert_eq!(problem["summary"]["key"], "files.stillWriting", "{uri}");
-            let new = problem["summary"]["params"]["left"].as_str().unwrap();
-            assert_eq!(download(&app, new).await.1, binary()[..35_000], "{uri}");
+            assert_eq!(problem["summary"]["key"], "files.tooLong", "{uri}");
+            assert_eq!(file_of(&cluster, to), before, "{uri}");
+            assert!(file_of(&cluster, "/tmp/big.log").is_some(), "{uri}");
         }
+    }
+
+    /// A name that somebody takes during a copy or an upload stays theirs.
+    #[tokio::test]
+    async fn a_name_taken_in_the_meantime_is_kept() {
+        for uri in ["copies", "moves"] {
+            let cluster = cluster();
+            let to = "/data/new.log";
+            cluster.update(|s| {
+                let files = s.files.get_mut("shop/web-1").unwrap();
+                files.made_during_copy = Some((to.to_owned(), b"later".to_vec()));
+            });
+            let app = app(&cluster);
+            let body = json!({"path": "/tmp/big.log", "to": to});
+            let (status, problem) = send(&app, "POST", &format!("{BASE}/{uri}"), Some(&body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{uri}: {problem}");
+            assert_eq!(problem["summary"]["key"], "files.exists", "{uri}");
+            assert_eq!(file_of(&cluster, to).unwrap(), b"later", "{uri}");
+            assert!(file_of(&cluster, "/tmp/big.log").is_some(), "{uri}");
+            assert!(!staged(&cluster), "{uri}");
+        }
+
+        let cluster = cluster();
+        let app = app(&cluster);
+        let (path, writer) = ("/data/new", cluster.clone());
+        let body = Body::from_stream(futures_util::stream::once(async move {
+            writer.update(|s| {
+                s.files.get_mut("shop/web-1").unwrap().file(path, "later");
+            });
+            Ok::<_, std::io::Error>("incoming")
+        }));
+        let request = Request::put(format!("{BASE}/content?{}", query(path)))
+            .header("content-length", 8)
+            .header("zeabur-request", "1")
+            .body(body)
+            .unwrap();
+        assert_eq!(raw(&app, request).await.0, StatusCode::CONFLICT);
+        assert_eq!(file_of(&cluster, path).unwrap(), b"later");
+        assert!(!staged(&cluster));
+    }
+
+    #[tokio::test]
+    async fn a_file_that_changes_while_it_is_moved_stays() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let files = s.files.get_mut("shop/web-1").unwrap();
+            files.busy.push("/tmp/big.log".to_owned());
+        });
+        let app = app(&cluster);
+        let body = json!({"path": "/tmp/big.log", "to": "/data/new.log"});
+        let (status, problem) = send(&app, "POST", &format!("{BASE}/moves"), Some(&body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "files.sourceChanged");
+        assert_eq!(problem["summary"]["params"]["path"], "/tmp/big.log");
+        assert!(file_of(&cluster, "/tmp/big.log").is_some());
+        assert!(file_of(&cluster, "/data/new.log").is_none());
+        assert!(!staged(&cluster));
+        let (status, _) = send(&app, "POST", &format!("{BASE}/copies"), Some(&body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
     }
 
     /// A person who leaves the page during a long copy finds the new file in its place.
@@ -699,7 +781,7 @@ mod tests {
         {
             let uri = format!("{BASE}/moves");
             let mut request = std::pin::pin!(send(&app, "POST", &uri, Some(&body)));
-            while !reads(&|s| s.streams.iter().any(|(_, command)| command[0] == "mv")) {
+            while !reads(&|s| s.streams.iter().any(|(_, command)| command[0] == "cp")) {
                 assert!(futures_util::poll!(request.as_mut()).is_pending());
                 tokio::task::yield_now().await;
             }

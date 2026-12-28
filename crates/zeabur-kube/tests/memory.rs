@@ -289,7 +289,7 @@ mod tests {
                     Err(FileError::Protocol(_))
                 ));
             }
-            for how in [Transfer::Move, Transfer::Copy] {
+            for how in [Transfer::Rename, Transfer::Move, Transfer::Copy] {
                 let result =
                     files::transfer(web(&cluster), how, &path("/data/a.txt"), &to, false).await;
                 assert!(result.is_err(), "{how:?} {stdout:?} {stderr:?}");
@@ -305,46 +305,6 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(stats.as_slice(), [None, Some(file)] if file.size == 1));
-    }
-
-    #[tokio::test]
-    async fn only_the_temporary_replacement_starts_with_mode_0600() {
-        let cluster = with_pod(|s| {
-            s.files
-                .get_mut("shop/web")
-                .unwrap()
-                .stalled
-                .push("chown".to_owned());
-        });
-        upload(&cluster, 1, vec![Ok(vec![1])]).await.unwrap();
-        let file = path("/data/a.txt");
-        let body = futures_util::stream::iter([Ok::<_, &str>(vec![2])]);
-        let replace = files::replace(web(&cluster), &file, 1, Box::pin(body));
-        let inspect = async {
-            loop {
-                let mut ready = false;
-                cluster.update(|s| {
-                    let files = &s.files["shop/web"];
-                    if let Some(tmp) = files
-                        .nodes
-                        .keys()
-                        .find(|p| p.starts_with("/data/.zeabur-upload-"))
-                    {
-                        assert_eq!(files.rights[tmp].1, "600");
-                        assert_eq!(files.rights["/data/b.bin"].1, "644");
-                        ready = true;
-                    }
-                });
-                if ready {
-                    return;
-                }
-                tokio::task::yield_now().await;
-            }
-        };
-        tokio::select! {
-            result = replace => panic!("{result:?}"),
-            () = soon(inspect) => {}
-        }
     }
 
     #[tokio::test]
@@ -380,7 +340,7 @@ mod tests {
             nodes
         };
         let before = nodes();
-        for how in [Transfer::Move, Transfer::Copy] {
+        for how in [Transfer::Rename, Transfer::Move, Transfer::Copy] {
             let (from, to) = (path("/data/a.txt"), path("/data/b.txt"));
             let moved = soon(files::transfer(web(&cluster), how, &from, &to, true)).await;
             assert!(
@@ -412,15 +372,8 @@ mod tests {
         chunks: Vec<Result<Vec<u8>, &str>>,
     ) -> Result<(), FileError> {
         let body = Box::pin(futures_util::stream::iter(chunks));
-        let folder = path("/data");
-        soon(files::upload(
-            web(cluster),
-            &folder,
-            "b.bin",
-            size as u64,
-            body,
-        ))
-        .await
+        let file = path("/data/b.bin");
+        soon(files::upload(web(cluster), &file, size as u64, body, false)).await
     }
 
     #[tokio::test]
@@ -443,12 +396,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_upload_whose_command_succeeds_before_the_last_bytes_are_written_is_done() {
+    async fn a_tar_that_succeeds_before_the_last_bytes_are_written_is_done() {
         let cluster = with_pod(|s| {
-            s.stream_output.insert("shop/web".to_owned(), Vec::new());
+            s.stream_output
+                .insert("shop/web tar".to_owned(), Vec::new());
         });
         let uploaded = upload(&cluster, 1 << 20, vec![Ok(vec![0; 1 << 20])]).await;
-        assert!(uploaded.is_ok(), "{uploaded:?}");
+        // This `tar` wrote nothing, so the error is that of `mv`, not of the broken pipe.
+        assert!(
+            matches!(&uploaded, Err(FileError::Failed { message, .. }) if message.starts_with("mv:")),
+            "{uploaded:?}"
+        );
     }
 
     #[tokio::test]

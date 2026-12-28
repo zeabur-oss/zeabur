@@ -1439,7 +1439,13 @@ impl Cluster for MemoryCluster {
                 let process = async {
                     let line = format!("{key} {}", command.join(" "));
                     let set = |streams: &BTreeMap<String, Vec<u8>>| {
-                        streams.get(&line).or_else(|| streams.get(&key)).cloned()
+                        let program = command.first().map(|p| format!("{key} {p}"));
+                        let named = program.and_then(|program| streams.get(&program));
+                        streams
+                            .get(&line)
+                            .or(named)
+                            .or_else(|| streams.get(&key))
+                            .cloned()
                     };
                     let (out, err) = state.lock().map_or((None, None), |s| {
                         (set(&s.stream_output), set(&s.stream_error))

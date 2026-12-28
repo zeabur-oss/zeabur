@@ -35,6 +35,10 @@ pub struct MemoryFiles {
     pub missing: Vec<String>,
     /// The commands that never end: a move or a copy stops with half of each file written.
     pub stalled: Vec<String>,
+    /// The paths that a program writes to all the time.
+    pub busy: Vec<String>,
+    /// A file that a program makes while `cp` runs.
+    pub made_during_copy: Option<(String, Vec<u8>)>,
 }
 
 const MODIFIED: i64 = 1_760_000_000;
@@ -416,7 +420,7 @@ impl MemoryFiles {
                     None => fail("tar: the archive is not all there".to_owned()),
                 }
             }
-            ["mkdir", "--", path] => {
+            ["mkdir", "--", path] | ["mkdir", "-m", "700", "--", path] => {
                 let cannot = format!("mkdir: can't create directory '{path}'");
                 match self.entry(path) {
                     None => fail(format!("{cannot}: No such file or directory")),
@@ -432,6 +436,27 @@ impl MemoryFiles {
                     }
                 }
             }
+            [
+                "find",
+                path,
+                "-exec",
+                "stat",
+                "-c",
+                "%i %s %y",
+                "--",
+                "{}",
+                "+",
+            ] => {
+                let inside = self.nodes.iter();
+                let inside = inside.filter(|(at, _)| at == path || below(at, path));
+                let out: Vec<String> = inside.map(|(at, node)| format!("{at} {node:?}")).collect();
+                for busy in self.busy.clone() {
+                    if let Some(MemoryNode::File(data)) = self.nodes.get_mut(&busy) {
+                        data.push(b'+');
+                    }
+                }
+                ok(out.join("\n").into_bytes())
+            }
             ["chown", owner, "--", path] => {
                 let (_, mode) = self.rights_of(path);
                 self.rights
@@ -445,6 +470,9 @@ impl MemoryFiles {
                 ok(Vec::new())
             }
             ["mv", "-f", "--", from, to] => {
+                if !self.writable(from) || !self.writable(to) {
+                    return fail(format!("mv: '{to}': Read-only file system"));
+                }
                 let Some(node) = self.nodes.remove(*from) else {
                     return fail(format!(
                         "mv: can't rename '{from}': No such file or directory"
@@ -456,8 +484,16 @@ impl MemoryFiles {
                 self.nodes.insert((*to).to_owned(), node);
                 ok(Vec::new())
             }
-            [program @ "mv", "--", from, to] | [program @ "cp", "-a", "--", from, to] => {
+            [program @ "mv", "-n", "--", from, to] | [program @ "cp", "-a", "--", from, to] => {
                 let moves = *program == "mv";
+                let into = to.strip_suffix('/').map(|folder| {
+                    let name = from.rsplit('/').next().unwrap_or_default();
+                    format!("{folder}/{name}")
+                });
+                let to = into.as_deref().unwrap_or(to);
+                if moves && self.node(to).is_some() {
+                    return ok(Vec::new());
+                }
                 if (moves && !self.writable(from)) || !self.writable(to) {
                     return fail(format!("{program}: '{to}': Read-only file system"));
                 }
@@ -469,6 +505,9 @@ impl MemoryFiles {
                     .collect();
                 if taken.is_empty() {
                     return fail(format!("{program}: '{from}': No such file or directory"));
+                }
+                if !moves && let Some((path, data)) = self.made_during_copy.clone() {
+                    self.nodes.insert(path, MemoryNode::File(data));
                 }
                 let stalled = self.stalls(command);
                 for (path, mut node) in taken {
