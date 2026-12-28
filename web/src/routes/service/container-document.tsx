@@ -223,14 +223,16 @@ function useKeyEdit(
   const { resourceVersion } = data
   const problem = missing(data, key)
     ? "unavailable"
-    : (saveProblem(data) ?? (value !== undefined && draft.stale(value) ? "stale" : undefined))
-  const disabled = locked || problem !== undefined
+    : (saveProblem(data) ?? (draft.stale(value, resourceVersion) ? "stale" : undefined))
+  const readOnly = locked || problem !== undefined
+  const disabled = readOnly || draft.behind(resourceVersion)
   const { plan, dialog } = usePlanner(project, undefined, true)
   const save = (original: string, text: string) => {
     if (key === undefined || !resourceVersion || disabled) return
     const file = withLineEndsOf(original, text)
+    const onApplied = () => draft.saved(text, file, resourceVersion)
     if (kept && keeping) {
-      keeping.keep(path, { text: file }, secret, () => draft.saved(text, file), { resourceVersion })
+      keeping.keep(path, { text: file }, secret, onApplied, { resourceVersion })
       return
     }
     void plan(
@@ -240,10 +242,10 @@ function useKeyEdit(
           { op: "data", kind, name, resourceVersion, changes: [{ key, op: "set", value: file }] },
         ],
       },
-      { onApplied: () => draft.saved(text, file) },
+      { onApplied },
     )
   }
-  return { draft, problem, disabled, save, dialog }
+  return { draft, problem, readOnly, disabled, save, dialog }
 }
 
 function KeyDocument({
@@ -263,7 +265,7 @@ function KeyDocument({
   const [editing, setEditing] = useState(false)
   const key = keyOf(mount, path)
   const { data, value, why } = useKeyValue(project, object, key, visible)
-  const { draft, problem, disabled, save, dialog } = useKeyEdit(project, object, {
+  const { draft, problem, readOnly, disabled, save, dialog } = useKeyEdit(project, object, {
     path,
     keyName: key,
     kept,
@@ -277,7 +279,7 @@ function KeyDocument({
     if (problem === "unavailable" && !data.pending && !data.error)
       return <EmptyPage framed icon={FileIcon} title={t("data.unavailable")} />
     if (value !== undefined)
-      return <DocumentText path={path} text={value} readOnly={disabled} draft={draft} />
+      return <DocumentText path={path} text={value} readOnly={readOnly} draft={draft} />
     return (
       <NoValue
         data={data}
