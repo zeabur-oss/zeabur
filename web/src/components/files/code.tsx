@@ -94,6 +94,7 @@ export function Code({
           theme,
           // Other line ends stay in the text, so that a save does not change them.
           EditorState.lineSeparator.of("\n"),
+          EditorView.clipboardInputFilter.of((pasted) => pasted.replace(/\r\n?/g, "\n")),
           EditorState.readOnly.of(readOnly),
           EditorView.contentAttributes.of({ "aria-label": label }),
           keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
