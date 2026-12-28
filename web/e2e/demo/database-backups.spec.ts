@@ -339,8 +339,16 @@ test("a failed MongoDB restore says why and is tried again from either database"
   await expect(plan).toContainText("may be lost")
   await expect(plan).toContainText("The backup from Oct 22")
   await expect(plan).not.toContainText("PerconaServerMongoDBRestore")
+  const attempt = () =>
+    page.request.get(
+      `/api/v1/projects/lab/objects/psmdb.percona.com/v1/perconaservermongodbrestores/${again.metadata.name}`,
+    )
+  expect((await attempt()).status()).toBe(404)
   restored = { from: "mongo", stage: "restoring" }
   await plan.getByRole("button", { name: "Restore again" }).click()
+  await expect.poll(async () => (await attempt()).status()).toBe(200)
+  const saved = (await (await attempt()).json()) as Schemas.ObjectDocument
+  expect(saved.yaml).toContain("clusterName: mongo-restored-1022")
   await expect(row).toContainText("Creating mongo-restored-1022")
   await expect(row.getByRole("button", { name: "Try again" })).toHaveCount(0)
 })

@@ -21,7 +21,13 @@ The project terminal checks that you can run commands there (`create pods/exec`)
 
 Someone who controls the server could create, inspect and delete replicas in the tools namespace, run commands there and read credentials still in use.
 
-Turning this off stops new connections and reconnects. Container terminals, the local terminal in `zeaburctl ui` and the online catalog still work. Removing the binding leaves an existing command connected until it ends or the browser disconnects on its next status check. Terminals in one replica share a kubeconfig in memory. The token stays valid until expiry. Without the binding, cleanup after the last terminal closes can fail. The replica still stops at its deadline, 30 minutes by default.
+Turning off `ownAccess.terminals` blocks new kubectl terminals and reconnects in projects and across the cluster. Server terminals in the browser also need a tools pod, so they are off too. Container terminals, debug containers, the local terminal in `zeaburctl ui` and the online catalog still work.
+
+Removing the RoleBinding does not interrupt a running command immediately. The command can finish first, or the browser disconnects when its next status check confirms that terminals are off. An open terminal normally checks every 15 seconds while the page is in the foreground. A failed check leaves the connection open.
+
+Terminals in one tools pod share an in-memory kubeconfig. Each connection replaces its token with your current one. When the last terminal closes, Zeabur tries to clear the file immediately and delete the pod after one minute by default. Without permission, both steps can fail. The file may stay in the pod and the token remains valid until it expires.
+
+Kubernetes still stops the pod at its `activeDeadlineSeconds` limit, 30 minutes from startup by default. The stopped Pod object can remain. A cluster administrator should identify the leftover pod with `kubectl -n zeabur-terminals get pods -l zeabur.com/tools` and remove it with `kubectl -n zeabur-terminals delete pod <name>`. Deleting it early disconnects every terminal in that pod.
 
 ## Catalog copy
 

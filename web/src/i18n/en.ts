@@ -1246,6 +1246,10 @@ export const en = {
       : `(${count} earlier lines are in the raw log)`,
   "builds.rawLog": "Raw log",
   "builds.hideRawLog": "Hide raw log",
+  "builds.reason.ModelKeyMissing":
+    "Ask an administrator to set up the AI builder's model key for this project.",
+  "builds.reason.ModelFailed":
+    "The model provider couldn't complete the request. Check its reply below and ask an administrator to check the model settings.",
   "builds.reason.PlanFailed":
     "Couldn't tell how to build this project. Upload the project's source, or add a Dockerfile to it.",
   "builds.reason.SourceFailed":
@@ -1582,10 +1586,11 @@ export const en = {
   "history.denied": "You don’t have permission to view uptime history in this project.",
   "history.unavailable": "Zeabur can’t read uptime history right now. Try again later.",
   "history.empty": "No checks reported results in this period. Try another time range.",
-  "tools.disabled":
-    "An administrator turned off kubectl terminals. You can still open a terminal in a container.",
-  "tools.denied": "You don’t have permission to open a kubectl terminal here.",
-  "tools.unavailable": "Zeabur can’t open a kubectl terminal right now. Try again later.",
+  "tools.off": "kubectl terminals are turned off",
+  "tools.askAdmin": "A cluster administrator can turn them on.",
+  "tools.offAdmin": "kubectl and server terminals are turned off",
+  "tools.turnOn": "To turn them on, set ownAccess.terminals to true in the Helm values.",
+  "tools.denied": "You don’t have permission to open a kubectl terminal here",
   "logs.queryRejected": "The log store rejected the query",
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
@@ -4593,6 +4598,8 @@ export const en = {
     `cap_add (${capabilities}) is left out: a service can't get more Linux capabilities.`,
   "add.composeFinding.dockerSocket": (source: string) =>
     `${source} isn't mounted: the Docker socket controls the whole server, and servers may not run Docker.`,
+  "add.composeFinding.ambiguous": (variable: string, services: string) =>
+    `${variable} matches several services (${services}). Zeabur keeps its value. Check which service to use.`,
   "add.composeFinding.tmpfs": (target: string) =>
     `The service starts without a separate temporary folder at ${target}. Files written there go into the container's own file system.`,
   "add.composeFinding.hostPath": (source: string, target: string) =>
@@ -4647,6 +4654,7 @@ export const en = {
   "add.source": "Source",
   "add.source.github": "GitHub",
   "add.source.url": "Git URL",
+  "add.githubUnread": "Couldn't load the repository list. Enter a Git URL or try again later.",
   "add.githubSearch": "Search repositories",
   "add.githubEmpty": "No repository matches.",
   "add.githubListed": (date: string) =>

@@ -182,6 +182,8 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 **服务器终端**会在主机上打开 shell，身份是 root。用管理员账号登录，点击服务器上的**终端**，就会在下方的面板中打开。也可以从侧边栏打开面板，在**服务器**中选择一台。在自己的电脑上，[Zeabur Desktop](../install/desktop.mdx#终端) 会用你的终端应用打开，`zeaburctl ui` 则显示命令，供你在终端中运行。
 
+集群中的服务器终端和**迁移副本**都需要工具副本。管理员[停用 kubectl 终端](./server-permissions.mdx)后，你仍可以保留副本并开始维护，也可以在自己的电脑上运行命令。
+
 <Callout type="warn">
 服务器终端可以修改主机上的所有文件、进程和网络接口。在终端中执行的操作不经过 Zeabur 开源版和 Kubernetes 的权限检查，也无法撤销。
 </Callout>

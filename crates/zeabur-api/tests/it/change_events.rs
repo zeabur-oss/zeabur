@@ -51,7 +51,7 @@ mod tests {
         })
     }
 
-    fn api(cluster: &MemoryCluster) -> (Router, Reports) {
+    fn api(cluster: &(impl zeabur_kube::Cluster + Clone + 'static)) -> (Router, Reports) {
         let reports = Reports::default();
         let log = Arc::clone(&reports);
         let router = TestApi::new(cluster)
@@ -143,13 +143,19 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn nothing_is_read_after_the_save() {
-        let cluster = cluster();
-        let (app, _) = api(&cluster);
+        let recorded = zeabur_kube::recording::Recording::new(cluster());
+        let (app, reports) = api(&recorded);
         let planned = plan(&app, &scale(2)).await;
         assert_eq!(apply(&app, &scale(2), &planned).await, StatusCode::OK);
-        let reads = || cluster.inspect(|state| state.object_reads).unwrap();
-        let after_apply = reads();
-        tokio::time::sleep(Duration::from_mins(5)).await;
-        assert_eq!(reads(), after_apply);
+        assert_eq!(results(&reports), [Submitted::Accepted]);
+        let after_apply = recorded.calls();
+        assert!(
+            after_apply
+                .iter()
+                .any(|call| call == "namespace_objects shop"),
+            "{after_apply:?}"
+        );
+        tokio::time::advance(Duration::from_mins(5)).await;
+        assert_eq!(recorded.calls(), after_apply);
     }
 }

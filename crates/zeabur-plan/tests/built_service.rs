@@ -1103,7 +1103,7 @@ mod tests {
         let deployment = after(&plan, "Deployment", "site").unwrap();
         assert_eq!(
             deployment["metadata"]["annotations"],
-            json!({"keel.sh/policy": "force"})
+            json!({"keel.sh/policy": "force", "zeabur.com/builds":json!({"site":"site"}).to_string()})
         );
     }
 
@@ -1123,6 +1123,45 @@ mod tests {
             "up-1"
         );
         fits_the_crd(&build);
+    }
+
+    #[test]
+    fn a_rebuild_needs_an_uploaded_folder() {
+        let site = served(build_of(upload("up-1")), "site", None);
+        let request = Change::Rebuild {
+            build: "site".to_owned(),
+        };
+        let result = on_cluster(request, running(LATEST, true), vec![site], &[]);
+        assert_eq!(result.unwrap_err().code, "upload_required");
+    }
+
+    #[test]
+    fn a_source_edit_keeps_the_existing_keel_webhook() {
+        let mut site = served(build_of(upload("up-1")), "site", Some(LATEST));
+        let target = json!([{"type":"keel","url":"https://keel.example.org/native"}]);
+        site["spec"]["notify"] = target.clone();
+        let input = repository("https://github.com/acme/site", GitAccess::Public);
+        let plan = on_cluster(set_build(input), running(LATEST, true), vec![site], &[]).unwrap();
+        assert_eq!(
+            after(&plan, "Build", "site").unwrap()["spec"]["notify"],
+            target
+        );
+    }
+
+    #[test]
+    fn changing_source_with_keel_already_on_links_the_build() {
+        let mut site = served(build_of(upload("up-1")), "site", Some(LATEST));
+        site["spec"]["notify"] = json!([]);
+        let input = repository("https://github.com/acme/site", GitAccess::Public);
+        let plan = on_cluster(set_build(input), running(LATEST, true), vec![site], &[]).unwrap();
+        assert_eq!(
+            after(&plan, "Build", "site").unwrap()["spec"]["notify"][0]["type"],
+            "keel"
+        );
+        assert_eq!(
+            after(&plan, "Deployment", "site").unwrap()["metadata"]["annotations"]["zeabur.com/builds"],
+            json!({"site":"site"}).to_string()
+        );
     }
 
     /// An uploaded folder's `Build` builds the repository instead, with the credentials it is
@@ -1155,7 +1194,10 @@ mod tests {
             created(&plan, "Secret").unwrap()["metadata"]["name"],
             "site-git"
         );
-        assert!(after(&plan, "Deployment", "site").is_none());
+        assert_eq!(
+            after(&plan, "Deployment", "site").unwrap()["metadata"]["annotations"]["zeabur.com/builds"],
+            json!({"site":"site"}).to_string()
+        );
     }
 
     /// A repository's `Build` builds an uploaded folder instead: it asks for an upload token, and

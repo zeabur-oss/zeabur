@@ -84,7 +84,6 @@ async function openWhole(page: Page, project: string) {
       .getByRole("region", { name: "Needs attention" })
       .getByRole("link", { name: "View backups" }),
   ).toBeVisible()
-  await page.waitForLoadState("networkidle")
 }
 
 /** Counts the reads of a project and of its problems, and serves the project with `change`. */
@@ -108,52 +107,58 @@ async function countReads(
   return reads
 }
 
-test("a project's page reads again while something moves and stops when it is done", async ({
-  page,
-}) => {
-  await page.clock.install()
-  let moving = true
-  const reads = await countReads(page, "internal-tools", () => ({ inProgress: moving }))
-  await openWhole(page, "internal-tools")
-  const first = { ...reads }
-  await expect(async () => {
-    await page.clock.runFor(5_000)
-    expect(reads.project).toBeGreaterThan(first.project + 1)
-  }).toPass()
+const unavailable = { code: 503, reason: "ServiceUnavailable", message: "No answer" }
+const refused = { code: 403, reason: "Forbidden", message: "Refused" }
+for (const { title, inProgress, errors, finalErrors } of [
+  {
+    title: "a project's page reads again while something moves and stops when it is done",
+    inProgress: true,
+    errors: [],
+    finalErrors: [],
+  },
+  {
+    title: "a project's page reads on until the cluster answers in full",
+    inProgress: false,
+    errors: [unavailable],
+    finalErrors: [],
+  },
+  {
+    title: "a project's page reads on until the cluster refuses access",
+    inProgress: false,
+    errors: [unavailable],
+    finalErrors: [refused],
+  },
+]) {
+  test(title, async ({ page }) => {
+    await page.clock.install()
+    let project = { inProgress, errors }
+    const reads = await countReads(page, "internal-tools", () => project)
+    await openWhole(page, "internal-tools")
+    const first = reads.project
+    await expect(async () => {
+      await page.clock.runFor(5_000)
+      expect(reads.project).toBeGreaterThan(first + 1)
+    }).toPass()
 
-  // The read that finds it done also reads its problems again.
-  moving = false
-  await expect(async () => {
-    await page.clock.runFor(5_000)
-    expect(reads.problems).toBeGreaterThan(first.problems)
-  }).toPass()
-  const done = { ...reads }
-  await page.clock.runFor("02:00")
-  expect(reads).toEqual(done)
-})
-
-test("a project's page reads on until the cluster answers in full", async ({ page }) => {
-  await page.clock.install()
-  let errors: Schemas.Status[] = [{ code: 503, reason: "ServiceUnavailable", message: "No answer" }]
-  const reads = await countReads(page, "internal-tools", () => ({ errors }))
-  await openWhole(page, "internal-tools")
-  const first = { ...reads }
-  await expect(async () => {
-    await page.clock.runFor(5_000)
-    expect(reads.project).toBeGreaterThan(first.project + 1)
-  }).toPass()
-
-  // A refusal stays: another read says the same.
-  errors = [{ code: 403, reason: "Forbidden", message: "Refused" }]
-  const before = reads.problems
-  await expect(async () => {
-    await page.clock.runFor(5_000)
-    expect(reads.problems).toBeGreaterThan(before)
-  }).toPass()
-  const done = { ...reads }
-  await page.clock.runFor("02:00")
-  expect(reads).toEqual(done)
-})
+    const complete = page.waitForResponse(async (response) => {
+      if (!response.url().endsWith("/api/v1/projects/internal-tools")) return false
+      const body = (await response.json()) as Schemas.ProjectDocument
+      return !body.inProgress && body.errors[0]?.code === finalErrors[0]?.code
+    })
+    project = { inProgress: false, errors: finalErrors }
+    const before = reads.problems
+    await expect(async () => {
+      await page.clock.runFor(5_000)
+      expect(reads.problems).toBeGreaterThan(before)
+    }).toPass()
+    const response = await complete
+    expect(response.ok()).toBe(true)
+    expect((await response.json()).errors).toEqual(finalErrors)
+    const done = { ...reads }
+    await page.clock.runFor("02:00")
+    expect(reads).toEqual(done)
+  })
+}
 
 test("a database that could not be read shows once the cluster answers", async ({ page }) => {
   await page.clock.install()
@@ -218,8 +223,6 @@ test("a project's page where nothing moves reads again when the person comes bac
   const reads = await countReads(page, "internal-tools", () => ({}))
   await openWhole(page, "internal-tools")
   await expect.poll(() => reads.problems).toBe(1)
-  // A part that mounts later would read again by itself.
-  await page.waitForLoadState("networkidle")
   await page.clock.runFor("02:00")
   expect(reads).toEqual({ project: 1, problems: 1 })
 

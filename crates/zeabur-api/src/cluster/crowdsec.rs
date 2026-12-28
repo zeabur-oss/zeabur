@@ -426,7 +426,11 @@ fn blocked(alerts: Vec<Alert>, now: Timestamp) -> Vec<BlockedAddress> {
     all
 }
 
-async fn decisions(cluster: &dyn Cluster, lapi: &Place) -> Result<Decisions, ApiError> {
+async fn decisions(
+    cluster: &dyn Cluster,
+    lapi: &Place,
+    clock: fn() -> Timestamp,
+) -> Result<Decisions, ApiError> {
     let (most, latest) = (MAX_BLOCKED.to_string(), MAX_ATTACKS.to_string());
     let active = ["decisions", "list", "--limit", &most];
     let seen = ["alerts", "list", "--limit", &latest];
@@ -436,7 +440,7 @@ async fn decisions(cluster: &dyn Cluster, lapi: &Place) -> Result<Decisions, Api
     )?;
     Ok(Decisions {
         more: active.len() >= MAX_BLOCKED,
-        blocked: blocked(active, Timestamp::now()),
+        blocked: blocked(active, clock()),
         attacks: seen
             .into_iter()
             .map(|alert| SeenAttack {
@@ -522,7 +526,11 @@ async fn enabled(cluster: &dyn Cluster) -> Result<Option<bool>, ApiError> {
     }))
 }
 
-async fn blocking(cluster: &dyn Cluster, lapi: Option<&Place>) -> Result<Blocking, ApiError> {
+async fn blocking(
+    cluster: &dyn Cluster,
+    lapi: Option<&Place>,
+    clock: fn() -> Timestamp,
+) -> Result<Blocking, ApiError> {
     let enabled = enabled(cluster).await?;
     let bouncers: Vec<Bouncer> = match lapi {
         Some(lapi) => read(cluster, lapi, &["bouncers", "list"]).await?,
@@ -538,7 +546,7 @@ async fn blocking(cluster: &dyn Cluster, lapi: Option<&Place>) -> Result<Blockin
         (None, _) => ProtectionState::Stopped,
         (Some(true), _) if lapi.is_none() => ProtectionState::Unknown,
         (Some(true), None) => ProtectionState::Waiting,
-        (Some(true), Some(at)) if Timestamp::now().duration_since(at) > PULL_LATE => {
+        (Some(true), Some(at)) if clock().duration_since(at) > PULL_LATE => {
             ProtectionState::Stopped
         }
         (Some(true), Some(_)) => ProtectionState::Works,
@@ -650,7 +658,7 @@ fn attack(alert: EventfulAlert, follows: bool) -> Attack {
     operation_id = "getCrowdSec",
     responses((status = 200, body = CrowdSec), Problems<403>, Problems<404>, Problems<409>))]
 pub(crate) async fn get(
-    State(_): State<AppState>,
+    State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<CrowdSec>, ApiError> {
     let cluster = cluster.as_ref();
@@ -658,13 +666,13 @@ pub(crate) async fn get(
     let lapi = lapi(&pods)?;
     let decided = async {
         match &lapi {
-            Some(lapi) => decisions(cluster, lapi).await.map(Some),
+            Some(lapi) => decisions(cluster, lapi, state.clock).await.map(Some),
             None => Ok(None),
         }
     };
     let (reading, blocking, decisions) = futures_util::try_join!(
         reading(cluster, &pods),
-        blocking(cluster, lapi.as_ref()),
+        blocking(cluster, lapi.as_ref(), state.clock),
         decided,
     )?;
     Ok(Json(CrowdSec {

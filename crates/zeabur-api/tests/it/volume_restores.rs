@@ -596,24 +596,32 @@ mod tests {
         );
         assert_eq!(restore["spec"]["podSecurityContext"]["runAsUser"], 1000);
         assert_eq!(restore["spec"].get("delete"), None);
-        let request = reviewed(&cluster, &body).await;
-        let (status, result) = send(
-            &app(&cluster),
-            "POST",
-            "/api/v1/projects/shop/apply",
-            Some(&request),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{result}");
-        assert!(
-            cluster
-                .inspect(|state| state
+        apply_restore(&cluster, &body, restore, &["data", "data-copy"]).await;
+    }
+
+    async fn apply_restore(
+        cluster: &MemoryCluster,
+        draft: &Value,
+        restore: &Value,
+        claims: &[&str],
+    ) {
+        crate::support::planned_and_applied(&app(cluster), "shop", draft["changes"].clone()).await;
+        cluster
+            .inspect(|s| {
+                let names: Vec<_> = s.objects["shop"]
+                    .persistent_volume_claims
+                    .iter()
+                    .map(|c| c.metadata.name.as_deref().unwrap())
+                    .collect();
+                assert_eq!(names, claims);
+                let made = s
                     .dynamic
                     .iter()
-                    .any(|o| o.data.pointer("/spec/restoreMethod/folder/claimName")
-                        == Some(&json!("data-copy"))))
-                .unwrap()
-        );
+                    .find(|o| o.metadata.name.as_deref() == restore["metadata"]["name"].as_str())
+                    .unwrap();
+                assert_eq!(made.data["spec"], restore["spec"]);
+            })
+            .unwrap();
     }
 
     /// The claim that the StatefulSet `db` made for its first pod from its template `files`.
@@ -838,6 +846,8 @@ mod tests {
             json!([{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": OWN,
                     "uid": "uid-data", "controller": true}])
         );
+        assert_eq!(restore["spec"]["snapshot"], "aaaaaaaa1111");
+        apply_restore(&cluster, &body, restore, &[OWN]).await;
     }
 
     #[tokio::test]

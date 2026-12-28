@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { claims } from "../api"
 import { expect, test } from "../fixtures"
 import { planAndApply } from "../full/members.ts"
 
@@ -77,10 +78,19 @@ test("a stored backup of a disk no service uses restores into a new disk", async
   const form = page.getByRole("dialog", { name: "Restore old-uploads" })
   await expect(form.getByRole("radio")).toHaveCount(0)
   const name = await form.getByRole("textbox").inputValue()
+  const before = await claims(page, "shop")
+  expect(before).toContain("old-uploads")
+  expect(before).not.toContain(name)
   await form.getByRole("button", { name: "Start restore" }).click()
   const plan = page.getByRole("dialog", { name: "New disk from a backup point of old-uploads" })
   await plan.getByRole("button", { name: "Start restore" }).click()
   await expect(plan).toHaveCount(0)
+  await expect.poll(() => claims(page, "shop")).toEqual([...before, name].sort())
+  const answer = await page.request.get("/api/v1/projects/shop/volumes/old-uploads/restores")
+  const saved = (await answer.json()) as Schemas.VolumeRestores
+  expect(saved.restores).toContainEqual(
+    expect.objectContaining({ into: name, snapshot: "a1b2c3d4" }),
+  )
 
   await page.reload()
   await expect(main(page)).toContainText(`Creating ${name}`)
