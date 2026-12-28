@@ -304,8 +304,8 @@ export const configMapsQuery = (project: string) =>
   })
 
 /** The restore points and the other lists fail apart; each failure is read again. */
-const restoreErrors = ({ error, errors }: Schemas.VolumeRestores) =>
-  error ? [error, ...errors] : errors
+const restoreErrors = ({ error, errors, restores }: Schemas.VolumeRestores) =>
+  [error, ...errors, ...restores.map((restore) => restore.logError)].filter((e) => !!e)
 
 export const volumeRestoresQuery = (project: string, claim: string) =>
   queryOptions({

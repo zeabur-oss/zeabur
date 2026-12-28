@@ -176,9 +176,13 @@ test("what moves is read every 5 seconds, and every 30 once it has moved for 10 
 })
 
 test("the restores of a disk are read again while one runs or a read failed", async () => {
-  const every = async (outcome: Schemas.BackupOutcome, error?: Partial<Schemas.Status>) => {
+  const every = async (
+    outcome: Schemas.BackupOutcome,
+    error?: Partial<Schemas.Status>,
+    logError?: Partial<Schemas.Status>,
+  ) => {
     const client = new QueryClient()
-    const answer = { error, errors: [], restores: [{ outcome }] }
+    const answer = { error, errors: [], restores: [{ outcome, logError }] }
     const fetched = spyOn(globalThis, "fetch").mockImplementation(
       fetching(() => Response.json(answer)),
     )
@@ -197,6 +201,8 @@ test("the restores of a disk are read again while one runs or a read failed", as
   expect(await every("succeeded")).toBe(false)
   expect(await every("succeeded", { code: 503 })).toBe(5_000)
   expect(await every("succeeded", { code: 404 })).toBe(false)
+  expect(await every("unknown", undefined, { code: 503 })).toBe(5_000)
+  expect(await every("unknown", undefined, { code: 404 })).toBe(false)
 })
 
 test("the backups that a disk can be restored from are read again when the project changed", async () => {
