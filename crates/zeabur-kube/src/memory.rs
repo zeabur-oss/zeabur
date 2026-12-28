@@ -217,6 +217,8 @@ pub struct State {
     /// pods/exec`); the calls themselves are not refused, as on a cluster that checks fewer
     /// verbs.
     pub refused_rights: BTreeSet<String>,
+    /// Override self access reviews for one test cluster.
+    pub review: Option<for<'a> fn(&'a Denied) -> Answer<'a, bool>>,
     /// The cluster's clock, Unix seconds, from which an issued token's expiry is counted.
     pub now: i64,
     /// The longest a token kube-apiserver issues may last, in seconds
@@ -2228,6 +2230,9 @@ impl Cluster for MemoryCluster {
     /// object whose writes are refused ([`State::forbidden_writes`]); admission refusals are
     /// allowed, as on a cluster.
     fn review_access<'a>(&'a self, request: &'a Denied) -> Answer<'a, bool> {
+        if let Some(review) = self.inspect(|state| state.review).flatten() {
+            return review(request);
+        }
         Box::pin(async move {
             let state = self.lock()?;
             let namespace = request.namespace.as_deref();

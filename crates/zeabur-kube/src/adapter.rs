@@ -1063,13 +1063,27 @@ impl Cluster for UserClient {
         path_and_query: &'a str,
     ) -> Answer<'a, String> {
         bounded(self.deadline, async move {
+            use futures_util::AsyncReadExt as _;
+            const LIMIT: u64 = 16 << 20;
             names::namespace(&service.namespace)?;
             names::name(&service.name)?;
             let request = http::Request::get(proxy_path(service, path_and_query)?)
                 .header(http::header::ACCEPT, "application/json")
                 .body(Vec::new())
                 .map_err(|e| ClusterError::Transport(e.to_string()))?;
-            Ok(self.kube().request_text(request).await?)
+            let stream = self.kube().request_stream(request).await?;
+            let mut bytes = Vec::new();
+            std::pin::pin!(stream)
+                .take(LIMIT + 1)
+                .read_to_end(&mut bytes)
+                .await
+                .map_err(|e| ClusterError::Transport(e.to_string()))?;
+            if bytes.len() > 16 << 20 {
+                return Err(ClusterError::Decode(
+                    "The answer exceeds 16 MiB.".to_owned(),
+                ));
+            }
+            String::from_utf8(bytes).map_err(|e| ClusterError::Decode(e.to_string()))
         })
     }
 }
@@ -1093,6 +1107,34 @@ fn proxy_path(service: &ServicePort, path_and_query: &str) -> Result<String, Clu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_a_clear_access_decision_is_a_yes_or_no() {
+        use serde_json::json;
+        let right = Denied::new("get", "proxy.zeabur.com", "logs", Some("shop"), None);
+        for (answer, expected) in [
+            (json!({"status":{"allowed":true}}), Some(true)),
+            (json!({"status":{"allowed":false}}), Some(false)),
+            (json!({}), None),
+            (json!({"status":{}}), None),
+            (json!({"status":{"allowed":true,"denied":true}}), None),
+            (
+                json!({"status":{"allowed":false,"evaluationError":"timeout"}}),
+                None,
+            ),
+            (
+                json!({"status":{"allowed":true,"evaluationError":"timeout"}}),
+                None,
+            ),
+        ] {
+            let server = tower::service_fn(move |_: http::Request<kube::client::Body>| {
+                let body = kube::client::Body::from(serde_json::to_vec(&answer).unwrap());
+                std::future::ready(Ok::<_, std::io::Error>(http::Response::new(body)))
+            });
+            let client = kube::Client::new(server, "default");
+            assert_eq!(objects::review_access(&client, &right).await.ok(), expected);
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn info_and_stream_opening_observe_the_cluster_deadline() {

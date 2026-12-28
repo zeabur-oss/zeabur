@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEffect, useId, useState, type ReactNode } from "react"
 
+import { toolsNotice } from "@/model/terminal"
 import { isUnread, type Schemas } from "@/api/client"
 import { clusterToolsQuery } from "@/api/cluster-tools"
 import {
@@ -72,7 +73,8 @@ export function useMoveBlocker(node: string): { pending: boolean; reason?: strin
       !other.issues.some((issue) => issue.kind === "notReady"),
   )
   if (!elsewhere) return { pending: false, reason: t("maint.move.noServer") }
-  // The terminal says itself why it can't be read.
+  const notice = toolsNotice(tools.data, tools.error)
+  if (admin && notice) return { pending: false, reason: t(notice) }
   if (!admin || tools.data?.available === false)
     return { pending: false, reason: t("maint.move.noTerminal") }
   return { pending: false }

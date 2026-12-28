@@ -12,14 +12,13 @@ Choose a version on [GitHub Releases](https://github.com/zeabur-oss/zeabur/relea
 | `zeaburctl` | `zeaburctl-v<version>-<os>-<arch>.tar.gz`; `.zip` for Windows | Linux `amd64` and `arm64`, macOS `arm64`, Windows `amd64` |
 | `zeabur` server | `zeabur-v<version>-linux-<arch>.tar.gz` | Linux `amd64` and `arm64` |
 | Multi-platform container image | `ghcr.io/zeabur-oss/zeabur:<version>` | Linux `amd64` and `arm64` |
-| Zeabur Proxy's container image | `ghcr.io/zeabur-oss/proxy:<version>` | Linux `amd64` and `arm64` |
 | Helm chart | `oci://ghcr.io/zeabur-oss/charts/zeabur`; also available as `zeabur-<version>.tgz` | Install on a Kubernetes cluster |
 | Artifact digests | `digests.txt` | Each image's index and platform images, and the chart |
 | File checksums and signature | `SHA256SUMS`, `SHA256SUMS.sigstore.json` | Assets from the same release |
 
 Every archive holds the binary and `LICENSE`. macOS builds are for Apple silicon (`arm64`) only; there's no Intel Mac build. `zeabur` runs only on Linux. On macOS and Windows, you only need `zeaburctl`. Releases before v0.3.5 have no Windows build of `zeaburctl`; on Windows, run their Linux `zeaburctl` in WSL.
 
-At release time, the workflow pins the chart's `image.digest` and `proxy.image.digest` to that release's image indexes. Installing with the chart's defaults gives you the same images. Image tags and chart versions have no leading `v`; GitHub release tags and archive filenames do.
+The chart pins `image.digest` to the image index for that release. Image tags and chart versions have no leading `v`. GitHub release tags and archive filenames do.
 
 ## Download and verify binaries
 
@@ -96,15 +95,12 @@ origin=Developer ID Application: Yi-Jyun Pan (SG37523V73)
 
 ## Verify the image and chart
 
-The release notes say what changed; they don't list digests. `digests.txt` lists the full registry references for each image's platform images and index, and the chart, one per line. Zeabur Proxy's lines start with `proxy`. The `debug` and `tools` lines are images from other projects that Zeabur OSS runs for debug containers and terminals; Zeabur OSS doesn't sign them, so cosign below checks only the others:
+The release notes say what changed; they don't list digests. `digests.txt` lists the full registry references for each image's platform images and index, and the chart, one per line. The `debug` and `tools` lines are images from other projects that Zeabur OSS runs for debug containers and terminals; Zeabur OSS doesn't sign them, so cosign below checks only the others:
 
 ```text
 linux/amd64  ghcr.io/zeabur-oss/zeabur@sha256:...
 linux/arm64  ghcr.io/zeabur-oss/zeabur@sha256:...
 index  ghcr.io/zeabur-oss/zeabur@sha256:...
-proxy linux/amd64  ghcr.io/zeabur-oss/proxy@sha256:...
-proxy linux/arm64  ghcr.io/zeabur-oss/proxy@sha256:...
-proxy index  ghcr.io/zeabur-oss/proxy@sha256:...
 debug index  docker.io/library/busybox:...@sha256:...
 tools index  docker.io/alpine/k8s:...@sha256:...
 chart  ghcr.io/zeabur-oss/charts/zeabur@sha256:...
@@ -137,7 +133,7 @@ Replace the placeholders in angle brackets with the values from `digests.txt`. F
 
 ## Mirror the images
 
-To mirror images or allow them by name, start with `digests.txt`. It lists Zeabur OSS, Zeabur Proxy, `debug`, and `tools`. Include the bundled Identity chart's images separately if `identity.enabled=true` (the default). If `helmController.enabled=true`, also include the controller and its job image. Print the image indexes:
+To mirror images or allow them by name, start with `digests.txt`. It lists Zeabur OSS, `debug`, and `tools`. Include the bundled Identity chart's images separately if `identity.enabled=true` (the default). If `helmController.enabled=true`, also include the controller and its job image. Print the image indexes:
 
 ```sh
 awk '$(NF-1) == "index" { print $NF }' digests.txt

@@ -21,7 +21,6 @@ mod components;
 mod config;
 mod output;
 mod pages;
-mod proxy;
 mod server;
 mod telemetry;
 
@@ -182,16 +181,11 @@ async fn serve(args: &Args, config: Config) -> Result<(), String> {
             config.plan_key.derive("zeabur telemetry person"),
         )),
     });
-    let zeabur_proxy = config.proxy.map(|proxy| {
-        let proxy: Arc<dyn zeabur_api::services::proxy::ZeaburProxy> = Arc::new(proxy);
-        proxy
-    });
     let app = server::app(
         &auth,
         config.plan_key,
         config.settings,
         Arc::new(IssuerPage(passkeys)),
-        zeabur_proxy,
     );
 
     tokio::spawn(async move {

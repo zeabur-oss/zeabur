@@ -52,6 +52,7 @@
 - group: cluster
   label: 管理叢集
   pages:
+    server-permissions: 伺服器自己的權限
     settings: 調整叢集名稱、網域與用量歷史
     members: 邀請成員並分配專案權限
     github-app: 用 GitHub App 部署私有儲存庫

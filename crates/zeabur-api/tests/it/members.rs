@@ -360,6 +360,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reset_makes_the_new_link_even_when_the_request_ends() {
+        let cluster = signed_in("zeabur:ada");
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let held = Recording::new(cluster.clone()).holding_writes_of("bob-1", &gate);
+        let app = TestApi::new(&held).with_settings(settings()).router();
+        let request = tokio::spawn(async move {
+            let uri = "/api/v1/members/bob/setup-links";
+            send(&app, "POST", uri, Some(&json!({"reset": true}))).await
+        });
+        let patience = std::time::Duration::from_secs(10);
+        tokio::time::timeout(patience, async {
+            while writes(&cluster).is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the reset starts");
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        gate.add_permits(1);
+        tokio::time::timeout(patience, async {
+            while !writes(&cluster)
+                .iter()
+                .any(|w| w.starts_with("create Invitation/"))
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("bob gets a new link");
+    }
+
+    #[tokio::test]
     async fn a_link_without_reset_keeps_the_passkeys_and_nobody_resets_themselves() {
         let cluster = signed_in("zeabur:ada");
         let (status, _) = call(
@@ -1297,6 +1330,44 @@ mod tests {
         let body = json!({"change": {"op": "invite", "username": username},
                           "writes": plan["writes"]});
         send(app, "POST", "/api/v1/members/apply", Some(&body)).await
+    }
+
+    #[tokio::test]
+    async fn an_invitation_ends_the_older_link_even_when_the_request_ends() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let plan = plans(&app, "cy", 1).await.remove(0);
+        let name = plan["link"]["name"].as_str().unwrap().to_owned();
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let held = Recording::new(cluster.clone()).holding_writes_of(&name, &gate);
+        let app = TestApi::new(&held).with_settings(settings()).router();
+        let request = tokio::spawn(async move { apply_invitation(&app, "cy", &plan).await });
+        let patience = std::time::Duration::from_secs(10);
+        tokio::time::timeout(patience, async {
+            while !writes(&cluster).iter().any(|w| w == "create User/cy") {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the member is made");
+        cluster.update(|s| {
+            s.dynamic.push(object(
+                "Invitation", "inv-cy",
+                json!({"user": "cy", "tokenHash": format!("sha256:{}", "0".repeat(64)), "expiresAt": 4_000_000_000_i64}),
+                json!({"identity.zeabur.com/user": "cy"}),
+            ));
+        });
+        assert_eq!(invitations_of(&cluster, "cy"), ["inv-cy"]);
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        gate.add_permits(1);
+        tokio::time::timeout(patience, async {
+            while invitations_of(&cluster, "cy") != [name.as_str()] {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("only the new link works");
     }
 
     #[tokio::test]

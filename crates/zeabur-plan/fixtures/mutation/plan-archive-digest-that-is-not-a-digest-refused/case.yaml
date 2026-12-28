@@ -3,4 +3,4 @@ operation: mutation.plan
 params:
   request:
     changes:
-      - {op: archiveDigest, build: site, digest: "sha256:abc"}
+      - {op: archiveDigest, build: site, request: u1, digest: "sha256:abc"}

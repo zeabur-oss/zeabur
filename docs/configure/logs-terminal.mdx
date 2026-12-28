@@ -28,7 +28,7 @@ When a replica is replaced, its logs disappear from the cluster. To read logs fr
 
 ### Logs from replaced replicas
 
-A time range lists logs from all replicas, including those that have been replaced. It reads from a log storage service. For project members to see it, a cluster administrator enables `proxy.enabled` in Zeabur OSS's Helm chart. The proxy reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
+Select a time range to see logs that VictoriaLogs kept, including logs from replaced replicas. Developers can read their project's logs by default. To use a different VictoriaLogs instance, an administrator can set `logsStore.service` in Helm to `namespace/name:port` with a port number.
 
 ## View requests
 
@@ -66,7 +66,7 @@ Current usage needs Metrics Server in the cluster. Without it, the page still sh
 
 Charts, restart times, and volume usage need Prometheus-compatible metrics storage, such as VictoriaMetrics or Prometheus. If none is installed, the page shows current usage as bars. Click **Install VictoriaMetrics**, or if you already have a store, click **Choose another store** and specify its Kubernetes Service.
 
-Once a cluster administrator enables `proxy.enabled` in the Helm chart, Viewers and Developers can see the charts for their own projects. Zeabur Proxy checks that you're a member of the project and limits queries to that project's metrics. If the proxy isn't enabled, or you select another storage service in settings, Zeabur OSS reads the storage service directly. Anyone who can read it this way can see metrics for all projects, so only administrators have access.
+Viewers and Developers can see usage and request charts for their projects by default. To use an existing Prometheus server for members, ask an administrator to set `metricsStore.service` in Helm. Choosing a store in **Settings** requires readers to have access to metrics for all projects.
 
 ![The service's Usage tab, with charts for requests, error rate, response time, CPU and memory](../images/shots/service-usage.avif)
 
@@ -237,7 +237,6 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **The request list needs VictoriaLogs** | Click **Install VictoriaLogs**, or ask an administrator to install it. |
 | **Requests aren't recorded on this cluster** | Something other than the Traefik that Zeabur installs serves the cluster's domains, so there is no list. |
 | **Log history isn't turned on** | Click **Install VictoriaLogs**, or ask an administrator to set up log storage. |
-| **History** of logs or usage stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Metrics Server isn't installed** | Click **Install Metrics Server**, or ask a cluster administrator to install it. |
 | **Closed after 15 minutes without input or output.** | Click **Reopen**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |

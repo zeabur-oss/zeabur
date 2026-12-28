@@ -69,7 +69,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ExecRequest, ExitStatus, WriteRequest};
 use zeabur_plan::terminal::{self as plans, TOOLS_CONTAINER, TOOLS_PROJECT_ANNOTATION, ToolsScope};
 
-use crate::access::Handoff;
+use crate::access::{Handoff, OwnAccess, OwnAccessError};
 use crate::cluster::{require_admin, server_terminal};
 use crate::error::{ApiError, Problems, read_problem, review_refusal};
 use crate::extract::{Json, Path, WebSocketUpgrade};
@@ -155,24 +155,52 @@ fn exec_in(namespace: &str) -> Denied {
     Denied::new("create", "", "pods/exec", Some(namespace), None)
 }
 
-/// Zeabur's own service account in the terminal namespace, from `settings.token_file`.
-#[must_use]
-pub fn connect(settings: &TerminalSettings) -> Option<Arc<dyn Cluster>> {
-    let path = settings.token_file.as_deref()?;
-    match zeabur_kube::ClusterEndpoint::in_cluster()
-        .and_then(|endpoint| zeabur_kube::UserClient::with_token_file(&endpoint, path))
-    {
-        Ok(client) => Some(Arc::new(client)),
-        Err(error) => {
-            tracing::warn!(%error, "no tools terminals: Zeabur cannot use its service account");
-            None
+async fn tools<'a>(
+    own: &'a OwnAccess,
+    namespace: &str,
+) -> Result<&'a Arc<dyn Cluster>, OwnAccessError> {
+    for (resource, verbs) in [
+        ("pods", &["create", "get", "list", "delete"][..]),
+        ("pods/exec", &["create", "get"][..]),
+    ] {
+        for verb in verbs {
+            own.check(Denied::new(verb, "", resource, Some(namespace), None))
+                .await?;
         }
     }
+    own.client.as_ref().ok_or(OwnAccessError::Unavailable)
 }
 
-/// Zeabur's own service account in the terminal namespace.
-pub(crate) fn zeabur(state: &AppState) -> Result<Arc<dyn Cluster>, ApiError> {
-    state.terminals.clone().ok_or_else(local_mode)
+pub(crate) async fn client<'a>(
+    own: &'a OwnAccess,
+    namespace: &str,
+) -> Result<&'a Arc<dyn Cluster>, ApiError> {
+    use zeabur_core::message::Message;
+
+    tools(own, namespace).await.map_err(|reason| {
+        let (code, summary, title, fix, key) = match reason {
+            OwnAccessError::DisabledByAdmin => (
+                "disabled_by_admin",
+                "problem.summary.toolsDisabled",
+                "An administrator turned off kubectl terminals.",
+                "You can still open a terminal in a container.",
+                "problem.unavailable.fix.containerTerminal",
+            ),
+            OwnAccessError::Unavailable => (
+                "unavailable",
+                "problem.summary.toolsUnavailable",
+                "Zeabur could not check whether it can start a kubectl terminal.",
+                "Try again in a moment.",
+                "problem.unavailable.fix.tryAgainSoon",
+            ),
+        };
+        let mut problem = Problem::new(Kind::Unavailable, title);
+        title.clone_into(&mut problem.title);
+        problem.summary = Message::new(summary);
+        problem.code = Some(code.to_owned());
+        problem.fix_for_occasion(fix, Message::new(key));
+        ApiError::from(problem)
+    })
 }
 
 /// The open terminals of each tools pod, by `namespace/name`.
@@ -181,17 +209,28 @@ pub struct Sessions {
     open: Mutex<HashMap<String, Open>>,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default)]
 struct Open {
+    /// Orders credential setup and cleanup on this server, never held during the shell or grace
+    /// period.
+    gate: Arc<tokio::sync::Mutex<()>>,
     terminals: usize,
     /// Bumped each time the last terminal closes, so a deletion scheduled then is dropped once
     /// another terminal has opened and closed meanwhile.
     closings: u64,
-    /// When the last terminal closed, while none is open.
+    /// When the last terminal closed or the first one failed to open, while none is open.
     idle_since: Option<Timestamp>,
 }
 
 impl Sessions {
+    fn gate(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(&open.entry(key.to_owned()).or_default().gate)
+    }
+
     fn opened(&self, key: &str) {
         if let Ok(mut open) = self.open.lock() {
             let entry = open.entry(key.to_owned()).or_default();
@@ -212,6 +251,17 @@ impl Sessions {
         });
         drop(open);
         last
+    }
+
+    /// A terminal did not open at `now`. A pod without a terminal is idle from then on, unless it
+    /// was idle before.
+    fn failed(&self, key: &str, now: Timestamp) {
+        if let Ok(mut open) = self.open.lock() {
+            let entry = open.entry(key.to_owned()).or_default();
+            if entry.terminals == 0 {
+                entry.idle_since.get_or_insert(now);
+            }
+        }
     }
 
     /// Whether no terminal opened since `closing`.
@@ -286,6 +336,9 @@ pub struct ToolsStatus {
     /// Whether Zeabur can open a tools terminal here; `false` in local mode, which holds no
     /// token to hand over and no service account.
     pub available: bool,
+    /// Why tools are unavailable in the cluster.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<OwnAccessError>,
     /// The person's tools pods there that have not stopped and are not being deleted, oldest
     /// first.
     pub pods: Vec<ToolsPodStatus>,
@@ -423,16 +476,21 @@ pub(crate) async fn status_in(
     let namespace = state.settings.terminal.namespace.clone();
     let mut pods = Vec::new();
     let mut deleted = Vec::new();
+    let stopped = |unavailable| ToolsStatus {
+        namespace: namespace.clone(),
+        available: false,
+        unavailable,
+        pods: Vec::new(),
+        deleted: Vec::new(),
+    };
     if !available {
-        return Ok(ToolsStatus {
-            namespace,
-            available,
-            pods,
-            deleted,
-        });
+        return Ok(stopped(None));
     }
     scope.allowed(cluster).await?;
-    let zeabur = zeabur(state)?;
+    let zeabur = match tools(&state.own, &namespace).await {
+        Ok(client) => client,
+        Err(reason) => return Ok(stopped(Some(reason))),
+    };
     let identity = cluster
         .whoami()
         .await
@@ -448,19 +506,25 @@ pub(crate) async fn status_in(
         if pod.metadata.deletion_timestamp.is_some() {
             continue;
         }
-        let closed = state
-            .tools
-            .idle_past(&key, state.settings.terminal.tools_grace, now);
-        if (closed || finished(&pod, now))
-            && state.tools.terminals(&key) == 0
-            && zeabur
-                .write(&delete_request(&namespace, &pod))
-                .await
-                .is_ok()
-        {
-            state.tools.forget(&key);
-            deleted.push(name);
-            continue;
+        let due = || {
+            finished(&pod, now)
+                || state
+                    .tools
+                    .idle_past(&key, state.settings.terminal.tools_grace, now)
+        };
+        if due() {
+            let _guard = state.tools.gate(&key).lock_owned().await;
+            if due()
+                && state.tools.terminals(&key) == 0
+                && zeabur
+                    .write(&delete_request(&namespace, &pod))
+                    .await
+                    .is_ok()
+            {
+                state.tools.forget(&key);
+                deleted.push(name);
+                continue;
+            }
         }
         pods.push(pod_status(&pod, &state.tools));
     }
@@ -468,6 +532,7 @@ pub(crate) async fn status_in(
     Ok(ToolsStatus {
         namespace,
         available,
+        unavailable: None,
         pods,
         deleted,
     })
@@ -505,7 +570,8 @@ async fn own_pod(
     responses((status = 204, description = "Deleted"),
               Problems<403>,
               Problems<404>,
-              Problems<409>))]
+              Problems<409>,
+              Problems<503>))]
 pub(crate) async fn delete(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -521,8 +587,8 @@ pub(crate) async fn delete_in(
     scope: &Scope,
     name: &str,
 ) -> Result<StatusCode, ApiError> {
-    let zeabur = zeabur(state)?;
     scope.allowed(cluster).await?;
+    let zeabur = client(&state.own, &state.settings.terminal.namespace).await?;
     let namespace = &state.settings.terminal.namespace;
     let (pod, _) = own_pod(cluster, zeabur.as_ref(), namespace, scope, name).await?;
     zeabur
@@ -653,18 +719,25 @@ struct Opened {
 /// starts a login shell. `zeabur` is Zeabur's own service account.
 async fn open(
     terminal: &Terminal,
-    zeabur: Option<&dyn Cluster>,
+    zeabur: &OwnAccess,
     settings: &TerminalSettings,
     scope: &Scope,
     name: &str,
     now: Timestamp,
 ) -> Result<Opened, ApiError> {
-    let (Some(handoff), Some(cluster)) = (terminal.handoff.as_ref(), zeabur) else {
+    let Some(handoff) = terminal.handoff.as_ref() else {
         return Err(local_mode());
     };
     scope.allowed(terminal.cluster.as_ref()).await?;
     let namespace = settings.namespace.as_str();
+    let cluster = client(zeabur, namespace).await?.as_ref();
     let (pod, person) = own_pod(terminal.cluster.as_ref(), cluster, namespace, scope, name).await?;
+    if pod.metadata.deletion_timestamp.is_some() {
+        return Err(ApiError::from(Problem::new(
+            Kind::NotFound,
+            format!("There is no pod named {name}."),
+        )));
+    }
     exec::pick_container(&pod, name, Some(TOOLS_CONTAINER.to_owned()))?;
     let exec_right = || exec::exec_right(namespace, name);
     let input = kubeconfig(handoff, &person, scope.tools().start());
@@ -742,9 +815,14 @@ fn after_close(
     closing: u64,
     grace: std::time::Duration,
 ) {
+    let name = pod.metadata.name.unwrap_or_default();
+    let key = format!("{namespace}/{name}");
+    let gate = sessions.gate(&key);
     tokio::spawn(async move {
-        let name = pod.metadata.name.clone().unwrap_or_default();
-        let key = format!("{namespace}/{name}");
+        let guard = gate.lock().await;
+        if !sessions.still_closed(&key, closing) {
+            return;
+        }
         let _gone = cluster
             .run(
                 &namespace,
@@ -754,7 +832,9 @@ fn after_close(
                 &[],
             )
             .await;
+        drop(guard);
         tokio::time::sleep(grace).await;
+        let _guard = gate.lock().await;
         if !sessions.still_closed(&key, closing) {
             return;
         }
@@ -818,10 +898,16 @@ async fn run(
     let settings = &state.settings.terminal;
     let namespace = settings.namespace.clone();
     let key = format!("{namespace}/{name}");
-    state.tools.opened(&key);
-    let zeabur = state.terminals.clone();
+    let guard = state.tools.gate(&key).lock_owned().await;
     let now = (state.clock)();
-    match open(&terminal, zeabur.as_deref(), settings, &scope, &name, now).await {
+    let opened = open(&terminal, &state.own, settings, &scope, &name, now).await;
+    if opened.is_ok() {
+        state.tools.opened(&key);
+    } else {
+        state.tools.failed(&key, (state.clock)());
+    }
+    drop(guard);
+    match opened {
         Ok(Opened {
             pod,
             session,
@@ -839,9 +925,10 @@ async fn run(
             if let Some(id) = server {
                 server_terminal::close(terminal.cluster.as_ref(), &id).await;
             }
-            if let (Some(closing), Some(zeabur)) =
-                (state.tools.closed(&key, (state.clock)()), zeabur)
-            {
+            if let (Some(closing), Some(zeabur)) = (
+                state.tools.closed(&key, (state.clock)()),
+                state.own.client.clone(),
+            ) {
                 after_close(
                     Arc::clone(&state.tools),
                     zeabur,
@@ -853,7 +940,6 @@ async fn run(
             }
         }
         Err(problem) => {
-            let _last = state.tools.closed(&key, (state.clock)());
             let frame = ServerFrame::Error { problem: problem.0 };
             if exec::send_frame(&mut socket, &frame).await {
                 exec::close(&mut socket, 1000, "").await;
@@ -867,6 +953,56 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_late_close_leaves_the_reopened_terminals_credential_alone() {
+        use zeabur_kube::NamespaceObjects;
+        use zeabur_kube::memory::{MemoryCluster, State};
+
+        let pod: Pod = serde_json::from_value(json!({
+            "metadata": {"namespace": "ns", "name": "p"}
+        }))
+        .unwrap();
+        let cluster = MemoryCluster::new(State {
+            objects: [(
+                "ns".to_owned(),
+                NamespaceObjects {
+                    namespace: "ns".to_owned(),
+                    pods: vec![pod.clone()],
+                    ..NamespaceObjects::default()
+                },
+            )]
+            .into(),
+            ..State::default()
+        });
+        let sessions = Arc::new(Sessions::default());
+        sessions.opened("ns/p");
+        let closing = sessions.closed("ns/p", Timestamp::UNIX_EPOCH).unwrap();
+        sessions.opened("ns/p");
+        cluster
+            .run("ns", "p", TOOLS_CONTAINER, &script(SETUP, &[]), b"fresh")
+            .await
+            .unwrap();
+        let worker = Arc::new(cluster.clone());
+        let running = Arc::downgrade(&worker);
+        after_close(
+            sessions,
+            worker,
+            "ns".to_owned(),
+            pod,
+            closing,
+            std::time::Duration::ZERO,
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while running.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let runs = cluster.inspect(|s| s.runs.clone()).unwrap();
+        assert_eq!(runs.last().unwrap().input, b"fresh");
+    }
 
     #[test]
     fn a_pod_is_deleted_only_when_no_terminal_opened_since_the_last_closed() {
@@ -897,6 +1033,22 @@ mod tests {
         assert!(!sessions.idle_past("ns/p", grace, at(120)));
         sessions.forget("ns/p");
         assert!(!sessions.idle_past("ns/p", grace, at(120)));
+    }
+
+    #[test]
+    fn a_pod_is_idle_when_its_terminal_never_opened() {
+        let sessions = Sessions::default();
+        let at = |s: i64| Timestamp::from_second(s).unwrap();
+        let grace = std::time::Duration::from_secs(60);
+        sessions.failed("ns/p", at(0));
+        assert!(sessions.idle_past("ns/p", grace, at(60)));
+        sessions.opened("ns/p");
+        sessions.failed("ns/p", at(60));
+        assert!(!sessions.idle_past("ns/p", grace, at(1000)));
+        let closing = sessions.closed("ns/p", at(1000)).unwrap();
+        sessions.failed("ns/p", at(1030));
+        assert!(sessions.still_closed("ns/p", closing));
+        assert!(sessions.idle_past("ns/p", grace, at(1060)));
     }
 
     #[test]

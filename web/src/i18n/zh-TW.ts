@@ -1434,8 +1434,15 @@ export const zhTW: Messages = {
   "logs.historyRoles":
     "專案的開發者有這項權限，在專案的 Namespace 中有 Kubernetes view 角色的人也有。檢視者無法讀取日誌。",
   "logs.historyProxyHint":
-    "Zeabur 開源版以你的身分透過 Kubernetes API 讀取日誌儲存服務。能這樣讀取的人可以看到所有專案的日誌，所以通常只有管理員有這項權限。",
-  "logs.proxyRejected": "Zeabur Proxy 拒絕了這個查詢",
+    "有權讀取日誌儲存服務的人可以查看所有專案的日誌。通常只有管理員有這項權限。",
+  "history.disabled": "管理員已關閉專案歷史紀錄。你仍可查看目前用量和副本保留的日誌。",
+  "history.denied": "你沒有權限查看這個專案的連線紀錄。",
+  "history.unavailable": "暫時無法讀取連線紀錄，請稍後再試。",
+  "history.empty": "這段時間沒有連線檢查結果，請改選其他時段。",
+  "tools.disabled": "管理員已關閉 kubectl 終端機。你仍可開啟容器裡的終端機。",
+  "tools.denied": "你沒有權限在這裡開啟 kubectl 終端機。",
+  "tools.unavailable": "暫時無法開啟 kubectl 終端機，請稍後再試。",
+  "logs.queryRejected": "日誌儲存服務拒絕了這筆查詢",
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
   "logs.source.app": "應用程式",
@@ -1531,10 +1538,10 @@ export const zhTW: Messages = {
   "clusterTools.tab": "叢集",
   "buildPermissions.lead": "允許 Zeabur Builder 在下列專案建置。叢集層級的權限會維持原樣。",
   "buildPermissions.done": "沒有需要補上建置權限的專案。",
-  "storeFence.title": "只讓儲存服務自己的元件、Zeabur 開源版和 Zeabur Proxy 連線",
+  "storeFence.title": "只讓儲存服務自己的元件和 Zeabur 開源版連線",
   "storeFence.what": "規劃儲存服務的連線規則（NetworkPolicy）",
   "storeFence.lead":
-    "套用後，專案的副本就無法連線到儲存服務。只有儲存服務自己的元件、Zeabur 開源版和 Zeabur Proxy 仍可連線。在你的電腦上使用 zeaburctl ui 或 Zeabur Desktop 時，會透過 Kubernetes API 伺服器（kube-apiserver）讀取儲存服務。儲存服務和 kube-apiserver 在同一台伺服器上執行時，才看得到歷史資料。",
+    "套用後，專案的副本就無法連線到儲存服務。只有儲存服務自己的元件和 Zeabur 開源版仍可連線。在你的電腦上使用 zeaburctl ui 或 Zeabur Desktop 時，會透過 Kubernetes API 伺服器（kube-apiserver）讀取儲存服務。儲存服務和 kube-apiserver 在同一台伺服器上執行時，才看得到歷史資料。",
   "clusterTools.title": "開啟叢集的 kubectl 終端機",
   "clusterTools.what": "開啟叢集的 kubectl 終端機",
   "clusterTools.starts": (namespace) =>
@@ -4201,6 +4208,7 @@ export const zhTW: Messages = {
     `GitHub App 已安裝在 ${accounts}，開放給這個專案後即可直接選擇儲存庫。`,
   "add.githubConnect.ask": "要直接挑選 GitHub 儲存庫，請叢集管理員把 GitHub 開放給這個專案。",
   "add.githubConnect.problem": "無法從 GitHub 取得這個 App 的安裝位置。",
+  "add.githubConnect.settings": "要在這裡選擇儲存庫，請先到叢集的 GitHub 設定完成一個步驟。",
   "add.githubConnect.action": "連結 GitHub",
   "add.githubConnect.look": "檢視 GitHub App 設定",
   "add.githubGrant": (account, project) => `把 ${account} 開放給 ${project}`,
@@ -4906,10 +4914,9 @@ export const zhTW: Messages = {
   "usage.installVm": "安裝 VictoriaMetrics",
   "usage.chooseStore": "改用其他儲存服務",
   "usage.needsStoreHint": (service) =>
-    `尋找的服務是 ${service}。相容 Prometheus 的儲存服務都可以使用，例如 Prometheus 或 VictoriaMetrics。在設定中指定儲存服務的 Kubernetes Service。`,
+    `找不到 ${service}。若要讓專案成員檢視歷史紀錄，在 Helm 的 metricsStore.service 填入 Prometheus 或 VictoriaMetrics 的 Service 位址和連接埠號碼。`,
   "usage.whatHistory": "檢視用量歷史紀錄",
-  "usage.proxyHint":
-    "Zeabur 開源版以你的身分透過 Kubernetes API 讀取指標儲存服務。能這樣讀取的人可以看到所有專案的指標，所以通常只有管理員有這項權限。",
+  "usage.proxyHint": "讀取這個儲存服務需要能檢視所有專案指標的權限。通常只有叢集管理員有這項權限。",
   "usage.memberHint": "只有這個專案的成員能檢視用量歷史紀錄。請管理員將你加入專案。",
   "usage.storeUnavailable": "指標儲存服務沒有回應。",
   "usage.noSeries": (name, range) => `最近 ${range} 沒有 ${name} 的資料。`,
@@ -4922,8 +4929,7 @@ export const zhTW: Messages = {
   "usage.tenancy": "誰可以檢視",
   "usage.tenancyHint":
     "只查詢這個專案的副本，但儲存服務本身不分專案，能存取儲存服務的人可以讀取所有專案的指標。",
-  "usage.memberTenancyHint":
-    "透過 Zeabur Proxy 讀取儲存服務時，只會取得這個專案的指標。專案的檢視者和開發者都能檢視。",
+  "usage.memberTenancyHint": "專案的檢視者和開發者都能查看這個專案的用量。",
   "usage.requests": "請求",
   "usage.errorRate": "錯誤率",
   "usage.latency": "回應時間",
@@ -4939,6 +4945,7 @@ export const zhTW: Messages = {
   "usage.needsRequestMetrics": "請求數、錯誤率和回應時間需要 Request metrics 元件。",
   "usage.needsRequestMetricsWhat": "安裝後才開始統計，之前的請求不會補上。",
   "usage.installRequestMetrics": "安裝 Request metrics",
+  "usage.requestsDenied": "你沒有權限查看這個專案的請求統計。",
   "usage.requestsUnreadable": "目前無法讀取請求的統計資料。",
   "usage.requestsSoon": "還沒有統計資料。",
   "usage.requestsSoonWhat":
@@ -5032,6 +5039,14 @@ export const zhTW: Messages = {
   "clusterSettings.github.projects": (list) => `${list} 可以使用`,
   "clusterSettings.github.everyProject": "所有專案都可以使用",
   "clusterSettings.github.noProject": "還沒有專案可以使用",
+  "clusterSettings.github.saveOnce": (list) => `請確認清單並儲存一次，${list} 才能使用`,
+  "clusterSettings.github.unsaved": "儲存後才能使用",
+  "clusterSettings.github.recreated": "刪除後又重新建立，勾選後才能使用這個帳號",
+  "clusterSettings.github.gone": "已刪除，儲存後會從清單移除",
+  "clusterSettings.github.updateBuilder": "請先更新 Zeabur Builder",
+  "clusterSettings.github.updateBuilderHint": (needed) => `選擇專案需要 ${needed} 以上的版本`,
+  "clusterSettings.github.updateFirst": "請先更新 Zeabur Builder",
+  "clusterSettings.github.components": "開啟元件",
   "clusterSettings.github.who": (account) => `誰可以使用 ${account}`,
   "clusterSettings.github.grantHint": "勾選專案後，專案成員就能部署 App 在這個帳號讀得到的儲存庫。",
   "clusterSettings.github.repos": "在 GitHub 選擇儲存庫",
@@ -5069,7 +5084,8 @@ export const zhTW: Messages = {
   "clusterSettings.store.useOwnHint": "已經有監控系統時使用",
   "clusterSettings.store.service": "服務位址",
   "clusterSettings.store.serviceHint": "填入 Kubernetes Service，格式是 namespace/name:port",
-  "clusterSettings.store.tenancy": "能讀取這個來源的人，可以看到所有專案的用量",
+  "clusterSettings.store.tenancy":
+    "改用自己的儲存服務後，只有能直接讀取該服務的人才能查看歷史紀錄。他們可以看到所有專案的用量。",
   "settings.clusterName": "叢集名稱",
   "settings.clusterNameLabel": "名稱",
   "settings.clusterNameReset": "改用預設名稱",
@@ -5326,6 +5342,9 @@ export const zhTW: Messages = {
     "改用別的專案。名稱可以改的話，也可以換一個。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器開始執行。如果一直沒有執行，容器的日誌和事件會說明原因。",
+  "sentence.problem.summary.toolsDisabled": () => "管理員已關閉 kubectl 終端機。",
+  "sentence.problem.summary.toolsUnavailable": () => "目前無法確認能不能開啟 kubectl 終端機。",
+  "sentence.problem.unavailable.fix.containerTerminal": () => "你仍可開啟容器裡的終端機。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍後再試一次。",
   "sentence.problem.logUnavailable.fix.noPreviousRun": () => "改為檢視本次執行的日誌。",
   "sentence.problem.logUnavailable.fix.notStarted": () =>
@@ -5453,6 +5472,12 @@ export const zhTW: Messages = {
   "sentence.problem.summary.githubApiUrl": () => "GitHub App 的 api-url 必須是 https 網址。",
   "sentence.problem.githubApiUrl.fix": () =>
     "把機密變數 github-app 中的 api-url 改成 GitHub API 的 https 網址。",
+  "sentence.problem.summary.githubGrantBuilder": (p) =>
+    `選擇專案需要 Zeabur Builder ${p.needed ?? ""} 以上的版本。`,
+  "sentence.problem.githubGrantBuilder.fix": (p) =>
+    `到「叢集」→「元件」把 Zeabur Builder 更新到 ${p.needed ?? ""} 以上，再儲存一次。`,
+  "sentence.problem.summary.githubGrantGone": (p) => `${p.project ?? ""} 不存在，或正在刪除。`,
+  "sentence.problem.githubGrantGone.fix": () => "重新開啟清單，從列出的專案中選擇。",
   "sentence.problem.summary.unavailable": () => "無法連線到叢集。",
   "sentence.problem.summary.internal": () => "Zeabur 開源版內部發生錯誤。",
   "sentence.problem.summary.cluster-error": (p) =>

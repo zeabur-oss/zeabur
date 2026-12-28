@@ -1432,8 +1432,15 @@ export const zhCN: Messages = {
   "logs.historyRoles":
     "项目的开发者有这项权限，在项目的 Namespace 中有 Kubernetes view 角色的人也有。查看者无法读取日志。",
   "logs.historyProxyHint":
-    "Zeabur 开源版以你的身份通过 Kubernetes API 读取日志存储服务。能这样读取的人可以看到所有项目的日志，所以通常只有管理员有这项权限。",
-  "logs.proxyRejected": "Zeabur Proxy 拒绝了这个查询",
+    "有权读取日志存储服务的人可以查看所有项目的日志。通常只有管理员有这项权限。",
+  "history.disabled": "管理员已关闭项目历史记录。你仍能查看当前用量和副本中保留的日志。",
+  "history.denied": "你没有查看此项目可用性历史记录的权限。",
+  "history.unavailable": "暂时无法获取可用性历史记录，请稍后重试。",
+  "history.empty": "这段时间没有检查结果，请换一个时间范围。",
+  "tools.disabled": "管理员已停用 kubectl 终端。你仍可在容器中打开终端。",
+  "tools.denied": "你没有在这里使用 kubectl 终端的权限。",
+  "tools.unavailable": "现在无法打开 kubectl 终端，请稍后重试。",
+  "logs.queryRejected": "日志存储服务拒绝了这次查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
   "logs.source.app": "应用程序",
@@ -1529,10 +1536,10 @@ export const zhCN: Messages = {
   "clusterTools.tab": "集群",
   "buildPermissions.lead": "允许 Zeabur Builder 在以下项目中构建。集群级权限保持不变。",
   "buildPermissions.done": "没有需要补充构建权限的项目。",
-  "storeFence.title": "只让存储服务自己的组件、Zeabur 开源版和 Zeabur Proxy 连接",
+  "storeFence.title": "只让存储服务自己的组件和 Zeabur 开源版连接",
   "storeFence.what": "规划存储服务的连接规则（NetworkPolicy）",
   "storeFence.lead":
-    "应用后，项目的副本就无法连接到存储服务。只有存储服务自己的组件、Zeabur 开源版和 Zeabur Proxy 仍可连接。在你的电脑上使用 zeaburctl ui 或 Zeabur Desktop 时，会通过 Kubernetes API 服务器（kube-apiserver）读取存储服务。存储服务和 kube-apiserver 在同一台服务器上运行时，才能看到历史数据。",
+    "应用后，项目的副本就无法连接到存储服务。只有存储服务自己的组件和 Zeabur 开源版仍可连接。在你的电脑上使用 zeaburctl ui 或 Zeabur Desktop 时，会通过 Kubernetes API 服务器（kube-apiserver）读取存储服务。存储服务和 kube-apiserver 在同一台服务器上运行时，才能看到历史数据。",
   "clusterTools.title": "打开集群的 kubectl 终端",
   "clusterTools.what": "打开集群的 kubectl 终端",
   "clusterTools.starts": (namespace) =>
@@ -4192,6 +4199,7 @@ export const zhCN: Messages = {
     `GitHub App 已安装在 ${accounts}，开放给这个项目后即可直接选择仓库。`,
   "add.githubConnect.ask": "要直接选择 GitHub 仓库，请集群管理员把 GitHub 开放给这个项目。",
   "add.githubConnect.problem": "无法从 GitHub 获取这个 App 的安装位置。",
+  "add.githubConnect.settings": "要在这里选择仓库，请先到集群的 GitHub 设置完成一个步骤。",
   "add.githubConnect.action": "关联 GitHub",
   "add.githubConnect.look": "查看 GitHub App 设置",
   "add.githubGrant": (account, project) => `把 ${account} 开放给 ${project}`,
@@ -4891,10 +4899,9 @@ export const zhCN: Messages = {
   "usage.installVm": "安装 VictoriaMetrics",
   "usage.chooseStore": "改用其他存储服务",
   "usage.needsStoreHint": (service) =>
-    `查找的服务是 ${service}。兼容 Prometheus 的存储服务都可以使用，例如 Prometheus 或 VictoriaMetrics。在设置中指定存储服务的 Kubernetes Service。`,
+    `未找到 ${service}。要让项目成员查看历史记录，请在 Helm 的 metricsStore.service 中填写 Prometheus 或 VictoriaMetrics 的 Service 地址和端口号。`,
   "usage.whatHistory": "查看用量历史",
-  "usage.proxyHint":
-    "Zeabur 开源版以你的身份通过 Kubernetes API 读取指标存储服务。能这样读取的人可以看到所有项目的指标，所以通常只有管理员有这项权限。",
+  "usage.proxyHint": "读取这个存储服务需要查看所有项目指标的权限。通常只有集群管理员有这项权限。",
   "usage.memberHint": "只有这个项目的成员能查看用量历史记录。请管理员将你加入项目。",
   "usage.storeUnavailable": "指标存储服务没有响应。",
   "usage.noSeries": (name, range) => `最近 ${range} 没有 ${name} 的数据。`,
@@ -4907,8 +4914,7 @@ export const zhCN: Messages = {
   "usage.tenancy": "谁可以查看",
   "usage.tenancyHint":
     "只查询这个项目的副本，但存储服务本身不分项目，能访问存储服务的人可以读取所有项目的指标。",
-  "usage.memberTenancyHint":
-    "通过 Zeabur Proxy 读取存储服务时，只会获取这个项目的指标。项目的查看者和开发者都能查看。",
+  "usage.memberTenancyHint": "项目查看者和开发者都可以查看本项目的用量。",
   "usage.requests": "请求",
   "usage.errorRate": "错误率",
   "usage.latency": "响应时间",
@@ -4924,6 +4930,7 @@ export const zhCN: Messages = {
   "usage.needsRequestMetrics": "请求数、错误率和响应时间需要 Request metrics 组件。",
   "usage.needsRequestMetricsWhat": "安装后才开始统计，之前的请求不会补上。",
   "usage.installRequestMetrics": "安装 Request metrics",
+  "usage.requestsDenied": "你没有查看这个项目请求统计的权限。",
   "usage.requestsUnreadable": "现在无法读取请求的统计数据。",
   "usage.requestsSoon": "还没有统计数据。",
   "usage.requestsSoonWhat":
@@ -5017,6 +5024,14 @@ export const zhCN: Messages = {
   "clusterSettings.github.projects": (list) => `${list} 可以使用`,
   "clusterSettings.github.everyProject": "所有项目都可以使用",
   "clusterSettings.github.noProject": "还没有项目可以使用",
+  "clusterSettings.github.saveOnce": (list) => `请确认列表并保存一次，${list} 才能使用`,
+  "clusterSettings.github.unsaved": "保存后才能使用",
+  "clusterSettings.github.recreated": "删除后又重新创建，勾选后才能使用这个账号",
+  "clusterSettings.github.gone": "已删除，保存后会从列表移除",
+  "clusterSettings.github.updateBuilder": "请先更新 Zeabur Builder",
+  "clusterSettings.github.updateBuilderHint": (needed) => `选择项目需要 ${needed} 及以上的版本`,
+  "clusterSettings.github.updateFirst": "请先更新 Zeabur Builder",
+  "clusterSettings.github.components": "打开组件",
   "clusterSettings.github.who": (account) => `谁可以使用 ${account}`,
   "clusterSettings.github.grantHint": "勾选项目后，项目成员就能部署 App 在这个账号中能读取的仓库。",
   "clusterSettings.github.repos": "在 GitHub 选择仓库",
@@ -5054,7 +5069,8 @@ export const zhCN: Messages = {
   "clusterSettings.store.useOwnHint": "已经有监控系统时使用",
   "clusterSettings.store.service": "服务地址",
   "clusterSettings.store.serviceHint": "填写 Kubernetes Service，格式为 namespace/name:port",
-  "clusterSettings.store.tenancy": "能读取这个来源的人，可以看到所有项目的用量",
+  "clusterSettings.store.tenancy":
+    "使用自己的存储服务后，只有具备该服务读取权限的人才能查看历史记录，并且能看到所有项目的用量。",
   "settings.clusterName": "集群名称",
   "settings.clusterNameLabel": "名称",
   "settings.clusterNameReset": "改用默认名称",
@@ -5311,6 +5327,9 @@ export const zhCN: Messages = {
     "改用其他项目。如果名称可以修改，也可以换一个名称。",
   "sentence.problem.conflict.fix.waitForContainer": () =>
     "等待容器开始运行。如果一直没有运行，容器的日志和事件会说明原因。",
+  "sentence.problem.summary.toolsDisabled": () => "管理员已停用 kubectl 终端。",
+  "sentence.problem.summary.toolsUnavailable": () => "暂时无法确认能否打开 kubectl 终端。",
+  "sentence.problem.unavailable.fix.containerTerminal": () => "你仍可在容器中打开终端。",
   "sentence.problem.unavailable.fix.tryAgainSoon": () => "稍后重试。",
   "sentence.problem.logUnavailable.fix.noPreviousRun": () => "改为查看本次运行的日志。",
   "sentence.problem.logUnavailable.fix.notStarted": () =>
@@ -5437,6 +5456,12 @@ export const zhCN: Messages = {
   "sentence.problem.summary.githubApiUrl": () => "GitHub App 的 api-url 必须是 https 地址。",
   "sentence.problem.githubApiUrl.fix": () =>
     "把机密变量 github-app 中的 api-url 改成 GitHub API 的 https 地址。",
+  "sentence.problem.summary.githubGrantBuilder": (p) =>
+    `选择项目需要 Zeabur Builder ${p.needed ?? ""} 及以上的版本。`,
+  "sentence.problem.githubGrantBuilder.fix": (p) =>
+    `到“集群”→“组件”把 Zeabur Builder 更新到 ${p.needed ?? ""} 及以上，再保存一次。`,
+  "sentence.problem.summary.githubGrantGone": (p) => `${p.project ?? ""} 不存在，或正在删除。`,
+  "sentence.problem.githubGrantGone.fix": () => "重新打开列表，从列出的项目中选择。",
   "sentence.problem.summary.unavailable": () => "无法连接到集群。",
   "sentence.problem.summary.internal": () => "Zeabur 开源版内部发生错误。",
   "sentence.problem.summary.cluster-error": (p) =>

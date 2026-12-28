@@ -24,23 +24,6 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/ci.yml
 
-  # Four to six minutes, set up included: nightly and by hand, not in the merge queue.
-  fuzz:
-    name: Fuzz tests
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
-        with:
-          rust-cache: true
-      - name: Run fuzz targets
-        run: nix develop -c scripts/ci/fuzz.sh
-
   # The specs the default cluster skips (Git, upload and database deploys, which need Zeabur Builder
   # and the database operators): nightly and by hand.
   e2e-full:
@@ -53,15 +36,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
       - name: Exercise deployments
         run: nix develop -c scripts/ci/e2e-full.sh
 
-  # Zeabur Proxy against the real VictoriaLogs: nightly and by hand.
   canary:
-    name: Proxy with VictoriaLogs
+    name: Project history
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     steps:
@@ -70,17 +52,17 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        uses: zeabur-oss/.github/actions/ci-setup@0a44550c8505667011a18ed5b763e1dbfa08da44 # main
         with:
           rust-cache: true
-      - name: Test proxy against VictoriaLogs
+      - name: Check project separation with VictoriaMetrics and Prometheus
         run: nix develop -c scripts/ci/canary.sh
 
   # One issue for each failing nightly job, opened or updated while it fails, closed when it passes.
   nightly-issues:
     name: Update nightly issues
     if: always() && github.event_name == 'schedule'
-    needs: [ci, fuzz, canary, e2e-full]
+    needs: [ci, canary, e2e-full]
     runs-on: ubuntu-slim
     timeout-minutes: 15
     permissions:

@@ -11,10 +11,7 @@ For role details, see [Permissions](./permissions.mdx). For installation setting
 
 Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Zeabur OSS stores no server SSH keys, and its own account can't read or change projects. Every read and change of your projects and the cluster runs with the signed-in user's own permissions. Someone who takes over the dashboard can act as anyone signed in at the time, so use a regular account for daily work and your admin account only to manage the cluster.
 
-Zeabur OSS's own account is the ServiceAccount the chart creates, and its replica mounts that account's token. The account has two role bindings, neither of them in a project:
-
-- In the `zeabur-terminals` namespace, it creates, views, and deletes replicas and runs commands in them, to open the [kubectl terminal](#kubectl-terminal). It creates one only after checking that the signed-in user is allowed to.
-- In Zeabur OSS's namespace, it reads and updates the ConfigMap `zeabur-catalog`. This holds the last Zeabur Catalog content it read, so that content is still there after a restart or when Zeabur Catalog can't be reached.
+The server uses a ServiceAccount. Administrators can turn each [server permission](../cluster/server-permissions.mdx) on or off.
 
 Sign-in sessions exist only in the server process's memory, so you need to sign in again after Zeabur OSS restarts.
 
@@ -242,7 +239,7 @@ All tools replicas run in the chart-created `zeabur-terminals` namespace (`termi
 Until the token expires, Zeabur OSS itself, cluster administrators, administrators of the node running the replica, and accounts that a role binding lets run commands in replicas of every namespace (such as some operators' ServiceAccounts) can read this kubeconfig. Don't grant anyone else permissions in `zeabur-terminals`.
 </Callout>
 
-Tools replicas run for at most 30 minutes by default. When the last terminal closes, Zeabur OSS deletes the kubeconfig immediately and deletes the replica 60 seconds later.
+With permission, the server removes the kubeconfig when the last terminal closes and deletes the replica 60 seconds later by default. See [what happens when you turn off terminals](../cluster/server-permissions.mdx).
 
 ### Server terminal
 
@@ -250,15 +247,15 @@ The **Server terminal** uses a privileged replica with the host's PID, network, 
 
 Only cluster administrators can use the server terminal. `kubectl debug` creates its replica in `kube-system` with their own permissions. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. The replica is deleted when the terminal closes, and stops after four hours at most. If you run a command copied from `zeaburctl ui` or Zeabur Desktop, delete the replica yourself. That command records no such Event.
 
-## Metrics and historical logs
+## Project history
 
-Anyone with `get services/proxy` on a metrics store's Service can also query metrics for other projects in that store. Zeabur OSS in the cluster checks this permission for each user, then reads the default metrics store at its Service address. Stores chosen in Settings, and Zeabur OSS on your computer (`zeaburctl ui`, Zeabur Desktop), read through kube-apiserver's `services/proxy`.
+The Zeabur OSS server in the cluster can connect to the metrics and log stores so members can see their own project's history. Before each read, the server asks kube-apiserver whether the person has permission in that project. Only after approval does it query the store, and only for that project.
 
-Any replica can connect to the VictoriaMetrics store from Zeabur Catalog until you add a NetworkPolicy. The cluster page offers it under **Suggestions**: press **Limit connections** to review it. The policy accepts connections only from the store's own vmagent and vmalert, Zeabur OSS, and Zeabur Proxy, so replicas in projects can't query it. Zeabur OSS on your computer still reads through `services/proxy`, so it shows usage history only when the store runs on the node that runs kube-apiserver.
+Viewers and Developers can see usage, request charts and uptime (`get metrics.proxy.zeabur.com`). Developers can also read historical logs and the request list (`get logs.proxy.zeabur.com`). These rights apply to the stores configured in Helm with numeric Service ports.
 
-When Zeabur Proxy is enabled, it reads usage history from the default metrics store. Users must have `get metrics.proxy.zeabur.com` in the namespace. Each query also includes VictoriaMetrics' `extra_label=namespace=<Namespace>`, so it only returns series from that namespace. The Proxy exposes only the query, range query, series, label names, and label values APIs. It rejects export, federate, and TSDB status requests.
+Set `ownAccess.projectHistory: false` in Helm to stop these reads through project roles. The server can still connect to both stores because people with `get services/proxy` then read through it, usually administrators. This permission covers every project in the store. It's also required for a metrics store selected in **Settings** and when running locally.
 
-When Zeabur Proxy is enabled, users must have `get logs.proxy.zeabur.com` in a namespace to read its historical logs, and queries are limited to that namespace. The chart disables the Proxy by default. Turn it on with `proxy.enabled` when VictoriaLogs or VictoriaMetrics is installed. Without VictoriaLogs, set `proxy.logs.enabled` to false, and the Proxy only provides usage history. The same permission covers the list of requests to the services in that namespace. The Proxy writes that query itself and treats a search as plain text. Direct access to VictoriaLogs bypasses these checks. The VictoriaLogs store from Zeabur Catalog gets the same suggestion under **Suggestions** as the metrics store: its NetworkPolicy lets in only the store's own collector, vmagent, vmalert, Zeabur OSS, and Zeabur Proxy. Without Zeabur Proxy, Zeabur OSS in the cluster checks `get services/proxy` on the store's Service for each user, then reads the store at its Service address.
+Direct connections to a store bypass these checks. For VictoriaMetrics and VictoriaLogs from Zeabur Catalog, open **Suggestions** on the cluster page and choose **Limit connections** for each store. The rules admit only Zeabur OSS and the components that serve each store.
 
 ## Secret encryption and access logs
 

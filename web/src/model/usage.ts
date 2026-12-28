@@ -252,7 +252,7 @@ export const hasValues = (series: Series[]) =>
   series.some((s) => s.values.some((v) => v !== null && v !== undefined))
 
 /** `empty`: the store answered and holds nothing for the service in the range. */
-export type HistoryState = ProviderState | "loading" | "empty"
+export type HistoryState = ProviderState | "loading" | "empty" | "disabled"
 
 /** What the last read of live usage says; undefined until there was one. */
 export function usageState(read: {
@@ -268,6 +268,7 @@ export function historyState(
   requestFailed: boolean,
 ): HistoryState {
   if (!history) return requestFailed ? "failed" : "loading"
+  if (history.historyUnavailable === "disabled-by-admin") return "disabled"
   const state = providerState(unreadError(history.samples))
   if (state !== "installed") return state
   return listItems(history.samples)?.length ? "installed" : "empty"
