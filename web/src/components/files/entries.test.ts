@@ -89,6 +89,25 @@ test("an edited file keeps its line ends", () => {
   expect(withLineEndsOf("a\n", "a\nb\n")).toBe("a\nb\n")
 })
 
+test.each([
+  ["a changed line", "a\r\nb\nc\r\nd\n", "a\nb\nX\nd\n", "a\r\nb\nX\r\nd\n"],
+  ["a new line ends as the one before it", "a\r\nb\nc\n", "a\nnew\nb\nc\n", "a\r\nnew\r\nb\nc\n"],
+  ["a new first line", "a\nb\r\n", "new\na\nb\n", "new\na\nb\r\n"],
+  ["a removed line", "a\r\nb\nc\r\n", "a\nc\n", "a\r\nc\r\n"],
+  ["no line end at the end", "a\r\nb\nc", "a\nb\ncd", "a\r\nb\ncd"],
+  ["the last line end removed", "a\r\nb\n", "a\nb", "a\r\nb"],
+  ["everything removed", "a\r\nb\n", "", ""],
+])("a file with both line ends: %s", (_, original, typed, saved) => {
+  expect(withLineEndsOf(original, typed)).toBe(saved)
+})
+
+test("two edits far apart in a long file leave the lines between them alone", () => {
+  const lines = Array.from({ length: 20_000 }, (_, i) => (i % 3 ? `line ${i}` : ""))
+  const file = (all: string[]) => all.map((l, i) => l + (i % 2 ? "\r\n" : "\n")).join("")
+  const edited = lines.with(1, "first").with(-2, "last")
+  expect(withLineEndsOf(file(lines), edited.map((l) => `${l}\n`).join(""))).toBe(file(edited))
+})
+
 test("an object and a folder at one path are two rows", () => {
   expect(idOf(entry("/logs"))).not.toBe(idOf(entry("/logs", { folder: true })))
 })

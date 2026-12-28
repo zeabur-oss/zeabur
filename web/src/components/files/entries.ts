@@ -1,5 +1,6 @@
 import type { Listed } from "@/api/file-pages"
 import { join, within } from "@/api/paths"
+import { diffLines } from "@/lib/diff"
 
 /** One row of a list. A bucket can hold an object and a folder at one path. */
 export const idOf = ({ path, folder }: Pick<Listed, "path" | "folder">) =>
@@ -94,7 +95,22 @@ export const goingTo = (
     (e) => !(e.folder && within(folder, e.path)) && !(moving && e.path === join(folder, e.name)),
   )
 
-/** The editor ends every line with `\n`; a file written with `\r\n` keeps its own ends. */
+/** The editor ends every line with `\n`. */
 export const toLineFeeds = (text: string) => text.replaceAll("\r\n", "\n")
-export const withLineEndsOf = (original: string, text: string) =>
-  original.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text
+
+/** `text`, typed over `original` in the editor, with the line ends of the file: an unchanged line
+ * keeps its own, a changed one that of the line it replaces, and a new one ends as the line before. */
+export function withLineEndsOf(original: string, text: string) {
+  const ends: string[] = original.match(/\r?\n/g) ?? []
+  if (!ends.includes("\r\n")) return text
+  if (!ends.includes("\n")) return text.replaceAll("\n", "\r\n")
+  let end = ends[0]
+  let line = 0
+  let written = ""
+  for (const { kind, text: typed } of diffLines(toLineFeeds(original), text)) {
+    if (kind !== "add") end = ends[line++] ?? end
+    if (kind !== "remove") written += `${typed}${end}`
+  }
+  // No line end follows the last line.
+  return written.slice(0, -(end?.length ?? 0))
+}
