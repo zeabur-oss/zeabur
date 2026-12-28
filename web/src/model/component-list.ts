@@ -131,6 +131,16 @@ function progressWord({ action, verdict }: Progress): ComponentWord {
   }
 }
 
+/** An install that ended shows the health of its workload. */
+function finished(
+  installation: Schemas.Installation | undefined,
+  health: Schemas.ComponentHealth | undefined,
+): NonNullable<ComponentEntry["installed"]> {
+  const running = health?.down ? "down" : "running"
+  const word = health ? running : "installed"
+  return { installation, word, health: healthOf[word], down: health?.down ?? undefined }
+}
+
 function stateOf(
   installation: Schemas.Installation | undefined,
   health: Schemas.ComponentHealth | undefined,
@@ -138,10 +148,7 @@ function stateOf(
 ): NonNullable<ComponentEntry["installed"]> {
   if (job === "unread") return { installation, word: job, health: healthOf[job] }
   if (job) {
-    if (job.verdict === "done") {
-      const word = health ? (health.down ? "down" : "running") : "installed"
-      return { installation, word, health: healthOf[word], down: health?.down ?? undefined }
-    }
+    if (job.verdict === "done") return finished(installation, health)
     return {
       installation,
       progress: job,
