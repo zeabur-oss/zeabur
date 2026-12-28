@@ -17,7 +17,7 @@ fmt() {
 
 static() {
   fmt
-  shellcheck scripts/*.sh scripts/ci/*.sh scripts/hooks/*
+  shellcheck scripts/*.sh scripts/ci/*.sh scripts/hooks/* scripts/upgrade/*/*.sh
   ./scripts/ci/patterns.sh
   arbitre
   bun check scripts/

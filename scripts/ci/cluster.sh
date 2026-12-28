@@ -87,3 +87,5 @@ for scope in $namespaces; do
     --as-group=system:serviceaccounts --as-group=system:serviceaccounts:zeabur)
   diff -u <(echo "$nobody") <(echo "$server") || { echo "Unexpected server permissions in $scope"; exit 1; }
 done
+
+./scripts/upgrade/v0.4/test.sh
