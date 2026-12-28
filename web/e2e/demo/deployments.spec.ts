@@ -5,7 +5,7 @@ import type {
   Service,
   WorkloadReleaseList,
 } from "../../src/api/zeabur.ts"
-import { projectDocument } from "../api"
+import { change, projectDocument } from "../api"
 import { expect, openMore, test } from "../fixtures"
 
 test("a deployment is named by its change, and Compare lists the settings that differ", async ({
@@ -50,6 +50,59 @@ test("nothing is compared while no release is known to run", async ({ page }) =>
   await expect(rows.getByRole("button", { name: "Compare" })).toHaveCount(0)
 })
 
+const docs = "/projects/blog/services/Deployment/docs"
+
+test("elapsed time advances while reading the build", async ({ page }) => {
+  await page.goto(docs + "?tab=deployments")
+  const took = page.getByText(/took [0-9]/).first()
+  const first = (await took.innerText()).match(/took .+/)?.[0]
+  if (!first) throw new Error("Missing duration")
+  await expect(took).not.toContainText(first)
+})
+
+test("a reader can stay on an earlier line while the build continues", async ({ page }) => {
+  let extra = ""
+  await change(page, "getBuildRunPhases", ["blog", "docs-x7k2p"], (body) => {
+    const phase = body.phases.find((p) => p.name === "build")
+    if (!phase) throw new Error("Missing build phase")
+    phase.lines = Array.from({ length: 80 }, (_, i) => "output " + i)
+    if (extra) phase.lines.push(extra)
+    return body
+  })
+  await page.goto(docs + "?tab=deployments")
+  const line = page.getByText("output 2", { exact: true })
+  await expect(line).toBeAttached()
+  await line.scrollIntoViewIfNeeded()
+  await expect(line).toBeInViewport()
+  extra = "more output"
+  await expect(page.getByText(extra, { exact: true })).toBeAttached()
+  await expect(line).toBeInViewport({ timeout: 1500 })
+})
+
+test("a missing model key is a setup problem", async ({ page }) => {
+  await change(page, "getProjectBuilds", ["blog"], (data) => {
+    if ("items" in data.runs)
+      for (const run of data.runs.items) {
+        run.phase = "Pending"
+        run.reason = "ModelKeyMissing"
+        run.message = "Model credential is missing"
+      }
+    return data
+  })
+  await page.goto(docs + "?tab=deployments")
+  await expect(page.getByText(/ask an administrator to set up the AI builder/i)).toBeVisible()
+})
+
+test.describe("the agent stops", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_BUILD_AGENT: "stopped" } })
+  test("settings and the run give the same analysis error", async ({ page }) => {
+    const message = "No app found in site. Set the root directory to the folder that holds the app."
+    await page.goto(docs + "?tab=deployments")
+    await expect(page.getByText(message, { exact: true })).toBeVisible()
+    await page.goto(docs + "?tab=settings")
+    await expect(page.locator("#build")).toContainText(message)
+  })
+})
 const url = "/projects/analytics/services/Deployment/geoip"
 
 async function geoip(page: Page, edit: (service: Service, builds: ProjectBuilds) => void) {
@@ -62,6 +115,21 @@ async function geoip(page: Page, edit: (service: Service, builds: ProjectBuilds)
   await page.route("**" + path, (route) => route.fulfill({ json: project }))
   await page.route("**" + path + "/builds", (route) => route.fulfill({ json: builds }))
 }
+
+test("an empty archive offers upload and no rebuild of the selected source", async ({ page }) => {
+  await geoip(page, (service, data) => {
+    const build = data.builds.find((b) => b.name === "geoip-country")
+    if (!service.buildSources?.geoip || !build) throw new Error("Missing source")
+    service.buildSources.geoip.build = build.name
+    build.archive = true
+    build.awaitingUpload = true
+    build.currentRun = null
+    data.runs = { items: [] }
+  })
+  await page.goto(url + "?tab=deployments")
+  await expect(page.getByRole("button", { name: "Upload a folder" })).toBeVisible()
+  await expect((await openMore(page)).getByRole("menuitem", { name: "Build again" })).toBeHidden()
+})
 
 test("a source can be chosen before the first run", async ({ page }) => {
   await geoip(page, (_, builds) => {

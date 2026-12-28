@@ -40,6 +40,7 @@ mod tests {
     struct Fake {
         pem: String,
         public: Vec<u8>,
+        incomplete: AtomicBool,
         converted: AtomicBool,
         uninstalled: AtomicBool,
     }
@@ -95,6 +96,7 @@ mod tests {
         let fake = Arc::new(Fake {
             pem: format!("-----BEGIN PRIVATE KEY-----\n{der}\n-----END PRIVATE KEY-----\n"),
             public: key.public_key().as_ref().to_vec(),
+            incomplete: AtomicBool::new(false),
             converted: AtomicBool::new(false),
             uninstalled: AtomicBool::new(false),
         });
@@ -156,7 +158,11 @@ mod tests {
             )
             .route(
                 "/installation/repositories",
-                get(async |headers: HeaderMap| {
+                get(async |Shared(fake): Shared<Arc<Fake>>, headers: HeaderMap| {
+                    if fake.incomplete.load(Ordering::SeqCst) {
+                        let repositories = (0..100).map(|i| json!({"full_name":format!("acme/app-{i}"),"default_branch":"main","private":true})).collect::<Vec<_>>();
+                        return (StatusCode::OK,Json(json!({"total_count":1001,"repositories":repositories})));
+                    }
                     if headers.get("authorization").and_then(|v| v.to_str().ok())
                         != Some("Bearer ghs_metadata_only")
                     {
@@ -453,6 +459,17 @@ mod tests {
             !fake.converted.load(Ordering::SeqCst),
             "the code is not spent"
         );
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_repository_list_cannot_replace_a_grant() {
+        let (_, app, fake) = setup().await;
+        made(&app, &fake).await;
+        fake.incomplete.store(true, Ordering::SeqCst);
+        let body = json!({"installationId":INSTALLATION,"namespaces":["shop"]});
+        let (status, result) = send(&app, "POST", &format!("{BASE}/plan"), Some(&body)).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(result.get("writes").is_none());
     }
 
     #[tokio::test]

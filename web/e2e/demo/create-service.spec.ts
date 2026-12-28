@@ -99,6 +99,62 @@ test("the keyboard opens a pasted image and a database at 390 px", async ({ page
   await expect(page.getByRole("heading", { level: 1, name: "Deploy MariaDB" })).toBeVisible()
 })
 
+test("a slow repository list keeps the URL entered while waiting", async ({ page }) => {
+  await withKeel(page)
+  let answer = () => {}
+  const ready = new Promise<void>((resolve) => (answer = resolve))
+  await page.route("**/projects/shop/github-app", async (route) => {
+    await ready
+    await route.fulfill({
+      json: {
+        installations: [
+          {
+            account: "acme",
+            id: 1,
+            refreshedAt: "2026-10-01T01:00:00Z",
+            repositories: Array.from({ length: 1000 }, (_, i) => ({
+              fullName: "acme/app" + i,
+              defaultBranch: "main",
+              private: false,
+            })),
+          },
+        ],
+      },
+    })
+  })
+  await page.goto(create + "/git")
+  const url = "https://example.org/acme/web.git"
+  await field(page, "Repository").fill(url)
+  await expect(field(page, "Name")).toHaveValue("web-2")
+  answer()
+  await expect(main(page).getByText("Git URL", { exact: true })).toBeVisible()
+  await expect(field(page, "Repository")).toHaveValue(url)
+})
+
+test("a failed repository read keeps the URL usable", async ({ page }) => {
+  await withKeel(page)
+  await page.route("**/projects/shop/github-app", (route) =>
+    route.fulfill({ status: 403, json: { status: 403, title: "Can't read repositories" } }),
+  )
+  await page.goto(create + "/git")
+  await field(page, "Repository").fill("https://github.com/acme/web")
+  await expect(field(page, "Name")).toHaveValue("web-2")
+  await expect(main(page)).toContainText("Couldn't load the repository list")
+})
+
+test("a managed Compose service reports the missing temporary folder and a taken store name", async ({
+  page,
+}) => {
+  await page.goto("/projects/lab/create/compose")
+  await main(page)
+    .getByRole("textbox", { name: "Compose file" })
+    .fill("services: {files: {image: 'postgres:17', tmpfs: /scratch}}")
+  await expect(created(page)).toContainText("PostgreSQL")
+  await expect(main(page)).toContainText("separate temporary folder at /scratch")
+  await deploy(page)
+  await expect(main(page).getByRole("alert")).toContainText("already has this name")
+})
+
 test("a public repository with a Dockerfile deploys without More settings", async ({ page }) => {
   await withKeel(page)
   await page.goto(create)

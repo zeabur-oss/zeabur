@@ -16,8 +16,6 @@
 //! [archive-source]: https://github.com/zeabur-oss/builder/blob/main/docs/archive-source.md
 //! [oci-push]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#push
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -333,25 +331,37 @@ impl Pusher {
         expect(&answer, &[StatusCode::CREATED])?;
 
         let upload = self.start(base, target).await?;
-        let hash = Arc::new(Mutex::new(Sha256::new()));
-        let seen = Arc::new(AtomicU64::new(0));
-        let counted = {
-            let (hash, seen) = (Arc::clone(&hash), Arc::clone(&seen));
-            body.into_data_stream().map(move |chunk| {
-                let chunk = chunk?;
-                let total =
-                    seen.fetch_add(chunk.len() as u64, Ordering::Relaxed) + chunk.len() as u64;
-                if total > length {
-                    return Err(axum::Error::new(std::io::Error::other(
-                        "longer than declared",
-                    )));
+        let (send, mut result) = tokio::sync::oneshot::channel();
+        let mut input = body.into_data_stream();
+        let mut hash = Sha256::new();
+        let mut remaining = length;
+        let mut sender = Some(send);
+        let counted = futures_util::stream::poll_fn(move |cx| {
+            use std::task::{Poll, ready};
+            if remaining == 0 {
+                return Poll::Ready(None);
+            }
+            let next = ready!(input.poll_next_unpin(cx));
+            let Some(Ok(bytes)) =
+                next.filter(|part| part.as_ref().is_ok_and(|b| b.len() as u64 <= remaining))
+            else {
+                if let Some(send) = sender.take() {
+                    drop(send.send(Err(PushError::Length)));
                 }
-                if let Ok(mut hash) = hash.lock() {
-                    hash.update(&chunk);
-                }
-                Ok(chunk)
-            })
-        };
+                return Poll::Ready(Some(Err(std::io::Error::other("wrong upload length"))));
+            };
+            hash.update(&bytes);
+            remaining -= bytes.len() as u64;
+            if remaining == 0
+                && let Some(send) = sender.take()
+            {
+                drop(send.send(Ok(format!(
+                    "sha256:{}",
+                    hex::encode(std::mem::take(&mut hash).finalize())
+                ))));
+            }
+            Poll::Ready(Some(Ok(bytes)))
+        });
         let answer = self
             .call(
                 base,
@@ -361,22 +371,14 @@ impl Pusher {
                     ..Call::new(Method::PATCH, &upload).blob(Body::from_stream(counted), length)
                 },
             )
-            .await
-            .map_err(|error| {
-                if seen.load(Ordering::Relaxed) == length {
-                    error
-                } else {
-                    PushError::Length
-                }
-            })?;
+            .await;
+        // A registry can close the connection before it asks for the next chunk.
+        let layer = result.try_recv().ok().transpose()?;
+        let answer = answer?;
         expect(&answer, &[StatusCode::ACCEPTED, StatusCode::CREATED])?;
-        if seen.load(Ordering::Relaxed) != length {
-            return Err(PushError::Length);
-        }
-        let layer = hash
-            .lock()
-            .map(|hash| format!("sha256:{}", hex::encode(hash.clone().finalize())))
-            .map_err(|_poisoned| PushError::Unexpected("the digest was lost".to_owned()))?;
+        let layer = layer.ok_or_else(|| {
+            PushError::Unexpected("the registry stopped reading the folder".to_owned())
+        })?;
         let next = location(&answer, base)?;
         self.finish(base, target, &next, &layer).await?;
 

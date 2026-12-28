@@ -352,22 +352,14 @@ fn step_seconds(step: &Step) -> Option<f64> {
         .map(|(start, end)| end.duration_since(start).as_secs_f64())
 }
 
-/// The build steps `status` recorded when the run finished. The failed step comes first when
-/// `status.steps` leaves it out.
+/// The build steps recorded when the run finished.
 fn from_status(status: &BuildRunStatus) -> Steps {
-    let mut steps: Vec<BuildStep> = status
+    let steps = status
         .steps
         .iter()
         .filter(|s| !init_step(s))
         .map(status_step)
         .collect();
-    if let Some(failed) = status
-        .failed_step
-        .as_ref()
-        .filter(|f| !init_step(f) && !status.steps.contains(f))
-    {
-        steps.insert(0, status_step(failed));
-    }
     let omitted = status
         .omitted_steps
         .and_then(|n| u32::try_from(n).ok())
@@ -479,8 +471,7 @@ impl Facts<'_> {
         }
     }
 
-    /// The phase a failed run stopped in: by its reason, else the first container that did not
-    /// finish, else the build or the push by the step that failed.
+    /// Use the recorded failure before inferring one from the pod or log.
     fn failed_in(&self) -> Option<PhaseName> {
         if self.status.phase != Some(Phase::Failed) {
             return None;
@@ -490,6 +481,14 @@ impl Facts<'_> {
         }
         if self.status.reason == Some(Reason::PlanFailed) {
             return Some(PhaseName::Plan);
+        }
+        if let Some(step) = &self.status.failed_step {
+            return Some(match step.name.as_str() {
+                FETCH_CONTAINER => PhaseName::Fetch,
+                PLAN_CONTAINER => PhaseName::Plan,
+                name if pushes(name) => PhaseName::Push,
+                _ => PhaseName::Build,
+            });
         }
         let unfinished = |phase| {
             self.observed(phase)
@@ -611,9 +610,20 @@ pub fn phases(run: &BuildRun, pod: Option<&Pod>, logs: Logs<'_>) -> Vec<BuildPha
         lines: build_lines,
         omitted_lines: build_omitted,
     } = logs.build.map_or_default(from_log);
-    let (steps, omitted_steps) = Some(logged)
+    let (mut steps, omitted_steps) = Some(logged)
         .filter(|(steps, _)| !steps.is_empty())
         .unwrap_or_else(|| from_status(status));
+    // The log tail may end before the recorded failure.
+    if let Some(failed) = status.failed_step.as_ref().filter(|s| !init_step(s)) {
+        if let Some(step) = steps.iter_mut().rev().find(|s| s.name == failed.name) {
+            step.state = BuildStepState::Failed;
+            if step.message.is_none() && !failed.message.is_empty() {
+                step.message = Some(failed.message.clone());
+            }
+        } else {
+            steps.push(status_step(failed));
+        }
+    }
     // A failed step's message says what went wrong; else buildctl's own lines are the clue.
     let step_failed = steps.iter().any(|s| s.state == BuildStepState::Failed);
     let build_lines = if step_failed {
@@ -740,6 +750,30 @@ mod tests {
         assert_eq!(get(&read, PhaseName::Fetch).state, PhaseState::Waiting);
         assert_eq!(get(&read, PhaseName::Plan).state, PhaseState::Waiting);
         assert_eq!(get(&read, PhaseName::Build).state, PhaseState::Waiting);
+    }
+
+    #[test]
+    fn a_partial_log_keeps_the_recorded_push_failure() {
+        let run = run(&json!({"phase":"Failed","reason":"BuildFailed",
+            "failedStep":{"name":"exporting to image","state":"Failed","message":"push denied"}}));
+        let text = log(&[json!({"event":"done","vertex":4,"name":"RUN make","seconds":1.0})]);
+        let detail = phases(
+            &run,
+            None,
+            Logs {
+                build: Some(&text),
+                ..Logs::default()
+            },
+        );
+        assert_eq!(
+            states(&detail),
+            states(&phases(&run, None, Logs::default()))
+        );
+        assert_eq!(
+            get(&detail, PhaseName::Push).steps[0].message.as_deref(),
+            Some("push denied")
+        );
+        assert_eq!(get(&detail, PhaseName::Build).steps[0].name, "RUN make");
     }
 
     #[test]

@@ -40,9 +40,7 @@ use zeabur_builder_api::{annotations, labels};
 use zeabur_graph::Workload;
 use zeabur_graph::builds::{CHOICES, PENDING_TAG, repository};
 use zeabur_model::adapters::{images, label};
-use zeabur_model::{
-    ImageUpdates, PodSecurityLevel, StartCommand, UpdateSetting, WorkloadKind, WorkloadRef,
-};
+use zeabur_model::{PodSecurityLevel, StartCommand, WorkloadKind, WorkloadRef};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds, check_upload_request};
 use crate::change::{BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update};
@@ -823,15 +821,13 @@ impl<'a> Planner<'a> {
             start_command: change.start_command.clone(),
             wait_for: None,
         };
-        let mut keel = BTreeMap::from([(KEEL_POLICY.to_owned(), KEEL_FORCE.to_owned())]);
-        if self.builds_read()?.iter().any(|(other, b)| {
-            other != name && b.repository().is_some_and(|r| runs_from(&repository, r))
-        }) {
-            keel.insert(
+        let keel = BTreeMap::from([
+            (KEEL_POLICY.to_owned(), KEEL_FORCE.to_owned()),
+            (
                 CHOICES.to_owned(),
                 to_json(&BTreeMap::from([(name, name)]))?.to_string(),
-            );
-        }
+            ),
+        ]);
         for object in image_objects(&service, self.input.settings.cluster_issuer, Some(keel))? {
             self.create_object(&object, index)?;
         }
@@ -878,6 +874,9 @@ impl<'a> Planner<'a> {
             .pointer(&pointer(&["metadata", "annotations", CHOICES]))
             .and_then(Value::as_str);
         let mut saved = zeabur_graph::builds::choices(value);
+        if saved.get(container).is_some_and(|name| name == build) {
+            return Ok(());
+        }
         saved.insert(container.to_owned(), build.to_owned());
         self.set_annotation(index, CHOICES, &to_json(&saved)?.to_string())
     }
@@ -892,12 +891,6 @@ impl<'a> Planner<'a> {
         change.build.check()?;
         let found = self.built_workload(reference)?;
         let container = self.container(found, reference, change.container.as_deref())?;
-        // Keel takes new builds only with `force` alone: a same-tag policy or a poll schedule
-        // would keep the pending tag.
-        let keel =
-            found.meta().annotations.as_ref().is_some_and(|a| {
-                ImageUpdates::read(a, []).setting == Some(UpdateSetting::NewBuilds)
-            });
         let (source, credentials) = change.build.source(name, self.input.reads.known_hosts)?;
         let all = self.builds_read()?;
         let current = all.iter().find_map(|(n, read)| (n == name).then_some(read));
@@ -935,33 +928,25 @@ impl<'a> Planner<'a> {
                 .unwrap_or_else(|| format!("{pushes_to}:{PENDING_TAG}"));
             self.image(reference, Some(&container.name), &image)?;
         }
-        if (moves || !existing)
-            && all.iter().any(|(other, b)| {
-                other != name && b.repository().is_some_and(|r| runs_from(&pushes_to, r))
-            })
-        {
-            self.record_build(found, &container.name, name)?;
-        }
-        let new_builds = Update::NewBuilds {
+        let update = Update::NewBuilds {
             build: name.to_owned(),
             webhook: KEEL_WEBHOOK.to_owned(),
         };
-        match (keel, existing) {
-            (true, _) => {}
-            (false, true) => self.auto_update(reference, &new_builds)?,
-            // The new `Build` already tells Keel of its images.
-            (false, false) => {
-                self.write_keel(reference, &new_builds)?;
-            }
-        }
-        if !build_changed && !moves && keel {
+        let policy_changed = self.write_keel(reference, &update)?;
+        let notify_changed = current.is_some_and(|b| {
+            !b.0.spec
+                .notify
+                .iter()
+                .any(|target| target.kind == NotifyType::Keel)
+        }) && self.notify_keel(name, KEEL_WEBHOOK)?;
+        if !build_changed && !moves && !policy_changed && !notify_changed {
             return Err(error(
                 ErrorKind::BadRequest,
                 "unchanged",
                 format!("{name} already builds this way."),
             ));
         }
-        Ok(())
+        self.record_build(found, &container.name, name)
     }
 
     /// Gives the `Build` `name` that exists `build`'s source, method and paths, writing the
