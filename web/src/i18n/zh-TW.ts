@@ -3731,7 +3731,7 @@ export const zhTW: Messages = {
   "clusterBackups.cause.scheduleRefused": "排程的設定有誤，備份不會執行",
   "clusterBackups.cause.missed": "排程的備份停了",
   "clusterBackups.cause.timesUnknown": (schedule) =>
-    `讀不到 ${schedule} 的執行時間。比對排程和備份紀錄。`,
+    `讀不到 ${schedule} 的執行時間。下方的備份紀錄列出每次備份的時間。`,
   "clusterBackups.cause.data": (n) => `${n} 個專案備份失敗`,
   "clusterBackups.cause.unknown": "讀不到備份狀態。到下方查看執行紀錄。",
   "clusterBackups.cause.waiting": "還沒有完成的備份",
@@ -4616,7 +4616,7 @@ export const zhTW: Messages = {
   "restore.originalKept": (name) => `原本的資料仍然保留在 ${name}，確認無誤後可以刪除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原本的資料`,
   "restore.db.denied": "切換前，請專案管理員開放讀取還原紀錄和事件的權限。",
-  "restore.db.jobGone": "MariaDB 的還原工作和失敗事件都不在紀錄裡。",
+  "restore.db.jobGone": "MariaDB 的還原紀錄已清除，看不到結果。",
   "restore.db.create": (name, when) =>
     `建立 ${name}，還原${latinStart(when)}${when}${latinEnd(when)}時的資料`,
   "restore.db.earlierKeys": (name) =>
@@ -4625,9 +4625,9 @@ export const zhTW: Messages = {
   "restore.db.check": "還原成功後，讓服務改用新資料庫",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
   "restore.db.primaryChanged": (at) =>
-    `主要副本在${latinStart(at)}${at}${latinEnd(at)}更換。選擇中斷前或恢復後的時間。`,
+    `${at}${latinEnd(at)}換過主要副本，那段時間無法還原。選擇之前或之後的時間。`,
   "restore.db.scheduleChanged": (at) =>
-    `備份設定在${latinStart(at)}${at}${latinEnd(at)}改過。選擇中斷前或恢復後的時間。`,
+    `${at}${latinEnd(at)}改過備份設定，那段時間無法還原。選擇之前或之後的時間。`,
   "sentence.database.archiveGap": () => "部分時段無法還原",
   "sentence.database.restoreFrom": (p) =>
     `中斷後可從${latinStart(p.at)}${p.at}${latinEnd(p.at)}起選擇還原時間。`,
@@ -4647,8 +4647,7 @@ export const zhTW: Messages = {
   "restore.db.mariaFailed": (name) =>
     `重試幾次都失敗了。${name} 沒有變動。請用這份備份還原到另一個新資料庫。`,
   "restore.db.unknown": (name) => `沒有 ${name} 的還原結果`,
-  "restore.db.unknownHint":
-    "先保留原資料庫。切換前，比對新舊資料庫在備份當時的資料表和最後幾筆資料。",
+  "restore.db.unknownHint": "新資料庫裡看得到資料，就可以讓服務切換過去。原本的資料庫會保留。",
   "restore.volume.clear": (when) =>
     `清空目前的磁碟，還原${latinStart(when)}${when}${latinEnd(when)}的檔案。`,
   "restore.volume.create": (name, when) =>
@@ -4856,7 +4855,7 @@ export const zhTW: Messages = {
   "db.restored.noReaders": (name, here) =>
     `沒有找到使用 ${name} 的服務。如果有，請把它的連線改到 ${here}。`,
   "db.restored.readersUnknown": (name) =>
-    `讀不到使用 ${name} 的服務清單。刪除前，先比對各服務的連線設定。`,
+    `讀不到使用 ${name} 的服務清單。刪除後，還連著它的服務會連不上。`,
   "db.restored.waiting": (name) => `${name} 就緒後，就能把服務連線切換過去。`,
 
   // 用量與歷史

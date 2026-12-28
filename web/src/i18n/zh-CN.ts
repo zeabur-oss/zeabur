@@ -3724,7 +3724,7 @@ export const zhCN: Messages = {
   "clusterBackups.cause.scheduleRefused": "定时设置有误，备份不会执行",
   "clusterBackups.cause.missed": "定时备份停了",
   "clusterBackups.cause.timesUnknown": (schedule) =>
-    `无法获取 ${schedule} 的运行时间。请对照定时设置和备份记录。`,
+    `无法读取 ${schedule} 的运行时间。下方的备份记录列出每次备份的时间。`,
   "clusterBackups.cause.data": (n) => `${n} 个项目备份失败`,
   "clusterBackups.cause.unknown": "无法获取备份状态。查看下方的运行记录。",
   "clusterBackups.cause.waiting": "还没有完成的备份",
@@ -4605,7 +4605,7 @@ export const zhCN: Messages = {
   "restore.originalKept": (name) => `原来的数据仍然保留在 ${name}，确认无误后可以删除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原来的数据`,
   "restore.db.denied": "切换前，请项目管理员授予读取还原记录和事件的权限。",
-  "restore.db.jobGone": "记录里找不到 MariaDB 的还原任务或失败事件。",
+  "restore.db.jobGone": "MariaDB 的还原记录已清除，看不到结果。",
   "restore.db.create": (name, when) =>
     `创建 ${name}，还原${latinStart(when)}${when}${latinEnd(when)}时的数据`,
   "restore.db.earlierKeys": (name) =>
@@ -4614,9 +4614,9 @@ export const zhCN: Messages = {
   "restore.db.check": "还原成功后，把服务切换到新数据库",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
   "restore.db.primaryChanged": (at) =>
-    `主副本在${latinStart(at)}${at}${latinEnd(at)}发生切换。请选择中断前或恢复后的时间。`,
+    `${at}${latinEnd(at)}切换过主副本，那段时间无法还原。请选择之前或之后的时间。`,
   "restore.db.scheduleChanged": (at) =>
-    `备份配置在${latinStart(at)}${at}${latinEnd(at)}有变动。请选择中断前或恢复后的时间。`,
+    `${at}${latinEnd(at)}改过备份配置，那段时间无法还原。请选择之前或之后的时间。`,
   "sentence.database.archiveGap": () => "部分时段无法还原",
   "sentence.database.restoreFrom": (p) =>
     `中断后可以从${latinStart(p.at)}${p.at}${latinEnd(p.at)}起选择还原时间。`,
@@ -4636,7 +4636,7 @@ export const zhCN: Messages = {
   "restore.db.mariaFailed": (name) =>
     `多次重试后仍然失败。${name} 没有改动。请新建一个数据库来恢复这份备份。`,
   "restore.db.unknown": (name) => `没有 ${name} 的还原结果`,
-  "restore.db.unknownHint": "先保留原数据库。切换前，对照备份时的表和最后几条记录核对新数据库。",
+  "restore.db.unknownHint": "新数据库里能看到数据，就可以让服务切换过去。原来的数据库会保留。",
   "restore.volume.clear": (when) =>
     `清空目前的磁盘，还原${latinStart(when)}${when}${latinEnd(when)}的文件。`,
   "restore.volume.create": (name, when) =>
@@ -4842,7 +4842,7 @@ export const zhCN: Messages = {
   "db.restored.noReaders": (name, here) =>
     `没有找到使用 ${name} 的服务。如果有，请把它的连接改到 ${here}。`,
   "db.restored.readersUnknown": (name) =>
-    `无法列出使用 ${name} 的服务。删除前先核对各服务的连接配置。`,
+    `无法读取使用 ${name} 的服务列表。删除后，仍连接它的服务会无法连接。`,
   "db.restored.waiting": (name) => `${name} 就绪后，就能把服务连接切换过去。`,
 
   // 用量与历史

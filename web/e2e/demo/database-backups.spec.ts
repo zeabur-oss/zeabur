@@ -64,17 +64,17 @@ test("an unconfirmed copy warns before switching and can be hidden", async ({ pa
   stage = "unknown"
   await page.reload()
   await expect(page.getByText("No restore result for orders-copy")).toBeVisible()
-  await expect(page.getByText(/Compare the tables/)).toBeVisible()
+  await expect(page.getByText(/see your data in the new database/)).toBeVisible()
   await expect(move).toHaveClass(/button-secondary/)
   await expect(page.getByText("Open database", { exact: true })).toHaveClass(/button-primary/)
   await page.getByRole("button", { name: "Hide", exact: true }).click()
   await expect(move).toHaveCount(0)
   await page.goto("/projects/shop/databases/postgresql/orders-copy")
-  const warning = page.getByRole("note").filter({ hasText: "Compare the tables" })
+  const warning = page.getByRole("note").filter({ hasText: "see your data in the new database" })
   const point = page.getByRole("button", { name: "Switch services to this database" })
   await expect(warning.getByRole("button", { name: "Switch services" })).toBeVisible()
   const steps = warning.getByRole("listitem")
-  await expect(steps.first()).toContainText("recent rows with the original")
+  await expect(steps.first()).toContainText("The original database is kept")
   await expect(steps.nth(1)).toContainText("Switch")
   await expect(steps.last()).toContainText("When you no longer need orders, delete it.")
   for (const next of ["restoring", "failed"] as const) {
@@ -207,7 +207,7 @@ test("a time with missing changes can't be restored, and the times around it can
   const form = page.getByRole("dialog", { name: "Restore pg" })
   const when = form.getByRole("textbox", { name: "Restore to when" })
   const start = form.getByRole("button", { name: "Start restore" })
-  await expect(form.getByText("Choose a time outside the gap")).toBeVisible()
+  await expect(form.getByText("Choose a time before or after it")).toBeVisible()
   await when.fill("2026-10-23T12:00:05")
   await expect(start).toBeEnabled()
   await when.fill("2026-10-25T07:00:05")
@@ -236,7 +236,7 @@ test("a restored database says who still reads the original only once that is kn
   await expect(none).not.toContainText("No service that uses")
 
   const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
-  await expect(refused).toContainText("Couldn't list services using mysql")
+  await expect(refused).toContainText("Couldn't read which services use mysql")
   await expect(refused).not.toContainText("No service that uses")
 
   const partly = await open({
@@ -245,7 +245,7 @@ test("a restored database says who still reads the original only once that is kn
       errors: [{ code: 403, message: "", metadata: {}, reason: "Forbidden", status: "Failure" }],
     },
   })
-  await expect(partly).toContainText("Couldn't list services using mysql")
+  await expect(partly).toContainText("Couldn't read which services use mysql")
 
   await change(page, "getProject", ["lab"], (project) => ({ ...project, services: [] }))
   const alone = await open({ json: { items: [], errors: [] } })
@@ -288,7 +288,7 @@ test("a failed MariaDB restore explains what to check until the warning expires"
   stage = "unknown"
   await page.reload()
   await expect(row).toContainText("No restore result for copy")
-  await expect(row).toContainText("Keep the original")
+  await expect(row).toContainText("The original database is kept")
 })
 
 test("a failed MongoDB restore says why and is tried again from either database", async ({

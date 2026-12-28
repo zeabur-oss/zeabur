@@ -4120,7 +4120,7 @@ export const en = {
   "clusterBackups.cause.scheduleRefused": "The schedule isn't valid, so no backups run",
   "clusterBackups.cause.missed": "Scheduled backups have stopped",
   "clusterBackups.cause.timesUnknown": (schedule: string) =>
-    `The run times for ${schedule} are unavailable. Compare the schedule with the backup history.`,
+    `Couldn't read when ${schedule} runs. The backup history below lists the time of each backup.`,
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
   "clusterBackups.cause.unknown": "Backup status unavailable. See the run history below.",
   "clusterBackups.cause.waiting": "No backup has finished yet",
@@ -5086,7 +5086,7 @@ export const en = {
   "restore.stillOriginal": (services: string) => `original data still used by ${services}`,
   "restore.db.denied":
     "Ask a project admin for read access to restore records and events before switching.",
-  "restore.db.jobGone": "MariaDB no longer lists the restore Job or a failure event.",
+  "restore.db.jobGone": "MariaDB's restore record is gone, so there is no result to show.",
   "restore.db.create": (name: string, when: string) =>
     `${name} is created with the data as of ${when}`,
   "restore.db.earlierKeys": (name: string) =>
@@ -5097,9 +5097,9 @@ export const en = {
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
   "restore.db.primaryChanged": (at: string) =>
-    `The primary changed at ${at}. Choose a time outside the gap.`,
+    `The primary replica changed at ${at}, so that period can't be restored. Choose a time before or after it.`,
   "restore.db.scheduleChanged": (at: string) =>
-    `Backup settings changed at ${at}. Choose a time outside the gap.`,
+    `The backup settings changed at ${at}, so that period can't be restored. Choose a time before or after it.`,
   "sentence.database.archiveGap": () => "Some restore times are unavailable",
   "sentence.database.restoreFrom": (p: P) => `After the gap, you can restore from ${p.at} onward.`,
   "sentence.database.restoreAfterBackup": () =>
@@ -5124,7 +5124,7 @@ export const en = {
     `The restore ran out of retries. ${name} is unchanged. Restore the backup to a new database.`,
   "restore.db.unknown": (name: string) => `No restore result for ${name}`,
   "restore.db.unknownHint":
-    "Keep the original database. Compare the tables and recent rows with the original as of the backup time before switching.",
+    "If you can see your data in the new database, switch the service to it. The original database is kept.",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}.`,
   "restore.volume.create": (name: string, when: string) =>
@@ -5359,7 +5359,7 @@ export const en = {
   "db.restored.noReaders": (name: string, here: string) =>
     `No service that uses ${name} was found. If you have one, change its connection to ${here}.`,
   "db.restored.readersUnknown": (name: string) =>
-    `Couldn't list services using ${name}. Compare their connection settings before deleting it.`,
+    `Couldn't read which services use ${name}. Services that still connect to it stop working when you delete it.`,
   "db.restored.waiting": (name: string) => `Once ${name} is ready, you can switch services to it.`,
 
   // Usage and history
