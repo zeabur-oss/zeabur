@@ -10,8 +10,9 @@ import {
   placed,
   sorted,
   stemOf,
-  toEditor,
   fromEditor,
+  isDos,
+  toEditor,
 } from "@/components/files/entries"
 import { canDrop } from "@/components/files/use-dropping"
 import { nameOf } from "@/api/paths"
@@ -99,25 +100,25 @@ test.each([
   ["mac, no line end", `${mac}noeol`],
   ["unix, dos, mac", unix + dos + mac],
 ])("a file that was not changed is written as it was read: %s", (_, file) => {
-  expect(fromEditor(file, toEditor(file))).toBe(file)
+  expect(fromEditor(toEditor(file), isDos(file))).toBe(file)
 })
 
 test("whatever the line ends, a file that was not changed is written as it was read", () => {
   forAll((random) => {
     const file = random.list(8, () => random.pick(["a", "", "\n", "\r\n", "\r"])).join("")
-    expect(fromEditor(file, toEditor(file))).toBe(file)
+    expect(fromEditor(toEditor(file), isDos(file))).toBe(file)
   })
 })
 
 test("a new line ends as every other line of the file", () => {
   expect(toEditor(dos)).toBe("dos\ndos\n")
-  expect(fromEditor(dos, `${toEditor(dos)}new\n`)).toBe(`${dos}new\r\n`)
-  expect(fromEditor(unix, `${toEditor(unix)}new\n`)).toBe(`${unix}new\n`)
+  expect(fromEditor(`${toEditor(dos)}new\n`, isDos(dos))).toBe(`${dos}new\r\n`)
+  expect(fromEditor(`${toEditor(unix)}new\n`, isDos(unix))).toBe(`${unix}new\n`)
 })
 
 test("an edit of a file with both line ends changes only what was typed", () => {
   expect(toEditor(unix + dos)).toBe(unix + dos)
-  expect(fromEditor(unix + dos, `${unix}new\n${dos}`)).toBe(`${unix}new\n${dos}`)
+  expect(fromEditor(`${unix}new\n${dos}`, isDos(unix + dos))).toBe(`${unix}new\n${dos}`)
 })
 
 test("an object and a folder at one path are two rows", () => {

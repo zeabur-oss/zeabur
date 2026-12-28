@@ -95,12 +95,13 @@ export const goingTo = (
   )
 
 /** Whether every line of `text` ends with `\r\n`. As in Vim, any other file is edited as it is, with
- * each `\r` part of its line. */
-const isDos = (text: string) => text.includes("\r\n") && !/(?<!\r)\n/.test(text)
+ * each `\r` part of its line, and an open file keeps the answer it was read with. */
+export const isDos = (text: string) => text.includes("\r\n") && !/(?<!\r)\n/.test(text)
 
 /** `text` as the editor shows it, which ends a line at each `\n`. */
-export const toEditor = (text: string) => (isDos(text) ? text.replaceAll("\r\n", "\n") : text)
+export const toEditor = (text: string, dos = isDos(text)) =>
+  dos ? text.replaceAll("\r\n", "\n") : text
 
-/** `text`, typed over `original` in the editor, with the line ends of the file. */
-export const fromEditor = (original: string, text: string) =>
-  isDos(original) ? text.replaceAll("\n", "\r\n") : text
+/** The editor's `text` with the line ends of its file. */
+export const fromEditor = (text: string, dos: boolean) =>
+  dos ? text.replaceAll("\n", "\r\n") : text
