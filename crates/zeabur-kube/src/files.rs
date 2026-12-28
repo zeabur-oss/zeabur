@@ -1641,7 +1641,16 @@ async fn versions(
     from: &FilePath,
 ) -> Result<Vec<u8>, FileError> {
     match how {
-        Transfer::Move => succeed(target, &versions_command(from), MAX_NAMES_OUTPUT).await,
+        Transfer::Move => {
+            let versions = succeed(target, &versions_command(from), MAX_NAMES_OUTPUT).await?;
+            // A listing that was cut can hide a change.
+            if versions.len() >= MAX_NAMES_OUTPUT {
+                return Err(FileError::failed(format!(
+                    "{from}: too many files to compare"
+                )));
+            }
+            Ok(versions)
+        }
         Transfer::Copy | Transfer::Rename => Ok(Vec::new()),
     }
 }

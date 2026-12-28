@@ -390,6 +390,11 @@ async fn folders_are_copied_searched_and_packed(app: &Router, base: &str) {
         .iter()
         .find(|e| e["name"] == "taken");
     assert_eq!(taken.unwrap()["type"], "directory", "{listing}");
+    for path in ["/tmp/taken", "/tmp/other"] {
+        let uri = format!("{base}/entries?{}", query(&[("path", path)]));
+        let (status, answer) = send(app, "DELETE", &uri, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    }
     let back = json!({"path": "/tmp/-copied", "to": "/data/moved here"});
     let (status, answer) = post("moves", back).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");

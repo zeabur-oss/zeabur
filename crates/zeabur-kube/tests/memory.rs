@@ -326,6 +326,19 @@ mod tests {
         assert!(denied(&removed));
     }
 
+    #[tokio::test]
+    async fn a_move_of_more_files_than_can_be_compared_keeps_them() {
+        let cluster = with_pod(|s| {
+            s.stream_output
+                .insert("shop/web find".to_owned(), vec![b'1'; (16 << 20) + 1]);
+        });
+        let (from, to) = (path("/data/a.txt"), path("/data/new.txt"));
+        let moved = files::transfer(web(&cluster), Transfer::Move, &from, &to, false).await;
+        assert!(matches!(moved, Err(FileError::Failed { .. })), "{moved:?}");
+        assert!(files::stat(web(&cluster), &from).await.unwrap().is_some());
+        assert_eq!(files::stat(web(&cluster), &to).await.unwrap(), None);
+    }
+
     /// A folder such as `/tmp` takes new files but lets nobody rename another user's.
     #[tokio::test]
     async fn a_file_that_may_not_be_replaced_leaves_everything_where_it_was() {
