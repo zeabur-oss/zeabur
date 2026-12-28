@@ -802,7 +802,7 @@ export const zhTW: Messages = {
   "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的資料會一起刪除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的資料會留在叢集。`,
   "deletion.dataUnknown": (s) =>
-    `讀不到 ${s} 的儲存設定。如果磁碟的回收策略是 Delete，刪除專案時檔案會一起刪除。先把檔案另存一份。`,
+    `讀不到 ${s} 的儲存設定。如果磁碟的回收政策是 Delete，刪除專案時檔案會一起刪除。先把檔案另存一份。`,
   "deletion.config": "網域、變數和機密變數",
   "deletion.configHint": "無法再透過這些網域連線到專案。",
   "deletion.backUpFirst": "先備份一次",
