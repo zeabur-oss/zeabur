@@ -1,15 +1,22 @@
+import TerminalWindowIcon from "~icons/ph/terminal-window"
+
+import { EmptyPage } from "@/components/empty-page"
 import { useT } from "@/i18n"
 import type { toolsLauncher } from "@/model/terminal"
-import { cn } from "@/lib/utils"
 
 /** Why no kubectl terminal opens here. */
 export function ToolsOff({
   notice,
-  className,
 }: {
-  notice: ReturnType<typeof toolsLauncher>["notice"]
-  className?: string
+  notice: NonNullable<ReturnType<typeof toolsLauncher>["notice"]>
 }) {
   const t = useT()
-  return notice ? <p className={cn("text-sm text-secondary", className)}>{t(notice)}</p> : null
+  return (
+    <EmptyPage
+      icon={TerminalWindowIcon}
+      title={t(notice.title)}
+      text={"text" in notice ? t(notice.text) : undefined}
+      framed
+    />
+  )
 }

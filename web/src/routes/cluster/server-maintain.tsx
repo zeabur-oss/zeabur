@@ -70,7 +70,8 @@ export function useMoveBlocker(node: string): { pending: boolean; reason?: strin
       !other.issues.some((issue) => issue.kind === "notReady"),
   )
   if (!elsewhere) return { pending: false, reason: t("maint.move.noServer") }
-  if (!tools.ready) return { pending: false, reason: t(tools.notice ?? "maint.move.noTerminal") }
+  if (!tools.ready)
+    return { pending: false, reason: t(tools.notice?.title ?? "maint.move.noTerminal") }
   return { pending: false }
 }
 

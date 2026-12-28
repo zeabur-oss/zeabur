@@ -395,7 +395,7 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
 
 function NoTools({ notice }: { notice: ReturnType<typeof toolsLauncher>["notice"] }) {
   const t = useT()
-  if (notice) return <ToolsOff notice={notice} className="p-4" />
+  if (notice) return <ToolsOff notice={notice} />
   return (
     <EmptyPage
       icon={TerminalWindowIcon}

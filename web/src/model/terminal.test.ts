@@ -43,15 +43,15 @@ test("only a confirmed tools refusal explains why the launcher is closed", () =>
   expect(toolsLauncher({ available: false, unavailable: "disabled-by-admin" }, null)).toEqual({
     ready: false,
     offered: true,
-    notice: "tools.disabled",
+    notice: { title: "tools.off", text: "tools.askAdmin" },
   })
   expect(
     toolsLauncher({ available: false, unavailable: "disabled-by-admin" }, null, true).notice,
-  ).toBe("tools.disabledAdmin")
+  ).toEqual({ title: "tools.offAdmin", text: "tools.turnOn" })
   expect(toolsLauncher(undefined, new ApiError(403, refused))).toEqual({
     ready: false,
     offered: false,
-    notice: "tools.denied",
+    notice: { title: "tools.denied" },
   })
 })
 
