@@ -34,9 +34,10 @@ mod tests {
                 groups: vec!["developers".to_owned()],
                 ..Identity::default()
             },
-            namespaces: vec![
-                serde_json::from_value(json!({"metadata": {"name": "shop"}})).unwrap(),
-            ],
+            namespaces: vec![crate::support::project_since(
+                "shop",
+                "2026-01-01T00:00:00Z",
+            )],
             ..State::default()
         })
     }

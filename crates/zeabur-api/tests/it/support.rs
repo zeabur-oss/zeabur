@@ -431,6 +431,23 @@ pub(crate) fn alice() -> State {
     }
 }
 
+/// [`alice`], with the project `shop`.
+pub(crate) fn alice_with_shop() -> State {
+    State {
+        namespaces: vec![project_since("shop", "2026-01-01T00:00:00Z")],
+        ..alice()
+    }
+}
+
+/// The Namespace of `project`, created at `since`.
+pub(crate) fn project_since(
+    project: &str,
+    since: &str,
+) -> zeabur_kube::k8s_openapi::api::core::v1::Namespace {
+    serde_json::from_value(json!({"metadata": {"name": project, "creationTimestamp": since}}))
+        .unwrap()
+}
+
 pub(crate) fn history_cluster(projects: &[&str]) -> MemoryCluster {
     use serde_json::from_value;
     use zeabur_kube::NamespaceObjects;
@@ -446,7 +463,7 @@ pub(crate) fn history_cluster(projects: &[&str]) -> MemoryCluster {
     memory.update(|s| {
         for &project in projects {
             s.namespaces
-                .push(from_value(json!({"metadata": {"name": project}})).unwrap());
+                .push(project_since(project, "2026-01-01T00:00:00Z"));
             let service = json!({
                 "metadata": {"name": "storefront", "namespace": project},
                 "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}

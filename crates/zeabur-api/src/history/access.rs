@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 pub use direct::{Read, ServiceHttp, StoreHttp};
 use tokio::time::timeout;
 use zeabur_core::problem::{Denied, Status};
-use zeabur_kube::{Cluster, ServicePort};
+use zeabur_kube::k8s_openapi::api::core::v1::Namespace as NamespaceObject;
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServicePort};
 use zeabur_modules::prometheus_api::Namespace;
 
 use super::{HistoryVia, Question, Reader};
@@ -70,6 +72,7 @@ pub(super) struct Target<'a> {
 
 pub(crate) struct Authorized<'a, Q> {
     namespace: &'a Namespace,
+    since: Timestamp,
     target: Target<'a>,
     question: Q,
 }
@@ -96,6 +99,27 @@ async fn review(cluster: &dyn Cluster, request: &Denied) -> Result<bool, Status>
             503,
             "Kubernetes could not check the permission.",
         )),
+    }
+}
+
+/// When the project was created. The stores keep history by name, so an earlier project of the
+/// same name has its history there too.
+async fn created(cluster: &dyn Cluster, project: &Namespace) -> Result<Timestamp, Status> {
+    let unread = || Status::from_code(503, "Kubernetes did not say when the project was created.");
+    let resource = ResourceRef::of::<NamespaceObject>();
+    match timeout(
+        REVIEW,
+        cluster.get_object(&resource, None, project.as_str()),
+    )
+    .await
+    {
+        Ok(Ok(Some(object))) => object
+            .metadata
+            .creation_timestamp
+            .map(|time| time.0)
+            .ok_or_else(unread),
+        Ok(Err(ClusterError::Status(status))) => Err(status),
+        _ => Err(unread()),
     }
 }
 
@@ -196,6 +220,7 @@ impl<'a> Target<'a> {
         target.audit.allowed = true;
         let page = Authorized {
             namespace,
+            since: created(target.cluster, namespace).await?,
             target,
             question,
         };
@@ -228,6 +253,11 @@ impl<'a> Target<'a> {
 impl<Q: Question> Authorized<'_, Q> {
     pub(super) const fn namespace(&self) -> &Namespace {
         self.namespace
+    }
+
+    /// When the project was created. No answer may hold anything from before.
+    pub(super) const fn since(&self) -> Timestamp {
+        self.since
     }
 
     pub(super) const fn question(&self) -> &Q {

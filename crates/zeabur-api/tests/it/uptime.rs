@@ -113,6 +113,7 @@ mod tests {
             },
             namespaces: vec![
                 serde_json::from_value(json!({"metadata": {"name": "shop",
+                    "creationTimestamp": "2026-01-01T00:00:00Z",
                     "labels": {"zeabur.com/project": "true"}}}))
                 .unwrap(),
             ],

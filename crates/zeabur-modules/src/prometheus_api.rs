@@ -647,7 +647,12 @@ mod tests {
     fn service_names_and_urls_cannot_add_a_second_selector() {
         let project = Namespace::parse("shop").unwrap();
         let attack = r#"x"} or {namespace="bank"#;
-        let charts = requests::queries(&project, &[attack.to_owned()], PrometheusRange::Day);
+        let charts = requests::queries(
+            &project,
+            &[attack.to_owned()],
+            PrometheusRange::Day,
+            PrometheusRange::Day.seconds(),
+        );
         let uptime =
             crate::blackbox_exporter::history::queries(&project, attack, PrometheusRange::Day);
         for text in [

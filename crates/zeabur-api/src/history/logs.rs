@@ -41,8 +41,8 @@ fn literal(text: &str) -> String {
     quoted
 }
 
-/// The answer to `query` from the first time up to the second. `VictoriaLogs` applies `streams` to
-/// every subquery.
+/// The answer to `query` from the first time up to the second, without what is older than the
+/// project. `VictoriaLogs` applies `streams` to every subquery.
 /// <https://docs.victoriametrics.com/victorialogs/querying/#extra-filters>
 async fn ask<Q: Question>(
     page: &Authorized<'_, Q>,
@@ -51,6 +51,10 @@ async fn ask<Q: Question>(
     (start, end): (Timestamp, Timestamp),
     limit: Option<u32>,
 ) -> Result<String, Status> {
+    let start = start.max(page.since());
+    if start >= end {
+        return Ok(String::new());
+    }
     let encoded = {
         let mut encoded = form_urlencoded::Serializer::new(String::new());
         encoded

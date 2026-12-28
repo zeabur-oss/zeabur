@@ -1268,6 +1268,11 @@ fn state() -> State {
         ]
         .into_iter()
         .chain(scenes().iter().map(|name| namespace(name, true)))
+        .map(|mut project| {
+            // Older than any history the demo shows.
+            project.metadata.creation_timestamp = Some(from(json!(minutes_ago(90 * 24 * 60))));
+            project
+        })
         .collect(),
         objects,
         definitions: definitions(),
@@ -2554,7 +2559,7 @@ fn deleting(state: &mut State) {
     let since = minutes_ago(12);
     state.namespaces.push(from(json!({
         "metadata": {"name": "archive", "labels": {"zeabur.com/project": "true"},
-            "deletionTimestamp": since},
+            "creationTimestamp": minutes_ago(90 * 24 * 60), "deletionTimestamp": since},
         "status": {"phase": "Terminating", "conditions": [
             {"type": "NamespaceContentRemaining", "status": "True",
              "message": "Some resources are remaining: clusters.postgresql.cnpg.io has 1 resource instances"},

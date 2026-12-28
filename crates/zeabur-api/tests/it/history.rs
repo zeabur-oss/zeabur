@@ -14,11 +14,12 @@ mod tests {
     use zeabur_api::history::{Read, ServiceHttp};
     use zeabur_api::settings::parse_service_port;
     use zeabur_core::problem::Denied;
+    use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Answer, ClusterError, ServicePort};
 
     use crate::common::send;
-    use crate::support::{TestApi, history_cluster};
+    use crate::support::{TestApi, history_cluster, project_since};
 
     struct Case {
         path: &'static str,
@@ -94,7 +95,11 @@ mod tests {
                     };
                     ("matrix", result)
                 } else {
-                    ("vector", json!([{"metric":{},"value":[1,"1"]}]))
+                    let at = params["time"].parse::<i64>().unwrap();
+                    (
+                        "vector",
+                        json!([{"metric":{},"value":[at, at.to_string()]}]),
+                    )
                 };
                 serde_json::to_vec(
                     &json!({"status":"success","data":{"resultType":kind,"result":result}}),
@@ -370,6 +375,116 @@ mod tests {
         assert_ne!(store.take(), Vec::new());
         assert_eq!(body["points"]["error"]["code"], 503, "{body}");
         assert_eq!(start.elapsed().as_secs(), 30);
+    }
+
+    /// The first second that `params` can read: a range query's start, or an instant query's
+    /// time, less the longest window in it.
+    fn reaches_back_to(params: &BTreeMap<String, String>) -> i64 {
+        let number = |key: &str| params[key].parse::<i64>().unwrap();
+        let first = if params.contains_key("start") {
+            number("start")
+        } else {
+            number("time")
+        };
+        // `[60s]`, or `[1800s:60s]` over windows of a minute, which start up to a minute earlier.
+        let windows = params["query"].split('[').skip(1).filter_map(|text| {
+            let window = text.split(']').next()?;
+            let (window, inner) = match window.split_once(':') {
+                Some((window, _)) => (window, 120),
+                None => (window, 0),
+            };
+            Some(window.strip_suffix('s')?.parse::<i64>().ok()? + inner)
+        });
+        first - windows.max().unwrap()
+    }
+
+    #[tokio::test]
+    async fn history_starts_when_the_project_was_created() {
+        fn created() -> Timestamp {
+            "2026-12-20T10:00:07Z".parse().unwrap()
+        }
+        fn after(minutes: i64) -> Timestamp {
+            Timestamp::from_second(created().as_second() + minutes * 60).unwrap()
+        }
+        let clocks: [fn() -> Timestamp; 4] = [
+            || after(0),
+            || after(20),
+            || after(3 * 60),
+            || after(3 * 24 * 60),
+        ];
+        for clock in clocks {
+            let cluster = history_cluster(&["a"]);
+            cluster.update(|s| s.namespaces = vec![project_since("a", &created().to_string())]);
+            let store = Arc::new(Store::default());
+            let app = TestApi::new(&cluster)
+                .with_clock(clock)
+                .with_store_http(Arc::<Store>::clone(&store))
+                .router();
+            for case in QUESTIONS {
+                for range in ["1h", "6h", "24h", "7d"] {
+                    if case.path.starts_with("uptime/") && matches!(range, "1h" | "6h") {
+                        continue; // Not a range of the uptime history.
+                    }
+                    let sign = if case.path.contains('?') { '&' } else { '?' };
+                    let path = format!("/api/v1/projects/a/{}{sign}range={range}", case.path);
+                    let (status, body) = send(&app, "GET", &path, None).await;
+                    assert_eq!(status, StatusCode::OK, "{path}: {body}");
+                    assert!(body.pointer(case.error).is_none(), "{path}: {body}");
+                    for params in store.take() {
+                        if case.right == LOGS {
+                            let start: Timestamp = params["start"].parse().unwrap();
+                            assert!(start >= created(), "{path}: {params:?}");
+                        } else if params["query"].contains("timestamp(") {
+                            // Reads when a minute was last counted. An older one is left out.
+                        } else {
+                            let from = reaches_back_to(&params);
+                            assert!(from >= created().as_second(), "{path}: {params:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_minute_counted_before_the_project_was_created_is_not_its_own() {
+        fn clock() -> Timestamp {
+            "2026-12-20T10:00:00Z".parse().unwrap()
+        }
+        struct Earlier;
+        impl ServiceHttp for Earlier {
+            fn get<'a>(&'a self, _: &'a ServicePort, _: u16, _: &'a str) -> BoxFuture<'a, Read> {
+                let counted = clock().as_second() - 2 * 3_600;
+                let body = json!({"status": "success", "data": {"resultType": "vector",
+                    "result": [{"metric": {}, "value": [counted, counted.to_string()]}]}});
+                Box::pin(std::future::ready(Read::Answer(
+                    200,
+                    body.to_string().into_bytes(),
+                )))
+            }
+        }
+        let cluster = history_cluster(&["a"]);
+        cluster.update(|s| s.namespaces = vec![project_since("a", "2026-12-20T09:00:00Z")]);
+        let app = TestApi::new(&cluster)
+            .with_clock(clock)
+            .with_store_http(Arc::new(Earlier))
+            .router();
+        let body = read(&app, "a", &QUESTIONS[1]).await;
+        assert_eq!(body["historyUnavailable"], "empty", "{body}");
+        assert!(body.get("lastCounted").is_none(), "{body}");
+    }
+
+    #[tokio::test]
+    async fn without_the_projects_creation_time_nothing_is_read() {
+        let cluster = history_cluster(&["a"]);
+        cluster.update(|s| s.namespaces[0].metadata.creation_timestamp = None);
+        let store = Arc::new(Store::default());
+        let app = api(&cluster, &store, true);
+        for case in QUESTIONS {
+            let body = read(&app, "a", case).await;
+            assert_eq!(body.pointer(case.error).unwrap()["code"], 503, "{body}");
+        }
+        assert_eq!(store.take(), Vec::new());
     }
 
     #[tokio::test(start_paused = true)]
