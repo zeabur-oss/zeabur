@@ -38,7 +38,8 @@ const OUTLOOK = {
 } as const
 
 function unknownOutlook({ standing, runs }: Database["backups"]) {
-  if (!standing.errors?.length && runs.length > 0) return "dbBackups.unknown"
+  if (standing.restorableTo && !standing.errors?.length && runs.length > 0)
+    return "dbBackups.scheduleUnknown"
   return standing.restorableTo ? "dbBackups.partlyRead" : "dbBackups.unread"
 }
 

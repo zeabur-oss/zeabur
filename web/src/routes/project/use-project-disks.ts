@@ -19,7 +19,7 @@ function usageMissing(volumes: UseQueryResult<Schemas.VolumeUsageList>, disks: P
 /** The project's disks, and what of them could not be read. `data` is without the workloads of
  * databases. */
 export function useProjectDisks(project: string, data: Project, unreadable: Schemas.Status[]) {
-  const whole = useQuery(projectQuery(project)).data ?? data
+  const whole = useQuery({ ...projectQuery(project), enabled: false }).data ?? data
   const databases = useQuery(databasesQuery(project))
   const storage = useQuery(storageQuery(project))
   const volumes = useQuery(volumesQuery(project))
@@ -31,16 +31,18 @@ export function useProjectDisks(project: string, data: Project, unreadable: Sche
     ...[unreadError(where?.claims)].filter((e) => e !== undefined),
   ]
   const complete = unread.length === 0 && !isUnread(databases) && !isUnread(storage)
+  const items = shownData(databases)?.items ?? []
   const disks = projectDisks({
     project: data,
     whole,
     storage: where,
-    databases: shownData(databases)?.items ?? [],
+    databases: items,
     usage: listItems(volumes.data?.volumes) ?? [],
     complete,
   })
   return {
     disks,
+    databases: items,
     storage: where,
     pending: databases.isPending || storage.isPending,
     complete,

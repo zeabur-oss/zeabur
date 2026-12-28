@@ -55,6 +55,7 @@ sandbox_log() {
 }
 sandbox_log
 export KUBECONFIG="$PWD/target/dev-cluster/kubeconfig"
+echo 'SKIP two-instance MySQL template test (bare cluster has no MOCO)'
 cargo nextest run --locked --run-ignored only -E 'binary(kubernetes)'
 check_doctor
 

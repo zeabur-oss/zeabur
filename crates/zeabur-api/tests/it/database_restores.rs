@@ -9,10 +9,10 @@ mod tests {
     use serde_json::{Value, json};
     use zeabur_kube::k8s_openapi::api::batch::v1::Job;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource, WriteBody};
+    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
     use zeabur_plan::FILLED_AT_APPLY;
 
-    use crate::common::{app, apply_body, send};
+    use crate::common::{app, send};
 
     const PG_KINDS: [(&str, &str, &str, &str); 4] = [
         ("postgresql.cnpg.io", "v1", "clusters", "Cluster"),
@@ -123,23 +123,15 @@ mod tests {
         .await
     }
 
-    /// The bodies the plan of the draft creates, by kind, and the plan.
-    async fn created(
-        cluster: &MemoryCluster,
-        database: &str,
-        from: Value,
-    ) -> (Vec<Value>, Value, Value) {
+    /// Apply the draft and check the copy. Return the reviewed bodies with secrets still masked.
+    async fn created(cluster: &MemoryCluster, database: &str, from: Value) -> Vec<Value> {
         let (status, draft) = draft(cluster, database, from, "copy").await;
         assert_eq!(status, StatusCode::OK, "{draft}");
-        let request = json!({"changes": draft["changes"]});
-        let (status, plan) = send(
-            &app(cluster),
-            "POST",
-            "/api/v1/projects/shop/plan",
-            Some(&request),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
+        let original = cluster.inspect(|s| s.dynamic.clone()).unwrap();
+        let plan =
+            crate::support::planned_and_applied(&app(cluster), "shop", draft["changes"].clone())
+                .await;
+        assert!(!format!("{draft}{plan}").contains("p4ss"));
         let bodies: Vec<Value> = plan["objects"]
             .as_array()
             .unwrap()
@@ -155,7 +147,34 @@ mod tests {
                 "{body}"
             );
         }
-        (bodies, request, plan)
+        cluster
+            .inspect(|s| {
+                for source in &original {
+                    assert!(s.dynamic.contains(source));
+                }
+                for body in &bodies {
+                    let name = body["metadata"]["name"].as_str().unwrap();
+                    if body["kind"] == "Secret" {
+                        let data = &s.secret_values[&format!("shop/{name}")];
+                        for key in body["stringData"].as_object().unwrap().keys() {
+                            assert_ne!(data[key].as_slice(), b"");
+                            assert_ne!(data[key], FILLED_AT_APPLY.as_bytes());
+                        }
+                    } else if let Some(spec) = body.get("spec") {
+                        let saved = s
+                            .dynamic
+                            .iter()
+                            .find(|o| {
+                                o.metadata.name.as_deref() == Some(name)
+                                    && o.types.as_ref().is_some_and(|t| t.kind == body["kind"])
+                            })
+                            .unwrap();
+                        assert_eq!(&saved.data["spec"], spec);
+                    }
+                }
+            })
+            .unwrap();
+        bodies
     }
 
     fn of_kind<'a>(bodies: &'a [Value], kind: &str) -> &'a Value {
@@ -224,7 +243,7 @@ mod tests {
 
     #[tokio::test]
     async fn postgresql_recovers_from_the_archive_of_the_original_without_its_backups() {
-        let (bodies, ..) = created(&postgresql(true), "postgresql/pg", backup("pg-1")).await;
+        let bodies = created(&postgresql(true), "postgresql/pg", backup("pg-1")).await;
         let copy = of_kind(&bodies, "Cluster");
         assert_eq!(
             copy["metadata"]["annotations"],
@@ -243,14 +262,14 @@ mod tests {
             json!([{"name": "pg", "plugin": {"name": "barman-cloud.cloudnative-pg.io",
                 "parameters": {"barmanObjectName": "pg-backups", "serverName": "pg-2025"}}}])
         );
-        assert_eq!(bodies.len(), 1, "{bodies:?}");
+        assert!(bodies.iter().all(|b| b["kind"] == "Cluster"));
     }
 
     #[tokio::test]
     async fn postgresql_recovers_to_a_second_inside_the_window_only() {
         let cluster = postgresql(true);
         let at = |time: &str| json!({"type": "time", "at": time});
-        let (bodies, ..) = created(&cluster, "postgresql/pg", at("2026-10-21T07:30:05.123Z")).await;
+        let bodies = created(&cluster, "postgresql/pg", at("2026-10-21T07:30:05.123Z")).await;
         let copy = of_kind(&bodies, "Cluster");
         assert_eq!(
             copy["spec"]["bootstrap"]["recovery"]["recoveryTarget"],
@@ -261,7 +280,7 @@ mod tests {
             "2026-10-21T07:30:05Z"
         );
         for outside in ["2026-10-20T03:04:59Z", "2126-01-01T00:00:00Z"] {
-            let (status, body) = draft(&cluster, "postgresql/pg", at(outside), "copy").await;
+            let (status, body) = draft(&cluster, "postgresql/pg", at(outside), "another").await;
             assert_eq!(
                 status,
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -280,7 +299,7 @@ mod tests {
             "2026-10-21T10:00:00Z",
             "2026-10-21T10:30:00Z",
         ] {
-            let (status, problem) = draft(&cluster, "postgresql/pg", at(time), "copy").await;
+            let (status, problem) = draft(&cluster, "postgresql/pg", at(time), "another").await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
             assert!(
                 problem["detail"].as_str().unwrap().contains("new backup"),
@@ -463,7 +482,7 @@ mod tests {
                     "{database}"
                 );
             }
-            let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
+            let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "another").await;
             if known {
                 assert_eq!(status, StatusCode::OK, "{body}");
             } else {
@@ -525,7 +544,7 @@ mod tests {
 
     #[tokio::test]
     async fn postgresql_with_backups_off_still_reads_the_archive_it_wrote() {
-        let (bodies, ..) = created(&postgresql(false), "postgresql/pg", backup("pg-1")).await;
+        let bodies = created(&postgresql(false), "postgresql/pg", backup("pg-1")).await;
         let copy = of_kind(&bodies, "Cluster");
         assert!(copy["spec"].get("plugins").is_none(), "{copy}");
         assert_eq!(
@@ -587,7 +606,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn mongodb_restores_the_backup_into_a_copy_with_its_own_users() {
         let cluster = mongodb(&json!({}));
-        let (bodies, request, plan) = created(&cluster, "mongodb/mongo", backup("mongo-1")).await;
+        let bodies = created(&cluster, "mongodb/mongo", backup("mongo-1")).await;
         let copy = of_kind(&bodies, "PerconaServerMongoDB");
         assert_eq!(
             copy["metadata"]["finalizers"],
@@ -617,30 +636,10 @@ mod tests {
             secret_named(&bodies, "copy-secrets")["stringData"],
             json!({"MONGODB_BACKUP_USER": FILLED_AT_APPLY, "MONGODB_BACKUP_PASSWORD": FILLED_AT_APPLY})
         );
-        assert!(!format!("{request}{plan}").contains("p4ss"), "{plan}");
-
-        let body = apply_body(&request["changes"], &plan);
-        let (status, applied) = send(
-            &app(&cluster),
-            "POST",
-            "/api/v1/projects/shop/apply",
-            Some(&body),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        let written = cluster
-            .inspect(|s| {
-                s.writes
-                    .iter()
-                    .find(|w| w.target.name == "copy-secrets")
-                    .map(|w| w.body.clone())
-            })
-            .unwrap()
+        let password = cluster
+            .inspect(|s| s.secret_values["shop/copy-secrets"]["MONGODB_BACKUP_PASSWORD"].clone())
             .unwrap();
-        let WriteBody::Create(secret) = written else {
-            panic!("a creation is a POST");
-        };
-        assert_eq!(secret["stringData"]["MONGODB_BACKUP_PASSWORD"], "p4ss");
+        assert_eq!(password, b"p4ss");
     }
 
     /// A failed restore is made again from the same backup, beside the failed ones; while another
@@ -700,21 +699,28 @@ mod tests {
         );
         let (status, draft) = send(&app(&failed), "POST", path, None).await;
         assert_eq!(status, StatusCode::OK, "{draft}");
-        let request = json!({"changes": draft["changes"]});
-        let (status, plan) = send(
-            &app(&failed),
-            "POST",
-            "/api/v1/projects/shop/plan",
-            Some(&request),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let write = &plan["objects"][0]["write"];
-        assert_eq!(write["type"], "create", "{plan}");
-        assert_eq!(write["body"]["metadata"]["name"], "copy-restore-3");
+        crate::support::planned_and_applied(&app(&failed), "shop", draft["changes"].clone()).await;
+        let attempts = failed
+            .inspect(|s| {
+                s.dynamic
+                    .iter()
+                    .filter(|o| {
+                        o.types
+                            .as_ref()
+                            .is_some_and(|t| t.kind == "PerconaServerMongoDBRestore")
+                    })
+                    .map(|o| (o.metadata.name.clone().unwrap(), o.data["spec"].clone()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        let spec = json!({"clusterName": "copy", "backupSource": source});
         assert_eq!(
-            write["body"]["spec"],
-            json!({"clusterName": "copy", "backupSource": source})
+            attempts,
+            [
+                ("copy-restore".to_owned(), spec.clone()),
+                ("copy-restore-2".to_owned(), spec.clone()),
+                ("copy-restore-3".to_owned(), spec),
+            ]
         );
 
         for states in [
@@ -733,14 +739,12 @@ mod tests {
     }
 
     /// A catalogue database owns its workload account, so the copy has its own.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn mongodb_runs_the_copy_with_an_account_of_its_own() {
         let restored = async |account: &str| {
             let replsets = json!([{"name": "rs0", "size": 1, "serviceAccountName": account}]);
             let cluster = mongodb(&json!({"replsets": replsets}));
-            created(&cluster, "mongodb/mongo", backup("mongo-1"))
-                .await
-                .0
+            created(&cluster, "mongodb/mongo", backup("mongo-1")).await
         };
         let runner = |bodies: &[Value]| {
             of_kind(bodies, "PerconaServerMongoDB")["spec"]["replsets"][0]["serviceAccountName"]
@@ -863,7 +867,7 @@ mod tests {
     #[tokio::test]
     async fn mysql_restores_from_the_bucket_with_an_app_secret_of_its_own() {
         let cluster = mysql();
-        let (bodies, ..) = created(&cluster, "mysql/mysql", backup("moco-backup-mysql-1")).await;
+        let bodies = created(&cluster, "mysql/mysql", backup("moco-backup-mysql-1")).await;
         let account = of_kind(&bodies, "ServiceAccount");
         // MOCO's Job reads the cluster with its token.
         assert!(
@@ -1028,7 +1032,21 @@ mod tests {
             s.forbidden_in_namespaces
                 .insert("events.events.k8s.io".to_owned());
         });
-        assert_eq!(maria_stages(&cluster, 1).await, unknown);
+        let (_, body) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        let copy = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|db| db["name"] == "copy")
+            .unwrap();
+        assert_eq!(copy["restored"]["stage"], "unknown");
+        assert_eq!(copy["restored"]["unread"]["code"], 403);
     }
 
     /// It names the bucket: the scheduled `Backup` counts as complete only when its last run
@@ -1038,7 +1056,7 @@ mod tests {
     #[tokio::test]
     async fn mariadb_starts_from_the_bucket_with_secrets_of_its_own() {
         let cluster = mariadb("maria-workload");
-        let (bodies, ..) = created(&cluster, "mariadb/maria", backup("maria-scheduled-1")).await;
+        let bodies = created(&cluster, "mariadb/maria", backup("maria-scheduled-1")).await;
         let copy = &of_kind(&bodies, "MariaDB")["spec"];
         assert_eq!(
             copy["bootstrapFrom"],
@@ -1102,7 +1120,7 @@ mod tests {
         assert_eq!(backups["current"]["time"]["minute"], 360);
         assert_ne!(backups["standing"]["state"], "off");
         assert_eq!(run["location"]["destination"], "s3://b/maria");
-        let (bodies, ..) = created(&cluster, "mariadb/maria", backup(name)).await;
+        let bodies = created(&cluster, "mariadb/maria", backup(name)).await;
         let s3 = &of_kind(&bodies, "MariaDB")["spec"]["bootstrapFrom"]["s3"];
         assert_eq!(s3["bucket"], "b");
         assert_eq!(s3["prefix"], "maria");
@@ -1113,7 +1131,7 @@ mod tests {
 
     #[tokio::test]
     async fn mariadb_keeps_an_account_of_the_persons_own() {
-        let (bodies, ..) = created(
+        let bodies = created(
             &mariadb("mine"),
             "mariadb/maria",
             backup("maria-scheduled-1"),
@@ -1140,7 +1158,7 @@ mod tests {
 
     /// The place comes from the object of the backup itself, so after a change of the bucket the
     /// copy still reads an earlier backup where it is, with the keys the database has now.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_backup_is_restored_from_the_place_it_records() {
         type Change = fn(&mut DynamicObject);
         /// The cluster, the database, its backup and where that is; then the settings changed to
@@ -1231,7 +1249,7 @@ mod tests {
             assert!(run["restoreFrom"].is_string(), "{run}");
             let standing = &found["backups"]["standing"];
             assert!(standing["restorableTo"].is_string(), "{standing}");
-            let (bodies, ..) = created(&elsewhere, database, backup(name)).await;
+            let bodies = created(&elsewhere, database, backup(name)).await;
             let (kind, field, value) = reads;
             assert_eq!(of_kind(&bodies, kind).pointer(field), Some(&value));
 

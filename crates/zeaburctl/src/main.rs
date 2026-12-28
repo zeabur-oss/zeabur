@@ -80,8 +80,7 @@ enum Command {
     /// services`, `list endpointslices` and `get` and `create` on `pods/portforward` in the
     /// registry's namespace.
     Up(up::UpArgs),
-    /// Print Zeabur Catalog components' manifests or Helm commands, to install them on a
-    /// cluster.
+    /// Inspect a component or print its installation instructions.
     ///
     /// To change the values of a component Zeabur installed, set them under Values in its
     /// Manage dialog, or in `spec.values` of the `HelmChartConfig` with the chart's name in
@@ -129,7 +128,7 @@ async fn run(command: Command, format: Format) -> Result<ExitCode, Failure> {
         Command::Doctor(doctor_args) => return doctor::run(&doctor_args, format).await,
         Command::Lint(lint_args) => return lint::run(&lint_args, format).await,
         Command::Up(up_args) => up::run(&up_args, format).await,
-        Command::Components(components_args) => components::run(&components_args).await,
+        Command::Components(components_args) => components::run(&components_args, format).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
         Command::Telemetry(telemetry_args) => telemetry::run(&telemetry_args),
     };
@@ -208,6 +207,11 @@ mod tests {
 
     #[test]
     fn output_is_one_flag_for_every_command() {
+        let parsed = Args::try_parse_from(args(
+            "zeaburctl components status cert-manager --action remove --output json",
+        ))
+        .unwrap();
+        assert_eq!(parsed.output, Format::Json);
         let parsed = Args::try_parse_from(args("zeaburctl doctor --output json")).unwrap();
         assert_eq!(parsed.output, Format::Json);
         let parsed = Args::try_parse_from(args("zeaburctl --output json up")).unwrap();

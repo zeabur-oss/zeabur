@@ -63,7 +63,14 @@ pub struct RestorePoint {
     pub at: Timestamp,
     /// Some items failed, so it may not bring everything back.
     pub partial: bool,
-    /// File-system backup was enabled for mounted volumes.
+    /// The storage location named by this backup.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// The schedule that made this backup, when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+    /// The backup requested file copies and included pods and claims. File contents are
+    /// unverified.
     pub fs_backup: bool,
 }
 
@@ -100,7 +107,7 @@ pub struct ProjectData {
     pub target: Target,
     /// How its backups stand.
     pub state: CoverageState,
-    /// A finished backup of it exists, by any tool.
+    /// A provider reported a successful backup of this target.
     pub backed_up: bool,
 }
 
@@ -123,6 +130,8 @@ fn point(backup: &BackupView) -> Option<RestorePoint> {
             .or_else(|| backup.time())
             .filter(|_| backup.stored())?,
         partial: backup.outcome == Outcome::PartiallyFailed,
+        location: backup.location.clone(),
+        schedule: backup.schedule.clone(),
         fs_backup: backup.fs_backup,
     })
 }

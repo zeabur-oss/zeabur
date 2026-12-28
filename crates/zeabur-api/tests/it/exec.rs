@@ -207,10 +207,22 @@ mod tests {
     async fn an_idle_terminal_is_closed() {
         let router = TestApi::new(&cluster())
             .with_clock(now)
-            .with_terminal_idle(Duration::from_millis(300))
+            .with_terminal_idle(Duration::from_mins(15))
             .router();
         let mut socket = connect(router, "").await;
         assert_eq!(frame(&mut socket).await["type"], "ready");
+        output_until(&mut socket, "$ ").await;
+        tokio::time::pause();
+        for input in ["first", "second"] {
+            tokio::time::advance(Duration::from_mins(14)).await;
+            socket
+                .send(Message::binary(format!("{input}\r").into_bytes()))
+                .await
+                .unwrap();
+            output_until(&mut socket, &format!("{input}\r\n$ ")).await;
+        }
+        tokio::time::advance(Duration::from_mins(15)).await;
+        tokio::time::resume();
         assert_eq!(close_code(&mut socket).await.0, CloseCode::from(4001));
     }
 

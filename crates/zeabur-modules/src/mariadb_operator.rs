@@ -344,8 +344,8 @@ fn read_backups(
     name: &str,
     state: State,
     backups: &[DynamicObject],
-    jobs: &[DynamicObject],
-) -> Result<Backups, NotReadable> {
+    jobs: &[Job],
+) -> Backups {
     // Only this server's own backups, so another server's unreadable one does not hide this one.
     let mut readable = Vec::new();
     let mut owners = Vec::new();
@@ -369,13 +369,7 @@ fn read_backups(
         }
         owners.push(backup);
     }
-    let jobs = jobs
-        .iter()
-        .map(try_parsed)
-        .collect::<Result<Vec<Job>, _>>()?;
-    Ok(backups_of(
-        namespace, name, state, readable, &owners, &jobs, errors,
-    ))
+    backups_of(namespace, name, state, readable, &owners, jobs, errors)
 }
 
 /// One `MariaDB` as a database, with its `Backup`s and the newest twenty backup Jobs.
@@ -403,6 +397,12 @@ pub fn database(
     let server = try_parsed::<MariaDB>(object)?;
     let spec = &server.spec;
     let name = object.metadata.name.clone().unwrap_or_default();
+    let jobs = jobs
+        .iter()
+        .map(try_parsed)
+        .collect::<Result<Vec<Job>, _>>()?;
+    let (copy, failure) =
+        databases::restore_job(&jobs, &format!("{name}-restore"), &object.metadata);
     let members = spec.replicas.unwrap_or(1);
     let state = state(&server);
     let ready = if state == State::Ready { members } else { 0 };
@@ -431,9 +431,11 @@ pub fn database(
         readiness: Some(readiness_of(&server)),
         conditions: crate::conditions(object)?,
         phase: condition.and_then(|c| c.reason.clone()),
-        message: condition
-            .filter(|c| c.status != ConditionStatus::True)
-            .and_then(|c| filled(c.message.as_ref())),
+        message: failure.or_else(|| {
+            condition
+                .filter(|c| c.status != ConditionStatus::True)
+                .and_then(|c| filled(c.message.as_ref()))
+        }),
         members,
         ready,
         primary: status.and_then(|s| filled(s.current_primary.as_ref())),
@@ -458,19 +460,14 @@ pub fn database(
         resources: spec.resources.clone(),
         connection,
         app,
-        backups: read_backups(namespace, &name, state, backups, jobs)?,
+        backups: read_backups(namespace, &name, state, backups, &jobs),
         backup_abilities: None,
         shell: None,
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: None,
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state).map(|mut copy| {
-            if copy.stage == RestoreStage::Restored {
-                copy.stage = RestoreStage::Unknown;
-            }
-            copy
-        }),
+        restored: databases::restored(&object.metadata, state, copy),
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -596,6 +593,23 @@ mod tests {
             db.backups.runs[0].restore_from.as_deref(),
             Some("2026-10-20T03:01:00Z")
         );
+    }
+
+    #[test]
+    fn a_live_restore_job_can_fail_before_its_event_arrives() {
+        let server = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind":"MariaDB",
+            "metadata":{"name":"copy","annotations":{"zeabur.com/restored-from":"maria"}},
+            "spec":{"storage":{"size":"5Gi"}},
+            "status":{"conditions":[{"type":"Ready","status":"True"}]}
+        }));
+        let job = object(serde_json::json!({
+            "apiVersion":"batch/v1","kind":"Job","metadata":{"name":"copy-restore"},
+            "status":{"conditions":[{"type":"Failed","status":"True","reason":"BackoffLimitExceeded"}]}
+        }));
+        let db = database("shop", &server, &[], &[job]);
+        assert_eq!(db.restored.unwrap().stage, RestoreStage::Failed);
+        assert!(db.message.unwrap().contains("BackoffLimitExceeded"));
     }
 
     #[test]

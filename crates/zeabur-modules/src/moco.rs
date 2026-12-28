@@ -153,33 +153,19 @@ fn app_user(meta: &ObjectMeta) -> Option<AppUser> {
     })
 }
 
-/// The state with the cluster's own Jobs. The one that restores a backup into it is not run again
-/// ([`controllers/mysqlcluster_controller.go`][restore-job], `WithBackoffLimit(0)`), and the
-/// conditions do not say that it failed. The app setup: progressing while it runs, failed when it
-/// failed.
-///
-/// [restore-job]: https://github.com/cybozu-go/moco/blob/v0.37.0/controllers/mysqlcluster_controller.go
-fn with_jobs(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) {
-    let named = |name: &str| {
-        jobs.iter()
-            .find(|j| j.metadata.name.as_deref() == Some(name))
-    };
-    let restore = format!("moco-restore-{name}");
-    if named(&restore).is_some_and(|job| databases::job_condition(job, "Failed").is_some()) {
-        return (
-            State::Failed,
-            Some(format!(
-                "The Job {restore} could not restore the backup. Its logs say why."
-            )),
-        );
-    }
+/// The app database must be ready before a service can connect.
+fn with_setup(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) {
     let setup = format!("{name}-app-setup");
-    let Some(job) = named(&setup) else {
+    let Some(job) = jobs
+        .iter()
+        .find(|j| j.metadata.name.as_ref() == Some(&setup))
+    else {
         return (state, None);
     };
-    if databases::job_condition(job, "Complete").is_some() || state != State::Ready {
+    let outcome = databases::job_outcome(job);
+    if outcome == Outcome::Succeeded || state != State::Ready {
         (state, None)
-    } else if databases::job_condition(job, "Failed").is_some() {
+    } else if outcome == Outcome::Failed {
         (
             State::Failed,
             Some(format!(
@@ -437,7 +423,20 @@ pub fn database(
         .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
     let members = spec.replicas.unwrap_or(1);
-    let (state, job_problem) = with_jobs(state(&cluster, members), &name, &jobs);
+    let (job, failure) =
+        databases::restore_job(&jobs, &format!("moco-restore-{name}"), &object.metadata);
+    let (state, job_problem) = if job == Outcome::Failed {
+        (State::Failed, failure)
+    } else {
+        with_setup(state(&cluster, members), &name, &jobs)
+    };
+    let copy = if status.is_some_and(|s| s.restored_time.is_some()) {
+        Outcome::Succeeded
+    } else if job == Outcome::Succeeded {
+        Outcome::Unknown
+    } else {
+        job
+    };
     let conditions = status.map_or(&[][..], |s| s.conditions.as_slice());
     let healthy = conditions.iter().find(|c| c.kind == "Healthy");
     let mysqld = spec
@@ -531,7 +530,7 @@ pub fn database(
         per_thread_caches: None,
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state),
+        restored: databases::restored(&object.metadata, state, copy),
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -711,7 +710,7 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!(db.restored.map(|r| r.from), Some("old".to_owned()));
+        assert_eq!(db.restored.unwrap().stage, databases::RestoreStage::Unknown);
     }
 
     #[test]

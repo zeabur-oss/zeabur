@@ -60,6 +60,17 @@ const rowsOf = (source: Partial<Parameters<typeof backupRows>[0]>) =>
   backupRows({ data: data(), databases: [], disks: [], startable: () => true, ...source })
 
 describe("backupRows", () => {
+  test("a schedule cannot prove that an older project backup took a disk", () => {
+    const [scheduled] = rowsOf({
+      data: data([
+        { scheduledBy: ["velero:velero/daily"] },
+        { target: { kind: "namespace", name: "shop" }, restorableTo: "2026-12-10T00:00:00Z" },
+      ]),
+      disks: [disk("files")],
+    })
+    expect(scheduled).toMatchObject({ projectCopy: false })
+  })
+
   test("a disk whose backups were not read is not one without a backup", () => {
     const [unread] = rowsOf({
       data: data([{ state: "unknown" }]),

@@ -3,13 +3,14 @@ import { queryOptions } from "@tanstack/react-query"
 
 import { isStatus, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { refresh, reviewOnce } from "@/api/queries"
+import { CLUSTER_POLL, refresh, reviewOnce } from "@/api/queries"
 
 export type ClusterToolsPlan = Schemas.ClusterToolsPlan
 
 export const clusterToolsQuery = queryOptions({
   queryKey: ["cluster", "tools"],
   queryFn: async ({ signal }) => await zeabur.getClusterTools({ signal }),
+  refetchInterval: CLUSTER_POLL,
   retry: false,
 })
 

@@ -138,12 +138,14 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 ## Restore files from a backup
 
-In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**. The files go to a new disk, and the original disk stays as it is. When the restore is done, click **Switch** in the same place to move the service to the new disk, then check the files. If something is wrong, click **Switch back to the original disk**.
+In **Backups**, select **Restore** next to the disk and choose a backup under **Restore to when**. Files go to a new disk. When the disk shows as restored, select **Switch** to use it. To undo the switch, select **Switch back to the original disk**.
+
+If the restore fails, fix the problem restic reports and select **Try restore again** to use the same backup. If access to the log is denied, ask a project admin for permission to read replica logs. If the log is gone, restore to a new disk to get a fresh result.
 
 For a disk created by a StatefulSet, scale the StatefulSet to zero replicas to see both options.
 
 - **A new disk** keeps the current files, but the service can't switch to it.
-- **The current disk** clears the files there now, then puts the backup in their place. The cleared files can't be recovered. Tick the confirmation, then click **Clear and restore**. When the restore is done, start the service and check the files.
+- Select **The current disk**, tick the confirmation, then select **Clear and restore**. This replaces the disk contents with the backup. Files added and changes made since that backup are lost. When the restore succeeds, select **Start** to run the service again.
 
 There is a short delay before K8up opens the disk after confirmation, so keep the disk idle until the restore finishes.
 

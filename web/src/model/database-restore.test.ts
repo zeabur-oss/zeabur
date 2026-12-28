@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Target } from "@/model/connect"
 import {
+  inputInstants,
   inputTime,
   timeOfInput,
   pointInTime,
@@ -114,6 +115,25 @@ describe("restore points", () => {
     for (const utc of [true, false]) expect(timeOfInput(inputTime(typed, utc), utc)).toEqual(typed)
     expect(timeOfInput("", true)).toBeUndefined()
     expect(pointInTime(new Date("2026-10-24T07:30:05.123Z")).target).toBe("2026-10-24T07:30:05Z")
+  })
+
+  test("editing either New York occurrence keeps its instant and rejects skipped times", () => {
+    const zone = process.env.TZ
+    try {
+      process.env.TZ = "America/New_York"
+      for (const hour of ["05", "06"]) {
+        const time = new Date(`2026-11-01T${hour}:30:00Z`)
+        expect(timeOfInput(inputTime(time, false), false, time)).toEqual(time)
+      }
+      const range = { from: new Date("2026-11-01T06:00Z"), to: new Date("2026-11-01T06:30Z") }
+      const valid = inputInstants("2026-11-01T01:30", false).filter((at) => insideRange(at, range))
+      expect(valid.map((at) => pointInTime(at).target)).toEqual(["2026-11-01T06:30:00Z"])
+      expect(timeOfInput("2026-03-08T02:30", false)).toBeUndefined()
+      process.env.TZ = "Asia/Taipei"
+      expect(timeOfInput("2026-11-01T01:30", false)).toEqual(new Date("2026-10-31T17:30Z"))
+    } finally {
+      process.env.TZ = zone
+    }
   })
 
   test("the new name is the original's with the date, cut to fit", () => {

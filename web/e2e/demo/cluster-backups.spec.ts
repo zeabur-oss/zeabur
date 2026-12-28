@@ -8,6 +8,13 @@ test("a deleted project is restored from its row, without naming a backup", asyn
   await page.goto("/cluster/backups")
   const projects = page.getByRole("region", { name: "Projects" })
   await expect(projects.getByRole("row", { name: /wiki/ })).toContainText("Deleted")
+  const wiki = async () => {
+    const response = await page.request.get("/api/v1/cluster/backups")
+    const { restores } = (await response.json()) as Schemas.ClusterBackups
+    if (!("items" in restores)) throw new Error("Could not read restores")
+    return restores.items.find((r) => r.namespaces.includes("wiki"))
+  }
+  expect(await wiki()).toBeUndefined()
   await projects.getByRole("button", { name: "Restore wiki" }).click()
   const form = page.getByRole("dialog", { name: "Restore wiki" })
   await expect(form).toContainText("under its own name")
@@ -16,18 +23,24 @@ test("a deleted project is restored from its row, without naming a backup", asyn
   const plan = page.getByRole("dialog", { name: "Restore wiki from backup" })
   await plan.getByRole("button", { name: "Start restore" }).click()
   await expect(plan).toHaveCount(0)
+  await expect.poll(wiki).toMatchObject({ namespaces: ["wiki"] })
   await page.reload()
   await expect(page.getByRole("region", { name: "Restore", exact: true })).toContainText(
     "Restoring wiki",
   )
 })
 
-test("the restore form names the data that will not come back", async ({ page }) => {
+test("the restore form names the backup source and data without a confirmed backup", async ({
+  page,
+}) => {
   await page.goto("/cluster/backups")
   const projects = page.getByRole("region", { name: "Projects" })
   await expect(projects.getByRole("row", { name: /^shop/ })).toContainText("sessions")
   await projects.getByRole("button", { name: "Restore shop" }).click()
-  await expect(page.getByRole("dialog")).toContainText("The data of sessions won't come back")
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("No complete backup includes sessions")
+  await expect(dialog).toContainText("default")
+  await expect(dialog).toContainText("Schedule zeabur")
 })
 
 test("a backup of the history can be downloaded and restored from", async ({ page }) => {
@@ -108,10 +121,10 @@ for (const fsBackup of [true, false])
     await page.goto("/cluster/backups")
     await page.getByRole("button", { name: "Restore shop" }).click()
     const form = page.getByRole("dialog")
-    const lost = form.getByText("The files on disks may not come back")
-    const unsure = form.getByText("Can't tell which disks' files are in this backup.")
-    await expect(fsBackup ? unsure : lost).toBeVisible()
-    await expect(fsBackup ? lost : unsure).toHaveCount(0)
+    const lost = form.getByText("This backup doesn't include the files of every disk")
+    const included = form.getByText(/Restore services, settings, and backed-up files/i)
+    await expect(fsBackup ? included : lost).toBeVisible()
+    await expect(fsBackup ? lost : included).toHaveCount(0)
   })
 
 /** The page with the project `lab` restored as a copy of `blog`. */
@@ -140,7 +153,7 @@ test("a finished copy leaves the domains and addresses to the person", async ({ 
   const restored = page.getByRole("region", { name: "Restore", exact: true })
   await expect(restored).toContainText("Domains stay on blog")
   await expect(restored).toContainText(
-    "Services in lab may still use the original project's addresses",
+    "In lab, replace any addresses that still point to the original project",
   )
   await expect(restored.getByRole("button", { name: "Bring domains back" })).toHaveCount(0)
   await restored.getByRole("link", { name: "Open original project" }).click()
@@ -179,16 +192,16 @@ test("a restore time never hides unknown backup coverage on a phone", async ({ p
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: "shop", exact: true }) })
   await expect(shop).toContainText("Can restore to")
-  await expect(shop).toContainText("Couldn't check which data is backed up.")
+  await expect(shop).toContainText("Some backup records couldn’t be read.")
   mixed = true
   await page.reload()
   await expect(shop).toContainText("Without sessions")
-  await expect(shop).toContainText("Couldn't check which data is backed up.")
+  await expect(shop).toContainText("Some backup records couldn’t be read.")
   mixed = false
   point = false
   await page.reload()
   await expect(shop).toContainText("Couldn't read")
-  await expect(shop).not.toContainText(/Without|Couldn't check which data/)
+  await expect(shop).not.toContainText(/Without|Some backup records/)
 })
 
 test("denying new schedules and denying restores affect only those actions", async ({ page }) => {
@@ -262,4 +275,21 @@ test("saved locations that fail to load leave manual entry available with or wit
   await page.reload()
   await expect(page.getByRole("region", { name: "Storage locations" })).toContainText(failed)
   await expect(page.getByRole("region", { name: "Turn on backups" })).toContainText(failed)
+})
+
+test("the schedule and each backup name the projects left out", async ({ page }) => {
+  await change(page, "getClusterBackups", [], (data) => {
+    if ("items" in data.schedules && "items" in data.backups) {
+      for (const item of [...data.schedules.items, ...data.backups.items]) {
+        item.namespaces = []
+        item.excluded = ["excluded-shop"]
+      }
+    }
+    return data
+  })
+  await page.goto("/cluster/backups")
+  await expect(page.getByRole("region", { name: "History" })).toContainText("except excluded-shop")
+  await expect(page.getByRole("region", { name: "Settings", exact: true })).toContainText(
+    "except excluded-shop",
+  )
 })

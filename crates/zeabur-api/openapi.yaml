@@ -2592,9 +2592,8 @@ paths:
       - projects
       summary: |-
         Backups of a project: which claims, databases and the namespace a schedule covers, and how
-        the latest backups went, from every backup provider this build has (K8up, Velero,
-        CloudNativePG), read as the person. Outcomes are as each provider reports them; Zeabur does
-        not test restores.
+        the latest runs went, read as the person. A schedule describes what was requested.
+        A snapshot or operator result is separate evidence. Zeabur does not test restores.
       operationId: getProjectBackups
       parameters:
       - name: project
@@ -8779,7 +8778,9 @@ components:
       properties:
         backedUp:
           type: boolean
-          description: A finished backup of it exists, by any provider, also one older than `points`.
+          description: |-
+            A provider reported a successful backup, possibly older than `points`. A partial run alone
+            cannot confirm this target.
         errors:
           type: array
           items:
@@ -8794,6 +8795,13 @@ components:
           description: |-
             Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
             every unreadable one that names it.
+        projectCopy:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Whether the latest complete project backup requested files from this volume.
+            Absent without a project restore point, or for a different kind of target.
         restorableTo:
           type:
           - string
@@ -10223,6 +10231,12 @@ components:
           items:
             $ref: "#/components/schemas/Capability"
           description: "Each capability, sorted by name: existing (with evidence) or not (with what to install)."
+        unfinished:
+          type: array
+          items:
+            type: string
+          description: Zeabur installations with unfinished steps or installer evidence to inspect.
+          uniqueItems: true
     CatalogView:
       type: object
       description: The catalog release Zeabur reads.
@@ -13001,6 +13015,15 @@ components:
           - $ref: "#/components/schemas/Awaited"
             description: What it waits for, while it is `waiting`.
           - type: "null"
+    ComponentEvidence:
+      type: string
+      description: A read that did not succeed.
+      enum:
+      - release
+      - job
+      - pods
+      - log
+      - workloads
     ComponentForm:
       type: object
       description: What a component asks for, in catalog order.
@@ -13089,6 +13112,7 @@ components:
       type: object
       description: What installing or removing a component writes, and how far it has come.
       required:
+      - progress
       - action
       - catalogVersion
       - components
@@ -13141,6 +13165,9 @@ components:
           description: |-
             The `id` of the step that `apply` may write now. Absent while the plan is done, waits,
             needs a value or has failed.
+        progress:
+          $ref: "#/components/schemas/ComponentProgress"
+          description: The safe summary for the page and terminal.
         releases:
           type: array
           items:
@@ -13163,6 +13190,73 @@ components:
           items:
             $ref: "#/components/schemas/ComponentWarning"
           description: What to know.
+    ComponentProgress:
+      type: object
+      description: Safe to print without the plan's values, YAML or cluster messages.
+      required:
+      - component
+      - action
+      - verdict
+      properties:
+        action:
+          $ref: "#/components/schemas/ComponentAction"
+          description: Requested change.
+        cause:
+          oneOf:
+          - $ref: "#/components/schemas/ChartJobFailure"
+            description: Installer diagnosis.
+          - type: "null"
+        check:
+          type:
+          - string
+          - "null"
+          description: Component and health check.
+        completed:
+          type: array
+          items:
+            type: string
+          description: Steps observed ready on this read, irrespective of who wrote them.
+        component:
+          type: string
+          description: Requested component.
+        continues:
+          type: boolean
+          description: |-
+            The cluster still works on it without another write, also after a failure that K3s tries
+            again. Read the plan again while this is true.
+        next:
+          oneOf:
+          - $ref: "#/components/schemas/NextAction"
+            description: Suggested action. Only the plan can authorize a write.
+          - type: "null"
+        release:
+          type:
+          - string
+          - "null"
+          description: Release namespace and name.
+        retryFrom:
+          type:
+          - string
+          - "null"
+          description: First K3s release with retry in this minor series, where known.
+        step:
+          type:
+          - string
+          - "null"
+          description: Stable step id.
+        unreadable:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentEvidence"
+          description: Evidence the caller could not read.
+        verdict:
+          $ref: "#/components/schemas/Verdict"
+          description: Current result.
+        waitsFor:
+          oneOf:
+          - $ref: "#/components/schemas/Awaited"
+            description: Object to wait for or inspect.
+          - type: "null"
     ComponentRef:
       type: object
       description: A catalogue component, as an install link names it.
@@ -15103,6 +15197,11 @@ components:
           - "null"
           format: date-time
           description: When the backup was taken.
+        unread:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why the operator's restore result could not be read.
+          - type: "null"
     DatabaseShapeForm:
       type: object
       description: The members of a database, what each asks for, and its storage.
@@ -17074,6 +17173,25 @@ components:
             enum:
             - hostPath
       - type: object
+        description: Several services match a connection variable. Its value stays as written.
+        required:
+        - variable
+        - services
+        - type
+        properties:
+          services:
+            type: array
+            items:
+              type: string
+            description: The possible targets.
+          type:
+            type: string
+            enum:
+            - ambiguousConnection
+          variable:
+            type: string
+            description: The variable name.
+      - type: object
         description: A temporary folder that is left out.
         required:
         - target
@@ -17989,7 +18107,7 @@ components:
           description: "When Helm last wrote the record: its `modifiedAt` label, else `createdAt`."
         revision:
           type: integer
-          format: int32
+          format: int64
           description: The revision (`version` label).
           minimum: 0
         status:
@@ -20820,6 +20938,15 @@ components:
           - string
           - "null"
           description: The `StorageClass` of its disks; the cluster's default when left out.
+    NextAction:
+      type: string
+      description: What the administrator can do next.
+      enum:
+      - wait
+      - changeSettings
+      - review
+      - check
+      - updateKubernetes
     NodeAction:
       type: string
       description: What a plan changes on a node.
@@ -24767,7 +24894,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BackupTarget"
-          description: Claims and databases no active schedule covers.
+          description: Volumes and databases without a known active schedule.
     ProjectBuild:
       allOf:
       - $ref: "#/components/schemas/ZeaburBuilderBuild"
@@ -24777,6 +24904,11 @@ components:
         - outOfMemory
         - envSecret
         properties:
+          currentRun:
+            type:
+            - string
+            - "null"
+            description: The selected attempt in the project's run list, if known.
           envSecret:
             type: string
             description: The Secret that holds the build variables the options form writes.
@@ -24914,7 +25046,7 @@ components:
       properties:
         backedUp:
           type: boolean
-          description: A finished backup of it exists, by any tool.
+          description: A provider reported a successful backup of this target.
         state:
           $ref: "#/components/schemas/BackupState"
           description: How its backups stand.
@@ -25515,10 +25647,22 @@ components:
           description: The backup.
         fsBackup:
           type: boolean
-          description: File-system backup was enabled for mounted volumes.
+          description: |-
+            The backup requested file copies and included pods and claims. File contents are
+            unverified.
+        location:
+          type:
+          - string
+          - "null"
+          description: The storage location named by this backup.
         partial:
           type: boolean
           description: Some items failed, so it may not bring everything back.
+        schedule:
+          type:
+          - string
+          - "null"
+          description: The schedule that made this backup, when recorded.
     ProjectRole:
       type: string
       description: What a member may do in one project.
@@ -31609,7 +31753,9 @@ components:
           description: When it finished.
         fsBackup:
           type: boolean
-          description: File-system backup is enabled for mounted volumes.
+          description: |-
+            The spec requests file copies and includes pods and claims. This does not confirm any file
+            copy.
         items:
           type:
           - integer
@@ -31629,7 +31775,7 @@ components:
           type: array
           items:
             type: string
-          description: The namespaces it covers; empty for every namespace.
+          description: The requested namespaces. Empty means all, subject to exclusions and filters.
         object:
           $ref: "#/components/schemas/ObjectReference"
           description: Where its object is on the Objects page.
@@ -31897,7 +32043,9 @@ components:
           description: The namespaces it leaves out.
         fsBackup:
           type: boolean
-          description: File-system backup is enabled for mounted volumes.
+          description: |-
+            The spec requests file copies and includes pods and claims. This does not confirm any file
+            copy.
         historyErrors:
           type: array
           items:
@@ -31946,7 +32094,7 @@ components:
           type: array
           items:
             type: string
-          description: The namespaces it covers; empty for every namespace.
+          description: The requested namespaces. Empty means all, subject to exclusions and filters.
         object:
           $ref: "#/components/schemas/ObjectReference"
           description: Where its object is on the Objects page.
@@ -32004,6 +32152,18 @@ components:
             enum:
             - unknown
       description: Whether an active schedule makes its backups at its times.
+    Verdict:
+      type: string
+      description: What the first blocking step shows.
+      enum:
+      - running
+      - waiting
+      - failed
+      - failedAndTryingAgain
+      - needsInput
+      - needsReview
+      - resultUnknown
+      - done
     VerdictState:
       type: string
       description: The cluster's backups in one state. An open set.
@@ -32153,23 +32313,28 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it finished.
+          description: When the Job ended. This does not confirm that the files were copied.
         into:
           type:
           - string
           - "null"
           description: The claim it restores into; absent for a restore to anywhere else.
+        logError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why the Job log could not be read.
+          - type: "null"
         message:
           type:
           - string
           - "null"
-          description: Why it failed.
+          description: Why the run failed or stopped.
         name:
           type: string
           description: Its name.
         outcome:
           $ref: "#/components/schemas/BackupOutcome"
-          description: How it went, as K8up reports it.
+          description: A folder restore succeeds only with a restic summary and no fatal error.
         replicas:
           type:
           - integer
@@ -32199,8 +32364,8 @@ components:
           oneOf:
           - $ref: "#/components/schemas/Status"
             description: |-
-              Why K8up's objects could not be read: `404 NotFound` when K8up is not installed, the
-              refusal when the person may not read them. Absent when they were read.
+              Why restore points could not be determined. The schedule and restore history
+              are still shown when available. A missing K8up API gives 404.
           - type: "null"
         errors:
           type: array
@@ -32807,7 +32972,7 @@ components:
         problem:
           oneOf:
           - $ref: "#/components/schemas/ZeaburBuilderProblem"
-            description: "Why it cannot build: `SourceReady` or `BuilderReady` when `False`."
+            description: The problem with the source, builder or current run.
           - type: "null"
         readiness:
           $ref: "#/components/schemas/ObjectReadiness"
@@ -32882,7 +33047,7 @@ components:
       properties:
         condition:
           type: string
-          description: "`SourceReady` or `BuilderReady`."
+          description: "`SourceReady`, `BuilderReady`, `Ready` or `BuildRun`."
         lasting:
           type: boolean
           description: |-

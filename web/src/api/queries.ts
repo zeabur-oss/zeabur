@@ -197,13 +197,15 @@ export const projectQuery = (project: string) =>
     select: withoutOwnedJobs,
   })
 
-type Store = Pick<Schemas.Database, "status" | "pods"> & Partial<Pick<Schemas.Database, "backups">>
+type Store = Pick<Schemas.Database, "status" | "pods"> &
+  Partial<Pick<Schemas.Database, "backups" | "restored">>
 
 /** Whether one of a project's databases or object stores is on its way: it changes, a member that
  * should run is not up, or a backup of it runs. As the server says it of services (`inProgress`). */
 export const starting = (stores: Store[] = []) =>
   stores.some(
-    ({ status, pods, backups }) =>
+    ({ status, pods, backups, restored }) =>
+      restored?.stage === "restoring" ||
       status.health === "progress" ||
       pods.some(
         (pod) =>
@@ -301,6 +303,10 @@ export const configMapsQuery = (project: string) =>
     queryFn: async ({ signal }) => await zeabur.listConfigMaps(project, { signal }),
   })
 
+/** The restore points and the other lists fail apart; each failure is read again. */
+const restoreErrors = ({ error, errors, restores }: Schemas.VolumeRestores) =>
+  [error, ...errors, ...restores.map((restore) => restore.logError)].filter((e) => !!e)
+
 export const volumeRestoresQuery = (project: string, claim: string) =>
   queryOptions({
     queryKey: ["project", project, "volume-restores", claim],
@@ -309,7 +315,7 @@ export const volumeRestoresQuery = (project: string, claim: string) =>
       soon(
         query,
         query.state.data?.restores.some((restore) => restore.outcome === "running"),
-        query.state.data?.errors,
+        query.state.data && restoreErrors(query.state.data),
       ),
   })
 
@@ -331,7 +337,7 @@ export const projectVolumeRestoresQuery = (project: string, claims: string[]) =>
         query.state.data?.some(({ read }) =>
           read.restores.some((restore) => restore.outcome === "running"),
         ),
-        query.state.data?.flatMap(({ read }) => read.errors),
+        query.state.data?.flatMap(({ read }) => restoreErrors(read)),
       ),
   })
 
@@ -356,6 +362,8 @@ export const toolsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "tools"],
     queryFn: async ({ signal }) => await zeabur.listToolsPods(project, { signal }),
+    refetchInterval: CLUSTER_POLL,
+    retry: false,
   })
 
 export interface LogOptions {
@@ -383,7 +391,7 @@ export const logsQuery = (project: string, pod: string, options: LogOptions) =>
     staleTime: 0,
   })
 
-const CLUSTER_POLL = 30_000
+export const CLUSTER_POLL = 30_000
 
 export const nodesQuery = queryOptions({
   queryKey: ["cluster", "nodes"],

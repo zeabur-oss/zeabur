@@ -30,6 +30,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
     ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
 };
+use zeabur_model::kernel::denied::Denied;
 use zeabur_model::status::{self, Status};
 
 /// The object holding a release's settings, as read by the engine.
@@ -91,6 +92,7 @@ pub type Reads = Mutex<BTreeMap<ObjectTarget, Option<SettingsVersion>>>;
 pub struct PersonCluster<'a> {
     cluster: &'a dyn zeabur_kube::Cluster,
     reads: Option<&'a Reads>,
+    denied: Option<&'a Mutex<Option<Denied>>>,
 }
 
 impl<'a> PersonCluster<'a> {
@@ -100,7 +102,27 @@ impl<'a> PersonCluster<'a> {
         Self {
             cluster,
             reads: None,
+            denied: None,
         }
+    }
+
+    /// Keep the request attributes which the engine error does not carry.
+    #[must_use]
+    pub const fn track_denials(mut self, denied: &'a Mutex<Option<Denied>>) -> Self {
+        self.denied = Some(denied);
+        self
+    }
+
+    fn read_error(&self, error: zeabur_kube::ClusterError, read: Denied) -> ClusterError {
+        let error = from_zeabur(error);
+        if error.is_refused()
+            && let Some(slot) = self.denied
+        {
+            *slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(read);
+        }
+        error
     }
 
     /// Capture the version with the values, before the engine reads again for progress.
@@ -195,7 +217,7 @@ impl Cluster for PersonCluster<'_> {
             .cluster
             .find_object(&resource_ref(resource), namespace, name)
             .await
-            .map_err(from_zeabur)?;
+            .map_err(|e| self.read_error(e, resource_ref(resource).got(namespace, name)))?;
         if let Some(reads) = self.reads {
             reads
                 .lock()
@@ -217,7 +239,7 @@ impl Cluster for PersonCluster<'_> {
             .cluster
             .list_objects(&resource_ref(resource), namespace)
             .await
-            .map_err(from_zeabur)?
+            .map_err(|e| self.read_error(e, resource_ref(resource).listed_in(namespace)))?
             .unwrap_or_default();
         Ok(objects
             .into_iter()
@@ -236,7 +258,7 @@ impl Cluster for PersonCluster<'_> {
             .cluster
             .list_metadata(&resource_ref(resource), namespace)
             .await
-            .map_err(from_zeabur)?
+            .map_err(|e| self.read_error(e, resource_ref(resource).listed_in(namespace)))?
             .unwrap_or_default();
         Ok(listed.into_iter().filter(|m| selector.selects(m)).collect())
     }
@@ -246,18 +268,20 @@ impl Cluster for PersonCluster<'_> {
         namespace: &str,
         name: &str,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>, ClusterError> {
+        let resource = ResourceRef::of::<Secret>();
+        let refused = |e| self.read_error(e, resource.got(Some(namespace), name));
         let found = self
             .cluster
-            .find_object(&ResourceRef::of::<Secret>(), Some(namespace), name)
+            .find_object(&resource, Some(namespace), name)
             .await
-            .map_err(from_zeabur)?;
+            .map_err(refused)?;
         if found.is_none() {
             return Ok(None);
         }
         match self.cluster.reveal_secret(namespace, name).await {
             Ok(values) => Ok(Some(values)),
             Err(zeabur_kube::ClusterError::Status(s)) if s.code == 404 => Ok(None),
-            Err(e) => Err(from_zeabur(e)),
+            Err(e) => Err(refused(e)),
         }
     }
 

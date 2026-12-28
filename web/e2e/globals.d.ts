@@ -23,6 +23,5 @@ declare global {
     backgrounds: string[]
     transitions: number
     underBar?: string | null
-    skeleton?: number
   }
 }

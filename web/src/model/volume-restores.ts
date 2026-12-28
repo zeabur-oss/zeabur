@@ -20,7 +20,7 @@ export function storedBackups(read: Schemas.VolumeRestores): StoredBackups {
   const present = read.snapshots.filter((s) => !s.elsewhere)
   const gone = !read.schedule && read.keys?.exists === false ? read.keys.secret : undefined
   return {
-    restorable: gone === undefined ? present : [],
+    restorable: !read.error && gone === undefined ? present : [],
     earlier: earlierPlaces(read.snapshots.filter((s) => s.elsewhere)),
     keysGone: present.length > 0 ? gone : undefined,
   }

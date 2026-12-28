@@ -4,6 +4,8 @@
 //!
 //! The bare profile has no K8up, so stand-ins for its CRDs are made and deleted with the sandbox.
 
+use std::time::Duration;
+
 use axum::http::StatusCode;
 use kube::api::{Api, DynamicObject, PostParams};
 use kube::core::GroupVersionKind;
@@ -11,6 +13,7 @@ use kube::discovery::ApiResource;
 use serde_json::{Value, json};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_test_support::sandbox::{Sandbox, create};
+use zeabur_test_support::wait::until;
 
 use crate::common::{app, send};
 use crate::waits::served;
@@ -168,4 +171,58 @@ async fn owners_come_back_up_to_the_root_and_an_unreadable_one_without_readiness
         service("nightly-prune-job")["ownerReferences"][0]["kind"],
         "Prune"
     );
+}
+
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn completed_folder_restore_reads_the_job_log_as_the_person() {
+    let sandbox = Sandbox::new("zeabur-restore", json!([
+        {"apiGroups":["","apps","batch",GROUP],
+         "resources":["pods","pods/log","jobs","persistentvolumeclaims","statefulsets","restores","snapshots","schedules"],
+         "verbs":["get","list"]}
+    ])).await;
+    k8up_kind(&sandbox, "Restore").await;
+    let ns = sandbox.namespace();
+    let objects =
+        Api::<DynamicObject>::namespaced_with(sandbox.admin().clone(), ns, &api(GROUP, "Restore"));
+    let restore = objects
+        .create(
+            &PostParams::default(),
+            &serde_json::from_value(json!({
+                "apiVersion":"k8up.io/v1","kind":"Restore",
+                "metadata":{"name":"copy","labels":{"zeabur.com/backup-volume":"data"}},
+                "spec":{"snapshot":"aaaaaaaa","restoreMethod":{"folder":{"claimName":"new"}}},
+                "status":{"conditions":[{"type":"Completed","status":"True","reason":"Succeeded",
+                    "message":"done","lastTransitionTime":"2026-10-25T04:01:00Z"}]}
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    create(
+        &sandbox.admin_api::<Job>(),
+        json!({
+            "metadata":{"name":"restore-copy","ownerReferences":owned_by("Restore",&restore)},
+            "spec":{"template":{"spec":{"restartPolicy":"OnFailure","containers":[{
+                "name":"restore","image":"busybox:1.37",
+                "command":["echo","Summary: Restored 2 files/dirs (312 B) in 0:01"]
+            }]}}}
+        }),
+    )
+    .await;
+    let app = app(sandbox.user());
+    let path = format!("/api/v1/projects/{ns}/volumes/data/restores");
+    until(
+        "restic summary in the finished pod",
+        Duration::from_mins(2),
+        async || {
+            let (status, body) = send(&app, "GET", &path, None).await;
+            if status == StatusCode::OK && body["restores"][0]["outcome"] == "succeeded" {
+                Ok(())
+            } else {
+                Err(format!("{status} {body}"))
+            }
+        },
+    )
+    .await;
 }

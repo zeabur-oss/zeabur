@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
-import { change } from "../api"
+import { change, claims } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
@@ -328,6 +328,7 @@ test("a new disk cannot take the path of one that waits to be unmounted", async 
 
 test("a disk is added in plain words, and deleted only after a tick", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
+  const before = await claims(page, "shop")
   const storage = page.locator("#storage")
   await expect(storage).toContainText("its files are lost when it restarts")
   await storage.getByRole("button", { name: "Add disk" }).click()
@@ -353,6 +354,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await expect(form).toBeHidden()
 
   await storage.getByRole("button", { name: "Edit /uploads" }).click()
+  expect(await claims(page, "shop")).toEqual([...before, "web-uploads"].sort())
   await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
   const deletion = page.getByRole("dialog", { name: /^Delete / })
   const apply = deletion.getByRole("button", { name: "Delete disk" })
@@ -362,6 +364,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await deletion.getByRole("checkbox", { name: /^I understand/ }).click()
   await apply.click()
   await expect(storage).not.toContainText("/uploads")
+  expect(await claims(page, "shop")).toEqual(before)
 })
 
 test("a disk of a StatefulSet is changed in place, never added or removed", async ({ page }) => {

@@ -649,6 +649,25 @@ pub fn database(
     let ready = status.ready_instances.unwrap_or(0);
     let phase = filled(status.phase.as_ref());
     let primary = filled(status.current_primary.as_ref());
+    // Recovery runs before the first primary can become ready.
+    let recovery = spec
+        .bootstrap
+        .as_ref()
+        .and_then(|b| b.recovery.as_ref())
+        .and_then(|r| r.source.as_ref());
+    let copy = if primary.is_some()
+        && recovery.is_some_and(|source| {
+            object
+                .metadata
+                .annotations
+                .as_ref()
+                .and_then(|a| a.get(databases::RESTORED_FROM))
+                == Some(source)
+        }) {
+        Outcome::Succeeded
+    } else {
+        Outcome::Unknown
+    };
     let image = filled(status.image.as_ref()).or_else(|| filled(spec.image_name.as_ref()));
     let version = image
         .as_deref()
@@ -834,7 +853,7 @@ pub fn database(
         per_thread_caches: None,
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state),
+        restored: databases::restored(&object.metadata, state, copy),
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -1658,6 +1677,32 @@ mod tests {
             State::Progressing
         );
         assert_eq!(state(serde_json::json!({})), State::Progressing);
+    }
+
+    #[test]
+    fn a_ready_cluster_needs_a_recovery_bootstrap_to_confirm_a_restore() {
+        let stage = |bootstrap: serde_json::Value| {
+            let copy = object(serde_json::json!({
+                "apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster",
+                "metadata":{"name":"copy","annotations":{"zeabur.com/restored-from":"pg"}},
+                "spec":{"instances":1,"bootstrap":bootstrap},
+                "status":{"readyInstances":1,"currentPrimary":"copy-1",
+                    "conditions":[{"type":"Ready","status":"True","reason":"Ready",
+                        "message":"","lastTransitionTime":"2026-10-22T16:02:41Z"}]}
+            }));
+            database("shop", &copy, &[], &[], &[])
+                .restored
+                .unwrap()
+                .stage
+        };
+        assert_eq!(
+            stage(serde_json::json!({"initdb":{}})),
+            databases::RestoreStage::Unknown
+        );
+        assert_eq!(
+            stage(serde_json::json!({"recovery":{"source":"pg"}})),
+            databases::RestoreStage::Restored
+        );
     }
 
     #[test]

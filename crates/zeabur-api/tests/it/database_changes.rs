@@ -383,6 +383,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_store_listing_cannot_be_used_to_rewrite_a_schedule() {
+        let cluster = pg_with_keys();
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("objectstores.barmancloud.cnpg.io".into());
+        });
+        refused(
+            &cluster,
+            "databases/postgresql/pg/backups/plan",
+            &backups(),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn backups_without_keys_need_a_keys_secret() {
         let mut form = backups();
         form.as_object_mut().unwrap().remove("keys");

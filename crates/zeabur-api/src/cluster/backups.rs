@@ -312,10 +312,7 @@ fn next_run(schedules: &[v::ScheduleView], now: Timestamp) -> Option<Timestamp> 
 
 /// The location Zeabur edits: the default one, else the one named `default`.
 fn main_location(locations: &[v::Location]) -> Option<&v::Location> {
-    locations
-        .iter()
-        .find(|l| l.default)
-        .or_else(|| locations.iter().find(|l| l.name == v::LOCATION))
+    v::location_for(locations, None, |l| (&l.name, l.default))
 }
 
 /// What to plan.
@@ -1232,14 +1229,14 @@ where
 
 /// The location Zeabur edits: the default one, else the one named `default`.
 fn chosen_location(locations: &[BackupStorageLocation]) -> Option<&BackupStorageLocation> {
-    locations
-        .iter()
-        .find(|l| v::location(l).default)
-        .or_else(|| {
-            locations
-                .iter()
-                .find(|l| l.metadata.name.as_deref() == Some(v::LOCATION))
-        })
+    v::location_for(locations, None, location_fields)
+}
+
+fn location_fields(location: &BackupStorageLocation) -> (&str, bool) {
+    (
+        location.metadata.name.as_deref().unwrap_or_default(),
+        location.spec.default == Some(true),
+    )
 }
 
 /// The location that holds `backup`: the one it names, and no other when that one is gone. Velero
@@ -1249,27 +1246,17 @@ pub(crate) fn location_of<'a>(
     locations: &'a [BackupStorageLocation],
 ) -> Result<&'a BackupStorageLocation, ApiError> {
     let named = backup.spec.storage_location.as_deref();
-    named
-        .filter(|name| !name.is_empty())
-        .map_or_else(
-            || chosen_location(locations),
-            |name| {
-                locations
-                    .iter()
-                    .find(|l| l.metadata.name.as_deref() == Some(name))
-            },
-        )
-        .ok_or_else(|| {
-            let backup = backup.metadata.name.as_deref().unwrap_or_default();
-            ApiError::from(Problem::new(
-                Kind::NotFound,
-                format!(
-                    "Backup {backup} is in the storage location {}, which Velero doesn't have. \
+    v::location_for(locations, named, location_fields).ok_or_else(|| {
+        let backup = backup.metadata.name.as_deref().unwrap_or_default();
+        ApiError::from(Problem::new(
+            Kind::NotFound,
+            format!(
+                "Backup {backup} is in the storage location {}, which Velero doesn't have. \
                      Add the location again to use the backup.",
-                    named.unwrap_or(v::LOCATION)
-                ),
-            ))
-        })
+                named.unwrap_or(v::LOCATION)
+            ),
+        ))
+    })
 }
 
 fn zeabur_schedule(schedules: &[VeleroSchedule]) -> Option<&VeleroSchedule> {

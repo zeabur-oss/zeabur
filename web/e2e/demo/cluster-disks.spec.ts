@@ -1,4 +1,4 @@
-import type { ObjectList } from "../../src/api/zeabur.ts"
+import { claims } from "../api"
 import { expect, test } from "../fixtures"
 
 test("from a full server's warning, its disks are one click away", async ({ page }) => {
@@ -36,13 +36,12 @@ test("every disk is in one table, and one no Pod uses is deleted", async ({ page
   await expect(confirm).toContainText("a scheduled job has no Pod, but may still need this disk.")
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeDisabled()
   await confirm.getByRole("checkbox").check()
+  const before = await claims(page, "shop")
+  expect(before).toContain("old-uploads")
+  expect(before).toContain("data-redis-0")
   await confirm.getByRole("button", { name: "Delete disk" }).click()
   await expect(table.getByRole("row", { name: /old-uploads/ })).toHaveCount(0)
-  const claims = "/api/v1/projects/shop/objects?kinds=core/persistentvolumeclaims"
-  const list = (await (await page.request.get(claims)).json()) as ObjectList
-  const shop = list.items.flatMap((kind) => kind.items.map((claim) => claim.name))
-  expect(shop).toContain("data-redis-0")
-  expect(shop).not.toContain("old-uploads")
+  expect(await claims(page, "shop")).toEqual(before.filter((name) => name !== "old-uploads"))
 })
 
 const refusal = (kind: string) => ({

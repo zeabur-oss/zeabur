@@ -64,12 +64,14 @@ interface TabProps {
 }
 
 export function DatabaseBackups({
+  all,
   project,
   database,
   operator,
 }: {
   project: string
   database: Database
+  all: Database[]
   /** The component that installs the engine's operator and what takes its backups. */
   operator?: Schemas.ComponentRef
 }) {
@@ -88,7 +90,7 @@ export function DatabaseBackups({
   return (
     <div className="flex flex-col gap-5">
       <RestoreRows>
-        <DatabaseRestores project={project} database={database} />
+        <DatabaseRestores all={all} project={project} database={database} />
       </RestoreRows>
       {database.backups.standing.state === "notInstalled" && operator ? (
         <InstallAlert

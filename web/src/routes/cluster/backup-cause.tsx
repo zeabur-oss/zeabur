@@ -7,6 +7,7 @@ import type { Gate } from "@/components/gate"
 import { ListRow } from "@/components/list-row"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
+import { isRefused } from "@/lib/status"
 import { nextStep, type Cause, type NextStep } from "@/model/cluster-backup-page"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -42,14 +43,17 @@ function told(t: Translate, cause: Cause, notice: Schemas.ClusterBackups["notice
   if (cause.kind === "missed" || cause.kind === "scheduleRefused") return ""
   if (notice.state === "told")
     return t("clusterBackups.cause.told", t("common.list", notice.channels))
-  return t(`clusterBackups.cause.${notice.state === "nobody" ? "nobody" : "toldUnknown"}`)
+  return notice.state === "nobody" ? t("clusterBackups.cause.nobody") : ""
 }
+
+const unreadReason = (error: Schemas.Status | null | undefined) =>
+  error && !isRefused(error) ? error.message : ""
 
 function useDetail(cause: Cause, data: Schemas.ClusterBackups): string {
   const { t, locale } = useI18n()
   if (["ok", "waiting", "running"].includes(cause.kind))
     return data.nextRun ? t("clusterBackups.cause.next", formatDayTime(data.nextRun, locale)) : ""
-  if (["unknown", "timesUnknown"].includes(cause.kind)) return ""
+  if (["unknown", "timesUnknown"].includes(cause.kind)) return unreadReason(data.verdict.error)
   const affected =
     cause.affected === 0
       ? undefined

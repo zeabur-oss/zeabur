@@ -11,11 +11,10 @@ mod tests {
     use serde_json::{Value, json};
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Service};
-    use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, apply_body, plan_and_apply, send};
+    use crate::common::{app, app_at, apply_body, plan_and_apply, send};
 
     fn namespace(name: &str, extra: &Value) -> Namespace {
         let mut object = json!({"apiVersion": "v1", "kind": "Namespace",
@@ -164,6 +163,14 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(applied["applied"][0]["target"]["name"], "shop", "{applied}");
+        assert!(
+            cluster
+                .inspect(|s| s
+                    .namespaces
+                    .iter()
+                    .all(|ns| ns.metadata.name.as_deref() != Some("shop")))
+                .unwrap()
+        );
     }
 
     /// Given a deletion plan, when the project is deleted and made again under its name before the
@@ -428,20 +435,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_project_being_deleted_says_what_holds_it_and_is_not_deleted_twice() {
-        let terminating = namespace(
-            "shop",
-            &json!({
-                "metadata": {"deletionTimestamp": "2026-10-26T00:00:00Z"},
-                "status": {"phase": "Terminating", "conditions": [
-                    {"type": "NamespaceContentRemaining", "status": "True",
-                     "message": "Some resources are remaining: clusters.postgresql.cnpg.io has 1 resource instances"},
-                    {"type": "NamespaceFinalizersRemaining", "status": "True",
-                     "message": "Some content in the namespace has finalizers remaining: cnpg.io/cleanup in 1 resource instances"}
-                ]}
-            }),
-        );
-        let cluster = cluster(terminating);
-        let app = app(&cluster);
+        let app = app_at(&held(), || "2026-10-26T01:00:00Z".parse().unwrap());
         let (status, ns) = send(&app, "GET", "/api/v1/projects/shop/namespace", None).await;
         assert_eq!(status, StatusCode::OK, "{ns}");
         assert_eq!(
@@ -469,15 +463,7 @@ mod tests {
     /// is not stalled: the operator is cleaning up.
     #[tokio::test]
     async fn a_deletion_that_just_began_is_not_stalled_by_a_finalizer() {
-        let cluster = held();
-        cluster.update(|s| {
-            for namespace in &mut s.namespaces {
-                if let Some(since) = &mut namespace.metadata.deletion_timestamp {
-                    since.0 = Timestamp::now();
-                }
-            }
-        });
-        let app = app(&cluster);
+        let app = app_at(&held(), || "2026-10-26T00:00:01Z".parse().unwrap());
         let (status, ns) = send(&app, "GET", "/api/v1/projects/shop/namespace", None).await;
         assert_eq!(status, StatusCode::OK, "{ns}");
         assert_eq!(ns["deleting"]["held"][0]["name"], "db", "{ns}");

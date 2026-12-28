@@ -35,6 +35,8 @@ Open **Create service** → **Deploy from Git**. If your code is on GitHub, conn
 
   After you apply the changes, the form switches to the GitHub repository list. These steps require permission to modify secrets and config files in `builder-system`, which is usually limited to cluster administrators. Other members see “To pick GitHub repositories here, ask a cluster admin to connect GitHub to this project.”
 
+If the repository list is slow or unavailable, enter the Git URL directly. Your entry stays in the field when the list arrives.
+
 If you're not using GitHub, select **Git URL** as the **Source**, if the form shows it, and enter an HTTPS or SSH URL in **Repository**, such as `https://gitlab.com/acme/web`. If you enter the URL of a GitHub repository already available to the project, Zeabur OSS still reads it through the GitHub App.
 
 ![Deploy from GitHub with GitHub selected as the source, a searchable repository picker, and access through the cluster's GitHub App](../images/shots/git-github.avif)
@@ -102,6 +104,8 @@ If you use a deploy key, add it to the repository, then select **Open service pa
 </Steps>
 
 ## Verify the result
+
+Zeabur saves the Build name for each container in the Deployment’s `zeabur.com/builds` annotation. Adding a second Build for the same repository keeps that choice, even when both produce the same digest. Check **Deployments** and the service settings for the selected Build’s latest error. After a successful build, allow up to two minutes for Keel to replace the pending image.
 
 In **Deployments**, check that an image has been built successfully, then go to **Overview** and check that the service is ready. If you enabled a public domain, open the address from **Networking** and check that the app loads.
 
@@ -190,6 +194,7 @@ metadata:
     app.kubernetes.io/name: web
   annotations:
     keel.sh/policy: force
+    zeabur.com/builds: '{"web":"web"}'
 spec:
   replicas: 1
   selector:

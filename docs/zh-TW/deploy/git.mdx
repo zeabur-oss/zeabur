@@ -35,6 +35,8 @@ GitHub Actions 可以替你建置映像檔，不必升級主機或另外買編�
 
   套用後，表單換成 GitHub 儲存庫清單。這些步驟要能修改 `builder-system` 的 Secret 和 ConfigMap，一般只有叢集管理員可以。其他成員會看到「要直接挑選 GitHub 儲存庫，請叢集管理員把 GitHub 開放給這個專案。」
 
+清單還在載入或讀取失敗時，可以直接填入 Git 網址。清單載入後，你填的網址會保留。
+
 不用 GitHub 時，如果畫面上有**來源**，就選 **Git 網址**，再到**儲存庫**填入 HTTPS 或 SSH 網址，例如 `https://gitlab.com/acme/web`。填的是已開放給專案的 GitHub 儲存庫網址時，一樣透過 GitHub App 讀取。
 
 ![從 GitHub 部署，來源是 GitHub，儲存庫用搜尋選擇，存取方式寫著透過叢集的 GitHub App 讀取](../images/shots/git-github.avif)
@@ -102,6 +104,8 @@ GitHub 上的公開儲存庫，Zeabur 開源版會自己決定怎麼建置：有
 </Steps>
 
 ## 確認結果
+
+Zeabur 會在 Deployment 的 `zeabur.com/builds` 註解裡記下每個容器選用的 Build。之後即使有其他 Build 把相同的映像檔推到同一個儲存庫，原本的選擇也會保留。你可以在**部署紀錄**和服務設定查看這個 Build 最近一次建置的錯誤。建置成功後，請等 Keel 換掉暫用的映像檔，最多等兩分鐘再檢查。
 
 在**部署紀錄**確認已有成功的映像檔，再到**概覽**確認服務就緒。若開啟公開網域，到**網路**打開網址，確認看到應用程式。
 
@@ -190,6 +194,7 @@ metadata:
     app.kubernetes.io/name: web
   annotations:
     keel.sh/policy: force
+    zeabur.com/builds: '{"web":"web"}'
 spec:
   replicas: 1
   selector:

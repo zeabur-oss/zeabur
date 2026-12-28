@@ -47,6 +47,9 @@ export const takeOverOf = (writes: Schemas.ObjectWrite[]): Schemas.TakeOver[] =>
 export const needsDecision = (plan: Plan, seen: Plan | undefined) => {
   const known = new Set(seen?.warnings.map((w) => JSON.stringify(w)))
   return (
+    (seen !== undefined &&
+      (seen.catalogVersion !== plan.catalogVersion ||
+        (seen.next != null && seen.next !== plan.next))) ||
     isMissing(plan) ||
     conflictsOf(plan).length > 0 ||
     plan.warnings.some((w) => !known.has(JSON.stringify(w)))
@@ -85,39 +88,28 @@ export function repeatsUpgrade(plan: Plan, step: Schemas.ComponentStep) {
   )
 }
 
-export const failuresOf = (plan: Plan) => ({
-  steps: plan.steps.filter((s) => s.state === "failed" && !repeatsUpgrade(plan, s)),
-  checks: plan.checks.filter((c) => c.state === "failed"),
-})
-
-const hasFailed = (plan: Plan) =>
-  [...plan.steps, ...plan.checks].some(({ state }) => state === "failed")
-
-/** What the drawer's main button does; every one but `takeOver` writes the plan as it is. */
 export type Next =
   | "install"
-  | "reinstall"
+  | "review"
   | "takeOver"
   | "update"
   | "continue"
   | "applyChanges"
   | "save"
 
-/** The one next step, or none when the component is as the person wants it. `stopped`: this tab
- * began to install it and an error ended that. */
+/** Changes to a draft can always be checked. Only a fresh plan can be confirmed. */
 export function nextOf(
   plan: Plan,
   installed: ComponentEntry["installed"],
-  { changed, stopped }: { changed: boolean; stopped: boolean },
+  { changed }: { changed: boolean },
 ): Next | undefined {
-  if (plan.done) return changed ? "save" : undefined
-  if (conflictsOf(plan).length > 0) return "takeOver"
-  if (stopped || hasFailed(plan)) return "reinstall"
+  if (conflictsOf(plan).length > 0 && plan.progress.verdict === "needsReview") return "takeOver"
+  if (!plan.next) return changed ? (plan.done ? "save" : "review") : undefined
   const installation = installed?.installation
+  if (plan.progress.completed?.length) return "continue"
   if (!installation) return "install"
   if (updateOf(installation)) return "update"
-  const begun = plan.steps.some((s) => s.state !== "pending")
-  return installation.unstarted?.length || begun ? "continue" : "applyChanges"
+  return installation.unstarted?.length ? "continue" : "applyChanges"
 }
 
 /** Whether `plan` restarts a database, or writes another component that runs already. */

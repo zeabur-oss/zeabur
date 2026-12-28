@@ -11,7 +11,7 @@ mod tests {
     use zeabur_api::members::access::{Holder, ProjectRole, baseline_binding, role_binding};
     use zeabur_api::settings::IdentitySettings;
     use zeabur_core::problem::{AppliedObject, Status};
-    use zeabur_kube::k8s_openapi::jiff::Timestamp;
+    use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
@@ -167,7 +167,10 @@ mod tests {
         body: Option<&Value>,
     ) -> (StatusCode, Value) {
         send(
-            &TestApi::new(cluster).with_settings(settings()).router(),
+            &TestApi::new(cluster)
+                .with_settings(settings())
+                .with_clock(crate::support::now)
+                .router(),
             method,
             uri,
             body,
@@ -441,14 +444,13 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
-    /// The hours a new link for bob lasts.
-    async fn hours_of_a_link(cluster: &MemoryCluster, reset: bool) -> i64 {
+    /// The lifetime of a new link for bob.
+    async fn lifetime(cluster: &MemoryCluster, reset: bool) -> SignedDuration {
         let uri = "/api/v1/members/bob/setup-links";
-        let before = Timestamp::now();
         let (status, body) = call(cluster, "POST", uri, Some(&json!({"reset": reset}))).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         let expires: Timestamp = body["expiresAt"].as_str().unwrap().parse().unwrap();
-        expires.duration_since(before).as_hours()
+        expires.duration_since(crate::support::now())
     }
 
     /// Bob's `Credential`s, changed by `change`; one it answers `false` for is removed.
@@ -469,11 +471,17 @@ mod tests {
     #[tokio::test]
     async fn a_link_lasts_a_day_for_someone_who_can_sign_in_and_seven_days_for_anyone_else() {
         for reset in [false, true] {
-            assert_eq!(hours_of_a_link(&signed_in("zeabur:ada"), reset).await, 24);
+            assert_eq!(
+                lifetime(&signed_in("zeabur:ada"), reset).await,
+                SignedDuration::from_hours(24)
+            );
 
             let never_joined = signed_in("zeabur:ada");
             change_credentials(&never_joined, |_| false);
-            assert_eq!(hours_of_a_link(&never_joined, reset).await, 7 * 24);
+            assert_eq!(
+                lifetime(&never_joined, reset).await,
+                SignedDuration::from_hours(7 * 24)
+            );
         }
     }
 
@@ -484,7 +492,10 @@ mod tests {
             credential.data["spec"] = json!({"user": "bob", "future": {}});
             true
         });
-        assert_eq!(hours_of_a_link(&cluster, false).await, 24);
+        assert_eq!(
+            lifetime(&cluster, false).await,
+            SignedDuration::from_hours(24)
+        );
     }
 
     /// The names of `username`'s invitations that exist.
