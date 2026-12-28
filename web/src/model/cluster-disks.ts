@@ -59,6 +59,7 @@ function clusterDisk(row: Schemas.ClusterDisk, classes: Schemas.StorageClassView
         ...common,
         kind: "other",
         mounted: row.project ? (storage[0]?.mounted ?? undefined) : undefined,
+        unusedSince: storage[0]?.unusedSince ?? undefined,
       }
   }
 }

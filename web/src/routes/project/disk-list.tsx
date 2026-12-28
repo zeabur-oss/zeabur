@@ -10,7 +10,8 @@ import { useGate } from "@/components/gate"
 import { GroupRow } from "@/components/group"
 import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot } from "@/components/status"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatDate } from "@/lib/format"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { withoutPod, type ListedDisk } from "@/model/project-disks"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
@@ -227,8 +228,16 @@ function DiskName({ project, shown, nameOf }: OneProps) {
 }
 
 const WithoutPod = ({ shown }: { shown: ListedDisk }) => {
-  const t = useT()
-  return withoutPod(shown) ? <Badge variant="secondary">{t("disk.withoutPod")}</Badge> : null
+  const { t, locale } = useI18n()
+  if (shown.kind !== "other" || !withoutPod(shown)) return null
+  const { unusedSince } = shown
+  return (
+    <Badge variant="secondary">
+      {unusedSince
+        ? t("disk.withoutPodSince", formatDate(unusedSince, locale))
+        : t("disk.withoutPod")}
+    </Badge>
+  )
 }
 
 /** Under the name: the folder a service keeps on it, or the claims of a database. */
