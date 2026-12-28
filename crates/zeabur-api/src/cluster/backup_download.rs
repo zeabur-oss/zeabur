@@ -7,7 +7,8 @@
 //! As the person, Zeabur creates a `DownloadRequest` for the backup's contents or its list and
 //! waits until Velero signs a URL for it [velero-download]. That URL expires after ten minutes,
 //! and Velero deletes the request after it expires. Zeabur fetches it from the location's
-//! endpoint, with the location's customer key when it encrypts with one ([`super::object_store`]).
+//! endpoint, with the location's customer key when it encrypts with one ([`super::object_store`]),
+//! and trusts the CA the location names (`caCertRef`) on top of its own.
 //! The contents are Velero's archive of the objects of the backup, as `velero backup download`
 //! saves it; the files of volumes are in the location's Kopia repository, not in it. The list is
 //! what `velero backup describe --details` prints, gzipped JSON [velero-describe].
@@ -112,7 +113,34 @@ async fn customer_key(
     else {
         return Ok(Vec::new());
     };
-    let values = cluster
+    secret_value(cluster, namespace, secret, key)
+        .await
+        .map(|value| customer_key_headers(&value))
+}
+
+/// The PEM CA certificates that Velero trusts for `location`, read as the person; `None` when the
+/// location names none.
+async fn store_ca(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    location: &BackupStorageLocation,
+) -> Result<Option<Vec<u8>>, ApiError> {
+    let Some(ca) = &location.spec.object_storage.ca_cert_ref else {
+        return Ok(None);
+    };
+    secret_value(cluster, namespace, &ca.name, &ca.key)
+        .await
+        .map(Some)
+}
+
+/// `key` of the Secret `secret`, read as the person.
+async fn secret_value(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    secret: &str,
+    key: &str,
+) -> Result<Vec<u8>, ApiError> {
+    cluster
         .reveal_secret(namespace, secret)
         .await
         .map_err(|e| {
@@ -121,14 +149,14 @@ async fn customer_key(
                 &format!("Secret {secret} in {namespace}"),
                 get_read("", "secrets", Some(namespace), secret),
             )
-        })?;
-    let value = values.get(key).ok_or_else(|| {
-        ApiError::from(Problem::new(
-            Kind::NotFound,
-            format!("Secret {secret} has no key {key:?}, so the backup cannot be read."),
-        ))
-    })?;
-    Ok(customer_key_headers(value))
+        })?
+        .remove(key)
+        .ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::NotFound,
+                format!("Secret {secret} has no key {key:?}, so the backup cannot be read."),
+            ))
+        })
 }
 
 /// The name of a new `DownloadRequest`: the backup, the second and a random tail, so that two
@@ -149,7 +177,7 @@ fn request_name(
 }
 
 /// `what` of `backup`, fetched as the person: Zeabur creates a `DownloadRequest` in Velero's
-/// namespace and reads the location's customer key. No URL or key leaves this function.
+/// namespace and reads the location's customer key and CA. No URL or key leaves this function.
 pub(crate) async fn fetch(
     state: &AppState,
     cluster: &dyn Cluster,
@@ -216,8 +244,11 @@ pub(crate) async fn fetch(
         )));
     }
     let headers = customer_key(cluster, namespace, location).await?;
+    let own_ca = store_ca(cluster, namespace, location)
+        .await?
+        .map(|ca| state.store.trusting(&ca));
     fetched(
-        &state.store,
+        own_ca.as_ref().unwrap_or(&state.store),
         &url,
         headers,
         "The backup location",

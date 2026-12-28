@@ -1472,6 +1472,39 @@ mod tests {
         );
     }
 
+    /// As Velero does with `spec.objectStorage.caCertRef`.
+    #[tokio::test]
+    async fn a_backup_downloads_from_a_store_whose_ca_the_location_names() {
+        use zeabur_test_support::tls::{ca_a, ca_b, serve};
+
+        let base = format!("https://{}", serve().await);
+        let mut location = location();
+        location.data["spec"]["objectStorage"]["caCertRef"] =
+            json!({"name": "zeabur-backup-ca", "key": "ca.crt"});
+        location.data["spec"]["config"] = json!({"region": "us-east-1", "s3Url": base});
+        let cluster = velero(vec![location, schedule(), backup("zeabur-1", "Completed")]);
+        let _velero = sign_downloads(&cluster, base);
+        let app = app(&cluster);
+        for (ca, status) in [
+            (ca_a(), StatusCode::OK),
+            (ca_b(), StatusCode::SERVICE_UNAVAILABLE),
+        ] {
+            cluster.update(|s| {
+                s.secret_values.insert(
+                    "velero/zeabur-backup-ca".to_owned(),
+                    [("ca.crt".to_owned(), ca.as_bytes().to_vec())].into(),
+                );
+            });
+            let request = axum::http::Request::get("/api/v1/cluster/backups/zeabur-1/download")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let response = tower::ServiceExt::oneshot(app.clone(), request)
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+        }
+    }
+
     #[tokio::test]
     async fn a_backup_is_used_only_from_the_location_it_names() {
         let mut gone = backup("zeabur-1", "Completed");

@@ -671,9 +671,9 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         pusher: Arc::new(projects::oci_push::Pusher::new(
             reach.clone(),
             &tls,
-            trusted_ca,
+            trusted_ca.clone(),
         )),
-        store: Arc::new(cluster::object_store::Fetcher::new(reach, &tls)),
+        store: Arc::new(cluster::object_store::Fetcher::new(reach, &tls, trusted_ca)),
         images,
         github,
         sites,
