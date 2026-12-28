@@ -16,11 +16,14 @@ import { hostOf, type ConnectedApp } from "@/model/connected-apps"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
+/** What the drawer shows: the form of a new app, or an app. */
+type Open = "new" | ConnectedApp
+
 /** The apps that members sign in to with Zeabur, for cluster administrators. */
 export function ConnectedAppsPage() {
   const t = useT()
   const { data, isPending, error } = useQuery(connectedAppsQuery)
-  const [open, setOpen] = useState<"new" | ConnectedApp>()
+  const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
   return (
     <MembersTabs
@@ -41,18 +44,28 @@ export function ConnectedAppsPage() {
       ) : (
         <Problem error={error} what={t("refused.see", t("apps.title"))} />
       )}
-      {open === "new" ? (
-        <ConnectAppDrawer issuer={data?.issuer ?? undefined} onClose={close} />
-      ) : open ? (
-        <AppDrawer
-          // An app opened before a change is shown as the list now has it.
-          app={data?.items.find(({ clientId }) => clientId === open.clientId) ?? open}
-          issuer={data?.issuer ?? undefined}
-          onClose={close}
-        />
+      {open ? (
+        <OpenDrawer open={open} apps={data?.items ?? []} issuer={data?.issuer} onClose={close} />
       ) : null}
     </MembersTabs>
   )
+}
+
+function OpenDrawer({
+  open,
+  apps,
+  issuer,
+  onClose,
+}: {
+  open: Open
+  apps: ConnectedApp[]
+  issuer: string | null | undefined
+  onClose: () => void
+}) {
+  if (open === "new") return <ConnectAppDrawer issuer={issuer ?? undefined} onClose={onClose} />
+  // After a change, the app as the list now has it.
+  const app = apps.find(({ clientId }) => clientId === open.clientId) ?? open
+  return <AppDrawer app={app} issuer={issuer ?? undefined} onClose={onClose} />
 }
 
 const APPS_SHOWN = 20

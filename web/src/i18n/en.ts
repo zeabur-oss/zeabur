@@ -2523,7 +2523,8 @@ export const en = {
   "apps.kind.server": "On a server",
   "apps.kind.serverHint": "The app gets a secret, as Grafana and Argo CD need.",
   "apps.kind.device": "In a browser or on a device",
-  "apps.kind.deviceHint": "The app gets no secret, because the people who use it could read it.",
+  "apps.kind.deviceHint":
+    "The app gets no secret, because anyone who uses it could read the secret.",
   "apps.addresses": "Sign-in addresses",
   "apps.addressesHint": "Called redirect URI or callback URL in the app's settings.",
   "apps.address": (n: number) => `Sign-in address ${n}`,
@@ -2537,13 +2538,12 @@ export const en = {
   "apps.otherAudiencesHint":
     "This app also gets tokens for other services, so you can't change this here.",
   "apps.otherAudiences": "Other services it can access",
-  "apps.homeUrl": "Home address",
-  "apps.homeUrlOptional": "Home address (optional)",
+  "apps.homeUrl": "Home page address",
+  "apps.homeUrlOptional": "Home page address (optional)",
   "apps.homeUrlHint": "The sign-in page links to it, and anyone who opens that page can see it.",
   "apps.edit": "Edit",
   "apps.editTitle": (name: string) => `Edit ${name}`,
   "apps.saved": (name: string) => `Saved ${name}`,
-  "apps.plan.connect": (name: string) => `Members can sign in to ${name} with Zeabur.`,
   "apps.plan.clusterAccess": (name: string) =>
     `${name} can act on the cluster. When an administrator signs in, it has all their permissions.`,
   "apps.plan.noClusterAccess": (name: string) =>
@@ -2551,8 +2551,8 @@ export const en = {
   "apps.plan.name": (from: string, to: string) => `Renames ${from} to ${to}.`,
   "apps.plan.addAddress": (address: string) => `Sign-in can return to ${address}.`,
   "apps.plan.removeAddress": (address: string) => `Sign-in can no longer return to ${address}.`,
-  "apps.plan.homeUrl": (address: string) => `Sets the home address to ${address}.`,
-  "apps.plan.noHomeUrl": "Removes the home address.",
+  "apps.plan.homeUrl": (address: string) => `Sets the home page address to ${address}.`,
+  "apps.plan.noHomeUrl": "Removes the home page address.",
   "apps.secret": "Client secret",
   "apps.secretHint": "Lost the secret? Replace it with a new one.",
   "apps.replace": "Replace secret",
@@ -2560,7 +2560,7 @@ export const en = {
   "apps.replaceConsequence": (name: string) =>
     `The old secret stops working at once. No one can sign in to ${name} until it has the new one.`,
   "apps.disconnect": "Disconnect",
-  "apps.disconnectHint": "Members can no longer sign in to it with Zeabur.",
+  "apps.disconnectHint": "After this, members can't sign in to it with Zeabur.",
   "apps.disconnectTitle": (name: string) => `Disconnect ${name}?`,
   "apps.disconnectConsequence": (name: string) =>
     `Members can no longer sign in to ${name} with Zeabur.`,

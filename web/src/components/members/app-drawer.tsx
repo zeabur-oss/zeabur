@@ -90,7 +90,7 @@ export function ConnectAppDrawer({
     undefined,
     (form) => ({
       consequence: form.clusterAccess ? t("apps.plan.clusterAccess", form.name) : undefined,
-      lines: [t("apps.plan.connect", form.name)],
+      lines: [],
       values: <NewAppValues form={form} />,
       action: t("apps.connect"),
       onApplied: ({ app }) =>

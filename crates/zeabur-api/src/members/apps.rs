@@ -359,7 +359,8 @@ fn edit(client: &OAuthClient, change: &MemberChange) -> Result<Option<ClusterWri
     };
 
     let name = name.trim();
-    if name != held.display_name.as_deref().unwrap_or(client.name()) {
+    let shown = held.display_name.as_deref();
+    if name != shown.unwrap_or_else(|| client.name()) {
         check_name(name)?;
         after.spec.display_name = Some(name.to_owned());
         set("displayName", Some(plain(name)));

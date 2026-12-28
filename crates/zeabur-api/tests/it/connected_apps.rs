@@ -18,7 +18,7 @@ mod tests {
         "sha256:0000000000000000000000000000000000000000000000000000000000000000";
     const CALLBACK: &str = "https://grafana.example.com/login/generic_oauth";
 
-    fn client(name: &str, spec: Value) -> Value {
+    fn client(name: &str, spec: &Value) -> Value {
         json!({
             "apiVersion": "identity.zeabur.com/v1alpha1", "kind": "OAuthClient",
             "metadata": {"name": name, "namespace": "zeabur-identity", "uid": format!("uid-{name}"),
@@ -30,7 +30,7 @@ mod tests {
     fn grafana() -> Value {
         client(
             "grafana-8f3a1c2b",
-            json!({"displayName": "Grafana", "type": "Confidential",
+            &json!({"displayName": "Grafana", "type": "Confidential",
                    "redirectUris": [CALLBACK], "secretHash": OLD_HASH}),
         )
     }
@@ -38,13 +38,13 @@ mod tests {
     fn cluster_of(clients: Vec<Value>) -> MemoryCluster {
         let zeabur = client(
             "zeabur-panel",
-            json!({"displayName": "Zeabur", "type": "Confidential", "audiences": ["kubernetes"],
+            &json!({"displayName": "Zeabur", "type": "Confidential", "audiences": ["kubernetes"],
                    "redirectUris": ["https://zeabur.example.com/auth/callback"],
                    "secretHash": OLD_HASH}),
         );
         let kubectl = client(
             "kubectl",
-            json!({"displayName": "kubectl", "type": "Public", "audiences": ["kubernetes"],
+            &json!({"displayName": "kubectl", "type": "Public", "audiences": ["kubernetes"],
                    "grantTypes": ["AuthorizationCode", "DeviceCode"],
                    "redirectUris": ["http://127.0.0.1:8000/"]}),
         );
@@ -121,10 +121,10 @@ mod tests {
         json!({"op": "connectApp", "name": name, "kind": "server", "addresses": [CALLBACK]})
     }
 
-    fn edit(overrides: Value) -> Value {
+    fn edit(overrides: &Value) -> Value {
         let mut change = json!({"op": "editApp", "clientId": "grafana-8f3a1c2b", "name": "Grafana",
                                 "addresses": [CALLBACK], "clusterAccess": false});
-        json_patch::merge(&mut change, &overrides);
+        json_patch::merge(&mut change, overrides);
         change
     }
 
@@ -184,7 +184,7 @@ mod tests {
         let cluster = cluster_of(vec![grafana()]);
         let (planned, _) = change(
             &cluster,
-            edit(json!({"clusterAccess": true, "homeUrl": "https://grafana.example.com/"})),
+            edit(&json!({"clusterAccess": true, "homeUrl": "https://grafana.example.com/"})),
         )
         .await;
         assert!(!planned.to_string().contains(OLD_HASH), "{planned}");
@@ -194,13 +194,13 @@ mod tests {
                    "audiences": ["kubernetes"], "homeUrl": "https://grafana.example.com/",
                    "secretHash": OLD_HASH})
         );
-        change(&cluster, edit(json!({"name": "Charts"}))).await;
+        change(&cluster, edit(&json!({"name": "Charts"}))).await;
         assert_eq!(
             spec(&cluster, "grafana-8f3a1c2b").unwrap(),
             json!({"displayName": "Charts", "type": "Confidential", "redirectUris": [CALLBACK],
                    "audiences": [], "secretHash": OLD_HASH})
         );
-        let (planned, _) = change(&cluster, edit(json!({"name": "Charts"}))).await;
+        let (planned, _) = change(&cluster, edit(&json!({"name": "Charts"}))).await;
         assert_eq!(planned["writes"], json!([]));
     }
 
@@ -210,12 +210,12 @@ mod tests {
         other["spec"]["audiences"] = json!(["vault", "kubernetes"]);
         let cluster = cluster_of(vec![other]);
         let app = app(&cluster);
-        let (status, refused) = plan(&app, &edit(json!({}))).await;
+        let (status, refused) = plan(&app, &edit(&json!({}))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         assert_eq!(refused["summary"]["key"], "apps.otherAudiences");
         change(
             &cluster,
-            edit(json!({"name": "Charts", "clusterAccess": true})),
+            edit(&json!({"name": "Charts", "clusterAccess": true})),
         )
         .await;
         let spec = spec(&cluster, "grafana-8f3a1c2b").unwrap();
@@ -274,7 +274,7 @@ mod tests {
         assert!(!answer.to_string().contains("Grafana"), "{answer}");
         for change in [
             connect("Argo CD"),
-            edit(json!({"name": "Mine"})),
+            edit(&json!({"name": "Mine"})),
             wanted.clone(),
         ] {
             let (status, answer) = plan(&app, &change).await;
@@ -313,7 +313,7 @@ mod tests {
                 assert_eq!(status, StatusCode::CONFLICT, "{refused}");
             }
 
-            let edited = client(id, json!({"type": "Public", "redirectUris": [CALLBACK]}));
+            let edited = client(id, &json!({"type": "Public", "redirectUris": [CALLBACK]}));
             let changes = json!([{"op": "edit", "resource": kind, "name": id,
                                   "yaml": edited.to_string()}]);
             let deleted = json!([{"op": "delete", "resource": kind, "name": id}]);
@@ -359,7 +359,7 @@ mod tests {
             let (status, refused) = apply(&app, &wanted, &writes).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
         }
-        let change = edit(json!({"name": "Charts"}));
+        let change = edit(&json!({"name": "Charts"}));
         let (_, planned) = plan(&app, &change).await;
         let mut writes = planned["writes"].clone();
         writes[0]["write"]["operations"]

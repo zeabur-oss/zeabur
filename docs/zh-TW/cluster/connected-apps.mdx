@@ -1,0 +1,112 @@
+---
+title: 讓成員登入你的應用程式
+description: 連結 Grafana、Argo CD 等應用程式，成員就能用登入 Zeabur 開源版的通行密鑰登入。
+---
+
+成員登入 Zeabur 開源版的方式，也能用來登入你的其他應用程式，不用再記一組密碼。在**成員**頁連結應用程式後，把三個值複製到它的登入設定就完成了。只要應用程式支援 OpenID Connect（OIDC）就能連結，例如 Grafana 和 Argo CD。
+
+## 開始之前
+
+- 你是管理員。只有管理員看得到**已連結的應用程式**分頁。
+- 你能修改應用程式的登入設定。
+- 你知道應用程式登入後返回的網址，應用程式的文件通常稱為 redirect URI 或 callback URL。Grafana 的是 `https://<Grafana 的網址>/login/generic_oauth`。
+
+## 連結應用程式
+
+<Steps>
+<Step>
+
+### 填寫表單
+
+打開**成員**，切到**已連結的應用程式**分頁，按**連結應用程式**。
+
+![連結應用程式的表單：名稱、在哪裡執行，以及登入後返回的網址](../images/shots/connected-app-form.avif)
+
+| 欄位 | 填什麼 |
+| --- | --- |
+| **應用程式名稱** | 成員登入時看到的名稱。 |
+| **應用程式在哪裡執行？** | 有自己後端的網站選**在伺服器上**，例如 Grafana，會產生密鑰。桌面應用程式或沒有後端的網頁選**在瀏覽器或使用者的裝置上**，不會產生密鑰。之後無法變更。 |
+| **登入後返回的網址** | 填寫完整的網址，不能用 `*`。應用程式有好幾個網址時，每個都要新增。只有 `127.0.0.1` 和 `[::1]` 可以用 `http://`。 |
+| **可以操作叢集** | 大部分應用程式不用開啟。只有像 Headlamp 這樣，會用登入者的身分呼叫 Kubernetes API 的應用程式才需要。開啟後，登入的人能做的事，應用程式都能做；管理員登入時，就是整個叢集。 |
+| **首頁網址** | 選填。登入頁面會連到這個網址，任何打開登入頁面的人都看得到。 |
+
+所有成員都能登入已連結的應用程式。要限制他們能做的事，請用應用程式自己的角色設定。
+
+</Step>
+<Step>
+
+### 把值複製到應用程式
+
+按**檢查變更**，確認網址後按**連結應用程式**。把 **Issuer URL**、**用戶端 ID** 和**用戶端密鑰**複製到應用程式的登入設定。
+
+![連結後顯示的 Issuer URL、用戶端 ID 和用戶端密鑰，旁邊都有複製按鈕](../images/shots/connected-app-values.avif)
+
+密鑰只會顯示這一次。弄丟時可以[更換密鑰](#更換密鑰)。
+
+以 Grafana 為例，設定如下：
+
+```ini
+[server]
+root_url = https://grafana.example.com/
+
+[auth.generic_oauth]
+enabled = true
+name = Zeabur
+client_id = grafana-8f3a1c2b
+client_secret = <用戶端密鑰>
+scopes = openid profile
+auth_url = https://identity.example.com/authorize
+token_url = https://identity.example.com/token
+api_url = https://identity.example.com/userinfo
+use_pkce = true
+login_attribute_path = preferred_username
+email_attribute_path = preferred_username
+```
+
+Grafana 一定要有電子郵件地址，但 Zeabur Identity 沒有這項資料，所以這裡用使用者名稱代替。
+
+</Step>
+<Step>
+
+### 登入看看
+
+用無痕視窗打開應用程式並登入。瀏覽器會前往你平常登入 Zeabur 開源版的頁面，登入後再回到應用程式。
+
+</Step>
+</Steps>
+
+## 修改應用程式
+
+點開應用程式就能看到它的設定，再按**編輯**。名稱、網址，以及能不能操作叢集都可以修改，用戶端 ID 和密鑰不會改變。
+
+![已連結的應用程式分頁：每個應用程式的網址，以及能不能操作叢集](../images/shots/connected-apps-list.avif)
+
+關閉**可以操作叢集**後，已經登入的人可能還能繼續使用一段時間。
+
+**Zeabur 使用的應用程式**負責登入 Zeabur 開源版和 `kubectl`，不能在這裡修改。
+
+## 更換密鑰
+
+點開應用程式，按**更換密鑰**。舊密鑰會立即失效，把新密鑰填入應用程式之前，沒有人能登入。已經登入的人可能需要重新登入。
+
+## 中斷連結
+
+點開應用程式，按**中斷連結**。成員無法再用 Zeabur 登入，應用程式和裡面的資料都會保留。已經登入的人，可能還能繼續使用一段時間。
+
+中斷之前，先確認你有其他方式登入這個應用程式，例如它自己的管理員帳號。
+
+## 遇到問題
+
+| 看到的狀況 | 怎麼處理 |
+| --- | --- |
+| 登入頁面不接受返回的網址 | 比對應用程式送出的網址和**登入後返回的網址**，兩者要完全相同，包括結尾的 `/`。 |
+| 應用程式說密鑰錯誤 | 按**更換密鑰**，把新密鑰填入應用程式。 |
+| 應用程式無法驗證 ID token 的簽章 | 應用程式可能只支援 RS256。執行下面的指令，再重新登入。 |
+| 成員登入後什麼都不能做 | 在應用程式裡給這位成員角色。 |
+
+```sh
+kubectl -n zeabur-identity patch oauthclient <用戶端 ID> --type merge \
+  -p '{"spec":{"idTokenSigningAlg":"RS256"}}'
+```
+
+已連結的應用程式是 `zeabur-identity` 這個 Namespace 裡的 `OAuthClient` 物件。要用指令建立或放進 Git 管理，見 Zeabur Identity 的[註冊用戶端](https://oss.zeabur.com/docs/identity/users/clients)。

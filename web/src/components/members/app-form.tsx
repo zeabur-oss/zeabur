@@ -189,7 +189,7 @@ function AddressInput({
       value={value}
       autoComplete="off"
       spellCheck={false}
-      className="min-w-0 flex-1"
+      className="w-full min-w-0"
       placeholder={placeholder}
       onValue={onValue}
     />

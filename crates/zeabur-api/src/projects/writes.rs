@@ -389,7 +389,7 @@ async fn compute_any(
     candidate: Option<&release_store::Candidate>,
 ) -> Result<Plan, ApiError> {
     made::refuse_unknown_roots(request)?;
-    match class_of(&request.changes).map_err(plan_problem)? {
+    let plan = match class_of(&request.changes).map_err(plan_problem)? {
         PlanClass::DebugContainer | PlanClass::ClusterTools => {
             terminal::compute(planner, cluster, project, request, now).await
         }
@@ -433,7 +433,11 @@ async fn compute_any(
         PlanClass::Objects => {
             compute(cluster, project, request, resume, now, read_at, settings).await
         }
+    }?;
+    for object in &plan.objects {
+        apps::refuse_write(&settings.identity, project, &object.target)?;
     }
+    Ok(plan)
 }
 
 /// Computes the writes a change needs and returns them; writes nothing.
@@ -535,9 +539,6 @@ async fn build_plan(
         candidate.as_ref(),
     )
     .await?;
-    for object in &plan.objects {
-        apps::refuse_write(&state.settings.identity, project, &object.target)?;
-    }
     // The plans of a project's objects and of its namespace. The writes of a new project go in a
     // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
     // dry-runs those a step at a time.

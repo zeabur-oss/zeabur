@@ -51,7 +51,7 @@ test("an app is connected, and its secret is not lost by closing before it is co
   await expect(values.first()).toHaveValue("https://identity.example.com")
   const app = await stored(page, "Outline")
   expect(app).toMatchObject({ kind: "server", clusterAccess: true })
-  await expect(values.nth(1)).toHaveValue(app!.clientId)
+  await expect(values.nth(1)).toHaveValue(app?.clientId ?? "no client ID")
   await shown.getByRole("button", { name: "Close", exact: true }).click()
   await expect(shown).toContainText("You haven't copied the secret yet")
   await shown.getByRole("button", { name: "Copy Client secret" }).click()

@@ -47,7 +47,10 @@ function signInRequest(provider: Provider, clientId: string, redirectUri: string
 }
 
 const claimsOf = (token: string) =>
-  JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as Record<string, unknown>
+  JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as Record<
+    string,
+    unknown
+  >
 
 /** The value in the open drawer that `Copy <what>` copies. */
 const shownValue = (page: Page, what: string) =>
