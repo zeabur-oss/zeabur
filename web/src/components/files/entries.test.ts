@@ -1,3 +1,4 @@
+import { forAll } from "@/test/property"
 import { describe, expect, test } from "bun:test"
 
 import type { Listed } from "@/api/file-pages"
@@ -97,8 +98,25 @@ test.each([
   ["no line end at the end", "a\r\nb\nc", "a\nb\ncd", "a\r\nb\ncd"],
   ["the last line end removed", "a\r\nb\n", "a\nb", "a\r\nb"],
   ["everything removed", "a\r\nb\n", "", ""],
+  ["the end of the file removed", "a\nb\r\n", "a", "a"],
+  ["the end removed, with the ends the other way", "a\r\nb\n", "a", "a"],
+  ["each of several changed lines", "a\r\nb\nc\r\n", "A\nB\nc\n", "A\r\nB\nc\r\n"],
+  ["fewer lines than were replaced", "a\r\nb\nc\r\nd\n", "X\nd\n", "X\r\nd\n"],
 ])("a file with both line ends: %s", (_, original, typed, saved) => {
   expect(withLineEndsOf(original, typed)).toBe(saved)
+})
+
+test("whatever is typed, only line ends differ from it, and an unchanged file is as it was", () => {
+  forAll((random) => {
+    const lines = () => random.list(8, () => random.pick(["a", "b", "c", "", "  - x"]))
+    const original = lines()
+      .map((line) => line + random.pick(["\n", "\r\n"]))
+      .join("")
+      .concat(random.pick(["", "end"]))
+    const typed = lines().join("\n")
+    expect(toLineFeeds(withLineEndsOf(original, typed))).toBe(typed)
+    expect(withLineEndsOf(original, toLineFeeds(original))).toBe(original)
+  })
 })
 
 test("two edits far apart in a long file leave the lines between them alone", () => {

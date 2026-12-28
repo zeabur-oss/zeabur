@@ -104,13 +104,34 @@ export function withLineEndsOf(original: string, text: string) {
   const ends: string[] = original.match(/\r?\n/g) ?? []
   if (!ends.includes("\r\n")) return text
   if (!ends.includes("\n")) return text.replaceAll("\n", "\r\n")
-  let end = ends[0]
   let line = 0
-  let written = ""
-  for (const { kind, text: typed } of diffLines(toLineFeeds(original), text)) {
-    if (kind !== "add") end = ends[line++] ?? end
-    if (kind !== "remove") written += `${typed}${end}`
+  let end = ends[0]
+  let written: string | undefined
+  let removed: string[] = []
+  let added: string[] = []
+  // The end goes before the next line, so none follows the last one.
+  const write = (typed: string, own: string | undefined) => {
+    written = written === undefined ? typed : `${written}${end}${typed}`
+    end = own ?? end
   }
-  // No line end follows the last line.
-  return written.slice(0, -(end?.length ?? 0))
+  const replace = () => {
+    added.forEach((typed, i) => write(typed, removed[i]))
+    removed = []
+    added = []
+  }
+  for (const { kind, text: typed } of diffLines(toLineFeeds(original), text)) {
+    if (kind === "add") {
+      added.push(typed)
+      continue
+    }
+    const own = ends[line++]
+    if (kind === "remove") {
+      if (own) removed.push(own)
+    } else {
+      replace()
+      write(typed, own)
+    }
+  }
+  replace()
+  return written ?? ""
 }
