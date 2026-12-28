@@ -35,6 +35,59 @@ const shownName = async (page: Page, project: string) => {
 const refusal = (list: LogHistory["lines"] | ServiceMetrics["samples"]) =>
   "error" in list ? list.error.code : undefined
 
+/** The status each action ends with, asked as the page does but past what it shows. An action on the
+ * cluster is applied too: its plan only reads. */
+const answers = (page: Page, project: string) =>
+  page.evaluate(
+    async ({ project, service }) => {
+      const post = async (path: string, body?: unknown) => {
+        const response = await fetch(`/api/v1/${path}`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json", "zeabur-request": "1" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        })
+        return { status: response.status, body: (await response.json()) as { writes?: unknown } }
+      }
+      const carriedOut = async (path: string, as: "change" | "request", asked: unknown) => {
+        const plan = await post(`${path}/plan`, asked)
+        if (plan.status !== 200) return plan.status
+        return (await post(`${path}/apply`, { [as]: asked, writes: plan.body.writes })).status
+      }
+      const nodes = (await (await fetch("/api/v1/cluster/nodes")).json()) as {
+        items: { name: string }[]
+      }
+      return {
+        "reveal a secret": (await post(`projects/${project}/secrets/talker-secret/reveal`)).status,
+        "scale a service": (
+          await post(`projects/${project}/plan`, {
+            changes: [
+              { op: "scale", workload: { kind: "Deployment", name: service }, replicas: 2 },
+            ],
+          })
+        ).status,
+        "invite an admin": await carriedOut("members", "change", {
+          op: "invite",
+          username: "e2e-uninvited",
+          admin: true,
+        }),
+        "stop a node": await carriedOut(
+          `cluster/nodes/${encodeURIComponent(nodes.items[0]?.name ?? "")}/maintenance`,
+          "request",
+          { action: "cordon" },
+        ),
+      }
+    },
+    { project, service },
+  )
+/** What a member may do outside their projects. */
+const none = {
+  "reveal a secret": 403,
+  "scale a service": 403,
+  "invite an admin": 403,
+  "stop a node": 403,
+}
+
 test.beforeAll(() => {
   if (!adminLink) throw new Error("ZEABUR_E2E_ADMIN_LINK is not set")
   if (!first) throw new Error("ZEABUR_E2E_NAMESPACE is not set")
@@ -149,6 +202,13 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     expect(other.samples).toMatchObject({
       error: { code: 403, details: { kind: "metrics.proxy.zeabur.com", name: second } },
     })
+
+    expect(await answers(developer, first)).toEqual({
+      ...none,
+      "reveal a secret": 200,
+      "scale a service": 200,
+    })
+    expect(await answers(developer, second)).toEqual(none)
     await developer.context().close()
   })
 
@@ -216,6 +276,20 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       ).lines
     expect(refusal(await logHistory(second))).toBe(403)
     expect(refusal(await logHistory(first))).toBe(403)
+
+    // Viewers read their project's usage, and change nothing in it.
+    const samples = async (project: string) =>
+      (
+        (await (
+          await viewer.request.get(
+            `/api/v1/projects/${encodeURIComponent(project)}/services/deployment/${service}/metrics`,
+          )
+        ).json()) as ServiceMetrics
+      ).samples
+    expect([undefined, 404]).toContain(refusal(await samples(second)))
+    expect(refusal(await samples(first))).toBe(403)
+    expect(await answers(viewer, second)).toEqual(none)
+    expect(await answers(viewer, first)).toEqual(none)
 
     await viewer.goto("/cluster")
     const usage = viewer.getByRole("region", { name: "Project usage" })
