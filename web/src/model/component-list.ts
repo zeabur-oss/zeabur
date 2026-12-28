@@ -138,7 +138,10 @@ function stateOf(
 ): NonNullable<ComponentEntry["installed"]> {
   if (job === "unread") return { installation, word: job, health: healthOf[job] }
   if (job) {
-    if (job.verdict === "done") return { installation, word: "installed", health: "idle" }
+    if (job.verdict === "done") {
+      const word = health ? (health.down ? "down" : "running") : "installed"
+      return { installation, word, health: healthOf[word], down: health?.down ?? undefined }
+    }
     return {
       installation,
       progress: job,

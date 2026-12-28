@@ -1,8 +1,9 @@
 // The components of the cluster as the components page and the component drawer show them.
 import { queryOptions, useQueries, useQuery } from "@tanstack/react-query"
+import { useEffect } from "react"
 
 import type { Schemas } from "@/api/client"
-import { capabilitiesQuery, componentHealthQuery, componentPlanQuery } from "@/api/queries"
+import { capabilitiesQuery, componentHealthQuery, componentPlanQuery, refresh } from "@/api/queries"
 import { useI18n } from "@/i18n"
 import { installs, isRunning, localPlan } from "@/model/installs"
 import { entriesOf, type Job } from "@/model/component-list"
@@ -10,6 +11,8 @@ import { entriesOf, type Job } from "@/model/component-list"
 export const progressQuery = (id: string) =>
   queryOptions({
     ...componentPlanQuery(id, { action: "install", takeOver: [] }),
+    // Reopening the drawer reads again: the cluster may have changed outside this tab.
+    staleTime: 0,
     refetchInterval: (query) => {
       return query.state.data?.progress.continues ? 3000 : false
     },
@@ -22,6 +25,11 @@ function useJobs(updatedAt: number, unfinished: string[] = []) {
   const plans = useQueries({
     queries: ids.map(progressQuery),
   })
+  // The capabilities still call these unfinished.
+  const done = ids.filter((_, index) => plans[index].data?.progress.verdict === "done").join()
+  useEffect(() => {
+    if (done) void refresh(capabilitiesQuery)
+  }, [done])
   const jobs = new Map<string, Job>()
   for (const [index, plan] of plans.entries()) {
     if (plan.isError) jobs.set(ids[index], "unread")

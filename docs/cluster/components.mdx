@@ -73,7 +73,7 @@ Open **Cluster** → **Components** and select the component. The panel shows wh
 - **Install failed**. Check the cause. Click **View logs** if available.
 - **Install failed, trying again automatically**. Keep this tab open. If the retry succeeds, the tab continues with the steps you already reviewed. To change a value while the cluster retries, click **Open settings**, edit the value and click **Review changes**. Applying the changes replaces the previous plan.
 - **Fill in the missing settings**. Click **Open settings** and complete the required fields.
-- **Can't confirm the installation finished**. Ask a cluster administrator who can read the missing information to check. Expand **Details** for the step, Helm release and object the step is waiting for.
+- **Couldn't read the installation result**. Ask a cluster administrator who can read the missing information to check. Expand **Details** for the step, Helm release and object the step is waiting for.
 - **Changes to review**. Check the remaining steps and settings. If you didn't get a response last time, check which changes took effect. Then click **Continue** or **Apply changes** when offered.
 
 If the panel recommends a K3s update, [upgrade K3s with Zeatend](../upgrade/steps.mdx#upgrade-kubernetes-with-zeatend) to the version shown or a later patch in the same series. If no version is shown, ask a cluster administrator to check that `HelmChartConfig` accepts `retry` for `failurePolicy`. Return to the panel to review and apply the changes.

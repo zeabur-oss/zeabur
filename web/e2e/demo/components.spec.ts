@@ -561,7 +561,7 @@ test.describe("component progress", () => {
     failedAndTryingAgain: "安裝失敗，正在自動重試",
     needsInput: "需要填寫設定",
     needsReview: "還有變更要套用",
-    resultUnknown: "無法確認是否安裝完成",
+    resultUnknown: "讀不到安裝結果",
     done: "已安裝",
   } satisfies Record<Schemas.Verdict, string>
 
@@ -633,6 +633,38 @@ test.describe("component progress", () => {
       expect(writes).toEqual([])
     })
   }
+})
+
+test("reopening the drawer reads the progress of an install again", async ({ page }) => {
+  const unknown = scenes.releaseDenied as Schemas.ComponentProgress
+  await alreadyInstalled(page, unknown.component, "cert-manager", [unknown.component])
+  await serveProgress(page, unknown)
+  await page.goto(`/cluster/components?component=${unknown.component}`)
+  const drawer = page.getByRole("dialog")
+  await expect(drawer).toContainText("Couldn't read the installation result")
+  await drawer.getByRole("button", { name: "Close" }).click()
+  await expect(drawer).toBeHidden()
+  await serveProgress(page, { ...unknown, verdict: "failed", next: undefined })
+  await page.getByRole("button", { name: "cert-manager", exact: true }).click()
+  await expect(drawer).toContainText("Install failed")
+})
+
+test("the list reads the components again when an install ends in the background", async ({
+  page,
+}) => {
+  await page.clock.install()
+  const running = scenes.running as Schemas.ComponentProgress
+  const { component } = running
+  await alreadyInstalled(page, component, "cert-manager", [component])
+  await serveProgress(page, { ...running, continues: true })
+  await page.goto("/cluster/components")
+  await expect(page.locator("main li").filter({ hasText: "cert-manager" }).first()).toContainText(
+    "Installing",
+  )
+  await serveProgress(page, { ...running, verdict: "done", continues: false })
+  const read = page.waitForRequest("**/api/v1/cluster/capabilities")
+  await page.clock.fastForward(3_000)
+  await read
 })
 
 test("during an automatic retry the person can review and apply different settings", async ({

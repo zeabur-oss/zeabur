@@ -139,3 +139,11 @@ test("a completed install supersedes the old incomplete state until capabilities
     ),
   ).toEqual([["keel", "installed", "idle"]])
 })
+
+test("a completed install still shows that its workload stopped later", () => {
+  const down = { kind: "Deployment", name: "keel" } as Schemas.ObjectReference
+  const list = [capability("metrics", ["keel"], [installation("keel")])]
+  const done: [string, Job][] = [["keel", { action: "install", verdict: "done" }]]
+  expect(words(list, [{ component: "keel", down }], done)).toEqual([["keel", "down", "fail"]])
+  expect(words(list, [{ component: "keel" }], done)).toEqual([["keel", "running", "ok"]])
+})
