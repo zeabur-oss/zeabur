@@ -345,7 +345,7 @@ test.describe("with Zeabur Builder", () => {
     await edit.click()
     await drawer.getByRole("radio", { name: /Only for builds/ }).click()
     await expect(drawer.getByRole("region", { name: "Services still running here" })).toContainText(
-      "shop/db",
+      "analytics/alerts",
     )
     await drawer.getByRole("button", { name: "Review changes" }).click()
     await expect(review).toContainText("Builds move to vps-3")
