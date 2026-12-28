@@ -104,9 +104,10 @@ export type Next =
   | "applyChanges"
   | "save"
 
-/** Whether a step of the component itself was written. One of a component it needs doesn't count. */
-export const isBegun = (plan: Plan) =>
-  plan.steps.some((s) => s.component === plan.progress.component && s.state !== "pending")
+/** Whether the component itself was written. A component it needs doesn't count. */
+export const isBegun = ({ progress, releases, steps }: Plan) =>
+  steps.some((s) => s.component === progress.component && s.state !== "pending") ||
+  releases.some((r) => r.component === progress.component && r.settingsVersion)
 
 /** Changes to a draft can always be checked. Only a fresh plan can be confirmed. */
 export function nextOf(
