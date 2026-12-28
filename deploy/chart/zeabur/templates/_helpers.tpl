@@ -141,11 +141,11 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end -}}
 
-{{/* How Zeabur reaches out (privateHosts, extraTrustedCA, outboundProxy), the same in the server and the
+{{/* How Zeabur reaches out (allowedPrivateHosts, extraTrustedCA, outboundProxy), the same in the server and the
      components Job: env entries, the extra-ca volume and its mount. */}}
 {{- define "zeabur.outboundEnv" -}}
-{{- with .Values.privateHosts }}
-- name: ZEABUR_PRIVATE_HOSTS
+{{- with .Values.allowedPrivateHosts }}
+- name: ZEABUR_ALLOWED_PRIVATE_HOSTS
   value: {{ join "," . | quote }}
 {{- end }}
 {{- if or .Values.extraTrustedCA.configMap .Values.extraTrustedCA.secret }}

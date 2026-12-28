@@ -51,7 +51,7 @@ With this off, current usage and logs kept by replicas remain available. People 
 
 The server connects to Kubernetes, the sign-in service, the catalog and the stores. Depending on the features you use, it also contacts registries, GitHub, object storage, sites you check and the experience program. Removing a binding leaves network rules unchanged.
 
-For a private address, the host and port must match a server startup setting or [`privateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel). Each entry applies to every panel feature and grants no permission to read Secrets. A site check can also reach the address the cluster reports for that site. Kubernetes reads a metrics Service chosen in **Settings** with the signed-in person's permissions. Kubernetes and the sign-in service have their own clients.
+For a private address, the host and port must match a server startup setting or [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel). Each entry applies to every panel feature and grants no permission to read Secrets. A site check can also reach the address the cluster reports for that site. Kubernetes reads a metrics Service chosen in **Settings** with the signed-in person's permissions. Kubernetes and the sign-in service have their own clients.
 
 The mounted Secrets hold the OAuth client secret and the key for signing plans (`zeabur-client` and `zeabur-plan-key` by default). The server also has a short-lived ServiceAccount token and keeps session tokens in memory.
 

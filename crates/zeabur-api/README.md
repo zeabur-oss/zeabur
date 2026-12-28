@@ -29,7 +29,7 @@ the in-cluster server a client per request, tests an in-memory cluster.
   with a pull Secret read as the person; credentials go only to the registry they name. The
   in-cluster server does not connect to loopback, link-local, multicast or unspecified
   addresses, which its pod may reach and a person may not, and to a private address only when an
-  administrator allows the host (`privateHosts`). Answers are kept in memory for five
+  administrator allows the host (`allowedPrivateHosts`). Answers are kept in memory for five
   minutes, per credential; a registry that cannot be read is an answer (`unreadable`), so
   deploying never waits on one.
 - **Secret values are an explicit action.** Listings never include them; `POST

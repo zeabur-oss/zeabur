@@ -271,20 +271,20 @@ Zeabur OSS trusts these certificates in addition to the built-in Mozilla CA bund
 
 ## Allow private hosts for the panel
 
-The panel in the cluster connects to private addresses only for declared hosts and ports. Public addresses work as before. Add any other private hosts the panel needs to `privateHosts`. Include the S3 endpoint in Velero's download URLs and any private registry, sign-in host or layer host you use for images.
+The panel in the cluster connects to private addresses only for declared hosts and ports. Public addresses work as before. Add any other private hosts the panel needs to `allowedPrivateHosts`. Include the S3 endpoint in Velero's download URLs and any private registry, sign-in host or layer host you use for images.
 
 ```sh
 helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
   --version <version> \
   --namespace zeabur --reset-then-reuse-values \
-  --set 'privateHosts={registry.internal:5000,storage.ops.svc:9000}'
+  --set 'allowedPrivateHosts={registry.internal:5000,storage.ops.svc:9000}'
 ```
 
 Use the name or IP as it appears in the URL, without the scheme or path. The default port is `443`. Write `:80` for plain HTTP. List each port separately and keep existing entries when you update the list. Each entry applies to the whole panel. Loopback and link-local addresses stay blocked.
 
 The server already includes `builds.registry`, `metricsStore.service`, `logsStore.service`, `catalog.url` and its GitHub API address. A metrics Service chosen in **Settings** is used only for those reads. A site check can also use the address where the Ingress or Gateway status says the cluster serves the site.
 
-If the panel can't read an image, enter the port the app listens on to deploy it. Without Helm, set `ZEABUR_PRIVATE_HOSTS=registry.internal:5000,storage.ops.svc:9000` and restart the server. Zeabur Desktop, `zeaburctl ui` and `zeaburctl` connect from your computer and don't use this list.
+If the panel can't read an image, enter the port the app listens on to deploy it. Without Helm, set `ZEABUR_ALLOWED_PRIVATE_HOSTS=registry.internal:5000,storage.ops.svc:9000` and restart the server. Zeabur Desktop, `zeaburctl ui` and `zeaburctl` connect from your computer and don't use this list.
 
 ## Send outbound traffic through a proxy
 

@@ -904,7 +904,7 @@ async fn a_download_reports_the_undeclared_host() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("mirror.test") && error.contains("privateHosts"),
+        error.contains("mirror.test") && error.contains("allowedPrivateHosts"),
         "{error}"
     );
 }

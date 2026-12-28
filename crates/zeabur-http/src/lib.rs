@@ -225,7 +225,7 @@ impl std::fmt::Display for Failed {
         match self {
             Self::Private(host) => write!(
                 f,
-                "Zeabur did not connect to the private address of {host}. Ask an administrator to add the host and port to privateHosts."
+                "Zeabur did not connect to the private address of {host}. Ask an administrator to add the host and port to allowedPrivateHosts."
             ),
             Self::Other(why) => f.write_str(why),
         }
