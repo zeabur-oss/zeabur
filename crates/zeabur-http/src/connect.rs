@@ -168,8 +168,14 @@ impl std::error::Error for NotAllowed {}
 /// Whether `error` comes from [`NotAllowed`].
 pub(crate) fn is_not_allowed(error: &(dyn std::error::Error + 'static)) -> bool {
     std::iter::successors(Some(error), |error| error.source())
-        .filter_map(|error| error.downcast_ref::<io::Error>()?.get_ref())
-        .any(|inner| inner.is::<NotAllowed>())
+        .filter_map(|error| {
+            error
+                .downcast_ref::<io::Error>()?
+                .get_ref()?
+                .downcast_ref::<NotAllowed>()
+        })
+        .next()
+        .is_some()
 }
 
 /// `host` without the brackets of an IPv6 address.
