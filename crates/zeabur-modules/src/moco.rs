@@ -53,7 +53,9 @@ use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Status};
 
 use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
-use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{
+    Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest,
+};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -339,7 +341,7 @@ fn backups_of(
     let owners = [format!("moco-backup-{name}")];
     let mut runs = databases::job_runs(MODULE.id, &target, jobs, &owners, &mut schedules, place);
     let stored = runs.iter().any(Run::stored) || last_backup.is_some();
-    newest(&mut runs, 20);
+    stored_and_newest(&mut runs, 20);
     // The newest backup's binary logs are not in the bucket yet, so it restores to the time of
     // its dump, not the time the Job finished.
     if let (Some(run), Some(time)) = (
@@ -372,7 +374,7 @@ fn backups_of(
     }
 }
 
-/// One `MySQLCluster` as a database, with its `BackupPolicy` and the newest twenty backup Jobs.
+/// One `MySQLCluster` as a database, with its `BackupPolicy` and its backup Jobs.
 ///
 /// The `MySQLCluster` also stays as read for [`Database::object`], so an edit starts from every
 /// field the cluster has. A `BackupPolicy` of it that does not read is a gap of the backups,

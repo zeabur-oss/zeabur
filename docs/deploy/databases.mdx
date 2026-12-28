@@ -112,7 +112,7 @@ When you use a shared storage location, applying the changes copies its keys to 
 | --- | --- | --- | --- |
 | PostgreSQL | **Keep, in days**, plus continuous write-ahead log archiving | Available | Successful backups that include restore information |
 | MongoDB | The form converts days to a backup count. Daily backups keep the same number; weekly backups keep the number of days divided by 7, rounded up | Available | Successful backups that include restore information |
-| MySQL | Keeps all backups; configure lifecycle cleanup in the S3 bucket | Unavailable; runs on schedule | Successful backups that include restore information |
+| MySQL | Keeps all backups in the S3 bucket, where you configure lifecycle cleanup; the list has the latest 3 | Unavailable; runs on schedule | Successful backups that include restore information |
 | MariaDB | **Keep, in days** | Available | Successful backups that include restore information |
 
 After setting up backups for PostgreSQL, MongoDB, or MariaDB, select **Back up now** in the **Backups** tab and apply it. For MongoDB, wait for the database to restart after setup so the backup agent can start. When the backup finishes, the top of the tab shows the time the data is **Restorable to**. Until then, there's no backup you can restore.

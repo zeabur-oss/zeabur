@@ -548,7 +548,8 @@ mod tests {
             patched(&changed, "Backup", second),
             BTreeMap::from([
                 ("/spec/maxRetention".to_owned(), json!("240h")),
-                ("/spec/schedule/cron".to_owned(), json!("0 1 * * *"))
+                ("/spec/schedule/cron".to_owned(), json!("0 1 * * *")),
+                ("/spec/successfulJobsHistoryLimit".to_owned(), json!(10))
             ])
         );
         let now = planned(&db, "databases/mariadb/maria/backups/now/plan", NONE).await;

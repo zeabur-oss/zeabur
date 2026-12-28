@@ -123,6 +123,7 @@ fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) 
             schedule: None,
             time_zone: None,
             max_retention: None,
+            successful_jobs_history_limit: None,
             storage,
             compression: Some("gzip".to_owned()),
             pod_metadata: Some(backup_pods(object)),
@@ -151,6 +152,16 @@ fn place(s3: &S3) -> String {
     let prefix = s3.prefix.as_deref().unwrap_or_default();
     let region = s3.region.as_deref().unwrap_or("us-east-1");
     format!("{endpoint}\0{}\0{prefix}\0{region}", s3.bucket)
+}
+
+/// The Jobs of the backups that the operator keeps, 100 at most: a finished Job keeps its Pod.
+fn jobs_kept(target: &Target) -> i32 {
+    let runs = if target.time.weekly {
+        target.keep_days.div_ceil(7)
+    } else {
+        target.keep_days
+    };
+    i32::try_from(runs.min(100)).unwrap_or(100)
 }
 
 /// Reuse a schedule at this place. A new place needs a new `Backup`: storage is immutable.
@@ -199,6 +210,8 @@ pub fn scheduled_backup(
     }
     backup.spec.time_zone = Some("Etc/UTC".into());
     backup.spec.max_retention = Some(format!("{}h", u64::from(target.keep_days) * 24));
+    // A backup is listed, and can be restored, while its Job exists.
+    backup.spec.successful_jobs_history_limit = Some(jobs_kept(target));
     backup
 }
 
@@ -412,6 +425,20 @@ mod tests {
             spec["podMetadata"],
             json!({"labels": {"app.kubernetes.io/component": "backup", TEMPLATE_LABEL: "wordpress"}})
         );
+    }
+
+    #[test]
+    fn the_job_of_each_kept_backup_stays() {
+        let kept = |keep_days, weekly| {
+            let mut target = target();
+            target.keep_days = keep_days;
+            target.time.weekly = weekly;
+            let backup = scheduled_backup("db", &object(), &target, &BTreeMap::new());
+            to_value(backup.spec).unwrap()["successfulJobsHistoryLimit"].clone()
+        };
+        assert_eq!(kept(30, false), 30);
+        assert_eq!(kept(30, true), 5);
+        assert_eq!(kept(365, false), 100);
     }
 
     #[test]
