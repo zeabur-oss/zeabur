@@ -59,7 +59,7 @@ export function PortNoteHint({
     return note.reason === "no-platform" && note.detail
       ? t("add.portNoPlatform", note.detail)
       : t(
-          `add.portUnreadable.${note.reason === "not-found" || note.reason === "unauthorized" ? note.reason : "other"}`,
+          `add.portUnreadable.${note.reason === "not-found" || note.reason === "unauthorized" || note.reason === "private-address" ? note.reason : "other"}`,
         )
   return (
     <span className="flex flex-wrap items-center gap-x-1 gap-y-1">

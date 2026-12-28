@@ -4,6 +4,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use secrecy::SecretString;
 use secrecy::zeroize::Zeroizing;
@@ -11,6 +12,7 @@ use zeabur_api::sealing::PlanKey;
 use zeabur_auth::client::ExtraRoots;
 use zeabur_auth::session::Limits;
 use zeabur_auth::url::BaseUrl;
+use zeabur_http::PrivateHost;
 
 /// Kubernetes made simple and secure by default: the in-cluster server.
 ///
@@ -87,6 +89,9 @@ pub(crate) struct Args {
     /// URL is HTTP only.
     #[arg(long, env = "ZEABUR_CLUSTER_ISSUER", default_value = "")]
     pub(crate) cluster_issuer: String,
+    /// Extra private hosts the panel may contact, comma-separated. Use host:port or host for 443.
+    #[arg(long, env = "ZEABUR_PRIVATE_HOSTS", value_delimiter = ',')]
+    pub(crate) private_hosts: Vec<String>,
     /// The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
     /// service deployed from Git runs `<registry>/<project>/<service>`. Empty: services are not
     /// deployed from Git.
@@ -161,6 +166,7 @@ pub(crate) struct Config {
     pub(crate) plan_key: PlanKey,
     pub(crate) limits: Limits,
     pub(crate) settings: zeabur_api::Settings,
+    pub(crate) private_hosts: Arc<[PrivateHost]>,
 }
 
 fn session_seconds(text: &str) -> Result<i64, String> {
@@ -280,6 +286,7 @@ impl Args {
             client_secret: SecretString::from(secret),
             plan_key,
             limits: self.session_limits()?,
+            private_hosts: settings.private_hosts(&self.private_hosts)?,
             settings,
         })
     }
@@ -641,6 +648,40 @@ mod tests {
             let error = args(&files, &["--catalog-url", url]).unwrap_err();
             assert!(error.starts_with("--catalog-url:"), "{error}");
         }
+    }
+
+    #[test]
+    fn each_startup_setting_declares_its_host_and_port() {
+        let files = Files::new("private-hosts");
+        for (flag, value, host) in [
+            (
+                "--private-hosts",
+                "registry.internal, 10.0.0.5:5000",
+                "10.0.0.5:5000",
+            ),
+            ("--build-registry", "zot.zot.svc:5000/", "zot.zot.svc:5000"),
+            ("--metrics-service", "ops/prom:9090", "prom.ops.svc:9090"),
+            ("--logs-service", "ops/logs:9428", "logs.ops.svc:9428"),
+            (
+                "--catalog-url",
+                "https://mirror.svc:8443/v4/",
+                "mirror.svc:8443",
+            ),
+        ] {
+            let config = args(&files, &[flag, value]).unwrap();
+            assert!(
+                config.private_hosts.contains(&host.parse().unwrap()),
+                "{flag}"
+            );
+        }
+        let config = args(&files, &["--metrics-service", "ops/prom:web"]).unwrap();
+        assert!(
+            !config
+                .private_hosts
+                .contains(&"prom.ops.svc".parse().unwrap())
+        );
+        let error = args(&files, &["--private-hosts", "https://registry.internal"]).unwrap_err();
+        assert!(error.starts_with("--private-hosts:"), "{error}");
     }
 
     #[test]

@@ -137,7 +137,7 @@ pub(crate) async fn delete_web(cluster: &MemoryCluster, kind: &str) -> Vec<Strin
         .unwrap()
 }
 
-/// The API over one cluster, as one person, with [`Options::default`] but for each `with_*`.
+/// The API over one cluster, as one person, with [`Options::local`] but for each `with_*`.
 pub(crate) struct TestApi {
     cluster: Arc<dyn Cluster>,
     token: Option<&'static str>,
@@ -151,7 +151,7 @@ impl TestApi {
             token: None,
             options: Options {
                 catalog: Some(Arc::new(FixtureCatalog::default())),
-                ..Options::default()
+                ..Options::local()
             },
         }
     }

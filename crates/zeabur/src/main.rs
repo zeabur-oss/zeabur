@@ -185,6 +185,7 @@ async fn serve(args: &Args, config: Config) -> Result<(), String> {
         &auth,
         config.plan_key,
         config.settings,
+        config.private_hosts,
         Arc::new(IssuerPage(passkeys)),
     );
 

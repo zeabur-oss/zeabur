@@ -989,8 +989,14 @@ mod tests {
         assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
         cluster.update(|s| s.refused_rights.clear());
         assert_eq!(read(HISTORY).await["source"]["via"], "service-proxy");
-        assert_eq!(store.asked.lock().unwrap().len(), 0);
-        assert!(cluster.inspect(|s| s.proxy_requests.len()).unwrap() > 0);
+        assert!(store.asked.lock().unwrap().is_empty());
+        let asked = cluster.inspect(|s| s.proxy_requests.clone()).unwrap();
+        assert!(asked.iter().any(|r| r.contains("query_range")), "{asked:?}");
+        assert!(
+            asked
+                .iter()
+                .all(|r| r.starts_with("monitoring/prometheus-operated:9090/"))
+        );
     }
 
     #[tokio::test]

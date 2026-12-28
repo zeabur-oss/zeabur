@@ -66,7 +66,8 @@ mod tests {
         fn get<'a>(
             &'a self,
             get: Get,
-        ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+        ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>>
+        {
             let authorization = get
                 .authorization
                 .as_ref()
@@ -131,6 +132,30 @@ mod tests {
         TestApi::new(cluster)
             .with_images(Inspector::new(transport, Vec::new()))
             .router()
+    }
+
+    #[tokio::test]
+    async fn a_private_address_leaves_the_port_to_the_person_deploying() {
+        struct Refused;
+        impl Transport for Refused {
+            fn get<'a>(
+                &'a self,
+                _get: Get,
+            ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>>
+            {
+                Box::pin(async { Err(zeabur_http::Failed::Private("registry.test".to_owned())) })
+            }
+        }
+
+        let app = TestApi::new(&cluster(false))
+            .with_images(Inspector::new(Arc::new(Refused), Vec::new()))
+            .router();
+        let image = "registry.test:5000/acme/api:1";
+        let (status, body) = send(&app, "POST", PATH, Some(&json!({"image": image}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["image"], image);
+        assert_eq!(body["unreadable"], "private-address");
+        assert_eq!(body["exposedPorts"], json!([]));
     }
 
     #[tokio::test]

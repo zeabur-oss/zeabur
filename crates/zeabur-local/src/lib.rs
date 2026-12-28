@@ -235,7 +235,7 @@ fn app(
             settings,
             used: telemetry.used(),
             own_terminal,
-            ..zeabur_api::Options::default()
+            ..zeabur_api::Options::local()
         },
     );
     #[cfg(feature = "ui")]

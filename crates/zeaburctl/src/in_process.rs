@@ -43,7 +43,7 @@ impl InProcess {
             Arc::new(SingleCluster(Arc::new(cluster))),
             zeabur_api::Options {
                 settings,
-                ..zeabur_api::Options::default()
+                ..zeabur_api::Options::local()
             },
         ))
     }

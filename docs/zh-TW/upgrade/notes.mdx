@@ -9,6 +9,8 @@ description: 每一版不相容的變更，以及升級前要先做的事。一�
 
 ## v0.3 → v0.4.0
 
+升級前，請把其他啟動設定沒列出的私有主機和連接埠加到 [`privateHosts`](../install/existing-cluster.mdx#允許面板連線到私有主機) 或 `ZEABUR_PRIVATE_HOSTS`。請特別看 Velero 下載網址的 S3 端點、映像檔倉庫和它的登入與下載主機、GitHub App 機密變數裡的 API 位址，以及目錄裡的下載網址。少了這些項目，面板就讀不到對應的內容。Velero 仍能建立備份。`builds.registry`、指標和日誌服務、目錄和 GitHub API 的啟動設定不用再填一次。
+
 Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。[為 v0.4.0 調整元件和自己架設的 Catalog](catalog-v4.mdx) 說明怎麼檢查你的叢集需不需要手動調整，以及什麼時候做。
 
 ### 執行升級腳本

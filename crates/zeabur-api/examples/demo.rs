@@ -410,7 +410,7 @@ impl Transport for Registry {
     fn get<'a>(
         &'a self,
         get: Get,
-    ) -> Pin<Box<dyn Future<Output = Result<Answer, String>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Answer, zeabur_http::Failed>> + Send + 'a>> {
         let body = if get.url.contains("/manifests/") {
             Some(self.manifest.clone())
         } else if get.url.ends_with(&format!("/blobs/{}", self.digest)) {
@@ -5644,7 +5644,7 @@ async fn main() -> std::io::Result<()> {
         service_account: terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
         own_terminal: own_terminal(),
-        ..zeabur_api::Options::default()
+        ..zeabur_api::Options::local()
     };
     let app = zeabur_api::router_with(Arc::new(access), options).fallback_service(
         zeabur_ui::router_with_form_page(
