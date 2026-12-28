@@ -15,8 +15,29 @@ that level cannot see: wiring, a real kube-apiserver, a real browser [pyramid].
 | API tests over the in-memory cluster | `crates/zeabur-api/tests/it`, one test binary (helpers shared with the cluster tests in `tests/common`) | the HTTP API end to end: routes, status codes, problems, what leaves the server |
 | Cluster tests on k3s | `crates/*/tests/kubernetes.rs`, `#[ignore]`d ([CONTRIBUTING](../../CONTRIBUTING.md#tests)); each test's namespace and person come from `zeabur-test-support`'s `sandbox` | what only kube-apiserver decides: acting as the person, RBAC refusals, `test` preconditions, field managers, concurrent writes. The in-memory cluster is a fake; what it claims about kube-apiserver is checked here, by one suite of write behaviors run against both (`crates/zeabur-kube/tests/contract`) [swe-doubles] |
 | Scenes | [`fixtures/scenes`](../../fixtures/scenes), objects of one namespace captured from a real cluster on a VM (`make.sh` makes the state, `cargo xtask capture-scene` reads it). The API tests (`tests/it/scenes.rs`), the demo (`ZEABUR_DEMO_SCENES`) and `web/e2e/demo` load the same scene | that the API and the pages read what a real cluster writes: a crash loop as kubelet reports it, a rollback as the Deployment controller records it. Times are offsets from the capture, so a test fixes its clock and asserts the conclusion, not how many objects there are |
-| Browser tests (Playwright) | `web/e2e` (local mode, `scripts/e2e-ui.sh`, on every pull request) and `web/e2e/full` (in a cluster with Zeabur Identity, `scripts/e2e.sh`; the specs that need Zeabur Builder or the database operators run in the nightly `e2e-full` job) | user journeys and what only a browser shows: the CSP, masked values on screen, keyboard use, passkey sign-in. Logic in the interface is tested with `bun test` [e2e-good] |
+| Browser tests (Playwright) | `web/e2e` (local mode, `scripts/e2e-ui.sh`, in the `cluster-ui` job outside pull requests) and `web/e2e/full` (in a cluster with Zeabur Identity, `scripts/e2e.sh`; the specs that need Zeabur Builder or the database operators run in the nightly `e2e-full` job) | user journeys and what only a browser shows: the CSP, masked values on screen, keyboard use, passkey sign-in. Logic in the interface is tested with `bun test` [e2e-good] |
 | Project history | `scripts/e2e-history.sh` (`cargo xtask e2e-history`) in the nightly `canary` job | Each test pod runs the API router with the server’s account and a separate member token. Each member sees their own project's samples, charts, uptime, log lines and request list in real stores. Both VictoriaMetrics and Prometheus must return data. Project replicas cannot connect to the stores. Removing the server binding leaves the member roles in place and returns `disabled-by-admin`. A Helm rollback restores the revision with all three rights off. |
+
+### What needs a real cluster
+
+The demo and API memory tests can check a stored restore request, its snapshot and its target.
+Only the operators can restore the files or rows. Use the [development cluster](../../CONTRIBUTING.md#development-cluster)
+on a disposable Linux host. Set `KUBECONFIG=$PWD/target/dev-cluster/kubeconfig` for the Rust tests.
+
+- On `bare`, the Kubernetes tests check concurrent writes, real ReplicaSet history, the restart
+  annotation, garbage collection and terminal output. The local browser tests also need this
+  cluster for rollback, disk mounts, policy deletion and the terminal dock. The `cluster-ui`
+  job runs in the merge queue, on main and in the full workflow.
+- On `full`, run `scripts/e2e-browser.sh` for the database backup and restore, the source and
+  copy rows, volume cleanup and the Git and upload builds. These need their operators.
+- The bare run skips the two-instance MySQL template test through nextest's default filter.
+  On a disposable cluster with MOCO installed, select only that case. It must fail if the
+  operator is missing.
+
+```sh
+nix develop -c kache cargo -- nextest run --locked -p zeabur-api --test kubernetes --run-ignored only -E 'binary(kubernetes)'
+nix develop -c kache cargo -- nextest run --locked -p zeabur-api --test kubernetes --run-ignored only --ignore-default-filter -E 'test(=templates::two_mysql_instances_finish_their_setup_with_separate_secrets)'
+```
 
 ### Browser test files
 
@@ -26,7 +47,7 @@ mode, one cluster-admin person):
 | File | Why |
 |---|---|
 | `ui.spec.ts` | the journeys through the pages: reading, writing through a plan, masked values, keyboard use |
-| `layout.spec.ts` | the page's frame and edges: nothing but the sidebar and main scrolls, at a phone and a desktop width, also with 40 services when `ZEABUR_E2E_CROWDED` names such a project (no job sets it yet) |
+| `layout.spec.ts` | the page's frame and edges: nothing but the sidebar and main scrolls, at a phone and a desktop width, also with 40 services in the project that `scripts/e2e-ui.sh` sets in `ZEABUR_E2E_CROWDED` for this file and `ui.spec.ts` |
 | `motion.spec.ts` | the promised motion: the design system's timings, reduced motion, no layout shift on Home, the system's theme from the first frame |
 | `dock.spec.ts` | the terminal dock under every page |
 | `files.spec.ts` | a replica's files, also of an image with no shell |

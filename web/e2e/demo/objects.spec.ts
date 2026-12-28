@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test"
 
-import { change } from "../api"
+import { change, projectDocument } from "../api"
 import { expect, test } from "../fixtures"
 
 const editor = (page: Page, name: string) => page.getByRole("textbox", { name: `YAML of ${name}` })
@@ -207,9 +207,14 @@ test("a deleted object leaves no edit behind, and the others stay", async ({ pag
   await editTwo(page)
   await page.locator("main").getByRole("button", { name: "More" }).click()
   await page.getByRole("menuitem", { name: "Delete" }).click()
+  const objects = async () =>
+    (await projectDocument(page, "shop")).resources.map((r) => `${r.kind}/${r.name}`)
+  const before = await objects()
+  expect(before).toEqual(expect.arrayContaining(["ConfigMap/shared-config", "Service/api"]))
   const deletion = page.getByRole("dialog", { name: "Delete ConfigMap shared-config" })
   await deletion.getByRole("textbox").fill("shared-config")
   await deletion.getByRole("button", { name: "Delete" }).click()
+  await expect.poll(objects).toEqual(before.filter((name) => name !== "ConfigMap/shared-config"))
   await expect(editor(page, "Deployment/api")).toBeVisible()
   await page
     .getByRole("main")

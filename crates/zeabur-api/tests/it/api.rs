@@ -22,8 +22,7 @@ mod tests {
     use zeabur_kube::{Identity, NamespaceObjects, SecretSummary, ServedResource};
     use zeabur_telemetry::Feature;
 
-    use crate::common::app;
-    use crate::support::{TestApi, of_replica_set, recorder, replica_set, taken};
+    use crate::support::{TestApi, fixed_app as app, of_replica_set, recorder, replica_set, taken};
 
     const SECRET_VALUE: &str = "correct-horse-battery-staple";
 
@@ -2282,20 +2281,25 @@ mod tests {
         let cluster = cluster();
         let recent: Event = serde_json::from_value(json!({
             "metadata": {"name": "recent", "namespace": "kube-system"},
-            "eventTime": Timestamp::now().to_string(),
+            "eventTime": crate::support::now().to_string(),
             "regarding": {"kind": "Node", "name": "vps-1", "apiVersion": "v1"},
             "type": "Warning", "reason": "NodeNotReady", "note": "x",
             "reportingController": "test", "reportingInstance": "test", "action": "x"
         }))
         .unwrap();
         cluster.update(|s| {
-            s.events.insert("kube-system".to_owned(), vec![recent]);
+            let mut expired = recent.clone();
+            expired.metadata.name = Some("expired".to_owned());
+            expired.event_time.as_mut().unwrap().0 =
+                crate::support::now() - SignedDuration::from_secs(3601);
+            s.events
+                .insert("kube-system".to_owned(), vec![expired, recent]);
         });
         let all = get(&cluster, "/api/v1/cluster/events").await;
-        assert_eq!(all["totalSize"], 8);
+        assert!(names(&all).iter().any(|name| name == "expired"));
         let newest = get(&cluster, "/api/v1/cluster/events?limit=1").await;
-        assert_eq!(names(&newest).len(), 1);
-        assert_eq!(newest["totalSize"], 8);
+        assert_eq!(names(&newest), ["recent"]);
+        assert_eq!(newest["totalSize"], all["totalSize"]);
         assert_eq!(all["items"][0]["id"], "projects/kube-system/events/recent");
         assert_eq!(all["partial"], false);
         let warnings = get(
@@ -2329,7 +2333,7 @@ mod tests {
             |namespace: &str, r#type: &str, reason: &str, kind: &str, about: &str| -> Event {
                 serde_json::from_value(json!({
                     "metadata": {"name": format!("{about}.{reason}"), "namespace": namespace},
-                    "eventTime": Timestamp::now().to_string(),
+                    "eventTime": crate::support::now().to_string(),
                     "regarding": {"kind": kind, "name": about, "apiVersion": "v1",
                         "namespace": (kind != "Node").then_some(namespace)},
                     "type": r#type, "reason": reason, "note": format!("Something about {reason}"),
@@ -2362,7 +2366,7 @@ mod tests {
                         "spec": {"containers": [{"name": "app"}]},
                         "status": {"phase": "Running", "conditions": [{"type": "Ready",
                             "status": "True",
-                            "lastTransitionTime": (Timestamp::now() + SignedDuration::from_secs(5)).to_string()}]}
+                            "lastTransitionTime": (crate::support::now() + SignedDuration::from_secs(5)).to_string()}]}
                     }))
                     .unwrap(),
                 ];

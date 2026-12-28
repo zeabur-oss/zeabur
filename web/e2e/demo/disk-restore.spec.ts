@@ -163,5 +163,11 @@ test("after a restore over its disk the stopped service is started from the same
   expect(stopped.status, JSON.stringify(stopped.body)).toBe(200)
   await page.reload()
   await expect(restores).toContainText("redis is still stopped")
-  await expect(restores.getByRole("button", { name: "Start redis" })).toBeVisible()
+  const replicas = async () =>
+    (await api.projectDocument(page, "shop")).services.find((s) => s.name === "redis")?.replicas
+      ?.desired
+  expect(await replicas()).toBe(0)
+  await restores.getByRole("button", { name: "Start redis" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Scale to 1" }).click()
+  await expect.poll(replicas).toBe(1)
 })

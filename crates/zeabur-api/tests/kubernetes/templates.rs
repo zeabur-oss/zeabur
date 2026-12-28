@@ -243,13 +243,9 @@ async fn an_upgrade_that_brings_back_a_removed_reference_asks_for_a_change_by_ha
     );
 }
 
-/// Run with `ZEABUR_E2E_MOCO=1` on a disposable cluster with MOCO installed.
 #[tokio::test]
 #[ignore = "needs a disposable cluster and MOCO"]
 async fn two_mysql_instances_finish_their_setup_with_separate_secrets() {
-    if std::env::var_os("ZEABUR_E2E_MOCO").is_none() {
-        return;
-    }
     let sandbox = Sandbox::new("zeabur-mysql", json!([
         {"apiGroups":["","batch","moco.cybozu.com"],"resources":["secrets","jobs","mysqlclusters"],
         "verbs":["get","list","create","patch","delete"]}

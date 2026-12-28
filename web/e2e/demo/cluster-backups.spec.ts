@@ -8,6 +8,13 @@ test("a deleted project is restored from its row, without naming a backup", asyn
   await page.goto("/cluster/backups")
   const projects = page.getByRole("region", { name: "Projects" })
   await expect(projects.getByRole("row", { name: /wiki/ })).toContainText("Deleted")
+  const wiki = async () => {
+    const response = await page.request.get("/api/v1/cluster/backups")
+    const { restores } = (await response.json()) as Schemas.ClusterBackups
+    if (!("items" in restores)) throw new Error("Could not read restores")
+    return restores.items.find((r) => r.namespaces.includes("wiki"))
+  }
+  expect(await wiki()).toBeUndefined()
   await projects.getByRole("button", { name: "Restore wiki" }).click()
   const form = page.getByRole("dialog", { name: "Restore wiki" })
   await expect(form).toContainText("under its own name")
@@ -16,6 +23,7 @@ test("a deleted project is restored from its row, without naming a backup", asyn
   const plan = page.getByRole("dialog", { name: "Restore wiki from backup" })
   await plan.getByRole("button", { name: "Start restore" }).click()
   await expect(plan).toHaveCount(0)
+  await expect.poll(wiki).toMatchObject({ namespaces: ["wiki"] })
   await page.reload()
   await expect(page.getByRole("region", { name: "Restore", exact: true })).toContainText(
     "Restoring wiki",
