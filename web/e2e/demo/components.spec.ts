@@ -649,6 +649,41 @@ test("reopening the drawer reads the progress of an install again", async ({ pag
   await expect(drawer).toContainText("Install failed")
 })
 
+test("an install whose answer was lost can go on once the cluster has caught up", async ({
+  page,
+}) => {
+  const component = "keda"
+  const running = { ...(scenes.running as Schemas.ComponentProgress), component }
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "KEDA", exact: true }).click()
+  const drawer = page.getByRole("dialog")
+  const install = drawer.getByRole("button", { name: "Install", exact: true })
+  await expect(install).toBeEnabled()
+  let sent = false
+  await page.route(`**/cluster/components/${component}/apply`, (route) => {
+    sent = true
+    return route.abort()
+  })
+  const real = await installPlan(page, component)
+  let ended = false
+  await page.route(`**/cluster/components/${component}/plan`, (route) => {
+    if (!sent) return route.fulfill({ json: real })
+    const progress = ended
+      ? {
+          ...(scenes.interrupted as Schemas.ComponentProgress),
+          component,
+          completed: [real.steps[0].id],
+        }
+      : { ...running, continues: true }
+    const next = ended ? real.steps.at(-1)?.id : undefined
+    return route.fulfill({ json: { ...real, next, progress } })
+  })
+  await install.click()
+  await expect(drawer).toContainText("Installing")
+  ended = true
+  await expect(drawer.getByRole("button", { name: "Continue" })).toBeEnabled()
+})
+
 test("the list reads the components again when an install ends in the background", async ({
   page,
 }) => {

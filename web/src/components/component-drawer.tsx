@@ -208,6 +208,10 @@ const changedBase = (base: Plan | undefined, error?: Error | null) =>
     ? base
     : undefined
 
+/** Why the last run stopped, until the component is done after all. */
+const stoppedBy = (job: Install | undefined, plan: Plan | undefined) =>
+  plan?.done ? undefined : job?.error
+
 /** Check the draft before applying it. */
 function useInstall(entry: ComponentEntry) {
   const { component, installed } = entry
@@ -262,7 +266,7 @@ function useInstall(entry: ComponentEntry) {
     if (!install?.unread && !check.error) return undefined
     return plan ? () => review(base ?? plan, draft) : () => void current.refetch()
   }
-  const error = [check.error, job?.error, current.error].find(Boolean)
+  const error = [check.error, stoppedBy(job, plan), current.error].find(Boolean)
   return {
     job,
     plan,

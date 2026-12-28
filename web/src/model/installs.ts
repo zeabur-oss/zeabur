@@ -37,10 +37,9 @@ export const installOf = (list: Install[], id: string) => list.find((i) => i.id 
 export const isRunning = (job: Install | undefined) =>
   job !== undefined && job.finishedAt === undefined
 
-/** A read can replace the last plan only after the run ends. */
+/** A read after the run ended replaces its last plan, also when an answer to a write was lost. */
 export function localPlan(job: Install | undefined, updatedAt: number) {
-  if (!updatedAt || job?.finishedAt === undefined || job.finishedAt > updatedAt || job.error)
-    return job?.plan
+  if (!updatedAt || job?.finishedAt === undefined || job.finishedAt > updatedAt) return job?.plan
   return undefined
 }
 
