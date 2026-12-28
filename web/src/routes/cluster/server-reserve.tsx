@@ -15,18 +15,21 @@ import { Entry, FoldedNames, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import {
   buildsWait,
-  isChanged,
-  otherArchitectures,
+  nextReservation,
   reservationForm,
-  reservationRequest,
-  stayingHere,
   whoNow,
   workloadKey,
   workloadName,
   type ReservationForm,
   type Who,
 } from "@/model/reservation"
-import { ForBuilds, Others, Services, WhoField } from "@/routes/cluster/server-reserve-fields"
+import {
+  BuildsWaiting,
+  ForBuilds,
+  Others,
+  Services,
+  WhoField,
+} from "@/routes/cluster/server-reserve-fields"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 export function ReserveDrawer({
@@ -50,13 +53,7 @@ export function ReserveDrawer({
   const services = read.data?.services
   const builds = read.data?.builds
   const offered = now === "builds" || (Boolean(builds) && servers.length > 1)
-  const waiting = buildsWait(builds)
   const form = edited ?? (services && reservationForm(reserved, services))
-  const next = (): Schemas.ReservationRequest | undefined => {
-    if (who !== "chosen") return who !== now || waiting ? { type: who } : undefined
-    if (!services || !form || (reserved && !isChanged(services, form))) return undefined
-    return reservationRequest(services, form)
-  }
   if (asked)
     return (
       <Review
@@ -67,7 +64,7 @@ export function ReserveDrawer({
         onClose={onClose}
       />
     )
-  const request = next()
+  const request = nextReservation({ who, now, waiting: buildsWait(builds), services, form })
   const review = () => setAsked(request)
   return (
     <FormDrawer
@@ -77,24 +74,11 @@ export function ReserveDrawer({
     >
       <ReviewForm onReview={review}>
         <WhoField who={who} builds={offered} onChange={setWho} />
-        {waiting ? (
-          <p className="text-pretty">
-            {t(offered ? "reserve.builds.waiting" : "reserve.builds.waiting.one")}
-          </p>
-        ) : null}
-        {who === "builds" ? (
-          <ForBuilds
-            architecture={node.architecture}
-            others={otherArchitectures(node, servers)}
-            services={stayingHere(services ?? [])}
-          />
-        ) : null}
+        <BuildsWaiting builds={builds} offered={offered} />
+        {who === "builds" ? <ForBuilds node={node} servers={servers} services={services} /> : null}
         {read.data ? <Others now={read.data} /> : null}
         {who === "chosen" ? (
-          <>
-            {reserved ? null : <p className="text-pretty">{t("reserve.stays")}</p>}
-            <Chosen read={read} form={form} onChange={setEdited} />
-          </>
+          <Chosen read={read} reserved={reserved} form={form} onChange={setEdited} />
         ) : null}
       </ReviewForm>
     </FormDrawer>
@@ -103,6 +87,27 @@ export function ReserveDrawer({
 
 /** The services that can start here from now on. */
 function Chosen({
+  read,
+  reserved,
+  form,
+  onChange,
+}: {
+  read: UseQueryResult<Schemas.Reservation>
+  /** The server is kept for chosen services now. */
+  reserved: boolean
+  form: ReservationForm | undefined
+  onChange: (form: ReservationForm) => void
+}) {
+  const t = useT()
+  return (
+    <>
+      {reserved ? null : <p className="text-pretty">{t("reserve.stays")}</p>}
+      <ChosenServices read={read} form={form} onChange={onChange} />
+    </>
+  )
+}
+
+function ChosenServices({
   read,
   form,
   onChange,
@@ -171,12 +176,7 @@ function Review({
           <PlanDiffs
             writes={plan.data.writes}
             describe={
-              <Consequences
-                node={node}
-                opened={forBuilds ? "reserve.builds.open" : "reserve.open"}
-                request={request}
-                plan={plan.data}
-              />
+              <Consequences node={node} forBuilds={forBuilds} request={request} plan={plan.data} />
             }
           />
         )}
@@ -186,43 +186,85 @@ function Review({
   )
 }
 
-const quietKey = { chosen: "reserve.quiet", builds: "reserve.builds.quiet" } as const
-
-/** What happens to the services, the worst first. One that can't start again has only that row. */
-function Consequences({
+/** What builds do after the change, when they go to other servers. */
+function BuildsMoved({
   node,
-  opened,
   request,
-  plan: { writes, replaced, stranded, stillAllowed, system, buildsMove },
+  plan,
 }: {
   node: string
-  /** What to say when every service can use the server again. */
-  opened: "reserve.open" | "reserve.builds.open"
   request: Schemas.ReservationRequest
   plan: Schemas.ReservationPlan
 }) {
   const t = useT()
-  const forBuilds = request.type === "builds"
-  const moved = buildsMove ? (
-    <Entry
-      health="idle"
-      title={forBuilds ? t("reserve.builds.move", node) : t("reserve.builds.anywhere")}
-    >
+  if (!plan.buildsMove) return null
+  const title =
+    request.type === "builds" ? t("reserve.builds.move", node) : t("reserve.builds.anywhere")
+  return (
+    <Entry health="idle" title={title}>
       <p className="text-pretty text-secondary">{t("reserve.builds.cache")}</p>
     </Entry>
-  ) : null
-  const quiet = [replaced, stranded, stillAllowed, system].every((group) => group?.length === 0)
-  if (request.type === "all" || quiet)
-    return (
-      <div className="flex flex-col gap-4">
-        {writes.some((write) => write.target.kind === "Node") ? (
-          <p className="text-pretty">
-            {t(request.type === "all" ? opened : quietKey[request.type], node)}
-          </p>
-        ) : null}
-        {moved ? <Sheet>{moved}</Sheet> : null}
-      </div>
-    )
+  )
+}
+
+/** A change that no service notices. */
+function Unnoticed({
+  node,
+  forBuilds,
+  request,
+  plan,
+}: {
+  node: string
+  forBuilds: boolean
+  request: Schemas.ReservationRequest
+  plan: Schemas.ReservationPlan
+}) {
+  const t = useT()
+  const said = {
+    all: forBuilds ? "reserve.builds.open" : "reserve.open",
+    chosen: "reserve.quiet",
+    builds: "reserve.builds.quiet",
+  } as const
+  return (
+    <div className="flex flex-col gap-4">
+      {plan.writes.some((write) => write.target.kind === "Node") ? (
+        <p className="text-pretty">{t(said[request.type], node)}</p>
+      ) : null}
+      {plan.buildsMove ? (
+        <Sheet>
+          <BuildsMoved node={node} request={request} plan={plan} />
+        </Sheet>
+      ) : null}
+    </div>
+  )
+}
+
+const keptOut = {
+  chosen: { stranded: "reserve.strandedLater.why", disksUnread: "reserve.disksUnread.why" },
+  builds: { stranded: "reserve.builds.stranded", disksUnread: "reserve.builds.disksUnread" },
+} as const
+
+/** What happens to the services, the worst first. One that can't start again has only that row. */
+function Consequences({
+  node,
+  forBuilds,
+  request,
+  plan,
+}: {
+  node: string
+  /** The server is kept for builds now. */
+  forBuilds: boolean
+  request: Schemas.ReservationRequest
+  plan: Schemas.ReservationPlan
+}) {
+  const t = useT()
+  const { replaced, stranded, stillAllowed, system } = plan
+  if (
+    request.type === "all" ||
+    [replaced, stranded, stillAllowed, system].every((group) => group?.length === 0)
+  )
+    return <Unnoticed node={node} forBuilds={forBuilds} request={request} plan={plan} />
+  const why = keptOut[request.type]
   const chosen = new Set(request.type === "chosen" ? request.services.map(workloadKey) : [])
   const lost = new Set(stranded?.map(workloadKey))
   const back = replaced.filter((service) => !lost.has(workloadKey(service.workload)))
@@ -240,13 +282,11 @@ function Consequences({
         warn
         services={stranded?.filter((service) => !stopping.has(workloadKey(service))) ?? []}
         title={(n) => t("reserve.strandedLater", n)}
-        why={t(forBuilds ? "reserve.builds.stranded" : "reserve.strandedLater.why", node)}
+        why={t(why.stranded, node)}
       />
       {stranded ? null : (
         <Entry health="warn" title={t("reserve.disksUnread")}>
-          <p className="text-pretty text-secondary">
-            {t(forBuilds ? "reserve.builds.disksUnread" : "reserve.disksUnread.why", node)}
-          </p>
+          <p className="text-pretty text-secondary">{t(why.disksUnread, node)}</p>
         </Entry>
       )}
       <Effect
@@ -277,7 +317,7 @@ function Consequences({
         title={(n) => t("reserve.still", n)}
         why={t("reserve.still.why")}
       />
-      {moved}
+      <BuildsMoved node={node} request={request} plan={plan} />
     </Sheet>
   )
 }

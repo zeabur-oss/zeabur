@@ -10,6 +10,9 @@ import {
   listed,
   tick,
   allowAll,
+  buildsWait,
+  otherArchitectures,
+  stayingHere,
   workloadKey,
   workloadName,
   type ReservationForm,
@@ -67,27 +70,47 @@ export function WhoField({
   )
 }
 
-/** The services that run on a server for builds, and what its images don't run on. */
-export function ForBuilds({
-  architecture,
-  others,
-  services,
+/** Every build waits, and what makes them run again. */
+export function BuildsWaiting({
+  builds,
+  offered,
 }: {
-  architecture: string
-  others: string[]
-  services: Schemas.NodeWorkload[]
+  builds: Schemas.Reservation["builds"]
+  /** The server can be kept for builds. */
+  offered: boolean
 }) {
   const t = useT()
+  if (!buildsWait(builds)) return null
+  return (
+    <p className="text-pretty">
+      {t(offered ? "reserve.builds.waiting" : "reserve.builds.waiting.one")}
+    </p>
+  )
+}
+
+/** The services that run on a server for builds, and what its images don't run on. */
+export function ForBuilds({
+  node,
+  servers,
+  services,
+}: {
+  node: Schemas.NodeView
+  servers: Schemas.NodeView[]
+  services: Schemas.Reservation["services"] | undefined
+}) {
+  const t = useT()
+  const others = otherArchitectures(node, servers)
+  const here = stayingHere(services ?? [])
   return (
     <>
       {others.length > 0 ? (
-        <p className="text-pretty">{t("reserve.builds.architecture", architecture, others)}</p>
+        <p className="text-pretty">{t("reserve.builds.architecture", node.architecture, others)}</p>
       ) : null}
-      {services.length > 0 ? (
+      {here.length > 0 ? (
         <section aria-label={t("reserve.builds.here")} className="flex min-w-0 flex-col gap-1">
           <h3 className="text-sm font-medium text-main">{t("reserve.builds.here")}</h3>
           <p className="text-pretty text-secondary">{t("reserve.builds.here.why")}</p>
-          <FoldedNames names={services.map(workloadName)} />
+          <FoldedNames names={here.map(workloadName)} />
         </section>
       ) : null}
     </>

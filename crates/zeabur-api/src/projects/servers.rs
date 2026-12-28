@@ -220,17 +220,7 @@ pub(crate) async fn get(
             }
         })
         .collect();
-    let chosen = |name: &String| match &choice {
-        Some(ServerChoice::All { reserved }) => reserved.contains(name),
-        Some(ServerChoice::Servers { servers, .. }) => servers.contains(name),
-        Some(ServerChoice::Labels { .. }) | None => false,
-    };
-    let for_builds: BTreeSet<&str> = known
-        .iter()
-        .filter(|s| is_for_builds(&s.taints))
-        .map(|s| s.name.as_str())
-        .collect();
-    servers.retain(|s| s.here || chosen(&s.name) || !for_builds.contains(s.name.as_str()));
+    leave_out_build_servers(&mut servers, &known, choice.as_ref());
     servers.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Json(ServiceServers {
         id: format!("projects/{project}/servers/{resource}/{name}"),
@@ -245,6 +235,25 @@ pub(crate) async fn get(
         servers,
         errors,
     }))
+}
+
+/// Leaves out the nodes that take only builds, except where the service runs or its choice names.
+fn leave_out_build_servers(
+    servers: &mut Vec<ServiceServer>,
+    known: &[Server],
+    choice: Option<&ServerChoice>,
+) {
+    let chosen = |name: &String| match choice {
+        Some(ServerChoice::All { reserved }) => reserved.contains(name),
+        Some(ServerChoice::Servers { servers, .. }) => servers.contains(name),
+        Some(ServerChoice::Labels { .. }) | None => false,
+    };
+    let for_builds: BTreeSet<&str> = known
+        .iter()
+        .filter(|s| is_for_builds(&s.taints))
+        .map(|s| s.name.as_str())
+        .collect();
+    servers.retain(|s| s.here || chosen(&s.name) || !for_builds.contains(s.name.as_str()));
 }
 
 /// The workloads whose pods run a service: itself, and those an operator made for a database.

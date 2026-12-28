@@ -7,7 +7,6 @@
 //! [build-nodes]: https://github.com/zeabur-oss/builder/blob/main/docs/builds/build-nodes.mdx
 
 use serde::Serialize;
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_catalog_engine::objects::{CHART_NAMESPACE, COMPONENT};
 use zeabur_core::problem::Kind;
@@ -168,12 +167,7 @@ pub(super) async fn settings_write(
     on: bool,
 ) -> Result<Option<ClusterWrite>, ApiError> {
     component_settings(state, cluster, BUILDER, RELEASE, |values| {
-        Ok(
-            match with_build_nodes(&Value::Object(values), taints, on)? {
-                Value::Object(values) => values,
-                _ => serde_json::Map::new(),
-            },
-        )
+        Ok(with_build_nodes(values, taints, on)?)
     })
     .await
 }

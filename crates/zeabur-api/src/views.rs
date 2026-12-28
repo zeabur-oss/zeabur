@@ -596,6 +596,7 @@ impl From<&zeabur_kube::k8s_openapi::api::core::v1::Taint> for Taint {
 /// A node: its roles, health, versions and capacity.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
 pub struct NodeView {
     /// `cluster/nodes/<name>`.
     pub id: String,

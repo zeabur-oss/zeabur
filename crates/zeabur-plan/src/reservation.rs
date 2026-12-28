@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{Taint, Toleration};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use zeabur_model::tolerations::{restricts, tolerated, toleration_lists, toleration_of};
 
 use crate::json::{ReadError, pointer, read_at, test};
@@ -108,7 +108,9 @@ pub fn taints_for(taints: &[Taint], own: &Taint, now: Use, keep_builds: bool) ->
 }
 
 /// The patch that gives the node `node`, as read, the taints `taints`, and the label of a node for
-/// builds or not; `None` when it is so already. Refused when the node was replaced, or its spec or
+/// builds or not; `None` when it is so already.
+///
+/// Refused when the node was replaced, or its spec or
 /// that label changed.
 #[must_use]
 #[expect(
@@ -170,7 +172,9 @@ pub fn selects_build_nodes(node_selector: Option<&Value>) -> bool {
 }
 
 /// The values of Zeabur Builder, `values`, that send every build to a node for builds, or no
-/// longer. `taints` are those of the node that is changed: builds get a toleration for each, and
+/// longer.
+///
+/// `taints` are those of the node that is changed: builds get a toleration for each, and
 /// lose it with the last node.
 ///
 /// # Errors
@@ -180,11 +184,16 @@ pub fn selects_build_nodes(node_selector: Option<&Value>) -> bool {
     clippy::disallowed_types,
     reason = "Helm values, whose schema the chart owns"
 )]
-pub fn with_build_nodes(values: &Value, taints: &[Taint], on: bool) -> Result<Value, ReadError> {
+pub fn with_build_nodes(
+    values: Map<String, Value>,
+    taints: &[Taint],
+    on: bool,
+) -> Result<Map<String, Value>, ReadError> {
     const SELECTOR: &str = "/builds/nodeSelector";
     const TOLERATIONS: &str = "/builds/tolerations";
-    let mut selector: BTreeMap<String, String> = read_at(values, SELECTOR)?.unwrap_or_default();
-    let list: Vec<Toleration> = read_at(values, TOLERATIONS)?.unwrap_or_default();
+    let mut out = Value::Object(values);
+    let mut selector: BTreeMap<String, String> = read_at(&out, SELECTOR)?.unwrap_or_default();
+    let list: Vec<Toleration> = read_at(&out, TOLERATIONS)?.unwrap_or_default();
     let list = if on {
         selector.insert(BUILDS.to_owned(), ON.to_owned());
         adjusted(&list, &[], taints)
@@ -193,7 +202,6 @@ pub fn with_build_nodes(values: &Value, taints: &[Taint], on: bool) -> Result<Va
         let list = adjusted(&list, &[builds_taint()], &[]);
         adjusted(&list, taints, &[])
     };
-    let mut out = values.clone();
     let selector = if selector.is_empty() {
         Value::Null
     } else {
@@ -201,10 +209,15 @@ pub fn with_build_nodes(values: &Value, taints: &[Taint], on: bool) -> Result<Va
     };
     set(&mut out, SELECTOR, selector);
     set(&mut out, TOLERATIONS, json!(list));
-    if out.pointer("/builds").is_some_and(|v| *v == json!({})) {
+    let builds: Option<BTreeMap<String, Value>> = read_at(&out, "/builds")?;
+    if builds.is_some_and(|b| b.is_empty()) {
         set(&mut out, "/builds", Value::Null);
     }
-    Ok(out)
+    if let Value::Object(values) = out {
+        Ok(values)
+    } else {
+        Ok(Map::new())
+    }
 }
 
 /// Whether pods with `lists` of tolerations may run on a node with `taints`.
@@ -417,7 +430,7 @@ mod tests {
         for labels in [json!(null), json!({"disk": "ssd"})] {
             let mut node = json!({"metadata": {"uid": "u"}, "spec": {"taints": [own]}});
             if !labels.is_null() {
-                node["metadata"]["labels"] = labels.clone();
+                node["metadata"]["labels"] = labels;
             }
             let taints = taints_for(slice::from_ref(&own), &own, Use::Builds, false);
             assert_eq!(taints, [builds_taint()], "no longer for chosen services");
@@ -442,7 +455,7 @@ mod tests {
         let node = json!({"metadata": {"uid": "u", "labels": {BUILDS: "true"}},
                           "spec": {"taints": [builds_taint()]}});
         let operations = change_node(&node, &[], false).unwrap();
-        let mut changed = node.clone();
+        let mut changed = node;
         changed["metadata"]["labels"][BUILDS] = json!("later");
         assert!(apply_patch(&changed, &operations).is_err());
     }
@@ -457,12 +470,16 @@ mod tests {
             json!({"builds": {"nodeSelector": {"disk": "ssd"},
                               "tolerations": [{"key": "spot", "operator": "Exists"}]}}),
         ] {
-            let on = with_build_nodes(&before, &taints, true).unwrap();
+            let change = |values: &Value, on| {
+                let values = serde_json::from_value(values.clone()).unwrap();
+                Value::Object(with_build_nodes(values, &taints, on).unwrap())
+            };
+            let on = change(&before, true);
             assert!(selects_build_nodes(on.pointer("/builds/nodeSelector")));
             let list: Vec<Toleration> = read_at(&on, "/builds/tolerations").unwrap().unwrap();
             assert!(admitted(&[list], &taints), "{on}");
-            assert_eq!(with_build_nodes(&on, &taints, true).unwrap(), on);
-            assert_eq!(with_build_nodes(&on, &taints, false).unwrap(), before);
+            assert_eq!(change(&on, true), on);
+            assert_eq!(change(&on, false), before);
         }
         assert!(!selects_build_nodes(None));
         assert!(!selects_build_nodes(Some(&json!({"disk": "ssd"}))));

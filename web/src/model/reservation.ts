@@ -162,3 +162,24 @@ export function labelsElsewhere(
   )
   return [...found.values()].sort(([a], [b]) => a.localeCompare(b))
 }
+
+/** What to ask the server for, or nothing while the form says what is so already. */
+export function nextReservation({
+  who,
+  now,
+  waiting,
+  services,
+  form,
+}: {
+  who: Who
+  now: Who
+  /** Every build waits: the same choice again lets them run. */
+  waiting: boolean
+  services: Service[] | undefined
+  form: ReservationForm | undefined
+}): Schemas.ReservationRequest | undefined {
+  if (who !== "chosen") return who !== now || waiting ? { type: who } : undefined
+  if (!services || !form) return undefined
+  if (now === "chosen" && !isChanged(services, form)) return undefined
+  return reservationRequest(services, form)
+}
