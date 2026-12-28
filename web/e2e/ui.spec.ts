@@ -774,7 +774,7 @@ test("a restart is confirmed in full, then reported in a toast", async ({ page }
   await page.goto(`${project}/services/Deployment/${editor}`)
   await page.locator("main header").first().getByRole("button", { name: "Restart" }).click()
   const dialog = page.getByRole("dialog", { name: `Restart ${editor}` })
-  await expect(dialog).toContainText(`${editor} will roll out with no readiness check.`)
+  await expect(dialog).toContainText(`${editor} will restart without a readiness check.`)
   await expect(dialog).not.toContainText("restartedAt")
   await dialog.getByRole("button", { name: "YAML", exact: true }).click()
   await expect(dialog).toContainText("restartedAt")
