@@ -15,7 +15,7 @@ export interface RestorePoint {
   backup: string
   /** When the backup started, if known: writes after it may not be in it. */
   time?: string
-  /** A point in time to recover to, RFC 3339 in UTC, instead of a backup (CloudNativePG). */
+  /** A point in time to recover to, RFC 3339 in UTC, instead of a backup. */
   target?: string
   /** The earlier place it is in, when the database now keeps its backups elsewhere. */
   place?: string
@@ -33,16 +33,17 @@ export function earlierPlace(database: Database, run: Schemas.BackupRun): string
 
 /** The server accounts for the archive lag on both sides of a break. */
 export function recoveryRange(database: Database): TimeRange | undefined {
-  const { anyTimeFrom, restorableTo, archiveBreak, beforeBreakTo } = database.backups.standing
-  if (!anyTimeFrom || !restorableTo) return undefined
-  const from = new Date(anyTimeFrom)
+  const { anyTime, anyTimeFrom, restorableTo, archiveBreak, beforeBreakTo } =
+    database.backups.standing
+  if (!anyTime || !restorableTo) return undefined
+  const from = anyTimeFrom ? new Date(anyTimeFrom) : undefined
   const to = new Date(restorableTo)
   if (!archiveBreak) return { from, to }
   const end = beforeBreakTo && new Date(beforeBreakTo)
-  const earlier = end && end >= from ? { from, to: end < to ? end : to } : undefined
+  const earlier = end && (!from || end >= from) ? { from, to: end < to ? end : to } : undefined
   const start = archiveBreak.completeFrom && new Date(archiveBreak.completeFrom)
   if (!start || start > to) return earlier
-  return { from: start > from ? start : from, to, earlier }
+  return { from: from && from > start ? from : start, to, earlier }
 }
 
 /** A time as RFC 3339 in UTC, to the second. */

@@ -449,7 +449,7 @@ fn recovery_window(
     };
     let archive_break = archive_break(first, promoted, changes, runs);
     Some(RecoveryWindow {
-        earliest_at: first,
+        earliest_at: Some(first),
         lag_seconds,
         stopped_at,
         archive_break,
@@ -1434,7 +1434,7 @@ mod tests {
             database("shop", pg, std::slice::from_ref(&store), &[], &[])
                 .backups
                 .recovery_window
-                .map(|w| (w.earliest_at, w.lag_seconds, w.stopped_at))
+                .map(|w| (w.earliest_at.unwrap(), w.lag_seconds, w.stopped_at))
         };
         let first: Timestamp = "2026-10-20T03:05:00Z".parse().unwrap();
         let cases = [

@@ -1880,7 +1880,7 @@ fn state() -> State {
                 "status": {"conditions": [{"type": "Initialized", "status": "True"},
                     {"type": "Available", "status": "True"}, {"type": "Healthy", "status": "True"}],
                     "currentPrimaryIndex": 0, "syncedReplicas": 1,
-                    "backup": {"time": "2026-10-22T03:00:00Z", "elapsed": "41s", "sourceIndex": 0,
+                    "backup": {"time": "2026-10-26T03:00:02Z", "elapsed": "41s", "sourceIndex": 0,
                         "sourceUUID": "x", "uuidSet": {}, "binlogFilename": "binlog.000003",
                         "gtidSet": "", "dumpSize": 1, "binlogSize": 1, "workDirUsage": 1, "warnings": []}}
             })),

@@ -606,6 +606,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn mongodb_restores_the_backup_into_a_copy_with_its_own_users() {
         let cluster = mongodb(&json!({}));
+        let at = json!({"type": "time", "at": "2026-10-22T03:00:00Z"});
+        let (status, body) = draft(&cluster, "mongodb/mongo", at, "copy").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         let bodies = created(&cluster, "mongodb/mongo", backup("mongo-1")).await;
         let copy = of_kind(&bodies, "PerconaServerMongoDB");
         assert_eq!(
@@ -902,6 +905,166 @@ mod tests {
             secret_named(&bodies, "copy-app")["stringData"],
             json!({"password": FILLED_AT_APPLY})
         );
+    }
+
+    /// `mysql`, whose newest backup started at 03:00:02 and is in the bucket `b`. The one of the
+    /// day before is in `earlier`.
+    fn mysql_backed_up(earlier: &str) -> MemoryCluster {
+        let cluster = mysql();
+        cluster.update(|s| {
+            for o in &mut s.dynamic {
+                if o.metadata.name.as_deref() == Some("mysql") {
+                    o.data["status"] = json!({"currentPrimaryIndex": 0,
+                                              "backup": {"time": "2026-10-22T03:00:02Z"}});
+                }
+            }
+            let mut before = job(
+                "moco-backup-mysql-0",
+                ("CronJob", "moco-backup-mysql"),
+                &[
+                    "backup",
+                    "--threads=2",
+                    "--endpoint=https://s3.test",
+                    earlier,
+                    "shop",
+                    "mysql",
+                ],
+            );
+            before["status"]["startTime"] = json!("2026-10-21T03:00:00Z");
+            before["status"]["completionTime"] = json!("2026-10-21T03:01:00Z");
+            s.dynamic.push(serde_json::from_value(before).unwrap());
+        });
+        cluster
+    }
+
+    fn time(at: &str) -> Value {
+        json!({"type": "time", "at": at})
+    }
+
+    /// MOCO finds the backup before the time in the bucket, so the list need not have it. It does
+    /// not refuse a time after the newest backup, and restores that backup without a word.
+    #[tokio::test]
+    async fn mysql_restores_to_a_time_before_its_listed_backups_and_not_after_the_newest() {
+        let cluster = mysql_backed_up("b");
+        let (found, _) = listed(&cluster, "moco-backup-mysql-1").await;
+        let standing = &found["backups"]["standing"];
+        assert_eq!(standing["anyTime"], true, "{standing}");
+        assert_eq!(standing["anyTimeFrom"], Value::Null, "{standing}");
+        assert_eq!(standing["restorableTo"], "2026-10-22T03:00:02Z");
+
+        let bodies = created(&cluster, "mysql/mysql", time("2026-09-01T12:30:15.5Z")).await;
+        let copy = of_kind(&bodies, "MySQLCluster");
+        let restore = &copy["spec"]["restore"];
+        assert_eq!(restore["restorePoint"], "2026-09-01T12:30:15Z");
+        assert_eq!(restore["jobConfig"]["bucketConfig"]["bucketName"], "b");
+        assert_eq!(
+            copy["metadata"]["annotations"]["zeabur.com/restored-time"],
+            "2026-09-01T12:30:15Z"
+        );
+
+        let late = time("2026-10-22T03:00:03Z");
+        let (status, body) = draft(&cluster, "mysql/mysql", late, "copy").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+
+    #[tokio::test]
+    async fn mysql_restores_to_a_time_from_the_place_its_backups_went_to_then() {
+        let bucket = |bodies: &[Value]| {
+            of_kind(bodies, "MySQLCluster")["spec"]["restore"]["jobConfig"]["bucketConfig"]
+                ["bucketName"]
+                .clone()
+        };
+        for (at, place) in [
+            ("2026-09-01T12:00:00Z", "old"),
+            ("2026-10-21T03:00:00Z", "old"),
+            ("2026-10-22T03:00:02Z", "b"),
+        ] {
+            let cluster = mysql_backed_up("old");
+            let bodies = created(&cluster, "mysql/mysql", time(at)).await;
+            assert_eq!(bucket(&bodies), place, "{at}");
+        }
+
+        // The Job of the old place's last backup ran until 03:01:00, and its dump is from some time
+        // before that.
+        for at in ["2026-10-21T03:00:30Z", "2026-10-21T12:00:00Z"] {
+            let cluster = mysql_backed_up("old");
+            let (status, problem) = draft(&cluster, "mysql/mysql", time(at), "copy").await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+            assert_eq!(problem["summary"]["key"], "database.archiveGap", "{at}");
+        }
+    }
+
+    /// The Job's condition only counts its attempts. The log is what `moco-backup restore` of
+    /// MOCO 0.39.0 writes.
+    #[tokio::test]
+    async fn a_failed_mysql_restore_says_why_from_the_log_of_its_job() {
+        let owned = |name: &str, uid: &str, owner: Value| {
+            json!({"name": name, "namespace": "shop", "uid": uid,
+                   "creationTimestamp": "2026-10-26T09:00:00Z", "ownerReferences": [owner],
+                   "labels": {"batch.kubernetes.io/job-name": "moco-restore-copy"}})
+        };
+        let job = json!({"apiVersion": "batch/v1", "kind": "Job",
+            "metadata": owned("moco-restore-copy", "u-job", json!({
+                "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster", "name": "copy",
+                "uid": "u-copy", "controller": true})),
+            "spec": {"template": {"spec": {"containers": []}}},
+            "status": {"failed": 1, "conditions": [{"type": "Failed", "status": "True",
+                "reason": "BackoffLimitExceeded",
+                "message": "Job has reached the specified backoff limit"}]}});
+        let pod = json!({
+            "metadata": owned("moco-restore-copy-x", "u-pod", json!({
+                "apiVersion": "batch/v1", "kind": "Job", "name": "moco-restore-copy",
+                "uid": "u-job", "controller": true})),
+            "status": {"phase": "Failed"}});
+        let copy = json!({"apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
+            "metadata": {"name": "copy", "namespace": "shop", "uid": "u-copy",
+                "creationTimestamp": "2026-10-26T08:59:00Z",
+                "annotations": {"zeabur.com/restored-from": "mysql",
+                                "zeabur.com/restored-time": "2026-09-01T12:00:00Z"}},
+            "spec": {"replicas": 1, "podTemplate": {"spec": {"containers": []}},
+                     "volumeClaimTemplates": []}});
+        let failed = |log: &str| {
+            let cluster = cluster(&MYSQL_KINDS, json!([copy, job]), &[]);
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects.jobs = vec![serde_json::from_value(job.clone()).unwrap()];
+                objects.pods = vec![serde_json::from_value(pod.clone()).unwrap()];
+                s.logs
+                    .insert("shop/moco-restore-copy-x".to_owned(), log.to_owned());
+            });
+            cluster
+        };
+        let read = async |cluster: &MemoryCluster| {
+            let path = "/api/v1/projects/shop/databases";
+            let (_, list) = send(&app(cluster), "GET", path, None).await;
+            let copy = list["items"][0].clone();
+            assert_eq!(copy["restored"]["stage"], "failed", "{copy}");
+            (
+                copy["restored"]["cause"].clone(),
+                copy["message"].as_str().unwrap().to_owned(),
+            )
+        };
+
+        let (cause, _) = read(&failed(
+            "{\"level\":\"info\",\"logger\":\"restore\",\"msg\":\"waiting for the mysqld to become ready\"}\n\
+             Error: no available backup\nno available backup\n",
+        ))
+        .await;
+        assert_eq!(cause, "noEarlierBackup");
+
+        let refused = "failed to list object keys: AccessDenied";
+        let (cause, message) = read(&failed(&format!("Error: {refused}\n{refused}\n"))).await;
+        assert_eq!(cause, Value::Null);
+        assert!(message.ends_with(refused), "{message}");
+
+        // Someone who may not read logs still sees that it failed.
+        let hidden = failed("Error: no available backup\n");
+        hidden.update(|s| {
+            s.forbidden_in_namespaces.insert("pods/log".to_owned());
+        });
+        let (cause, message) = read(&hidden).await;
+        assert_eq!(cause, Value::Null);
+        assert!(message.ends_with("backoff limit"), "{message}");
     }
 
     fn mariadb(account: &str) -> MemoryCluster {

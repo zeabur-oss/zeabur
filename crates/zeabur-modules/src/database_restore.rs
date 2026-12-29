@@ -35,7 +35,7 @@ pub struct StoredBackup {
 pub enum Start {
     /// A backup.
     Backup(StoredBackup),
-    /// A time, for an engine that archives its log.
+    /// A time in the archived log of PostgreSQL.
     Time(Timestamp),
 }
 
@@ -100,12 +100,12 @@ impl Point {
         }
     }
 
-    /// The point `time`, to the second, of a database whose backups stand as `standing`.
+    /// The point `time`, to the second, of `database`, whose backups stand as `standing`.
     ///
     /// # Errors
     ///
     /// When the times it can be restored to do not include `time`.
-    pub fn at(standing: &Standing, time: Timestamp) -> Result<Self, NoPoint> {
+    pub fn at(database: &Database, standing: &Standing, time: Timestamp) -> Result<Self, NoPoint> {
         let outside = || NoPoint::OutsideRange(time);
         let second = Timestamp::from_second(time.as_second())
             .ok()
@@ -116,18 +116,27 @@ impl Point {
         {
             return Err(NoPoint::ArchiveGap(gap.complete_from));
         }
-        let (from, to) = standing
-            .any_time_from
-            .zip(standing.restorable_to)
+        let to = standing
+            .restorable_to
+            .filter(|_| standing.any_time)
             .ok_or_else(outside)?;
-        if second < from || time > to {
+        if standing.any_time_from.is_some_and(|from| second < from) || time > to {
             return Err(outside());
         }
-        let time = second;
+        let start = if database.engine == Engine::Mysql {
+            // MOCO looks for the backup before the time itself, in one bucket.
+            Start::Backup(StoredBackup {
+                from: second.to_string(),
+                place: moco::place_at(&database.backups, second).ok_or_else(outside)?,
+                recorded: None,
+            })
+        } else {
+            Start::Time(second)
+        };
         Ok(Self {
-            name: time.to_string(),
-            taken_at: Some(time),
-            start: Start::Time(time),
+            name: second.to_string(),
+            taken_at: Some(second),
+            start,
         })
     }
 }
@@ -254,7 +263,7 @@ pub fn copy(
         (Engine::Mongodb, Start::Backup(backup)) => mongodb(source, name, metadata, backup),
         (Engine::Mysql, Start::Backup(backup)) => mysql(source, namespace, name, metadata, backup),
         (Engine::Mariadb, Start::Backup(backup)) => mariadb(source, name, metadata, backup),
-        // Zeabur does not back Dragonfly up, and only PostgreSQL restores to a time.
+        // Zeabur does not back Dragonfly up, and only PostgreSQL starts from its archived log.
         (Engine::Dragonfly, _) | (_, Start::Time(_)) => Ok(Copy::default()),
     }
 }

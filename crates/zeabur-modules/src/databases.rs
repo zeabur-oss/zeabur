@@ -493,12 +493,14 @@ pub struct ArchiveFailure {
 /// The times a new database can recover to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryWindow {
-    /// The earliest time: when the oldest backup in the store finished.
-    pub earliest_at: Timestamp,
+    /// The earliest time: when the oldest backup in the store finished. `None` when the operator
+    /// does not say which backups the store still has.
+    pub earliest_at: Option<Timestamp>,
     /// The newest time is this many seconds before now: the archive may not hold the most
     /// recent writes yet.
     pub lag_seconds: u64,
-    /// When archiving began to fail: the newest time is counted from then, not from now.
+    /// When the log in the store ends, such as when archiving began to fail: the newest time is
+    /// counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
     /// The first event after `earliest_at` that can leave a gap in the log.
     pub archive_break: Option<ArchiveBreak>,
@@ -529,6 +531,9 @@ pub enum ArchiveBreakReason {
     /// The backup schedule or where the backups go was edited: while backups are off, nothing is
     /// archived, and what was archived in another place is not in this one.
     ScheduleChanged,
+    /// Backups went to another place: the log from the last backup in the old place to the first in
+    /// the new one is in neither with a backup to start from.
+    NewPlace,
 }
 
 /// How far a restore into a new database is.
@@ -570,6 +575,15 @@ pub struct RestoreFailure {
     pub again: Option<StoredJson>,
 }
 
+/// A reason a restore failed that a person can act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseRestoreCause)]
+pub enum RestoreCause {
+    /// The bucket has no backup from `takenAt` or before.
+    NoEarlierBackup,
+}
+
 /// The backup a database was made from, as Zeabur noted it on the object when it planned the
 /// restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -587,6 +601,9 @@ pub struct Restored {
     /// (`…/restore/again/plan`): the database is there, and only its restore failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<RestoreFailure>,
+    /// Why the restore failed, when its log says a reason Zeabur knows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<RestoreCause>,
     /// The backup's name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
@@ -965,6 +982,7 @@ pub(crate) fn restored(metadata: &ObjectMeta, state: State, copy: Outcome) -> Op
             _ => RestoreStage::Unknown,
         },
         failure: None,
+        cause: None,
         unread: None,
         backup: annotations.get(RESTORED_BACKUP).cloned(),
         taken_at: annotations.get(RESTORED_TIME).and_then(|t| t.parse().ok()),

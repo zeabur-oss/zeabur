@@ -77,6 +77,7 @@ describe("restore points", () => {
         ...base({}).backups,
         standing: {
           state: "ok",
+          anyTime: true,
           anyTimeFrom: "2026-10-20T03:00:00Z",
           restorableTo: "2026-10-25T11:55:00Z",
           beforeBreakTo: "2026-10-21T09:55:00Z",
@@ -95,12 +96,36 @@ describe("restore points", () => {
     expect(accepts("2026-10-22T03:05:00Z")).toBe(true)
   })
 
+  test("a restore goes back as far as the person asks when nothing says where the backups begin", () => {
+    const standing = { state: "ok", anyTime: true, restorableTo: "2026-10-26T03:00:02Z" } as const
+    const accepts = (at: string, patch: Partial<Database["backups"]["standing"]> = {}) => {
+      const backups = { ...base({}).backups, standing: { ...standing, ...patch } }
+      return insideRange(new Date(at), recoveryRange(base({ backups })))
+    }
+    expect(accepts("2020-01-01T00:00:00Z")).toBe(true)
+    expect(accepts("2026-10-26T03:00:02Z")).toBe(true)
+    expect(accepts("2026-10-26T03:00:03Z")).toBe(false)
+
+    const moved = {
+      beforeBreakTo: "2026-10-24T03:00:41Z",
+      archiveBreak: {
+        reason: "newPlace",
+        at: "2026-10-24T03:00:41Z",
+        completeFrom: "2026-10-25T03:00:41Z",
+      },
+    } as const
+    expect(accepts("2020-01-01T00:00:00Z", moved)).toBe(true)
+    expect(accepts("2026-10-24T12:00:00Z", moved)).toBe(false)
+    expect(accepts("2026-10-25T03:00:41Z", moved)).toBe(true)
+  })
+
   test("a database that archives its log restores to any second of its range, typed in the shown zone", () => {
     const pg = base({
       backups: {
         ...base({}).backups,
         standing: {
           state: "ok",
+          anyTime: true,
           anyTimeFrom: "2026-10-20T03:00:00Z",
           restorableTo: "2026-10-25T11:55:00Z",
         },

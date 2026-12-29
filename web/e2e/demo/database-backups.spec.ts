@@ -148,6 +148,7 @@ test("a backup in an earlier place is restored from there, with the keys of now"
   await page.goto("/projects/lab/databases/mysql/mysql?tab=backups")
   await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
   const form = page.getByRole("dialog", { name: "Restore mysql" })
+  await form.getByRole("button", { name: "A backup", exact: true }).click()
   await expect(form).not.toContainText("mysql-backups-s3")
   await form.getByRole("button", { name: /Restore to/ }).click()
   await expect(page.getByRole("menu").getByRole("group")).toContainText([
@@ -175,7 +176,36 @@ test("each engine offers only what its operator can do", async ({ page }) => {
   await expect(backups(page).getByRole("button", { name: "Back up now" })).toHaveCount(0)
   await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
   await expect(page.getByRole("dialog", { name: "Restore mysql" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Any time" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Any time" })).toBeVisible()
+})
+
+test("a MySQL backup that is no longer listed is restored by its time", async ({ page }) => {
+  await page.goto("/projects/lab/databases/mysql/mysql?tab=backups")
+  await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore mysql" })
+  const when = form.getByRole("textbox", { name: "Restore to when" })
+  const start = form.getByRole("button", { name: "Start restore" })
+  await expect(form).toContainText("The restore fails if no backup is old enough.")
+  await when.fill("2027-01-01T00:00:00")
+  await expect(start).toBeDisabled()
+  await when.fill("2026-09-25T12:30:05")
+  const plan = page.waitForRequest("**/databases/mysql/mysql/restore/plan")
+  await start.click()
+  expect((await plan).postDataJSON().from).toMatchObject({ type: "time" })
+})
+
+test("a MySQL restore without an old enough backup says so and which copy to delete", async ({
+  page,
+}) => {
+  await change(page, "getProjectDatabases", ["lab"], (data) => {
+    const copy = data.items.find((db) => db.name === "mysql-restored-1022")
+    if (copy?.restored) Object.assign(copy.restored, { stage: "failed", cause: "noEarlierBackup" })
+    return data
+  })
+  await page.goto("/projects/lab/databases/mysql/mysql?tab=backups")
+  await expect(page.getByRole("main")).toContainText(
+    "Delete mysql-restored-1022, then restore to a later time.",
+  )
 })
 
 test("a time with missing changes can't be restored, and the times around it can", async ({
@@ -185,6 +215,7 @@ test("a time with missing changes can't be restored, and the times around it can
     const response = await route.fetch()
     const list = (await response.json()) as Schemas.ProjectDatabases
     const standing: Partial<Schemas.DatabaseBackupStanding> = {
+      anyTime: true,
       anyTimeFrom: "2026-10-20T03:00:00Z",
       restorableTo: "2026-10-28T10:00:00Z",
       beforeBreakTo: "2026-10-24T20:00:00Z",
@@ -374,6 +405,7 @@ test.describe("when clocks go back", () => {
         const pg = data.items.find((db) => db.name === "pg")
         if (pg)
           Object.assign(pg.backups.standing, {
+            anyTime: true,
             anyTimeFrom: "2026-11-01T05:15:00Z",
             restorableTo: "2026-11-01T06:45:00Z",
           })

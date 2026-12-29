@@ -30,13 +30,15 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, DynamicObject};
+use zeabur_kube::{Cluster, DynamicObject, LogOptions};
 use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::group_with;
 use zeabur_modules::database_backups::Current;
 use zeabur_modules::database_standing::{Abilities, standing};
-use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS};
-use zeabur_modules::{Read, databases, mariadb_operator, percona_mongodb};
+use zeabur_modules::databases::{
+    Database, DatabaseProvider, Engine, Objects, PROVIDERS, RestoreStage,
+};
+use zeabur_modules::{Read, databases, mariadb_operator, moco, percona_mongodb};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -150,6 +152,7 @@ pub(crate) async fn read(
             add_members(database, &members);
             database.shell = Some(database.terminal());
         }
+        explain_mysql_restores(cluster, project, &mut items, &members).await;
     }
     items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));
     Ok(ProjectDatabases {
@@ -157,6 +160,44 @@ pub(crate) async fn read(
         items,
         errors: unreadable,
     })
+}
+
+/// Reads why each failed MySQL restore failed: only the log of its Job says.
+async fn explain_mysql_restores(
+    cluster: &dyn Cluster,
+    project: &str,
+    items: &mut [Database],
+    members: &Members,
+) {
+    let failed = items.iter_mut().filter(|db| {
+        db.engine == Engine::Mysql
+            && db
+                .restored
+                .as_ref()
+                .is_some_and(|restored| restored.stage == RestoreStage::Failed)
+    });
+    join_all(failed.map(|copy| async move {
+        let job = moco::restore_job(&copy.name);
+        let Some(pod) = copy.pods.iter().find(|pod| {
+            members
+                .pod(&pod.name)
+                .and_then(|pod| pod.metadata.labels.as_ref())
+                .and_then(|labels| labels.get("batch.kubernetes.io/job-name"))
+                .is_some_and(|name| *name == job)
+        }) else {
+            return;
+        };
+        let options = LogOptions {
+            tail_lines: Some(20),
+            limit_bytes: Some(16 * 1024),
+            ..LogOptions::default()
+        };
+        // Without the log the copy keeps the Job's own reason.
+        if let Ok(log) = cluster.pod_logs(project, &pod.name, &options).await {
+            moco::explain_restore(copy, &log);
+        }
+    }))
+    .await;
 }
 
 async fn check_maria_restores(cluster: &dyn Cluster, project: &str, items: &mut [Database]) {
@@ -256,7 +297,7 @@ pub(crate) async fn read_found(
                     let mut database = (provider.database)(project, c, &with)
                         .unwrap_or_else(|error| Database::unreadable(provider, project, c, &error));
                     if let Some(copy) = &mut database.restored
-                        && copy.stage == databases::RestoreStage::Unknown
+                        && copy.stage == RestoreStage::Unknown
                     {
                         copy.unread = with_errors
                             .iter()
