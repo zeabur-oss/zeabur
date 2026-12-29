@@ -109,7 +109,7 @@ describe("restore points", () => {
     const moved = {
       beforeBreakTo: "2026-10-24T03:00:41Z",
       archiveBreak: {
-        reason: "placeChanged",
+        reason: "newPlace",
         at: "2026-10-24T03:00:41Z",
         completeFrom: "2026-10-25T03:00:41Z",
       },

@@ -15150,7 +15150,7 @@ components:
       enum:
       - primaryChanged
       - scheduleChanged
-      - placeChanged
+      - newPlace
     DatabaseArchiveFailure:
       type: object
       description: Why a database cannot archive its write-ahead log.

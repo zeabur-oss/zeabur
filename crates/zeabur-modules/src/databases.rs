@@ -533,7 +533,7 @@ pub enum ArchiveBreakReason {
     ScheduleChanged,
     /// Backups went to another place: the log from the last backup in the old place to the first in
     /// the new one is in neither with a backup to start from.
-    PlaceChanged,
+    NewPlace,
 }
 
 /// How far a restore into a new database is.

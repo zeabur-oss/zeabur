@@ -414,8 +414,10 @@ fn place_changed(runs: &[Run]) -> Option<ArchiveBreak> {
         .map(|((after, _), (before, _))| (*before, *after));
     let (newest_before, after) = changes.next()?;
     Some(ArchiveBreak {
-        reason: ArchiveBreakReason::PlaceChanged,
-        at: changes.last().map_or(newest_before, |(before, _)| before),
+        reason: ArchiveBreakReason::NewPlace,
+        at: changes
+            .next_back()
+            .map_or(newest_before, |(before, _)| before),
         complete_from: Some(after),
     })
 }
@@ -431,7 +433,7 @@ pub(crate) fn place_at(backups: &Backups, time: Timestamp) -> Option<Location> {
     };
     stored()
         .find(|(at, _)| *at <= time)
-        .or_else(|| stored().last())
+        .or_else(|| stored().next_back())
         .map(|(_, place)| place.clone())
         .or_else(|| {
             let store = backups.store.as_ref()?;

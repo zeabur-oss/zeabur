@@ -4719,7 +4719,7 @@ export const zhTW: Messages = {
     `${at}${latinEnd(at)}換過主要副本，那段時間無法還原。選擇之前或之後的時間。`,
   "restore.db.scheduleChanged": (at) =>
     `${at}${latinEnd(at)}改過備份設定，那段時間無法還原。選擇之前或之後的時間。`,
-  "restore.db.placeChanged": (at) =>
+  "restore.db.newPlace": (at) =>
     `${at}${latinEnd(at)}之後，備份換了存放位置，到下一次備份為止的時間無法還原。選擇之前或之後的時間。`,
   "restore.db.noEarlierBackup": (name, at) =>
     `存放位置裡沒有${latinStart(at)}${at}${latinEnd(at)}以前的備份。刪除 ${name}，再還原到更晚的時間。`,

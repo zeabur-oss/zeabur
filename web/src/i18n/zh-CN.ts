@@ -4708,7 +4708,7 @@ export const zhCN: Messages = {
     `${at}${latinEnd(at)}切换过主副本，那段时间无法还原。请选择之前或之后的时间。`,
   "restore.db.scheduleChanged": (at) =>
     `${at}${latinEnd(at)}改过备份配置，那段时间无法还原。请选择之前或之后的时间。`,
-  "restore.db.placeChanged": (at) =>
+  "restore.db.newPlace": (at) =>
     `${at}${latinEnd(at)}之后，备份换了存放位置，到下一次备份为止的时间无法还原。请选择之前或之后的时间。`,
   "restore.db.noEarlierBackup": (name, at) =>
     `存放位置里没有${latinStart(at)}${at}${latinEnd(at)}以前的备份。请删除 ${name}，再还原到更晚的时间。`,

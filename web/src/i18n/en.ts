@@ -5207,7 +5207,7 @@ export const en = {
     `The primary replica changed at ${at}, so that period can't be restored. Choose a time before or after it.`,
   "restore.db.scheduleChanged": (at: string) =>
     `The backup settings changed at ${at}, so that period can't be restored. Choose a time before or after it.`,
-  "restore.db.placeChanged": (at: string) =>
+  "restore.db.newPlace": (at: string) =>
     `Backups moved to another storage location after ${at}. The time until the next backup can't be restored. Choose a time before or after it.`,
   "restore.db.noEarlierBackup": (name: string, at: string) =>
     `The storage location has no backup from ${at} or earlier. Delete ${name}, then restore to a later time.`,
