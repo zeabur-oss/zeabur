@@ -1307,25 +1307,28 @@ mod tests {
 
     #[tokio::test]
     async fn the_oldest_backup_tells_whether_an_earlier_key_is_still_needed() {
-        let cluster = with_shop();
         let made = |name: &str, day: u32| {
             let mut made = backup(name, "Completed");
             made.data["status"]["startTimestamp"] = json!(format!("2026-12-{day:02}T03:00:00Z"));
             made
         };
-        cluster.update(|s| {
-            s.dynamic
-                .extend((2..20).map(|day| made(&format!("later-{day}"), day)));
-        });
-        let _velero = backup_store(&cluster).await;
-        let app = app(&cluster);
         let deleted = "/api/v1/cluster/backups/deleted-projects";
-        let (_, found) = send(&app, "GET", deleted, None).await;
-        assert_eq!(found["otherKey"], false, "{found}");
-        cluster.update(|s| s.dynamic.push(made("earlier-1", 1)));
-        let (_, found) = send(&app, "GET", deleted, None).await;
-        assert_eq!(found["otherKey"], true, "{found}");
-        assert_eq!(found["errors"], json!([]), "{found}");
+        // The oldest is among those searched for deleted projects, or older than them.
+        for later in [1, 18] {
+            let cluster = with_shop();
+            cluster.update(|s| {
+                s.dynamic
+                    .extend((2..2 + later).map(|day| made(&format!("later-{day}"), day)));
+            });
+            let _velero = backup_store(&cluster).await;
+            let app = app(&cluster);
+            let (_, found) = send(&app, "GET", deleted, None).await;
+            assert_eq!(found["otherKey"], false, "{found}");
+            cluster.update(|s| s.dynamic.push(made("earlier-1", 1)));
+            let (_, found) = send(&app, "GET", deleted, None).await;
+            assert_eq!(found["otherKey"], true, "{found}");
+            assert_eq!(found["errors"], json!([]), "{found}");
+        }
     }
 
     #[tokio::test]
