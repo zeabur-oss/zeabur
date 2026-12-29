@@ -7,7 +7,7 @@ import { FormField, NameField } from "@/components/form-field"
 import { PlanDrawer, ReviewForm } from "@/components/plan/plan-drawer"
 import { type PlanAsk, usePlanStep } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { useI18n, useT } from "@/i18n"
+import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { timeZoneChoice } from "@/lib/stores"
 import { inputInstants, inputTime, timeOfInput, utcOffset } from "@/model/database-restore"
@@ -261,6 +261,24 @@ function WhenField({
   )
 }
 
+/** What the form says about `range`, whose start may not be known. */
+function rangeWords(t: Translate, locale: Locale, range: { from?: Date; to: Date }) {
+  const day = (at: Date) => formatDayTime(at.toISOString(), locale)
+  const to = day(range.to)
+  if (!range.from)
+    return {
+      hint: t("restore.rangeUpTo", to),
+      outside: t("restore.outsideUpTo", to),
+      use: t("restore.otherRangeUpTo", to),
+    }
+  const from = day(range.from)
+  return {
+    hint: t("restore.range", from, to),
+    outside: t("restore.outside", from, to),
+    use: t("restore.otherRange", from, to),
+  }
+}
+
 /** A time in the zone the page shows times in, to the second. */
 function TimeField({
   time,
@@ -280,20 +298,14 @@ function TimeField({
     time && range.earlier && time <= range.earlier.to
       ? [range.earlier, range]
       : [range, range.earlier]
-  const day = (at: Date) => formatDayTime(at.toISOString(), locale)
-  const from = current.from && day(current.from)
-  const to = day(current.to)
+  const words = rangeWords(t, locale, current)
   const outside = !insideRange(time, range)
   return (
     <>
       <FormField
         label={t("restore.when")}
-        hint={
-          outside ? undefined : from ? t("restore.range", from, to) : t("restore.rangeUpTo", to)
-        }
-        errors={
-          outside ? [from ? t("restore.outside", from, to) : t("restore.outsideUpTo", to)] : []
-        }
+        hint={outside ? undefined : words.hint}
+        errors={outside ? [words.outside] : []}
       >
         <Input
           size="sm"
@@ -332,9 +344,7 @@ function TimeField({
           className="self-start"
           onClick={() => onTime(wholeSecond(other.to))}
         >
-          {other.from
-            ? t("restore.otherRange", day(other.from), day(other.to))
-            : t("restore.otherRangeUpTo", day(other.to))}
+          {rangeWords(t, locale, other).use}
         </Button>
       ) : null}
     </>

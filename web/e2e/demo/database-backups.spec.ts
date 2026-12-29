@@ -175,7 +175,42 @@ test("each engine offers only what its operator can do", async ({ page }) => {
   await expect(backups(page).getByRole("button", { name: "Back up now" })).toHaveCount(0)
   await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
   await expect(page.getByRole("dialog", { name: "Restore mysql" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Any time" })).toBeVisible()
+
+  await page.goto("/projects/lab/databases/mariadb/maria?tab=backups")
+  await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+  await expect(page.getByRole("dialog", { name: "Restore maria" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Any time" })).toHaveCount(0)
+})
+
+test("a MySQL backup that is no longer listed is restored by its time", async ({ page }) => {
+  await page.goto("/projects/lab/databases/mysql/mysql?tab=backups")
+  await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore mysql" })
+  const when = form.getByRole("textbox", { name: "Restore to when" })
+  const start = form.getByRole("button", { name: "Start restore" })
+  await expect(form).toContainText("The restore fails if no backup is old enough.")
+  await when.fill("2027-01-01T00:00:00")
+  await expect(start).toBeDisabled()
+  await when.fill("2026-09-25T12:30:05")
+  const plan = page.waitForRequest("**/databases/mysql/mysql/restore/plan")
+  await start.click()
+  expect((await plan).postDataJSON().from).toMatchObject({ type: "time" })
+  await expect(page.getByRole("dialog", { name: /^Restore mysql to a new database/ })).toBeVisible()
+})
+
+test("a MySQL restore without an old enough backup says so and which copy to delete", async ({
+  page,
+}) => {
+  await change(page, "getProjectDatabases", ["lab"], (data) => {
+    const copy = data.items.find((db) => db.name === "mysql-restored-1022")
+    if (copy?.restored) Object.assign(copy.restored, { stage: "failed", cause: "noEarlierBackup" })
+    return data
+  })
+  await page.goto("/projects/lab/databases/mysql/mysql?tab=backups")
+  await expect(page.getByRole("main")).toContainText(
+    "Delete mysql-restored-1022, then restore to a later time.",
+  )
 })
 
 test("a time with missing changes can't be restored, and the times around it can", async ({
