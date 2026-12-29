@@ -5,7 +5,7 @@
 //! empty config blob and a manifest that names both. The manifest gets a tag, so that a registry
 //! which removes untagged manifests keeps it [oci-push]. The registry checks the layer's digest.
 //!
-//! Zeabur keeps nothing between two chunks: the client holds the [`Session`]. Zeabur reads a chunk
+//! Zeabur keeps nothing between two chunks: the client holds the `Session`. Zeabur reads a chunk
 //! whole before it sends it, because zot drops the upload when a chunk breaks off [zot-patch]. A
 //! chunk is small, so this memory is bounded.
 //!

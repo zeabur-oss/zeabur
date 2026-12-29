@@ -124,6 +124,12 @@ Open the object storage's **Files** tab, or click **Browse files** in a bucket's
 - Files open, move, copy and rename as in the [Files tab of a service](../configure/logs-terminal.mdx#browse-files), with the same keys and menus. S3 has no folders of its own, so a folder can be created and deleted, but not renamed, moved, copied or downloaded.
 - Text up to 1 MB can be viewed and edited, and PNG, JPEG, GIF, WebP and AVIF images up to 1 MB can be viewed. Download other files.
 - Drop files on the list to upload them. Files larger than 5 MiB are sent in parts. If the connection drops, only the part that failed is sent again. Keep the page open until the upload finishes. When a name is already in use, you choose to skip the file, keep both, or replace the existing one.
+- If the browser crashes during an upload, the parts it already sent keep taking up space. To delete them, run this command with your project and object storage in place of `shop` and `files`. It deletes every upload that began more than 24 hours ago and never finished, including those of your applications.
+
+  ```bash
+  printf 'lock\ns3.clean.uploads -timeAgo=24h\nunlock\n' |
+    kubectl -n shop exec -i files-master-0 -- weed shell
+  ```
 - If a copy, move or rename is unconfirmed, keep the original, refresh the list and compare both files before retrying.
 - A folder shows 1,000 files at a time. Click **Load more** to read the rest. The search looks only at the files already loaded.
 - **Delete** in a folder's menu first counts the files in it, then deletes all of them.
