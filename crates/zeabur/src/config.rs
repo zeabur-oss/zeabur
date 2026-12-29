@@ -261,6 +261,7 @@ impl Args {
         settings.public_url = Some(public_url.as_str().to_owned());
         settings.identity.issuer = Some(issuer.to_string());
         settings.identity.project_roles = self.member_roles;
+        settings.identity.client_id.clone_from(&self.client_id);
         settings.update_check = self.update_check && !zeabur_telemetry::do_not_track();
         settings.catalog_url = catalog_url(&self.catalog_url)?;
         settings.template_fetch = self.template_fetch;

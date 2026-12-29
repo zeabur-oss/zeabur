@@ -13,6 +13,7 @@ interface Schema {
   pattern?: string
   minimum?: number
   maximum?: number
+  maxItems?: number
   default?: unknown
 }
 
@@ -23,13 +24,22 @@ const spec = Bun.YAML.parse(readFileSync(input, "utf8")) as {
 }
 
 /** Every unsigned integer has `minimum: 0`; only a higher one is a rule. */
-function rule({ maxLength, minLength, pattern, minimum, maximum, default: fallback }: Schema) {
+function rule({
+  maxLength,
+  minLength,
+  pattern,
+  minimum,
+  maximum,
+  maxItems,
+  default: fallback,
+}: Schema) {
   const found = {
     maxLength,
     minLength,
     pattern,
     minimum: minimum === 0 ? undefined : minimum,
     maximum,
+    maxItems,
     default: fallback,
   }
   const kept = Object.entries(found).filter(([, value]) => value !== undefined)

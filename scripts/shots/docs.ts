@@ -149,6 +149,36 @@ test.describe(() => {
     await shot({ clip: dialog })
   })
 })
+// Apps that members sign in to (docs/zh-TW/cluster/connected-apps.mdx).
+test("connected-apps-list", async ({ page, shot }) => {
+  await page.goto("/members/apps", { waitUntil: "networkidle" })
+  await expect(page.locator("main section li").first()).toBeVisible()
+  await shot({ clip: "main" })
+})
+test.describe(() => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/members/apps", { waitUntil: "networkidle" })
+    await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
+    await page.locator(`${dialog} input[data-slot="input"]`).first().fill("Outline")
+    await page
+      .locator(`${dialog} input[inputmode="url"]`)
+      .first()
+      .fill("https://wiki.example.com/auth/oidc.callback")
+  })
+  test("connected-app-form", async ({ page, shot }) => {
+    await expect(page.locator(dialog)).toBeVisible()
+    await shot({ clip: dialog })
+  })
+  test("connected-app-values", async ({ page, shot }) => {
+    await page.locator(footerButton).click()
+    await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+    await page.locator(footerButton).click()
+    const values = `${dialog} [data-slot="copy-input"] input`
+    await expect(page.locator(values).first()).toBeVisible()
+    // The client ID and the secret are new on every run.
+    await shot({ clip: dialog, blank: values })
+  })
+})
 test("members-reset", async ({ page, shot }) => {
   await page.goto("/members", { waitUntil: "networkidle" })
   await page.locator("main button", { hasText: "Carol Lin" }).click()

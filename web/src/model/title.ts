@@ -58,6 +58,7 @@ const own: Record<Place["route"], Parts> = {
   "/account": (t) => [t("settings.title")],
   "/members": (t) => [t("shell.members")],
   "/members/tokens": (t) => [t("apiTokens.title"), t("shell.members")],
+  "/members/apps": (t) => [t("apps.title"), t("shell.members")],
 }
 
 /** The words that name the page, most specific first. */

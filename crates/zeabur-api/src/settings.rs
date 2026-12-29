@@ -231,7 +231,7 @@ pub struct BuildSettings {
 /// Where Zeabur Identity keeps its people, and the address its setup links open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentitySettings {
-    /// The namespace of its `User`, `Credential`, `Invitation` and `Grant` objects.
+    /// The namespace of its `User`, `Credential`, `Invitation`, `Grant` and `OAuthClient` objects.
     pub namespace: String,
     /// Its issuer URL (`https://identity.example.com`), which setup links start with; `None`
     /// where the server was not started with one, and the Identity Deployment's is read instead.
@@ -239,6 +239,8 @@ pub struct IdentitySettings {
     /// Whether the chart's member roles are installed, so members can be given Developer or
     /// Viewer in chosen projects (see [`crate::members::access`]).
     pub project_roles: bool,
+    /// The client ID Zeabur signs in with, whose `OAuthClient` nobody changes here.
+    pub client_id: String,
 }
 
 impl Default for IdentitySettings {
@@ -247,6 +249,7 @@ impl Default for IdentitySettings {
             namespace: crate::members::DEFAULT_NAMESPACE.to_owned(),
             issuer: None,
             project_roles: false,
+            client_id: "zeabur".to_owned(),
         }
     }
 }

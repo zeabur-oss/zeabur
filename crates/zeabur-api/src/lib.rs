@@ -380,6 +380,7 @@ macro_rules! handlers {
             account::client_address,
             members::handlers::list,
             members::handlers::head,
+            members::apps::list,
             members::plan::plan,
             members::plan::apply,
             members::handlers::revoke_invitation,

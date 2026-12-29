@@ -28,6 +28,7 @@ pub(crate) enum IdentityKind {
     Credential,
     Invitation,
     Grant,
+    OAuthClient,
 }
 
 impl IdentityKind {
@@ -37,6 +38,7 @@ impl IdentityKind {
             Self::Credential => "Credential",
             Self::Invitation => "Invitation",
             Self::Grant => "Grant",
+            Self::OAuthClient => "OAuthClient",
         }
     }
 
@@ -46,6 +48,7 @@ impl IdentityKind {
             Self::Credential => "credentials",
             Self::Invitation => "invitations",
             Self::Grant => "grants",
+            Self::OAuthClient => "oauthclients",
         }
     }
 

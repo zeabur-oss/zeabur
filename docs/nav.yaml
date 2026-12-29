@@ -18,7 +18,7 @@
   pages: [projects, service-settings, restart-rollback, image-updates, variables, domains, dns, dns-load-balancing, networking, ip-limits, maintenance, volumes, logs-terminal, objects-yaml, delete-project]
 - group: cluster
   label: Operate the cluster
-  pages: [server-permissions, settings, members, github-app, notifications, backups, nodes, components, external-secrets, s3-destinations, diagnosis]
+  pages: [server-permissions, settings, members, connected-apps, github-app, notifications, backups, nodes, components, external-secrets, s3-destinations, diagnosis]
 - group: reference
   label: Reference
   pages: [zeaburctl, permissions, api-tokens, architecture, releases, security, telemetry]

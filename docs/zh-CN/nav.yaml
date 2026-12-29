@@ -55,6 +55,7 @@
     server-permissions: 服务器自身的权限
     settings: 调整集群名称、域名和用量历史
     members: 邀请成员并分配项目权限
+    connected-apps: 让成员登录你的应用
     github-app: 用 GitHub App 部署私有仓库
     notifications: 将集群告警发送到通知渠道
     backups: 备份集群并从备份还原

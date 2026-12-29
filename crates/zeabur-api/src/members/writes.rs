@@ -170,7 +170,7 @@ where
     Ok(())
 }
 
-fn managed() -> BTreeMap<String, String> {
+pub(crate) fn managed() -> BTreeMap<String, String> {
     BTreeMap::from([(
         "app.kubernetes.io/managed-by".to_owned(),
         "zeabur".to_owned(),

@@ -82,6 +82,7 @@ use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
+use crate::members::apps;
 use crate::projects::{deploy_keys, snapshot, templates};
 use crate::sealing as token;
 use crate::settings::Settings;
@@ -388,7 +389,7 @@ async fn compute_any(
     candidate: Option<&release_store::Candidate>,
 ) -> Result<Plan, ApiError> {
     made::refuse_unknown_roots(request)?;
-    match class_of(&request.changes).map_err(plan_problem)? {
+    let plan = match class_of(&request.changes).map_err(plan_problem)? {
         PlanClass::DebugContainer | PlanClass::ClusterTools => {
             terminal::compute(planner, cluster, project, request, now).await
         }
@@ -432,7 +433,11 @@ async fn compute_any(
         PlanClass::Objects => {
             compute(cluster, project, request, resume, now, read_at, settings).await
         }
+    }?;
+    for object in &plan.objects {
+        apps::refuse_write(&settings.identity, project, &object.target)?;
     }
+    Ok(plan)
 }
 
 /// Computes the writes a change needs and returns them; writes nothing.
@@ -696,6 +701,9 @@ async fn apply_writes(
     }
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
+    for write in &writes {
+        apps::refuse_write(&state.settings.identity, project, &write.target)?;
+    }
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &changes, &mut writes).await?;
     super::volume_restores::check_restores(cluster.as_ref(), project, &writes, (state.clock)())

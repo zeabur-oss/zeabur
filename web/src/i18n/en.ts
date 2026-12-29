@@ -2530,6 +2530,76 @@ export const en = {
   "apiTokens.shown.kubeconfig": "kubeconfig",
   "apiTokens.shown.ca": "CA certificate",
   "apiTokens.docs": "Use the token with kubectl or curl",
+  "apps.title": "Connected apps",
+  "apps.about": "Apps that members can sign in to",
+  "apps.none": "No apps connected yet",
+  "apps.connect": "Connect app",
+  "apps.connectTitle": "Connect an app",
+  "apps.everyone":
+    "Every member can sign in to this app. Limit what they can do in the app itself.",
+  "apps.usedByZeabur": "Used by Zeabur",
+  "apps.onComputer": "on a person's computer",
+  "apps.name": "App name",
+  "apps.nameHint": "Members see this name when they sign in.",
+  "apps.nameNeeded": "Enter a name of up to 128 characters.",
+  "apps.where": "Where does the app run?",
+  "apps.whereHint": "You can't change this later.",
+  "apps.kind.server": "On a server",
+  "apps.kind.serverHint": "The app gets a secret, as Grafana and Argo CD need.",
+  "apps.kind.device": "In a browser or on a device",
+  "apps.kind.deviceHint":
+    "The app gets no secret, because anyone who uses it could read the secret.",
+  "apps.addresses": "Sign-in addresses",
+  "apps.addressesHint": "Called redirect URI or callback URL in the app's settings.",
+  "apps.address": (n: number) => `Sign-in address ${n}`,
+  "apps.addressNeeded": "Enter the address the app returns to after sign-in.",
+  "apps.addAddress": "Add address",
+  "apps.removeAddress": (address: string) => `Remove ${address}`,
+  "apps.noAddress": "None. People sign in to it with a code.",
+  "apps.clusterAccess": "Can act on the cluster",
+  "apps.clusterAccessHint":
+    "The app can do everything that each person who signs in can do, administrators included.",
+  "apps.otherAudiencesHint":
+    "This app also gets tokens for other services, so you can't change this here.",
+  "apps.otherAudiences": "Other services it can access",
+  "apps.homeUrl": "Home page address",
+  "apps.homeUrlOptional": "Home page address (optional)",
+  "apps.homeUrlHint": "The sign-in page links to it, and anyone who opens that page can see it.",
+  "apps.edit": "Edit",
+  "apps.editTitle": (name: string) => `Edit ${name}`,
+  "apps.saved": (name: string) => `Saved ${name}`,
+  "apps.plan.clusterAccess": (name: string) =>
+    `${name} can act on the cluster. When an administrator signs in, it has all their permissions.`,
+  "apps.plan.noClusterAccess": (name: string) =>
+    `New sign-ins no longer let ${name} act on the cluster. People already signed in may keep access for a while.`,
+  "apps.plan.name": (from: string, to: string) => `Renames ${from} to ${to}.`,
+  "apps.plan.addAddress": (address: string) => `Sign-in can return to ${address}.`,
+  "apps.plan.removeAddress": (address: string) => `Sign-in can no longer return to ${address}.`,
+  "apps.plan.homeUrl": (address: string) => `Sets the home page address to ${address}.`,
+  "apps.plan.noHomeUrl": "Removes the home page address.",
+  "apps.secret": "Client secret",
+  "apps.secretHint": "Lost the secret? Replace it with a new one.",
+  "apps.replace": "Replace secret",
+  "apps.replaceTitle": (name: string) => `Replace the secret of ${name}?`,
+  "apps.replaceConsequence": (name: string) =>
+    `The old secret stops working at once. No one can sign in to ${name} until it has the new one.`,
+  "apps.disconnect": "Disconnect",
+  "apps.disconnectHint": "After this, members can't sign in to it with Zeabur.",
+  "apps.disconnectTitle": (name: string) => `Disconnect ${name}?`,
+  "apps.disconnectConsequence": (name: string) =>
+    `Members can no longer sign in to ${name} with Zeabur.`,
+  "apps.disconnectStays": (name: string) =>
+    `${name} and its data stay. People already signed in may keep access for a while.`,
+  "apps.disconnected": (name: string) => `Disconnected ${name}`,
+  "apps.shown.connected": (name: string) => `${name} is connected`,
+  "apps.shown.replaced": (name: string) => `New secret for ${name}`,
+  "apps.shown.lead": (name: string) => `Copy these into the sign-in settings of ${name}.`,
+  "apps.shown.once": "The secret is shown only once.",
+  "apps.shown.notCopied":
+    "You haven't copied the secret yet. After you close this, you can only replace it.",
+  "apps.shown.issuer": "Issuer URL",
+  "apps.shown.clientId": "Client ID",
+  "apps.shown.copy": (what: string) => `Copy ${what}`,
   "tokenRights.title": "Permissions that differ from the roles",
   "tokenRights.cluster": "the whole cluster",
   "tokenRights.see": "view services and their status",
@@ -5968,7 +6038,7 @@ export const en = {
   "link.anyone": (name: string) =>
     `Anyone who has the link can sign in as ${name}. Send it only to them.`,
   "members.title": "Members",
-  "members.tabs": "Members and API tokens",
+  "members.tabs": "Pages of Members",
   "members.everyone": "the members",
   "members.invite": "Invite member",
   "members.denied":
@@ -6100,6 +6170,20 @@ export const en = {
   "sentence.apiTokens.taken": () => "There is already an API token with that name",
   "sentence.apiTokens.noProjectRoles": () => "Member roles weren't enabled at installation",
   "sentence.apiTokens.noProjectRoles.fix": () => "Install the chart with memberRoles.enabled=true.",
+  "sentence.apps.usedByZeabur": () =>
+    "Zeabur needs this app to sign people in, so you can't change it here",
+  "sentence.apps.usedByZeabur.fix": () => "Change it with the values of the Zeabur OSS chart.",
+  "sentence.apps.otherAudiences": () =>
+    "This app also gets tokens for other services, so you can't change its cluster access here",
+  "sentence.apps.otherAudiences.fix": () =>
+    "Change spec.audiences of its OAuthClient, then the app's own settings.",
+  "sentence.apps.address.wildcard": () => "An address can't contain *. Enter each one in full.",
+  "sentence.apps.address.https": () =>
+    "Start the address with https://. http:// works only for 127.0.0.1 and [::1].",
+  "sentence.apps.address.written": (p: P) => `Write this address as ${p.address}`,
+  "sentence.apps.address.invalid": () =>
+    "Enter a complete address, such as https://app.example.com/callback.",
+  "sentence.apps.homeUrl": () => "Enter a complete address that starts with https://.",
   "sentence.members.resetSelf": () => "You can't reset your own account",
   "sentence.members.resetSelf.fix": () =>
     "Add a passkey from your account instead, or ask another admin.",

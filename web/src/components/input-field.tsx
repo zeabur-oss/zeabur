@@ -240,18 +240,28 @@ export function SwitchField({
   description,
   checked,
   errors = [],
+  disabled,
   onChange,
 }: {
   label: ReactNode
   description?: string
   checked: boolean
   errors?: string[]
+  /** Why it cannot change goes in the description. */
+  disabled?: boolean
   onChange: (on: boolean) => void
 }) {
   const id = useId()
   return (
     <div className="flex items-start gap-2.5">
-      <Switch id={id} size="sm" checked={checked} onCheckedChange={onChange} className="mt-0.5" />
+      <Switch
+        id={id}
+        size="sm"
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        className="mt-0.5"
+      />
       <div className="flex min-w-0 flex-col gap-0.5">
         <Label htmlFor={id}>{label}</Label>
         {description ? (

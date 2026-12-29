@@ -55,6 +55,7 @@
     server-permissions: 伺服器自己的權限
     settings: 調整叢集名稱、網域與用量歷史
     members: 邀請成員並分配專案權限
+    connected-apps: 讓成員登入你的應用程式
     github-app: 用 GitHub App 部署私有儲存庫
     notifications: 把叢集警示送到通知管道
     backups: 備份叢集並從備份還原

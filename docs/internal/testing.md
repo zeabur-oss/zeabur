@@ -63,6 +63,7 @@ In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):
 | `signin.spec.ts` | the first admin enrols a passkey and signs in; a terminal asks for the passkey again |
 | `roles.spec.ts` | an admin invites a Developer and a Viewer, who each see what their role allows |
 | `account.spec.ts` | a member manages their passkeys |
+| `connected-apps.spec.ts` | an app with a secret signs a person in through Zeabur Identity, and no longer does once it is disconnected |
 | `terminal.spec.ts` | a person cannot reach another person's tools pod |
 | `usage.spec.ts` | a Viewer who may not list every pod is told it needs more rights |
 | `image.spec.ts` | deploying an image and deleting it leaves none of what it made |

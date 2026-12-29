@@ -1,0 +1,112 @@
+---
+title: 让成员登录你的应用
+description: 连接 Grafana、Argo CD 等应用，成员就能用登录 Zeabur 开源版的通行密钥登录。
+---
+
+成员登录 Zeabur 开源版的方式，也能用来登录你的其他应用，不用再记一个密码。在**成员**页连接应用后，把三个值复制到它的登录设置就完成了。只要应用支持 OpenID Connect（OIDC）就能连接，例如 Grafana 和 Argo CD。
+
+## 开始之前
+
+- 你是管理员。只有管理员能看到**已连接的应用**标签页。
+- 你能修改应用的登录设置。
+- 你知道应用登录后返回的地址，应用的文档通常称为 redirect URI 或 callback URL。Grafana 的是 `https://<Grafana 的地址>/login/generic_oauth`。
+
+## 连接应用
+
+<Steps>
+<Step>
+
+### 填写表单
+
+打开**成员**，切换到**已连接的应用**标签页，点击**连接应用**。
+
+![连接应用的表单：名称、在哪里运行，以及登录后返回的地址](../images/shots/connected-app-form.avif)
+
+| 字段 | 填什么 |
+| --- | --- |
+| **应用名称** | 成员登录时看到的名称。 |
+| **应用在哪里运行？** | 有自己后端的网站选**在服务器上**，例如 Grafana，会生成密钥。桌面应用或没有后端的网页选**在浏览器或用户的设备上**，不会生成密钥。之后无法更改。 |
+| **登录后返回的地址** | 填写完整的地址，不能用 `*`。应用有多个地址时，每个都要添加。只有 `127.0.0.1` 和 `[::1]` 可以用 `http://`。 |
+| **可以操作集群** | 大部分应用不用打开。只有像 Headlamp 这样，会以登录者的身份调用 Kubernetes API 的应用才需要。打开后，登录的人能做的事，应用都能做；管理员登录时，就是整个集群。 |
+| **首页地址** | 选填。登录页会链接到这个地址，任何打开登录页的人都能看到。 |
+
+所有成员都能登录已连接的应用。要限制他们能做什么，请使用应用自己的角色设置。
+
+</Step>
+<Step>
+
+### 把值复制到应用
+
+点击**检查变更**，确认地址后点击**连接应用**。把 **Issuer URL**、**客户端 ID** 和**客户端密钥**复制到应用的登录设置。
+
+![连接后显示的 Issuer URL、客户端 ID 和客户端密钥，旁边都有复制按钮](../images/shots/connected-app-values.avif)
+
+密钥只会显示这一次。丢失时可以[更换密钥](#更换密钥)。
+
+以 Grafana 为例，设置如下：
+
+```ini
+[server]
+root_url = https://grafana.example.com/
+
+[auth.generic_oauth]
+enabled = true
+name = Zeabur
+client_id = grafana-8f3a1c2b
+client_secret = <客户端密钥>
+scopes = openid profile
+auth_url = https://identity.example.com/authorize
+token_url = https://identity.example.com/token
+api_url = https://identity.example.com/userinfo
+use_pkce = true
+login_attribute_path = preferred_username
+email_attribute_path = preferred_username
+```
+
+Grafana 必须有电子邮件地址，但 Zeabur Identity 没有这项数据，所以这里用用户名代替。
+
+</Step>
+<Step>
+
+### 登录试试
+
+用无痕窗口打开应用并登录。浏览器会前往你平时登录 Zeabur 开源版的页面，登录后再回到应用。
+
+</Step>
+</Steps>
+
+## 修改应用
+
+点击应用就能看到它的设置，再点击**编辑**。名称、地址，以及能否操作集群都可以修改，客户端 ID 和密钥不会改变。
+
+![已连接的应用标签页：每个应用的地址，以及能否操作集群](../images/shots/connected-apps-list.avif)
+
+关闭**可以操作集群**后，已经登录的人可能还能继续使用一段时间。
+
+**Zeabur 使用的应用**负责登录 Zeabur 开源版和 `kubectl`，不能在这里修改。
+
+## 更换密钥
+
+点击应用，再点击**更换密钥**。旧密钥会立即失效，把新密钥填入应用之前，没有人能登录。已经登录的人可能需要重新登录。
+
+## 断开连接
+
+点击应用，再点击**断开连接**。成员无法再用 Zeabur 登录，应用和其中的数据都会保留。已经登录的人可能还能继续使用一段时间。
+
+断开之前，先确认你有其他方式登录这个应用，例如它自己的管理员账号。
+
+## 遇到问题
+
+| 看到的情况 | 怎么处理 |
+| --- | --- |
+| 登录页不接受返回的地址 | 对比应用发送的地址和**登录后返回的地址**，两者要完全相同，包括结尾的 `/`。 |
+| 应用提示密钥错误 | 点击**更换密钥**，把新密钥填入应用。 |
+| 应用无法验证 ID token 的签名 | 应用可能只支持 RS256。运行下面的命令，再重新登录。 |
+| 成员登录后什么都不能做 | 在应用里给这位成员角色。 |
+
+```sh
+kubectl -n zeabur-identity patch oauthclient <客户端 ID> --type merge \
+  -p '{"spec":{"idTokenSigningAlg":"RS256"}}'
+```
+
+已连接的应用是 `zeabur-identity` 这个 Namespace 里的 `OAuthClient` 对象。要用命令创建或放进 Git 管理，见 Zeabur Identity 的[注册客户端](https://oss.zeabur.com/docs/identity/users/clients)。

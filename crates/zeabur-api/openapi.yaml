@@ -2343,6 +2343,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/members/apps:
+    get:
+      tags:
+      - members
+      summary: The apps that members can sign in to with Zeabur.
+      operationId: listConnectedApps
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectedAppsView"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/members/invitations/{name}":
     delete:
       tags:
@@ -9003,6 +9030,26 @@ components:
           items:
             $ref: "#/components/schemas/ProjectGrant"
           description: Its roles in projects.
+    AppCredentials:
+      type: object
+      description: What to enter in an app, shown once.
+      required:
+      - clientId
+      properties:
+        clientId:
+          type: string
+          description: Its client ID.
+        secret:
+          type:
+          - string
+          - "null"
+          description: Its new secret, for an app on a server.
+    AppKind:
+      type: string
+      description: Where an app that members sign in to runs.
+      enum:
+      - server
+      - device
     Applied:
       type: object
       description: One object an apply wrote.
@@ -14335,6 +14382,74 @@ components:
         id:
           type: string
           description: "`cluster/config-reload`."
+    ConnectedAppView:
+      type: object
+      description: One app that members can sign in to.
+      required:
+      - clientId
+      - name
+      - kind
+      - addresses
+      - clusterAccess
+      - otherAudiences
+      - usedByZeabur
+      properties:
+        addresses:
+          type: array
+          items:
+            type: string
+          description: >-
+            The addresses a sign-in may return to. Empty for an app that signs in with a
+            code only.
+        clientId:
+          type: string
+          description: Its client ID.
+        clusterAccess:
+          type: boolean
+          description: Whether it can act on the cluster as each person who signs in.
+        homeUrl:
+          type:
+          - string
+          - "null"
+          description: Where people open it.
+        kind:
+          $ref: "#/components/schemas/AppKind"
+          description: Where it runs.
+        name:
+          type: string
+          description: Its name, or its client ID when it has none.
+        otherAudiences:
+          type: array
+          items:
+            type: string
+          description: |-
+            The other services it can get tokens for. With any, its cluster access does not change
+            here: it must then name one service in each request.
+        usedByZeabur:
+          type: boolean
+          description: Whether Zeabur or kubectl signs in with it, so it does not change here.
+    ConnectedAppsView:
+      type: object
+      description: The apps that members can sign in to.
+      required:
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The apps that could not be read, and why.
+        issuer:
+          type:
+          - string
+          - "null"
+          description: Zeabur Identity's address, which each app needs; absent when it is not known.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConnectedAppView"
+          description: The apps by name, those that Zeabur uses last.
     Connection:
       type: object
       description: |-
@@ -20516,6 +20631,11 @@ components:
       type: object
       description: What an applied member plan made.
       properties:
+        app:
+          oneOf:
+          - $ref: "#/components/schemas/AppCredentials"
+            description: "For a connected app, or one with a new secret: what to enter in the app."
+          - type: "null"
         issued:
           oneOf:
           - $ref: "#/components/schemas/IssuedTokenView"
@@ -20703,6 +20823,101 @@ components:
             type: string
             enum:
             - deleteToken
+      - type: object
+        description: |-
+          Connect an app, so that members can sign in to it: its `OAuthClient`, with a client ID
+          made from its name, and a secret when it runs on a server.
+        required:
+        - name
+        - kind
+        - addresses
+        - op
+        properties:
+          addresses:
+            type: array
+            items:
+              type: string
+            description: The addresses a sign-in may return to (redirect URIs), compared exactly.
+            maxItems: 16
+          clusterAccess:
+            type: boolean
+            description: Whether it can act on the cluster as each person who signs in.
+          homeUrl:
+            type:
+            - string
+            - "null"
+            description: Where people open it. Anyone who opens the sign-in page can see it.
+          kind:
+            $ref: "#/components/schemas/AppKind"
+            description: Where it runs. This cannot change later.
+          name:
+            type: string
+            description: Its name, which members see when they sign in.
+            maxLength: 128
+          op:
+            type: string
+            enum:
+            - connectApp
+      - type: object
+        description: "Change an app: all of these replace what it has."
+        required:
+        - clientId
+        - name
+        - addresses
+        - clusterAccess
+        - op
+        properties:
+          addresses:
+            type: array
+            items:
+              type: string
+            description: The addresses a sign-in may return to; none for an app that uses no address.
+            maxItems: 16
+          clientId:
+            type: string
+            description: The app.
+          clusterAccess:
+            type: boolean
+            description: Whether it can act on the cluster as each person who signs in.
+          homeUrl:
+            type:
+            - string
+            - "null"
+            description: Where people open it.
+          name:
+            type: string
+            description: Its name.
+            maxLength: 128
+          op:
+            type: string
+            enum:
+            - editApp
+      - type: object
+        description: Give an app on a server another secret. The one it has stops working at once.
+        required:
+        - clientId
+        - op
+        properties:
+          clientId:
+            type: string
+            description: The app.
+          op:
+            type: string
+            enum:
+            - replaceAppSecret
+      - type: object
+        description: "Disconnect an app: members can no longer sign in to it with Zeabur."
+        required:
+        - clientId
+        - op
+        properties:
+          clientId:
+            type: string
+            description: The app.
+          op:
+            type: string
+            enum:
+            - disconnectApp
       description: A change to the members, as a person asks for it.
     MemberPlan:
       type: object

@@ -28,6 +28,13 @@ export const tokenRightsQuery = (name: string) =>
     queryFn: async ({ signal }) => await zeabur.getTokenRights(name, { signal }),
   })
 
+/** The apps members can sign in to, for cluster administrators. Under `members`, so a change of one
+ * reads it again. */
+export const connectedAppsQuery = queryOptions({
+  queryKey: ["members", "apps"],
+  queryFn: async ({ signal }) => await zeabur.listConnectedApps({ signal }),
+})
+
 export function refreshMembers() {
   void queryClient.invalidateQueries({ queryKey: ["members"] })
 }

@@ -1,0 +1,112 @@
+---
+title: Let members sign in to your apps
+description: Connect apps such as Grafana and Argo CD, so members sign in to them with the same passkey they use for Zeabur OSS.
+---
+
+Members can sign in to your other apps the way they sign in to Zeabur OSS, without another password. You connect the app once on **Members**, then copy three values into its sign-in settings. It works with any app that supports OpenID Connect (OIDC), such as Grafana and Argo CD.
+
+## Before you begin
+
+- You're an admin. Only admins see the **Connected apps** tab.
+- You can change the app's sign-in settings.
+- You know the app's sign-in address. Its documentation calls this the redirect URI or callback URL. For Grafana, it's `https://<your Grafana address>/login/generic_oauth`.
+
+## Connect an app
+
+<Steps>
+<Step>
+
+### Fill in the form
+
+Open **Members**, choose the **Connected apps** tab, and click **Connect app**.
+
+![The form for a new app: its name, where it runs, and its sign-in address](../images/shots/connected-app-form.avif)
+
+| Field | What to enter |
+| --- | --- |
+| **App name** | The name members see when they sign in. |
+| **Where does the app run?** | **On a server** for a web app with its own backend, such as Grafana. It gets a secret. **In a browser or on a device** for a desktop app or a page without a backend. It gets no secret. You can't change this later. |
+| **Sign-in addresses** | The complete address, without `*`. If people reach the app at several addresses, add each one. `http://` works only for `127.0.0.1` and `[::1]`. |
+| **Can act on the cluster** | Leave this off for most apps. Turn it on only when the app calls the Kubernetes API as the person who signed in, such as Headlamp. The app can then do everything that person can do, and with an admin that's everything in the cluster. |
+| **Home page address** | Optional. The sign-in page links to it, and anyone who opens that page can see it. |
+
+Every member can sign in to a connected app. To limit what they can do there, use the app's own roles.
+
+</Step>
+<Step>
+
+### Copy the values into the app
+
+Click **Review changes**, check the addresses, and click **Connect app**. Copy the **Issuer URL**, the **Client ID**, and the **Client secret** into the app's sign-in settings.
+
+![The connected app's Issuer URL, Client ID and Client secret, each with a copy button](../images/shots/connected-app-values.avif)
+
+The secret is shown only once. If you lose it, [replace it](#replace-a-secret).
+
+For Grafana, the settings look like this:
+
+```ini
+[server]
+root_url = https://grafana.example.com/
+
+[auth.generic_oauth]
+enabled = true
+name = Zeabur
+client_id = grafana-8f3a1c2b
+client_secret = <client secret>
+scopes = openid profile
+auth_url = https://identity.example.com/authorize
+token_url = https://identity.example.com/token
+api_url = https://identity.example.com/userinfo
+use_pkce = true
+login_attribute_path = preferred_username
+email_attribute_path = preferred_username
+```
+
+Grafana requires an email address and Zeabur Identity doesn't store one, so this uses the username instead.
+
+</Step>
+<Step>
+
+### Try it
+
+Open the app in a private window and sign in. You're sent to the page where you usually sign in to Zeabur OSS, then back to the app, signed in.
+
+</Step>
+</Steps>
+
+## Change an app
+
+Click the app to see its values, then click **Edit**. You can change its name, its addresses, and whether it can act on the cluster. The client ID and the secret stay the same.
+
+![The Connected apps tab: each app's address and whether it can act on the cluster](../images/shots/connected-apps-list.avif)
+
+After you turn off **Can act on the cluster**, people already signed in to the app may keep access for a while.
+
+The apps under **Used by Zeabur** sign people in to Zeabur OSS and `kubectl`, so they can't be changed here.
+
+## Replace a secret
+
+Click the app, then click **Replace secret**. The old secret stops working at once, and no one can sign in to the app until you enter the new one in its settings. People already signed in may need to sign in again.
+
+## Disconnect an app
+
+Click the app, then click **Disconnect**. Members can no longer sign in to it with Zeabur. The app and its data stay. People already signed in may keep access for a while.
+
+Before you disconnect an app, make sure you have another way to sign in to it, such as its own admin account.
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| The sign-in page refuses the redirect address | Compare the address the app sends with **Sign-in addresses**. They must match exactly, including `/` at the end. |
+| The app says the client secret is wrong | Click **Replace secret** and enter the new one in the app. |
+| The app can't verify the ID token's signature | The app may support only RS256. Run the command below, then sign in again. |
+| Someone signs in but can't do anything in the app | Give them a role in the app itself. |
+
+```sh
+kubectl -n zeabur-identity patch oauthclient <client ID> --type merge \
+  -p '{"spec":{"idTokenSigningAlg":"RS256"}}'
+```
+
+A connected app is an `OAuthClient` object in the `zeabur-identity` namespace. To create one from the command line or keep it in Git, see [Register clients](https://oss.zeabur.com/docs/identity/users/clients) in the Zeabur Identity docs.
