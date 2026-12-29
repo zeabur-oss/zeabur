@@ -216,7 +216,7 @@ kubectl -n blog-restored patch cronjob <name> -p '{"spec":{"suspend":false}}'
 
 Velero stores Kubernetes objects in backups as they are, secrets included. Secret values are only base64-encoded, which anyone can decode. When you install Velero from Zeabur Catalog, it generates a random 32-character key: `key` in the secret `velero-backup-key`, in the `velero` namespace. The backup location sets `customerKeyEncryptionSecret: velero-backup-key/key`, and the storage service uses this key to encrypt every object, including object lists and secrets (SSE-C).
 
-When you add a backup location under **Cluster** → **Backups**, Zeabur OSS also sets `customerKeyEncryptionSecret`. If `velero-backup-key` doesn't exist, Zeabur OSS creates it. Existing keys stay unchanged. Existing backup locations also stay unchanged, and older backups that didn't use a key remain readable.
+When you add a backup location under **Cluster** → **Backups**, Zeabur OSS also sets `customerKeyEncryptionSecret`. If `velero-backup-key` doesn't exist, Zeabur OSS creates it. Existing keys stay unchanged. Existing backup locations also stay unchanged. If you add the key to one yourself, older backups may need [another step](#restore-a-backup-made-without-a-key).
 
 SSE-C sends the key to the storage service with every request. The service encrypts the data before storing it, so the endpoint must use HTTPS. SeaweedFS, AWS S3, Cloudflare R2, and Backblaze B2 support SSE-C. MinIO accepts it only over HTTPS. Storage services that don't support SSE-C reject the upload, and the backup fails.
 
@@ -245,6 +245,22 @@ Open **Velero** under **Cluster** → **Components** and paste a new key into **
 Older backups can only be read with the key they were made with, so keep the old key until they expire. To restore one, put the old key back first, then change to the new key again after the restore.
 
 While Velero has another key, a restore from an older backup doesn't start, and the review says that the backup was made with another key. If the bucket holds backups that Velero can't list with the current key, **History** says how many there are and names the newest.
+
+### Restore a backup made without a key
+
+After you add a key to a backup location, SeaweedFS still reads backups made without one. MinIO refuses them, and the restore fails with `The encryption parameters are not applicable to this object`. Take the key out of the backup location first:
+
+```sh
+kubectl -n velero patch backupstoragelocation default --type merge \
+  -p '{"spec":{"config":{"customerKeyEncryptionSecret":null}}}'
+```
+
+Restore the backup, then put the key back. Backups made in between aren't encrypted.
+
+```sh
+kubectl -n velero patch backupstoragelocation default --type merge \
+  -p '{"spec":{"config":{"customerKeyEncryptionSecret":"velero-backup-key/key"}}}'
+```
 
 ### If you copy volume files with Velero
 

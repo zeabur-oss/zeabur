@@ -1399,6 +1399,15 @@ mod tests {
         assert_eq!(found["unread"][0]["otherKey"], true, "{found}");
         assert_eq!(found["unread"].get(1), None, "{found}");
 
+        // Only the start of a very long log is read.
+        cluster.update(|s| {
+            let log = s.logs.get_mut("velero/velero-0").unwrap();
+            log.push_str(&"level=info msg=\"Backing up item\"\n".repeat(1 << 18));
+        });
+        let (_, found) = send(&app, "GET", url, None).await;
+        assert_eq!(found["unread"][0]["name"], "zeabur-0", "{found}");
+        assert_eq!(found["errors"][0]["code"], 503, "{found}");
+
         cluster.update(|s| {
             s.forbidden_in_namespaces.insert("pods/log".to_owned());
         });

@@ -11,7 +11,7 @@ import { useOpenComponent } from "@/components/component-installs"
 import { gateOf, type Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { RefusedKinds, Unusable } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { isNotInstalled, isRefused } from "@/lib/status"
 import {
@@ -265,6 +265,7 @@ function Installed({
             </p>
           ) : null}
           <RefusedKinds errors={data.errors} />
+          <Unusable errors={data.errors} />
         </CauseCard>
       )}
       {denied.length > 0 ? (

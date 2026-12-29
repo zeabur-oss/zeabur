@@ -399,6 +399,7 @@ fn log_params(options: &LogOptions, follow: bool) -> LogParams {
         tail_lines: options.tail_lines,
         limit_bytes: options.limit_bytes,
         since_seconds: options.since_seconds,
+        since_time: options.since_time,
         previous: options.previous,
         timestamps: options.timestamps,
         ..LogParams::default()

@@ -36,8 +36,8 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Pod, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
+use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, LogOptions, ResourceRef};
 use zeabur_model::adapters::selector;
 use zeabur_model::kernel::s3::is_ca_bundle;
@@ -1037,7 +1037,7 @@ async fn read_velero(
         .or_else(|| schedules.error())
         .or_else(|| backups.error());
     let (unread, log_error) =
-        unread_in_buckets(cluster, &servers, &locations.objects, &backups, now).await;
+        unread_in_buckets(cluster, &servers, &locations.objects, &backups).await;
     let verdict = missing.map_or_else(
         || Verdict::read(&readable_locations, &readable_schedules, &listed).with(&unread),
         |error| Verdict::unknown(error.clone()),
@@ -1108,22 +1108,22 @@ fn available(deployment: &Deployment) -> bool {
     })
 }
 
-/// How long before the end of a location's last sync its errors are looked for, in seconds. Velero
-/// records only when a sync ended. A first sync that imports many backups is the slow one: the
-/// next one takes seconds, and logs each backup that it cannot read again.
-const SYNC_TAKES: i64 = 600;
-/// The most bytes read of the server's log.
-const SYNC_LOG_BYTES: i64 = 2 << 20;
+/// How long before the end of a location's last sync its errors are looked for: Velero records only
+/// when a sync ended. Only a sync that imports many backups takes longer, and the next one logs
+/// each backup that it cannot read again.
+const SYNC_TAKES: SignedDuration = SignedDuration::from_secs(30);
+/// The most bytes read of the server's log. It is a few kilobytes, unless a backup runs at the same
+/// time: Velero logs each object of it.
+const SYNC_LOG_BYTES: i64 = 8 << 20;
 
 /// The backups in the buckets of `locations` that Velero's last syncs could not read, and why
-/// the log of Velero's `servers` was not read. Nothing when `backups` were refused: a backup that
-/// Velero read since would be among them.
+/// the log of Velero's `servers` was not read, or not to its end. Nothing when `backups` were
+/// refused: a backup that Velero read since would be among them.
 async fn unread_in_buckets(
     cluster: &dyn Cluster,
     servers: &[Deployment],
     locations: &[BackupStorageLocation],
     backups: &Parsed<VeleroBackup>,
-    now: Timestamp,
 ) -> (Vec<UnreadBackup>, Option<Status>) {
     let synced = |l: &BackupStorageLocation| Some(l.status.as_ref()?.last_synced_time.as_ref()?.0);
     let oldest = locations.iter().filter_map(synced).min();
@@ -1131,7 +1131,7 @@ async fn unread_in_buckets(
         return (Vec::new(), None);
     };
     let options = LogOptions {
-        since_seconds: Some(now.duration_since(oldest).as_secs().max(0) + SYNC_TAKES),
+        since_time: Some(oldest - SYNC_TAKES),
         limit_bytes: Some(SYNC_LOG_BYTES),
         ..LogOptions::default()
     };
@@ -1149,7 +1149,15 @@ async fn unread_in_buckets(
         .iter()
         .flat_map(|location| unread_backups(&log, location, &listed))
         .collect();
-    (found, None)
+    let cut = i64::try_from(log.len()).is_ok_and(|read| read >= SYNC_LOG_BYTES);
+    let error = cut.then(|| {
+        Status::new(
+            503,
+            "ServiceUnavailable",
+            "Velero's log is too long to look for backups that it could not read.",
+        )
+    });
+    (found, error)
 }
 
 /// The part `options` ask for of the log of a running pod of `servers`; empty without one.

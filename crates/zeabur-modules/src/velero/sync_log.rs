@@ -118,10 +118,11 @@ pub fn unread_backups(
 mod tests {
     use super::*;
 
-    const TEXT: &str = r#"time="2026-12-29T03:00:01Z" level=info msg="Found 2 backups in the backup location that do not exist in the cluster and need to be synced" backupLocation=velero/default controller=backup-sync logSource="pkg/controller/backup_sync_controller.go:138"
-time="2026-12-29T03:00:01Z" level=error msg="Error checking backup exist from backup store" backup=zeabur-1 backupLocation=velero/default controller=backup-sync error="rpc error: code = Unknown desc = operation error S3: HeadObject, https response error StatusCode: 403, RequestID: \"7\", HostID: , api error Forbidden: Forbidden" error.file="/go/src/velero-plugin-for-aws/object_store.go:483" logSource="pkg/controller/backup_sync_controller.go:150"
-time="2026-12-29T03:00:01Z" level=error msg="Error getting backup metadata from backup store" backup=zeabur-2 backupLocation=velero/default controller=backup-sync error="rpc error: code = Unavailable desc = timeout" logSource="pkg/controller/backup_sync_controller.go:160"
-time="2026-12-29T03:00:01Z" level=error msg="Error checking backup exist from backup store" backup=other-1 backupLocation=velero/other controller=backup-sync error="StatusCode: 403"
+    /// From Velero v1.18.2 with its AWS plugin v1.14.5: `zeabur-1` was made with another key, in
+    /// `SeaweedFS` 4.59, and `zeabur-2` without a key, in `MinIO` 2025-05-24.
+    const TEXT: &str = r#"time="2026-12-29T07:07:18Z" level=error msg="Error checking backup exist from backup store" backup=zeabur-1 backupLocation=velero/default controller=backup-sync error="rpc error: code = Unknown desc = operation error S3: HeadObject, https response error StatusCode: 403, RequestID: 18F5A7650695A5F7F2F0E5E7, HostID: , api error Forbidden: Forbidden" error.file="/go/src/github.com/vmware-tanzu/velero/pkg/controller/backup_sync_controller.go:153" error.function="github.com/vmware-tanzu/velero/pkg/controller.(*backupSyncReconciler).Reconcile" logSource="pkg/controller/backup_sync_controller.go:153"
+time="2026-12-29T07:07:18Z" level=error msg="Error checking backup exist from backup store" backup=zeabur-2 backupLocation=velero/default controller=backup-sync error="rpc error: code = Unknown desc = operation error S3: HeadObject, https response error StatusCode: 400, RequestID: 18F5A7B8D8E2A77B, HostID: dd9025bab4ad464b049177c95eb6ebf374d3b3fd1af9251148b658df7ac2e3e8, api error BadRequest: Bad Request" error.file="/go/src/github.com/vmware-tanzu/velero/pkg/controller/backup_sync_controller.go:153" error.function="github.com/vmware-tanzu/velero/pkg/controller.(*backupSyncReconciler).Reconcile" logSource="pkg/controller/backup_sync_controller.go:153"
+time="2026-12-29T07:07:18Z" level=error msg="Error checking backup exist from backup store" backup=other-1 backupLocation=velero/other controller=backup-sync error="StatusCode: 403"
 "#;
     const JSON: &str = r#"{"backup":"zeabur-1","backupLocation":"velero/default","error.message":"api error StatusCode: 403","level":"error","msg":"Error checking backup exist from backup store","time":"2026-12-29T03:00:01Z"}"#;
 
@@ -167,7 +168,11 @@ time="2026-12-29T03:00:01Z" level=error msg="Error checking backup exist from ba
     #[test]
     fn the_reason_is_what_velero_wrote() {
         let backups = unread_backups(TEXT, &location(None), &BTreeSet::new());
-        assert!(backups[0].reason.contains("RequestID: \"7\""));
+        assert!(
+            backups[0]
+                .reason
+                .starts_with("rpc error: code = Unknown desc = operation error S3")
+        );
         assert!(backups[0].reason.ends_with("Forbidden: Forbidden"));
     }
 }
