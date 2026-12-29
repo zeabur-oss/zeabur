@@ -39,6 +39,23 @@ mod tests {
         asked_with: Vec<String>,
     }
 
+    impl Registry {
+        /// As zot does: a chunk begins where the last one ended.
+        fn take_chunk(&mut self, session: &str, range: &str, bytes: Vec<u8>) -> StatusCode {
+            let (from, to) = range.split_once('-').unwrap();
+            let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
+            assert_eq!(to + 1 - from, bytes.len());
+            match self.sessions.get_mut(session) {
+                None => StatusCode::NOT_FOUND,
+                Some(held) if held.len() != from => StatusCode::RANGE_NOT_SATISFIABLE,
+                Some(held) => {
+                    held.extend(bytes);
+                    StatusCode::ACCEPTED
+                }
+            }
+        }
+    }
+
     type Shared = Arc<Mutex<Registry>>;
 
     fn heard(registry: &Shared) -> Vec<String> {
@@ -100,28 +117,21 @@ mod tests {
                 }
                 answer
             }
-            // As zot does: a chunk begins where the last one ended.
             "PATCH" => {
                 let range = parts.headers[header::CONTENT_RANGE].to_str().unwrap();
-                let (from, to) = range.split_once('-').unwrap();
-                let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
-                assert_eq!(to + 1 - from, bytes.len());
-                let Some(held) = registry.sessions.get_mut(&last) else {
-                    return StatusCode::NOT_FOUND.into_response();
-                };
-                if held.len() != from {
-                    return StatusCode::RANGE_NOT_SATISFIABLE.into_response();
-                }
-                held.extend(bytes);
-                if std::mem::take(&mut registry.loses_an_answer) {
+                let taken = registry.take_chunk(&last, range, bytes);
+                if taken == StatusCode::ACCEPTED && std::mem::take(&mut registry.loses_an_answer) {
                     return Response::new(Body::from_stream(futures_util::stream::once(async {
                         Err::<bytes::Bytes, _>(std::io::Error::other("registry closed"))
                     })));
                 }
-                located(&last)
+                let mut answer = located(&last);
+                *answer.status_mut() = taken;
+                answer
             }
-            "GET" => match registry.sessions.get(&last) {
-                Some(held) => {
+            "GET" => registry.sessions.get(&last).map_or_else(
+                || StatusCode::NOT_FOUND.into_response(),
+                |held| {
                     let range = format!("0-{}", held.len().saturating_sub(1));
                     let mut answer = located(&last);
                     *answer.status_mut() = StatusCode::NO_CONTENT;
@@ -129,9 +139,8 @@ mod tests {
                         .headers_mut()
                         .insert(header::RANGE, range.parse().unwrap());
                     answer
-                }
-                None => StatusCode::NOT_FOUND.into_response(),
-            },
+                },
+            ),
             "PUT" if path.contains("/manifests/") => {
                 let digest = digest(&bytes);
                 let manifest: Value = serde_json::from_slice(&bytes).unwrap();

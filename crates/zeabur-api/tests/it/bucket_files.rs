@@ -361,7 +361,7 @@ mod tests {
             let text = String::from_utf8_lossy(body);
             let wanted: Vec<_> = tags_in(&text);
             let held_tags: Vec<_> = parts.values().map(|part| tag_of(part)).collect();
-            if wanted != held_tags || !parts.keys().copied().eq(1..=parts.len() as u16) {
+            if wanted != held_tags || !parts.keys().map(|n| usize::from(*n)).eq(1..=parts.len()) {
                 return error(StatusCode::BAD_REQUEST, "InvalidPart");
             }
             let parts = held.uploads.remove(id).unwrap();
@@ -929,6 +929,7 @@ mod tests {
             let store = held.lock().unwrap();
             assert_eq!(store.objects["notes.txt"].0, b"first");
             assert!(store.uploads.is_empty(), "no parts are left");
+            drop(store);
         }
 
         let (status, problem) = start(&app, "notes.txt", false).await;
@@ -1160,6 +1161,7 @@ mod tests {
             let store = held.lock().unwrap();
             assert_eq!(store.uploads.keys().collect::<Vec<_>>(), [&other]);
             assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+            drop(store);
         }
         let (status, problem) = complete(&app, "docs/readme.txt", &upload, &etags, true).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");

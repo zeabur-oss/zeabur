@@ -225,7 +225,7 @@ struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    fn new(method: Method, url: &'a str) -> Self {
+    const fn new(method: Method, url: &'a str) -> Self {
         Self {
             method,
             url,
