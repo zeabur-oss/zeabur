@@ -33,6 +33,7 @@ const data = (
   locations: { items: [] },
   schedules: { items: [] },
   backups: { items: [] },
+  unread: [],
   restores: { items: [] },
   errors: [],
   providers: [],
@@ -158,6 +159,23 @@ describe("the first line", () => {
     expect(nextStep(paused, causeOf(paused, [], true))).toBe("addSchedule")
     const good = data("ok")
     expect(nextStep(good, causeOf(good, [], true))).toBeUndefined()
+  })
+
+  test("backups that need another key are not all well, and Velero takes the key", () => {
+    const unread = (otherKey: boolean) =>
+      data("unread", {
+        unread: [{ name: "zeabur-1", location: "default", otherKey, reason: "StatusCode: 403" }],
+      })
+    for (const cause of [causeOf(unread(true), [], true), causeOf(data("ok"), [], true, true)]) {
+      expect(cause).toMatchObject({ kind: "otherKey", tone: "warn" })
+      expect(nextStep(unread(true), cause)).toBe("openVelero")
+    }
+    const other = causeOf(unread(false), [], true)
+    expect(other).toMatchObject({ kind: "unread", tone: "warn" })
+    expect(nextStep(unread(false), other)).toBeUndefined()
+    expect(causeOf(data("failed"), [], true, true).kind).toBe("failed")
+    const rows = projectRows([project("shop", { targets: [failing] })], [])
+    expect(causeOf(unread(true), rows, true).kind).toBe("data")
   })
 
   test("a project without data whose schedule could not be read is not called safe", () => {

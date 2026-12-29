@@ -246,6 +246,9 @@ pub struct BackupStorageLocationStatus {
     /// When Velero last checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_validation_time: Option<Time>,
+    /// When Velero last finished looking for backups in the bucket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_synced_time: Option<Time>,
     /// What Velero says of the last check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,

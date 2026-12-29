@@ -1104,6 +1104,8 @@ pub struct LogOptions {
     pub limit_bytes: Option<i64>,
     /// Only lines newer than this many seconds.
     pub since_seconds: Option<i64>,
+    /// Only lines from this time on, in the node's clock; not with `since_seconds`.
+    pub since_time: Option<k8s_openapi::jiff::Timestamp>,
     /// The previous instance of the container (after a restart).
     pub previous: bool,
     /// Prefix each line with its RFC 3339 timestamp.

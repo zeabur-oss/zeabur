@@ -111,10 +111,32 @@ export function History({
           )}
         </Container>
       )}
+      <Unlisted backups={data.unread} />
       {all ? <Older entries={entries} total={data.totalBackups ?? 0} /> : null}
       {opened ? <Details entry={opened} onClose={() => setOpened(undefined)} /> : null}
     </section>
   )
+}
+
+/** The backups in the bucket that the list can't hold, as Velero can't read them. */
+function Unlisted({ backups }: { backups: Schemas.UnreadBackup[] }) {
+  const t = useT()
+  const groups = [backups.filter((b) => b.otherKey), backups.filter((b) => !b.otherKey)]
+  return groups.map((group) => {
+    // Velero's names end in the time.
+    const newest = group.toSorted((a, b) => (a.name < b.name ? 1 : -1))[0]
+    if (!newest) return null
+    return (
+      <div key={String(newest.otherKey)} className="flex flex-col gap-1">
+        <p className="type-meta text-secondary">
+          {newest.otherKey
+            ? t("clusterBackups.history.otherKey", group.length, newest.name)
+            : t("clusterBackups.history.unread", group.length, newest.name)}
+        </p>
+        {newest.otherKey ? null : <VeleroSaid said={newest.reason} />}
+      </div>
+    )
+  })
 }
 
 const nameOf = (entry: HistoryEntry) =>
@@ -329,7 +351,10 @@ function RestoreFacts({ restore }: { restore: Restore }) {
 function Original({ entry }: { entry: HistoryEntry }) {
   const item = entry.type === "backup" ? entry.backup : entry.restore
   const said = item.error ? reasonOf(item.error) : item.reason
-  if (!said) return null
+  return said ? <VeleroSaid said={said} /> : null
+}
+
+function VeleroSaid({ said }: { said: string }) {
   return (
     <p className="type-mono wrap-anywhere text-secondary" translate="no" lang="en">
       {said}

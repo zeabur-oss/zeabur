@@ -4292,6 +4292,9 @@ export const en = {
     `Couldn't read when ${schedule} runs. The backup history below lists the time of each backup.`,
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
   "clusterBackups.cause.unknown": "Backup status unavailable. See the run history below.",
+  "clusterBackups.cause.otherKey": "Some backups need the backup key they were made with",
+  "clusterBackups.cause.otherKeyFix": "To restore them, put that key back in Velero.",
+  "clusterBackups.cause.unread": "Velero can't read some backups in the bucket",
   "clusterBackups.cause.waiting": "No backup has finished yet",
   "clusterBackups.cause.running": "Backing up",
   "clusterBackups.cause.ok": "Backups are running as planned",
@@ -4328,6 +4331,8 @@ export const en = {
   "clusterBackups.table.findingDeleted": "Looking for deleted projects…",
   "clusterBackups.table.deletedUnread": (reason: string) =>
     `Couldn't look up deleted projects. ${reason}`,
+  "clusterBackups.table.otherKey":
+    "Deleted projects in backups made with another key aren't listed.",
   "clusterBackups.table.searched": (n: number, total: number) =>
     `Searched the latest ${n} of ${total} backups for deleted projects.`,
   "clusterBackups.table.empty": "No projects yet.",
@@ -4384,6 +4389,10 @@ export const en = {
   "clusterBackups.history.domains": (backup: string, into: string) =>
     `Restore of the domains of ${into} from the backup of ${backup}`,
   "clusterBackups.history.more": "Show older entries",
+  "clusterBackups.history.otherKey": (n: number, newest: string) =>
+    `Velero needs the earlier key to list ${plural(n, "more backup", "more backups")} in the bucket. Newest: ${newest}`,
+  "clusterBackups.history.unread": (n: number, newest: string) =>
+    `Velero can't read ${plural(n, "more backup", "more backups")} in the bucket. Newest: ${newest}`,
   "clusterBackups.history.menu": (at: string) => `Actions for ${at}`,
   "clusterBackups.history.details": "Details",
   "clusterBackups.history.restore": "Restore from this backup",
@@ -6354,6 +6363,7 @@ export const en = {
     "Velero's storage location still uses the old settings, and this update would stop your backups. Follow the steps to move it, then update.",
   "sentence.problem.summary.builderAgent": () =>
     "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep it, then update.",
+  "sentence.problem.summary.backupKey": () => "This backup was made with another backup key",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>
@@ -6382,6 +6392,8 @@ export const en = {
   "sentence.problem.summary.refused": () => "This change wasn't sent to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,
+  "sentence.problem.conflict.fix.backupKey": () =>
+    "Under Cluster → Components, open Velero, enter the earlier key in Backup encryption key, then try again.",
   "sentence.problem.github.fix": () =>
     "Try again. If it keeps failing, check that the cluster can reach GitHub.",
   "sentence.problem.summary.githubApiUrl": () => "The GitHub App's api-url must be an https URL.",

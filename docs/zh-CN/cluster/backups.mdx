@@ -216,7 +216,7 @@ kubectl -n blog-restored patch cronjob <名称> -p '{"spec":{"suspend":false}}'
 
 Velero 把 Kubernetes 对象原样放进备份，Secret 也在里面，值只是任何人都能解码的 base64。从 Zeabur Catalog 安装 Velero 时，会在 `velero` Namespace 生成一把 32 个字符的随机密钥，放在 Secret `velero-backup-key` 的 `key`。存放位置配置 `customerKeyEncryptionSecret: velero-backup-key/key`，存储服务用这把密钥加密每个对象，包括对象清单和 Secret（SSE-C）。
 
-在**集群** → **备份**新增存放位置时，Zeabur 开源版也会配置 `customerKeyEncryptionSecret`。`velero-backup-key` 不存在就创建一把，已经有的不会更换。已有的存放位置保持原样，之前没有用密钥的备份仍然读得到。
+在**集群** → **备份**新增存放位置时，Zeabur 开源版也会配置 `customerKeyEncryptionSecret`。`velero-backup-key` 不存在就创建一把，已经有的不会更换。已有的存放位置保持原样。如果自己给它加上密钥，之前没用密钥的备份可能要[多做一步](#还原没用密钥的备份)才能还原。
 
 SSE-C 每次请求都把密钥交给存储服务，由存储服务加密后再保存，所以端点要用 HTTPS。SeaweedFS、AWS S3、Cloudflare R2 和 Backblaze B2 支持 SSE-C，MinIO 只在 HTTPS 下接受。不支持的存储服务会拒绝上传，备份就会失败。
 
@@ -244,6 +244,24 @@ kubectl -n velero get secret velero-backup-key -o jsonpath='{.data.key}' | base6
 
 旧的备份只能用当时的密钥读取，所以旧密钥要留到这些备份过期。要还原旧的备份，先把旧密钥换回来，还原后再换成新的。
 
+还没换回来就还原旧的备份，检查时会说明这份备份用的是另一把密钥，不会开始还原。存储桶里如果有当前密钥读不了、列不出来的备份，**记录**会写明有几份，以及最新的是哪一份。
+
+### 还原没用密钥的备份
+
+给存放位置加上密钥后，SeaweedFS 仍然能读取之前没用密钥的备份。MinIO 会拒绝，还原失败并出现 `The encryption parameters are not applicable to this object`。先把密钥从存放位置去掉：
+
+```sh
+kubectl -n velero patch backupstoragelocation default --type merge \
+  -p '{"spec":{"config":{"customerKeyEncryptionSecret":null}}}'
+```
+
+还原后再把密钥加回来。这段时间的备份不会加密。
+
+```sh
+kubectl -n velero patch backupstoragelocation default --type merge \
+  -p '{"spec":{"config":{"customerKeyEncryptionSecret":"velero-backup-key/key"}}}'
+```
+
 ### 用 Velero 复制卷里的文件
 
 从 Zeabur Catalog 安装的 Velero 没有 node agent，所以不会复制卷里的文件。自己加上 node agent 后，Kopia 用 Secret `velero-repo-credentials` 的 `repository-password` 加密文件。这个 Secret 不存在时，Velero 会用公开的默认密码 `static-passw0rd` 创建。第一次备份前，先用自己的密码创建这个 Secret，并和 `velero-backup-key` 一起另存到集群外。
@@ -264,6 +282,8 @@ Kopia 存储库会一直沿用创建时的密码。如果当时用的是 `static
 
 - **无法访问**：核对存储桶、端点、区域和密钥，并查看存放位置表单里的说明。Velero 自己的消息在它的日志里。
 - 连接成功但备份失败，存储服务拒绝上传：确认存储服务支持 SSE-C，端点也用 HTTPS，见[备份的加密](#备份的加密)。
+- **部分备份要用当时的密钥才能还原**：按[更换密钥](#更换密钥)的步骤把当时的密钥换回 Velero。如果没换过密钥，确认存储桶的访问密钥能读取对象，因为这两种情况存储服务的响应一样。
+- **Velero 无法读取存储桶里的部分备份**：查看**记录**里 Velero 的消息。Velero 每分钟会再试一次。
 - 没有**立即备份**：要先有 Zeabur 开源版创建的定时，而定时要先有存放位置。
 - **还原**无法使用：你不能在 Velero 的 Namespace 创建 Restore。还原时 Velero 用自己的权限写入对象，所以只有管理员能还原，见[权限](../reference/permissions.mdx)。请管理员用管理员账号还原。
 - **有些项目没有备份**：其余的已经保存。用 `velero backup describe <backup> --details` 查看失败的条目，处理后再备份一次。

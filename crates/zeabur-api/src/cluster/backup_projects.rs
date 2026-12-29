@@ -29,6 +29,7 @@ use zeabur_modules::velero::holds::Holds;
 
 use crate::cluster::backup_download;
 use crate::cluster::backups::{VeleroBackups, backup_history, velero_backups, velero_namespace};
+use crate::cluster::object_store::made_with_another_key;
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
@@ -293,6 +294,7 @@ pub(crate) async fn get(
 
 /// The projects only the backups still hold.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct DeletedProjects {
     /// The projects, by name.
     pub items: Vec<DeletedProject>,
@@ -300,6 +302,9 @@ pub struct DeletedProjects {
     pub searched: usize,
     /// How many backups can be restored; older ones than those searched may hold more projects.
     pub total: usize,
+    /// The oldest backup, or one of those searched, was made with another backup key than the
+    /// location has now, so Velero cannot restore it.
+    pub other_key: bool,
     /// Why some of them could not be searched.
     pub errors: Vec<Status>,
 }
@@ -358,15 +363,40 @@ pub(crate) async fn deleted(
         .filter_map(|b| point(&b).map(|p| (b, p)))
         .collect();
     let total = finished.len();
+    // A key is changed for the backups that follow, so the oldest one tells whether any needs the
+    // earlier key. The search below may read nothing of it: it may be older than those searched,
+    // or name its namespaces itself.
+    let oldest = finished.last().map(|(b, _)| b.name.clone());
     let newest: Vec<_> = finished.into_iter().take(SEARCHED).collect();
     let searched = newest.len();
-    let (items, failed) = gone_in(&state, &person, newest, &live).await;
-    let mut errors: Vec<Status> = velero.error.into_iter().chain(failed).collect();
-    errors.dedup();
+    let (gone, oldest) = tokio::join!(gone_in(&state, &person, newest, &live), async {
+        match &oldest {
+            Some(name) => backup_download::resource_list(&state, cluster, name)
+                .await
+                .err(),
+            None => None,
+        }
+    });
+    let (items, failed) = gone;
+    let (other_key, failed): (Vec<_>, Vec<_>) = failed
+        .into_iter()
+        .chain(oldest)
+        .partition(made_with_another_key);
+    let mut errors: Vec<Status> = Vec::new();
+    for error in velero
+        .error
+        .into_iter()
+        .chain(failed.iter().map(|e| e.0.to_status()))
+    {
+        if !errors.contains(&error) {
+            errors.push(error);
+        }
+    }
     Ok(Json(DeletedProjects {
         items,
         searched,
         total,
+        other_key: !other_key.is_empty(),
         errors,
     }))
 }
@@ -385,7 +415,7 @@ async fn gone_in(
     person: &Arc<dyn zeabur_kube::Cluster>,
     backups: Vec<(BackupView, RestorePoint)>,
     live: &BTreeSet<String>,
-) -> (Vec<DeletedProject>, Vec<Status>) {
+) -> (Vec<DeletedProject>, Vec<ApiError>) {
     let read: Vec<_> = futures_util::stream::iter(backups)
         .map(|(backup, point)| {
             let held = held(state.clone(), Arc::clone(person), backup);
@@ -394,7 +424,7 @@ async fn gone_in(
         .buffered(DOWNLOADS)
         .collect()
         .await;
-    let mut errors: Vec<Status> = Vec::new();
+    let mut errors: Vec<ApiError> = Vec::new();
     let mut gone: BTreeMap<String, Vec<RestorePoint>> = BTreeMap::new();
     for (point, held) in read {
         match held {
@@ -405,7 +435,7 @@ async fn gone_in(
                     }
                 }
             }
-            Err(e) => errors.push(e.0.to_status()),
+            Err(e) => errors.push(e),
         }
     }
     let mut newest: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -426,7 +456,7 @@ async fn gone_in(
                     .filter(is_project)
                     .filter_map(|n| n.metadata.name),
             ),
-            Err(e) => errors.push(e.0.to_status()),
+            Err(e) => errors.push(e),
         }
     }
     let items = gone
@@ -451,11 +481,11 @@ pub struct BackupHolds {
 }
 
 /// The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
-/// not hold, or that left nothing to restore.
+/// not hold, or that left nothing to restore; `409` for one made with another backup key.
 #[utoipa::path(get, path = "/api/v1/cluster/backups/{backup}/projects", tag = "cluster",
     operation_id = "listProjectsOfClusterBackup",
     params(("backup" = String, Path, description = "The backup")),
-    responses((status = 200, body = BackupHolds), Problems<401>, Problems<403>, Problems<404>))]
+    responses((status = 200, body = BackupHolds), Problems<401>, Problems<403>, Problems<404>, Problems<409>))]
 pub(crate) async fn of_backup(
     State(state): State<AppState>,
     Person(person): Person,
@@ -491,10 +521,13 @@ pub(crate) async fn of_backup(
         &names(namespaces),
     )
     .await;
+    if let Some(error) = errors.iter().find(|e| made_with_another_key(e)) {
+        return Err(error.clone());
+    }
     Ok(Json(BackupHolds {
         point,
         live,
         deleted: deleted.into_iter().map(|d| d.project).collect(),
-        errors,
+        errors: errors.iter().map(|e| e.0.to_status()).collect(),
     }))
 }

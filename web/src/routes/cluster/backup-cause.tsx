@@ -5,7 +5,7 @@ import type { ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import type { Gate } from "@/components/gate"
 import { ListRow } from "@/components/list-row"
-import { useI18n, useT, type Translate } from "@/i18n"
+import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { isRefused } from "@/lib/status"
 import { nextStep, type Cause, type NextStep } from "@/model/cluster-backup-page"
@@ -49,10 +49,15 @@ function told(t: Translate, cause: Cause, notice: Schemas.ClusterBackups["notice
 const unreadReason = (error: Schemas.Status | null | undefined) =>
   error && !isRefused(error) ? error.message : ""
 
+const nextBackup = (t: Translate, locale: Locale, { nextRun }: Schemas.ClusterBackups) =>
+  nextRun ? t("clusterBackups.cause.next", formatDayTime(nextRun, locale)) : ""
+
 function useDetail(cause: Cause, data: Schemas.ClusterBackups): string {
   const { t, locale } = useI18n()
-  if (["ok", "waiting", "running"].includes(cause.kind))
-    return data.nextRun ? t("clusterBackups.cause.next", formatDayTime(data.nextRun, locale)) : ""
+  const next = nextBackup(t, locale, data)
+  if (["ok", "waiting", "running", "unread"].includes(cause.kind)) return next
+  if (cause.kind === "otherKey")
+    return t("common.sentences", [t("clusterBackups.cause.otherKeyFix"), next])
   if (["unknown", "timesUnknown"].includes(cause.kind)) return unreadReason(data.verdict.error)
   const affected =
     cause.affected === 0

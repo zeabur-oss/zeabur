@@ -3883,6 +3883,9 @@ export const zhTW: Messages = {
     `讀不到 ${schedule} 的執行時間。下方的備份紀錄列出每次備份的時間。`,
   "clusterBackups.cause.data": (n) => `${n} 個專案備份失敗`,
   "clusterBackups.cause.unknown": "讀不到備份狀態。到下方查看執行紀錄。",
+  "clusterBackups.cause.otherKey": "部分備份要用當時的金鑰才能還原",
+  "clusterBackups.cause.otherKeyFix": "要還原這些備份，先到 Velero 換回當時的備份加密金鑰。",
+  "clusterBackups.cause.unread": "Velero 讀不到儲存貯體裡的部分備份",
   "clusterBackups.cause.waiting": "還沒有完成的備份",
   "clusterBackups.cause.running": "正在備份",
   "clusterBackups.cause.ok": "備份正常",
@@ -3916,6 +3919,7 @@ export const zhTW: Messages = {
   "clusterBackups.table.failing": (names) => `${names} 備份失敗`,
   "clusterBackups.table.findingDeleted": "正在尋找已刪除的專案…",
   "clusterBackups.table.deletedUnread": (reason) => `讀不到已刪除的專案。${reason}`,
+  "clusterBackups.table.otherKey": "用其他金鑰加密的備份裡，已刪除的專案不會列在這裡。",
   "clusterBackups.table.searched": (n, total) =>
     `總共 ${total} 份備份，只在最新的 ${n} 份裡尋找已刪除的專案。`,
   "clusterBackups.table.empty": "還沒有專案。",
@@ -3966,6 +3970,10 @@ export const zhTW: Messages = {
   "clusterBackups.history.domains": (backup, into) =>
     `用${latinStart(backup)}${backup} 的備份還原 ${into} 的網域`,
   "clusterBackups.history.more": "顯示更早的紀錄",
+  "clusterBackups.history.otherKey": (n, newest) =>
+    `儲存貯體裡還有 ${n} 份備份，在 Velero 換回當時的金鑰就會列出。最新的是 ${newest}。`,
+  "clusterBackups.history.unread": (n, newest) =>
+    `儲存貯體裡還有 ${n} 份備份，Velero 讀不到。最新的是 ${newest}。`,
   "clusterBackups.history.menu": (at) => `${at} 的操作`,
   "clusterBackups.history.details": "詳細資訊",
   "clusterBackups.history.restore": "從這份備份還原",
@@ -5744,6 +5752,7 @@ export const zhTW: Messages = {
     "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟搬移存放位置，再更新。",
   "sentence.problem.summary.builderAgent": () =>
     "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留它，再更新。",
+  "sentence.problem.summary.backupKey": () => "這份備份是用另一把金鑰加密的",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
@@ -5776,6 +5785,8 @@ export const zhTW: Messages = {
   "sentence.problem.summary.refused": () => "這項變更沒有送到叢集。",
   "sentence.problem.summary.too-many-requests": () => "叢集正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 沒有正常回應：${p.detail}`,
+  "sentence.problem.conflict.fix.backupKey": () =>
+    "到「叢集」→「元件」打開 Velero，在「備份加密金鑰」填回當時的金鑰，再試一次。",
   "sentence.problem.github.fix": () => "再試一次。如果一直失敗，請確認叢集能連線到 GitHub。",
   "sentence.problem.summary.githubApiUrl": () => "GitHub App 的 api-url 必須是 https 網址。",
   "sentence.problem.githubApiUrl.fix": () =>

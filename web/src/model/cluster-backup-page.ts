@@ -106,6 +106,8 @@ export type CauseKind =
   | "timesUnknown"
   | "data"
   | "unknown"
+  | "otherKey"
+  | "unread"
   | "waiting"
   | "running"
   | "ok"
@@ -150,6 +152,7 @@ const KINDS: Record<Data["verdict"]["state"], CauseKind | undefined> = {
   waiting: "waiting",
   running: "running",
   failed: "failed",
+  unread: "unread",
   ok: "ok",
 }
 
@@ -166,6 +169,8 @@ const TONES: Record<CauseKind, Cause["tone"]> = {
   timesUnknown: "idle",
   data: "warn",
   unknown: "idle",
+  otherKey: "warn",
+  unread: "warn",
   waiting: "progress",
   running: "progress",
   ok: "ok",
@@ -192,21 +197,32 @@ function ofVerdict(data: Data): CauseKind {
   return failed?.outcome === "partiallyFailed" ? "partial" : kind
 }
 
-function kindOf(data: Data, failing: ProjectRow[], unread: boolean): CauseKind {
+/** The new backups go as planned, so the projects and the older backups are looked at. */
+const GOING: ReadonlySet<CauseKind> = new Set(["ok", "running", "unread"])
+
+function kindOf(data: Data, failing: ProjectRow[], unread: boolean, otherKey: boolean): CauseKind {
   if (!data.serverAvailable) return "serverDown"
   const kind = ofVerdict(data)
-  if (kind !== "ok" && kind !== "running") return kind
+  if (!GOING.has(kind)) return kind
   if (failing.length > 0) return "data"
-  return unread ? "unknown" : kind
+  if (unread) return "unknown"
+  const needsKey = kind === "unread" ? data.unread.every((b) => b.otherKey) : otherKey
+  return needsKey && kind !== "running" ? "otherKey" : kind
 }
 
 /** The one thing to say first: what stops backups, else whose data fails, else how it goes.
- * `read` when the last read of the projects worked. */
-export function causeOf(data: Data, rows: readonly ProjectRow[], read: boolean): Cause {
+ * `read` when the last read of the projects worked, `otherKey` when a listed backup was made with
+ * another backup key. */
+export function causeOf(
+  data: Data,
+  rows: readonly ProjectRow[],
+  read: boolean,
+  otherKey = false,
+): Cause {
   const live = rows.filter((r) => !r.deleted)
   const failing = live.filter((r) => r.failed || r.failing.length > 0)
   const unread = !read || live.some((r) => r.unread)
-  const kind = kindOf(data, failing, unread)
+  const kind = kindOf(data, failing, unread, otherKey)
   const schedule = mainSchedule(data)
   const stopped = live.filter((r) => !schedule || covers(schedule, r.project))
   const location = kind === "location" ? brokenLocation(data) : undefined
@@ -245,6 +261,7 @@ const STEPS: Partial<Record<Cause["kind"], NextStep>> = {
   failed: "details",
   partial: "details",
   data: "openProject",
+  otherKey: "openVelero",
   waiting: "backupNow",
   ok: "backupNow",
 }

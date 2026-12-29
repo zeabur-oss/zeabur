@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { change } from "../api.ts"
+import { change, refuse } from "../api.ts"
 import { expect, test } from "../fixtures"
 
 test("a deleted project is restored from its row, without naming a backup", async ({ page }) => {
@@ -292,4 +292,46 @@ test("the schedule and each backup name the projects left out", async ({ page })
   await expect(page.getByRole("region", { name: "Settings", exact: true })).toContainText(
     "except excluded-shop",
   )
+})
+
+test("backups made with another key say what to do before a restore", async ({ page }) => {
+  await change(page, "getClusterBackups", [], (body) => ({
+    ...body,
+    verdict: { state: "unread" as const, health: "warn" as const },
+    unread: ["zeabur-20261014030000", "zeabur-20261015030000"].map((name) => ({
+      name,
+      location: "default",
+      otherKey: true,
+      reason: "api error Forbidden: Forbidden",
+    })),
+  }))
+  await change(page, "listDeletedBackupProjects", [], (body) => ({ ...body, otherKey: true }))
+  await change(page, "listClusterBackupProjects", [], (body) => ({
+    ...body,
+    items: body.items.map((row) => ({ ...row, targets: [], errors: [], data: [] })),
+  }))
+  await refuse(page, "planClusterBackups", [{ op: "backupNow" }], {
+    type: "/problems/conflict",
+    title: "This backup was made with another backup key",
+    status: 409,
+    kind: "conflict",
+    detail: "This backup was made with another backup key.",
+    fix: "Put the key it was made with back in Velero's settings, then try again.",
+    summary: { key: "problem.summary.backupKey", params: {} },
+    fixKey: { key: "problem.conflict.fix.backupKey", params: {} },
+    code: "backup_key",
+  })
+  await page.goto("/cluster/backups")
+  const status = page.getByRole("status").filter({ hasText: "backup key" })
+  await expect(status).toContainText("Some backups need the backup key they were made with")
+  await expect(status.getByRole("button", { name: "Open Velero" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "History" })).toContainText(
+    "Newest: zeabur-20261015030000",
+  )
+  await page.getByRole("button", { name: "Restore shop" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Start restore" }).click()
+  const plan = page.getByRole("dialog")
+  await expect(plan).toContainText("This backup was made with another backup key")
+  await expect(plan).toContainText("Backup encryption key")
+  await expect(plan.getByRole("button", { name: "Start restore" })).toBeDisabled()
 })

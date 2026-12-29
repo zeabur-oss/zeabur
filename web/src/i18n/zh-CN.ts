@@ -3876,6 +3876,9 @@ export const zhCN: Messages = {
     `无法读取 ${schedule} 的运行时间。下方的备份记录列出每次备份的时间。`,
   "clusterBackups.cause.data": (n) => `${n} 个项目备份失败`,
   "clusterBackups.cause.unknown": "无法获取备份状态。查看下方的运行记录。",
+  "clusterBackups.cause.otherKey": "部分备份要用当时的密钥才能还原",
+  "clusterBackups.cause.otherKeyFix": "要还原这些备份，先在 Velero 里换回当时的备份加密密钥。",
+  "clusterBackups.cause.unread": "Velero 无法读取存储桶里的部分备份",
   "clusterBackups.cause.waiting": "还没有完成的备份",
   "clusterBackups.cause.running": "正在备份",
   "clusterBackups.cause.ok": "备份正常",
@@ -3909,6 +3912,7 @@ export const zhCN: Messages = {
   "clusterBackups.table.failing": (names) => `${names} 备份失败`,
   "clusterBackups.table.findingDeleted": "正在查找已删除的项目…",
   "clusterBackups.table.deletedUnread": (reason) => `查询已删除的项目失败。${reason}`,
+  "clusterBackups.table.otherKey": "用其他密钥加密的备份里，已删除的项目不会列在这里。",
   "clusterBackups.table.searched": (n, total) =>
     `共有 ${total} 份备份，只在最新的 ${n} 份里查找已删除的项目。`,
   "clusterBackups.table.empty": "还没有项目。",
@@ -3959,6 +3963,10 @@ export const zhCN: Messages = {
   "clusterBackups.history.domains": (backup, into) =>
     `用${latinStart(backup)}${backup} 的备份还原 ${into} 的域名`,
   "clusterBackups.history.more": "显示更早的记录",
+  "clusterBackups.history.otherKey": (n, newest) =>
+    `存储桶里还有 ${n} 份备份，在 Velero 里换回当时的密钥就会列出。最新的是 ${newest}。`,
+  "clusterBackups.history.unread": (n, newest) =>
+    `存储桶里还有 ${n} 份备份，Velero 无法读取。最新的是 ${newest}。`,
   "clusterBackups.history.menu": (at) => `${at} 的操作`,
   "clusterBackups.history.details": "详细信息",
   "clusterBackups.history.restore": "从这份备份还原",
@@ -5729,6 +5737,7 @@ export const zhCN: Messages = {
     "Velero 的备份存放位置还在用旧的设置，直接更新会让备份停止。请先按步骤迁移存放位置，再更新。",
   "sentence.problem.summary.builderAgent": () =>
     "从这个版本起，AI 构建器改由你自己管理，直接更新会失败，或把它删除。请先按步骤保留它，再更新。",
+  "sentence.problem.summary.backupKey": () => "这份备份是用另一把密钥加密的",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁盘已经是 ${readableSize(p.size)}，不能缩小。填这个大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
@@ -5761,6 +5770,8 @@ export const zhCN: Messages = {
   "sentence.problem.summary.refused": () => "这项变更没有发送到集群。",
   "sentence.problem.summary.too-many-requests": () => "集群正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 没有正常响应：${p.detail}`,
+  "sentence.problem.conflict.fix.backupKey": () =>
+    "在“集群”→“组件”打开 Velero，把当时的密钥填回“备份加密密钥”，然后重试。",
   "sentence.problem.github.fix": () => "重试。如果一直失败，请确认集群能连接到 GitHub。",
   "sentence.problem.summary.githubApiUrl": () => "GitHub App 的 api-url 必须是 https 地址。",
   "sentence.problem.githubApiUrl.fix": () =>

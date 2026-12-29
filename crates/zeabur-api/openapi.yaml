@@ -401,6 +401,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "422":
           content:
             application/problem+json:
@@ -417,7 +422,7 @@ paths:
       - cluster
       summary: |-
         The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
-        not hold, or that left nothing to restore.
+        not hold, or that left nothing to restore; `409` for one made with another backup key.
       operationId: listProjectsOfClusterBackup
       parameters:
       - name: backup
@@ -443,6 +448,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
           content:
             application/problem+json:
               schema:
@@ -12803,6 +12813,7 @@ components:
       - locations
       - schedules
       - backups
+      - unread
       - restores
       - canChange
       - canRestore
@@ -12878,6 +12889,13 @@ components:
           - "null"
           description: How many backups there are; absent when `backups` was not read.
           minimum: 0
+        unread:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnreadBackup"
+          description: >-
+            The backups in the buckets that Velero cannot read, so `backups` does not list
+            them.
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
@@ -15950,6 +15968,7 @@ components:
       - items
       - searched
       - total
+      - otherKey
       - errors
       properties:
         errors:
@@ -15962,6 +15981,11 @@ components:
           items:
             $ref: "#/components/schemas/DeletedProject"
           description: The projects, by name.
+        otherKey:
+          type: boolean
+          description: |-
+            The oldest backup, or one of those searched, was made with another backup key than the
+            location has now, so Velero cannot restore it.
         searched:
           type: integer
           description: How many backups were searched.
@@ -31970,6 +31994,29 @@ components:
             enum:
             - unreadKinds
       description: Why an object belongs to nothing.
+    UnreadBackup:
+      type: object
+      description: >-
+        A backup in a location's bucket that Velero cannot read, so the cluster does
+        not list it.
+      required:
+      - name
+      - location
+      - otherKey
+      - reason
+      properties:
+        location:
+          type: string
+          description: The location.
+        name:
+          type: string
+          description: Its name in the bucket.
+        otherKey:
+          type: boolean
+          description: It was made with another backup key than the location has now.
+        reason:
+          type: string
+          description: Velero's own words.
     UnreadableReason:
       type: string
       description: Why an image's configuration could not be read.
@@ -32931,6 +32978,7 @@ components:
       - waiting
       - failed
       - running
+      - unread
       - ok
     Via:
       type: string
