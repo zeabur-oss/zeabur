@@ -4389,7 +4389,7 @@ export const en = {
     `Restore of the domains of ${into} from the backup of ${backup}`,
   "clusterBackups.history.more": "Show older entries",
   "clusterBackups.history.otherKey": (n: number, newest: string) =>
-    `${plural(n, "more backup", "more backups")} in the bucket need the key they were made with, so Velero can't list them. Newest: ${newest}`,
+    `Velero needs the earlier key to list ${plural(n, "more backup", "more backups")} in the bucket. Newest: ${newest}`,
   "clusterBackups.history.unread": (n: number, newest: string) =>
     `Velero can't read ${plural(n, "more backup", "more backups")} in the bucket. Newest: ${newest}`,
   "clusterBackups.history.menu": (at: string) => `Actions for ${at}`,

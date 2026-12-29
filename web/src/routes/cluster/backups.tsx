@@ -12,7 +12,7 @@ import { gateOf, type Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { isNotInstalled, isRefused } from "@/lib/status"
 import {
   causeOf,
@@ -250,7 +250,9 @@ function Installed({
   const step = useStep(data, cause, onPlan, setEditing)
   const denied = [gate, restoreGate].flatMap((g) => (g.open ? [] : [t(`gate.action.${g.action}`)]))
   const unreadable = unreadableObjects(data)
-  const stopped = !["ok", "running", "waiting", "data", "unknown", "unread"].includes(cause.kind)
+  const stopped = !["ok", "running", "waiting", "data", "unknown", "otherKey", "unread"].includes(
+    cause.kind,
+  )
   return (
     <>
       {cause.kind === "unknown" && projects.live.isPending ? (
@@ -312,6 +314,12 @@ function ProjectsSection({
   )
 }
 
+/** Which backups were not searched for deleted projects. */
+const notSearched = (t: Translate, { otherKey, total, searched }: Schemas.DeletedProjects) => [
+  ...(otherKey ? [t("clusterBackups.table.otherKey")] : []),
+  ...(total > searched ? [t("clusterBackups.table.searched", searched, total)] : []),
+]
+
 /** Whether every deleted project was looked for. */
 function DeletedNote({ deleted }: { deleted: Projects["deleted"] }) {
   const t = useT()
@@ -324,10 +332,7 @@ function DeletedNote({ deleted }: { deleted: Projects["deleted"] }) {
       ? t("clusterBackups.table.deletedUnread", toProblem(deleted.error).detail)
       : undefined,
     ...(data?.errors ?? []).map((e) => t("clusterBackups.table.deletedUnread", e.message ?? "")),
-    data?.otherKey ? t("clusterBackups.table.otherKey") : undefined,
-    data && data.total > data.searched
-      ? t("clusterBackups.table.searched", data.searched, data.total)
-      : undefined,
+    ...(data ? notSearched(t, data) : []),
   ].filter((note) => note !== undefined)
   return notes.map((note) => (
     <p key={note} className="type-meta text-secondary">

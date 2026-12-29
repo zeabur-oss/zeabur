@@ -1438,7 +1438,7 @@ mod tests {
 
     /// A store at 127.0.0.1 that answers, only with the customer key `key`, the body of the first
     /// of `files` whose suffix ends the path, and the location of it. Backups named `earlier-…`
-    /// were made with another key. SeaweedFS and MinIO refuse a wrong key the same way.
+    /// were made with another key: a real store refuses them the same way.
     async fn store(key: &'static str, files: Vec<(&'static str, Vec<u8>)>) -> DynamicObject {
         use axum::extract::Path;
         use axum::http::HeaderMap;

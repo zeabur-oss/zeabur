@@ -106,6 +106,7 @@ export type CauseKind =
   | "timesUnknown"
   | "data"
   | "unknown"
+  | "otherKey"
   | "unread"
   | "waiting"
   | "running"
@@ -116,8 +117,6 @@ export interface Cause {
   tone: "ok" | "warn" | "fail" | "progress" | "idle"
   /** The storage location that is at fault, by the name the person knows it. */
   location?: { name: string; problem?: Schemas.VeleroLocationProblem }
-  /** The backups Velero can't read were made with another backup key. */
-  otherKey: boolean
   since?: string
   /** The schedule whose times Zeabur can't work out. */
   schedule?: string
@@ -170,6 +169,7 @@ const TONES: Record<CauseKind, Cause["tone"]> = {
   timesUnknown: "idle",
   data: "warn",
   unknown: "idle",
+  otherKey: "warn",
   unread: "warn",
   waiting: "progress",
   running: "progress",
@@ -197,13 +197,17 @@ function ofVerdict(data: Data): CauseKind {
   return failed?.outcome === "partiallyFailed" ? "partial" : kind
 }
 
+/** The new backups go as planned, so the projects and the older backups are looked at. */
+const GOING: ReadonlySet<CauseKind> = new Set(["ok", "running", "unread"])
+
 function kindOf(data: Data, failing: ProjectRow[], unread: boolean, otherKey: boolean): CauseKind {
   if (!data.serverAvailable) return "serverDown"
   const kind = ofVerdict(data)
-  if (kind !== "ok" && kind !== "running" && kind !== "unread") return kind
+  if (!GOING.has(kind)) return kind
   if (failing.length > 0) return "data"
   if (unread) return "unknown"
-  return kind === "ok" && otherKey ? "unread" : kind
+  const needsKey = kind === "unread" ? data.unread.every((b) => b.otherKey) : otherKey
+  return needsKey && kind !== "running" ? "otherKey" : kind
 }
 
 /** The one thing to say first: what stops backups, else whose data fails, else how it goes.
@@ -229,7 +233,6 @@ export function causeOf(
       name: locationName(data, location),
       problem: location.problem ?? undefined,
     },
-    otherKey: data.unread.every((b) => b.otherKey),
     since: data.verdict.since ?? undefined,
     schedule: data.verdict.schedule ?? undefined,
     affected: kind === "data" ? failing.length : STOPS.includes(kind) ? stopped.length : 0,
@@ -258,7 +261,7 @@ const STEPS: Partial<Record<Cause["kind"], NextStep>> = {
   failed: "details",
   partial: "details",
   data: "openProject",
-  unread: "openVelero",
+  otherKey: "openVelero",
   waiting: "backupNow",
   ok: "backupNow",
 }
@@ -268,7 +271,6 @@ export function nextStep(data: Data, cause: Cause): NextStep | undefined {
   const step = STEPS[cause.kind]
   if ((step === "resume" || step === "backupNow") && !mainSchedule(data))
     return step === "resume" && scheduleSetup(data) === "none" ? "addSchedule" : undefined
-  if (cause.kind === "unread" && !cause.otherKey) return undefined
   if (cause.kind !== "location") return step
   return cause.location?.problem === "accessDenied" ? "updateKeys" : "checkLocation"
 }

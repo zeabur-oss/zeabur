@@ -1011,11 +1011,7 @@ async fn read_velero(
         .objects
         .iter()
         .map(|s| {
-            // Velero reads the times in its server's clock, which is UTC unless set otherwise.
-            let timing = v::Timing::of(s, now, |after| {
-                cron::next(&s.spec.schedule, &TimeZone::UTC, after)
-            });
-            let mut view = v::schedule(s, &readable_locations, &listed, timing);
+            let mut view = v::schedule(s, &readable_locations, &listed, timing(s, now));
             let found = readable_locations
                 .iter()
                 .any(|l| Some(&l.name) == view.location.as_ref());
@@ -1040,19 +1036,8 @@ async fn read_velero(
         .error()
         .or_else(|| schedules.error())
         .or_else(|| backups.error());
-    let (unread, log_error) = if backups.refusal.is_none() {
-        unread_in_buckets(
-            cluster,
-            namespace,
-            &servers,
-            &locations.objects,
-            &backups,
-            now,
-        )
-        .await
-    } else {
-        (Vec::new(), None)
-    };
+    let (unread, log_error) =
+        unread_in_buckets(cluster, &servers, &locations.objects, &backups, now).await;
     let verdict = missing.map_or_else(
         || Verdict::read(&readable_locations, &readable_schedules, &listed).with(&unread),
         |error| Verdict::unknown(error.clone()),
@@ -1079,6 +1064,14 @@ async fn read_velero(
         keys_from,
         errors: volumes.refusal.into_iter().chain(log_error).collect(),
         providers: providers(None),
+    })
+}
+
+/// When `schedule` runs. Velero reads its times in its server's clock, which is UTC unless set
+/// otherwise.
+fn timing(schedule: &VeleroSchedule, now: Timestamp) -> v::Timing {
+    v::Timing::of(schedule, now, |after| {
+        cron::next(&schedule.spec.schedule, &TimeZone::UTC, after)
     })
 }
 
@@ -1121,17 +1114,18 @@ const SYNC_TAKES: i64 = 120;
 const SYNC_LOG_BYTES: i64 = 2 << 20;
 
 /// The backups in the buckets of `locations` that Velero's last syncs could not read, and why
-/// the log of Velero's `servers` was not read.
+/// the log of Velero's `servers` was not read. Nothing when `backups` were refused: a backup that
+/// Velero read since would be among them.
 async fn unread_in_buckets(
     cluster: &dyn Cluster,
-    namespace: &str,
     servers: &[Deployment],
     locations: &[BackupStorageLocation],
     backups: &Parsed<VeleroBackup>,
     now: Timestamp,
 ) -> (Vec<UnreadBackup>, Option<Status>) {
     let synced = |l: &BackupStorageLocation| Some(l.status.as_ref()?.last_synced_time.as_ref()?.0);
-    let Some(oldest) = locations.iter().filter_map(synced).min() else {
+    let oldest = locations.iter().filter_map(synced).min();
+    let (Some(oldest), None) = (oldest, &backups.refusal) else {
         return (Vec::new(), None);
     };
     let options = LogOptions {
@@ -1139,7 +1133,7 @@ async fn unread_in_buckets(
         limit_bytes: Some(SYNC_LOG_BYTES),
         ..LogOptions::default()
     };
-    let log = match server_log(cluster, namespace, servers, options).await {
+    let log = match server_log(cluster, servers, options).await {
         Ok(log) => log,
         Err(error) => return (Vec::new(), Some(error)),
     };
@@ -1159,10 +1153,15 @@ async fn unread_in_buckets(
 /// The part `options` ask for of the log of a running pod of `servers`; empty without one.
 async fn server_log(
     cluster: &dyn Cluster,
-    namespace: &str,
     servers: &[Deployment],
     options: LogOptions,
 ) -> Result<String, Status> {
+    let Some(namespace) = servers
+        .first()
+        .and_then(|d| d.metadata.namespace.as_deref())
+    else {
+        return Ok(String::new());
+    };
     let pods: Vec<Pod> = cluster
         .list(Some(namespace))
         .await
