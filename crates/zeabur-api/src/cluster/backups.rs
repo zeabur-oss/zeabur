@@ -1108,8 +1108,10 @@ fn available(deployment: &Deployment) -> bool {
     })
 }
 
-/// How long before the end of a location's last sync its errors are in the log.
-const SYNC_TAKES: i64 = 120;
+/// How long before the end of a location's last sync its errors are looked for, in seconds. Velero
+/// records only when a sync ended. A first sync that imports many backups is the slow one: the
+/// next one takes seconds, and logs each backup that it cannot read again.
+const SYNC_TAKES: i64 = 600;
 /// The most bytes read of the server's log.
 const SYNC_LOG_BYTES: i64 = 2 << 20;
 
