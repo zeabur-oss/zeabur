@@ -1808,6 +1808,7 @@ export const zhCN: Messages = {
   "disk.cluster.view": (server) => `查看 ${server} 的磁盘`,
   "disk.cluster.search": "搜索磁盘",
   "disk.withoutPod": "目前没有 Pod 使用",
+  "disk.withoutPodSince": (date) => `${date}起没有 Pod`,
   "disk.cluster.withoutPod": (n) => `目前没有 Pod 使用 ${n}`,
   "disk.cluster.partial": "磁盘太多，没有全部列出。",
   "disk.cluster.refused": "没有权限列出整个集群的磁盘。",

@@ -1380,6 +1380,12 @@ spec:
 status:
   capacity:
     storage: 5Gi
+  conditions:
+    - lastTransitionTime: now-40d
+      message: No pods are currently referencing this PVC
+      reason: NoPodsUsingPVC
+      status: "True"
+      type: Unused
   phase: Bound
 ---
 apiVersion: networking.k8s.io/v1

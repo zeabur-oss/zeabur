@@ -1973,6 +1973,7 @@ export const en = {
   "disk.cluster.view": (server: string) => `View disks on ${server}`,
   "disk.cluster.search": "Search disks",
   "disk.withoutPod": "No Pod using it",
+  "disk.withoutPodSince": (date: string) => `No Pod since ${date}`,
   "disk.cluster.withoutPod": (n: number) => `No Pod using it ${n}`,
   "disk.cluster.partial": "There are too many disks to list, so this isn't all of them.",
   "disk.cluster.refused": "You don't have permission to list every disk in the cluster.",

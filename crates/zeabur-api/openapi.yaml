@@ -12648,6 +12648,14 @@ components:
           - string
           - "null"
           description: "`spec.storageClassName`; absent when it names none."
+        unusedSince:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            Since when no Pod uses it, from its `Unused` condition; the real time can be earlier.
+            Absent while a Pod mounts it, and in a cluster that does not set the condition.
         volume:
           type:
           - string
