@@ -65,13 +65,15 @@ Zeabur OSS runs on your own computer, so there is no server to upgrade. Download
 
 ## Upgrade Kubernetes with Zeatend
 
-On a server you set up with Zeatend, Zeatend upgrades K3s, RKE2 or KubeSolo, apart from Zeabur OSS. Each Zeatend version installs one release that it names, so a newer Zeatend brings a newer Kubernetes.
+On a server you set up with Zeatend, Zeatend upgrades K3s or RKE2, apart from Zeabur OSS. Each Zeatend version installs one release that it names, so a newer Zeatend brings a newer Kubernetes.
+
+On a server that runs KubeSolo, use [Zeatend 0.2.1](https://github.com/zeabur-oss/zeatend/releases/tag/v0.2.1), the last version that supports it.
 
 1. On the server, download the new Zeatend as [Zeatend's README](https://github.com/zeabur-oss/zeatend#download-zeatend) shows.
 2. Run `sudo zeatend plan` to see the release it moves to and the host checks. It changes nothing.
 3. Run `sudo zeatend apply`.
 
-`apply` installs the new release and restarts K3s, RKE2 or KubeSolo. The Kubernetes API stops answering for a short time, and running services keep serving. With more than one node, upgrade the servers first, one at a time, then the workers.
+`apply` installs the new release and restarts K3s or RKE2. The Kubernetes API stops answering for a short time, and running services keep serving. With more than one node, upgrade the servers first, one at a time, then the workers.
 
 Kubernetes moves up one minor version at a time. When the new release is further ahead, `plan` stops before it changes anything and names the release to apply first. Set that release as `version` in `/etc/zeatend/config.yaml` and run `apply`. Repeat with each release `plan` names, then remove `version` and run `apply` once more.
 

@@ -65,13 +65,15 @@ Zeabur 開源版跑在你自己的電腦上，沒有伺服器要升級。到[發
 
 ## 用 Zeatend 升級 Kubernetes
 
-在用 Zeatend 裝好的伺服器上，K3s、RKE2 或 KubeSolo 由 Zeatend 升級，和 Zeabur 開源版分開。每一版 Zeatend 都固定安裝一個版本，所以換上新版 Zeatend，Kubernetes 也會跟著更新。
+在用 Zeatend 裝好的伺服器上，K3s 或 RKE2 由 Zeatend 升級，和 Zeabur 開源版分開。每一版 Zeatend 都固定安裝一個版本，所以換上新版 Zeatend，Kubernetes 也會跟著更新。
+
+如果伺服器用的是 KubeSolo，請用 [Zeatend 0.2.1](https://github.com/zeabur-oss/zeatend/releases/tag/v0.2.1)，這是最後一個支援 KubeSolo 的版本。
 
 1. 在伺服器上照 [Zeatend 的 README](https://github.com/zeabur-oss/zeatend#download-zeatend) 下載新版 Zeatend。
 2. 執行 `sudo zeatend plan`，看會升到哪一版和主機檢查的結果。這一步不會改動任何東西。
 3. 執行 `sudo zeatend apply`。
 
-`apply` 會裝上新版本，再重新啟動 K3s、RKE2 或 KubeSolo。Kubernetes API 會有一小段時間沒有回應，執行中的服務照常運作。有多個節點時，先一台一台升級伺服器，再升級工作節點。
+`apply` 會裝上新版本，再重新啟動 K3s 或 RKE2。Kubernetes API 會有一小段時間沒有回應，執行中的服務照常運作。有多個節點時，先一台一台升級伺服器，再升級工作節點。
 
 Kubernetes 一次只能升一個小版本。新版本跳得更遠時，`plan` 會在改動任何東西之前停下，並寫出要先套用哪一版。把那一版寫進 `/etc/zeatend/config.yaml` 的 `version`，執行 `apply`。`plan` 每寫出一版就照做一次，最後刪掉 `version`，再執行一次 `apply`。
 

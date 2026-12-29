@@ -210,7 +210,7 @@ kubectl delete namespace zeabur
 sudo zeatend uninstall
 ```
 
-命令会先列出要移除和保留的内容，确认后才开始。命令会移除 K3s、RKE2 或 KubeSolo 和数据，以及 Zeatend 写入的文件，集群上所有工作负载都会停止。由 Zeabur 开源版 0.2 安装的服务器也由 Zeatend 接管，同样用这条命令。集群是你自己装的，就用发行版自带的卸载脚本，例如 `k3s-uninstall.sh`。
+命令会先列出要移除和保留的内容，确认后才开始。命令会移除 K3s 或 RKE2 和数据，以及 Zeatend 写入的文件，集群上所有工作负载都会停止。由 Zeabur 开源版 0.2 安装的服务器也由 Zeatend 接管，同样用这条命令。如果服务器用的是 KubeSolo，请用 [Zeatend 0.2.1](https://github.com/zeabur-oss/zeatend/releases/tag/v0.2.1)。集群是你自己装的，就用发行版自带的卸载脚本，例如 `k3s-uninstall.sh`。
 
 不加 `--delete-volumes` 时，`zeatend uninstall` 会保留 `/var/lib/zeabur/storage` 中的 local-path 数据和 `/var/lib/longhorn` 中的 replica 数据。即使保留原始数据目录，也仍需要对应的 PV／PVC 和存储系统信息，才能重新接入服务。确认已有可还原的备份后，再决定如何处理这些目录。
 
