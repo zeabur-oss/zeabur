@@ -35,6 +35,8 @@ interface LooseDisk {
   kind: "other"
   /** Whether a Pod mounts it now; absent when that could not be read. */
   mounted?: boolean
+  /** Since when no Pod uses it, when the cluster records that. */
+  unusedSince?: string
   /** It can be deleted. Said only of a disk of a project read whole. */
   removable?: boolean
 }
@@ -143,6 +145,7 @@ function looseDisk(
     key: name,
     kind: "other",
     mounted,
+    unusedSince: stored[0]?.unusedSince ?? undefined,
     removable: complete && nobodyHolds(stored[0], claim),
     disk: {
       claims: [name],

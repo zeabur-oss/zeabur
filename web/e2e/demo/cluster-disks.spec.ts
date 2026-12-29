@@ -100,6 +100,28 @@ test("when the Pods could not be read, the page says so and not that a disk has 
   await expect(main.getByRole("button", { name: /^No Pod using it/ })).toHaveCount(0)
 })
 
+test("a disk no Pod uses says since when, if the cluster records it", async ({ page }) => {
+  const since = /No Pod using it\s*No Pod since \w+ \d+, \d{4}/
+  const row = page
+    .getByRole("main")
+    .getByRole("table")
+    .getByRole("row", { name: /old-uploads/ })
+  await page.goto("/cluster/disks")
+  await expect(row).toContainText(since)
+  await page.goto("/projects/shop/data")
+  await expect(row).toContainText(since)
+
+  await page.route(/\/api\/v1\/cluster\/disks$/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const disk of body.disks.items) for (const claim of disk.storage) delete claim.unusedSince
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto("/cluster/disks")
+  await expect(row).toContainText("No Pod using it")
+  await expect(row).not.toContainText("since")
+})
+
 test("with one server there is nothing to filter by server", async ({ page }) => {
   await page.route(/\/api\/v1\/cluster\/nodes$/, async (route) => {
     // The page also asks with HEAD whether the cluster answers.

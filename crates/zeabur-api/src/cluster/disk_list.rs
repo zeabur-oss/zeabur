@@ -157,7 +157,9 @@ pub(crate) async fn list(
     let mounted = users.mounted();
     for claim in &mut claims.items {
         let found = mounted.contains(&(claim.namespace.as_str(), claim.name()));
-        claim.storage.mounted = (found || users.pods_known).then_some(found);
+        claim
+            .storage
+            .set_mounted((found || users.pods_known).then_some(found));
         let volume = claim.storage.volume.as_ref();
         if let Some(volume) = volume.and_then(|name| volumes.get(name)) {
             claim.storage.pinned = Some(volume.pinned);

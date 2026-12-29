@@ -32,6 +32,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
 use zeabur_model::node_match::HOSTNAME;
 use zeabur_model::{Listed, ObjectReference};
@@ -146,6 +147,10 @@ pub struct ClaimStorage {
     /// known to and not every Pod could be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mounted: Option<bool>,
+    /// Since when no Pod uses it, from its `Unused` condition; the real time can be earlier.
+    /// Absent while a Pod mounts it, and in a cluster that does not set the condition.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unused_since: Option<Timestamp>,
     /// `spec.storageClassName`; absent when it names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
@@ -174,6 +179,19 @@ pub struct ClaimStorage {
     /// PersistentVolume or the person may not read `longhorn-system`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub longhorn: Option<longhorn::Volume>,
+}
+
+impl ClaimStorage {
+    /// Says whether a Pod mounts it. One that does overrules the `Unused` condition, which stays
+    /// as it was in a cluster that no longer updates it [k8s-unused].
+    ///
+    /// [k8s-unused]: https://github.com/kubernetes/enhancements/tree/master/keps/sig-storage/5541-pvc-last-used-time-status-field
+    pub(crate) fn set_mounted(&mut self, mounted: Option<bool>) {
+        self.mounted = mounted;
+        if mounted == Some(true) {
+            self.unused_since = None;
+        }
+    }
 }
 
 /// A project's storage.
@@ -272,7 +290,7 @@ async fn mounts(
         .flat_map(claims_of)
         .collect();
     for claim in claims {
-        claim.mounted = Some(mounted.contains(claim.claim.as_str()));
+        claim.set_mounted(Some(mounted.contains(claim.claim.as_str())));
     }
     Ok(None)
 }
@@ -450,6 +468,7 @@ pub(crate) fn claim(
         origin: ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name),
         claim: name,
         mounted: None,
+        unused_since: unused_since(claim),
         owned: !zeabur_graph::OwnerGraph::references(&claim.metadata).is_empty(),
         storage_class,
         capacity: claim
@@ -469,6 +488,20 @@ pub(crate) fn claim(
         node: None,
         longhorn: None,
     }
+}
+
+/// When the `Unused` condition of `claim` became `True`: no Pod that has not finished names it.
+/// Kubernetes sets the condition by default from v1.37 [k8s-unused].
+///
+/// [k8s-unused]: https://github.com/kubernetes/enhancements/tree/master/keps/sig-storage/5541-pvc-last-used-time-status-field
+fn unused_since(claim: &PersistentVolumeClaim) -> Option<Timestamp> {
+    let conditions = claim.status.as_ref()?.conditions.as_ref()?;
+    conditions
+        .iter()
+        .find(|condition| condition.type_ == "Unused" && condition.status == "True")?
+        .last_transition_time
+        .as_ref()
+        .map(|time| time.0)
 }
 
 /// Whether a PersistentVolume is pinned by a required node affinity, and the node, when its only

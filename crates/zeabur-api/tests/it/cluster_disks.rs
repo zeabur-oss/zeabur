@@ -336,6 +336,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_disk_says_since_when_no_pod_uses_it_until_one_mounts_it() {
+        let cluster = shop(&["old"]);
+        let mut unused = claim_of("shop", "unused");
+        unused["status"]["conditions"] = json!([{"type": "Unused", "status": "True",
+            "reason": "NoPodsUsingPVC", "lastTransitionTime": "2026-12-03T08:00:00Z"}]);
+        add(&cluster, unused);
+        let since = |answer: &Value| -> Vec<Value> {
+            let disks = rows(answer).iter();
+            disks
+                .map(|row| row["storage"][0]["unusedSince"].clone())
+                .collect()
+        };
+        let read = answer(&cluster).await;
+        assert_eq!(since(&read), [Value::Null, json!("2026-12-03T08:00:00Z")]);
+
+        let mut shell = template("unused");
+        shell["apiVersion"] = json!("v1");
+        shell["kind"] = json!("Pod");
+        shell["metadata"] = json!({"name": "shell", "namespace": "shop"});
+        shell["status"] = json!({"phase": "Running"});
+        add(&cluster, shell);
+        assert_eq!(since(&answer(&cluster).await), [Value::Null, Value::Null]);
+    }
+
+    #[tokio::test]
     async fn the_claims_of_a_paused_database_are_one_disk_with_its_name_and_engine() {
         let cluster = shop(&[]);
         serve_all(&cluster);

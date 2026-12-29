@@ -234,6 +234,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_claim_says_since_when_no_pod_uses_it_only_while_kubernetes_and_the_pods_agree() {
+        let cluster = cluster();
+        let since = async |status: &str, pods: Value| {
+            let condition = json!([{"type": "Unused", "status": status,
+                "reason": "NoPodsUsingPVC", "lastTransitionTime": "2026-12-03T08:00:00Z"}]);
+            cluster.update(|s| {
+                let shop = s.objects.get_mut("shop").unwrap();
+                shop.pods = from_value(pods).unwrap();
+                for claim in &mut shop.persistent_volume_claims {
+                    claim.status.as_mut().unwrap().conditions =
+                        Some(from_value(condition.clone()).unwrap());
+                }
+            });
+            let body = storage(&cluster).await;
+            let claims = body["claims"]["items"].as_array().unwrap();
+            let data = claims.iter().find(|c| c["claim"] == "web-data").unwrap();
+            data["unusedSince"].clone()
+        };
+        let running = json!([{"metadata": {"name": "copy", "namespace": "shop"},
+            "spec": {"containers": [], "volumes": [{"name": "data",
+                "persistentVolumeClaim": {"claimName": "web-data"}}]},
+            "status": {"phase": "Running"}}]);
+
+        assert_eq!(since("True", json!([])).await, "2026-12-03T08:00:00Z");
+        assert_eq!(since("False", json!([])).await, Value::Null);
+        assert_eq!(since("True", running).await, Value::Null);
+    }
+
+    #[tokio::test]
     async fn catalog_local_path_disks_share_the_space_of_one_server() {
         let cluster = cluster();
         cluster.update(|s| {

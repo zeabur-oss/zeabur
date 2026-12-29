@@ -1809,6 +1809,7 @@ export const zhTW: Messages = {
   "disk.cluster.view": (server) => `檢視 ${server} 的磁碟`,
   "disk.cluster.search": "搜尋磁碟",
   "disk.withoutPod": "目前沒有 Pod 使用",
+  "disk.withoutPodSince": (date) => `${date}起沒有 Pod`,
   "disk.cluster.withoutPod": (n) => `目前沒有 Pod 使用 ${n}`,
   "disk.cluster.partial": "磁碟太多，沒有全部列出。",
   "disk.cluster.refused": "沒有權限列出整個叢集的磁碟。",

@@ -10,7 +10,8 @@ import { useGate } from "@/components/gate"
 import { GroupRow } from "@/components/group"
 import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot } from "@/components/status"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
+import { formatDate } from "@/lib/format"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { withoutPod, type ListedDisk } from "@/model/project-disks"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
@@ -115,6 +116,7 @@ function DiskRow(props: OneProps) {
               <DiskName {...props} />
               <WithoutPod shown={shown} />
             </span>
+            <WithoutPodSince shown={shown} />
             {shared ? null : <Second shown={shown} />}
           </span>
         </span>
@@ -170,6 +172,7 @@ type SubProps = Pick<OneProps, "shown" | "label">
 function SharedSub({ shown, label }: SubProps) {
   return (
     <span className="flex flex-col">
+      <WithoutPodSince shown={shown} />
       {label ? <span>{label}</span> : null}
       <Second shown={shown} />
     </span>
@@ -183,6 +186,7 @@ function RoomSub({ shown, label }: SubProps) {
   const { place, unlimited } = shown.disk
   return (
     <span className="flex flex-col">
+      <WithoutPodSince shown={shown} />
       <span>{room.room}</span>
       {unlimited && room.note ? <span>{room.note}</span> : null}
       {label ? (
@@ -229,6 +233,17 @@ function DiskName({ project, shown, nameOf }: OneProps) {
 const WithoutPod = ({ shown }: { shown: ListedDisk }) => {
   const t = useT()
   return withoutPod(shown) ? <Badge variant="secondary">{t("disk.withoutPod")}</Badge> : null
+}
+
+/** Under the name of a disk that no Pod uses: since when, if the cluster records it. */
+function WithoutPodSince({ shown }: { shown: ListedDisk }) {
+  const { t, locale } = useI18n()
+  if (shown.kind !== "other" || !withoutPod(shown) || !shown.unusedSince) return null
+  return (
+    <span className="type-meta text-secondary">
+      {t("disk.withoutPodSince", formatDate(shown.unusedSince, locale))}
+    </span>
+  )
 }
 
 /** Under the name: the folder a service keeps on it, or the claims of a database. */

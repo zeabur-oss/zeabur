@@ -59,6 +59,12 @@ describe("the disks of the cluster", () => {
     expect(found([row("metrics", { project: false })])).toEqual([false])
   })
 
+  test("without a Pod have the time the server gives", () => {
+    const unusedSince = "2026-12-03T08:00:00Z"
+    const storage = [{ claim: "old", origin, owned: false, mounted: false, unusedSince }]
+    expect(clusterDisks([row("old", { storage })], [])).toMatchObject([{ unusedSince }])
+  })
+
   test("are where the class and a replica say while the volume was not read", () => {
     const [disk] = clusterDisks([row("web", { node: "vps-1", usedBy: service("web") })], [local])
     expect(disk?.disk.place).toEqual({ kind: "servers", servers: ["vps-1"] })
