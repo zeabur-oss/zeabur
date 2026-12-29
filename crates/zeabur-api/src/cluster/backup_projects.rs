@@ -364,8 +364,11 @@ pub(crate) async fn deleted(
         .collect();
     let total = finished.len();
     // A key is changed for the backups that follow, so the oldest one tells whether any needs the
-    // earlier key.
-    let oldest = finished.last().map(|(b, _)| b.name.clone());
+    // earlier key. It may be older than those searched.
+    let oldest = finished
+        .get(SEARCHED..)
+        .and_then(<[_]>::last)
+        .map(|(b, _)| b.name.clone());
     let newest: Vec<_> = finished.into_iter().take(SEARCHED).collect();
     let searched = newest.len();
     let (gone, oldest) = tokio::join!(gone_in(&state, &person, newest, &live), async {
