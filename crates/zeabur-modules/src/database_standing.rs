@@ -55,7 +55,11 @@ pub struct Standing {
     /// newest backup. Absent when it cannot be restored, or that is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restorable_to: Option<Timestamp>,
-    /// The first time available for a restore by time, excluding the gap in the archive.
+    /// Any time up to `restorableTo` can be restored, not only a backup.
+    #[serde(default)]
+    pub any_time: bool,
+    /// The first time available for a restore by time, excluding the gap in the archive. Absent
+    /// when `anyTime` holds and the operator does not say which backups the store still has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_time_from: Option<Timestamp>,
     /// The event that interrupted the archive and when restores resume.
@@ -104,7 +108,8 @@ pub enum Keeps {
 pub struct Abilities {
     /// A backup can start on request, not only on the schedule.
     pub on_demand: bool,
-    /// The log is archived too, so a time between two backups can be restored.
+    /// The log is archived as it is written, not only with each backup, so the newest changes can
+    /// be restored too.
     pub any_time: bool,
     /// How old backups go.
     pub keeps: Keeps,
@@ -153,18 +158,18 @@ fn lagged(window: &RecoveryWindow, at: Timestamp) -> Option<Timestamp> {
 }
 
 /// The outer limits of the available times, possibly on both sides of a break.
-fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Timestamp, Timestamp)> {
+fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Option<Timestamp>, Timestamp)> {
     let mut to = lagged(window, window.stopped_at.unwrap_or(now))?;
     let mut from = window.earliest_at;
     if let Some(gap) = window.archive_break {
         let before = lagged(window, gap.at)?;
         if gap.complete_from.is_none_or(|start| start > to) {
             to = to.min(before);
-        } else if before < from {
-            from = gap.complete_from?;
+        } else if from.is_some_and(|from| before < from) {
+            from = gap.complete_from;
         }
     }
-    (to >= from).then_some((from, to))
+    from.is_none_or(|from| to >= from).then_some((from, to))
 }
 
 /// When backups stopped, for a schedule that took none at the two times after `newest`.
@@ -295,7 +300,8 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     Standing {
         state,
         restorable_to: window.map(|(_, to)| to).or(newest),
-        any_time_from: window.map(|(from, _)| from),
+        any_time: window.is_some(),
+        any_time_from: window.and_then(|(from, _)| from),
         archive_break: recovery_window.and_then(|w| w.archive_break),
         before_break_to: recovery_window.and_then(|w| lagged(w, w.archive_break?.at)),
         next_at: active
@@ -456,7 +462,7 @@ mod tests {
             vec![run("a", Outcome::Succeeded, "2026-10-25T03:00:00Z")],
         );
         db.backups.recovery_window = Some(RecoveryWindow {
-            earliest_at: at("2026-10-20T03:05:00Z"),
+            earliest_at: Some(at("2026-10-20T03:05:00Z")),
             lag_seconds: 300,
             stopped_at: None,
             archive_break: None,

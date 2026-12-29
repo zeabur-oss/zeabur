@@ -185,6 +185,7 @@ test("a time with missing changes can't be restored, and the times around it can
     const response = await route.fetch()
     const list = (await response.json()) as Schemas.ProjectDatabases
     const standing: Partial<Schemas.DatabaseBackupStanding> = {
+      anyTime: true,
       anyTimeFrom: "2026-10-20T03:00:00Z",
       restorableTo: "2026-10-28T10:00:00Z",
       beforeBreakTo: "2026-10-24T20:00:00Z",
@@ -374,6 +375,7 @@ test.describe("when clocks go back", () => {
         const pg = data.items.find((db) => db.name === "pg")
         if (pg)
           Object.assign(pg.backups.standing, {
+            anyTime: true,
             anyTimeFrom: "2026-11-01T05:15:00Z",
             restorableTo: "2026-11-01T06:45:00Z",
           })

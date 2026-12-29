@@ -177,7 +177,10 @@ interface CopyProps {
   onHide: () => void
 }
 
-function restoreFailure(t: Translate, copy: Database) {
+function restoreFailure(t: Translate, locale: Locale, copy: Database) {
+  const { cause, takenAt } = copy.restored ?? {}
+  if (cause === "noEarlierBackup" && takenAt)
+    return t("restore.db.noEarlierBackup", copy.name, formatDayTime(takenAt, locale))
   // A failed database already has its own reason. A running MariaDB copy failed at its restore Job.
   if (copy.engine === "mariadb" && copy.status.word !== "failed" && copy.restored)
     return t("restore.db.mariaFailed", copy.restored.from)
@@ -185,7 +188,7 @@ function restoreFailure(t: Translate, copy: Database) {
 }
 
 function CopyRow(props: CopyProps) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const { copy, onHide } = props
   const from = useDataFrom(copy)
   const stage = copy.restored?.stage
@@ -202,7 +205,7 @@ function CopyRow(props: CopyProps) {
       <RestoreRow
         tone="fail"
         title={t("restore.db.failed", copy.name)}
-        sub={[restoreFailure(t, copy)]}
+        sub={[restoreFailure(t, locale, copy)]}
       >
         <HideButton onHide={onHide} />
         <OpenDatabase {...props} />
@@ -454,8 +457,8 @@ interface RestoredProps {
 }
 
 function RestoredFailed({ project, database, restored, source }: RestoredProps) {
-  const t = useT()
-  const reason = restoreFailure(t, database)
+  const { t, locale } = useI18n()
+  const reason = restoreFailure(t, locale, database)
   return (
     <Alert variant="destructive" role="note">
       <ArrowCounterClockwiseIcon aria-hidden="true" />

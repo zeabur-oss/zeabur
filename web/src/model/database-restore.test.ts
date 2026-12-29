@@ -77,6 +77,7 @@ describe("restore points", () => {
         ...base({}).backups,
         standing: {
           state: "ok",
+          anyTime: true,
           anyTimeFrom: "2026-10-20T03:00:00Z",
           restorableTo: "2026-10-25T11:55:00Z",
           beforeBreakTo: "2026-10-21T09:55:00Z",
@@ -101,6 +102,7 @@ describe("restore points", () => {
         ...base({}).backups,
         standing: {
           state: "ok",
+          anyTime: true,
           anyTimeFrom: "2026-10-20T03:00:00Z",
           restorableTo: "2026-10-25T11:55:00Z",
         },

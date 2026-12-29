@@ -1,7 +1,7 @@
 //! Restoring a database into a new one, as a draft.
 //!
 //! `POST /projects/{p}/databases/{engine}/{name}/restore/plan` answers the changes that make a new
-//! database from a backup of this one, or from a time of an engine that archives its log. The
+//! database from a backup of this one, or from a time of PostgreSQL or MySQL. The
 //! server reads the database as the person and copies its object
 //! ([`zeabur_modules::database_restore`]); the original does not change.
 //!
@@ -45,9 +45,10 @@ pub enum DatabaseRestoreFrom {
         /// Its name, of the database's `backups.runs`.
         name: String,
     },
-    /// A time, for an engine that archives its log.
+    /// A time, for a database whose `backups.standing.anyTime` holds.
     Time {
-        /// A time in the recovery window outside the gap in the archive.
+        /// A time up to `restorableTo`, from `anyTimeFrom` on when it is there, and outside the
+        /// gap in the archive.
         #[schema(value_type = String, format = DateTime)]
         at: Timestamp,
     },
@@ -86,7 +87,7 @@ pub(crate) async fn restore(
     let standing = standing(&database, None, (state.clock)());
     let point = match &form.from {
         DatabaseRestoreFrom::Backup { name } => Point::of_backup(&database, &standing, name),
-        DatabaseRestoreFrom::Time { at } => Point::at(&standing, *at),
+        DatabaseRestoreFrom::Time { at } => Point::at(&database, &standing, *at),
     }
     .map_err(|e| match e {
         NoPoint::NoBackup(backup) => missing(

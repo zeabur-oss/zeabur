@@ -29,10 +29,19 @@
 //! names the bucket. The Job does: its arguments are `backup`, the options, then the bucket, the
 //! namespace and the cluster [moco-backup-job].
 //!
+//! # Restores to a time
+//!
+//! The restore Job lists the bucket, loads the newest backup from `restorePoint` or before, and
+//! applies the binary logs saved with it up to that time, in UTC and to the second. Each backup
+//! saves the binary logs since the one before, so nothing after the newest backup can be restored,
+//! and MOCO does not refuse a later time. When no backup is old enough the Job fails; only its log
+//! says "no available backup" [moco-restore].
+//!
 //! [moco-usage]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/usage.md
 //! [moco-crd]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/crd_mysqlcluster_v1beta2.md
 //! [moco-backup]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/backup.md
 //! [moco-backup-job]: https://github.com/cybozu-go/moco/blob/v0.37.0/controllers/mysqlcluster_controller.go
+//! [moco-restore]: https://github.com/cybozu-go/moco/blob/v0.39.0/backup/restore.go
 //! [moco-types]: https://github.com/cybozu-go/moco/blob/v0.37.0/api/v1beta2/mysqlcluster_types.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
@@ -43,6 +52,7 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use k8s_openapi::jiff::Timestamp;
 #[expect(
     clippy::disallowed_types,
     reason = "a module reads any kind through the generic list path"
@@ -57,7 +67,10 @@ use crate::backups::{
     Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest,
 };
 use crate::database_standing::Standing;
-use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
+use crate::databases::{
+    self, AppUser, ArchiveBreak, ArchiveBreakReason, Backups, Connection, Database, Engine,
+    RecoveryWindow, RestoreCause, State, Store,
+};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The `apiVersion` of MOCO's kinds, named in a gap.
@@ -182,7 +195,7 @@ fn with_setup(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>)
 /// A `BackupPolicy`, read. One that does not read keeps its name and labels, so the cluster that
 /// names it still has a store, and its gap leaves the backups unknown.
 struct PolicyRead {
-    created_at: Option<k8s_openapi::jiff::Timestamp>,
+    created_at: Option<Timestamp>,
     time_zone: Option<String>,
     name: Option<String>,
     labels_database: Option<String>,
@@ -353,6 +366,15 @@ fn backups_of(
     for run in &mut runs {
         run.check_place();
     }
+    let recovery_window =
+        last_backup
+            .and_then(|time| time.parse().ok())
+            .map(|time| RecoveryWindow {
+                earliest_at: None,
+                lag_seconds: 0,
+                stopped_at: Some(time),
+                archive_break: place_changed(&runs),
+            });
     Backups {
         ready: errors.is_empty() && store.in_use && state == State::Ready,
         endpoints: store
@@ -368,10 +390,83 @@ fn backups_of(
         stored,
         current: None,
         standing: Standing::default(),
-        recovery_window: None,
+        recovery_window,
         archive_failure: None,
         errors,
     }
+}
+
+/// The time a restore of `run` names.
+fn point_of(run: &Run) -> Option<Timestamp> {
+    run.restore_from.as_ref()?.parse().ok()
+}
+
+/// The times between the backups on both sides of each change of place in `runs`, newest first.
+fn place_changed(runs: &[Run]) -> Option<ArchiveBreak> {
+    let stored: Vec<_> = runs
+        .iter()
+        .filter_map(|run| Some((point_of(run)?, run.location.as_ref()?)))
+        .collect();
+    let mut changes = stored
+        .iter()
+        .zip(stored.iter().skip(1))
+        .filter(|((_, new), (_, old))| new != old)
+        .map(|((after, _), (before, _))| (*before, *after));
+    let (newest_before, after) = changes.next()?;
+    Some(ArchiveBreak {
+        reason: ArchiveBreakReason::PlaceChanged,
+        at: changes.last().map_or(newest_before, |(before, _)| before),
+        complete_from: Some(after),
+    })
+}
+
+/// Where a restore to `time` looks for its backup: the place of the newest backup from then or
+/// before. A time before every listed backup is looked for where the oldest one is.
+pub(crate) fn place_at(backups: &Backups, time: Timestamp) -> Option<Location> {
+    let stored = || {
+        backups
+            .runs
+            .iter()
+            .filter_map(|run| Some((point_of(run)?, run.location.as_ref()?)))
+    };
+    stored()
+        .find(|(at, _)| *at <= time)
+        .or_else(|| stored().last())
+        .map(|(_, place)| place.clone())
+        .or_else(|| {
+            let store = backups.store.as_ref()?;
+            Some(Location {
+                destination: store.destination.clone()?,
+                endpoint: store.endpoint.clone(),
+            })
+        })
+}
+
+/// The name of the Job that restores into the cluster `name`.
+#[must_use]
+pub fn restore_job(name: &str) -> String {
+    format!("moco-restore-{name}")
+}
+
+/// Adds to a failed restore of `database` what the restore Job's `log` says. The Job's own
+/// condition only counts its attempts.
+pub fn explain_restore(database: &mut Database, log: &str) {
+    let Some(error) = log
+        .lines()
+        .rev()
+        .find_map(|line| line.trim().strip_prefix("Error: "))
+    else {
+        return;
+    };
+    if let Some(restored) = &mut database.restored
+        && error == "no available backup"
+    {
+        restored.cause = Some(RestoreCause::NoEarlierBackup);
+    }
+    database.message = Some(format!(
+        "The Job {} could not restore the backup: {error}",
+        restore_job(&database.name)
+    ));
 }
 
 /// One `MySQLCluster` as a database, with its `BackupPolicy` and its backup Jobs.
@@ -425,8 +520,7 @@ pub fn database(
         .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
     let members = spec.replicas.unwrap_or(1);
-    let (job, failure) =
-        databases::restore_job(&jobs, &format!("moco-restore-{name}"), &object.metadata);
+    let (job, failure) = databases::restore_job(&jobs, &restore_job(&name), &object.metadata);
     let (state, job_problem) = if job == Outcome::Failed {
         (State::Failed, failure)
     } else {

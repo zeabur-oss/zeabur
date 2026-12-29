@@ -4668,10 +4668,14 @@ export const zhCN: Messages = {
   "restore.byBackup": "选择备份",
   "restore.range": (from, to) =>
     `可以选${latinStart(from)}${from} 到${latinStart(to)}${to} 之间的任何时间`,
+  "restore.rangeUpTo": (to) =>
+    `可以选${latinStart(to)}${to} 以前的任何时间。如果那之前没有备份，还原会失败。`,
   "restore.otherRange": (from, to) =>
     `改选${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
   "restore.outside": (from, to) =>
     `选择${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之间的时间。`,
+  "restore.otherRangeUpTo": (to) => `改选${latinStart(to)}${to}${latinEnd(to)}以前`,
+  "restore.outsideUpTo": (to) => `选择${latinStart(to)}${to}${latinEnd(to)}以前的时间。`,
   "restore.thatTime": "那次备份的时间",
   "restore.where": "还原到哪里",
   "restore.newDisk": "新的磁盘",
@@ -4703,6 +4707,10 @@ export const zhCN: Messages = {
     `${at}${latinEnd(at)}切换过主副本，那段时间无法还原。请选择之前或之后的时间。`,
   "restore.db.scheduleChanged": (at) =>
     `${at}${latinEnd(at)}改过备份配置，那段时间无法还原。请选择之前或之后的时间。`,
+  "restore.db.placeChanged": (at) =>
+    `${at}${latinEnd(at)}之后，备份换了存放位置，到下一次备份为止的时间无法还原。请选择之前或之后的时间。`,
+  "restore.db.noEarlierBackup": (name, at) =>
+    `存放位置里没有${latinStart(at)}${at}${latinEnd(at)}以前的备份。请删除 ${name}，再还原到更晚的时间。`,
   "sentence.database.archiveGap": () => "部分时段无法还原",
   "sentence.database.restoreFrom": (p) =>
     `中断后可以从${latinStart(p.at)}${p.at}${latinEnd(p.at)}起选择还原时间。`,

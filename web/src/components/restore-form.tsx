@@ -281,15 +281,19 @@ function TimeField({
       ? [range.earlier, range]
       : [range, range.earlier]
   const day = (at: Date) => formatDayTime(at.toISOString(), locale)
-  const from = day(current.from)
+  const from = current.from && day(current.from)
   const to = day(current.to)
   const outside = !insideRange(time, range)
   return (
     <>
       <FormField
         label={t("restore.when")}
-        hint={outside ? undefined : t("restore.range", from, to)}
-        errors={outside ? [t("restore.outside", from, to)] : []}
+        hint={
+          outside ? undefined : from ? t("restore.range", from, to) : t("restore.rangeUpTo", to)
+        }
+        errors={
+          outside ? [from ? t("restore.outside", from, to) : t("restore.outsideUpTo", to)] : []
+        }
       >
         <Input
           size="sm"
@@ -328,7 +332,9 @@ function TimeField({
           className="self-start"
           onClick={() => onTime(wholeSecond(other.to))}
         >
-          {t("restore.otherRange", day(other.from), day(other.to))}
+          {other.from
+            ? t("restore.otherRange", day(other.from), day(other.to))
+            : t("restore.otherRangeUpTo", day(other.to))}
         </Button>
       ) : null}
     </>

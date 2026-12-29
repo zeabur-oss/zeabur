@@ -5167,8 +5167,12 @@ export const en = {
   "restore.byTime": "Any time",
   "restore.byBackup": "A backup",
   "restore.range": (from: string, to: string) => `Any time from ${from} to ${to}`,
+  "restore.rangeUpTo": (to: string) =>
+    `Any time up to ${to}. The restore fails if no backup is old enough.`,
   "restore.otherRange": (from: string, to: string) => `Use ${from} to ${to}`,
   "restore.outside": (from: string, to: string) => `Choose a time from ${from} to ${to}.`,
+  "restore.otherRangeUpTo": (to: string) => `Use ${to} or earlier`,
+  "restore.outsideUpTo": (to: string) => `Choose ${to} or an earlier time.`,
   "restore.thatTime": "the time of that backup",
   "restore.where": "Restore to where",
   "restore.newDisk": "A new disk",
@@ -5202,6 +5206,10 @@ export const en = {
     `The primary replica changed at ${at}, so that period can't be restored. Choose a time before or after it.`,
   "restore.db.scheduleChanged": (at: string) =>
     `The backup settings changed at ${at}, so that period can't be restored. Choose a time before or after it.`,
+  "restore.db.placeChanged": (at: string) =>
+    `Backups moved to another storage location after ${at}. The time until the next backup can't be restored. Choose a time before or after it.`,
+  "restore.db.noEarlierBackup": (name: string, at: string) =>
+    `The storage location has no backup from ${at} or earlier. Delete ${name}, then restore to a later time.`,
   "sentence.database.archiveGap": () => "Some restore times are unavailable",
   "sentence.database.restoreFrom": (p: P) => `After the gap, you can restore from ${p.at} onward.`,
   "sentence.database.restoreAfterBackup": () =>
