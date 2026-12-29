@@ -606,6 +606,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn mongodb_restores_the_backup_into_a_copy_with_its_own_users() {
         let cluster = mongodb(&json!({}));
+        let at = json!({"type": "time", "at": "2026-10-22T03:00:00Z"});
+        let (status, body) = draft(&cluster, "mongodb/mongo", at, "copy").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         let bodies = created(&cluster, "mongodb/mongo", backup("mongo-1")).await;
         let copy = of_kind(&bodies, "PerconaServerMongoDB");
         assert_eq!(
