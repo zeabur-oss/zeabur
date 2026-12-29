@@ -6384,7 +6384,7 @@ export const en = {
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,
   "sentence.problem.conflict.fix.backupKey": () =>
-    "Under Cluster → Components, open Velero, put the key it was made with in Backup encryption key, then try again.",
+    "Under Cluster → Components, open Velero, enter the earlier key in Backup encryption key, then try again.",
   "sentence.problem.github.fix": () =>
     "Try again. If it keeps failing, check that the cluster can reach GitHub.",
   "sentence.problem.summary.githubApiUrl": () => "The GitHub App's api-url must be an https URL.",
