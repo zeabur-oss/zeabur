@@ -1243,7 +1243,10 @@ mod tests {
             json!({"zeabur.com/database": "copy"})
         );
         assert_eq!(users["spec"]["mariaDbRef"], json!({"name": "copy"}));
-        assert_eq!(users["spec"]["sql"], "FLUSH PRIVILEGES;");
+        let sql = users["spec"]["sql"].as_str().unwrap();
+        let (wait, load) = sql.split_once("END WHILE;").unwrap();
+        assert!(!wait.contains("FLUSH PRIVILEGES"), "{sql}");
+        assert!(load.contains("FLUSH PRIVILEGES;"), "{sql}");
         assert_eq!(
             users["spec"]["passwordSecretKeyRef"],
             json!({"name": "copy-root", "key": "password"})

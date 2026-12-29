@@ -21,6 +21,32 @@ const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 /// The user and group of mariadb-operator's Jobs.
 const USER: i64 = 999;
 
+/// Loads the users once the restore has written them, whether it runs before, during or after it.
+///
+/// A dump makes the tables of `mysql` again in the order of their names, and `time_zone` is the
+/// first after `tables_priv`, the last with rights. It leaves out `sys`, so `sys_config` keeps the
+/// time the server was set up. A dump without `mysql` has no users: the wait then ends by itself.
+const LOAD_USERS: &str = "\
+DELIMITER //
+BEGIN NOT ATOMIC
+  DECLARE stop DATETIME DEFAULT NOW() + INTERVAL 1 DAY;
+  WHILE NOW() < stop AND NOT EXISTS (
+    SELECT 1
+    FROM information_schema.TABLES setup,
+      information_schema.TABLES rights,
+      information_schema.TABLES following
+    WHERE setup.TABLE_SCHEMA = 'sys' AND setup.TABLE_NAME = 'sys_config'
+      AND rights.TABLE_SCHEMA = 'mysql' AND rights.TABLE_NAME = 'tables_priv'
+      AND following.TABLE_SCHEMA = 'mysql' AND following.TABLE_NAME = 'time_zone'
+      AND rights.CREATE_TIME > setup.CREATE_TIME
+      AND following.CREATE_TIME >= rights.CREATE_TIME
+  ) DO
+    DO SLEEP(1);
+  END WHILE;
+  FLUSH PRIVILEGES;
+END//
+";
+
 /// The host of `endpoint`, without its scheme, and TLS to it from the scheme.
 fn host(endpoint: &str) -> (String, bool) {
     let host = endpoint
@@ -348,6 +374,7 @@ pub fn restore(
 ///
 /// The restore writes them into the server's tables, which the server reads only at its start or
 /// on `FLUSH PRIVILEGES`. Until then it knows no app user and the operator cannot set one up.
+/// The operator can start this job before the restore, so the SQL itself waits for the users.
 /// `object` is the original as written, and `spec` the copy's.
 ///
 /// None when `root` has no password: a `SqlJob` needs one.
@@ -365,7 +392,7 @@ pub fn load_users(name: &str, object: &Json, spec: &ClusterEdit) -> Option<SqlJo
                 name: password.name.clone(),
                 key: password.key.clone(),
             },
-            sql: Some("FLUSH PRIVILEGES;".to_owned()),
+            sql: Some(LOAD_USERS.to_owned()),
             pod_metadata: Some(backup_pods(object)),
             pod_security_context: Some(restricted_pod()),
             security_context: Some(restricted_container()),

@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process"
+import { writeFile } from "node:fs/promises"
 import { promisify } from "node:util"
 
-import type { Page } from "@playwright/test"
+import type { Page, TestInfo } from "@playwright/test"
 
 import { claims, databases, projectDocument } from "../api.ts"
 import { present } from "../present.ts"
@@ -274,6 +275,66 @@ async function restoreAgainIfFailed(page: Page, copy: string) {
   }
 }
 
+/** Restores the MariaDB `copy` once more, with the Job that loads its users started before the
+ * restore: the restore cannot start until the Secret of its S3 keys exists. The row the app user
+ * then reads. */
+async function restoreAfterItsUsersJob(page: Page, db: Engine, copy: string, info: TestInfo) {
+  interface S3 {
+    accessKeyIdSecretKeyRef: { name: string }
+    secretAccessKeySecretKeyRef: { name: string }
+  }
+  const read = async <T>(kind: string, name: string) =>
+    (JSON.parse(await kubectl(["get", kind, name, "-o", "json"])) as { spec: T }).spec
+  const create = async (kind: string, name: string, rest: object, apiVersion: string) => {
+    const file = info.outputPath(`${name}-${kind}.json`)
+    await writeFile(file, JSON.stringify({ apiVersion, kind, metadata: { name }, ...rest }))
+    await kubectl(["create", "-f", file])
+  }
+  const operator = "k8s.mariadb.com/v1alpha1"
+  const name = `late-${db.name}`
+  const users = `${name}-load-users`
+
+  const spec = await read<{ bootstrapFrom: { s3: S3 } }>("mariadbs.k8s.mariadb.com", copy)
+  const { s3: bucket } = spec.bootstrapFrom
+  bucket.accessKeyIdSecretKeyRef = { ...bucket.accessKeyIdSecretKeyRef, name }
+  bucket.secretAccessKeySecretKeyRef = { ...bucket.secretAccessKeySecretKeyRef, name }
+  const job = await read<{ mariaDbRef: object; sqlConfigMapKeyRef?: object }>(
+    "sqljobs.k8s.mariadb.com",
+    `${copy}-load-users`,
+  )
+  delete job.sqlConfigMapKeyRef
+  job.mariaDbRef = { name, waitForIt: false }
+  await create("MariaDB", name, { spec }, operator)
+  await create("SqlJob", users, { spec: job }, operator)
+  try {
+    const pods = (of: string, path: string) =>
+      kubectl(["get", "pods", "-l", `batch.kubernetes.io/job-name=${of}`, "-o", `jsonpath=${path}`])
+    await expect
+      .poll(() => pods(`${name}-restore`, "{.items[*].status.initContainerStatuses[*].state}"), {
+        timeout: 300_000,
+      })
+      .toContain("CreateContainerConfigError")
+    await expect
+      .poll(() => pods(users, "{.items[*].status.containerStatuses[*].state}"), {
+        timeout: 300_000,
+      })
+      .toMatch(/running|Completed/)
+    const stringData = { AWS_ACCESS_KEY_ID: keys.access, AWS_SECRET_ACCESS_KEY: keys.secret }
+    await create("Secret", name, { stringData }, "v1")
+    await expect
+      .poll(() => kubectl(["get", "job", users, "-o", "jsonpath={.status.succeeded}"]), {
+        timeout: 300_000,
+      })
+      .toBe("1")
+    return await run(page, db, name, db.read)
+  } finally {
+    await kubectl(["delete", "sqljobs.k8s.mariadb.com", users, "--wait=false"])
+    await kubectl(["delete", "mariadbs.k8s.mariadb.com", name, "--wait=false"])
+    await kubectl(["delete", "secret", name, "--ignore-not-found", "--wait=false"])
+    await kubectl(["delete", "pvc", `storage-${name}-0`, "--ignore-not-found", "--wait=false"])
+  }
+}
+
 /** Confirms the plan dialog titled `title` with its last button, which names the change. A
  * drawer's plan step loads first with only Close, so its Back (a dialog's Cancel) comes first. */
 async function apply(page: Page, title: string) {
@@ -287,7 +348,7 @@ async function apply(page: Page, title: string) {
 test("a Developer creates and backs up databases; a Viewer only sees them", async ({
   page,
   browser,
-}) => {
+}, testInfo) => {
   test.setTimeout(engines.length * 900_000)
   let developerLink = ""
   let viewerLink = ""
@@ -458,6 +519,12 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       }).toPass({ timeout: 300_000 })
       expect(await run(developer, db, db.name, db.read)).toBe(later)
     })
+
+    if (db.engine === "MariaDB")
+      await test.step(`${db.name} restores its users also when their Job starts first`, async () => {
+        const copy = present(restored.get(db))
+        expect(await restoreAfterItsUsersJob(developer, db, copy, testInfo)).toBe(row)
+      })
   }
 
   await test.step("the Viewer sees the databases but cannot back them up or read passwords", async () => {
