@@ -1,29 +1,64 @@
-//! `POST /projects/{p}/builds/{b}/source`: pushes an uploaded folder to the registry for a
-//! `Build` that builds one ([`super::oci_push`]), and answers the digest to name in the `Build`.
+//! `/projects/{p}/builds/{b}/source`: uploads a folder to the registry for a `Build` that builds
+//! one ([`super::oci_push`]), in chunks, and answers the digest to name in the `Build`.
 //!
-//! Zeabur acts as the person at every step: it reads the `Build` and the upload Secret the
+//! No request carries more than one chunk, so none takes long and no proxy cuts it off. The client
+//! starts an upload, sends the chunks in order and ends it with the folder's digest. Zeabur keeps
+//! nothing between two requests.
+//!
+//! Zeabur acts as the person in every request: it reads the `Build` and the upload Secret the
 //! controller wrote with the person's own rights, so whoever may not read that Secret cannot
 //! upload. The push trusts the CA that the catalog component providing the registry names in
-//! `provides.registry.ca` (`crate::images::published_ca`), also read as the person. The body goes
-//! to the registry as it arrives; Zeabur keeps none of it, and the token goes into no answer and no
-//! log. Naming the digest in the `Build` is a plan like any other write (`archiveDigest`).
+//! `provides.registry.ca` (`crate::images::published_ca`), also read as the person. The token goes
+//! into no answer and no log. Naming the digest in the `Build` is a plan like any other write
+//! (`archiveDigest`).
 
 use axum::body::Body;
 use axum::extract::{RawQuery, State};
-use axum::http::{HeaderMap, header};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
 use zeabur_model::ObjectReference;
 use zeabur_registry::reference::registry_name;
 
-use super::oci_push::{BuildRegistry, MAX_LAYER, PushError, Target};
+use super::oci_push::{BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+
+/// An upload of a folder under way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceUpload {
+    /// Pass it to the next request. Each answer gives a new one.
+    pub upload: String,
+}
+
+/// An upload of a folder that was started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceUploadStart {
+    /// Pass it to the next request.
+    pub upload: String,
+    /// The size of each chunk but the last, in bytes.
+    pub chunk_size: usize,
+}
+
+/// A folder whose chunks are all sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceCompletion {
+    /// The value of the `uploadToken` change the controller has answered.
+    pub request: String,
+    /// The `upload` of the last chunk's answer.
+    pub upload: String,
+    /// The packed folder's digest: `sha256:` and 64 hexadecimal digits.
+    pub digest: String,
+    /// The packed folder's size in bytes.
+    pub size: u64,
+}
 
 /// The folder as pushed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -39,56 +74,145 @@ pub struct UploadedSource {
     pub size: u64,
 }
 
-/// Pushes the request's body, a gzip tar of the folder, as the `Build`'s next source.
+/// The parameters of an upload's requests.
+#[expect(
+    dead_code,
+    reason = "describes the parameters in the OpenAPI document; parsed by hand"
+)]
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ChunkParams {
+    /// The upload token request the Build has answered.
+    request: String,
+    /// The `upload` of the answer before.
+    upload: String,
+    /// Where the chunk begins in the packed folder, in bytes.
+    start: u64,
+}
+
+fn parameter(query: Option<&str>, name: &str) -> Option<String> {
+    form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .find_map(|(k, v)| (k == name).then(|| v.into_owned()))
+        .filter(|value| !value.is_empty())
+}
+
+fn session(upload: &str) -> Result<Session, ApiError> {
+    Session::parse(upload).ok_or_else(|| bad("`upload` is not one that Zeabur answered."))
+}
+
+/// Starts the upload of a folder, a gzip tar of at most 256 MiB.
 ///
-/// `Content-Length` is the size, at most 256 MiB. `request` is the value of the `uploadToken`
-/// change the controller has answered. The upload goes to the build registry that an administrator
-/// set (`builds.registry`), which must be the one the token is for.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/builds/{build}/source", tag = "projects",
-    operation_id = "uploadBuildSource",
+/// Send the folder in chunks of `chunkSize` bytes, one after the other (`uploadBuildSourceChunk`),
+/// then end the upload (`completeBuildSource`). `request` is the value of the `uploadToken` change
+/// the controller has answered. The upload goes to the build registry that an administrator set
+/// (`builds.registry`), which must be the one the token is for. The registry removes an upload that
+/// is not ended.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/builds/{build}/source/uploads", tag = "projects",
+    operation_id = "startBuildSource",
     params(("project" = crate::rules::ProjectName, Path), ("build" = String, Path),
            ("request" = String, Query, description = "The upload token request the Build has answered")),
-    request_body(content = Vec<u8>, content_type = "application/gzip"),
+    responses((status = 200, body = SourceUploadStart),
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>,
+              Problems<503>))]
+pub(crate) async fn start(
+    Person(cluster): Person,
+    State(state): State<AppState>,
+    Path((project, build)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<SourceUploadStart>, ApiError> {
+    let request = parameter(query.as_deref(), "request").unwrap_or_default();
+    let target = issued_target(cluster.as_ref(), &state, &project, &build, &request).await?;
+    let started = state
+        .pusher
+        .start(&target)
+        .await
+        .map_err(|e| push_problem(&e))?;
+    Ok(Json(SourceUploadStart {
+        upload: started.session.into_text(),
+        chunk_size: started.chunk,
+    }))
+}
+
+/// Sends the next chunk of a folder. A chunk whose answer was lost can be sent again.
+#[utoipa::path(put, path = "/api/v1/projects/{project}/builds/{build}/source/uploads/chunk", tag = "projects",
+    operation_id = "uploadBuildSourceChunk",
+    params(("project" = crate::rules::ProjectName, Path), ("build" = String, Path), ChunkParams),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    responses((status = 200, body = SourceUpload),
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>,
+              Problems<503>))]
+pub(crate) async fn chunk(
+    Person(cluster): Person,
+    State(state): State<AppState>,
+    Path((project, build)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+    body: Body,
+) -> Result<Json<SourceUpload>, ApiError> {
+    let query = query.as_deref();
+    let request = parameter(query, "request").unwrap_or_default();
+    let upload = session(&parameter(query, "upload").unwrap_or_default())?;
+    let start = parameter(query, "start")
+        .and_then(|start| start.parse::<u64>().ok())
+        .filter(|start| *start < MAX_LAYER)
+        .ok_or_else(|| bad("`start` must be where the chunk begins in the folder."))?;
+    let target = issued_target(cluster.as_ref(), &state, &project, &build, &request).await?;
+    let bytes = axum::body::to_bytes(body, MAX_CHUNK)
+        .await
+        .map_err(|e| bad(&format!("The chunk did not arrive whole: {e}.")))?;
+    if bytes.is_empty() {
+        return Err(bad("The chunk is empty."));
+    }
+    small_enough(start + bytes.len() as u64)?;
+    let next = state
+        .pusher
+        .chunk(&target, &upload, start, bytes)
+        .await
+        .map_err(|e| push_problem(&e))?;
+    Ok(Json(SourceUpload {
+        upload: next.into_text(),
+    }))
+}
+
+/// Ends the upload of a folder and answers the digest to name in the `Build`. The registry checks
+/// the folder against `digest`.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/builds/{build}/source", tag = "projects",
+    operation_id = "completeBuildSource",
+    params(("project" = crate::rules::ProjectName, Path), ("build" = String, Path)),
+    request_body = SourceCompletion,
     responses((status = 200, body = UploadedSource),
               Problems<400>,
               Problems<403>,
               Problems<404>,
               Problems<409>,
               Problems<503>))]
-pub(crate) async fn upload(
+pub(crate) async fn complete(
     Person(cluster): Person,
     State(state): State<AppState>,
     Path((project, build)): Path<(String, String)>,
-    RawQuery(query): RawQuery,
-    headers: HeaderMap,
-    body: Body,
+    Json(completion): Json<SourceCompletion>,
 ) -> Result<Json<UploadedSource>, ApiError> {
-    let length = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .filter(|size| *size > 0)
-        .ok_or_else(|| bad("An upload needs `Content-Length`."))?;
-    if length > MAX_LAYER {
-        return Err(bad(&format!(
-            "The folder is {length} bytes packed, more than the {MAX_LAYER} a build takes."
-        )));
+    let SourceCompletion {
+        request,
+        upload,
+        digest,
+        size,
+    } = completion;
+    let upload = session(&upload)?;
+    if !zeabur_plan::builds::archive_digest_valid(&digest) {
+        return Err(bad("`digest` must be `sha256:` and 64 hexadecimal digits."));
     }
-    let request = query
-        .as_deref()
-        .and_then(|q| {
-            form_urlencoded::parse(q.as_bytes())
-                .find_map(|(k, v)| (k == "request").then(|| v.into_owned()))
-        })
-        .filter(|r| !r.is_empty())
-        .ok_or_else(|| bad("Name the upload `request` the Build has answered."))?;
-
+    small_enough(size)?;
     let target = issued_target(cluster.as_ref(), &state, &project, &build, &request).await?;
-    let now = (state.clock)();
-    let tag = format!("upload-{}", now.as_second());
+    let tag = format!("upload-{}", (state.clock)().as_second());
     let pushed = state
         .pusher
-        .push(&target, &tag, body, length)
+        .finish(&target, &upload, &digest, size, &tag)
         .await
         .map_err(|e| push_problem(&e))?;
     Ok(Json(UploadedSource {
@@ -100,8 +224,17 @@ pub(crate) async fn upload(
         ),
         digest: pushed.digest,
         tag: pushed.tag,
-        size: length,
+        size,
     }))
+}
+
+fn small_enough(size: u64) -> Result<(), ApiError> {
+    if size > MAX_LAYER {
+        return Err(bad(&format!(
+            "The folder is larger than the {MAX_LAYER} bytes a build takes, packed."
+        )));
+    }
+    Ok(())
 }
 
 /// The fields of a `Build` that decide an upload.
@@ -271,9 +404,9 @@ fn push_problem(error: &PushError) -> ApiError {
             Kind::Conflict,
             "The registry did not accept the upload token. Ask for a new one.",
         ),
-        PushError::Length => Problem::new(
-            Kind::BadRequest,
-            "The upload ended before `Content-Length` bytes arrived, or went on past it.",
+        PushError::Lost => Problem::new(
+            Kind::Conflict,
+            "The registry does not have the whole folder. Upload it again.",
         ),
         PushError::Unreachable(why) => Problem::new(
             Kind::Unavailable,

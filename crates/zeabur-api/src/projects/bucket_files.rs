@@ -20,11 +20,12 @@
 //! from 3.97 on, and those of a copy and a delete from 4.18 on. An older one ignores them, so
 //! Zeabur also looks for the object before it writes.
 //!
-//! An upload streams through the server. An object larger than [`PART`] bytes goes to the gateway
-//! in parts of that size [s3-multipart], so the server holds at most one part of an upload. An
-//! upload that does not end is aborted, so the gateway keeps no parts of it. As the AWS CLI and
-//! rclone do, a completion without an answer is sent again before that. A gateway that assembled
-//! the parts already answers the abort with `NoSuchUpload` and keeps the object.
+//! An upload streams through the server, which keeps none of it. The client sends a large object in
+//! parts [s3-multipart], one request for each: it starts an upload, sends the parts, then completes
+//! or aborts it. The gateway holds the parts and the client holds the upload's ID and the parts'
+//! tags, so any replica of the server takes any request. The gateway keeps the parts of an upload
+//! that is neither completed nor aborted. Zeabur aborts no upload on its own, because another
+//! client of the bucket can own it.
 //!
 //! [s3-folders]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-folders.html
 //! [s3-delete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
@@ -35,7 +36,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
@@ -63,16 +64,12 @@ use crate::settings::ServiceAddress;
 
 /// The most keys a listing returns at once; the rest follow with `after`.
 pub const MAX_KEYS: usize = 1000;
-/// The size of each part of an upload sent in parts, in bytes; a smaller object is sent whole.
-pub const PART: usize = 16 * 1024 * 1024;
+/// The most parts of an upload [s3-multipart].
+const MAX_PARTS: u16 = 10_000;
 /// The largest object shown as text or as an image, in bytes.
 pub const MAX_PREVIEW: u64 = 1_000_000;
 /// How long the gateway may take for a copy, which reads and writes the whole object.
 const COPY_TIME: Duration = Duration::from_mins(10);
-/// How often the completion of an upload is sent, as botocore does by default.
-const COMPLETE_TRIES: u32 = 3;
-/// The wait before the second try; the one before the third is twice as long.
-const COMPLETE_WAIT: Duration = Duration::from_millis(200);
 /// The most objects counted before a folder is deleted.
 pub const MAX_COUNT: u64 = 10_000;
 /// Image types shown in the page; any other object is downloaded as bytes, so the gateway's
@@ -195,6 +192,51 @@ pub struct BucketTransfer {
     pub replace: bool,
 }
 
+/// An upload in parts to start.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketNewUpload {
+    /// The object's key.
+    pub key: String,
+    /// The object's `Content-Type`.
+    #[serde(default)]
+    pub content_type: Option<String>,
+    /// Replace the object that has the key.
+    #[serde(default)]
+    pub replace: bool,
+}
+
+/// An upload in parts that was started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketUpload {
+    /// Its ID, for the parts, the completion and the abort.
+    pub upload: String,
+}
+
+/// A part the gateway holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketPart {
+    /// Its tag, for the completion.
+    pub etag: String,
+}
+
+/// An upload in parts to complete.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketCompletion {
+    /// The object's key.
+    pub key: String,
+    /// The upload's ID.
+    pub upload: String,
+    /// The tag of each part, from part 1 on.
+    pub etags: Vec<String>,
+    /// Replace the object that has the key.
+    #[serde(default)]
+    pub replace: bool,
+}
+
 /// The parameters that name a bucket's keys.
 #[expect(
     dead_code,
@@ -213,6 +255,10 @@ pub(crate) struct BucketParams {
     inline: Option<bool>,
     /// An upload replaces the object that has the key.
     replace: Option<bool>,
+    /// The ID of an upload in parts.
+    upload: Option<String>,
+    /// The number of a part, from 1 to 10,000.
+    part: Option<u16>,
 }
 
 #[derive(Debug, Default)]
@@ -222,6 +268,8 @@ struct Query {
     after: Option<String>,
     inline: bool,
     replace: bool,
+    upload: Option<String>,
+    part: Option<u16>,
 }
 
 impl Query {
@@ -234,6 +282,8 @@ impl Query {
                 "after" if !value.is_empty() => parsed.after = Some(value.into_owned()),
                 "inline" => parsed.inline = value == "true",
                 "replace" => parsed.replace = value == "true",
+                "upload" if !value.is_empty() => parsed.upload = Some(value.into_owned()),
+                "part" => parsed.part = value.parse().ok(),
                 _ => {}
             }
         }
@@ -241,10 +291,19 @@ impl Query {
     }
 
     fn key(&self) -> Result<&str, ApiError> {
-        self.key
+        named(self.key.as_deref().unwrap_or_default())
+    }
+
+    fn upload(&self) -> Result<&str, ApiError> {
+        self.upload
             .as_deref()
-            .filter(|key| key_valid(key))
-            .ok_or_else(|| bad("`key` must name an object: not empty, not ending in `/`."))
+            .ok_or_else(|| bad("`upload` must be the ID of an upload in parts."))
+    }
+
+    fn part(&self) -> Result<u16, ApiError> {
+        self.part
+            .filter(|part| (1..=MAX_PARTS).contains(part))
+            .ok_or_else(|| bad("`part` must be a number from 1 to 10,000."))
     }
 
     fn prefix(&self) -> Result<&str, ApiError> {
@@ -274,6 +333,16 @@ fn prefix_valid(prefix: &str) -> bool {
 
 fn bad(detail: &str) -> ApiError {
     ApiError::from(Problem::new(Kind::BadRequest, detail))
+}
+
+fn named(key: &str) -> Result<&str, ApiError> {
+    if key_valid(key) {
+        Ok(key)
+    } else {
+        Err(bad(
+            "`key` must name an object: not empty, not ending in `/`.",
+        ))
+    }
 }
 
 /// What `HeadObject` says of an object.
@@ -316,13 +385,17 @@ impl Place {
             list.with_continuation_token(token);
         }
         self.gateway
-            .parse(Signed::new(list), Vec::new(), ListObjectsV2::parse_response)
+            .parse(
+                Signed::new(list),
+                Body::empty(),
+                ListObjectsV2::parse_response,
+            )
             .await
     }
 
     async fn head(&self, key: &str) -> Result<Head, Failed> {
         let head = HeadObject::new(&self.gateway.bucket, Some(&self.gateway.keys), key);
-        let (headers, _) = self.gateway.read(Signed::new(head), Vec::new()).await?;
+        let (headers, _) = self.gateway.read(Signed::new(head), Body::empty()).await?;
         let size = length_of(&headers)
             .ok_or_else(|| Failed::Garbled("the answer has no Content-Length".to_owned()))?;
         Ok(Head {
@@ -784,7 +857,7 @@ pub(crate) async fn download(
     let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
     let (parts, bytes) = place
         .gateway
-        .send(Signed::new(get), Vec::new())
+        .send(Signed::new(get), Body::empty())
         .await
         .map_err(place.refused(&format!("object {key}")))?
         .into_parts();
@@ -841,7 +914,7 @@ pub(crate) async fn preview(
         let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
         let mut stream = place
             .gateway
-            .send(Signed::new(get), Vec::new())
+            .send(Signed::new(get), Body::empty())
             .await
             .map_err(&refused)?
             .into_body();
@@ -867,10 +940,11 @@ pub(crate) async fn preview(
     }))
 }
 
-/// Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
-/// `replace=true`.
+/// Uploads an object in one request. One that has its key is a `409` (`files.exists`), or is
+/// replaced with `replace=true`.
 ///
-/// An object larger than [`PART`] bytes goes to the gateway in parts.
+/// `Content-Length` is the size. A proxy can limit the time or the size of a request, so send a
+/// large object in parts (`startBucketUpload`).
 #[utoipa::path(put, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/object",
     tag = "projects", operation_id = "uploadBucketObject",
     params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
@@ -887,47 +961,36 @@ pub(crate) async fn upload(
 ) -> Result<StatusCode, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
+    sized(&body)?;
     let place = place(&cluster, (&project, &store, &bucket), true).await?;
     if !query.replace {
         place.free(key).await?;
     }
-    let refused = place.refused(&format!("the upload of {key}"));
-    let mut upload = Upload {
-        gateway: place.gateway.clone(),
-        key: key.to_owned(),
-        content_type: content_type(&headers),
-        replace: query.replace,
-        held: Held::default(),
-        started: None,
-    };
-    let mut body = body.into_data_stream();
-    loop {
-        match body.try_next().await {
-            Ok(Some(chunk)) => upload.write(chunk).await.map_err(&refused)?,
-            Ok(None) => break,
-            Err(e) => {
-                return Err(bad(&format!(
-                    "The upload of {key} stopped before its end: {e}"
-                )));
-            }
-        }
+    let mut put = PutObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
+    if let Some(kind) = content_type(&headers) {
+        put.headers_mut().insert("content-type", kind);
     }
-    upload.close().await.map_err(|e| {
-        if unmet(&e) {
-            return place.taken(key);
-        }
-        if matches!(&e, Failed::Refused { status, .. } if *status != StatusCode::OK) {
-            return refused(e);
-        }
-        let problem = refused(e).0;
-        refuse(
-            problem.kind,
-            &problem.detail,
-            "uploadFailed",
-            &[("path", key)],
-        )
-    })?;
+    only_new(&mut put, query.replace);
+    place
+        .gateway
+        .read(Signed::new(put), body)
+        .await
+        .map_err(|e| {
+            if unmet(&e) {
+                place.taken(key)
+            } else {
+                place.refused(&format!("the upload of {key}"))(e)
+            }
+        })?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Refused unless the length of `body` is known.
+fn sized(body: &Body) -> Result<(), ApiError> {
+    http_body::Body::size_hint(body)
+        .exact()
+        .map(drop)
+        .ok_or_else(|| bad("An upload needs `Content-Length`."))
 }
 
 /// Lets `action` write only a key that has no object, unless it is to `replace` one.
@@ -937,187 +1000,147 @@ fn only_new<'a>(action: &mut impl S3Action<'a>, replace: bool) {
     }
 }
 
-/// The bytes of an upload not yet sent.
-#[derive(Default)]
-struct Held {
-    chunks: std::collections::VecDeque<Bytes>,
-    len: usize,
-}
-
-impl Held {
-    fn push(&mut self, chunk: Bytes) {
-        self.len += chunk.len();
-        self.chunks.push_back(chunk);
+/// Starts an upload in parts [s3-multipart]. An object that has the key is a `409`
+/// (`files.exists`), unless the upload is to `replace` it.
+///
+/// Send each part (`uploadBucketPart`), then complete the upload (`completeBucketUpload`). The
+/// gateway keeps the parts until then, so abort an upload that you do not complete
+/// (`abortBucketUpload`).
+#[utoipa::path(post, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/uploads",
+    tag = "projects", operation_id = "startBucketUpload",
+    params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
+           ("bucket" = String, Path)),
+    request_body = BucketNewUpload,
+    responses((status = 200, body = BucketUpload),
+              Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
+pub(crate) async fn start_upload(
+    Person(cluster): Person,
+    Path((project, store, bucket)): Path<(String, String, String)>,
+    Json(request): Json<BucketNewUpload>,
+) -> Result<Json<BucketUpload>, ApiError> {
+    let key = named(&request.key)?;
+    let kind = request.content_type.filter(|kind| !kind.is_empty());
+    if kind
+        .as_deref()
+        .is_some_and(|kind| kind.len() > 255 || HeaderValue::from_str(kind).is_err())
+    {
+        return Err(bad("`contentType` is not a content type."));
     }
-
-    /// The first `n` bytes, or all when fewer are held.
-    fn take(&mut self, n: usize) -> Vec<Bytes> {
-        let mut taken = Vec::new();
-        let mut left = n;
-        while left > 0
-            && let Some(mut chunk) = self.chunks.pop_front()
-        {
-            if chunk.len() > left {
-                self.chunks.push_front(chunk.split_off(left));
-            }
-            left -= chunk.len();
-            self.len -= chunk.len();
-            taken.push(chunk);
-        }
-        taken
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
+    if !request.replace {
+        place.free(key).await?;
     }
-}
-
-/// An upload in parts: its ID and the tag of each part sent [s3-multipart].
-struct Started {
-    id: String,
-    tags: Vec<String>,
-}
-
-/// An upload. One in parts keeps its parts on the gateway until it is completed or aborted
-/// [s3-multipart], so an upload dropped before [`Upload::close`] is aborted.
-struct Upload {
-    gateway: Gateway,
-    key: String,
-    content_type: Option<String>,
-    replace: bool,
-    held: Held,
-    started: Option<Started>,
-}
-
-impl Upload {
-    /// Holds `chunk`, and sends each whole part once more than [`PART`] bytes are held.
-    async fn write(&mut self, chunk: Bytes) -> Result<(), Failed> {
-        self.held.push(chunk);
-        while self.held.len > PART {
-            if self.started.is_none() {
-                let mut create = CreateMultipartUpload::new(
-                    &self.gateway.bucket,
-                    Some(&self.gateway.keys),
-                    &self.key,
-                );
-                if let Some(kind) = &self.content_type {
-                    create.headers_mut().insert("content-type", kind.clone());
-                }
-                let created = self
-                    .gateway
-                    .parse(
-                        Signed::new(create),
-                        Vec::new(),
-                        CreateMultipartUpload::parse_response,
-                    )
-                    .await?;
-                self.started = Some(Started {
-                    id: created.upload_id().to_owned(),
-                    tags: Vec::new(),
-                });
-            }
-            let part = self.held.take(PART);
-            if let Some(started) = &mut self.started {
-                started
-                    .tags
-                    .push(send_part(&self.gateway, &self.key, started, part).await?);
-            }
-        }
-        Ok(())
+    let mut create =
+        CreateMultipartUpload::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
+    if let Some(kind) = kind {
+        create.headers_mut().insert("content-type", kind);
     }
-
-    /// Sends the object whole, or completes the upload in its own task, so a dropped request
-    /// cannot stop it halfway. An upload the gateway does not complete is aborted.
-    async fn close(mut self) -> Result<(), Failed> {
-        let rest = self.held.take(self.held.len);
-        let Some(mut started) = self.started.take() else {
-            let mut put = PutObject::new(&self.gateway.bucket, Some(&self.gateway.keys), &self.key);
-            if let Some(kind) = &self.content_type {
-                put.headers_mut().insert("content-type", kind.clone());
-            }
-            only_new(&mut put, self.replace);
-            return self.gateway.read(Signed::new(put), rest).await.map(drop);
-        };
-        let gateway = self.gateway.clone();
-        let key = std::mem::take(&mut self.key);
-        let replace = self.replace;
-        let closing = tokio::spawn(async move {
-            let completed = complete(&gateway, &key, &mut started, rest, replace).await;
-            if completed.is_err() {
-                abort(&gateway, &key, &started.id).await;
-            }
-            completed
-        });
-        closing
-            .await
-            .map_err(|e| Failed::Unreached(e.to_string()))?
-    }
+    let created = place
+        .gateway
+        .parse(
+            Signed::new(create),
+            Body::empty(),
+            CreateMultipartUpload::parse_response,
+        )
+        .await
+        .map_err(place.refused(&format!("the upload of {key}")))?;
+    Ok(Json(BucketUpload {
+        upload: created.upload_id().to_owned(),
+    }))
 }
 
-impl Drop for Upload {
-    fn drop(&mut self) {
-        let Some(started) = self.started.take() else {
-            return;
-        };
-        let gateway = self.gateway.clone();
-        let key = std::mem::take(&mut self.key);
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            drop(runtime.spawn(async move { abort(&gateway, &key, &started.id).await }));
-        } else {
-            tracing::warn!(key, "no runtime to abort an upload that did not end");
-        }
-    }
-}
-
-/// Sends the next part of `started` and returns its tag.
-async fn send_part(
-    gateway: &Gateway,
-    key: &str,
-    started: &Started,
-    part: Vec<Bytes>,
-) -> Result<String, Failed> {
-    let number = u16::try_from(started.tags.len() + 1)
-        .map_err(|e| Failed::Garbled(format!("an upload has at most 10,000 parts: {e}")))?;
+/// Sends one part of an upload. A part sent again replaces the one that has its number.
+///
+/// `Content-Length` is the size. Every part but the last needs at least 5 MiB [s3-multipart].
+#[utoipa::path(put, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/uploads/part",
+    tag = "projects", operation_id = "uploadBucketPart",
+    params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
+           ("bucket" = String, Path), BucketParams),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    responses((status = 200, body = BucketPart),
+              Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
+pub(crate) async fn upload_part(
+    Person(cluster): Person,
+    Path((project, store, bucket)): Path<(String, String, String)>,
+    RawQuery(query): RawQuery,
+    body: Body,
+) -> Result<Json<BucketPart>, ApiError> {
+    let query = Query::parse(query.as_deref());
+    let (key, id, number) = (query.key()?, query.upload()?, query.part()?);
+    sized(&body)?;
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
     let send = UploadPart::new(
-        &gateway.bucket,
-        Some(&gateway.keys),
+        &place.gateway.bucket,
+        Some(&place.gateway.keys),
         key,
         number,
-        &started.id,
+        id,
     );
-    let (headers, _) = gateway.read(Signed::new(send), part).await?;
-    etag(&headers).ok_or_else(|| Failed::Garbled("the answer to a part has no ETag".to_owned()))
+    let etag = place
+        .gateway
+        .read(Signed::new(send), body)
+        .await
+        .and_then(|(headers, _)| {
+            etag(&headers)
+                .ok_or_else(|| Failed::Garbled("the answer to a part has no ETag".to_owned()))
+        })
+        .map_err(place.refused(&format!("part {number} of the upload of {key}")))?;
+    Ok(Json(BucketPart { etag }))
 }
 
-/// Sends the last part of `started`, then completes it, in up to [`COMPLETE_TRIES`] tries.
-async fn complete(
-    gateway: &Gateway,
-    key: &str,
-    started: &mut Started,
-    rest: Vec<Bytes>,
-    replace: bool,
-) -> Result<(), Failed> {
-    if !rest.is_empty() {
-        let tag = send_part(gateway, key, started, rest).await?;
-        started.tags.push(tag);
+/// Makes the object of an upload's parts. An object that has the key by now is a `409`
+/// (`files.exists`), unless the upload is to `replace` it.
+///
+/// The same completion can be sent again when its answer was lost.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/uploads/completion",
+    tag = "projects", operation_id = "completeBucketUpload",
+    params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
+           ("bucket" = String, Path)),
+    request_body = BucketCompletion,
+    responses((status = 204, description = "Written"),
+              Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<503>))]
+pub(crate) async fn complete_upload(
+    Person(cluster): Person,
+    Path((project, store, bucket)): Path<(String, String, String)>,
+    Json(request): Json<BucketCompletion>,
+) -> Result<StatusCode, ApiError> {
+    let key = named(&request.key)?;
+    if request.etags.is_empty() || request.etags.len() > usize::from(MAX_PARTS) {
+        return Err(bad("`etags` must have the tags of 1 to 10,000 parts."));
     }
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
     let mut complete = CompleteMultipartUpload::new(
-        &gateway.bucket,
-        Some(&gateway.keys),
+        &place.gateway.bucket,
+        Some(&place.gateway.keys),
         key,
-        &started.id,
-        started.tags.iter().map(String::as_str),
+        &request.upload,
+        request.etags.iter().map(String::as_str),
     );
-    only_new(&mut complete, replace);
-    let mut tries = 1;
-    loop {
-        let error = match completed(gateway, complete.clone()).await {
-            Err(e) if tries < COMPLETE_TRIES && may_pass(&e) => e,
-            done => return done,
+    only_new(&mut complete, request.replace);
+    let Err(error) = completed(&place.gateway, complete).await else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    if unmet(&error) {
+        // The object can be the one that an earlier completion made. The upload is gone then.
+        let earlier = abort(&place.gateway, key, &request.upload)
+            .await
+            .is_err_and(|e| no_upload(&e));
+        return if earlier {
+            Ok(StatusCode::NO_CONTENT)
+        } else {
+            Err(place.taken(key))
         };
-        tracing::info!(key, %error, "completing an upload again");
-        tokio::time::sleep(COMPLETE_WAIT * tries).await;
-        tries += 1;
     }
+    let problem = place.refused(&format!("the upload of {key}"))(error).0;
+    Err(refuse(
+        problem.kind,
+        &problem.detail,
+        "uploadFailed",
+        &[("path", key)],
+    ))
 }
 
-/// Sends `complete` once. S3 can answer a completion that fails with 200 and an `<Error>`
+/// Sends `complete`. S3 can answer a completion that fails with 200 and an `<Error>`
 /// [s3-complete].
 ///
 /// [s3-complete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
@@ -1129,7 +1152,7 @@ where
     E: Iterator<Item = &'a str> + Clone,
 {
     let signed = Signed::new(complete.clone());
-    let (_, answer) = gateway.read(signed, vec![complete.body().into()]).await?;
+    let (_, answer) = gateway.read(signed, Body::from(complete.body())).await?;
     match WriteResult::read(&answer) {
         Some(WriteResult::Completed) => Ok(()),
         Some(WriteResult::Error(said)) => Err(Failed::Refused {
@@ -1142,25 +1165,39 @@ where
     }
 }
 
-/// Whether the same request may pass later: no whole answer came, or one that botocore retries
-/// [botocore-retries]. It also retries an `<Error>` with 200.
-///
-/// [botocore-retries]: https://github.com/boto/botocore/blob/develop/botocore/retries/standard.py
-const fn may_pass(error: &Failed) -> bool {
-    match error {
-        Failed::Refused { status, .. } => {
-            matches!(status.as_u16(), 200 | 429 | 500 | 502 | 503 | 504)
-        }
-        Failed::Unreached(_) | Failed::BrokeOff(_) | Failed::TooLong | Failed::Garbled(_) => true,
+/// Ends an upload without an object. The gateway deletes its parts. An upload that is over already
+/// is no error.
+#[utoipa::path(delete, path = "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/uploads",
+    tag = "projects", operation_id = "abortBucketUpload",
+    params(("project" = crate::rules::ProjectName, Path), ("store" = String, Path),
+           ("bucket" = String, Path), BucketParams),
+    responses((status = 204, description = "Aborted"),
+              Problems<400>, Problems<403>, Problems<404>, Problems<503>))]
+pub(crate) async fn abort_upload(
+    Person(cluster): Person,
+    Path((project, store, bucket)): Path<(String, String, String)>,
+    RawQuery(query): RawQuery,
+) -> Result<StatusCode, ApiError> {
+    let query = Query::parse(query.as_deref());
+    let (key, id) = (query.key()?, query.upload()?);
+    let place = place(&cluster, (&project, &store, &bucket), true).await?;
+    match abort(&place.gateway, key, id).await {
+        Err(e) if !no_upload(&e) => Err(place.refused(&format!("the upload of {key}"))(e)),
+        _ => Ok(StatusCode::NO_CONTENT),
     }
 }
 
-/// Aborts the upload `id` of `key`; a failure is logged.
-async fn abort(gateway: &Gateway, key: &str, id: &str) {
+async fn abort(gateway: &Gateway, key: &str, id: &str) -> Result<(), Failed> {
     let abort = AbortMultipartUpload::new(&gateway.bucket, Some(&gateway.keys), key, id);
-    if let Err(e) = gateway.read(Signed::new(abort), Vec::new()).await {
-        tracing::warn!(key, error = %e, "the gateway kept the parts of a failed upload");
-    }
+    gateway
+        .read(Signed::new(abort), Body::empty())
+        .await
+        .map(drop)
+}
+
+/// Whether the gateway has no such upload: it was completed or aborted.
+fn no_upload(error: &Failed) -> bool {
+    matches!(error, Failed::Refused { said, .. } if said.code == "NoSuchUpload")
 }
 
 /// Makes a folder: the empty object `<prefix>`.
@@ -1187,7 +1224,7 @@ pub(crate) async fn make_folder(
     );
     place
         .gateway
-        .read(Signed::new(put), Vec::new())
+        .read(Signed::new(put), Body::empty())
         .await
         .map_err(place.refused(&format!("folder {}", request.prefix)))?;
     Ok(StatusCode::NO_CONTENT)
@@ -1227,7 +1264,7 @@ pub(crate) async fn move_object(
     delete.headers_mut().insert("if-match", version);
     place
         .gateway
-        .read(Signed::new(delete), Vec::new())
+        .read(Signed::new(delete), Body::empty())
         .await
         .map_err(|e| {
             if unmet(&e) {
@@ -1291,7 +1328,7 @@ async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
     only_new(&mut copy, request.replace);
     let reply = place
         .gateway
-        .read(Signed::new(copy).wait(COPY_TIME), Vec::new())
+        .read(Signed::new(copy).wait(COPY_TIME), Body::empty())
         .await;
     let error = match reply {
         Ok((_, answer)) => match WriteResult::read(&answer) {
@@ -1352,7 +1389,7 @@ pub(crate) async fn delete(
         let delete = DeleteObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
         place
             .gateway
-            .read(Signed::new(delete), Vec::new())
+            .read(Signed::new(delete), Body::empty())
             .await
             .map_err(place.refused(&format!("object {key}")))?;
         return Ok(Json(BucketDeleted { objects: 1 }));
@@ -1400,7 +1437,7 @@ async fn delete_keys(place: &Place, keys: &[ObjectIdentifier]) -> Result<(), Fai
         .gateway
         .parse(
             signed.header("content-md5", md5),
-            vec![body.into()],
+            Body::from(body),
             DeleteObjectsResponse::parse,
         )
         .await?;
@@ -1473,17 +1510,5 @@ mod tests {
             ),
         );
         assert_eq!(listed.next.as_deref(), Some("t2"));
-    }
-
-    #[test]
-    fn held_bytes_come_out_in_parts_of_the_size_asked() {
-        let mut held = Held::default();
-        held.push(Bytes::from_static(b"abc"));
-        held.push(Bytes::from_static(b"de"));
-        let part: Vec<u8> = held.take(4).concat();
-        assert_eq!(part, b"abcd");
-        assert_eq!(held.len, 1);
-        assert_eq!(held.take(4).concat(), b"e");
-        assert_eq!(held.len, 0);
     }
 }

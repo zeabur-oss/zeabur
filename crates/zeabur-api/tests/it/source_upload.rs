@@ -1,4 +1,4 @@
-//! Uploading a folder for a `Build`: Zeabur pushes what arrives to the registry as the artifact
+//! Uploading a folder for a `Build` in chunks: Zeabur pushes them to the registry as the artifact
 //! Zeabur Builder reads, with the token of the `Build`'s upload Secret and only to the registry
 //! an administrator set; nothing is pushed for a token the controller has not issued or for a
 //! person who may not read the `Build`; naming the digest is a plan like any other write.
@@ -29,7 +29,10 @@ mod tests {
     /// What a registry that takes pushes with one token keeps.
     #[derive(Clone, Default)]
     struct Registry {
-        interrupted: bool,
+        /// Takes the next chunk and loses the answer.
+        loses_an_answer: bool,
+        /// `OCI-Chunk-Min-Length`.
+        least: Option<usize>,
         blobs: BTreeMap<String, Vec<u8>>,
         manifests: BTreeMap<String, Vec<u8>>,
         sessions: BTreeMap<String, Vec<u8>>,
@@ -52,11 +55,6 @@ mod tests {
     )]
     async fn registry_call(State(registry): State<Shared>, request: Request) -> Response {
         let (parts, body) = request.into_parts();
-        if parts.method == "PATCH" && registry.lock().unwrap().interrupted {
-            return Response::new(Body::from_stream(futures_util::stream::once(async {
-                Err::<bytes::Bytes, _>(std::io::Error::other("registry closed"))
-            })));
-        }
         let Ok(bytes) = body.collect().await else {
             return StatusCode::BAD_REQUEST.into_response();
         };
@@ -91,17 +89,56 @@ mod tests {
                 .unwrap()
         };
         match parts.method.as_str() {
-            "POST" => located("session-1"),
+            "POST" => {
+                let session = format!("session-{}", registry.asked_with.len());
+                registry.sessions.insert(session.clone(), Vec::new());
+                let mut answer = located(&format!("{session}?_state=a%3D%3D"));
+                if let Some(least) = registry.least {
+                    answer
+                        .headers_mut()
+                        .insert("oci-chunk-min-length", least.into());
+                }
+                answer
+            }
+            // As zot does: a chunk begins where the last one ended.
             "PATCH" => {
-                registry
-                    .sessions
-                    .entry(last.clone())
-                    .or_default()
-                    .extend(bytes);
+                let range = parts.headers[header::CONTENT_RANGE].to_str().unwrap();
+                let (from, to) = range.split_once('-').unwrap();
+                let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
+                assert_eq!(to + 1 - from, bytes.len());
+                let Some(held) = registry.sessions.get_mut(&last) else {
+                    return StatusCode::NOT_FOUND.into_response();
+                };
+                if held.len() != from {
+                    return StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+                }
+                held.extend(bytes);
+                if std::mem::take(&mut registry.loses_an_answer) {
+                    return Response::new(Body::from_stream(futures_util::stream::once(async {
+                        Err::<bytes::Bytes, _>(std::io::Error::other("registry closed"))
+                    })));
+                }
                 located(&last)
             }
+            "GET" => match registry.sessions.get(&last) {
+                Some(held) => {
+                    let range = format!("0-{}", held.len().saturating_sub(1));
+                    let mut answer = located(&last);
+                    *answer.status_mut() = StatusCode::NO_CONTENT;
+                    answer
+                        .headers_mut()
+                        .insert(header::RANGE, range.parse().unwrap());
+                    answer
+                }
+                None => StatusCode::NOT_FOUND.into_response(),
+            },
             "PUT" if path.contains("/manifests/") => {
                 let digest = digest(&bytes);
+                let manifest: Value = serde_json::from_slice(&bytes).unwrap();
+                let layer = manifest["layers"][0]["digest"].as_str().unwrap();
+                if !registry.blobs.contains_key(layer) {
+                    return StatusCode::NOT_FOUND.into_response();
+                }
                 registry.manifests.insert(last, bytes);
                 Response::builder()
                     .status(StatusCode::CREATED)
@@ -110,7 +147,9 @@ mod tests {
                     .unwrap()
             }
             "PUT" => {
-                let mut data = registry.sessions.remove(&last).unwrap_or_default();
+                let Some(mut data) = registry.sessions.remove(&last) else {
+                    return StatusCode::NOT_FOUND.into_response();
+                };
                 data.extend(bytes);
                 if wanted.as_deref() != Some(digest(&data).as_str()) {
                     return StatusCode::BAD_REQUEST.into_response();
@@ -191,11 +230,19 @@ mod tests {
         TestApi::new(cluster).with_settings(settings).router()
     }
 
-    async fn post(app: &Router, uri: &str, body: Vec<u8>) -> (StatusCode, Value) {
+    const SOURCE: &str = "/api/v1/projects/shop/builds/site/source";
+
+    async fn ask(
+        app: &Router,
+        method: &str,
+        uri: &str,
+        kind: &str,
+        body: Vec<u8>,
+    ) -> (StatusCode, Value) {
         let request = Request::builder()
-            .method("POST")
+            .method(method)
             .uri(uri)
-            .header(header::CONTENT_TYPE, "application/gzip")
+            .header(header::CONTENT_TYPE, kind)
             .header(header::CONTENT_LENGTH, body.len())
             .body(Body::from(body))
             .unwrap();
@@ -208,37 +255,165 @@ mod tests {
         )
     }
 
-    const UPLOAD: &str = "/api/v1/projects/shop/builds/site/source?request=u1";
+    async fn start(app: &Router, request: &str) -> (StatusCode, Value) {
+        let uri = format!("{SOURCE}/uploads?request={request}");
+        ask(app, "POST", &uri, "application/json", Vec::new()).await
+    }
+
+    async fn chunk(app: &Router, upload: &str, start: usize, bytes: &[u8]) -> (StatusCode, Value) {
+        let query = form_urlencoded::Serializer::new(String::new())
+            .append_pair("request", "u1")
+            .append_pair("upload", upload)
+            .append_pair("start", &start.to_string())
+            .finish();
+        let uri = format!("{SOURCE}/uploads/chunk?{query}");
+        ask(app, "PUT", &uri, "application/octet-stream", bytes.to_vec()).await
+    }
+
+    async fn complete(app: &Router, upload: &str, folder: &[u8]) -> (StatusCode, Value) {
+        let body = json!({"request": "u1", "upload": upload, "digest": digest(folder),
+                          "size": folder.len()});
+        ask(
+            app,
+            "POST",
+            SOURCE,
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await
+    }
+
+    fn upload_of(answer: &Value) -> String {
+        answer["upload"].as_str().unwrap().to_owned()
+    }
+
+    /// Uploads `folder` as a client does. Returns the last answer, or the first that is no 200.
+    async fn upload(app: &Router, folder: &[u8]) -> (StatusCode, Value) {
+        let (status, answer) = start(app, "u1").await;
+        if status != StatusCode::OK {
+            return (status, answer);
+        }
+        let size = usize::try_from(answer["chunkSize"].as_u64().unwrap()).unwrap();
+        let mut at = upload_of(&answer);
+        for (index, bytes) in folder.chunks(size).enumerate() {
+            let (status, answer) = chunk(app, &at, index * size, bytes).await;
+            if status != StatusCode::OK {
+                return (status, answer);
+            }
+            at = upload_of(&answer);
+        }
+        complete(app, &at, folder).await
+    }
+
+    /// Regclient's "retry" cases of `TestBlobPut` (`scheme/reg/blob_test.go`): the registry took a
+    /// chunk, and its answer was lost.
+    #[tokio::test]
+    async fn a_chunk_sent_again_is_there_once() {
+        let (address, registry) = serve_registry().await;
+        let app = app(&cluster(&address, "u1"), &address);
+        let (_, started) = start(&app, "u1").await;
+        let first = upload_of(&started);
+        registry.lock().unwrap().loses_an_answer = true;
+        let (status, answer) = chunk(&app, &first, 0, b"one").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+        let (status, answer) = chunk(&app, &first, 0, b"one").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, answer) = chunk(&app, &upload_of(&answer), 3, b"two").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let last = upload_of(&answer);
+        for _ in 0..2 {
+            let (status, answer) = complete(&app, &last, b"onetwo").await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        assert_eq!(
+            registry.lock().unwrap().blobs[&digest(b"onetwo")],
+            b"onetwo"
+        );
+    }
 
     #[tokio::test]
-    async fn an_interrupted_registry_is_not_a_short_upload() {
-        for interrupted in [false, true] {
+    async fn a_missing_or_wrong_chunk_makes_no_artifact() {
+        let (address, registry) = serve_registry().await;
+        let app = app(&cluster(&address, "u1"), &address);
+        let (_, started) = start(&app, "u1").await;
+        let (status, answer) = chunk(&app, &upload_of(&started), 0, b"one").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let at = upload_of(&answer);
+        let (status, answer) = chunk(&app, &at, 6, b"three").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        let (status, answer) = complete(&app, &at, b"onetwothree").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        let (status, answer) = chunk(&app, "never-started", 0, b"one").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        let (status, answer) = complete(&app, "never-started", b"one").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert!(registry.lock().unwrap().manifests.is_empty());
+    }
+
+    /// `upload` comes back from the client. It must not lead the token to another repository, to a
+    /// manifest or to another registry.
+    #[tokio::test]
+    async fn an_upload_that_zeabur_did_not_answer_reaches_no_registry() {
+        let (address, registry) = serve_registry().await;
+        let (elsewhere, other) = serve_registry().await;
+        let app = app(&cluster(&address, "u1"), &address);
+        for hostile in [
+            String::new(),
+            "..".to_owned(),
+            "../../../../blog/site/source/blobs/uploads/1".to_owned(),
+            "%2e%2e%2f1".to_owned(),
+            "1/../../../manifests/latest".to_owned(),
+            "1#".to_owned(),
+            "1?digest=x#".to_owned(),
+            "1\r\nhost: elsewhere".to_owned(),
+            format!("//{elsewhere}/1"),
+            format!("http://{elsewhere}/v2/shop/site/source/blobs/uploads/1"),
+            format!("http://{address}/v2/blog/site/source/blobs/uploads/1"),
+        ] {
+            let (status, answer) = chunk(&app, &hostile, 0, b"one").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{hostile} {answer}");
+            let (status, answer) = complete(&app, &hostile, b"one").await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{hostile} {answer}");
+        }
+        assert_eq!(heard(&registry), Vec::<String>::new());
+        assert_eq!(heard(&other), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn rights_lost_between_two_chunks_stop_the_upload() {
+        let (address, registry) = serve_registry().await;
+        let cluster = cluster(&address, "u1");
+        let app = app(&cluster, &address);
+        let (_, started) = start(&app, "u1").await;
+        let (_, answer) = chunk(&app, &upload_of(&started), 0, b"one").await;
+        let at = upload_of(&answer);
+        let before = heard(&registry);
+        cluster.update(|s| {
+            s.forbidden_namespaces.insert("shop".to_owned());
+        });
+        let (status, answer) = chunk(&app, &at, 3, b"two").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        let (status, answer) = complete(&app, &at, b"one").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(heard(&registry), before);
+    }
+
+    #[tokio::test]
+    async fn the_registry_says_how_small_a_chunk_can_be() {
+        const MIB: usize = 1024 * 1024;
+        for (least, expected) in [
+            (None, Some(5 * MIB)),
+            (Some(MIB), Some(5 * MIB)),
+            (Some(8 * MIB), Some(8 * MIB)),
+            (Some(64 * MIB), None),
+        ] {
             let (address, registry) = serve_registry().await;
-            registry.lock().unwrap().interrupted = interrupted;
-            let body = if interrupted {
-                Body::from_stream(futures_util::stream::pending::<
-                    Result<bytes::Bytes, std::io::Error>,
-                >())
-            } else {
-                Body::from("x")
-            };
-            let request = Request::post(UPLOAD)
-                .header(header::CONTENT_LENGTH, 2)
-                .body(body)
-                .unwrap();
-            let response = app(&cluster(&address, "u1"), &address)
-                .oneshot(request)
-                .await
-                .unwrap();
-            assert_eq!(
-                response.status(),
-                if interrupted {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::BAD_REQUEST
-                }
-            );
-            assert!(registry.lock().unwrap().manifests.is_empty());
+            registry.lock().unwrap().least = least;
+            let (status, answer) = start(&app(&cluster(&address, "u1"), &address), "u1").await;
+            match expected {
+                Some(size) => assert_eq!(answer["chunkSize"], size, "{answer}"),
+                None => assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}"),
+            }
         }
     }
 
@@ -249,8 +424,8 @@ mod tests {
     async fn a_folder_is_pushed_as_the_artifact_builder_reads() {
         let (address, registry) = serve_registry().await;
         let app = app(&cluster(&address, "u1"), &address);
-        let folder: Vec<u8> = (0..70_000_u32).flat_map(u32::to_le_bytes).collect();
-        let (status, answer) = post(&app, UPLOAD, folder.clone()).await;
+        let folder: Vec<u8> = (0..1_500_000_u32).flat_map(u32::to_le_bytes).collect();
+        let (status, answer) = upload(&app, &folder).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
 
         let registry = registry.lock().unwrap().clone();
@@ -298,26 +473,25 @@ mod tests {
         let (address, registry) = serve_registry().await;
         let cluster = cluster(&address, "u1");
         let app = app(&cluster, &address);
-        let (status, _) = post(
-            &app,
-            "/api/v1/projects/shop/builds/site/source?request=u2",
-            vec![1; 10],
-        )
-        .await;
+        let (status, _) = start(&app, "u2").await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let request = Request::builder()
-            .method("POST")
-            .uri(UPLOAD)
-            .header(header::CONTENT_LENGTH, 256 * 1024 * 1024 + 1)
-            .body(Body::empty())
-            .unwrap();
-        let response = app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let most = 256 * 1024 * 1024;
+        let (status, _) = chunk(&app, "session-1", most - 1, b"ab").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = chunk(&app, "session-1", 0, &vec![1; 16 * 1024 * 1024 + 1]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        for (digest, size) in [(digest(b"a"), most + 1), ("latest".to_owned(), 1)] {
+            let body = json!({"request": "u1", "upload": "session-1", "digest": digest,
+                              "size": size});
+            let body = body.to_string().into_bytes();
+            let (status, _) = ask(&app, "POST", SOURCE, "application/json", body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
         cluster.update(|s| {
             s.dynamic[0].data["spec"]["source"] =
                 json!({"git": {"url": "https://example.com/a/b"}});
         });
-        let (status, _) = post(&app, UPLOAD, vec![1; 10]).await;
+        let (status, _) = upload(&app, &[1; 10]).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(heard(&registry), Vec::<String>::new());
     }
@@ -330,7 +504,7 @@ mod tests {
         cluster.update(|s| {
             s.forbidden_namespaces.insert("shop".to_owned());
         });
-        let (status, _) = post(&app(&cluster, &address), UPLOAD, vec![1; 10]).await;
+        let (status, _) = upload(&app(&cluster, &address), &[1; 10]).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(heard(&registry), Vec::<String>::new());
     }
@@ -355,12 +529,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         tokio::spawn(async move { axum::serve(listener, redirecting).await });
-        let (status, _) = post(
-            &app(&cluster(&address, "u1"), &address),
-            UPLOAD,
-            vec![1; 10],
-        )
-        .await;
+        let (status, _) = upload(&app(&cluster(&address, "u1"), &address), &[1; 10]).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(heard(&other), Vec::<String>::new());
     }
@@ -400,18 +569,18 @@ mod tests {
             });
         };
 
-        let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+        let (status, answer) = upload(&app, &[1; 10]).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
         assert!(
             answer["detail"].as_str().unwrap().contains("UnknownIssuer"),
             "{answer}"
         );
         with_ca(zeabur_test_support::tls::ca_b());
-        let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+        let (status, answer) = upload(&app, &[1; 10]).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
 
         with_ca(zeabur_test_support::tls::ca_a());
-        let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+        let (status, answer) = upload(&app, &[1; 10]).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
@@ -427,7 +596,7 @@ mod tests {
             format!("http://{elsewhere}/v2/other?query=up"),
         ] {
             let app = app(&cluster(&named, "u1"), &address);
-            let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+            let (status, answer) = upload(&app, &[1; 10]).await;
             assert_eq!(status, StatusCode::CONFLICT, "{answer}");
             let detail = answer["detail"].as_str().unwrap();
             assert!(
@@ -439,7 +608,7 @@ mod tests {
         assert_eq!(heard(&registry), Vec::<String>::new());
 
         let named = cluster(&format!("http://{address}/v2/other?query=up"), "u1");
-        let (status, answer) = post(&app(&named, &address), UPLOAD, vec![1; 10]).await;
+        let (status, answer) = upload(&app(&named, &address), &[1; 10]).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert_ne!(heard(&registry), Vec::<String>::new());
     }
@@ -457,7 +626,7 @@ mod tests {
             let app = TestApi::new(&cluster(&address, "u1"))
                 .with_settings(settings)
                 .router();
-            let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+            let (status, answer) = upload(&app, &[1; 10]).await;
             assert_eq!(status, StatusCode::CONFLICT, "{answer}");
             let detail = answer["detail"].as_str().unwrap();
             assert!(detail.contains("builds.registry"), "{detail}");
@@ -479,7 +648,7 @@ mod tests {
         let app = TestApi::new(&cluster("zot.zot.svc:5000", "u1"))
             .with_settings(settings)
             .router();
-        let (status, answer) = post(&app, UPLOAD, vec![1; 10]).await;
+        let (status, answer) = upload(&app, &[1; 10]).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert!(heard(&registry).iter().any(|a| a.contains(TOKEN)));
     }
