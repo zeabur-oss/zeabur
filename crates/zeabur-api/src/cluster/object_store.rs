@@ -22,7 +22,12 @@ use bytes::Bytes;
 use http_body_util::Empty;
 use hyper_util::client::legacy::Client;
 use md5::{Digest as _, Md5};
+use zeabur_core::message::Message;
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_http::{self, Connector, IDLE, Reach, Tls, connector, describe, pooled};
+
+use crate::cluster::s3::Said;
+use crate::error::ApiError;
 
 /// How long the store may take to start answering.
 const FIRST_BYTE: Duration = Duration::from_secs(30);
@@ -126,31 +131,56 @@ pub(crate) fn customer_key_headers(key: &[u8]) -> Vec<(HeaderName, HeaderValue)>
 }
 
 /// The body at `url`, fetched with `headers`, or a problem naming `place` and what was asked
-/// for (`asked`: "for the backup's contents").
+/// for (`asked`: "for the backup's contents"). A store refuses an object made with another
+/// customer key than the one in `headers` with `403 AccessDenied`: see [`made_with_another_key`].
 pub(crate) async fn fetched(
     fetcher: &Fetcher,
     url: &str,
     headers: Vec<(HeaderName, HeaderValue)>,
     place: &str,
     asked: &str,
-) -> Result<axum::body::Body, crate::error::ApiError> {
-    let unavailable = |detail: String| {
-        crate::error::ApiError::from(zeabur_core::problem::Problem::new(
-            zeabur_core::problem::Kind::Unavailable,
-            detail,
-        ))
-    };
+) -> Result<axum::body::Body, ApiError> {
+    let unavailable = |detail: String| ApiError::from(Problem::new(Kind::Unavailable, detail));
+    let keyed = !headers.is_empty();
     let answer = fetcher
         .get(url, headers)
         .await
         .map_err(|e| unavailable(format!("{place} could not be reached: {e}")))?;
-    if !answer.status().is_success() {
-        return Err(unavailable(format!(
-            "{place} answered {} {asked}.",
-            answer.status()
-        )));
+    let status = answer.status();
+    if status.is_success() {
+        return Ok(answer.into_body());
     }
-    Ok(answer.into_body())
+    if keyed && status == http::StatusCode::FORBIDDEN {
+        let said = axum::body::to_bytes(answer.into_body(), ERROR_BYTES).await;
+        if said.is_ok_and(|said| Said::of(&said).code == "AccessDenied") {
+            return Err(another_key());
+        }
+    }
+    Err(unavailable(format!("{place} answered {status} {asked}.")))
+}
+
+/// The most bytes read of a store's error.
+const ERROR_BYTES: usize = 64 << 10;
+/// The [`Problem::code`] of a backup that the current key does not read.
+const ANOTHER_KEY: &str = "backup_key";
+
+fn another_key() -> ApiError {
+    let mut problem = Problem::new(
+        Kind::Conflict,
+        "This backup was made with another backup key, so the storage refuses to open it.",
+    );
+    problem.summary = Message::new("problem.summary.backupKey");
+    problem.code = Some(ANOTHER_KEY.to_owned());
+    problem.fix_for_occasion(
+        "Put the key it was made with back in Velero's settings, then try again.",
+        Message::new("problem.conflict.fix.backupKey"),
+    );
+    ApiError::from(problem)
+}
+
+/// Whether `error` says that the backup needs another key than the location has now.
+pub(crate) fn made_with_another_key(error: &ApiError) -> bool {
+    error.0.code.as_deref() == Some(ANOTHER_KEY)
 }
 
 #[cfg(test)]

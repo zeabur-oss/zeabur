@@ -23,6 +23,8 @@ function what(t: Translate, cause: Cause): string {
       return t("clusterBackups.cause.data", cause.affected)
     case "timesUnknown":
       return t("clusterBackups.cause.timesUnknown", cause.schedule ?? "")
+    case "unread":
+      return t(cause.otherKey ? "clusterBackups.cause.otherKey" : "clusterBackups.cause.unread")
     default:
       return t(`clusterBackups.cause.${cause.kind}`)
   }
@@ -51,8 +53,15 @@ const unreadReason = (error: Schemas.Status | null | undefined) =>
 
 function useDetail(cause: Cause, data: Schemas.ClusterBackups): string {
   const { t, locale } = useI18n()
-  if (["ok", "waiting", "running"].includes(cause.kind))
-    return data.nextRun ? t("clusterBackups.cause.next", formatDayTime(data.nextRun, locale)) : ""
+  const next = data.nextRun
+    ? t("clusterBackups.cause.next", formatDayTime(data.nextRun, locale))
+    : ""
+  if (["ok", "waiting", "running"].includes(cause.kind)) return next
+  if (cause.kind === "unread")
+    return t("common.sentences", [
+      cause.otherKey ? t("clusterBackups.cause.otherKeyFix") : undefined,
+      next,
+    ])
   if (["unknown", "timesUnknown"].includes(cause.kind)) return unreadReason(data.verdict.error)
   const affected =
     cause.affected === 0

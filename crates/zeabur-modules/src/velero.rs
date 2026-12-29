@@ -30,6 +30,7 @@ pub mod cluster;
 pub mod crd;
 pub mod holds;
 pub mod server;
+pub mod sync_log;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(

@@ -241,11 +241,16 @@ function Installed({
 }) {
   const t = useT()
   const [editing, setEditing] = useState<Editing>()
-  const cause = causeOf(data, projects.rows, projects.live.isSuccess)
+  const cause = causeOf(
+    data,
+    projects.rows,
+    projects.live.isSuccess,
+    projects.deleted.data?.otherKey,
+  )
   const step = useStep(data, cause, onPlan, setEditing)
   const denied = [gate, restoreGate].flatMap((g) => (g.open ? [] : [t(`gate.action.${g.action}`)]))
   const unreadable = unreadableObjects(data)
-  const stopped = !["ok", "running", "waiting", "data", "unknown"].includes(cause.kind)
+  const stopped = !["ok", "running", "waiting", "data", "unknown", "unread"].includes(cause.kind)
   return (
     <>
       {cause.kind === "unknown" && projects.live.isPending ? (
@@ -319,6 +324,7 @@ function DeletedNote({ deleted }: { deleted: Projects["deleted"] }) {
       ? t("clusterBackups.table.deletedUnread", toProblem(deleted.error).detail)
       : undefined,
     ...(data?.errors ?? []).map((e) => t("clusterBackups.table.deletedUnread", e.message ?? "")),
+    data?.otherKey ? t("clusterBackups.table.otherKey") : undefined,
     data && data.total > data.searched
       ? t("clusterBackups.table.searched", data.searched, data.total)
       : undefined,

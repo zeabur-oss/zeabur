@@ -1276,6 +1276,113 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_backup_made_with_another_key_says_so_before_a_restore() {
+        let cluster = with_shop();
+        let mut earlier = backup("earlier-1", "Completed");
+        earlier.data["status"]["startTimestamp"] = json!("2026-12-01T03:00:00Z");
+        cluster.update(|s| s.dynamic.push(earlier));
+        let _velero = backup_store(&cluster).await;
+        let app = app(&cluster);
+        for request in [
+            json!({"op": "restore", "backup": "earlier-1", "namespace": "shop", "into": "shop-2"}),
+            json!({"op": "restore", "backup": "earlier-1", "namespace": "blog"}),
+            json!({"op": "attachDomains", "backup": "earlier-1", "namespace": "shop"}),
+        ] {
+            let (_, problem) = plan(&app, &request).await;
+            assert_eq!(problem["code"], "backup_key", "{request}: {problem}");
+        }
+        let (_, problem) = send(
+            &app,
+            "GET",
+            "/api/v1/cluster/backups/earlier-1/projects",
+            None,
+        )
+        .await;
+        assert_eq!(problem["code"], "backup_key", "{problem}");
+        let shop =
+            json!({"op": "restore", "backup": "zeabur-1", "namespace": "shop", "into": "shop-2"});
+        let (status, planned) = plan(&app, &shop).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+    }
+
+    #[tokio::test]
+    async fn the_oldest_backup_tells_whether_an_earlier_key_is_still_needed() {
+        let cluster = with_shop();
+        let made = |name: &str, day: u32| {
+            let mut made = backup(name, "Completed");
+            made.data["status"]["startTimestamp"] = json!(format!("2026-12-{day:02}T03:00:00Z"));
+            made
+        };
+        cluster.update(|s| {
+            s.dynamic
+                .extend((2..20).map(|day| made(&format!("later-{day}"), day)));
+        });
+        let _velero = backup_store(&cluster).await;
+        let app = app(&cluster);
+        let deleted = "/api/v1/cluster/backups/deleted-projects";
+        let (_, found) = send(&app, "GET", deleted, None).await;
+        assert_eq!(found["otherKey"], false, "{found}");
+        cluster.update(|s| s.dynamic.push(made("earlier-1", 1)));
+        let (_, found) = send(&app, "GET", deleted, None).await;
+        assert_eq!(found["otherKey"], true, "{found}");
+        assert_eq!(found["errors"], json!([]), "{found}");
+    }
+
+    #[tokio::test]
+    async fn backups_in_the_bucket_that_velero_cannot_read_are_not_all_well() {
+        let mut bucket = location();
+        bucket.data["spec"]["config"]["customerKeyEncryptionSecret"] =
+            json!("velero-backup-key/key");
+        bucket.data["status"]["lastSyncedTime"] = json!(crate::support::now().to_string());
+        let cluster = velero(vec![bucket, schedule(), backup("zeabur-1", "Completed")]);
+        let app = app(&cluster);
+        let url = "/api/v1/cluster/backups";
+        cluster.update(|s| {
+            s.objects.get_mut("velero").unwrap().pods.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "velero-0", "namespace": "velero", "labels": {"name": "velero"}},
+                    "spec": {"containers": [{"name": "velero"}]},
+                    "status": {"phase": "Running"}
+                }))
+                .unwrap(),
+            );
+        });
+        let (_, found) = send(&app, "GET", url, None).await;
+        assert_eq!(found["verdict"]["state"], "ok", "{found}");
+
+        cluster.update(|s| {
+            let refused = |backup: &str| {
+                format!(
+                    "time=\"2026-12-29T03:00:01Z\" level=error \
+                     msg=\"Error checking backup exist from backup store\" backup={backup} \
+                     backupLocation=velero/default controller=backup-sync \
+                     error=\"operation error S3: HeadObject, https response error \
+                     StatusCode: 403, RequestID: 1, HostID: , api error Forbidden: Forbidden\"\n"
+                )
+            };
+            // Velero read `zeabur-1` after this line.
+            s.logs.insert(
+                "velero/velero-0".to_owned(),
+                refused("zeabur-0") + &refused("zeabur-1"),
+            );
+        });
+        let (_, found) = send(&app, "GET", url, None).await;
+        assert_eq!(
+            found["verdict"],
+            json!({"state": "unread", "health": "warn"})
+        );
+        assert_eq!(found["unread"][0]["name"], "zeabur-0", "{found}");
+        assert_eq!(found["unread"][0]["otherKey"], true, "{found}");
+        assert_eq!(found["unread"].get(1), None, "{found}");
+
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods/log".to_owned());
+        });
+        let (_, found) = send(&app, "GET", url, None).await;
+        assert_eq!(found["errors"][0]["code"], 403, "{found}");
+    }
+
+    #[tokio::test]
     async fn domains_come_back_from_the_backup_unless_another_project_serves_them() {
         let cluster = with_shop();
         cluster.update(|s| {
@@ -1330,7 +1437,8 @@ mod tests {
     }
 
     /// A store at 127.0.0.1 that answers, only with the customer key `key`, the body of the first
-    /// of `files` whose suffix ends the path, and the location of it.
+    /// of `files` whose suffix ends the path, and the location of it. Backups named `earlier-…`
+    /// were made with another key. SeaweedFS and MinIO refuse a wrong key the same way.
     async fn store(key: &'static str, files: Vec<(&'static str, Vec<u8>)>) -> DynamicObject {
         use axum::extract::Path;
         use axum::http::HeaderMap;
@@ -1354,13 +1462,18 @@ mod tests {
                     };
                     let encoded =
                         base64::Engine::encode(&base64::engine::general_purpose::STANDARD, key);
-                    if sent("x-amz-server-side-encryption-customer-key") == encoded
-                        && sent("x-amz-server-side-encryption-customer-algorithm") == "AES256"
-                        && !sent("x-amz-server-side-encryption-customer-key-md5").is_empty()
+                    if sent("x-amz-server-side-encryption-customer-algorithm") != "AES256"
+                        || sent("x-amz-server-side-encryption-customer-key-md5").is_empty()
                     {
-                        (StatusCode::OK, body)
-                    } else {
                         (StatusCode::BAD_REQUEST, Vec::new())
+                    } else if sent("x-amz-server-side-encryption-customer-key") != encoded
+                        || path.contains("/earlier-")
+                    {
+                        let refused = "<Error><Code>AccessDenied</Code>\
+                                       <Message>Access Denied.</Message></Error>";
+                        (StatusCode::FORBIDDEN, refused.into())
+                    } else {
+                        (StatusCode::OK, body)
                     }
                 },
             ),

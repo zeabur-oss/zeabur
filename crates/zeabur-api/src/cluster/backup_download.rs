@@ -414,6 +414,7 @@ fn objects_of<T: DeserializeOwned>(
     responses((status = 200, description = "Velero's archive of the backup's objects", content_type = "application/gzip"),
               Problems<403>,
               Problems<404>,
+              Problems<409>,
               Problems<422>,
               Problems<503>))]
 pub(crate) async fn download(
