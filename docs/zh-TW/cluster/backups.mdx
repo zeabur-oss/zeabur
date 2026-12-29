@@ -244,6 +244,8 @@ kubectl -n velero get secret velero-backup-key -o jsonpath='{.data.key}' | base6
 
 舊的備份只能用當時的金鑰讀取，所以舊金鑰要留到這些備份過期。要還原舊的備份，先把舊金鑰換回來，還原完再換成新的。
 
+還沒換回來就還原舊的備份，檢查時會說明這份備份用的是另一把金鑰，不會開始還原。儲存貯體裡如果有目前金鑰讀不到、列不出來的備份，**紀錄**會寫出有幾份，以及最新的是哪一份。
+
 ### 用 Velero 複製磁碟區的檔案
 
 從 Zeabur Catalog 安裝的 Velero 沒有 node agent，所以不會複製磁碟區裡的檔案。自己加上 node agent 後，Kopia 用 Secret `velero-repo-credentials` 的 `repository-password` 加密檔案。這個 Secret 不存在時，Velero 會用公開的預設密碼 `static-passw0rd` 建立。第一次備份前，先用自己的密碼建立這個 Secret，並和 `velero-backup-key` 一起另存到叢集外。
@@ -264,6 +266,8 @@ Kopia 儲存庫會一直沿用建立時的密碼。如果當時用的是 `static
 
 - **無法連線**：核對儲存貯體、端點、區域和金鑰，並看存放位置表單裡的說明。Velero 自己的訊息在它的日誌裡。
 - 連線成功但備份失敗，儲存服務拒絕上傳：確認儲存服務支援 SSE-C，端點也用 HTTPS，見[備份的加密](#備份的加密)。
+- **部分備份要用當時的金鑰才能還原**：照[更換金鑰](#更換金鑰)把當時的金鑰換回 Velero。如果沒換過金鑰，確認儲存貯體的存取金鑰能讀取物件，因為這兩種情況儲存服務的回應一樣。
+- **Velero 讀不到儲存貯體裡的部分備份**：看**紀錄**裡 Velero 的訊息。Velero 每分鐘會再試一次。
 - 沒有**立即備份**：要先有 Zeabur 開源版建立的排程，而排程要先有存放位置。
 - **還原**無法使用：你不能在 Velero 的 Namespace 建立 Restore。還原時 Velero 用自己的權限寫入物件，所以只有管理員能還原，見[權限](../reference/permissions.mdx)。請管理員用管理員帳號還原。
 - **有些項目沒有備份**：其餘的已存好。用 `velero backup describe <backup> --details` 查看失敗的項目，處理後再備份一次。
