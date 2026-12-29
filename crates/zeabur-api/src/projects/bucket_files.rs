@@ -41,6 +41,7 @@ use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use futures_util::TryStreamExt as _;
+use md5::{Digest as _, Md5};
 use rusty_s3::S3Action;
 use rusty_s3::actions::{
     AbortMultipartUpload, CompleteMultipartUpload, CreateMultipartUpload, DeleteObject,
@@ -1120,16 +1121,19 @@ pub(crate) async fn complete_upload(
     let Err(error) = completed(&place.gateway, complete).await else {
         return Ok(StatusCode::NO_CONTENT);
     };
-    if unmet(&error) {
-        // The object can be the one that an earlier completion made. The upload is gone then.
-        let earlier = abort(&place.gateway, key, &request.upload)
-            .await
-            .is_err_and(|e| no_upload(&e));
-        return if earlier {
-            Ok(StatusCode::NO_CONTENT)
-        } else {
-            Err(place.taken(key))
+    if unmet(&error) || no_upload(&error) {
+        // An earlier completion, whose answer was lost, can have made the object.
+        let stored = match place.head(key).await {
+            Ok(head) => head.etag,
+            Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => None,
+            Err(e) => return Err(place.refused(&format!("object {key}"))(e)),
         };
+        if stored.is_some() && stored == joined_etag(&request.etags) {
+            return Ok(StatusCode::NO_CONTENT);
+        }
+    }
+    if unmet(&error) {
+        return Err(place.taken(key));
     }
     let problem = place.refused(&format!("the upload of {key}"))(error).0;
     Err(refuse(
@@ -1193,6 +1197,23 @@ async fn abort(gateway: &Gateway, key: &str, id: &str) -> Result<(), Failed> {
         .read(Signed::new(abort), Body::empty())
         .await
         .map(drop)
+}
+
+/// The `ETag` of the object that S3 makes of parts with these tags: the MD5 of their MD5s, and how
+/// many they are [s3-integrity]. `None` when a tag is no MD5, as with some encryption.
+///
+/// [s3-integrity]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html
+fn joined_etag(parts: &[String]) -> Option<String> {
+    let mut all = Md5::new();
+    for part in parts {
+        let md5: [u8; 16] = hex::decode(part.trim_matches('"')).ok()?.try_into().ok()?;
+        all.update(md5);
+    }
+    Some(format!(
+        "\"{}-{}\"",
+        hex::encode(all.finalize()),
+        parts.len()
+    ))
 }
 
 /// Whether the gateway has no such upload: it was completed or aborted.
@@ -1455,6 +1476,21 @@ async fn delete_keys(place: &Place, keys: &[ObjectIdentifier]) -> Result<(), Fai
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_give_the_tag_of_their_object() {
+        // The MD5s of `one` and `two`, and the MD5 of the two together.
+        let parts = [
+            "\"f97c5d29941bfb1b2fdab0874906ab82\"",
+            "b8a9f715dbb64fd5c56e7783c6820a61",
+        ];
+        let parts = parts.map(str::to_owned);
+        assert_eq!(
+            joined_etag(&parts).as_deref(),
+            Some("\"1397b7ee3222e3980d0d20f23a871b02-2\"")
+        );
+        assert_eq!(joined_etag(&["\"x\"".to_owned()]), None);
+    }
 
     #[test]
     fn keys_name_objects_and_prefixes_name_folders() {

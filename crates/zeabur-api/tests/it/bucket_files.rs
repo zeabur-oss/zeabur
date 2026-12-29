@@ -17,6 +17,7 @@ mod tests {
     use axum::http::{HeaderMap, Method, Request, StatusCode};
     use axum::response::{IntoResponse as _, Response};
     use http_body_util::BodyExt as _;
+    use md5::{Digest as _, Md5};
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
     use zeabur_api::access::SingleCluster;
@@ -32,8 +33,8 @@ mod tests {
     struct Gateway {
         objects: BTreeMap<String, (Vec<u8>, String)>,
         uploads: BTreeMap<String, BTreeMap<u16, Vec<u8>>>,
-        /// The keys written from parts.
-        assembled: Vec<String>,
+        /// The tag of each file that was made from parts.
+        joined: BTreeMap<Vec<u8>, String>,
         unsigned: usize,
         /// Copies, then breaks off the answer to `CopyObject` halfway.
         broken_copy: bool,
@@ -53,6 +54,15 @@ mod tests {
         /// Once a request of this method is answered, another client writes these bytes to this
         /// key.
         meanwhile: Option<(Method, &'static str, &'static [u8])>,
+    }
+
+    impl Gateway {
+        fn tag(&self, bytes: &[u8]) -> String {
+            self.joined
+                .get(bytes)
+                .cloned()
+                .unwrap_or_else(|| tag_of(bytes))
+        }
     }
 
     /// How the gateway answers a completion that goes wrong.
@@ -132,10 +142,13 @@ mod tests {
     }
 
     fn tag_of(bytes: &[u8]) -> String {
-        use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-        let mut hasher = DefaultHasher::new();
-        bytes.hash(&mut hasher);
-        format!("\"{:x}\"", hasher.finish())
+        format!("\"{}\"", hex::encode(Md5::digest(bytes)))
+    }
+
+    /// The tag of an object made of `parts`.
+    fn joined_tag(parts: &BTreeMap<u16, Vec<u8>>) -> String {
+        let all: Vec<u8> = parts.values().flat_map(Md5::digest).collect();
+        format!("\"{}-{}\"", hex::encode(Md5::digest(all)), parts.len())
     }
 
     /// Whether `object`, at the key a request writes or deletes, passes the request's conditions.
@@ -246,7 +259,7 @@ mod tests {
             }
             (Method::GET | Method::HEAD, key) => match held.objects.get(key) {
                 Some((bytes, kind)) => (
-                    [("content-type", kind.clone()), ("etag", tag_of(bytes))],
+                    [("content-type", kind.clone()), ("etag", held.tag(bytes))],
                     bytes.clone(),
                 )
                     .into_response(),
@@ -365,12 +378,13 @@ mod tests {
                 return error(StatusCode::BAD_REQUEST, "InvalidPart");
             }
             let parts = held.uploads.remove(id).unwrap();
-            let bytes = parts.into_values().flatten().collect();
+            let tag = joined_tag(&parts);
+            let bytes: Vec<u8> = parts.into_values().flatten().collect();
+            held.joined.insert(bytes.clone(), tag);
             held.objects.insert(
                 key.to_owned(),
                 (bytes, "application/octet-stream".to_owned()),
             );
-            held.assembled.push(key.to_owned());
             held.completed.insert(id.clone());
         } else if !held.completed.contains(id) {
             return no_such_upload();
@@ -928,9 +942,15 @@ mod tests {
         {
             let store = held.lock().unwrap();
             assert_eq!(store.objects["notes.txt"].0, b"first");
-            assert!(store.uploads.is_empty(), "no parts are left");
             drop(store);
         }
+        // The answer was lost and the upload is over: the file is still not the one sent.
+        let uri = format!("{BASE}/uploads?key=notes.txt&upload={upload}");
+        let (status, problem) = json_of(&app, "DELETE", &uri, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
+        let (status, problem) = complete(&app, "notes.txt", &upload, &etags, false).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "files.exists");
 
         let (status, problem) = start(&app, "notes.txt", false).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -1059,7 +1079,6 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
         let held = held.lock().unwrap();
         assert_eq!(held.objects["film.mp4"].0, b"helloworld");
-        assert_eq!(held.assembled, ["film.mp4"]);
         drop(held);
     }
 
