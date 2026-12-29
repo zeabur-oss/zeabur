@@ -378,18 +378,25 @@ pub(crate) async fn deleted(
         }
     });
     let (items, failed) = gone;
-    let (other_key, failed): (Vec<_>, Vec<_>) = failed.into_iter().partition(made_with_another_key);
-    let mut errors: Vec<Status> = velero
+    let (other_key, failed): (Vec<_>, Vec<_>) = failed
+        .into_iter()
+        .chain(oldest)
+        .partition(made_with_another_key);
+    let mut errors: Vec<Status> = Vec::new();
+    for error in velero
         .error
         .into_iter()
         .chain(failed.iter().map(|e| e.0.to_status()))
-        .collect();
-    errors.dedup();
+    {
+        if !errors.contains(&error) {
+            errors.push(error);
+        }
+    }
     Ok(Json(DeletedProjects {
         items,
         searched,
         total,
-        other_key: !other_key.is_empty() || oldest.as_ref().is_some_and(made_with_another_key),
+        other_key: !other_key.is_empty(),
         errors,
     }))
 }

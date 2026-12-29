@@ -1332,6 +1332,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_oldest_backup_that_could_not_be_checked_is_an_error_once() {
+        let cluster = with_shop();
+        let _velero = backup_store(&cluster).await;
+        cluster.update(|s| {
+            let mut oldest = backup("zeabur-0", "Completed");
+            oldest.data["status"]["startTimestamp"] = json!("2026-12-01T03:00:00Z");
+            s.dynamic.push(oldest);
+        });
+        let app = app(&cluster);
+        // The backup key can't be read.
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("secrets".to_owned());
+        });
+        let deleted = "/api/v1/cluster/backups/deleted-projects";
+        let (_, found) = send(&app, "GET", deleted, None).await;
+        assert_eq!(found["otherKey"], false, "{found}");
+        assert_eq!(found["errors"][0]["code"], 403, "{found}");
+        assert_eq!(found["errors"].get(1), None, "{found}");
+    }
+
+    #[tokio::test]
     async fn backups_in_the_bucket_that_velero_cannot_read_are_not_all_well() {
         let mut bucket = location();
         bucket.data["spec"]["config"]["customerKeyEncryptionSecret"] =
