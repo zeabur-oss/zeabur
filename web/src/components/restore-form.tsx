@@ -272,6 +272,7 @@ function rangeWords(t: Translate, locale: Locale, range: { from?: Date; to: Date
       use: t("restore.otherRangeUpTo", to),
     }
   const from = day(range.from)
+  if (from === to) return { outside: t("restore.outside", from, to), use: t("restore.useTime", to) }
   return {
     hint: t("restore.range", from, to),
     outside: t("restore.outside", from, to),

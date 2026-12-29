@@ -5170,6 +5170,7 @@ export const en = {
   "restore.rangeUpTo": (to: string) =>
     `Any time up to ${to}. The restore fails if no backup is old enough.`,
   "restore.otherRange": (from: string, to: string) => `Use ${from} to ${to}`,
+  "restore.useTime": (at: string) => `Use ${at}`,
   "restore.outside": (from: string, to: string) => `Choose a time from ${from} to ${to}.`,
   "restore.otherRangeUpTo": (to: string) => `Use ${to} or earlier`,
   "restore.outsideUpTo": (to: string) => `Choose ${to} or an earlier time.`,

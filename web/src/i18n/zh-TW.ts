@@ -4683,6 +4683,7 @@ export const zhTW: Messages = {
     `可以選${latinStart(to)}${to} 以前的任何時間。那之前沒有備份的話，還原會失敗。`,
   "restore.otherRange": (from, to) =>
     `改選${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}`,
+  "restore.useTime": (at) => `改選${latinStart(at)}${at}`,
   "restore.outside": (from, to) =>
     `選擇${latinStart(from)}${from}${latinEnd(from)}到${latinStart(to)}${to}${latinEnd(to)}之間的時間。`,
   "restore.otherRangeUpTo": (to) => `改選${latinStart(to)}${to}${latinEnd(to)}以前`,
