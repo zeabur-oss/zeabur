@@ -402,16 +402,19 @@ fn point_of(run: &Run) -> Option<Timestamp> {
 }
 
 /// The times between the backups on both sides of each change of place in `runs`, newest first.
+///
+/// The old place has the binary logs up to the last dump in it. Only the time of the newest dump
+/// is known, so they are taken to end where the Job of that last dump started.
 fn place_changed(runs: &[Run]) -> Option<ArchiveBreak> {
-    let stored: Vec<_> = runs
+    let stored: Vec<(Timestamp, Timestamp, &Location)> = runs
         .iter()
-        .filter_map(|run| Some((point_of(run)?, run.location.as_ref()?)))
+        .filter_map(|run| Some((run.started_at?, point_of(run)?, run.location.as_ref()?)))
         .collect();
     let mut changes = stored
         .iter()
         .zip(stored.iter().skip(1))
-        .filter(|((_, new), (_, old))| new != old)
-        .map(|((after, _), (before, _))| (*before, *after));
+        .filter(|((_, _, new), (_, _, old))| new != old)
+        .map(|((_, after, _), (before, ..))| (*before, *after));
     let (newest_before, after) = changes.next()?;
     Some(ArchiveBreak {
         reason: ArchiveBreakReason::NewPlace,

@@ -976,7 +976,7 @@ mod tests {
         };
         for (at, place) in [
             ("2026-09-01T12:00:00Z", "old"),
-            ("2026-10-21T03:01:00Z", "old"),
+            ("2026-10-21T03:00:00Z", "old"),
             ("2026-10-22T03:00:02Z", "b"),
         ] {
             let cluster = mysql_backed_up("old");
@@ -984,11 +984,14 @@ mod tests {
             assert_eq!(bucket(&bodies), place, "{at}");
         }
 
-        let cluster = mysql_backed_up("old");
-        let between = time("2026-10-21T12:00:00Z");
-        let (status, problem) = draft(&cluster, "mysql/mysql", between, "copy").await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        assert_eq!(problem["summary"]["key"], "database.archiveGap");
+        // The Job of the old place's last backup ran until 03:01:00, and its dump is from some time
+        // before that.
+        for at in ["2026-10-21T03:00:30Z", "2026-10-21T12:00:00Z"] {
+            let cluster = mysql_backed_up("old");
+            let (status, problem) = draft(&cluster, "mysql/mysql", time(at), "copy").await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+            assert_eq!(problem["summary"]["key"], "database.archiveGap", "{at}");
+        }
     }
 
     /// The Job's condition only counts its attempts. The log is what `moco-backup restore` of
