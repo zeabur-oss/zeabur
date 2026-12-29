@@ -676,7 +676,8 @@ test("an install whose answer was lost can go on once the cluster has caught up"
         }
       : { ...running, continues: true }
     const next = ended ? real.steps.at(-1)?.id : undefined
-    return route.fulfill({ json: { ...real, next, progress } })
+    const steps = real.steps.map((s, i) => (ended && i === 0 ? { ...s, state: "ready" } : s))
+    return route.fulfill({ json: { ...real, steps, next, progress } })
   })
   await install.click()
   await expect(drawer).toContainText("Installing")

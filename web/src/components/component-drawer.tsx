@@ -59,6 +59,7 @@ import {
   conflictsOf,
   isChanged,
   isMissing,
+  isBegun,
   isUpgrade,
   needsDecision,
   type Next,
@@ -66,6 +67,7 @@ import {
   takeOverOf,
   touchesOthers,
   upgradesOf,
+  waitsForUpgrade,
   type Values,
   warningsOf,
 } from "@/model/component-plan"
@@ -619,7 +621,7 @@ function Progress({
   nameOf: (id: string) => string
 }) {
   const t = useT()
-  if (!plan) return null
+  if (!plan || waitsForUpgrade(plan)) return null
   const title = progressTitle(
     t,
     { ...plan.progress, change: job?.change },
@@ -804,8 +806,7 @@ function NextStep({ entry, install: { plan, next, submit, checking, retry } }: F
 /** Removal of what is there, else what installing does to the rest. */
 function RemoveOrNote({ entry, install: { plan }, calm, onRemove }: FooterProps) {
   const t = useT()
-  const written = plan?.steps.some((s) => s.state !== "pending")
-  if (entry.installed?.installation || written)
+  if (entry.installed?.installation || (plan && isBegun(plan)))
     return (
       <Button variant="secondary-destructive" size="sm" className="mr-auto" onClick={onRemove}>
         {t("settings.removeCommand")}

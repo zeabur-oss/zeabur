@@ -55,6 +55,23 @@ describe("the next step of a component", () => {
     expect(nextOf(done, installed(), { changed: true })).toBe("save")
   })
 
+  test("is the install when only a component it needs is ready", () => {
+    const plan = (own: Schemas.StepState) =>
+      componentPlan({
+        next: "keel",
+        steps: [step("ready", [], "cert-manager"), step(own), step("pending")],
+      })
+    expect(nextOf(plan("pending"), undefined, idle)).toBe("install")
+    expect(nextOf(plan("ready"), undefined, idle)).toBe("continue")
+  })
+
+  test("is the update when a part of the component needs none", () => {
+    const plan = componentPlan({ next: "keel", steps: [step("ready"), step("pending")] })
+    expect(
+      nextOf(plan, installed({ version: "1", tested: "2", upgrade: "behind-minor" }), idle),
+    ).toBe("update")
+  })
+
   test("never offers to repeat a step when the plan has no next write", () => {
     const failed = componentPlan({ steps: [step("failed")] })
     expect(nextOf(failed, undefined, idle)).toBeUndefined()

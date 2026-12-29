@@ -8,7 +8,7 @@
 //!
 //! A URL is fetched only when its host is the location's endpoint, so a changed status cannot
 //! send Zeabur's requests elsewhere, and only at addresses the server may reach
-//! ([`zeabur_http::Reach`]).
+//! ([`Reach`]).
 //!
 //! [velero-download]: https://velero.io/docs/v1.17/api-types/downloadrequest/
 //! [s3-ssec]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerSideEncryptionCustomerKeys.html
@@ -22,23 +22,50 @@ use bytes::Bytes;
 use http_body_util::Empty;
 use hyper_util::client::legacy::Client;
 use md5::{Digest as _, Md5};
-use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled};
+use zeabur_http::{self, Connector, IDLE, Reach, Tls, connector, describe, pooled};
 
 /// How long the store may take to start answering.
 const FIRST_BYTE: Duration = Duration::from_secs(30);
 
 /// A client for backup buckets.
-#[derive(Clone, Debug)]
-pub struct Fetcher(Result<Client<Connector, Empty<Bytes>>, String>);
+#[derive(Clone)]
+pub struct Fetcher {
+    client: Result<Client<Connector, Empty<Bytes>>, String>,
+    reach: Reach,
+    /// The server's own extra CAs, which a location with its own CA trusts too.
+    trusted_ca: Option<Vec<u8>>,
+}
+
+impl std::fmt::Debug for Fetcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Fetcher")
+            .field("reach", &self.reach)
+            .finish_non_exhaustive()
+    }
+}
 
 impl Fetcher {
-    /// A client that connects where `reach` allows and trusts what `tls` trusts.
+    /// A client that connects where `reach` allows and trusts what `tls` trusts, which is the
+    /// platform's roots and `trusted_ca`.
     #[must_use]
-    pub fn new(reach: zeabur_http::Reach, tls: &Tls) -> Self {
-        Self(
-            tls.as_ref()
-                .map(|tls| pooled(connector(reach, tls), IDLE))
+    pub fn new(reach: Reach, tls: &Tls, trusted_ca: Option<Vec<u8>>) -> Self {
+        Self {
+            client: tls
+                .as_ref()
+                .map(|tls| pooled(connector(reach.clone(), tls), IDLE))
                 .map_err(Clone::clone),
+            reach,
+            trusted_ca,
+        }
+    }
+
+    /// This client, trusting the PEM `ca` as well.
+    pub(crate) fn trusting(&self, ca: &[u8]) -> Self {
+        let bundle = [self.trusted_ca.as_deref().unwrap_or_default(), b"\n", ca].concat();
+        Self::new(
+            self.reach.clone(),
+            &zeabur_http::tls(Some(&bundle)),
+            Some(bundle),
         )
     }
 
@@ -48,7 +75,7 @@ impl Fetcher {
         url: &str,
         headers: Vec<(HeaderName, HeaderValue)>,
     ) -> Result<Response<axum::body::Body>, String> {
-        let client = self.0.as_ref().map_err(Clone::clone)?;
+        let client = self.client.as_ref().map_err(Clone::clone)?;
         let uri: http::Uri = url.parse().map_err(|e| format!("{e}"))?;
         let mut request = Request::get(uri).header(http::header::USER_AGENT, "zeabur");
         for (name, value) in headers {
@@ -162,8 +189,9 @@ mod tests {
     #[tokio::test]
     async fn the_store_trusts_the_extra_ca_and_still_refuses_link_local_addresses() {
         let broken = Fetcher::new(
-            zeabur_http::Reach::Public(Arc::default()),
+            Reach::Public(Arc::default()),
             &zeabur_http::tls(Some(b"not a certificate")),
+            None,
         );
         let error = broken.get("https://s3.example.com/b/k", Vec::new()).await;
         assert!(
@@ -171,10 +199,7 @@ mod tests {
             "{:?}",
             error.map(|r| r.status())
         );
-        let store = Fetcher::new(
-            zeabur_http::Reach::Public(Arc::default()),
-            &zeabur_http::tls(None),
-        );
+        let store = Fetcher::new(Reach::Public(Arc::default()), &zeabur_http::tls(None), None);
         let refused = store.get("https://169.254.169.254/b/k", Vec::new()).await;
         assert!(
             refused
@@ -188,8 +213,9 @@ mod tests {
     async fn fetch_over_tls(extra_ca: Option<&str>) -> Result<u16, String> {
         let address = zeabur_test_support::tls::serve().await;
         let store = Fetcher::new(
-            zeabur_http::Reach::Any,
+            Reach::Any,
             &zeabur_http::tls(extra_ca.map(str::as_bytes)),
+            None,
         );
         store
             .get(&format!("https://{address}/b/k"), Vec::new())

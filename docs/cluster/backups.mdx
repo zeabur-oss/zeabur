@@ -227,10 +227,22 @@ This key is also inside the backups it encrypts. If the cluster fails and you lo
 </Callout>
 
 ```sh
-kubectl -n velero get secret velero-backup-key -o yaml > velero-keys.yaml
+kubectl -n velero get secret velero-backup-key -o jsonpath='{.data.key}' | base64 -d
 ```
 
-When restoring to a new cluster, create this secret first, then install Velero and point it to the same bucket.
+The output is the key, 32 characters long. If you saved the whole secret as YAML, `data.key` holds the same key in base64.
+
+### Restore to a new cluster
+
+1. Go to **Cluster** → **Components** and open **Velero**. Under **More settings**, paste the saved key into **Backup encryption key**, then click **Install**.
+2. Under **Cluster** → **Backups**, click **Set a location** and enter the same bucket and folder as before. The backups in the bucket appear within a few minutes.
+3. [Restore your projects](#restore-from-a-backup).
+
+### Change the key
+
+Open **Velero** under **Cluster** → **Components** and paste a new key into **Backup encryption key** under **More settings**. It needs exactly 32 ASCII letters, digits, or symbols, without spaces. New backups use the new key right away.
+
+Older backups can only be read with the key they were made with, so keep the old key until they expire. To restore one, put the old key back first, then change to the new key again after the restore.
 
 ### If you copy volume files with Velero
 
