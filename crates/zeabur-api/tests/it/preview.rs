@@ -301,14 +301,56 @@ mod tests {
         );
     }
 
-    /// No pod of `web` runs, so nothing tells what the `LimitRange` gives a new one.
+    /// The first pod of `web` would get its CPU from the `LimitRange`.
     #[tokio::test]
-    async fn a_refusal_stands_when_no_pod_tells_what_the_template_leaves_out() {
+    async fn a_refusal_stands_for_a_first_pod_that_leaves_out_an_amount() {
         let cluster = defaulted(&json!({}), 0);
         let api = requests("api", &json!({"cpu": "150m"}));
         let problem = refused(&cluster, json!([api, scaled("web", 1)])).await;
         assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
         assert_eq!(problem["at"]["change"], 1, "{problem}");
+    }
+
+    /// The replicas stay, so the full quota does not stop a smaller reservation.
+    #[tokio::test]
+    async fn a_smaller_request_is_allowed_beside_an_amount_that_is_left_out() {
+        let cluster = defaulted(&json!({"requests": {"memory": "128Mi"}}), 1);
+        preview(
+            &cluster,
+            json!([requests("web", &json!({"memory": "64Mi"}))]),
+        )
+        .await;
+    }
+
+    /// kube-apiserver names one full quota. The plan makes room in that one, but nothing tells
+    /// whether it does in the other.
+    #[tokio::test]
+    async fn a_refusal_stands_beside_a_quota_for_some_pods_only() {
+        let cluster = full();
+        refuses_pod(&cluster, "api", 403, "Forbidden", NO_ROOM);
+        let changes = json!([scaled("web", 1), scaled("api", 3)]);
+        let add = |scopes: Value, resource: &str| {
+            let mut quota = read_quota(&scopes, resource, "4");
+            quota.metadata.name = Some("other".to_owned());
+            cluster.update(|s| {
+                let quotas = s.resource_quotas.get_mut("shop").unwrap();
+                quotas.retain(|q| q.metadata.name.as_deref() != Some("other"));
+                quotas.push(quota);
+            });
+        };
+        for resource in ["count/secrets", "services", "requests.storage"] {
+            add(json!([]), resource);
+            preview(&cluster, changes.clone()).await;
+        }
+        for (scopes, resource) in [
+            (json!(["NotTerminating"]), "requests.cpu"),
+            (json!([]), "requests.ephemeral-storage"),
+        ] {
+            add(scopes, resource);
+            let problem = refused(&cluster, changes.clone()).await;
+            assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
+            assert_eq!(problem["at"]["change"], 1, "{problem}");
+        }
     }
 
     /// What the plan removes is not known to make room in a quota for some pods only, nor for a

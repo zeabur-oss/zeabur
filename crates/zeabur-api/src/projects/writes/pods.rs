@@ -12,12 +12,11 @@
 //! The plan as a whole is then held against each quota's `status.hard` and `status.used`: the pods
 //! it adds, less the running pods it removes or replaces. A quota refuses a Pod only for a
 //! resource the Pod asks for (`CheckRequest`, [k8s-quota-admission]), so the refusal is at a
-//! workload that grows, whatever the order of the changes. The dry run of one Pod does not know
-//! what the plan removes, so when the plan removes pods, this sum decides in place of its refusal
-//! by a quota that the sum covers.
+//! workload that grows, whatever the order of the changes.
 //!
-//! That sum needs what the refused Pod takes, with the amounts that its template leaves to the
-//! `LimitRange`. They are read from a running pod of the workload; without one, the refusal stands.
+//! The dry run of one Pod does not know what the plan removes. When the plan removes pods, the sum
+//! decides in place of a quota's refusal, but only when it can answer for every quota of the
+//! project ([`covered`]). Otherwise the refusal of a workload that gets more replicas stands.
 //!
 //! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node) and quotas
 //! with scopes. When the person may not create Pods, or the quotas cannot be read, nothing is
@@ -111,17 +110,13 @@ impl Need {
     }
 
     /// The amount of a quota's `resource`; `None` for one that a plan's pods do not change.
-    fn amount(mut self, resource: &str) -> Option<u64> {
-        self.amount_mut(resource).copied()
-    }
-
-    fn amount_mut(&mut self, resource: &str) -> Option<&mut u64> {
+    fn amount(&self, resource: &str) -> Option<u64> {
         Some(match resource {
-            "pods" | "count/pods" => &mut self.pods,
-            "cpu" | "requests.cpu" => &mut self.requests.cpu,
-            "memory" | "requests.memory" => &mut self.requests.memory,
-            "limits.cpu" => &mut self.limits.cpu,
-            "limits.memory" => &mut self.limits.memory,
+            "pods" | "count/pods" => self.pods,
+            "cpu" | "requests.cpu" => self.requests.cpu,
+            "memory" | "requests.memory" => self.requests.memory,
+            "limits.cpu" => self.limits.cpu,
+            "limits.memory" => self.limits.memory,
             _ => return None,
         })
     }
@@ -311,7 +306,8 @@ pub(super) async fn dry_run(
     } else {
         running(cluster, project).await
     };
-    let removes = resized.iter().any(Resized::removes);
+    let mut judged = resized.iter().any(Resized::removes);
+    let mut refusal = None;
     let mut steps = Vec::new();
     for workload in &resized {
         let pods: Option<Vec<Need>> = running.as_ref().map(|pods| {
@@ -337,11 +333,14 @@ pub(super) async fn dry_run(
                 need
             }
             Tried::NoRoom { problem, sent } => {
-                let running = pods.iter().flatten().next();
-                match effective(&sent, running, &quotas) {
-                    Some(need) if removes && judged(&problem, &quotas) => need,
-                    _ => return Err(ApiError::from(*problem)),
+                if workload.after > workload.before {
+                    refusal = refusal.or(Some(problem));
                 }
+                let Some(need) = covered(*sent, &quotas) else {
+                    judged = false;
+                    continue;
+                };
+                need
             }
         };
         steps.push(Step {
@@ -349,6 +348,9 @@ pub(super) async fn dry_run(
             now: pods.map_or_else(|| one.times(workload.before), |pods| pods.into_iter().sum()),
             after: one.times(workload.after),
         });
+    }
+    if let Some(problem) = refusal.filter(|_| !judged) {
+        return Err(ApiError::from(*problem));
     }
     (0..steps.len())
         .find_map(|at| {
@@ -565,63 +567,47 @@ fn over(
     Some(problem)
 }
 
-/// What a Pod that a quota refused takes once it is admitted. An amount that `sent` leaves out
-/// comes from the `LimitRange`, so it is what the `running` pod of the workload has. `None` when a
-/// quota limits an amount that neither states.
-fn effective(sent: &ClusterPod, running: Option<&Need>, quotas: &[ResourceQuota]) -> Option<Need> {
-    let mut sent = sent.clone();
+/// What `sent`, a Pod that a quota refused, takes. `None` when the sum cannot answer for each of
+/// `quotas`: one counts only some pods, or [`answers_for`] is false for a resource.
+fn covered(mut sent: ClusterPod, quotas: &[ResourceQuota]) -> Option<Need> {
     // As `SetDefaults_Pod` does [k8s-pod-defaults].
     for container in sent.containers.iter_mut().chain(&mut sent.init_containers) {
-        for (resource, limit) in &container.limits {
-            let request = container.requests.entry(resource.clone());
-            request.or_insert_with(|| limit.clone());
-        }
+        let stated = std::mem::replace(&mut container.requests, container.limits.clone());
+        container.requests.extend(stated);
     }
-    let mut need = Need::of(&sent);
-    let limited = quotas
-        .iter()
-        .filter_map(|quota| quota.status.as_ref()?.hard.as_ref())
-        .flat_map(|hard| hard.keys());
-    for resource in limited.filter(|resource| leaves_out(&sent, resource)) {
-        let known = running.and_then(|running| running.amount(resource));
-        let known = known.filter(|amount| *amount > 0)?;
-        if let Some(amount) = need.amount_mut(resource) {
-            *amount = known.max(*amount);
-        }
-    }
-    Some(need)
+    let known = |quota: &ResourceQuota| {
+        let hard = quota.status.as_ref().and_then(|s| s.hard.as_ref());
+        !is_scoped(quota) && hard.is_some_and(|hard| hard.keys().all(|r| answers_for(&sent, r)))
+    };
+    // A quota refused the Pod, so without one they were not read.
+    (!quotas.is_empty() && quotas.iter().all(known)).then(|| Need::of(&sent))
 }
 
-/// Whether a container of `pod` does not state its part of a quota's `resource`.
-fn leaves_out(pod: &ClusterPod, resource: &str) -> bool {
+/// What a quota counts by a name of its own, without CPU and memory.
+#[rustfmt::skip]
+const OTHER_OBJECTS: [&str; 9] = [
+    "pods", "configmaps", "persistentvolumeclaims", "replicationcontrollers", "requests.storage",
+    "secrets", "services", "services.loadbalancers", "services.nodeports",
+];
+
+/// Whether a quota's `resource` is one that `pod` states for each container, or that counts pods,
+/// other objects or their storage.
+fn answers_for(pod: &ClusterPod, resource: &str) -> bool {
     let (list, name) = resource.split_once('.').unwrap_or(("requests", resource));
-    if !matches!(name, "cpu" | "memory") {
-        return false;
-    }
     let states = |of: &ContainerResources| {
         let amounts = if list == "limits" {
             &of.limits
         } else {
             &of.requests
         };
-        amounts.contains_key(name)
+        matches!(name, "cpu" | "memory") && amounts.contains_key(name)
     };
-    !pod.pod_resources.as_ref().is_some_and(states)
-        && pod
-            .containers
-            .iter()
-            .chain(&pod.init_containers)
-            .any(|container| !states(container))
-}
-
-/// Whether [`over`] can decide about the quota and the resource that `refusal` names.
-fn judged(refusal: &Problem, quotas: &[ResourceQuota]) -> bool {
-    let named = |name: &str| refusal.why.as_ref()?.params.get(name);
-    let known = named("resource").is_some_and(|r| Need::default().amount(r).is_some());
-    known
-        && quotas
-            .iter()
-            .any(|quota| quota.metadata.name.as_ref() == named("quota") && !is_scoped(quota))
+    let mut containers = pod.containers.iter().chain(&pod.init_containers);
+    OTHER_OBJECTS.contains(&resource)
+        || resource.starts_with("count/")
+        || resource.contains(".storageclass.storage.k8s.io/")
+        || pod.pod_resources.as_ref().is_some_and(states)
+        || containers.all(states)
 }
 
 /// Whether `quota` counts only some of the project's pods.
