@@ -1,0 +1,4 @@
+[
+  {"path": "spec.containers[name=dns].ports[containerPort=53,protocol=UDP].containerPort", "after": "53"},
+  {"path": "spec.containers[name=dns].ports[containerPort=53,protocol=UDP].protocol", "after": "UDP"}
+]

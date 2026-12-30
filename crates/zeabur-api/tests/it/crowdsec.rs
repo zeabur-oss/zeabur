@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::time::Duration;
 
     use axum::http::StatusCode;
@@ -292,46 +293,98 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_failed_renewal_restores_the_exception_or_reports_its_loss() {
-        let path = "/api/v1/cluster/components/crowdsec/allow";
-        let pod = "crowdsec/crowdsec-lapi-1";
-        let add = "cscli allowlists add zeabur 203.0.113.7 -d";
-        let body = json!({"address": "203.0.113.7", "comment": "new"});
-        for (expiration, duration, lost) in [
-            ("2026-12-20T09:02:03Z", " -e 3723s", false),
-            ("0001-01-01T00:00:00.000Z", "", true),
-        ] {
-            let cluster = cluster(true, true, 1, "2026-12-20T08:00:00Z");
-            let restore = format!("{add} office{duration}");
-            cluster.update(|s| {
-                let lists = json!([{"name": "zeabur", "items": [{"value": "203.0.113.7",
-                    "description": "office", "expiration": expiration}]}]);
-                s.stream_output.insert(
-                    format!("{pod} cscli allowlists list -o json"),
-                    lists.to_string().into_bytes(),
-                );
-                s.stream_error
-                    .insert(format!("{pod} {add} new"), b"write failed".to_vec());
-                if lost {
-                    s.stream_error
-                        .insert(format!("{pod} {restore}"), b"still down".to_vec());
-                }
-            });
-            let app = crate::support::TestApi::new(&cluster)
-                .with_clock(clock)
-                .router();
-            let (status, answer) = send(&app, "POST", path, Some(&body)).await;
-            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-            cluster.update(|s| {
-                assert_eq!(s.streams.last().unwrap().1.join(" "), restore);
-            });
-            if lost {
-                assert_eq!(answer["summary"]["key"], "crowdsec.exceptionLost");
-                assert_eq!(answer["summary"]["params"]["address"], "203.0.113.7");
-            } else {
-                assert_eq!(answer["detail"], "write failed");
+    /// `cscli allowlists` on `lists` (its name, then its address and when that ends). As in
+    /// CrowdSec v1.8.3, `add` skips an address the list holds, also one whose time is over.
+    fn follow(lists: &mut BTreeMap<String, BTreeMap<String, Timestamp>>, command: &[String]) {
+        let words: Vec<&str> = command.iter().map(String::as_str).collect();
+        match words.as_slice() {
+            ["cscli", "allowlists", "create", name, ..] => {
+                assert!(lists.insert((*name).to_owned(), BTreeMap::new()).is_none());
             }
+            ["cscli", "allowlists", "remove", name, address] => {
+                lists.get_mut(*name).unwrap().remove(*address);
+            }
+            ["cscli", "allowlists", "add", name, address, rest @ ..] => {
+                let ends = rest
+                    .iter()
+                    .skip_while(|word| **word != "-e")
+                    .nth(1)
+                    .map_or(Timestamp::MAX, |time| {
+                        clock() + time.parse::<SignedDuration>().unwrap()
+                    });
+                let list = lists.get_mut(*name).unwrap();
+                list.entry((*address).to_owned()).or_insert(ends);
+            }
+            _ => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn a_renewed_exception_holds_after_every_step() {
+        const ADDRESS: &str = "203.0.113.7";
+        let (over, soon, later) = (
+            clock() - SignedDuration::from_hours(1),
+            clock() + SignedDuration::from_hours(1),
+            clock() + SignedDuration::from_hours(48),
+        );
+        let never = Timestamp::MAX;
+        for before in [
+            vec![("zeabur", soon)],
+            vec![("zeabur", never)],
+            vec![("zeabur", over), ("zeabur-2", soon)],
+            // An earlier renewal stopped halfway.
+            vec![("zeabur", soon), ("zeabur-2", later)],
+            vec![("zeabur", never), ("zeabur-2", later)],
+        ] {
+            let mut lists: BTreeMap<String, BTreeMap<String, Timestamp>> = before
+                .iter()
+                .map(|(name, ends)| ((*name).to_owned(), [(ADDRESS.to_owned(), *ends)].into()))
+                .collect();
+            // CrowdSec leaves out what is over, and writes Go's zero time for never.
+            let answer: Vec<Value> = before
+                .iter()
+                .map(|(name, ends)| {
+                    let expiration = if *ends == never {
+                        "0001-01-01T00:00:00.000Z".to_owned()
+                    } else {
+                        ends.to_string()
+                    };
+                    let item =
+                        json!({"value": ADDRESS, "description": "", "expiration": expiration});
+                    let items = if *ends == over { vec![] } else { vec![item] };
+                    json!({"name": name, "items": items})
+                })
+                .collect();
+            let cluster = cluster(true, true, 1, &clock().to_string());
+            cluster.update(|s| {
+                s.stream_output.insert(
+                    "crowdsec/crowdsec-lapi-1 cscli allowlists list -o json".to_owned(),
+                    json!(answer).to_string().into_bytes(),
+                );
+            });
+            let body = json!({"address": ADDRESS, "days": 30});
+            assert_eq!(allow(&cluster, &body).await, StatusCode::NO_CONTENT);
+            let mut ran = Vec::new();
+            cluster.update(|s| ran = s.streams.iter().map(|(_, c)| c.clone()).collect());
+            for command in ran {
+                follow(&mut lists, &command);
+                assert!(
+                    lists
+                        .values()
+                        .filter_map(|list| list.get(ADDRESS))
+                        .any(|ends| *ends > clock()),
+                    "{before:?}: blocked again after {command:?}"
+                );
+            }
+            let left: Vec<Timestamp> = lists
+                .into_values()
+                .flat_map(BTreeMap::into_values)
+                .collect();
+            assert_eq!(
+                left,
+                [clock() + SignedDuration::from_hours(720)],
+                "{before:?}"
+            );
         }
     }
 

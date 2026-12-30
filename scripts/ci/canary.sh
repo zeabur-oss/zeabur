@@ -16,11 +16,33 @@ install() {
   kubectl -n "$2" wait deployment --all --for=condition=Available --timeout=300s
 }
 
-if [[ -z "${ZEABUR_CI_KEEP:-}" ]]; then
-  trap './scripts/dev-cluster.sh down' EXIT
-fi
-./scripts/dev-cluster.sh up
+# What tells why the script failed, before the cluster goes away.
+failure_context() {
+  local namespace job
+  echo "--- failure context"
+  kubectl get pods -A -o wide || true
+  kubectl get events -A --sort-by=.lastTimestamp || true
+  while read -r namespace job; do
+    echo "--- failed Job $namespace/$job"
+    kubectl -n "$namespace" describe job "$job" || true
+    kubectl -n "$namespace" logs -l "batch.kubernetes.io/job-name=$job" --all-containers --prefix --tail=200 || true
+  done < <(kubectl get jobs -A -o json | jq -r '.items[]
+    | select(any(.status.conditions[]?; .type == "Failed" and .status == "True"))
+    | "\(.metadata.namespace) \(.metadata.name)"')
+}
+
+finish() {
+  local status=$?
+  if ((status != 0)) && [[ -s "$KUBECONFIG" ]]; then
+    failure_context >&2
+  fi
+  [[ -n "${ZEABUR_CI_KEEP:-}" ]] || ./scripts/dev-cluster.sh down
+  exit "$status"
+}
+
 export KUBECONFIG="$PWD/target/dev-cluster/kubeconfig"
+trap finish EXIT
+./scripts/dev-cluster.sh up
 install victoria-metrics-operator observability
 install victoria-logs observability
 # The log store and its collector report operational once they are up.

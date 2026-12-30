@@ -223,7 +223,8 @@ pub const REDACTED: &str = zeabur_graph::manifest::HIDDEN;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FieldChange {
-    /// The field, dotted; keyed list entries as `[name=app]`, others by position.
+    /// The field, dotted; keyed list entries as `[name=app]` or `[containerPort=53,protocol=UDP]`,
+    /// others by position.
     pub path: String,
     /// The value before, absent when the field is new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -349,8 +350,18 @@ fn flatten(path: &str, value: &Value, out: &mut Vec<(String, String)>) {
             for (index, item) in items.iter().enumerate() {
                 let key = fields
                     .iter()
-                    .find_map(|field| item.get(*field).map(|v| format!("[{field}={}]", scalar(v))))
-                    .unwrap_or_else(|| format!("[{index}]"));
+                    .find_map(|field| Some((*field, scalar(item.get(*field)?))))
+                    .map_or_else(
+                        || format!("[{index}]"),
+                        |(field, value)| match item.get("protocol").and_then(Value::as_str) {
+                            // Kubernetes tells the ports of a container apart by number and
+                            // protocol; without one it is TCP.
+                            Some(protocol) if field == "containerPort" && protocol != "TCP" => {
+                                format!("[{field}={value},protocol={protocol}]")
+                            }
+                            _ => format!("[{field}={value}]"),
+                        },
+                    );
                 flatten(&format!("{path}{key}"), item, out);
             }
         }
