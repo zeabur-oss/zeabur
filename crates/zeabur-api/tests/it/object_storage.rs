@@ -443,34 +443,36 @@ mod tests {
     /// The operator does not write a key into a Secret that is not its own and holds no key.
     #[tokio::test]
     async fn a_key_whose_secret_is_taken_is_refused_before_it_is_created() {
-        let cluster = store();
-        cluster.update(|state| {
-            state.objects.insert(
-                "lab".to_owned(),
-                NamespaceObjects {
-                    namespace: "lab".to_owned(),
-                    secrets: vec![SecretSummary {
-                        secret: serde_json::from_value(json!({
-                            "metadata": {"name": "files-cdn", "namespace": "lab", "ownerReferences": [
-                                {"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
-                                 "name": "files", "uid": "u", "controller": true}]}
-                        }))
-                        .unwrap(),
-                        key_count: 2,
-                    }],
-                    ..NamespaceObjects::default()
-                },
-            );
-        });
-        let (status, problem) = plan(&cluster, &reader()).await;
+        let owned_by = |api: &str, kind: &str, name: &str| {
+            let cluster = store();
+            let secret = json!({"metadata": {"name": "files-cdn", "namespace": "lab",
+                "ownerReferences": [{"apiVersion": api, "kind": kind, "name": name, "uid": "u",
+                    "controller": true}]}});
+            cluster.update(|state| {
+                state.objects.insert(
+                    "lab".to_owned(),
+                    NamespaceObjects {
+                        namespace: "lab".to_owned(),
+                        secrets: vec![SecretSummary {
+                            secret: serde_json::from_value(secret).unwrap(),
+                            key_count: 2,
+                        }],
+                        ..NamespaceObjects::default()
+                    },
+                );
+            });
+            cluster
+        };
+        let database = owned_by("postgresql.cnpg.io/v1", "Cluster", "files");
+        let (status, problem) = plan(&database, &reader()).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert!(
-            problem["detail"]
-                .as_str()
-                .unwrap()
-                .contains("Secret files-cdn"),
-            "{problem}"
-        );
+        let detail = problem["detail"].as_str().unwrap();
+        assert!(detail.contains("Secret files-cdn"), "{problem}");
+
+        // As after an apply that stopped once the operator had made the Secret.
+        let own = owned_by(API, "S3Credentials", "files-cdn");
+        let (status, answer) = plan(&own, &reader()).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
     #[tokio::test]

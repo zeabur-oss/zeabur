@@ -78,6 +78,7 @@ export function ConnectedServices({
   const t = useT()
   const [connecting, setConnecting] = useState(false)
   const { services, unread, failed } = useReaders(project, database)
+  const none = services.length === 0 && database.app !== undefined
   const targets = useTargets(project)
   const { open } = useGate(project, "changeServices")
   const connects = database.app && open && targets.some((s) => !connected(s, database))
@@ -111,19 +112,29 @@ export function ConnectedServices({
             sub={t(database.engine === "s3" ? "connect.noKey" : "connect.noApp", database.name)}
           />
         )}
-        {failed || unread.length > 0 ? (
-          <div className="p-4">
-            {failed ? <Problem error={failed} /> : <UnreadKinds errors={unread} />}
-          </div>
-        ) : services.length === 0 && database.app ? (
-          <EmptyLine>{t("connect.none")}</EmptyLine>
-        ) : null}
+        <Unlisted failed={failed} unread={unread} none={none} />
       </div>
       {connecting ? (
         <ConnectDrawer project={project} database={database} onClose={() => setConnecting(false)} />
       ) : null}
     </Group>
   )
+}
+
+/** That nothing uses it, or that this is not known. */
+function Unlisted({
+  failed,
+  unread,
+  none,
+}: Pick<ReturnType<typeof useReaders>, "failed" | "unread"> & { none: boolean }) {
+  const t = useT()
+  if (failed || unread.length > 0)
+    return (
+      <div className="p-4">
+        {failed ? <Problem error={failed} /> : <UnreadKinds errors={unread} />}
+      </div>
+    )
+  return none ? <EmptyLine>{t("connect.none")}</EmptyLine> : null
 }
 
 function ReaderRow({

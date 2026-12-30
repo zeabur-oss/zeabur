@@ -52,15 +52,15 @@ impl<'a> Address<'a> {
             let port: Option<String> = after
                 .strip_prefix(':')
                 .map(|port| port.chars().take_while(char::is_ascii_digit).collect());
-            match port.filter(|port| !port.is_empty()) {
-                Some(port) => port == self.port.to_string(),
-                None => {
+            port.filter(|port| !port.is_empty()).map_or_else(
+                || {
                     name.contains('.')
                         || before.ends_with("//")
                         || before.ends_with('@')
                         || (name == value && variable.name.contains("HOST"))
-                }
-            }
+                },
+                |port| port == self.port.to_string(),
+            )
         })
     }
 }
@@ -163,10 +163,10 @@ fn variables(env: &[EnvVar], source: &Source<'_>, others: &[Address<'_>]) -> Vec
 /// [k8s-env]: https://kubernetes.io/docs/tasks/inject-data-application/define-interdependent-environment-variables/
 fn references(variable: &EnvVar) -> Vec<&str> {
     let mut out = Vec::new();
-    let mut rest = match variable.source.kind {
-        SourceKind::Literal => variable.value.as_deref().unwrap_or_default(),
-        _ => "",
-    };
+    if variable.source.kind != SourceKind::Literal {
+        return out;
+    }
+    let mut rest = variable.value.as_deref().unwrap_or_default();
     while let Some((_, after)) = rest.split_once('$') {
         rest = after;
         if let Some(text) = after.strip_prefix('$') {

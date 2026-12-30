@@ -290,8 +290,11 @@ pub(super) fn refuse_taken_secrets(
         let Some(secret) = secret else { continue };
         let taken = snapshot.secret(&secret).is_some_and(|found| {
             let labels = found.metadata.labels.as_ref();
-            controller_of(&found.metadata).is_some()
-                || labels.is_some_and(|labels| LABELS.iter().any(|l| labels.contains_key(*l)))
+            controller_of(&found.metadata).map_or_else(
+                || labels.is_some_and(|labels| LABELS.iter().any(|l| labels.contains_key(*l))),
+                // What a plan that stopped part way made has its own Secret.
+                |owner| owner.kind != object.target.kind || owner.name != object.target.name,
+            )
         });
         if taken || !made.insert(secret.clone()) {
             return Err(already_exist(&format!("Secret {secret}"), project).into());
