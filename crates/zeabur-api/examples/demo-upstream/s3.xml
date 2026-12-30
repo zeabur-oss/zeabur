@@ -1,0 +1,28 @@
+<Answers>
+  <ListBucketResult>
+    <IsTruncated/>
+    <Contents>
+      <ETag/>
+      <Key/>
+      <LastModified/>
+      <Owner><DisplayName/><ID/></Owner>
+      <Size/>
+      <StorageClass/>
+    </Contents>
+    <Name/>
+    <Prefix/>
+    <Delimiter/>
+    <MaxKeys/>
+    <CommonPrefixes><Prefix/></CommonPrefixes>
+    <EncodingType/>
+    <KeyCount/>
+    <ContinuationToken/>
+    <NextContinuationToken/>
+    <StartAfter/>
+  </ListBucketResult>
+  <CopyObjectResult><ETag/><LastModified/></CopyObjectResult>
+  <DeleteResult>
+    <Deleted><Key/><VersionId/></Deleted>
+    <Error><Code/><Key/><Message/><VersionId/></Error>
+  </DeleteResult>
+</Answers>

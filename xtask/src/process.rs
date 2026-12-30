@@ -4,11 +4,15 @@ use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
 use std::io::Read as _;
 use std::path::Path;
+use std::pin::pin;
 use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rustix::process::{Pid, Signal, kill_process_group, test_kill_process_group};
 use tokio::io::AsyncWriteExt as _;
+use tokio::signal::unix::{SignalKind, signal};
 
 /// How often [`wait_for`] asks again.
 const POLL: Duration = Duration::from_secs(2);
@@ -19,6 +23,70 @@ pub(crate) const QUICK: Duration = Duration::from_mins(2);
 pub(crate) const INSTALL: Duration = Duration::from_mins(10);
 /// The limit of a command that compiles.
 pub(crate) const BUILD: Duration = Duration::from_mins(30);
+/// The limit of a command that prints context for a failure: a cluster that does not answer must
+/// not hold up the rest.
+const REPORT: Duration = Duration::from_secs(20);
+/// How long a stopped command has to end by itself before it is killed.
+const GRACE: Duration = Duration::from_secs(5);
+
+/// The process group of the command that runs.
+static RUNNING: Mutex<Option<Pid>> = Mutex::new(None);
+
+fn running() -> MutexGuard<'static, Option<Pid>> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sends `signal` to `group` and waits until nothing of it is left, then kills what still runs
+/// after [`GRACE`].
+async fn stop(group: Pid, signal: Signal) {
+    let _gone = kill_process_group(group, signal);
+    let ended = async {
+        while test_kill_process_group(group).is_ok() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    if tokio::time::timeout(GRACE, ended).await.is_err() {
+        let _gone = kill_process_group(group, Signal::KILL);
+    }
+}
+
+/// Passes a signal that ends this program on to the command that runs, which is in a process group
+/// of its own and so gets neither Ctrl-C nor what `timeout` sends to this program's group.
+pub(crate) fn forward_signals() -> Result<(), String> {
+    let context = |e: std::io::Error| format!("listening for signals: {e}");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(context)?;
+    let (mut hangup, mut interrupt, mut terminate) = {
+        let _entered = runtime.enter();
+        (
+            signal(SignalKind::hangup()).map_err(context)?,
+            signal(SignalKind::interrupt()).map_err(context)?,
+            signal(SignalKind::terminate()).map_err(context)?,
+        )
+    };
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "held until the exit, so that no other command starts"
+    )]
+    thread::spawn(move || {
+        let received = runtime.block_on(async {
+            tokio::select! {
+                _ = hangup.recv() => Signal::HUP,
+                _ = interrupt.recv() => Signal::INT,
+                _ = terminate.recv() => Signal::TERM,
+            }
+        });
+        let group = running();
+        if let Some(group) = *group {
+            runtime.block_on(stop(group, received));
+        }
+        #[expect(clippy::exit, reason = "ends as the signal would have ended it")]
+        std::process::exit(128 + received.as_raw());
+    });
+    Ok(())
+}
 
 /// A command line, with what to write to its standard input and how long it may run.
 #[derive(Debug)]
@@ -29,10 +97,8 @@ pub(crate) struct Cmd {
 }
 
 impl Cmd {
-    /// `program`, stopped with an error once it has run for `limit`.
-    ///
-    /// Only `program` itself is stopped, not what it started: to stop those too it needs a process
-    /// group of its own, which Ctrl-C in the terminal does not reach.
+    /// `program`, stopped with an error, and with everything it started, once it has run for
+    /// `limit`.
     pub(crate) fn new(program: impl AsRef<OsStr>, limit: Duration) -> Self {
         let mut command = Command::new(program);
         command.stdin(Stdio::null());
@@ -103,8 +169,10 @@ impl Cmd {
             .is_ok_and(|output| output.status.success())
     }
 
-    /// Runs it with its output on standard error, as context for a failure, whatever it returns.
-    pub(crate) fn report(self) {
+    /// Runs it for at most [`REPORT`] with its output on standard error, as context for a failure,
+    /// whatever it returns.
+    pub(crate) fn report(mut self) {
+        self.limit = self.limit.min(REPORT);
         if let Err(e) = self.spawn(std::io::stderr().into(), Stdio::inherit()) {
             crate::output::error(&e);
         }
@@ -138,17 +206,29 @@ impl Cmd {
             .block_on(self.finish(out, err))
     }
 
-    /// Its output, unless it reaches the limit: dropping the child then kills it.
+    /// Its output, unless it reaches the limit.
     async fn finish(self, out: Stdio, err: Stdio) -> Result<Output, String> {
         let shown = self.to_string();
         let mut command = tokio::process::Command::from(self.command);
-        command.stdout(out).stderr(err).kill_on_drop(true);
+        command
+            .stdout(out)
+            .stderr(err)
+            .process_group(0)
+            .kill_on_drop(true);
         if self.input.is_some() {
             command.stdin(Stdio::piped());
         }
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("running {shown}: {e}"))?;
+        let (mut child, group) = {
+            let mut running = running();
+            let child = command
+                .spawn()
+                .map_err(|e| format!("running {shown}: {e}"))?;
+            *running = child
+                .id()
+                .and_then(|id| i32::try_from(id).ok())
+                .and_then(Pid::from_raw);
+            (child, *running)
+        };
         let stdin = child.stdin.take();
         let write = async {
             match (self.input, stdin) {
@@ -156,11 +236,20 @@ impl Cmd {
                 _ => Ok(()),
             }
         };
-        let (written, output) = tokio::time::timeout(self.limit, async {
-            tokio::join!(write, child.wait_with_output())
-        })
-        .await
-        .map_err(|_elapsed| format!("{shown} was stopped: it ran for {:?}", self.limit))?;
+        let mut done = pin!(async { tokio::join!(write, child.wait_with_output()) });
+        let finished = tokio::time::timeout(self.limit, &mut done).await;
+        if finished.is_err()
+            && let Some(group) = group
+        {
+            // The child leaves its group only once it is waited for.
+            let _ended = tokio::join!(
+                stop(group, Signal::TERM),
+                tokio::time::timeout(GRACE, &mut done)
+            );
+        }
+        *running() = None;
+        let (written, output) = finished
+            .map_err(|_elapsed| format!("{shown} was stopped: it ran for {:?}", self.limit))?;
         let output = output.map_err(|e| format!("waiting for {shown}: {e}"))?;
         match written {
             Err(e) if output.status.success() => Err(format!("writing to {shown}: {e}")),
@@ -249,6 +338,28 @@ mod tests {
             .read()
             .unwrap_err();
         assert_eq!(error, "`sleep 600` was stopped: it ran for 100ms");
+    }
+
+    #[test]
+    fn what_a_stopped_command_started_ends_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let error = Cmd::new("sh", Duration::from_secs(1))
+            .args(["-c", r#"sleep 600 & echo $! >"$0"; wait"#])
+            .arg(&file)
+            .read()
+            .unwrap_err();
+        assert!(error.contains("was stopped"), "{error}");
+        let pid = std::fs::read_to_string(&file).unwrap();
+        wait_for("the sleep to end", Duration::from_secs(20), || {
+            let alive = Cmd::new("kill", QUICK).args(["-0", pid.trim()]).attempt();
+            if alive {
+                Err(format!("{pid} runs"))
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap();
     }
 
     #[test]

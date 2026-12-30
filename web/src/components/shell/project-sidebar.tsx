@@ -1,4 +1,4 @@
-import { isStatus, reading, toProblem, type Schemas } from "@/api/client"
+import { isStatus, toProblem, type Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { Link, type LinkProps } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
@@ -44,7 +44,7 @@ import {
 import { useOutside, useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
-import { databaseRef, dbWord, type Database } from "@/model/databases"
+import { databaseRef, dbWord, type DatabaseSummary } from "@/model/databases"
 import { storeRef } from "@/model/object-storage"
 import { projectTitle } from "@/model/project"
 import {
@@ -211,6 +211,8 @@ function ServicesBody({
   data?: Project
   pending: boolean
 }) {
+  // Read here and not in `Services`: one more reader of a failed read asks again.
+  const databases = useQuery(databasesQuery(project)).data
   if (pending)
     return (
       <div className="flex flex-col gap-1.5">
@@ -221,7 +223,7 @@ function ServicesBody({
     )
   return (
     <>
-      <Services project={project} data={data} />
+      <Services project={project} data={data} databases={databases} />
       <ObjectStores project={project} />
     </>
   )
@@ -269,27 +271,28 @@ const listedOf = (data?: Project) =>
       }
     : { roots: [], services: [] }
 
-// The databases are read on their own: a person may list them when the project document is
-// refused.
-function Services({ project, data }: { project: string; data?: Project }) {
+function Services({
+  project,
+  data,
+  databases,
+}: {
+  project: string
+  data?: Project
+  databases?: Schemas.DatabaseList
+}) {
   const t = useT()
-  const databases = reading(useQuery(databasesQuery(project)))
   const { roots, services } = listedOf(data)
-  const groups = groupListed(roots, databases.state === "known" ? databases.data.items : [])
+  const groups = groupListed(roots, databases?.items)
   if (groups.length > 0)
     return (
       <ServiceMenus key={project} project={project} services={services}>
         <ServiceGroups project={project} groups={groups} />
       </ServiceMenus>
     )
-  if (!data || databases.state === "loading") return null
+  if (!data) return null
   return (
     <p className="px-2 py-1 text-xs text-tertiary">
-      {t(
-        databases.state === "failed" || databases.data.errors.length
-          ? "clusterUsage.servicesUnreadable"
-          : "project.noServices",
-      )}
+      {t(databases?.errors.length ? "clusterUsage.servicesUnreadable" : "project.noServices")}
     </p>
   )
 }
@@ -301,7 +304,7 @@ function ServiceGroups({ project, groups }: { project: string; groups: ListedGro
   const isRoot = (ref: Ref) => place.root !== undefined && sameRef(place.root, ref)
   const isCurrent = (service: Service) =>
     (!place.entry && place.service === serviceId(service)) || isRoot(workloadRef(service))
-  const isDatabase = (database: Database) =>
+  const isDatabase = (database: DatabaseSummary) =>
     place.database === `${databaseKind(database)}/${database.name}` || isRoot(databaseRef(database))
   const holds = ({ root, database }: Listed) =>
     database

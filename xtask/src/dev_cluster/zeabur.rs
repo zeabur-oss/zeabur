@@ -14,14 +14,13 @@ use serde_json::{Value, json};
 
 use super::identity::identityctl;
 use super::images::split_tag;
-use super::{DevCluster, IDENTITY_HOST, Profile, ZEABUR_HOST, cluster, snapshot};
+use super::{DevCluster, IDENTITY_HOST, ZEABUR_HOST, cluster, snapshot};
 use crate::output;
 use crate::process::{INSTALL, QUICK, random_hex, wait_for};
 
 /// What Zeabur is installed from.
 #[derive(Debug)]
 pub(crate) struct Install<'a> {
-    pub(crate) profile: Profile,
     pub(crate) zeabur_image: &'a str,
     pub(crate) chart: &'a Path,
 }
@@ -67,7 +66,6 @@ pub(crate) fn install(dev: &DevCluster, install: &Install<'_>) -> Result<(), Str
         dev.diagnose("zeabur");
         return Err(e);
     }
-    dev.write("profile", &format!("{}\n", install.profile.name()))?;
     summary(dev)
 }
 

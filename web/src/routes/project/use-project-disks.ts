@@ -42,7 +42,6 @@ export function useProjectDisks(project: string, data: Project, unreadable: Sche
   })
   return {
     disks,
-    databases: items,
     storage: where,
     pending: databases.isPending || storage.isPending,
     complete,

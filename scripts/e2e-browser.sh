@@ -97,7 +97,7 @@ fi
 # full profile, issues its own. The test's own requests (page.request) go through Node, which
 # takes the cluster's CA from NODE_EXTRA_CA_CERTS.
 spki=$(for host in identity.localhost "$zeabur_host"; do
-  openssl s_client -connect 127.0.0.1:443 -servername "$host" </dev/null 2>/dev/null |
+  timeout 20 openssl s_client -connect 127.0.0.1:443 -servername "$host" </dev/null 2>/dev/null |
     openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
 done | paste -sd,)
 rm -rf "$out/results"

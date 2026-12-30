@@ -193,28 +193,6 @@ fn target_named(cluster: &str) -> Option<Target> {
     })
 }
 
-/// The databases (one per `Cluster`), sorted by name.
-///
-/// Edge: takes the generic list ([`crate::Reading::Objects`]); only names are read.
-#[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`); only names are read"
-)]
-pub fn databases(clusters: &[DynamicObject]) -> Vec<Target> {
-    let mut out: Vec<Target> = clusters
-        .iter()
-        .filter_map(|c| c.metadata.name.clone())
-        .map(|name| Target {
-            kind: TargetKind::Database,
-            name,
-            engine: Some(Engine::Postgresql),
-        })
-        .collect();
-    out.sort();
-    out
-}
-
 const HIBERNATION: &str = "cnpg.io/hibernation";
 
 /// The conditions of a `Cluster`, as the kstatus generic rule reads them.
@@ -690,7 +668,7 @@ pub fn database(
         &application.database,
     );
     let service = filled(status.write_service.as_ref()).unwrap_or_else(|| format!("{name}-rw"));
-    let mut found = all_findings(namespace, scheduled, backups, Some(&name));
+    let mut found = findings(namespace, scheduled, backups, &name);
     let kept_at = store.as_ref().and_then(Store::location);
     // A backup that began after the store was last written went where the store still points.
     let store_written = read_store
@@ -860,26 +838,6 @@ pub fn database(
     })
 }
 
-/// What CloudNativePG's objects of one namespace say about its databases, with every run.
-///
-/// An object that does not read as its kind stays as a row marked unreadable with the reason: it
-/// covers no database, and no run of it counts as a backup.
-///
-/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
-/// does not read is named.
-#[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`)"
-)]
-pub fn findings(
-    namespace: &str,
-    scheduled: &[DynamicObject],
-    backups: &[DynamicObject],
-) -> Findings {
-    all_findings(namespace, scheduled, backups, None)
-}
-
 /// The cluster `object` is for, from its raw `spec.cluster.name`.
 ///
 /// Edge: an object that does not read can still say whose it is.
@@ -940,8 +898,8 @@ fn unreadable_run(namespace: &str, object: &DynamicObject, error: &crate::NotRea
     }
 }
 
-/// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that does
-/// not read stays, marked unreadable, for the cluster it names, or for each when it names none.
+/// The schedules and runs of `cluster`; the runs unsorted. An object that does not read stays,
+/// marked unreadable, for the cluster it names, or for each when it names none.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
@@ -949,15 +907,14 @@ fn unreadable_run(namespace: &str, object: &DynamicObject, error: &crate::NotRea
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
 )]
-fn all_findings(
+fn findings(
     namespace: &str,
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
-    only: Option<&str>,
+    cluster: &str,
 ) -> Findings {
     let mut out = Findings::default();
-    let wanted =
-        |o: &&DynamicObject| only.is_none() || cluster_of(o).is_none_or(|c| Some(c) == only);
+    let wanted = |o: &&DynamicObject| cluster_of(o).is_none_or(|c| c == cluster);
     for object in scheduled.iter().filter(wanted) {
         let object_name = object.metadata.name.as_deref().unwrap_or_default();
         let link = Some(SCHEDULED_BACKUPS.object(namespace, object_name));
@@ -1139,7 +1096,7 @@ mod tests {
             "metadata": {"name": "nightly-1", "namespace": "shop"},
             "spec": {"cluster": {"name": "db"}}
         }));
-        let found = findings("shop", &[schedule], &[backup]);
+        let found = findings("shop", &[schedule], &[backup], "db");
         assert_eq!(
             found.schedules[0].object,
             Some(ObjectReference::complete(
@@ -1173,7 +1130,7 @@ mod tests {
             "spec": {"cluster": {"name": "pg"}},
             "status": {"phase": "completed", "startedAt": "2026-10-14T02:00:00Z", "stoppedAt": "2026-10-14T02:05:00Z"}
         }));
-        let found = findings("shop", &[schedule], &[backup]);
+        let found = findings("shop", &[schedule], &[backup], "pg");
         assert!(found.schedules[0].paused);
         assert_eq!(found.schedules[0].targets[0].name, "pg");
         assert_eq!(found.runs[0].outcome, Outcome::Succeeded);
@@ -1832,7 +1789,7 @@ mod tests {
             "spec": {"cluster": {"name": "db"}},
             "status": {"phase": "completed", "backupId": "20261201T000000"}
         }));
-        let found = findings("shop", &[], &[broken, good]);
+        let found = findings("shop", &[], &[broken, good], "db");
         let odd = found.runs.iter().find(|r| r.name == "odd").unwrap();
         assert!(odd.error.is_some());
         assert_eq!(odd.targets, vec![target_named("db").unwrap()]);
@@ -1852,7 +1809,7 @@ mod tests {
             "metadata": {"name": "odd", "namespace": "shop"},
             "spec": {"cluster": {"name": "db"}}, "status": 7
         }));
-        let found = findings("shop", &[broken], &[broken_run]);
+        let found = findings("shop", &[broken], &[broken_run], "db");
         let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
         let covered = crate::backups::coverage(Timestamp::UNIX_EPOCH, &targets, &[found]);
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
@@ -1901,13 +1858,13 @@ mod tests {
             "metadata": {"name": "lost", "namespace": "shop"},
             "spec": {}
         }));
-        let found = all_findings("shop", &[], std::slice::from_ref(&nameless), Some("db"));
+        let found = findings("shop", &[], std::slice::from_ref(&nameless), "db");
         assert_eq!(found.runs.len(), 1);
         assert!(found.runs[0].error.is_some());
         let covered = crate::backups::coverage(
             Timestamp::UNIX_EPOCH,
             &[target_named("db").unwrap()],
-            &[findings("shop", &[], &[nameless])],
+            &[findings("shop", &[], &[nameless], "db")],
         );
         assert_eq!(unread(&covered[0].errors), [("Backup", "lost")]);
         assert_eq!(crate::backups::unscheduled(&covered).len(), 0);
@@ -1919,7 +1876,7 @@ mod tests {
         let volume = crate::backups::coverage(
             Timestamp::UNIX_EPOCH,
             &[claim],
-            &[findings("shop", &[], &[nameless_again()])],
+            &[findings("shop", &[], &[nameless_again()], "db")],
         );
         assert_eq!(volume[0].errors, []);
         assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
@@ -1974,7 +1931,7 @@ mod tests {
         assert_eq!(db.connection.secret_name, "cluster-example-app-user");
         assert!(db.resources.is_some());
         assert_eq!(db.backups.errors, []);
-        let found = findings("shop", &[schedule], &[backup]);
+        let found = findings("shop", &[schedule], &[backup], "pg-backup");
         assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
         assert_eq!(found.schedules[0].error, None);
         assert_eq!(
@@ -2008,7 +1965,7 @@ mod tests {
         assert_eq!(db.state, State::Ready);
         assert_eq!(db.storage.as_deref(), Some("5Gi"));
         assert_eq!(db.message, None);
-        let found = findings("shop", &[], &[backup]);
+        let found = findings("shop", &[], &[backup], "pg");
         assert_eq!(found.runs[0].error, None);
         assert_eq!(found.runs[0].outcome, Outcome::Unknown);
     }
@@ -2052,7 +2009,7 @@ mod tests {
             object(backup)
         };
         for waiting in [None, Some(serde_json::json!({}))] {
-            let found = findings("shop", &[], &[backup(waiting)]);
+            let found = findings("shop", &[], &[backup(waiting)], "pg");
             assert_eq!(
                 (found.runs[0].outcome, found.runs[0].error.as_ref()),
                 (Outcome::Running, None)
@@ -2062,7 +2019,7 @@ mod tests {
             serde_json::json!({"phase": 7}),
             serde_json::json!({"phase": "completed", "startedAt": 5}),
         ] {
-            let found = findings("shop", &[], &[backup(Some(status))]);
+            let found = findings("shop", &[], &[backup(Some(status))], "pg");
             assert_eq!(found.runs[0].outcome, Outcome::Unknown);
             assert!(found.runs[0].error.is_some());
             assert!(!found.runs[0].stored());
@@ -2097,6 +2054,7 @@ mod tests {
                 schedule("nightly", serde_json::json!(false)),
             ],
             &[],
+            "pg",
         );
         let rows: Vec<_> = found
             .schedules
@@ -2116,7 +2074,7 @@ mod tests {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
             "metadata": {"name": "pg-1", "namespace": "shop"}, "spec": null
         }));
-        let found = findings("shop", &[schedule], &[backup]);
+        let found = findings("shop", &[schedule], &[backup], "db");
         assert_eq!(found.schedules.len(), 1);
         assert!(found.schedules[0].error.is_some());
         assert_eq!(found.runs.len(), 1);

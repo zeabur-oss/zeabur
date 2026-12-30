@@ -1,4 +1,4 @@
-import { reading, type Reading } from "@/api/client"
+import { reading, type Reading, type Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState } from "react"
 
@@ -8,6 +8,7 @@ import { LoadingRows } from "@/components/page"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { UnansweredDatabases } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import {
@@ -23,6 +24,7 @@ import {
   type Connectable,
   type NameProblem,
 } from "@/model/connect"
+import { unanswered } from "@/model/databases"
 import type { Service } from "@/model/service"
 import { storeTitle } from "@/model/rename"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -384,7 +386,7 @@ function DatabaseField({
   database,
   onChoose,
 }: {
-  read: Reading<unknown>
+  read: Reading<Schemas.DatabaseList>
   usable: Connectable[]
   unusable: Connectable[]
   database?: Connectable
@@ -393,10 +395,14 @@ function DatabaseField({
   const t = useT()
   if (read.state === "loading") return <LoadingRows label={t("common.loading")} rows={2} />
   if (read.state === "failed") return <Problem error={read.error} />
+  const missing = unanswered(read.data)
   return (
     <>
+      <UnansweredDatabases operators={missing} line />
       {usable.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("connect.noDatabases")}</p>
+        missing.length > 0 ? null : (
+          <p className="type-meta text-muted-foreground">{t("connect.noDatabases")}</p>
+        )
       ) : (
         <FormField label={t("connect.database")}>
           <Select

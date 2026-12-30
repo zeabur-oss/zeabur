@@ -12,7 +12,7 @@ import { ServiceIcon } from "@/components/service-icon"
 import { addressOf, refId, workloadRef, type Ref } from "@/lib/objects"
 import { resourceOf } from "@/lib/status"
 import { databaseLink, objectStorageLink, serviceLink } from "@/lib/place"
-import { databaseRef, type Database } from "@/model/databases"
+import { databaseRef, type DatabaseSummary } from "@/model/databases"
 import { storeAddress, storeRef, type ObjectStorage } from "@/model/object-storage"
 import { storeTitle } from "@/model/rename"
 import { serviceTitle, statusOf, type Health, type Service } from "@/model/service"
@@ -38,7 +38,7 @@ const ofService = (project: string, service: Service): Root => ({
   pods: names(service.pods),
 })
 
-const ofDatabase = (project: string, database: Database): Root => ({
+const ofDatabase = (project: string, database: DatabaseSummary): Root => ({
   ref: databaseRef(database),
   resource: database.resource,
   title: storeTitle(database),

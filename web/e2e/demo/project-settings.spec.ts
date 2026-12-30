@@ -19,7 +19,7 @@ test("the name and description change in a drawer, without a review", async ({ p
 test("pausing says what stops, what stays and what still runs", async ({ page }) => {
   let answer = () => {}
   const answered = new Promise<void>((resolve) => (answer = resolve))
-  await page.route("**/api/v1/projects/shop/databases", async (route) => {
+  await page.route("**/api/v1/projects/shop", async (route) => {
     await answered
     await route.continue()
   })

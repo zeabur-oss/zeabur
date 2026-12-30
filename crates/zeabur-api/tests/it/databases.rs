@@ -6,7 +6,7 @@
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
@@ -19,6 +19,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
     use zeabur_model::Loaded;
+    use zeabur_modules::databases::PROVIDERS;
     use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
@@ -94,6 +95,64 @@ mod tests {
             "status": {"phase": "Running", "version": "8.0.4", "mongoUri": "mongodb://x",
                        "currentMongoDBMembers": 1, "currentStatefulSetReplicas": 1}
         }))
+    }
+
+    /// A ready database of the operator `module`.
+    fn ready(module: &str) -> DynamicObject {
+        let conditions = |kinds: &[&str]| {
+            kinds
+                .iter()
+                .map(|kind| {
+                    json!({"type": kind, "status": "True", "reason": "R", "message": "",
+                           "lastTransitionTime": "2026-10-20T00:00:00Z"})
+                })
+                .collect::<Vec<_>>()
+        };
+        let of = |api_version: &str, kind: &str, spec: Value, status: Value| {
+            object(json!({
+                "apiVersion": api_version, "kind": kind,
+                "metadata": {"name": "db", "namespace": "shop", "uid": "uid-db"},
+                "spec": spec, "status": status
+            }))
+        };
+        match module {
+            "cloudnative-pg" => of(
+                "postgresql.cnpg.io/v1",
+                "Cluster",
+                json!({"instances": 1, "storage": {"size": "1Gi"}}),
+                json!({"instances": 1, "readyInstances": 1, "currentPrimary": "db-1",
+                       "phase": "Cluster in healthy state", "conditions": conditions(&["Ready"])}),
+            ),
+            "percona-server-mongodb" => of(
+                "psmdb.percona.com/v1",
+                "PerconaServerMongoDB",
+                json!({"image": "percona/percona-server-mongodb:8.0.4",
+                       "replsets": [{"name": "rs0", "size": 1}]}),
+                json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}}),
+            ),
+            "moco" => of(
+                "moco.cybozu.com/v1beta2",
+                "MySQLCluster",
+                json!({"replicas": 1,
+                       "podTemplate": {"spec": {"containers": [{"name": "mysqld", "image": "m:8.4.10"}]}},
+                       "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"}, "spec": {}}]}),
+                json!({"conditions": conditions(&["Initialized", "Available", "Healthy"]),
+                       "currentPrimaryIndex": 0, "syncedReplicas": 1}),
+            ),
+            "mariadb-operator" => of(
+                "k8s.mariadb.com/v1alpha1",
+                "MariaDB",
+                json!({"image": "mariadb:11.8.3"}),
+                json!({"conditions": conditions(&["Ready"])}),
+            ),
+            "dragonfly-operator" => of(
+                "dragonflydb.io/v1alpha1",
+                "Dragonfly",
+                json!({"replicas": 1}),
+                json!({"phase": "Ready"}),
+            ),
+            _ => mongodb_community(),
+        }
     }
 
     /// The operators' resources this cluster serves.
@@ -348,6 +407,236 @@ mod tests {
         );
     }
 
+    /// The project document's databases are those of the databases read, field for field.
+    #[tokio::test]
+    async fn the_project_document_has_its_databases_with_their_members() {
+        let app = app(&cluster());
+        let (status, document) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{document}");
+        let (_, whole) = send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+        for name in ["mysql", "maria", "cache", "events"] {
+            let listed = named(&document["databases"], name).as_object().unwrap();
+            let database = named(&whole, name);
+            assert!(!listed.contains_key("backups"), "{name}");
+            for (field, value) in listed {
+                assert_eq!(*value, database[field], "{field} of {name}");
+            }
+        }
+        let maria = &named(&document["databases"], "maria")["pods"];
+        assert_eq!(maria[1]["name"], "maria-proxy-6d-x", "through a ReplicaSet");
+        assert!(
+            document["services"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["name"] == "maria-proxy"),
+            "{document}"
+        );
+    }
+
+    /// Beside the operator's own object, a Job that makes the app database and what restores a
+    /// copy also say how a database is. The project and its list say the same as the databases
+    /// read, for each of them and each way it ends.
+    #[tokio::test]
+    async fn the_project_says_of_each_database_what_the_databases_read_says() {
+        let job = |name: String, outcome: &str| {
+            object(json!({
+                "apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": name, "namespace": "shop",
+                             "ownerReferences": [{"apiVersion": "v1", "kind": "Database",
+                                                  "name": "db", "uid": "uid-db",
+                                                  "controller": true}]},
+                "spec": {"template": {"spec": {"containers": [{"name": "job", "image": "x"}],
+                                               "restartPolicy": "Never"}}},
+                "status": match outcome {
+                    "failed" => json!({"failed": 1, "conditions": [{"type": "Failed",
+                        "status": "True", "reason": "BackoffLimitExceeded"}]}),
+                    "done" => json!({"succeeded": 1, "completionTime": "2026-10-22T03:01:00Z",
+                        "conditions": [{"type": "Complete", "status": "True"}]}),
+                    _ => json!({"active": 1}),
+                }
+            }))
+        };
+        let mut said = BTreeSet::new();
+        for provider in &PROVIDERS {
+            let module = provider.module.id;
+            let mut database = ready(module);
+            database.metadata.annotations = Some(BTreeMap::from([(
+                "zeabur.com/restored-from".to_owned(),
+                "source".to_owned(),
+            )]));
+            let name = database.metadata.name.clone().unwrap();
+            for outcome in ["running", "failed", "done"] {
+                let beside = [
+                    job(format!("{name}-app-setup"), outcome),
+                    job(zeabur_modules::moco::restore_job(&name), outcome),
+                    job(format!("{name}-restore"), outcome),
+                    object(json!({
+                        "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                        "metadata": {"name": format!("{name}-restore"), "namespace": "shop"},
+                        "spec": {"clusterName": name},
+                        "status": {"state": match outcome {
+                            "failed" => "error",
+                            "done" => "ready",
+                            _ => "running",
+                        }}
+                    })),
+                ];
+                for beside in beside {
+                    let about = format!("{module} beside {beside:?}");
+                    let mut state = State {
+                        namespaces: vec![
+                            serde_json::from_value(json!({"metadata": {"name": "shop",
+                                "labels": {"zeabur.com/project": "true"}}}))
+                            .unwrap(),
+                        ],
+                        served: std::iter::once(&provider.clusters)
+                            .chain(provider.with)
+                            .map(|r| {
+                                ServedResource::readable(
+                                    r.group, r.version, r.resource, r.kind, true,
+                                )
+                            })
+                            .collect(),
+                        dynamic: vec![database.clone()],
+                        ..State::default()
+                    };
+                    let mut objects = NamespaceObjects {
+                        namespace: "shop".to_owned(),
+                        ..NamespaceObjects::default()
+                    };
+                    if beside.types.as_ref().is_some_and(|t| t.kind == "Job") {
+                        objects.jobs = vec![
+                            serde_json::from_value(serde_json::to_value(&beside).unwrap()).unwrap(),
+                        ];
+                    } else {
+                        state.dynamic.push(beside);
+                    }
+                    state.objects.insert("shop".to_owned(), objects);
+                    let app = app(&MemoryCluster::new(state));
+                    let (_, document) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+                    let (_, whole) =
+                        send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+                    let (_, projects) = send(&app, "GET", "/api/v1/projects", None).await;
+                    let database = &whole["items"][0];
+                    let listed = document["databases"]["items"][0].as_object().unwrap();
+                    for (field, value) in listed {
+                        assert_eq!(*value, database[field], "{field}, {about}");
+                    }
+                    let health = database["status"]["health"].as_str().unwrap();
+                    let counted = &projects["items"][0]["workloads"]["health"];
+                    assert_eq!(counted["worst"], health, "{about}");
+                    said.insert((module, health.to_owned()));
+                }
+            }
+        }
+        assert!(said.contains(&("moco", "fail".to_owned())), "{said:?}");
+        assert!(said.contains(&("moco", "progress".to_owned())), "{said:?}");
+    }
+
+    #[tokio::test]
+    async fn opening_a_project_lists_each_kind_once() {
+        let recorded = zeabur_kube::recording::Recording::new(cluster());
+        let api = TestApi::new(&recorded).router();
+        let (status, document) = send(&api, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{document}");
+        let calls = recorded.tally();
+        // The workloads, pods, ReplicaSets and claims, databases' own included.
+        assert_eq!(calls.get("namespace_objects shop"), Some(&1), "{calls:?}");
+        assert!(
+            calls
+                .keys()
+                .any(|call| call.contains("mysqlclusters.moco.cybozu.com")),
+            "{calls:?}"
+        );
+        for (call, times) in &calls {
+            assert_eq!(*times, 1, "{call}");
+            for again in ["namespace_workloads", "jobs.batch", "backup", "claims"] {
+                assert!(!call.contains(again), "{call}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_read_only_the_databases_sees_them_and_what_is_refused() {
+        let cluster = database_only();
+        cluster.update(|s| {
+            s.granted_reads = Some(BTreeSet::from([
+                "list dragonflies.dragonflydb.io".to_owned()
+            ]));
+        });
+        let app = app(&cluster);
+        let (status, document) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{document}");
+        assert_eq!(
+            named(&document["databases"], "cache")["status"]["word"],
+            "ready"
+        );
+        assert_eq!(document["services"], json!([]));
+        let refused = |resource: &str| {
+            let errors = document["errors"].as_array().unwrap();
+            errors.iter().any(|e| {
+                e["code"] == 403
+                    && e["details"]["kind"] == resource
+                    && e["denied"]["resource"] == resource
+            })
+        };
+        for resource in ["deployments", "pods", "services", "secrets", "ingresses"] {
+            assert!(refused(resource), "{resource}: {document}");
+        }
+
+        cluster.update(|s| s.granted_reads = Some(BTreeSet::new()));
+        let (status, problem) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_operator_that_fails_or_never_answers_does_not_keep_the_project_back() {
+        let hanging: fn(&mut State) = |s| {
+            s.hanging.insert("mysqlclusters.moco.cybozu.com".to_owned());
+        };
+        let broken: fn(&mut State) = |s| {
+            s.broken
+                .insert("list mysqlclusters.moco.cybozu.com".to_owned());
+        };
+        for (change, code) in [(hanging, 504), (broken, 503)] {
+            let cluster = cluster();
+            cluster.update(change);
+            let started = tokio::time::Instant::now();
+            let (status, document) =
+                send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+            assert_eq!(status, StatusCode::OK, "{document}");
+            assert_eq!(document["services"][0]["name"], "maria-proxy");
+            let databases = &document["databases"];
+            assert_eq!(named(databases, "maria")["name"], "maria");
+            let error = &databases["errors"][0];
+            assert_eq!(error["code"], code, "{databases}");
+            assert_eq!(error["details"]["kind"], "mysqlclusters", "{databases}");
+            let operators = databases["operators"].as_array().unwrap();
+            let moco = operators.iter().find(|o| o["module"] == "moco").unwrap();
+            assert_eq!(moco["error"]["code"], code, "{moco}");
+        }
+    }
+
+    /// The page reads the project again soon while one of its databases starts.
+    #[tokio::test]
+    async fn a_project_is_in_progress_while_a_database_starts() {
+        let cluster = database_only();
+        let read = async || {
+            let (_, document) = send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
+            document["inProgress"].clone()
+        };
+        cluster.update(|s| {
+            s.objects.clear();
+        });
+        assert_eq!(read().await, false);
+        cluster.update(|s| {
+            s.dynamic[0].data["status"]["phase"] = json!("ResourcesCreated");
+        });
+        assert_eq!(read().await, true);
+    }
+
     #[tokio::test]
     async fn the_new_engines_with_their_backup_jobs_and_members() {
         let app = app(&cluster());
@@ -539,6 +828,71 @@ mod tests {
             json!([]),
             "the rule for a database without a backup is CloudNativePG's"
         );
+    }
+
+    /// The two pages that show a database's backups say the same of them, whichever operator runs
+    /// it, and call them unknown when one of the objects that say it may not be read.
+    #[tokio::test]
+    async fn the_projects_backups_and_its_databases_agree_on_each_standing() {
+        let input = |module: &str| match module {
+            "cloudnative-pg" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-cloudnative-pg/input.yaml"
+                )
+            }
+            "percona-server-mongodb" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-percona-mongodb/input.yaml"
+                )
+            }
+            "moco" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-moco/input.yaml"
+                )
+            }
+            "mariadb-operator" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-mariadb-operator/input.yaml"
+                )
+            }
+            other => panic!("no objects of {other}"),
+        };
+        for provider in PROVIDERS.iter().filter(|p| p.backups.is_some()) {
+            let module = provider.module.id;
+            let cluster = MemoryCluster::new(State {
+                served: std::iter::once(&provider.clusters)
+                    .chain(provider.with)
+                    .map(|r| ServedResource::readable(r.group, r.version, r.resource, r.kind, true))
+                    .collect(),
+                dynamic: serde_saphyr::from_multiple(input(module)).unwrap(),
+                ..State::default()
+            });
+            for refused in std::iter::once(None).chain(provider.with.iter().map(Some)) {
+                cluster.update(|s| {
+                    s.forbidden_in_namespaces = refused
+                        .map(|r| format!("{}.{}", r.resource, r.group))
+                        .into_iter()
+                        .collect();
+                });
+                let app = after_mysql_backup(&cluster);
+                let (_, databases) =
+                    send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+                let (_, backups) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+                let row = &backups["coverage"][0];
+                let database = &databases["items"][0];
+                assert_eq!(
+                    row["target"]["name"], database["name"],
+                    "{module} {backups}"
+                );
+                assert_eq!(row["standing"], database["backups"]["standing"], "{module}");
+                assert_eq!(row["store"], database["backups"]["store"], "{module}");
+                assert_eq!(
+                    row["standing"]["state"] == "unknown",
+                    refused.is_some(),
+                    "{module} without {refused:?}: {row}"
+                );
+            }
+        }
     }
 
     /// Databases of two engines may share a name: each keeps its own state and backups.

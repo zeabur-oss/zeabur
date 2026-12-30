@@ -7,13 +7,18 @@ import { DatabaseForm } from "@/components/add/database-form"
 import { useChoose } from "@/components/add/entry-tile"
 import { GitForm } from "@/components/add/git-form"
 import { ImageForm } from "@/components/add/image-form"
-import { addEntries, useAddChoices, type AddEntry } from "@/components/add/menu"
+import {
+  addEntries,
+  ChoicesUnread,
+  useAddChoices,
+  type AddEntry,
+  type UnreadChoices,
+} from "@/components/add/menu"
 import { ObjectStorageForm } from "@/components/add/object-storage-form"
 import { UploadForm } from "@/components/add/upload-form"
 import { Viewer } from "@/components/add/viewer"
 import { GateNote } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
-import { Problem } from "@/components/problem"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { useT, type Translate } from "@/i18n"
 import { startOf, type AddWhat } from "@/lib/adding"
@@ -53,7 +58,7 @@ function Page() {
 }
 
 /** No such way to deploy, or it is not known whether the cluster has it. */
-function NoEntry({ what, unread }: { what: string; unread?: Error }) {
+function NoEntry({ what, unread }: { what: string; unread?: UnreadChoices }) {
   const { project } = route.useParams()
   const t = useT()
   return (
@@ -62,7 +67,7 @@ function NoEntry({ what, unread }: { what: string; unread?: Error }) {
         project={project}
         title={unread ? t("project.entry.create") : t("deploy.unknown", what)}
       />
-      {unread ? <Problem error={unread} /> : null}
+      <ChoicesUnread unread={unread} />
     </>
   )
 }

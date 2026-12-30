@@ -23,7 +23,7 @@ import { databaseLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { edgesOf } from "@/model/connections"
 import { databaseEdges, databaseNodes, type DatabaseNode } from "@/model/database-parts"
-import { dbWord, type Database } from "@/model/databases"
+import { dbWord, type DatabaseSummary } from "@/model/databases"
 import { edgeText } from "@/model/evidence"
 import { originOf } from "@/model/origin"
 import { bounds, fittedZoom, layout, type LaidEdge, type LaidNode, type Lane } from "@/model/layout"
@@ -108,7 +108,7 @@ const laneTitle: Record<Lane, `lane.${Lane}`> = {
 }
 
 /** The map: `data`'s services and the databases, with `whole` (before folding) for their edges. */
-export function mapLayout(data: Project, whole: Project, databases: Database[]) {
+export function mapLayout(data: Project, whole: Project, databases: DatabaseSummary[]) {
   return layout(
     data.services,
     [...edgesOf(data), ...databaseEdges(whole, databases)],

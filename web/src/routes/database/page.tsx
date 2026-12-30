@@ -15,7 +15,7 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { databasesQuery } from "@/api/queries"
+import { databaseBackupsQuery } from "@/api/queries"
 import { ActButton, allowed, type Act } from "@/components/act"
 import { EngineVersion } from "@/components/databases"
 import { useGate, type Gate } from "@/components/gate"
@@ -88,7 +88,7 @@ const tabLabel = {
 export function DatabasePage() {
   const t = useT()
   const { project, engine, name } = route.useParams()
-  const query = useQuery(databasesQuery(project))
+  const query = useQuery(databaseBackupsQuery(project))
   if (isUnread(query))
     return (
       <Column>

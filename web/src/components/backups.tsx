@@ -61,10 +61,6 @@ const toolsOf = (coverage: Coverage) => [
 /** A target's newest backup that reads. */
 export const lastOf = (coverage: Coverage) => coverage.points.find((r) => !r.error)
 
-/** The targets whose newest finished backup failed, for Needs attention. */
-export const failingCoverage = (coverage: Coverage[]) =>
-  coverage.filter((c) => c.state === "failing")
-
 /** A target's state as the server worked it out, with when its last finished backup ended. */
 export function CoverageState({ coverage }: { coverage: Coverage }) {
   const t = useT()

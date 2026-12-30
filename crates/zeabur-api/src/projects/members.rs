@@ -1,14 +1,15 @@
 //! What a database or object store owns: the pods and claims whose owner references lead up to
 //! its object ([`OwnerGraph::members`]), whatever their labels.
 //!
-//! The project's workloads, ReplicaSets, pods and claims are read once, as the person: a pod of a
-//! Deployment an operator owns names its ReplicaSet, not the Deployment. A refused read leaves what
-//! it would have given out.
+//! They are found among the project's workloads, ReplicaSets, pods and claims, as the person read
+//! them: a pod of a Deployment an operator owns names its ReplicaSet, not the Deployment. A refused
+//! read leaves what it would have given out.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use serde::Deserialize;
-use zeabur_graph::{ObjectKey, OtherObject, OwnerGraph, Snapshot};
+use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod};
@@ -18,8 +19,8 @@ use zeabur_kube::{Cluster, ClusterError, ClusterExt};
 use zeabur_model::PodSummary;
 
 /// The project's objects that an operator's object can own.
-pub(crate) struct Members {
-    snapshot: Snapshot,
+pub(crate) struct Members<'a> {
+    snapshot: Cow<'a, Snapshot>,
     graph: OwnerGraph,
 }
 
@@ -32,27 +33,31 @@ struct Head {
     metadata: ObjectMeta,
 }
 
-impl Members {
+impl<'a> Members<'a> {
+    /// Those of a project that was read whole.
+    pub(crate) fn of_project(snapshot: &'a Snapshot) -> Self {
+        Self::new(Cow::Borrowed(snapshot))
+    }
+
+    fn new(snapshot: Cow<'a, Snapshot>) -> Self {
+        let mut graph = OwnerGraph::new(&snapshot);
+        for set in &snapshot.replica_sets {
+            graph.insert_object(ReplicaSet::API_VERSION, ReplicaSet::KIND, set);
+        }
+        Self { snapshot, graph }
+    }
+
     pub(crate) async fn read(
         cluster: &dyn Cluster,
         project: &str,
         now: Timestamp,
     ) -> Result<Self, ClusterError> {
-        let (workloads, replica_sets, claims) = futures_util::join!(
+        let (workloads, claims) = futures_util::join!(
             cluster.namespace_workloads(project),
-            cluster.list::<ReplicaSet>(Some(project)),
             cluster.list::<PersistentVolumeClaim>(Some(project)),
         );
         let workloads = unless_refused(workloads)?;
-        let others = unless_refused(replica_sets)?
-            .into_iter()
-            .map(|set| OtherObject {
-                api_version: ReplicaSet::API_VERSION.to_owned(),
-                kind: ReplicaSet::KIND.to_owned(),
-                metadata: set.metadata,
-            })
-            .collect();
-        let snapshot = Snapshot {
+        Ok(Self::new(Cow::Owned(Snapshot {
             namespace: project.to_owned(),
             deployments: workloads.deployments,
             stateful_sets: workloads.stateful_sets,
@@ -60,13 +65,11 @@ impl Members {
             jobs: workloads.jobs,
             cron_jobs: workloads.cron_jobs,
             pods: workloads.pods,
+            replica_sets: workloads.replica_sets,
             persistent_volume_claims: unless_refused(claims)?,
-            others,
             now: Some(now),
             ..Snapshot::default()
-        };
-        let graph = OwnerGraph::new(&snapshot);
-        Ok(Self { snapshot, graph })
+        })))
     }
 
     /// The pods, by name, and the claims' names that `object` (as `written`) owns.

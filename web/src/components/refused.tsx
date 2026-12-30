@@ -14,6 +14,7 @@ import { useT, type Translate } from "@/i18n"
 import { fixes } from "@/i18n/en-fixes"
 import { invalidText, isRefused, resourceOf, unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
+import { engineName } from "@/model/databases"
 import { isRefusal } from "@/model/problem"
 
 /** `hint`: a permission hint said no before anything reached the cluster. */
@@ -355,31 +356,62 @@ function KubernetesAnswers({ errors }: { errors: readonly Schemas.Status[] }) {
   )
 }
 
+/** One line for what may be missing, with the raw reasons behind Details. */
+function Missing({ text, line, children }: { text: string; line?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn("text-sm", !line && "rounded-lg border border-dashed px-4 py-3")}>
+      <Collapsible>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="flex min-w-0 items-start gap-2 text-muted-foreground">
+            <WarningCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>{text}</span>
+          </p>
+          <DetailsTrigger />
+        </div>
+        <CollapsibleContent>
+          <div className="pt-3">{children}</div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
+/** The databases that may be missing while their `operators` do not answer. The page reads them
+ * again on its own. */
+export function UnansweredDatabases({
+  operators,
+  line,
+}: {
+  operators: readonly Schemas.DatabaseOperator[]
+  line?: boolean
+}) {
+  const t = useT()
+  if (operators.length === 0) return null
+  const engines = [...new Set(operators.map((o) => engineName(o.engine)))]
+  const names = [...new Set(operators.flatMap((o) => o.component?.name ?? []))]
+  return (
+    <Missing text={t("refused.unanswered", engines, names)} line={line}>
+      <KubernetesAnswers errors={operators.flatMap((o) => o.error ?? [])} />
+    </Missing>
+  )
+}
+
 /** Objects or fields that do not match their definition, or did not read for another reason. */
 export function Unusable({ errors }: { errors: readonly Schemas.Status[] | undefined }) {
   const t = useT()
   const failed = unusable(errors)
   if (failed.length === 0) return null
   return (
-    <div data-unusable="" className="text-sm">
-      <Collapsible>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <p className="flex min-w-0 items-start gap-2 text-muted-foreground">
-            <WarningCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>{t("unusable.line")}</span>
-          </p>
-          <DetailsTrigger />
-        </div>
-        <CollapsibleContent>
-          <ul className="flex flex-col gap-1 pt-3 font-mono text-xs text-muted-foreground">
-            {failed.map((e) => (
-              <li key={invalidText(e)} className="break-words" lang="en">
-                {invalidText(e)}
-              </li>
-            ))}
-          </ul>
-        </CollapsibleContent>
-      </Collapsible>
+    <div data-unusable="">
+      <Missing text={t("unusable.line")} line>
+        <ul className="flex flex-col gap-1 font-mono text-xs text-muted-foreground">
+          {failed.map((e) => (
+            <li key={invalidText(e)} className="break-words" lang="en">
+              {invalidText(e)}
+            </li>
+          ))}
+        </ul>
+      </Missing>
     </div>
   )
 }

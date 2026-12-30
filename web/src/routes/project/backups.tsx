@@ -155,7 +155,7 @@ function Causes({
   onOpen,
 }: {
   project: string
-  outages: Outage[]
+  outages: Outage<DatabaseRow | DiskRow>[]
   rows: Row[]
   data: Schemas.ProjectBackups | undefined
   onOpen: (row: Row, drawer: Opened["drawer"]) => void
@@ -202,7 +202,7 @@ function OutageLine({
   onOpen,
 }: {
   project: string
-  outage: Outage
+  outage: Outage<DatabaseRow | DiskRow>
   onOpen: (row: Row, drawer: Opened["drawer"]) => void
 }) {
   const { t, locale } = useI18n()

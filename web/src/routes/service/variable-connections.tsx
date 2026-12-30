@@ -5,7 +5,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { databaseLink } from "@/lib/place"
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import type { Gate } from "@/components/gate"
 
 /** At phone width the label does not fit next to the other header actions. */
@@ -41,7 +41,7 @@ export function FromDatabase({
   detail,
 }: {
   project: string
-  database: Database
+  database: DatabaseSummary
   detail?: string
 }) {
   const t = useT()

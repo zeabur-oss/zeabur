@@ -596,7 +596,7 @@ mod tests {
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{Preconditions, ServedResource};
-    use zeabur_plan::{FieldManager, Write};
+    use zeabur_plan::{FieldConflict, FieldManager, Write};
 
     use super::*;
 
@@ -769,6 +769,13 @@ mod tests {
             "metadata": {"namespace": "shop", "name": "web", "labels": {"a": "b"}}});
         let uid = Some("reviewed".to_owned());
         let patch = json!({"op": "add", "path": "/metadata/labels", "value": {"a": "b"}});
+        let taken = FieldConflict {
+            field: ".metadata.labels.a".to_owned(),
+            manager: "kubectl".to_owned(),
+            now: None,
+            zeabur: None,
+            controller: false,
+        };
         for write in [
             Write::patch(uid.as_deref(), vec![patch]),
             Write::MergePatch {
@@ -779,7 +786,7 @@ mod tests {
                 uid: uid.clone(),
                 body: labels,
                 field_manager: FieldManager::Catalog,
-                take: vec!["metadata.labels.a".to_owned()],
+                take: vec![taken],
             },
             Write::Delete {
                 uid,

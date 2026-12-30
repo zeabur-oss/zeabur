@@ -156,11 +156,13 @@ jobs:
       - name: Build without embedded UI
         run: nix develop -c scripts/ci/no-ui.sh
 
+  # `timeout` stops the script of a cluster job before GitHub stops the job, which leaves it no time
+  # to print what the cluster was doing.
   cluster:
     name: Cluster integration
     if: github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,14 +173,14 @@ jobs:
         with:
           rust-cache: true
       - name: Run cluster tests
-        run: nix develop -c scripts/ci/cluster.sh
+        run: nix develop -c timeout --verbose --kill-after=4m 28m scripts/ci/cluster.sh
 
   cluster-ui:
     name: Cluster browser tests
     # A push to main fills the caches that the cluster jobs of the merge queue read.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -189,7 +191,7 @@ jobs:
         with:
           rust-cache: true
       - name: Run browser tests on a cluster
-        run: nix develop -c scripts/ci/cluster-ui.sh
+        run: nix develop -c timeout --verbose --kill-after=4m 28m scripts/ci/cluster-ui.sh
       - name: Keep the traces of failed tests
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -203,7 +205,7 @@ jobs:
     name: End-to-end tests
     if: github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -214,7 +216,7 @@ jobs:
         with:
           rust-cache: true
       - name: Run end-to-end tests
-        run: nix develop -c scripts/ci/e2e.sh
+        run: nix develop -c timeout --verbose --kill-after=4m 28m scripts/ci/e2e.sh
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

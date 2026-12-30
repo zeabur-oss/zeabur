@@ -861,10 +861,11 @@ fn out_of_scope(
     }
 }
 
-/// Refuses a forced apply whose object has a conflict that its `take` does not list: another
-/// manager changed that field after the plan, and the force would overwrite it unseen. The
-/// apply then names the `resourceVersion` this check read, so kube-apiserver refuses it with
-/// `409 Conflict` when the object changed after the check [k8s-concurrency].
+/// Refuses a forced apply whose object has a conflict that its `take` does not list with the
+/// same value: someone changed that field after the plan, and the force would overwrite it
+/// unseen. An apply without a `resourceVersion` then names the one this check read, so
+/// kube-apiserver refuses it with `409 Conflict` when the object changed after the check
+/// [k8s-concurrency].
 ///
 /// [k8s-concurrency]: https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions
 ///
@@ -901,19 +902,28 @@ async fn check_takes(
             .map_err(|e| {
                 ApiError::from(e.into_problem(&format!("{} {}", target.kind, target.name)))
             })?;
-        if let Some(version) = found.and_then(|f| f.metadata.resource_version)
+        if let Some(version) = found
+            .as_ref()
+            .and_then(|f| f.metadata.resource_version.clone())
             && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
         {
-            metadata.insert("resourceVersion".to_owned(), Value::String(version));
+            metadata
+                .entry("resourceVersion")
+                .or_insert(Value::String(version));
         }
         let object: zeabur_kube::DynamicObject = serde_json::from_value(body.clone())
             .map_err(|e| ApiError::from(Problem::new(Kind::BadRequest, e.to_string())))?;
-        let conflicts =
-            crate::conflicts::conflicts(cluster, &target, field_manager.name(), &object, None)
-                .await?;
+        let conflicts = crate::conflicts::conflicts(
+            cluster,
+            &target,
+            field_manager.name(),
+            &object,
+            found.as_ref(),
+        )
+        .await?;
         let unseen: Vec<&str> = conflicts
             .iter()
-            .filter(|c| !take.contains(&c.field))
+            .filter(|c| !take.iter().any(|t| t.field == c.field && t.now == c.now))
             .map(|c| c.field.as_str())
             .collect();
         if !unseen.is_empty() {

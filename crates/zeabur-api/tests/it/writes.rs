@@ -3,7 +3,7 @@
 //! whose object changed since the plan; of many applies of one plan, one wins.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
     use std::time::Duration;
@@ -39,7 +39,7 @@ mod tests {
         .unwrap()
     }
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
             "labels": {"zeabur.com/project": "true"}}}))
         .unwrap();
@@ -337,7 +337,7 @@ mod tests {
         assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
 
-    fn rename(workload: &str, name: &str) -> Value {
+    pub(crate) fn rename(workload: &str, name: &str) -> Value {
         json!({"op": "setServiceDisplayName",
             "workload": {"kind": "Deployment", "name": workload}, "displayName": name})
     }
@@ -1869,7 +1869,7 @@ mod tests {
 
     /// A CloudNativePG `Cluster` pg, with a backup schedule Zeabur made for it; MariaDB's
     /// `Backup`s are served but the person may not list them.
-    fn with_postgres(cluster: &MemoryCluster) {
+    pub(crate) fn with_postgres(cluster: &MemoryCluster) {
         cluster.update(|s| {
             for (group, version, resource, kind) in [
                 ("postgresql.cnpg.io", "v1", "clusters", "Cluster"),
