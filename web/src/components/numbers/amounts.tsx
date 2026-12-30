@@ -20,10 +20,10 @@ import {
   type Amount,
   type Range,
 } from "@/model/usage"
-import { ChartRoom, type Figure } from "@/routes/service/numbers"
-import { Trend } from "@/routes/service/trend"
-import type { TrendMoment } from "@/routes/service/trend-mark"
-import { useKept } from "@/routes/service/use-kept"
+import { ChartRoom, type Figure } from "@/components/numbers/numbers"
+import { Trend } from "@/components/numbers/trend"
+import type { TrendMoment } from "@/components/numbers/trend-mark"
+import { useKept } from "@/components/numbers/use-kept"
 
 type Metric = "memory" | "cpu"
 

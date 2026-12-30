@@ -1,4 +1,5 @@
 // One request: a row that opens to its details, and the way to what the service wrote then.
+import { RequestStatus } from "@/components/logs/request-status"
 import { Link } from "@tanstack/react-router"
 import { useId, useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -7,7 +8,7 @@ import { useI18n, useT } from "@/i18n"
 import { formatSize } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { statusText, type ServiceRequest } from "@/model/request-log"
-import { useDuration, useRequestTimes } from "@/routes/service/request-format"
+import { useDuration, useRequestTimes } from "@/components/logs/request-format"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 /** The columns; `dated` leaves room for the day. */
@@ -35,15 +36,6 @@ export function RequestHead({ dated }: { dated: boolean }) {
       <span className="text-right">{t("usage.latency")}</span>
     </div>
   )
-}
-
-const tone = (status: number) =>
-  status >= 500 ? "text-fail" : status >= 400 ? "text-warn-strong" : "text-main"
-
-/** The status code; a WebSocket connection has none. */
-export function RequestStatus({ status }: { status?: number | null }) {
-  if (status == null) return null
-  return <span className={cn("font-medium", tone(status))}>{status}</span>
 }
 
 export function RequestRow({ request, dated }: { request: ServiceRequest; dated: boolean }) {

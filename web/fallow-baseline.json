@@ -46,16 +46,7 @@
   "type_only_dependencies": [],
   "test_only_dependencies": [],
   "dev_dependencies_in_production": ["dev-dependency-in-production:package.json:unplugin-icons"],
-  "boundary_violations": [
-    "boundary-violation:src/components/diagnoses.tsx:src/routes/search.ts",
-    "boundary-violation:src/components/plan/draft.tsx:src/routes/search.ts",
-    "boundary-violation:src/components/plan/groups.ts:src/routes/search.ts",
-    "boundary-violation:src/components/project-card.tsx:src/routes/search.ts",
-    "boundary-violation:src/lib/place.ts:src/routes/search.ts",
-    "boundary-violation:src/model/draft.ts:src/routes/search.ts",
-    "boundary-violation:src/model/fixes.ts:src/components/plan/planner.tsx",
-    "boundary-violation:src/model/volume-edit.ts:src/routes/service/volume.ts"
-  ],
+  "boundary_violations": ["boundary-violation:src/model/fixes.ts:src/components/plan/planner.tsx"],
   "boundary_coverage_violations": [],
   "boundary_call_violations": [],
   "policy_violations": [],

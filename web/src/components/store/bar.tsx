@@ -9,7 +9,7 @@ import { CopyButton } from "@/components/bits"
 import { NameForm, PageName, type NameEdit } from "@/components/rename"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { Since } from "@/routes/service/status-card"
+import { Since } from "@/components/since"
 
 export function PageBar({
   icon,

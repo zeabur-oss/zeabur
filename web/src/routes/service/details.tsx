@@ -32,9 +32,9 @@ import {
   type Service,
 } from "@/model/service"
 import { templateAmounts } from "@/model/usage"
-import { refusedPlaces } from "@/routes/project/data"
-import type { ServicePlace } from "@/routes/search"
-import { useAmountWords } from "@/routes/service/amounts"
+import { refusedPlaces } from "@/model/refused-places"
+import type { ServicePlace } from "@/lib/page-places"
+import { useAmountWords } from "@/components/numbers/amounts"
 import { useServiceBuilds } from "@/routes/service/builds"
 import { ScalingFact } from "@/routes/service/event-scaling"
 import { RelatedFacts } from "@/routes/service/related"

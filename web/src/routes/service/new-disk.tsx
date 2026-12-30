@@ -26,8 +26,8 @@ import {
   type VolumeRow,
 } from "@/model/volume-edit"
 import { ContainerField } from "@/routes/service/container-field"
-import { Advanced, DiskPathField, type SetRow, useProblems } from "@/routes/service/disk-fields"
-import { accessModes } from "@/routes/service/volume"
+import { Advanced, DiskPathField, type SetRow, useProblems } from "@/components/disks/fields"
+import { accessModes } from "@/model/volume"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
