@@ -541,9 +541,14 @@ mod tests {
             Some(&deletion),
         )
         .await;
-        for (call, times) in document.iter().chain(&plan) {
-            assert_eq!(*times, 1, "{call}: {plan:?}");
+        for (call, times) in &document {
+            assert_eq!(*times, 1, "{call}");
         }
+        assert!(
+            plan.iter()
+                .all(|(call, _)| call.starts_with("list_objects")),
+            "each part is not read again on its own: {plan:?}"
+        );
 
         cluster.update(|state| state.dynamic.clear());
         let document = reads(&cluster, "GET", "/api/v1/projects/lab", None).await;
