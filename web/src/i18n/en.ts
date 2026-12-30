@@ -3729,7 +3729,6 @@ export const en = {
   "gap.limitConnections": "Limit connections",
   "gap.turnOn": "Turn on",
   "gap.look": "View",
-  "gap.finishDeletion": "Finish deletion",
   "gap.editYaml": "Edit YAML",
   "gap.actionsFor": (title: string) => `More actions for “${title}”`,
   "gap.skip": "Skip",
@@ -3744,10 +3743,6 @@ export const en = {
   "suggestions.all": "Show the whole project",
   "gap.title.blocked-connection": (who: string, _n: number) => `The connection ${who} is blocked`,
   "gap.why.blocked-connection": "A connection rule doesn't allow it, so requests fail",
-  "gap.title.build-not-deleted": (who: string, n: number) =>
-    n === 1 ? `Build ${who} is still being deleted` : `${n} Builds are still being deleted`,
-  "gap.why.build-not-deleted":
-    "Zeabur Builder couldn't delete the images. If you finish the deletion, they stay in the registry",
   "gap.title.claim-lost": (who: string, n: number) =>
     `${who} lost ${n === 1 ? "its" : "their"} disk`,
   "gap.why.claim-lost": "Check the backups before you replace it",

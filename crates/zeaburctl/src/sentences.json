@@ -149,7 +149,6 @@
 "diagnosis.wrongPort.fix.declared": [{"text":"The image declares port {to}. Use that port or have the app read PORT. If the app listens only on 127.0.0.1, make it listen on 0.0.0.0."}],
 "diagnosis.wrongPort.fix.none": [{"text":"Have the app read PORT, or use the port it listens on. The app's logs usually show which port it uses. If the app listens only on 127.0.0.1, make it listen on 0.0.0.0."}],
 "gap.blockedConnection": [{"when":{"at":"egress"},"text":"{from}'s variables point to {to}, but {from}'s own NetworkPolicy blocks the outgoing connection."},{"when":{"at":"both"},"text":"{from}'s variables point to {to}, but NetworkPolicy blocks the connection at both ends."},{"text":"{from}'s variables point to {to}, but {to}'s NetworkPolicy doesn't let {from} in."}],
-"gap.buildNotDeleted": [{"text":"Build {build} is still waiting for Zeabur Builder to delete its images."}],
 "gap.buildsEverywhere": [{"when":{"count":"1"},"text":"Zeabur Builder may work in every namespace. Allow it in your project, and you can limit it to that one."},{"text":"Zeabur Builder may work in every namespace. Allow it in your {count} projects, and you can limit it to them."}],
 "gap.buildsPermission": [{"when":{"count":"1"},"text":"Zeabur Builder can't build in {projects}."},{"text":"Zeabur Builder can't build in {count} projects."}],
 "gap.danglingRoute.noGateway": [{"when":{"gateways":","},"text":"HTTPRoute {route} references Gateways {gateways}, which don't exist."},{"text":"HTTPRoute {route} references Gateway {gateways}, which doesn't exist."}],

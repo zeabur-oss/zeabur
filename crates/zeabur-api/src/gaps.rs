@@ -303,31 +303,7 @@ async fn module_findings(
         unreadable.extend(backups.errors);
     }
     found.extend(longhorn_findings(cluster, project, snapshot, projection).await?);
-    found.extend(build_findings(now, cluster, project).await?);
     Ok(found)
-}
-
-/// The rule `build-not-deleted` on the project's Builds. Without Zeabur Builder's API, or the
-/// right to list Builds, there is no finding.
-async fn build_findings(
-    now: zeabur_kube::k8s_openapi::jiff::Timestamp,
-    cluster: &dyn Cluster,
-    project: &str,
-) -> Result<Vec<Gap>, ApiError> {
-    use zeabur_modules::{Reading, zeabur_builder};
-    let read =
-        crate::cluster::modules::read_in(cluster, &zeabur_builder::BUILDS, Some(project)).await;
-    match read.map_err(|e| ApiError::from(e.into_problem("Builds")))? {
-        Reading::Objects(objects) => {
-            // One that does not read is told where the service's builds are.
-            let builds: Vec<_> = objects
-                .iter()
-                .filter_map(|o| zeabur_modules::try_parsed(o).ok())
-                .collect();
-            Ok(zeabur_builder::gaps(&builds, now))
-        }
-        Reading::NotInstalled(_) | Reading::Refused(_) => Ok(Vec::new()),
-    }
 }
 
 /// The rules `degraded-volume` and `faulted-volume` on the project's claims. A refused read of

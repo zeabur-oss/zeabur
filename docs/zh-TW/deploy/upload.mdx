@@ -148,4 +148,8 @@ oras push --registry-config auth.json --ca-file ca.crt --plain-http=false \
 
 刪除服務時，由你決定要不要一起刪除 Build；其他服務也在用的 Build 會留著。Build 刪除後，Zeabur Builder 會清掉 registry 裡這個服務的上傳內容。
 
-如果 Zeabur Builder 或 registry 已經移除，Build 會停在刪除中。五分鐘後，專案頁會列出這個 Build，按**完成刪除**就能刪掉，映像檔則留在 registry 裡。
+如果 Zeabur Builder 或 registry 已經移除，就沒有程式能刪除映像檔，Build 會停在刪除中。執行下面的指令就能刪掉 Build，映像檔則留在 registry 裡：
+
+```sh
+kubectl -n shop patch build site --type=merge -p '{"metadata":{"finalizers":null}}'
+```

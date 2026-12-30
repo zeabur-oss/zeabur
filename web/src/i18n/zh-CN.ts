@@ -3374,7 +3374,6 @@ export const zhCN: Messages = {
   "gap.limitConnections": "限制连接",
   "gap.turnOn": "开启检查",
   "gap.look": "查看",
-  "gap.finishDeletion": "完成删除",
   "gap.editYaml": "编辑 YAML",
   "gap.actionsFor": (title) => `“${title}”的更多操作`,
   "gap.skip": "跳过",
@@ -3389,10 +3388,6 @@ export const zhCN: Messages = {
   "suggestions.all": "显示整个项目",
   "gap.title.blocked-connection": (who) => `${who}${latinEnd(who)}的连接被拦截`,
   "gap.why.blocked-connection": "连接规则不允许，请求会失败",
-  "gap.title.build-not-deleted": (who, n) =>
-    n === 1 ? `Build ${who}${latinEnd(who)}仍在删除中` : `${n} 个 Build 仍在删除中`,
-  "gap.why.build-not-deleted":
-    "Zeabur Builder 未能删除镜像。可以直接完成删除，镜像会留在镜像仓库中",
   "gap.title.claim-lost": (who) => `${who}${latinEnd(who)}的磁盘丢失了`,
   "gap.why.claim-lost": "先确认备份，再更换磁盘",
   "gap.title.dangling-route": (who) => `${who}${latinEnd(who)}有请求到不了服务`,

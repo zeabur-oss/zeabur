@@ -314,8 +314,6 @@ export const serverZhCn = {
     `HTTPRoute ${p.route ?? ""} 没有指定 Gateway，所以收不到任何流量。`,
   "sentence.gap.danglingRoute.notAccepted": (p: P) =>
     `没有任何 Gateway 接受 HTTPRoute ${p.route ?? ""}${!p.reason || p.reason === "none" ? `` : `（${p.reason ?? ""}）`}，所以收不到任何流量。`,
-  "sentence.gap.buildNotDeleted": (p: P) =>
-    `Build ${p.build ?? ""} 仍在等 Zeabur Builder 删除镜像。`,
   "sentence.gap.blockedConnection": (p: P) =>
     `${p.at === "egress" ? `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但 ${p.from ?? ""} 的 NetworkPolicy 不允许连出。` : p.at === "both" ? `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但两端的 NetworkPolicy 都拦截了这条连接。` : `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但 ${p.to ?? ""} 的 NetworkPolicy 不允许 ${p.from ?? ""} 连入。`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>

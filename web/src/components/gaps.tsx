@@ -134,8 +134,6 @@ function RowButton(props: ButtonProps) {
       )
     case "warn":
       return <WarnButton project={props.project} />
-    case "finish":
-      return <FinishButton build={step.build} project={props.project} />
     case "look":
       return <LookButton {...props} />
   }
@@ -170,31 +168,6 @@ function WarnButton({ project }: { project: string }) {
         }
       >
         {t("gap.turnOn")}
-      </Button>
-      {planner.dialog}
-    </>
-  )
-}
-
-const buildResource = { group: "builder.zeabur.com", version: "v1alpha1", resource: "builds" }
-
-function FinishButton({ build, project }: { build: string; project: string }) {
-  const t = useT()
-  const planner = usePlanner(project)
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() =>
-          planner.plan({
-            title: t("title.delete", "Build", build),
-            changes: [{ op: "delete", resource: buildResource, name: build }],
-            via: "suggestion",
-          })
-        }
-      >
-        {t("gap.finishDeletion")}
       </Button>
       {planner.dialog}
     </>
@@ -367,9 +340,6 @@ function Ways({
         </Link>
       ) : null}
       {form ? <FormLink form={form} primary={primary} /> : null}
-      {gap.fix.type === "finishBuildDeletion" ? (
-        <FinishButton build={gap.fix.build} project={project} />
-      ) : null}
     </>
   )
 }

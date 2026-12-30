@@ -51,7 +51,6 @@ use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::{LABEL_BASELINE, admin_only_namespace, is_system_namespace};
 
-use crate::builds::builds;
 use crate::change::{ObjectName, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::json::{ReadError, meta_of, read_at, replace, test};
@@ -356,7 +355,25 @@ impl<'a> Planner<'a> {
             if finalizers.is_empty() || !in_project || meta.deletion_timestamp.is_none() {
                 continue;
             }
-            removed.push(self.remove_finalizers(&held.resource, object, finalizers)?);
+            let target = Target {
+                api_version: held.resource.api_version(),
+                kind: kind_text(object)?,
+                plural: held.resource.resource.clone(),
+                name: meta.name.unwrap_or_default(),
+            };
+            removed.push(HeldBy::new(
+                target.kind.clone(),
+                target.name.clone(),
+                finalizers.clone(),
+            ));
+            let index = self.working(target, object.clone());
+            self.patch(
+                index,
+                vec![
+                    test("/metadata/finalizers", json!(finalizers)),
+                    replace("/metadata/finalizers", json!([])),
+                ],
+            )?;
         }
         if removed.is_empty() {
             return Err(error(
@@ -368,58 +385,6 @@ impl<'a> Planner<'a> {
         self.warnings
             .push(Warning::RemovesFinalizers { objects: removed });
         Ok(())
-    }
-
-    /// Removes `finalizers`, all that `object` has, so that Kubernetes finishes its deletion.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    fn remove_finalizers(
-        &mut self,
-        resource: &ResourceRef,
-        object: &Value,
-        finalizers: Vec<String>,
-    ) -> Result<HeldBy, PlanError> {
-        let target = Target {
-            api_version: resource.api_version(),
-            kind: kind_text(object)?,
-            plural: resource.resource.clone(),
-            name: meta_of(object)?.name.unwrap_or_default(),
-        };
-        let held = HeldBy::new(target.kind.clone(), target.name.clone(), finalizers);
-        let index = self.working(target, object.clone());
-        self.patch(
-            index,
-            vec![
-                test("/metadata/finalizers", json!(held.finalizers)),
-                replace("/metadata/finalizers", json!([])),
-            ],
-        )?;
-        Ok(held)
-    }
-
-    /// Finishes the deletion of `Build` `name` when it is already being deleted and waits for
-    /// Zeabur Builder, which deletes its images first. Says whether it did.
-    pub(crate) fn finish_build_deletion(
-        &mut self,
-        resource: &ResourceRef,
-        name: &str,
-    ) -> Result<bool, PlanError> {
-        if *resource != builds() {
-            return Ok(false);
-        }
-        let object = self.deletable_object(resource, name)?;
-        let meta = meta_of(&object)?;
-        let finalizers = meta.finalizers.unwrap_or_default();
-        if meta.deletion_timestamp.is_none() || finalizers.is_empty() {
-            return Ok(false);
-        }
-        let held = self.remove_finalizers(resource, &object, finalizers)?;
-        self.warnings.push(Warning::RemovesFinalizers {
-            objects: vec![held],
-        });
-        Ok(true)
     }
 
     /// The project's Namespace as read, refused when it is not a project of the person's to

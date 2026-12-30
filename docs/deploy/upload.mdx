@@ -148,4 +148,8 @@ While the service waits for a folder, no build is running. If the upload ends ea
 
 When you delete a service, you choose whether to delete its Build too, unless another service uses it. If you delete the Build, Zeabur Builder removes the service's uploaded content from the registry.
 
-If Zeabur Builder or the registry is gone, the Build can't finish deleting. After five minutes the project page lists it with **Finish deletion**, which deletes the Build and leaves its images in the registry.
+If you have removed Zeabur Builder or the registry, nothing deletes the images, so the Build stays. Delete it with the command below. The images stay in the registry:
+
+```sh
+kubectl -n shop patch build site --type=merge -p '{"metadata":{"finalizers":null}}'
+```

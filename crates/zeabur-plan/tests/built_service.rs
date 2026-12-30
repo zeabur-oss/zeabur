@@ -965,69 +965,6 @@ mod tests {
     }
 
     #[test]
-    fn a_build_that_waits_for_its_finalizer_is_deleted_without_zeabur_builder() {
-        let deleted = |deleting: bool| {
-            let mut build = json!({
-                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
-                "metadata": {"name": "web", "namespace": "shop", "uid": "u1",
-                    "resourceVersion": "7", "generation": 2,
-                    "finalizers": ["builder.zeabur.com/images"]},
-                "spec": {"source": {"type": "archive"}, "builderRef": "railpack"},
-            });
-            if deleting {
-                build["metadata"]["deletionTimestamp"] = json!("2026-10-26T00:00:00Z");
-            }
-            let objects = [Fetched {
-                resource: builds(),
-                name: "web".to_owned(),
-                object: build,
-            }];
-            let request = PlanRequest {
-                changes: vec![Change::Delete {
-                    resource: builds(),
-                    name: "web".to_owned(),
-                    resource_version: None,
-                    uid: None,
-                    owned: false,
-                    with: None,
-                }],
-            };
-            let reads = Reads {
-                objects: &objects,
-                ..Reads::default()
-            };
-            let snapshot = Snapshot {
-                namespace: "shop".to_owned(),
-                ..Snapshot::default()
-            };
-            let input = Input {
-                reads: &reads,
-                ..Input::new(&snapshot, "2026-10-26T01:00:00Z")
-            };
-            plan(input, &request).unwrap()
-        };
-        assert!(matches!(
-            deleted(false).objects[0].write,
-            Write::Delete { .. }
-        ));
-        let finished = deleted(true);
-        assert_eq!(
-            finished.objects[0].write,
-            Write::Patch {
-                uid: "u1".to_owned(),
-                operations: vec![
-                    json!({"op": "test", "path": "/metadata/generation", "value": 2}),
-                    json!({"op": "test", "path": "/metadata/finalizers",
-                        "value": ["builder.zeabur.com/images"]}),
-                    json!({"op": "replace", "path": "/metadata/finalizers", "value": []}),
-                ],
-            }
-        );
-        assert!(matches!(&finished.warnings[..],
-            [Warning::RemovesFinalizers { objects }] if objects[0].name == "web"));
-    }
-
-    #[test]
     fn only_deleting_with_owned_objects_warns_about_unread_builds() {
         let object = running("example.com/site:v1", false);
         let snapshot = Snapshot {

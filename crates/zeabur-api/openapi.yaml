@@ -18537,19 +18537,6 @@ components:
             enum:
             - editRoute
       - type: object
-        description: Finish the deletion of a `Build` without Zeabur Builder. Its images stay.
-        required:
-        - build
-        - type
-        properties:
-          build:
-            type: string
-            description: The `Build`.
-          type:
-            type: string
-            enum:
-            - finishBuildDeletion
-      - type: object
         description: Give the cluster a network plugin that enforces NetworkPolicies.
         required:
         - type
@@ -18643,7 +18630,6 @@ components:
       description: The rule a gap comes from. It is in the API by its name in kebab case.
       enum:
       - blocked-connection
-      - build-not-deleted
       - builds-permission
       - claim-lost
       - dangling-route

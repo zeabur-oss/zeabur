@@ -76,14 +76,6 @@ describe("stepOf", () => {
     expect(step(...gaps)).toStrictEqual({ as: "backups" })
   })
 
-  test("a deletion that waits for Zeabur Builder is finished from its row", () => {
-    const gap = listedGap({
-      rule: "build-not-deleted",
-      fix: { type: "finishBuildDeletion", build: "web" },
-    })
-    expect(step(gap)).toStrictEqual({ as: "finish", build: "web" })
-  })
-
   test("what only an administrator can change has no button", () => {
     const gap = listedGap({
       rule: "network-policy-not-enforced",

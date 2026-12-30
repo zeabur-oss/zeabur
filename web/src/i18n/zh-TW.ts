@@ -3380,7 +3380,6 @@ export const zhTW: Messages = {
   "gap.limitConnections": "限制連線",
   "gap.turnOn": "開啟檢查",
   "gap.look": "檢視",
-  "gap.finishDeletion": "完成刪除",
   "gap.editYaml": "編輯 YAML",
   "gap.actionsFor": (title) => `「${title}」的更多操作`,
   "gap.skip": "略過",
@@ -3395,10 +3394,6 @@ export const zhTW: Messages = {
   "suggestions.all": "顯示整個專案",
   "gap.title.blocked-connection": (who) => `${who}${latinEnd(who)}的連線被擋住`,
   "gap.why.blocked-connection": "連線規則不允許，請求會失敗",
-  "gap.title.build-not-deleted": (who, n) =>
-    n === 1 ? `Build ${who}${latinEnd(who)}還在刪除中` : `${n} 個 Build 還在刪除中`,
-  "gap.why.build-not-deleted":
-    "Zeabur Builder 沒能刪除映像檔。可以直接完成刪除，映像檔會留在映像檔倉庫裡",
   "gap.title.claim-lost": (who) => `${who}${latinEnd(who)}的磁碟不見了`,
   "gap.why.claim-lost": "先確認備份，再更換磁碟",
   "gap.title.dangling-route": (who) => `${who}${latinEnd(who)}有請求送不到服務`,

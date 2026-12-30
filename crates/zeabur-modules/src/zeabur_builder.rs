@@ -22,7 +22,6 @@ use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, labels};
 use zeabur_model::adapters::images::tag;
 use zeabur_model::readiness::{self, Condition as SentCondition, GenericStatus, Readiness};
-use zeabur_model::{Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity};
 
 use crate::{Module, Read, filled};
 
@@ -360,38 +359,6 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
     })
 }
 
-/// How long Zeabur Builder may take to delete the images of a deleted `Build`. It tries again every
-/// 30 seconds.
-const CLEANUP: SignedDuration = SignedDuration::from_mins(5);
-
-/// The rule `build-not-deleted`: each `Build` that still waits for its finalizer at `now`, because
-/// the registry does not answer or Zeabur Builder is gone.
-#[must_use]
-pub fn gaps(builds: &[Build], now: Timestamp) -> Vec<Gap> {
-    builds
-        .iter()
-        .filter_map(|build| {
-            let meta = &build.metadata;
-            let since = meta.deletion_timestamp.as_ref()?.0;
-            meta.finalizers.as_ref().filter(|f| !f.is_empty())?;
-            let name = meta.name.clone()?;
-            (now.duration_since(since) >= CLEANUP).then(|| Gap {
-                rule: GapRule::BuildNotDeleted,
-                severity: Severity::Warning,
-                subject: ObjectReference::object(BUILDS.kind, &name),
-                service: None,
-                message: Message::new("gap.buildNotDeleted").with("build", &name),
-                fix: Fix::FinishBuildDeletion { build: name },
-                citations: vec![Citation {
-                    title: "Zeabur Builder: registry tokens and cleanup".to_owned(),
-                    url: "https://oss.zeabur.com/docs/builder/operations/registry-tokens/"
-                        .to_owned(),
-                }],
-            })
-        })
-        .collect()
-}
-
 /// Whether a planner that stopped for its model was refused by the API's sign-in. `ModelFailed`
 /// also stands for a wrong model name or a spent quota, so the answer's status tells. Gemini
 /// answers a bad key with 400 and a reason of its own.
@@ -673,24 +640,6 @@ mod tests {
             assert_eq!((found.readiness.status, found.readiness.reason), readiness);
             assert_eq!(found.conditions, crate::cases::sent(conditions.as_ref()));
         }
-    }
-
-    #[test]
-    fn a_deleted_build_is_a_finding_only_after_zeabur_builder_had_time_to_finish() {
-        let found = |metadata: serde_json::Value, now: &str| {
-            let build: Build = object(serde_json::json!({
-                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
-                "metadata": metadata,
-                "spec": {"builderRef": "railpack", "source": {"type": "archive"}},
-            }));
-            gaps(&[build], now.parse().unwrap()).len()
-        };
-        let held = serde_json::json!({"name": "web", "finalizers": ["builder.zeabur.com/images"],
-            "deletionTimestamp": "2026-12-30T10:00:00Z"});
-        assert_eq!(found(held.clone(), "2026-12-30T10:04:59Z"), 0);
-        assert_eq!(found(held, "2026-12-30T10:05:00Z"), 1);
-        let kept = serde_json::json!({"name": "web", "finalizers": ["builder.zeabur.com/images"]});
-        assert_eq!(found(kept, "2026-12-30T10:05:00Z"), 0);
     }
 
     #[test]
