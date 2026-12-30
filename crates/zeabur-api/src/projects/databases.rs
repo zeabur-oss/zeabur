@@ -100,9 +100,10 @@ pub struct ProjectDatabases {
 /// How long the project document waits for an operator's databases.
 pub(crate) const WITHIN: Duration = Duration::from_secs(3);
 
-/// A database in the project document: what the pages that list it, connect a service to it or
-/// open a terminal in it need. `GET /projects/{project}/databases` adds its backups, its restore
-/// and its settings.
+/// A database in the project document.
+///
+/// It has what the pages that list it, connect a service to it or open a terminal in it need.
+/// `GET /projects/{project}/databases` adds its backups, its restore and its settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseSummary {

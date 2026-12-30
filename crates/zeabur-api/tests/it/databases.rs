@@ -448,7 +448,7 @@ mod tests {
                 send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
             assert!(started.elapsed() < std::time::Duration::from_secs(5));
             assert_eq!(status, StatusCode::OK, "{document}");
-            assert!(!document["services"].as_array().unwrap().is_empty());
+            assert_eq!(document["services"][0]["name"], "maria-proxy");
             let databases = &document["databases"];
             assert_eq!(named(databases, "maria")["name"], "maria");
             let error = &databases["errors"][0];
