@@ -14,13 +14,13 @@ import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
-import { HistoryOff } from "@/routes/service/history-off"
+import { HistoryOff } from "@/components/history-off"
 import { isNotInstalled, isRefused, resourceOf } from "@/lib/status"
 import { around, type AroundRequest } from "@/model/request-log"
 import { failedBefore, logContainers, worstPod, type Pod, type Service } from "@/model/service"
-import { ComponentAction } from "@/routes/service/component-action"
-import { AroundNote, AroundPicker } from "@/routes/service/log-around"
-import { useLogStream } from "@/routes/service/log-stream"
+import { ComponentAction } from "@/components/component-action"
+import { AroundNote, AroundPicker } from "@/components/logs/around"
+import { useLogStream } from "@/components/logs/stream"
 import {
   ContainerPicker,
   FollowToggle,
@@ -32,8 +32,8 @@ import {
   type LiveRun,
   type LogSource,
   type Run,
-} from "@/routes/service/log-toolbar"
-import { LogView, type Level, type LogLook } from "@/routes/service/log-view"
+} from "@/components/logs/toolbar"
+import { LogView, type Level, type LogLook } from "@/components/logs/view"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { FilterField } from "@/components/filter-field"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"

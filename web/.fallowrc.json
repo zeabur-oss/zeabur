@@ -63,7 +63,19 @@
       { "name": "model", "patterns": ["src/model/**"] },
       { "name": "components", "patterns": ["src/components/**", "src/theme.ts"] },
       { "name": "modules", "patterns": ["src/modules/**"] },
-      { "name": "routes", "patterns": ["src/routes/**"] },
+      {
+        "name": "route-shared",
+        "patterns": [
+          "src/routes/load.ts",
+          "src/routes/root.ts",
+          "src/routes/search.ts",
+          "src/routes/search.test.ts"
+        ]
+      },
+      // A zone for each page folder, so that one does not import from another. The pages that are
+      // files directly in routes/ share a zone.
+      { "name": "page", "autoDiscover": ["src/routes"] },
+      { "name": "top-page", "patterns": ["src/routes/*"] },
       { "name": "app", "patterns": ["src/main.tsx", "src/router.tsx"] },
       { "name": "test-support", "patterns": ["src/test/**"] }
     ],
@@ -84,8 +96,38 @@
         "allow": ["components", "model", "auth", "api", "lib", "i18n", "stores"]
       },
       {
-        "from": "routes",
+        "from": "route-shared",
         "allow": [
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "page",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "top-page",
+        "allow": [
+          "route-shared",
           "modules",
           "components",
           "model",
@@ -100,7 +142,9 @@
       {
         "from": "app",
         "allow": [
-          "routes",
+          "route-shared",
+          "page",
+          "top-page",
           "modules",
           "components",
           "model",

@@ -8,6 +8,8 @@ import { membersQuery } from "@/api/members"
 import { clusterBackupsQuery } from "@/api/queries"
 import { useT, type Translate } from "@/i18n"
 import { accessToFix } from "@/model/home-access"
+// Moves with the server's verdicts (#566).
+// fallow-ignore-next-line boundary-violation
 import { useUrgentVersions, type ClusterItem } from "@/routes/cluster/attention"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 

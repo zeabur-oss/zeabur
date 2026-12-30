@@ -30,9 +30,9 @@ import {
   tabSearch,
   type DatabaseTab,
   type ObjectStorageTab,
-} from "@/routes/search"
-import { TabRow } from "@/routes/service/tab-row"
-import { PageBar, PhoneItems } from "@/routes/store/bar"
+} from "@/lib/page-places"
+import { TabRow } from "@/components/store/tab-row"
+import { PageBar, PhoneItems } from "@/components/store/bar"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,

@@ -17,7 +17,7 @@ import type { Service } from "@/model/service"
 import { someGrow, type ProjectStorage } from "@/model/storage"
 import type { VolumeProblem, VolumeRow } from "@/model/volume-edit"
 import type { MissingReason } from "@/model/volume-use"
-import { Advanced, DiskPathField, type SetRow, useProblems } from "@/routes/service/disk-fields"
+import { Advanced, DiskPathField, type SetRow, useProblems } from "@/components/disks/fields"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 

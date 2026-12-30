@@ -36,7 +36,7 @@ import { ProjectRestores } from "@/routes/cluster/backup-restore-rows"
 import { Settings, type Editing } from "@/routes/cluster/backup-settings"
 import { TurnOn } from "@/routes/cluster/backup-setup"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { Forbidden } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/components/cluster-forbidden"
 import { S3Destinations } from "@/routes/cluster/s3-destinations"
 
 type Data = Schemas.ClusterBackups

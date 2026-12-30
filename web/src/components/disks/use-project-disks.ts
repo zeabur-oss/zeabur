@@ -7,7 +7,7 @@ import { listItems, unreadError } from "@/lib/status"
 import type { Project } from "@/model/service"
 import { projectDisks, type ProjectDisk } from "@/model/project-disks"
 import { missingReason } from "@/model/volume-use"
-import { refusedPlaces } from "@/routes/project/data"
+import { refusedPlaces } from "@/model/refused-places"
 
 /** Why the use of some disks is not known; nothing while it is still read. */
 function usageMissing(volumes: UseQueryResult<Schemas.VolumeUsageList>, disks: ProjectDisk[]) {

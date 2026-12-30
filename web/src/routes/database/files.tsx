@@ -1,5 +1,5 @@
 import type { Database } from "@/model/databases"
-import { PodFiles, type FilePlace } from "@/routes/service/pod-files"
+import { PodFiles, type FilePlace } from "@/components/pod-files/pod-files"
 
 /** The files of a database's server in each member. */
 export function DatabaseFiles({

@@ -17,7 +17,7 @@ import {
   parseLine,
   type Line,
   type Severity,
-} from "@/routes/service/log-lines"
+} from "@/components/logs/lines"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 export type Level = "all" | Exclude<Severity, "debug">
