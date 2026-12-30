@@ -9,9 +9,10 @@ import {
   refreshFiles,
   type ContainerPlace,
 } from "@/api/files"
+import { socketUrl } from "@/api/socket"
 import * as zeabur from "@/api/zeabur"
 import type { FileSource } from "@/components/files/source"
-import { putBytes } from "@/api/upload"
+import { writeFile } from "@/api/container-upload"
 import type { Translate } from "@/i18n"
 import { nameOf, parentOf, within } from "@/api/paths"
 import { ContainerDocument } from "@/routes/service/container-document"
@@ -91,8 +92,11 @@ export function containerSource(
     },
     address: (path) => path,
     write: (path, file, { replace, onProgress }) =>
-      putBytes(
-        zeabur.getUploadFileUrl(project, pod, { ...at, path, ...(replace ? { replace } : {}) }),
+      writeFile(
+        socketUrl(
+          window.location,
+          zeabur.getUploadFileUrl(project, pod, { ...at, path, size: file.size, replace }),
+        ),
         file,
         onProgress,
       ),

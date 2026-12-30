@@ -15,6 +15,8 @@ const WAITS_MS = [1_000, 2_000, 4_000, 8_000, 16_000]
 const notOurs = (status: number) =>
   new ApiError(status, localProblem(status, `The server answered ${status}.`))
 
+export const cutOff = () => new ApiError(0, localProblem(0, "The upload was cut off."))
+
 /** PUTs `body` as raw bytes and resolves to the answer's text; the browser sets
  * `Content-Length`. */
 export function putBytes(url: string, body: Blob, onProgress?: (done: number) => void) {
@@ -32,7 +34,7 @@ export function putBytes(url: string, body: Blob, onProgress?: (done: number) =>
         reject(notOurs(request.status))
       }
     }
-    request.onerror = () => reject(new ApiError(0, localProblem(0, "The upload was cut off.")))
+    request.onerror = () => reject(cutOff())
     request.send(body)
   })
 }
