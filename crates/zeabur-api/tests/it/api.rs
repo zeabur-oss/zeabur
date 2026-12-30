@@ -3096,9 +3096,7 @@ mod tests {
             Some(json!("#/components/schemas/ServiceMetrics"))
         );
         for id in [
-            "getAllowChanges",
-            "getDisallowChanges",
-            "getIsolationChanges",
+            "getReachChanges",
             "previewBuildOptions",
             "previewImageService",
             "getPrivateAddress",

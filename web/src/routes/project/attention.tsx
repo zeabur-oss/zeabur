@@ -17,9 +17,10 @@ import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { PHONE, useMedia } from "@/lib/media"
 import { useOutside } from "@/lib/project-name"
+import { finishedOf, outcomeHealth } from "@/model/backup-state"
 import { partial } from "@/model/problems"
 import { failingCoverage, failures, outages } from "@/model/project-backups"
-import type { Project, Service } from "@/model/service"
+import type { Health, Project, Service } from "@/model/service"
 import { isBroken, open, rowsOf, suggestionsOf, type SuggestionRow } from "@/model/suggestions"
 import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
@@ -34,6 +35,7 @@ const PROBLEMS_SHOWN_PHONE = 3
 
 interface BackupLine {
   key: string
+  health: Health
   title: string
   detail: string
 }
@@ -73,6 +75,10 @@ function WithBackups({ read, ...props }: Props & Checked & { read: Schemas.Proje
   return <Attention {...props} backups={lines} />
 }
 
+/** As the Data page shows the backup of the whole project, which counts more than one disk's. */
+const failingHealth = (whole?: Schemas.BackupCoverage): Health =>
+  whole ? outcomeHealth[finishedOf(whole)?.outcome ?? "failed"] : "warn"
+
 /** One line for each place that stops several backups, as the Data page says it, then one for the
  * rest. */
 function useBackupLines(
@@ -92,13 +98,15 @@ function useBackupLines(
   const all = outside
     ? t(alone ? "project.everythingIn" : "project.andEverythingIn", outside)
     : t(alone ? "dataBackups.whole" : "project.andWholeProject")
-  const names = others.some((o) => o.coverage.target.kind === "namespace") ? [...found, all] : found
+  const whole = others.find((o) => o.coverage.target.kind === "namespace")?.coverage
+  const names = whole ? [...found, all] : found
   const last = others
     .flatMap((o) => lastOf(o.coverage)?.finishedAt ?? [])
     .toSorted()
     .at(-1)
   const lines = stopped.map((outage) => ({
     key: outage.location,
+    health: "warn" as const,
     title: t("dataBackups.outage", outage.location),
     detail: [
       outage.since ? t("dataBackups.since", formatDayTime(outage.since, locale)) : "",
@@ -118,6 +126,7 @@ function useBackupLines(
     ...lines,
     {
       key: "others",
+      health: failingHealth(whole),
       title: t("project.backupsFailing", names.length),
       detail: [
         t("common.list", names),
@@ -257,7 +266,7 @@ function Rows({
           ),
         )}
         {backups.map((line) => (
-          <AttentionRow key={line.key} health="warn" title={line.title} detail={line.detail}>
+          <AttentionRow key={line.key} health={line.health} title={line.title} detail={line.detail}>
             <Link
               to="/projects/$project/data"
               params={{ project }}

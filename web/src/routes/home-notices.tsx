@@ -34,9 +34,7 @@ export function useNotices(): Notices {
   return {
     items: [
       ...versions.items.map((item) => ({ ...item, link: item.link ?? <ClusterLink /> })),
-      ...(verdict && (verdict.health === "fail" || verdict.state === "partial")
-        ? [backupItem(t, verdict)]
-        : []),
+      ...backupItems(t, verdict),
       ...(access ? accessItems(t, access) : []),
     ],
     pending: versions.pending || backups.isPending || members.isPending,
@@ -62,17 +60,22 @@ function ClusterLink() {
   )
 }
 
-const backupItem = (t: Translate, verdict: Schemas.BackupVerdict): ClusterItem => ({
-  key: "backups",
-  health: verdict.health,
-  text: verdictWords(t, verdict),
-  detail: verdict.backup ?? undefined,
-  link: (
-    <Link to="/cluster/backups" className={button}>
-      {t("home.openBackups")}
-    </Link>
-  ),
-})
+function backupItems(t: Translate, verdict?: Schemas.BackupVerdict): ClusterItem[] {
+  if (verdict?.health !== "fail" && verdict?.state !== "partial") return []
+  return [
+    {
+      key: "backups",
+      health: verdict.health,
+      text: verdictWords(t, verdict),
+      detail: verdict.backup ?? undefined,
+      link: (
+        <Link to="/cluster/backups" className={button}>
+          {t("home.openBackups")}
+        </Link>
+      ),
+    },
+  ]
+}
 
 function accessItems(
   t: Translate,

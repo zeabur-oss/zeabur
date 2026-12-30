@@ -443,9 +443,7 @@ impl HopExt for Hop {
     }
 }
 
-/// Every way to `service`: its domains first, by route and host, then its private addresses. Of
-/// several ways of one domain through one route, the one with a problem comes first, since it
-/// speaks for the domain.
+/// Every way to `service`: its domains first, by route and host, then its private addresses.
 #[must_use]
 pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
     let targets = targets(service);
@@ -541,21 +539,27 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
             hops,
         ));
     }
-    for trace in &mut out {
+    conclude(&mut out, service);
+    out
+}
+
+/// Says how each of `traces` stands. Of several ways of one domain through one route, the one with
+/// a problem comes first, since it speaks for the domain.
+fn conclude(traces: &mut [RouteTrace], service: &Service) {
+    for trace in traces.iter_mut() {
         trace.state = state(trace, service);
         trace.health = trace.state.health();
         trace.problem = problem(trace, service);
     }
-    let ways: Vec<_> = out
+    let ways: Vec<_> = traces
         .iter()
         .map(|t| (t.address.clone(), t.via.clone()))
         .collect();
-    out.sort_by_key(|t| {
+    traces.sort_by_key(|t| {
         let way = ways.iter().position(|w| w.0 == t.address && w.1 == t.via);
         let severity = t.problem.as_ref().map(|p| p.severity);
         (way, severity.is_none(), severity, t.status == HopStatus::Ok)
     });
-    out
 }
 
 /// How `trace` stands. While no replica is ready, that is what to say, unless a hop before it

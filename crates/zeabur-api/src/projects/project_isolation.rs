@@ -1,6 +1,6 @@
-//! `GET /projects/{p}/network-policy/reach`: the changes after which only the projects a person
-//! chose can connect to theirs, as the network settings plan them. The answer is a draft; nothing
-//! is written, and the plan checks the rights.
+//! `GET /projects/{p}/network-policy/reach`: which other projects can connect, as a draft.
+//!
+//! Nothing is written, and the plan checks the rights.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,7 +42,7 @@ pub(crate) async fn reach(
     RawQuery(query): RawQuery,
 ) -> Result<Json<Draft>, ApiError> {
     let mut closed = false;
-    let mut from = BTreeSet::new();
+    let mut from: BTreeSet<String> = BTreeSet::new();
     for (name, value) in form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         match name.as_ref() {
             "closed" => closed = value == "true",
@@ -68,7 +68,7 @@ pub(crate) async fn reach(
     Ok(Json(Draft::of(changes(
         &project,
         &policies,
-        closed.then_some(from),
+        closed.then_some(&from),
     ))))
 }
 
@@ -78,7 +78,7 @@ pub(crate) async fn reach(
 fn changes(
     project: &str,
     policies: &[NetworkPolicy],
-    from: Option<BTreeSet<String>>,
+    from: Option<&BTreeSet<String>>,
 ) -> Vec<Change> {
     let resource = || ResourceRef {
         group: NETWORK_POLICIES.group.to_owned(),
@@ -87,7 +87,7 @@ fn changes(
     };
     let own = project_policy(project);
     let mut missing: BTreeMap<String, NetworkPolicy> = from
-        .iter()
+        .into_iter()
         .flatten()
         .map(|from| (allow_name(from), allow_from(project, from)))
         .chain(from.iter().map(|_| {
@@ -101,7 +101,7 @@ fn changes(
         let Some(lets_in) = lets_in(policy, project) else {
             continue;
         };
-        if from.as_ref().is_some_and(|from| lets_in.is_subset(from)) {
+        if from.is_some_and(|from| lets_in.is_subset(from)) {
             for from in &lets_in {
                 missing.remove(&allow_name(from));
             }
@@ -152,14 +152,15 @@ mod tests {
     }
 
     fn said(policies: &[NetworkPolicy], from: Option<&[&str]>) -> Vec<String> {
-        let from = from.map(|from| from.iter().map(|&f| f.to_owned()).collect());
-        changes("shop", policies, from)
+        let from: Option<BTreeSet<String>> =
+            from.map(|from| from.iter().map(|&f| f.to_owned()).collect());
+        changes("shop", policies, from.as_ref())
             .iter()
-            .map(|change| match change {
-                Change::Create { object, .. } => format!("create {}", object["metadata"]["name"]),
-                Change::Edit { name, .. } => format!("edit {name:?}"),
-                Change::Delete { name, .. } => format!("delete {name:?}"),
-                other => format!("{other:?}"),
+            .map(|change| {
+                let change = serde_json::to_value(change).unwrap();
+                let made = &change["object"]["metadata"]["name"];
+                let name = change.get("name").unwrap_or(made);
+                format!("{} {name}", change["op"].as_str().unwrap())
             })
             .collect()
     }

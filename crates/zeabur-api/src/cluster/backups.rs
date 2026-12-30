@@ -1052,25 +1052,19 @@ async fn read_velero(
         .objects
         .iter()
         .map(|s| {
-            let mut view = v::schedule(s, &readable_locations, &listed, timing(s, now));
-            let found = readable_locations
-                .iter()
-                .any(|l| Some(&l.name) == view.location.as_ref());
-            if !found {
-                view.location_errors.extend(locations.error().cloned());
-            }
-            if view.last_success.is_none() {
-                view.history_errors.extend(backups.error().cloned());
-            }
-            view
+            let view = v::schedule(s, &readable_locations, &listed, timing(s, now));
+            unsure(
+                view,
+                &readable_locations,
+                locations.error(),
+                backups.error(),
+            )
         })
         .collect();
     listed.truncate(SHOWN);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
     let keys_from = keys_from(cluster, namespace, &readable_locations).await;
     readable_schedules.sort_by(|a, b| (!a.zeabur, &a.name).cmp(&(!b.zeabur, &b.name)));
-    let can_change = may_create(cluster, "schedules", namespace).await;
-    let can_restore = may_create(cluster, "restores", namespace).await;
     // What cannot be read may be the main location, a schedule or the newest backup, so no
     // verdict about them is certain.
     let missing = locations
@@ -1108,12 +1102,31 @@ async fn read_velero(
         total_backups: backups.refusal.is_none().then_some(total_backups),
         backups: backups.listed(listed, v::BackupView::unreadable),
         restores: restores.listed(newest_restores(&restores), v::RestoreView::unreadable),
-        can_change,
-        can_restore,
+        can_change: may_create(cluster, "schedules", namespace).await,
+        can_restore: may_create(cluster, "restores", namespace).await,
         keys_from,
         errors: volumes.refusal.into_iter().chain(log_error).collect(),
         providers: providers(None),
     })
+}
+
+/// `view` with what could not be read of its location and of its backups.
+fn unsure(
+    mut view: v::ScheduleView,
+    known: &[v::Location],
+    locations: Option<&Status>,
+    backups: Option<&Status>,
+) -> v::ScheduleView {
+    if !known
+        .iter()
+        .any(|l| Some(&l.name) == view.location.as_ref())
+    {
+        view.location_errors.extend(locations.cloned());
+    }
+    if view.last_success.is_none() {
+        view.history_errors.extend(backups.cloned());
+    }
+    view
 }
 
 /// When `schedule` runs. Velero reads its times in its server's clock, which is UTC unless set
