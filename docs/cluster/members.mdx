@@ -197,11 +197,10 @@ After applying the configuration, generate a setup link with `zeabur-identityctl
 zeabur-identityctl invite --username erin
 ```
 
-To change permissions, change the RoleBinding's `roleRef` (`roleRef` is immutable, so you must delete and recreate the binding), or create the same RoleBinding in other projects. To remove a member, first delete their role bindings, then their setup links, passkeys, and sessions, and finally their `User`:
+To change permissions, change the RoleBinding's `roleRef` (`roleRef` is immutable, so you must delete and recreate the binding), or create the same RoleBinding in other projects. To remove a member, delete their role bindings first, then their `User`. Their setup links, passkeys, and sessions stop working, and Kubernetes deletes them:
 
 ```sh
 kubectl delete clusterrolebinding,rolebinding -A -l zeabur.com/member=erin
-kubectl -n zeabur-identity delete zbinvite,zbcred,zbgrant -l identity.zeabur.com/user=erin
 kubectl -n zeabur-identity delete zbuser erin
 ```
 

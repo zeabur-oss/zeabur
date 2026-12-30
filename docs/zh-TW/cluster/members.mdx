@@ -197,11 +197,10 @@ subjects:
 zeabur-identityctl invite --username erin
 ```
 
-改權限就改 RoleBinding 的 `roleRef`（`roleRef` 不能修改，要刪掉重建），或在其他專案建立同樣的 RoleBinding。移除成員時，先刪角色綁定，再刪他的設定連結、通行密鑰和工作階段，最後刪 `User`：
+改權限就改 RoleBinding 的 `roleRef`（`roleRef` 不能修改，要刪掉重建），或在其他專案建立同樣的 RoleBinding。移除成員時，先刪角色綁定，再刪 `User`。他的設定連結、通行密鑰和工作階段會跟著失效，由 Kubernetes 刪除：
 
 ```sh
 kubectl delete clusterrolebinding,rolebinding -A -l zeabur.com/member=erin
-kubectl -n zeabur-identity delete zbinvite,zbcred,zbgrant -l identity.zeabur.com/user=erin
 kubectl -n zeabur-identity delete zbuser erin
 ```
 

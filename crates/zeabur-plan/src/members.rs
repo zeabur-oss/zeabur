@@ -11,8 +11,9 @@
 //! them again, whatever their names. A `roleRef` cannot change, so a role change creates the new
 //! binding, then deletes the old one: a refused create leaves the old role.
 //!
-//! An API token gets the same bindings as a member ([`Holder::Token`]), named
-//! `zeabur-api-token-<name>`, labelled [`TOKEN_LABEL`]. A token is never an admin.
+//! An API token gets the same project bindings as a member ([`Holder::Token`]), named
+//! `zeabur-api-token-<name>:<role>`, labelled [`TOKEN_LABEL`]. The chart binds the baseline to all
+//! tokens at once, by the group of their namespace. A token is never an admin.
 //!
 //! A holder who is a Developer in at least one project also gets a `RoleBinding` named
 //! `zeabur-registry-<binding>` in the build registry's namespace to [`REGISTRY_ROLE`].
@@ -257,7 +258,7 @@ pub fn role_binding(project: &str, holder: &Holder, role: ProjectRole) -> RoleBi
     }
 }
 
-/// The `ClusterRoleBinding` that gives `holder` the baseline.
+/// The `ClusterRoleBinding` that gives a member the baseline.
 #[must_use]
 pub fn baseline_binding(holder: &Holder) -> ClusterRoleBinding {
     ClusterRoleBinding {
@@ -589,8 +590,8 @@ pub enum MemberChange {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<ProjectRole>,
     },
-    /// Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
-    /// accounts and sessions, then the member. Nobody removes themselves.
+    /// Remove a member: the role bindings Zeabur made for them, then the member, whose links,
+    /// passkeys, linked accounts and sessions end with them. Nobody removes themselves.
     #[serde(rename_all = "camelCase")]
     Remove {
         /// The member.
@@ -740,10 +741,6 @@ mod tests {
         assert_eq!(
             object["subjects"],
             json!([{"kind": "ServiceAccount", "name": "ci", "namespace": API_TOKENS_NAMESPACE}])
-        );
-        assert_eq!(
-            value(baseline_binding(&token))["roleRef"]["name"],
-            BASELINE_ROLE
         );
         let read = bindings_of(vec![serde_json::from_value(object).unwrap()]);
         assert_eq!(read[0].holder, token);

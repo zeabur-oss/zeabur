@@ -543,17 +543,6 @@ async fn delete_token(
     let current = access::bindings_for(cluster, &holder).await?;
     let registry = registry_of(cluster, &holder, registry).await?;
     computed.bindings(&holder, &current, &[], registry.as_ref());
-    if let Some(held) = baseline_of(cluster, &holder).await? {
-        computed.delete(
-            WriteTarget::of(
-                &ResourceRef::of::<ClusterRoleBinding>(),
-                "",
-                &holder.binding_name(),
-            ),
-            held.metadata.uid.clone(),
-            Some(plain(held)),
-        );
-    }
     computed.delete(
         account_target(name),
         account.metadata.uid.clone(),
@@ -585,7 +574,7 @@ fn token_projects(
     wanted_projects(false, projects, true)
 }
 
-/// The token's bindings as wanted: the baseline and a role in each of `projects`.
+/// The token's bindings as wanted: a role in each of `projects`.
 async fn token_access(
     cluster: &dyn Cluster,
     registry: Option<&str>,
@@ -595,10 +584,8 @@ async fn token_access(
 ) -> Result<(), ApiError> {
     let holder = Holder::token(name);
     let current = access::bindings_for(cluster, &holder).await?;
-    let held = baseline_of(cluster, &holder).await?;
     let registry = registry_of(cluster, &holder, registry).await?;
     computed.bindings(&holder, &current, projects, registry.as_ref());
-    computed.baseline(&holder, held.as_ref());
     Ok(())
 }
 
@@ -794,6 +781,11 @@ async fn project_change(
     Ok(computed)
 }
 
+/// The role bindings go first, since they give access until they are gone. Then the `User`: Zeabur
+/// Identity refuses the sessions, passkeys and links of a `User` that is gone, and the garbage
+/// collector deletes them by their owner reference [k8s-gc].
+///
+/// [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#owners-dependents
 async fn remove(
     identity: &IdentitySettings,
     cluster: &dyn Cluster,
@@ -801,11 +793,9 @@ async fn remove(
     username: &str,
 ) -> Result<Computed, ApiError> {
     let namespace = identity.namespace.as_str();
-    let directory = directory(cluster, namespace).await?;
-    let Some(user) = directory.user(username) else {
+    let Some(user) = user_object(cluster, namespace, username).await? else {
         return Err(no_member(username));
     };
-    directory.all_read(namespace, username)?;
     let mut computed = Computed::default();
     let holder = Holder::member(username);
     let current = access::bindings_for(cluster, &holder).await?;
@@ -822,6 +812,34 @@ async fn remove(
             Some(plain(held)),
         );
     }
+    if user
+        .metadata
+        .finalizers
+        .as_ref()
+        .is_some_and(|finalizers| !finalizers.is_empty())
+    {
+        delete_sign_ins(cluster, namespace, username, &mut computed).await?;
+    }
+    computed.delete(
+        identity_target(IdentityKind::User, namespace, user.name()),
+        user.metadata.uid.clone(),
+        Some(plain(&user)),
+    );
+    Ok(computed)
+}
+
+/// Deletes each of `username`'s links, ways to sign in and sessions, for a `User` with finalizers:
+/// it stays, and Zeabur Identity accepts them, until the finalizers are gone [k8s-finalizers].
+///
+/// [k8s-finalizers]: https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/
+async fn delete_sign_ins(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    username: &str,
+    computed: &mut Computed,
+) -> Result<(), ApiError> {
+    let directory = directory(cluster, namespace).await?;
+    directory.all_read(namespace, username)?;
     let invitations = directory
         .invitations
         .iter()
@@ -845,13 +863,7 @@ async fn remove(
             None,
         );
     }
-    let before = user_object(cluster, namespace, username).await?.map(plain);
-    computed.delete(
-        identity_target(IdentityKind::User, namespace, user.name()),
-        user.metadata.uid.clone(),
-        before,
-    );
-    Ok(computed)
+    Ok(())
 }
 
 fn username_of(change: &MemberChange) -> &str {
@@ -968,7 +980,8 @@ fn out_of_scope(
                 _ => false,
             }
     } else if target.is(RBAC_GROUP, "clusterrolebindings") {
-        target.name == holder.binding_name()
+        matches!(holder, Holder::Member(_))
+            && target.name == holder.binding_name()
             && (deletes || binds_alone(write, &holder, &[access::BASELINE_ROLE]))
     } else if target.is(RBAC_GROUP, "rolebindings") {
         // A deletion may name a binding of any name: `present` reads whose it is.
