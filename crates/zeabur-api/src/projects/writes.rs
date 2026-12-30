@@ -65,13 +65,16 @@ use serde::{Deserialize, Serialize};
     reason = "a plan write carries the raw object of any kind"
 )]
 use serde_json::Value;
+use tokio::sync::OnceCell;
 use utoipa::ToSchema;
 use volumes::storage_class;
 use zeabur_apply::{Step, run, to_end};
-use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt};
+use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt, Status};
+use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
+use zeabur_model::http_route::HttpRoute;
 use zeabur_plan::{
     Change, ChangeReads, ClusterInputs, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
     PlanError, PlanRequest, PlanSettings, PlannedObject, Random, RandomEncoding, Reads,
@@ -246,49 +249,90 @@ async fn storage_classes(
     }
 }
 
+/// The objects of a project, read once per plan, when something first needs them.
+struct ProjectObjects<'a> {
+    cluster: &'a dyn Cluster,
+    project: &'a str,
+    /// The server's clock as the cluster is read.
+    read_at: Timestamp,
+    read: OnceCell<ReadObjects>,
+}
+
+struct ReadObjects {
+    snapshot: Snapshot,
+    http_routes: Vec<HttpRoute>,
+    /// The lists that could not be read.
+    unreadable: Vec<Status>,
+}
+
+impl<'a> ProjectObjects<'a> {
+    const fn new(cluster: &'a dyn Cluster, project: &'a str, read_at: Timestamp) -> Self {
+        Self {
+            cluster,
+            project,
+            read_at,
+            read: OnceCell::const_new(),
+        }
+    }
+
+    async fn get(&self) -> Result<&ReadObjects, ApiError> {
+        let (cluster, project) = (self.cluster, self.project);
+        self.read
+            .get_or_try_init(|| async {
+                let mut objects = cluster.namespace_objects(project).await.map_err(|e| {
+                    read_problem(e, &format!("project {project}"), project_read(project))
+                })?;
+                let http_routes = std::mem::take(&mut objects.http_routes);
+                let (snapshot, unreadable) = snapshot(objects, self.read_at);
+                Ok(ReadObjects {
+                    snapshot,
+                    http_routes,
+                    unreadable,
+                })
+            })
+            .await
+    }
+}
+
 /// The plan of `request` with what follows from it: the checks of the domains it removes.
 async fn compute(
-    cluster: &dyn Cluster,
-    project: &str,
+    objects: &ProjectObjects<'_>,
     request: &PlanRequest,
     resume: &[ResumedObject],
     now: &str,
-    read_at: Timestamp,
     settings: &Settings,
 ) -> Result<Plan, ApiError> {
+    let (cluster, project) = (objects.cluster, objects.project);
     let mut request = request.clone();
     let left = uptime_checks::left(cluster, project, &request, resume).await?;
     request.changes.extend(left);
-    let plan = compute_changes(cluster, project, &request, resume, now, read_at, settings).await?;
-    let follow = uptime_checks::follow(cluster, project, &request, &plan).await?;
+    let plan = compute_changes(objects, &request, resume, now, settings).await?;
+    let follow = uptime_checks::follow(objects, &request, &plan).await?;
     if follow.is_empty() {
         return Ok(plan);
     }
     request.changes.extend(follow);
-    let mut plan =
-        compute_changes(cluster, project, &request, resume, now, read_at, settings).await?;
+    let mut plan = compute_changes(objects, &request, resume, now, settings).await?;
     uptime_checks::delete_last(&mut plan);
     Ok(plan)
 }
 
 /// Reads what a plan needs and computes it.
 async fn compute_changes(
-    cluster: &dyn Cluster,
-    project: &str,
+    objects: &ProjectObjects<'_>,
     request: &PlanRequest,
     resume: &[ResumedObject],
     now: &str,
-    read_at: Timestamp,
     settings: &Settings,
 ) -> Result<Plan, ApiError> {
+    let (cluster, project) = (objects.cluster, objects.project);
+    let ReadObjects {
+        snapshot,
+        http_routes: routes,
+        unreadable,
+    } = objects.get().await?;
     let cluster_issuer = settings.domains.cluster_issuer.as_deref();
-    let objects = cluster
-        .namespace_objects(project)
-        .await
-        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
-    let routes = objects.http_routes.clone();
-    let (snapshot, unreadable) = snapshot(objects, read_at);
-    refuse_unread_users(request, &unreadable)?;
+    refuse_unread_users(request, unreadable)?;
     let kinds = served_kinds(cluster, request).await?;
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
@@ -297,8 +341,8 @@ async fn compute_changes(
     } else {
         Some(Vec::new())
     };
-    let secret_values = secret_values(cluster, project, request, &unreadable).await?;
-    let releases = releases_to_roll_back(cluster, project, request, &snapshot).await?;
+    let secret_values = secret_values(cluster, project, request, unreadable).await?;
+    let releases = releases_to_roll_back(cluster, project, request, snapshot).await?;
     let storage_classes = storage_classes(cluster, wanted.storage_classes).await?;
     let servers = if wanted.servers {
         Some(super::servers::read(cluster).await?)
@@ -306,13 +350,13 @@ async fn compute_changes(
         None
     };
     let certificates = certificates::checked(request, now)?;
-    let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
+    let issuers = certificates::issuers(cluster, request, snapshot, cluster_issuer).await;
     let (mut objects, runs, builds_refused) =
         edited_objects(cluster, project, request, resume, wanted.builds).await?;
-    objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
+    objects.extend(certificates::issued(cluster, project, request, snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
     let reclaim_policies =
-        reclaim_policies(cluster, request, resume, &snapshot, &routes, &objects).await?;
+        reclaim_policies(cluster, request, resume, snapshot, routes, &objects).await?;
     let reloader = if wanted.config_reload {
         crate::cluster::config_reload::runs(crate::cluster::config_reload::read(cluster).await.0)
     } else {
@@ -320,12 +364,12 @@ async fn compute_changes(
     };
     let mut plan = zeabur_plan::plan_left(
         Input {
-            snapshot: &snapshot,
-            http_routes: &routes,
+            snapshot,
+            http_routes: routes,
             now,
             reads: &Reads {
-                unreadable: &unreadable,
-                file_modes: &files::modes(cluster, &snapshot, request).await?,
+                unreadable,
+                file_modes: &files::modes(cluster, snapshot, request).await?,
                 secret_values: &secret_values,
                 releases: &releases,
                 objects: &objects,
@@ -343,7 +387,7 @@ async fn compute_changes(
                 storage_classes: storage_classes.as_deref(),
                 reloader,
                 kinds: &kinds,
-                users_unread: !unread_users(&unreadable).is_empty(),
+                users_unread: !unread_users(unreadable).is_empty(),
                 servers: servers.as_deref(),
                 ..ClusterInputs::default()
             },
@@ -364,30 +408,29 @@ async fn compute_changes(
         .map(|(_, name)| name)
         .collect();
     plan.warnings
-        .extend(network_policies_opened(cluster, &snapshot, &policies).await?);
+        .extend(network_policies_opened(cluster, snapshot, &policies).await?);
     plan.warnings
-        .extend(public_ports_blocked(cluster, &snapshot, request).await?);
+        .extend(public_ports_blocked(cluster, snapshot, request).await?);
     Ok(plan)
 }
 
 /// [`compute`], or [`terminal::compute`] for a terminal's change. `now` is when the plan was
-/// made; `read_at` is the server's clock as the cluster is read.
+/// made.
 #[expect(
     clippy::too_many_arguments,
     reason = "one per part of the request and of the server"
 )]
 async fn compute_any(
     planner: &terminal::Planner<'_>,
-    cluster: &dyn Cluster,
-    project: &str,
+    objects: &ProjectObjects<'_>,
     request: &PlanRequest,
     resume: &[ResumedObject],
     now: &str,
-    read_at: Timestamp,
     settings: &Settings,
     catalog: &zeabur_catalog::Catalog,
     candidate: Option<&release_store::Candidate>,
 ) -> Result<Plan, ApiError> {
+    let (cluster, project) = (objects.cluster, objects.project);
     made::refuse_unknown_roots(request)?;
     let plan = match class_of(&request.changes).map_err(plan_problem)? {
         PlanClass::DebugContainer | PlanClass::ClusterTools => {
@@ -404,16 +447,8 @@ async fn compute_any(
             .await
         }
         PlanClass::DeleteProject => {
-            project_deletion::compute(
-                planner,
-                cluster,
-                project,
-                request,
-                now,
-                read_at,
-                settings.own_namespaces(),
-            )
-            .await
+            project_deletion::compute(planner, objects, request, now, settings.own_namespaces())
+                .await
         }
         class @ (PlanClass::Namespace | PlanClass::CreateProject) => {
             let creating = class == PlanClass::CreateProject;
@@ -430,9 +465,7 @@ async fn compute_any(
             )
             .await
         }
-        PlanClass::Objects => {
-            compute(cluster, project, request, resume, now, read_at, settings).await
-        }
+        PlanClass::Objects => compute(objects, request, resume, now, settings).await,
     }?;
     for object in &plan.objects {
         apps::refuse_write(&settings.identity, project, &object.target)?;
@@ -526,32 +559,30 @@ async fn build_plan(
     } else {
         templates::place(&placements, &node_architectures(cluster.as_ref()).await)?
     };
+    let objects = ProjectObjects::new(cluster.as_ref(), project, now);
     let mut plan = compute_any(
         &planner,
-        cluster.as_ref(),
-        project,
+        &objects,
         &opened,
         resume,
         &made_at,
-        now,
         &state.settings,
         &catalog,
         candidate.as_ref(),
     )
     .await?;
-    // The plans of a project's objects and of its namespace. The writes of a new project go in a
-    // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
-    // dry-runs those a step at a time.
+    // The other plans, such as a project's deletion, name the rights the person misses and show the
+    // rest all the same.
     let class = class_of(&opened.changes).map_err(plan_problem)?;
-    let in_namespace = matches!(
+    if matches!(
         class,
-        PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
-    );
-    if in_namespace || matches!(class, PlanClass::CreateProject) {
+        PlanClass::Objects
+            | PlanClass::Namespace
+            | PlanClass::CreateProject
+            | PlanClass::UpgradeTemplate
+    ) {
         resume::leave_out_done(cluster.as_ref(), project, resume, &mut plan, &mut ownership)
             .await?;
-    }
-    if in_namespace {
         let dry_run =
             creations::dry_run(cluster.as_ref(), project, &mut plan, &mut ownership).await;
         if matches!(class, PlanClass::UpgradeTemplate) {
@@ -568,7 +599,7 @@ async fn build_plan(
     claim_edits(&mut plan, ownership);
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
-    let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
+    let preview = preview::read(&objects, &plan, &opened).await?;
     let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
     plan.warnings.extend(unproven);
     let risk = risk::weigh_plan(&opened.changes, &plan.objects, &preview);
@@ -596,10 +627,14 @@ async fn build_plan(
     reason = "a plan write carries the raw object of any kind"
 )]
 fn catalog_creation(object: &PlannedObject) -> Option<&Value> {
-    let Write::Create { body } = &object.write else {
+    let Write::Create {
+        body,
+        field_manager: Some(FieldManager::Catalog),
+    } = &object.write
+    else {
         return None;
     };
-    (object.fills.is_empty() && zeabur_apply::of_template(body)).then_some(body)
+    object.fills.is_empty().then_some(body)
 }
 
 /// The `kubernetes.io/arch` labels of the cluster's nodes, read as the person; empty when the
@@ -622,7 +657,7 @@ async fn node_architectures(cluster: &dyn Cluster) -> std::collections::BTreeSet
         })
 }
 
-/// Carries out the writes of a plan: checks their scope, dry-runs every write, then writes.
+/// Carries out the writes of a plan: checks their scope, then writes.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/apply", tag = "projects",
     operation_id = "applyProject",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -704,7 +739,6 @@ async fn apply_writes(
     for write in &writes {
         apps::refuse_write(&state.settings.identity, project, &write.target)?;
     }
-    check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &changes, &mut writes).await?;
     super::volume_restores::check_restores(cluster.as_ref(), project, &writes, (state.clock)())
         .await?;
@@ -738,7 +772,7 @@ fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String
     // Zeabur so upgrades can distinguish them from defaults.
     let mut claims = Vec::new();
     for object in &plan.objects {
-        if let Write::Create { body }
+        if let Write::Create { body, .. }
         | Write::Apply {
             body,
             field_manager: FieldManager::Catalog,
@@ -753,6 +787,7 @@ fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String
                 field_manager: FieldManager::Zeabur,
                 take: Vec::new(),
             };
+            claim.waits = true;
             claim.changes.clear();
             claim.warnings.clear();
             claim.before.clone_from(&claim.after);
@@ -819,7 +854,7 @@ fn out_of_scope(
 ) -> Option<&'static str> {
     let target = &write.target;
     // Discovery keeps one version of each resource, and a resource's kind and scope are the same
-    // at every version; kube-apiserver refuses a version it does not serve in the dry run.
+    // at every version; kube-apiserver refuses a version it does not serve.
     let group = target
         .api_version
         .rsplit_once('/')
@@ -859,86 +894,6 @@ fn out_of_scope(
         }
         Ok(_) => None,
     }
-}
-
-/// Refuses a forced apply whose object has a conflict that its `take` does not list with the
-/// same value: someone changed that field after the plan, and the force would overwrite it
-/// unseen. An apply without a `resourceVersion` then names the one this check read, so
-/// kube-apiserver refuses it with `409 Conflict` when the object changed after the check
-/// [k8s-concurrency].
-///
-/// [k8s-concurrency]: https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions
-///
-/// # Errors
-///
-/// `409` naming the fields; what kube-apiserver answers the read and the dry run.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a reviewed apply holds an object of any kind"
-)]
-async fn check_takes(
-    cluster: &dyn Cluster,
-    project: &str,
-    writes: &mut [ReviewedWrite],
-) -> Result<(), ApiError> {
-    for reviewed in writes {
-        let target = write_request(project, &reviewed.target, &reviewed.write).target;
-        let Write::Apply {
-            body,
-            field_manager,
-            take,
-            ..
-        } = &mut reviewed.write
-        else {
-            continue;
-        };
-        if take.is_empty() {
-            continue;
-        }
-        let found = cluster
-            .find_object(&target.resource(), target.namespace(), &target.name)
-            .await
-            .map_err(|e| {
-                ApiError::from(e.into_problem(&format!("{} {}", target.kind, target.name)))
-            })?;
-        if let Some(version) = found
-            .as_ref()
-            .and_then(|f| f.metadata.resource_version.clone())
-            && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
-        {
-            metadata
-                .entry("resourceVersion")
-                .or_insert(Value::String(version));
-        }
-        let object: zeabur_kube::DynamicObject = serde_json::from_value(body.clone())
-            .map_err(|e| ApiError::from(Problem::new(Kind::BadRequest, e.to_string())))?;
-        let conflicts = crate::conflicts::conflicts(
-            cluster,
-            &target,
-            field_manager.name(),
-            &object,
-            found.as_ref(),
-        )
-        .await?;
-        let unseen: Vec<&str> = conflicts
-            .iter()
-            .filter(|c| !take.iter().any(|t| t.field == c.field && t.now == c.now))
-            .map(|c| c.field.as_str())
-            .collect();
-        if !unseen.is_empty() {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                format!(
-                    "Fields of {} {} changed after the plan: {}. Plan again to see them.",
-                    target.kind,
-                    target.name,
-                    unseen.join(", ")
-                ),
-            )));
-        }
-    }
-    Ok(())
 }
 
 /// Writes into the Secrets of `writes` the values the plan left to the apply: a new deploy key,
@@ -1063,21 +1018,25 @@ async fn write_plan(
     namespace: &str,
     writes: &[ReviewedWrite],
 ) -> Result<Vec<Applied>, ApiError> {
-    let steps: Vec<Step> = writes
-        .iter()
-        .map(|w| Step {
-            request: write_request(namespace, &w.target, &w.write),
-            shown: shown(&w.target),
-            change: w.change,
-            owned: w.fills.contains(&Fill::OwnerUid),
-        })
-        .collect();
-    let applied = run(cluster, &steps).await?;
+    let applied = run(cluster, &steps(namespace, writes)).await?;
     Ok(writes
         .iter()
         .zip(applied)
         .map(|(w, made)| Applied::of(w.target.clone(), made))
         .collect())
+}
+
+/// The steps that `writes` are, in `project`.
+fn steps(project: &str, writes: &[ReviewedWrite]) -> Vec<Step> {
+    writes
+        .iter()
+        .map(|w| Step {
+            request: write_request(project, &w.target, &w.write),
+            shown: shown(&w.target),
+            change: w.change,
+            owned: w.fills.contains(&Fill::OwnerUid),
+        })
+        .collect()
 }
 
 /// `target` as a problem names it. Its namespace is the project's, which the person is in.

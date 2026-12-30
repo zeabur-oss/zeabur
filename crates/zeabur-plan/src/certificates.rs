@@ -25,6 +25,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::api::networking::v1::{Ingress, IngressRule, IngressSpec, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -609,14 +610,10 @@ impl Planner<'_> {
     }
 
     /// The operations that make the Ingress name `issuer` only, or no issuer for `None`.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     fn annotate(
         annotations: Option<&BTreeMap<String, String>>,
         issuer: Option<&str>,
-    ) -> Vec<Value> {
+    ) -> Vec<PatchOperation> {
         let mut operations = Vec::new();
         let now = |key: &str| annotations.and_then(|a| a.get(key)).cloned();
         for key in [CLUSTER_ISSUER, ISSUER] {
@@ -650,7 +647,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn set_tls(current: &Value, entries: &[IngressTLS]) -> Result<Vec<Value>, PlanError> {
+    fn set_tls(current: &Value, entries: &[IngressTLS]) -> Result<Vec<PatchOperation>, PlanError> {
         let entries = to_json(&entries)?;
         Ok(current.pointer("/spec/tls").map_or_else(
             || vec![add("/spec/tls", entries.clone())],

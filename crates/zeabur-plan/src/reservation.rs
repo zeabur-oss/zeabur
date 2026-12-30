@@ -13,15 +13,13 @@
 
 use std::collections::BTreeMap;
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::core::v1::{Taint, Toleration};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use zeabur_model::tolerations::{restricts, tolerated, toleration_lists, toleration_of};
 
-use crate::json::{ReadError, pointer, read_at, test};
-
-#[expect(clippy::disallowed_types, reason = "a JSON Patch operation is JSON")]
-type PatchOperation = Value;
+use crate::json::{ReadError, add, pointer, read_at, remove, test};
 
 /// The key of the taint Zeabur writes.
 pub const DEDICATED: &str = "dedicated";
@@ -134,12 +132,12 @@ pub fn change_node(node: &Value, taints: &[Taint], builds: bool) -> Option<Vec<P
         match labels.as_ref().map(|l| l.get(BUILDS)) {
             Some(Some(value)) => out.push(test(&at, json!(value))),
             Some(None) => {}
-            None => out.push(json!({"op": "add", "path": "/metadata/labels", "value": {}})),
+            None => out.push(add("/metadata/labels", json!({}))),
         }
         out.push(if builds {
-            json!({"op": "add", "path": at, "value": ON})
+            add(&at, json!(ON))
         } else {
-            json!({"op": "remove", "path": at})
+            remove(&at)
         });
     }
     if current == taints {
@@ -149,12 +147,12 @@ pub fn change_node(node: &Value, taints: &[Taint], builds: bool) -> Option<Vec<P
         Some(spec) => {
             out.push(test("/spec", spec.clone()));
             out.push(if taints.is_empty() {
-                json!({"op": "remove", "path": "/spec/taints"})
+                remove("/spec/taints")
             } else {
-                json!({"op": "add", "path": "/spec/taints", "value": taints})
+                add("/spec/taints", json!(taints))
             });
         }
-        None => out.push(json!({"op": "add", "path": "/spec", "value": {"taints": taints}})),
+        None => out.push(add("/spec", json!({"taints": taints}))),
     }
     Some(out)
 }

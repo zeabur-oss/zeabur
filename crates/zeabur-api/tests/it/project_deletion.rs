@@ -528,8 +528,7 @@ mod tests {
                     .iter()
                     .map(|w| {
                         let empties = matches!(&w.body, zeabur_kube::WriteBody::JsonPatch(ops)
-                            if ops.as_array().unwrap().contains(
-                                &json!({"op": "replace", "path": "/metadata/finalizers", "value": []})));
+                            if ops.contains(&zeabur_plan::json::replace("/metadata/finalizers", json!([]))));
                         (w.target.kind.clone(), w.target.name.clone(), empties)
                     })
                     .collect()

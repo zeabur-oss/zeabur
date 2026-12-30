@@ -118,12 +118,14 @@ fn written_values(body: &WriteBody, values: &mut Vec<String>) {
         | WriteBody::Apply(object)
         | WriteBody::ApplyAs { object, .. } => body_values(object, values),
         WriteBody::JsonPatch(operations) => {
-            for operation in operations.as_array().into_iter().flatten() {
-                let (path, value) = match PatchOperation::deserialize(operation) {
-                    Ok(PatchOperation::Add(op)) => (op.path, op.value),
-                    Ok(PatchOperation::Replace(op)) => (op.path, op.value),
-                    Ok(PatchOperation::Test(op)) => (op.path, op.value),
-                    Ok(_) | Err(_) => continue,
+            for operation in operations {
+                let (path, value) = match operation {
+                    PatchOperation::Add(op) => (&op.path, &op.value),
+                    PatchOperation::Replace(op) => (&op.path, &op.value),
+                    PatchOperation::Test(op) => (&op.path, &op.value),
+                    PatchOperation::Remove(_)
+                    | PatchOperation::Move(_)
+                    | PatchOperation::Copy(_) => continue,
                 };
                 for key in ["data", "stringData"] {
                     let Some(rest) = path
@@ -134,9 +136,9 @@ fn written_values(body: &WriteBody, values: &mut Vec<String>) {
                         continue;
                     };
                     if rest.is_empty() {
-                        map_values(key, &value, values);
+                        map_values(key, value, values);
                     } else if rest.starts_with('/') {
-                        item_values(key, &value, values);
+                        item_values(key, value, values);
                     }
                 }
             }

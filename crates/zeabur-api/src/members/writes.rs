@@ -5,10 +5,11 @@ use std::fmt::Debug;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use json_patch::PatchOperation;
 use kube::Resource;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use utoipa::ToSchema;
 use zeabur_core::crypto::random;
 use zeabur_core::message::Message;
@@ -20,6 +21,7 @@ use zeabur_identity_api::user::{AccountType, User, UserSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ObjectTarget, Preconditions, WriteBody, WriteRequest};
+use zeabur_plan::json::{add, test};
 
 use super::directory::{IdentityKind, Named, Read, read, read_error, request};
 use super::{API_VERSION, EXPIRES_AT_ANNOTATION, EXPIRY_BUCKET_LABEL, USER_LABEL};
@@ -211,19 +213,22 @@ const fn account_type(admin: bool) -> AccountType {
 
 /// The JSON Patch that makes `user` an admin account or a regular one, against the object as
 /// read; `None` when it already is what is asked.
-#[expect(
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
-pub(crate) fn admin_patch(user: &User, admin: bool) -> Option<Value> {
+pub(crate) fn admin_patch(user: &User, admin: bool) -> Option<Vec<PatchOperation>> {
     if (user.spec.account_type == AccountType::Admin) == admin {
         return None;
     }
-    Some(json!([
-        {"op": "test", "path": "/metadata/uid", "value": user.metadata.uid},
-        {"op": "test", "path": "/metadata/resourceVersion", "value": user.metadata.resource_version},
-        {"op": "add", "path": "/spec/accountType", "value": account_type(admin)},
-    ]))
+    Some(vec![
+        test("/metadata/uid", json!(user.metadata.uid)),
+        test(
+            "/metadata/resourceVersion",
+            json!(user.metadata.resource_version),
+        ),
+        add("/spec/accountType", json!(account_type(admin))),
+    ])
+}
+
+pub(crate) const fn is_test(operation: &PatchOperation) -> bool {
+    matches!(operation, PatchOperation::Test(_))
 }
 
 /// A fresh token, `<name>.<secret>`.
@@ -475,7 +480,7 @@ mod tests {
             "spec": {"username": "bob", "groups": ["dev"]}
         }))
         .unwrap();
-        let patch = admin_patch(&user, true).unwrap();
+        let patch = json!(admin_patch(&user, true).unwrap());
         assert_eq!(patch[1]["value"], "7");
         assert_eq!(patch[2]["path"], "/spec/accountType");
         assert_eq!(patch[2]["value"], "Admin");

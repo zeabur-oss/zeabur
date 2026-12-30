@@ -6,13 +6,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
+use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::dns::is_dns_subdomain;
 use zeabur_plan::Write;
-use zeabur_plan::json::{apply_patch, pointer};
+use zeabur_plan::json::{add, pointer, remove, test};
 
 use super::maintenance::{find_node, node_target};
 use crate::error::{ApiError, Problems};
@@ -118,30 +119,29 @@ pub struct NodeLabelsApply {
 }
 
 /// The patch that makes `change` to `current`, every label of the node.
-#[expect(
-    clippy::disallowed_types,
-    reason = "JSON Patch operations are raw JSON"
-)]
-fn patch(current: Option<&BTreeMap<String, String>>, change: &NodeLabelsRequest) -> Vec<Value> {
+fn patch(
+    current: Option<&BTreeMap<String, String>>,
+    change: &NodeLabelsRequest,
+) -> Vec<PatchOperation> {
     let now = |key: &str| current.and_then(|labels| labels.get(key));
     let at = |key: &str| pointer(&["metadata", "labels", key]);
     let removed = change
         .remove
         .iter()
         .filter(|key| now(key).is_some() && !change.set.contains_key(*key))
-        .map(|key| json!({"op": "remove", "path": at(key)}));
+        .map(|key| remove(&at(key)));
     let set = change
         .set
         .iter()
         .filter(|(key, value)| now(key) != Some(*value))
-        .map(|(key, value)| json!({"op": "add", "path": at(key), "value": value}));
-    let changes: Vec<Value> = removed.chain(set).collect();
+        .map(|(key, value)| add(&at(key), json!(value)));
+    let changes: Vec<PatchOperation> = removed.chain(set).collect();
     if changes.is_empty() {
         return changes;
     }
     let first = current.map_or_else(
-        || json!({"op": "add", "path": "/metadata/labels", "value": {}}),
-        |labels| json!({"op": "test", "path": "/metadata/labels", "value": labels}),
+        || add("/metadata/labels", json!({})),
+        |labels| test("/metadata/labels", json!(labels)),
     );
     std::iter::once(first).chain(changes).collect()
 }
@@ -178,16 +178,12 @@ pub(crate) async fn plan(
     if operations.is_empty() {
         return Ok(Json(NodeLabelsPlan { writes: Vec::new() }));
     }
-    let before = json!(node);
-    let after = apply_patch(&before, &operations).ok();
-    Ok(Json(NodeLabelsPlan {
-        writes: vec![ClusterWrite::new(
-            node_target(&name),
-            Write::patch(node.metadata.uid.as_deref(), operations),
-            Some(&before),
-            after.as_ref(),
-        )],
-    }))
+    let mut writes = vec![ClusterWrite::new(
+        node_target(&name),
+        Write::patch(node.metadata.uid.as_deref(), operations),
+    )];
+    writes::review(cluster.as_ref(), &mut writes).await?;
+    Ok(Json(NodeLabelsPlan { writes }))
 }
 
 /// Sends the write of a plan.
@@ -262,13 +258,15 @@ mod tests {
             Some(&node),
             &change(&[("disk", "ssd"), ("a.io/b", "")], &["old", "gone"]),
         );
-        let after = apply_patch(&json!({"metadata": {"labels": node}}), &operations).unwrap();
+        let after =
+            zeabur_plan::json::apply_patch(&json!({"metadata": {"labels": node}}), &operations)
+                .unwrap();
         assert_eq!(
             after["metadata"]["labels"],
             json!({"kubernetes.io/hostname": "vps-1", "disk": "ssd", "a.io/b": "", "rack": "7"})
         );
         let same = patch(Some(&node), &change(&[("disk", "hdd")], &["gone"]));
-        assert_eq!(same, Vec::<Value>::new());
+        assert_eq!(same, []);
     }
 
     #[test]

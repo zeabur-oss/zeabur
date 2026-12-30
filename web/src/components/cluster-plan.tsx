@@ -146,13 +146,8 @@ function Expiry({ left }: { left: number | undefined }) {
 }
 
 /** What `write` does to its object, as a plan line says it. */
-export function writeAction({
-  write,
-  beforeYaml,
-}: Schemas.ClusterWrite): "create" | "patch" | "delete" {
-  if (write.type === "delete") return "delete"
-  if (write.type === "create" || (write.type === "apply" && !beforeYaml)) return "create"
-  return "patch"
+export function writeAction({ write }: Schemas.ClusterWrite): "create" | "patch" | "delete" {
+  return write.type === "create" || write.type === "delete" ? write.type : "patch"
 }
 
 /** `writes` without a change to an object the plan itself adds: to a reader the two are one. */

@@ -27,6 +27,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, WriteRequest,
 };
+use zeabur_plan::json::{replace, test};
 use zeabur_plan::{Change, PlanRequest, PlannedObject, ResumedObject, Target, Write};
 use zeabur_release::{
     Base, Identity, Index, Overlay, ReleaseError as Error, Revision, TYPE, checksum,
@@ -155,7 +156,7 @@ fn secret(id: &Identity, n: u32, encoded: &[u8]) -> (ObjectTarget, Write) {
     let body = json!({"apiVersion":"v1","kind":"Secret","type":TYPE,"immutable":true,
         "metadata":{"namespace":id.project,"name":t.name,"labels":{(OWNER):id.name()}},
         "data":{"release":STANDARD.encode(encoded)}});
-    (t, Write::Create { body })
+    (t, Write::create(body))
 }
 
 /// The write that takes the index from `held` to `index`.
@@ -175,16 +176,14 @@ fn indexed(
         Write::patch(
             held.metadata.uid.as_deref(),
             vec![
-                json!({"op":"test","path":"/metadata/resourceVersion","value":version}),
-                json!({"op":"replace","path":"/data/index","value":value}),
+                test("/metadata/resourceVersion", json!(version)),
+                replace("/data/index", json!(value)),
             ],
         )
     } else {
-        Write::Create {
-            body: json!({"apiVersion":"v1","kind":"ConfigMap",
-                "metadata":{"namespace":id.project,"name":t.name,"labels":{(OWNER):id.name()}},
-                "data":{"index":value}}),
-        }
+        Write::create(json!({"apiVersion":"v1","kind":"ConfigMap",
+            "metadata":{"namespace":id.project,"name":t.name,"labels":{(OWNER):id.name()}},
+            "data":{"index":value}}))
     };
     Ok((t, write))
 }
@@ -246,6 +245,7 @@ async fn tried(
         write,
         change: None,
         warnings: Vec::new(),
+        waits: false,
         raw_before: None,
         fills: Vec::new(),
         after_from_dry_run: false,

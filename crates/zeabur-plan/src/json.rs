@@ -21,9 +21,15 @@
 //! [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
 //! [k8s-ssa-merge]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#merge-strategy
 
+use json_patch::jsonptr::PointerBuf;
+use json_patch::{AddOperation, PatchOperation, RemoveOperation, ReplaceOperation, TestOperation};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+use serde_json::Value;
 
 /// A field of a known shape that is in an object and does not read as its type.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -133,56 +139,49 @@ pub fn pointer(tokens: &[&str]) -> String {
     })
 }
 
+/// `path` as a JSON Pointer. One that does not read as a pointer becomes the name of a field no
+/// object has, so its operation is refused.
+fn at(path: &str) -> PointerBuf {
+    PointerBuf::parse(path).unwrap_or_else(|_| PointerBuf::from_tokens([path]))
+}
+
 /// `{"op": "test", "path": …, "value": …}`.
 #[must_use]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "callers build the value with `json!` in place"
-)]
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn test(path: &str, value: Value) -> Value {
-    json!({"op": "test", "path": path, "value": value})
+pub fn test(path: &str, value: Value) -> PatchOperation {
+    let path = at(path);
+    PatchOperation::Test(TestOperation { path, value })
 }
 
 /// `{"op": "add", "path": …, "value": …}`.
 #[must_use]
 #[expect(
-    clippy::needless_pass_by_value,
-    reason = "callers build the value with `json!` in place"
-)]
-#[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn add(path: &str, value: Value) -> Value {
-    json!({"op": "add", "path": path, "value": value})
+pub fn add(path: &str, value: Value) -> PatchOperation {
+    let path = at(path);
+    PatchOperation::Add(AddOperation { path, value })
 }
 
 /// `{"op": "replace", "path": …, "value": …}`.
 #[must_use]
 #[expect(
-    clippy::needless_pass_by_value,
-    reason = "callers build the value with `json!` in place"
-)]
-#[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn replace(path: &str, value: Value) -> Value {
-    json!({"op": "replace", "path": path, "value": value})
+pub fn replace(path: &str, value: Value) -> PatchOperation {
+    let path = at(path);
+    PatchOperation::Replace(ReplaceOperation { path, value })
 }
 
 /// `{"op": "remove", "path": …}`.
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-pub fn remove(path: &str) -> Value {
-    json!({"op": "remove", "path": path})
+pub fn remove(path: &str) -> PatchOperation {
+    PatchOperation::Remove(RemoveOperation { path: at(path) })
 }
 
 /// Why a patch did not apply.
@@ -197,21 +196,21 @@ pub struct PatchError(String);
 ///
 /// # Errors
 ///
-/// When an operation is malformed, a target is missing or a `test` fails.
+/// When a target is missing or a `test` fails.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, PatchError> {
-    let patch: json_patch::Patch = serde_json::from_value(Value::Array(operations.to_vec()))
-        .map_err(|e| PatchError(e.to_string()))?;
+pub fn apply_patch(document: &Value, operations: &[PatchOperation]) -> Result<Value, PatchError> {
     let mut out = document.clone();
-    json_patch::patch(&mut out, &patch).map_err(|e| PatchError(e.to_string()))?;
+    json_patch::patch(&mut out, operations).map_err(|e| PatchError(e.to_string()))?;
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
