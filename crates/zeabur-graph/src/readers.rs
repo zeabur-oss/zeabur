@@ -285,7 +285,8 @@ mod tests {
                 "postgresql://app:$(PGPASSWORD)@copy-rw.shop.svc:5432/app",
             ),
         ]);
-        assert!(variables(&env, &postgresql(), &[copy]).is_empty());
+        let of_original = variables(&env, &postgresql(), &[copy]);
+        assert_eq!(of_original, Vec::<String>::new());
         let restored = Source {
             address: Some(copy),
             ..postgresql()

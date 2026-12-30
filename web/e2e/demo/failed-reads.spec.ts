@@ -392,7 +392,7 @@ test("a failed project read keeps the project name, Data tabs and the reason Pau
   await sidebar.getByRole("link", { name: "Settings", exact: true }).click()
   await untilCounted(page, () =>
     expect(main).toContainText(
-      "Couldn't read services and databases, so the services can't be paused now.",
+      "Couldn't read services, databases, and object storage, so the services can't be paused now.",
     ),
   )
   await expect(main.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()

@@ -389,6 +389,15 @@ mod tests {
                 "Seaweed/files"
             ]
         );
+        let warnings = plan["warnings"].as_array().unwrap();
+        let said = warnings.iter().any(|w| {
+            w["type"] == "deletesOwned"
+                && w["objects"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"kind": "Bucket", "name": "files-media"}))
+        });
+        assert!(said, "{plan}");
         assert_eq!(
             still_used(&plan),
             [(

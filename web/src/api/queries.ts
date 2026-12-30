@@ -202,6 +202,8 @@ export const projectQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project],
     queryFn: async ({ signal }) => await zeabur.getProject(project, { signal }),
+    // A form that says the read failed also mounts parts that read it, and would load forever.
+    retryOnMount: false,
     select: withoutOwnedJobs,
   })
 

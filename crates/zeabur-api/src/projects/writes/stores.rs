@@ -97,8 +97,17 @@ pub(super) async fn with_parts<'a>(
         if *resource == seaweeds
             && let Some((store, users)) = stores.iter().zip(&readers).find(|(s, _)| s.name == *name)
         {
-            take(&mut changes, request, at, store.parts());
+            let objects = take(&mut changes, request, at, store.parts());
             changes.push((at, change.clone()));
+            if !objects.is_empty() {
+                out.warnings.push(Warning::DeletesOwned {
+                    target: ObjectName {
+                        kind: "Seaweed".to_owned(),
+                        name: name.clone(),
+                    },
+                    objects,
+                });
+            }
             let missing = missing.chain(unknown(store)).collect();
             out.warn(request, "Seaweed", name, users, missing, &store.keys);
         } else if *resource == credentials && listed.has(&seaweedfs::CREDENTIALS, name) {
@@ -134,13 +143,14 @@ pub(super) async fn with_parts<'a>(
 }
 
 /// Adds a deletion of each of `parts`, for the change `at` of `request`, that `request` itself does
-/// not have.
+/// not have, and names those it adds.
 fn take<'a>(
     changes: &mut Vec<(usize, Change)>,
     request: &PlanRequest,
     at: usize,
     parts: impl IntoIterator<Item = &'a ObjectReference>,
-) {
+) -> Vec<ObjectName> {
+    let mut added = Vec::new();
     for part in parts {
         let Some(read) = seaweedfs::MODULE.reads.iter().find(|r| r.kind == part.kind) else {
             continue;
@@ -152,8 +162,13 @@ fn take<'a>(
         };
         if !request.changes.iter().any(same) && !changes.iter().any(|(_, change)| same(change)) {
             changes.push((at, Change::delete(resource, part.name.clone())));
+            added.push(ObjectName {
+                kind: part.kind.clone(),
+                name: part.name.clone(),
+            });
         }
     }
+    added
 }
 
 fn objects(listed: &Listed) -> Vec<Fetched> {

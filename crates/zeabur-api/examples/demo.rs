@@ -2070,6 +2070,11 @@ fn state() -> State {
         .chain(edited_chart())
         .chain(longhorn_install())
         .chain([helm_chart_config_crd()])
+        .map(|mut object| {
+            let version = &mut object.metadata.resource_version;
+            version.get_or_insert_with(|| "1".to_owned());
+            object
+        })
         .collect(),
         // The metrics store where Zeabur's recommendation installs it.
         proxied: BTreeMap::from([(
