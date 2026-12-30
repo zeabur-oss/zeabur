@@ -59,6 +59,10 @@ impl Proxies {
     }
 }
 
+/// How long the name of the target has to resolve. Less than [`DEADLINE`], so that a resolver that
+/// is late is known as the reason.
+const LOOKUP: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// How long a tunnel has to open, with the target's name resolved. Less than [`DEADLINE`], so that
 /// a proxy that is late is known as the reason.
 const TUNNEL: std::time::Duration = std::time::Duration::from_secs(4);
@@ -80,6 +84,22 @@ impl std::fmt::Display for ProxyFailure {
 }
 
 impl std::error::Error for ProxyFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
+/// The name of the target did not resolve.
+#[derive(Debug)]
+pub(crate) struct LookupFailure(io::Error);
+
+impl std::fmt::Display for LookupFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for LookupFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.0.source()
     }
@@ -201,7 +221,7 @@ impl Connector {
         let literal = host.parse::<IpAddr>().ok();
         let mut addresses = match literal {
             Some(ip) => vec![SocketAddr::new(ip, port)],
-            None => (self.resolve)(host.to_owned(), port).await?,
+            None => self.lookup(host, port).await?,
         };
         if let Reach::Public(hosts) = &self.reach {
             addresses.retain(|a| allowed(a.ip()));
@@ -227,6 +247,18 @@ impl Connector {
             )));
         }
         Ok(addresses)
+    }
+
+    /// The addresses of the name `host`.
+    ///
+    /// # Errors
+    ///
+    /// A [`LookupFailure`].
+    async fn lookup(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        tokio::time::timeout(LOOKUP, (self.resolve)(host.to_owned(), port))
+            .await
+            .unwrap_or_else(|_elapsed| Err(late(format!("{host} did not resolve in time"))))
+            .map_err(|error| io::Error::new(error.kind(), LookupFailure(error)))
     }
 
     /// The addresses that `served` names. A name that does not resolve adds none.

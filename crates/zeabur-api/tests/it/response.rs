@@ -300,6 +300,7 @@ mod tests {
     async fn each_reason_for_no_answer_has_its_word() {
         let cluster = cluster(|o| o.ingresses = vec![from(on_registry_test())]);
         for (why, failed) in [
+            (Unanswered::Unresolved, json!("unresolved")),
             (Unanswered::Timeout, json!("timeout")),
             (Unanswered::Refused, json!("refused")),
             (Unanswered::Certificate, json!("certificate")),

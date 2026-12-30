@@ -353,7 +353,7 @@ const refuseCopies = (page: Page) =>
 test("a copy the browser refuses shows its text selected", async ({ page }) => {
   await refuseCopies(page)
   await page.goto("/projects/shop/services/Deployment/web")
-  await page.getByRole("button", { name: "More" }).last().click()
+  await page.locator("main").getByRole("button", { name: "More", exact: true }).click()
   await page.getByRole("menuitem", { name: "Copy name for kubectl" }).click()
   const field = page.getByRole("textbox", { name: "Text to copy" })
   await expect(field).toHaveValue("deployment/web")

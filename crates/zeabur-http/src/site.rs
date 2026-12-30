@@ -12,7 +12,7 @@ use http::{Request, Uri};
 use http_body_util::Full;
 use tokio::time::Instant;
 
-use crate::connect::{ProxyFailure, Resolver};
+use crate::connect::{LookupFailure, ProxyFailure, Resolver};
 use crate::{Connector, DEADLINE, IDLE, Proxies, Reach, connector_with, pooled};
 
 /// How a site answered. What it said is not here: the site writes that.
@@ -29,6 +29,8 @@ pub struct Answered {
 pub enum Unanswered {
     /// Nothing was sent: Zeabur does not connect to its addresses.
     NotAllowed,
+    /// Its name did not resolve, so nothing was sent.
+    Unresolved,
     /// The proxy did not open a tunnel, so nothing was sent.
     Proxy,
     /// No answer within [`DEADLINE`].
@@ -37,7 +39,7 @@ pub enum Unanswered {
     Refused,
     /// Its certificate is not trusted, or is not for its name.
     Certificate,
-    /// Another failure, such as a name that does not resolve.
+    /// Another failure, such as an answer that is not HTTP.
     Other,
 }
 
@@ -114,6 +116,12 @@ fn why_io(error: &io::Error) -> Unanswered {
         .is_some()
     {
         return Unanswered::Proxy;
+    }
+    if inner
+        .and_then(|inner| inner.downcast_ref::<LookupFailure>())
+        .is_some()
+    {
+        return Unanswered::Unresolved;
     }
     if matches!(
         inner.and_then(|inner| inner.downcast_ref::<rustls::Error>()),

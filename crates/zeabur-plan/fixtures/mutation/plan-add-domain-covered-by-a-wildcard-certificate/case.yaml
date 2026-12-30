@@ -1,0 +1,9 @@
+description: "A new hostname that a wildcard in the Ingress's tls covers is served over HTTPS with that certificate, so the plan does not say that it is HTTP only."
+operation: mutation.plan
+params:
+  clusterIssuer: letsencrypt
+  request:
+    changes:
+      - op: addDomain
+        workload: {kind: Deployment, name: web}
+        hostname: www.example.test
