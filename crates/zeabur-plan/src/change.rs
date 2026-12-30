@@ -1759,16 +1759,17 @@ pub enum Write {
         #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
         operations: Vec<RawObject>,
     },
-    /// An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
-    /// it tests no value, so the last write to a key wins.
+    /// An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading its values.
+    /// The body of one for an object that was read names its `metadata.resourceVersion`, so an
+    /// object changed since the plan is refused with `409 Conflict`.
     #[serde(rename_all = "camelCase")]
     MergePatch {
         /// The `metadata.uid` of the object as read; absent when an earlier write of the plan
         /// makes the object.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uid: Option<String>,
-        /// The patch: `stringData` for the keys the apply fills in, and the labels and
-        /// annotations it sets.
+        /// The patch: `stringData` for the keys the apply fills in, the labels and annotations
+        /// it sets, and the `resourceVersion` of the object as read.
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
         body: RawObject,
     },
@@ -1787,7 +1788,7 @@ pub enum Write {
     /// A server-side apply of an object that exists, as `field_manager`. A field another manager
     /// owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
     /// `take` lists it: then the apply is forced, and the apply checks first that every conflict is
-    /// listed.
+    /// listed with the value the plan showed.
     ///
     /// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
     #[serde(rename_all = "camelCase")]
@@ -1802,9 +1803,9 @@ pub enum Write {
         /// The field manager; `zeabur` when left out.
         #[serde(default, skip_serializing_if = "FieldManager::is_zeabur")]
         field_manager: FieldManager,
-        /// The fields this write takes over from other managers, as a conflict names them.
+        /// The fields this write takes over from other managers, with the value each had.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        take: Vec<String>,
+        take: Vec<FieldConflict>,
     },
     /// An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
     /// container. Its first operation tests `metadata.uid`, so a pod replaced since the plan
