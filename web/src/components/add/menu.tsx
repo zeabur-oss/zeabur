@@ -133,6 +133,11 @@ function gitChoice(gate: Gate, needs: ReturnType<typeof gitNeeds>): AddChoices["
   return { open: false, gate, ...needs }
 }
 
+const unreadChoices = (
+  error: Error | undefined,
+  operators: UnreadChoices["operators"],
+): UnreadChoices | undefined => (error || operators.length > 0 ? { error, operators } : undefined)
+
 /** What the person can deploy in the project: a kind the person's role cannot add is closed, one unknown
  * is offered and the plan's dry run decides. */
 export function useAddChoices(project: string | undefined): AddChoices | undefined {
@@ -144,9 +149,7 @@ export function useAddChoices(project: string | undefined): AddChoices | undefin
   const open = useOpenAdd()
   if (!project || creatable.state === "loading") return undefined
   const yaml = creatable.state === "failed" || creatable.data.items.some((k) => !k.access.denied)
-  const error = databases.unread ?? store.unread
-  const { operators } = databases
-  const unread = error || operators.length > 0 ? { error, operators } : undefined
+  const unread = unreadChoices(databases.unread ?? store.unread, databases.operators)
   const nothingElse = databases.choices.length === 0 && !store.choice && !unread && !yaml
   return {
     open,
