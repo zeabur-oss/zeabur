@@ -82,14 +82,17 @@ fn reason(error: &serde_json::Error) -> String {
     };
     let sent = ["invalid type: ", "invalid value: "]
         .iter()
-        .find_map(|kind| text.find(kind));
-    match (sent, text.rsplit_once(", expected ")) {
-        (Some(at), Some((_, expected))) => format!("{}expected {expected}", &text[..at]),
-        (Some(at), None) => format!("{}wrong value", &text[..at]),
-        (None, _) => match text.split_once(", expected one of") {
-            Some((variant, _)) if variant.starts_with("unknown variant") => variant.to_owned(),
-            Some(_) | None => text.to_owned(),
-        },
+        .find_map(|kind| text.split_once(kind));
+    if let Some((before, sent)) = sent {
+        let expected = sent.rsplit_once(", expected ");
+        return expected.map_or_else(
+            || format!("{before}wrong value"),
+            |(_, expected)| format!("{before}expected {expected}"),
+        );
+    }
+    match text.split_once(", expected one of") {
+        Some((variant, _)) if variant.starts_with("unknown variant") => variant.to_owned(),
+        Some(_) | None => text.to_owned(),
     }
 }
 
