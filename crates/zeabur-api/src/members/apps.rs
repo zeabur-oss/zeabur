@@ -13,6 +13,7 @@ use utoipa::ToSchema;
 use zeabur_core::crypto::random_token;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_graph::manifest::HIDDEN;
 use zeabur_identity_api::client::{
     ClientType, GrantType, MAX_DISPLAY_NAME, MAX_REDIRECT_URIS, OAuthClient, OAuthClientSpec,
 };
@@ -22,9 +23,9 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::status::FIELD_VALUE_INVALID;
 use zeabur_model::{Status, StatusCause};
-use zeabur_plan::Write;
 use zeabur_plan::json::{add, remove, test};
 use zeabur_plan::members::{AppKind, MemberChange};
+use zeabur_plan::{FILLED_AT_APPLY, Write};
 
 use super::directory::{IdentityKind, Named, Read, read, read_error, setup_links};
 use super::handlers::not_installed;
@@ -574,6 +575,18 @@ fn patches_only(write: &ClusterWrite, paths: &[&str]) -> bool {
         let changes = matches!(op, PatchOperation::Add(_) | PatchOperation::Remove(_));
         is_test(op) || (changes && paths.contains(&op.path().as_str()))
     }))
+}
+
+/// Says in the YAML of a reviewed `change` that the app gets a new secret: the old hash and the new
+/// one are both hidden, so the two would look the same.
+pub(crate) fn name_new_secret(change: &MemberChange, writes: &mut [ClusterWrite]) {
+    let (MemberChange::ConnectApp { .. } | MemberChange::ReplaceAppSecret { .. }) = change else {
+        return;
+    };
+    let hash = |value: &str| format!("secretHash: {value}");
+    for yaml in writes.iter_mut().filter_map(|w| w.after_yaml.as_mut()) {
+        *yaml = yaml.replace(&hash(HIDDEN), &hash(FILLED_AT_APPLY));
+    }
 }
 
 /// Puts the hash of a new secret in the write that waits for one. Returns what to enter in the

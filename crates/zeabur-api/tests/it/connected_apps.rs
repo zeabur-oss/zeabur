@@ -230,6 +230,9 @@ pub(crate) mod tests {
         let (planned, applied) = change(&cluster, wanted.clone()).await;
         let secret = applied["app"]["secret"].as_str().unwrap();
         assert!(!planned.to_string().contains(secret));
+        // The old secret and the new one are hidden, and the review still shows a change.
+        let write = &planned["writes"][0];
+        assert_ne!(write["beforeYaml"], write["afterYaml"]);
         let stored = spec(&cluster, "grafana-8f3a1c2b").unwrap();
         assert_eq!(stored["secretHash"], hash(secret));
 

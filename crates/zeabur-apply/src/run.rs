@@ -12,7 +12,7 @@
 //! Only the real MongoDB restore waits for the operator to see the new database. Its controllers
 //! share a cache, and [`updateStatus`] writes `observedGeneration` after the first reconciliation.
 //!
-//! [`review()`]: crate::review
+//! [`review()`]: crate::review()
 //! [`updateStatus`]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/controller/perconaservermongodb/status.go#L309
 //!
 //! An apply is not one transaction: kube-apiserver has none across objects. A refusal that is new

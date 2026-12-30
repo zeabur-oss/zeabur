@@ -864,6 +864,7 @@ pub(crate) async fn plan(
     for write in writes.iter_mut().filter(|w| holds_credential(&w.target)) {
         write.before_yaml = None;
     }
+    apps::name_new_secret(&change, writes);
     Ok(Json(MemberPlan {
         writes: computed.writes,
         link: computed.link,

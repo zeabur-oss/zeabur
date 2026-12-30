@@ -2502,10 +2502,12 @@ fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
     }
     let mut object = body.clone();
     if let Some(metadata) = object.get_mut("metadata").and_then(Value::as_object_mut) {
-        metadata.insert(
-            "namespace".to_owned(),
-            Value::String(target.namespace.clone()),
-        );
+        if !target.namespace.is_empty() {
+            metadata.insert(
+                "namespace".to_owned(),
+                Value::String(target.namespace.clone()),
+            );
+        }
         if GENERATION_KINDS.contains(&target.kind.as_str()) {
             metadata.insert("generation".to_owned(), Value::from(1));
         }
