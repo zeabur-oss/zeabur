@@ -270,7 +270,7 @@ mod tests {
         }))
     }
 
-    fn deployment(name: &str, container: Value) -> Deployment {
+    fn deployment(name: &str, container: &Value) -> Deployment {
         let mut fields = json!({"name": "app", "image": "example/app:1"});
         fields
             .as_object_mut()
@@ -312,15 +312,15 @@ mod tests {
         with_services(
             &cluster,
             vec![
-                deployment("api", key("S3_ACCESS_KEY_ID", "files-app")),
+                deployment("api", &key("S3_ACCESS_KEY_ID", "files-app")),
                 deployment(
                     "imports",
-                    json!({"envFrom": [{"secretRef": {"name": "files-cdn"}}]}),
+                    &json!({"envFrom": [{"secretRef": {"name": "files-cdn"}}]}),
                 ),
-                deployment("other", key("TOKEN", "other")),
+                deployment("other", &key("TOKEN", "other")),
                 deployment(
                     "public",
-                    json!({"env": [{"name": "ASSETS", "value": "http://files-s3.lab.svc:8333"}]}),
+                    &json!({"env": [{"name": "ASSETS", "value": "http://files-s3.lab.svc:8333"}]}),
                 ),
             ],
         );
