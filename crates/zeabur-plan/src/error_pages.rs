@@ -59,7 +59,6 @@ use crate::rules::route_name;
 /// The prefix of the Traefik annotations on an Ingress that set up its router.
 const ROUTER_PREFIX: &str = "traefik.ingress.kubernetes.io/router.";
 const PRIORITY: &str = "traefik.ingress.kubernetes.io/router.priority";
-const NAME_MAX: usize = 253;
 
 /// The largest page, so that the ConfigMap stays far below its limit of 1 MiB.
 const PAGE_MAX: usize = 64 * 1024;
@@ -374,9 +373,8 @@ impl Planner<'_> {
         })?;
         let services = crate::route::ingress_services(object)?;
         let workload = self.behind(&services).into_iter().next();
-        let mut name = route_name(workload.as_ref().map_or(ingress, |w| &w.name), hostname);
-        name.truncate(NAME_MAX - SUFFIX.len());
-        name.push_str(SUFFIX);
+        let base = route_name(workload.as_ref().map_or(ingress, |w| &w.name), hostname);
+        let name = self.free_route_name(&base, SUFFIX);
         let mut annotations: BTreeMap<String, String> = meta
             .annotations
             .iter()

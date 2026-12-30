@@ -92,6 +92,7 @@ export function useDomainStates(
     setChecking(undefined)
     setChecked({ host, read: !isError })
   }
+  const checkedOf = (host?: string) => (checked?.host === host ? checked : undefined)
   return {
     trace,
     choose: setChosen,
@@ -105,7 +106,7 @@ export function useDomainStates(
         uptime: host === undefined ? undefined : uptimeOf(host),
         ingressRecords: trace.data?.ingressRecords,
         loading: trace.isPending,
-        checked: host !== undefined && checked?.host === host ? checked : undefined,
+        checked: checkedOf(host),
         checking: host !== undefined && checking === host,
         onCheck: (name: string) => void check(name),
         dnsOpen: host !== undefined && open === host,

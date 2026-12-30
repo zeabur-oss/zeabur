@@ -103,10 +103,11 @@ impl<'a> Planner<'a> {
             workload.as_ref().map_or(fallback, |w| w.name.as_str()),
             hostname,
         );
-        self.free_route_name(&base)
+        self.free_route_name(&base, "")
     }
 
-    fn free_route_name(&self, base: &str) -> String {
+    /// [`free_name`] among the names of the routes, those that the plan writes included.
+    pub(crate) fn free_route_name(&self, base: &str, suffix: &str) -> String {
         let mut taken: BTreeSet<&str> = self
             .input
             .snapshot
@@ -121,7 +122,7 @@ impl<'a> Planner<'a> {
                 .filter(|w| matches!(w.target.kind.as_str(), "Ingress" | "HTTPRoute"))
                 .map(|w| w.target.name.as_str()),
         );
-        free_name(base, "", |name| taken.contains(name))
+        free_name(base, suffix, |name| taken.contains(name))
     }
 
     /// The workloads behind Services `services`.
@@ -219,7 +220,7 @@ impl<'a> Planner<'a> {
             certificate,
         };
         let new = NewRoute {
-            name: &self.free_route_name(&route_name(&reference.name, &hostname)),
+            name: &self.free_route_name(&route_name(&reference.name, &hostname), ""),
             workload: &reference.name,
             service: &service,
             port: port.unwrap_or(80),
