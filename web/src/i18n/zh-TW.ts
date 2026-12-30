@@ -1309,6 +1309,8 @@ export const zhTW: Messages = {
   "numbers.notReached": "無法從叢集連線",
   "numbers.fromCluster": (url) =>
     `無法從叢集連線到 ${url}，所以沒有回應時間。有些叢集無法連線到自己的公開位址。`,
+  "numbers.unresolved": (host) =>
+    `叢集查不到 ${host} 的 IP 位址，所以沒有回應時間。請檢查網域的 DNS 紀錄和叢集的 DNS。`,
   "numbers.unread": "無法讀取",
   "numbers.storeFailed": "指標儲存服務沒有回應",
   "numbers.usageFailed": "metrics-server 沒有回應",

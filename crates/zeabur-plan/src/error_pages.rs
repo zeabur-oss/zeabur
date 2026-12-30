@@ -199,6 +199,7 @@ impl Planner<'_> {
     /// The project's page server: the one Service labelled [`PAGE_SERVER_LABEL`], in the project
     /// or among the objects this plan creates.
     pub(crate) fn page_server(&self) -> Result<PageServer, PlanError> {
+        self.refuse_unread("services", "it cannot find the page server")?;
         let requested: Vec<Service> = self
             .requested
             .iter()

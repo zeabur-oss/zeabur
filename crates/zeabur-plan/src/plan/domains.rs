@@ -13,6 +13,7 @@ use crate::change::{
     AddDomainChange, CertificateSource, GatewayParent, HttpOnlyReason, ObjectName, RouteKind,
     RouteRef, Warning,
 };
+use crate::checks::ResourceRef;
 use crate::error_pages::shows_maintenance;
 use crate::json::{add, meta_of, pointer};
 use crate::route_backend::{Feature, NewHost, NewRoute, backend, unsupported};
@@ -56,6 +57,23 @@ impl<'a> Planner<'a> {
                 names.join(", ")
             ),
         ))
+    }
+
+    /// Refuses when the project's `resource` was not read, so that `effect` follows: what was not
+    /// read is not absent.
+    pub(crate) fn refuse_unread(&self, resource: &str, effect: &str) -> Result<(), PlanError> {
+        let unread = self.input.reads.unreadable.iter();
+        let mut of = unread.filter(|status| status.resource() == resource);
+        of.next().map_or(Ok(()), |status| {
+            Err(error(
+                ErrorKind::Unavailable,
+                "unread",
+                format!(
+                    "Zeabur could not read the project's {resource}, so {effect}. {}",
+                    status.message
+                ),
+            ))
+        })
     }
 
     fn hostname_in_use(&self, hostname: &str) -> bool {
@@ -492,6 +510,13 @@ impl<'a> Planner<'a> {
         &self,
         route: &RouteRef,
     ) -> Result<(Value, ObjectMeta, BTreeSet<String>), PlanError> {
+        let ResourceRef {
+            group, resource, ..
+        } = route.kind.resource();
+        self.refuse_unread(
+            &format!("{resource}.{group}"),
+            &format!("it cannot change {}", route.name),
+        )?;
         let named = |meta: &ObjectMeta| meta.name.as_deref() == Some(route.name.as_str());
         let object = match route.kind {
             RouteKind::Ingress => self

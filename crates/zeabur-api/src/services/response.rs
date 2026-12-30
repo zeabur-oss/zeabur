@@ -76,13 +76,15 @@ pub struct SiteResponse {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SiteFailure {
+    /// The host did not resolve where Zeabur runs.
+    Unresolved,
     /// No answer within 5 seconds.
     Timeout,
     /// The connection was refused.
     Refused,
     /// The certificate is not trusted, or is not for this host.
     Certificate,
-    /// Another failure, such as a name that does not resolve.
+    /// Another failure, such as an answer that is not HTTP.
     Other,
 }
 
@@ -171,6 +173,7 @@ fn no_address(document: &ProjectDocument, name: &str) -> Problem {
 const fn failure(why: Unanswered, scheme_known: bool) -> Option<SiteFailure> {
     match why {
         Unanswered::NotAllowed | Unanswered::Proxy => None,
+        Unanswered::Unresolved => Some(SiteFailure::Unresolved),
         Unanswered::Certificate => Some(SiteFailure::Certificate),
         Unanswered::Timeout | Unanswered::Refused | Unanswered::Other if !scheme_known => None,
         Unanswered::Timeout => Some(SiteFailure::Timeout),

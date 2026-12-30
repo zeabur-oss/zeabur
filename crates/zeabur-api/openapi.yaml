@@ -30878,6 +30878,7 @@ components:
       type: string
       description: Why a site did not answer.
       enum:
+      - unresolved
       - timeout
       - refused
       - certificate
