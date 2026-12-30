@@ -37,12 +37,12 @@ use k8s_openapi::api::networking::v1::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use zeabur_model::Message;
 use zeabur_model::adapters::error_pages::{
     MAINTENANCE_PORT, PAGE_SERVER_LABEL, PAGES_PORT, PageServer, is_page_server, page_server,
 };
 use zeabur_model::adapters::traefik;
 use zeabur_model::http_route::{HttpRoute, maintenance_backend};
+use zeabur_model::{Message, tls_entry};
 
 use crate::access::{middleware_resource, owner_of};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
@@ -393,15 +393,12 @@ impl Planner<'_> {
         );
         let source: Ingress = crate::route::read_ingress(object)?;
         let source = source.spec.unwrap_or_default();
-        let tls = source
-            .tls
-            .into_iter()
-            .flatten()
-            .find(|t| t.hosts.iter().flatten().any(|h| h == hostname))
-            .map(|t| IngressTLS {
+        let tls = tls_entry(source.tls.as_deref().unwrap_or_default(), hostname).map(|(_, t)| {
+            IngressTLS {
                 hosts: Some(vec![hostname.to_owned()]),
-                secret_name: t.secret_name,
-            });
+                secret_name: t.secret_name.clone(),
+            }
+        });
         let rule = IngressRule {
             host: Some(hostname.to_owned()),
             http: Some(HTTPIngressRuleValue {

@@ -4,7 +4,7 @@ use k8s_openapi::api::networking::v1::{Ingress, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
 use zeabur_graph::maintenance_of;
-use zeabur_model::{HttpRouteExt, ParentKey, WorkloadRef, http_route as httproutes};
+use zeabur_model::{HttpRouteExt, ParentKey, WorkloadRef, http_route as httproutes, tls_entry};
 
 use super::{ErrorKind, PlanError, Planner, error, route_json, to_json};
 use crate::access::redirect_rule;
@@ -16,7 +16,7 @@ use crate::change::{
 use crate::error_pages::shows_maintenance;
 use crate::json::{add, meta_of, pointer};
 use crate::route_backend::{Feature, NewHost, NewRoute, backend, unsupported};
-use crate::rules::{route_name, validate_hostname};
+use crate::rules::{free_name, route_name, validate_hostname};
 
 fn listener_mismatch(gateways: &str, hostname: &str) -> PlanError {
     error(
@@ -85,6 +85,10 @@ impl<'a> Planner<'a> {
             workload.as_ref().map_or(fallback, |w| w.name.as_str()),
             hostname,
         );
+        self.free_route_name(&base)
+    }
+
+    fn free_route_name(&self, base: &str) -> String {
         let mut taken: BTreeSet<&str> = self
             .input
             .snapshot
@@ -99,17 +103,7 @@ impl<'a> Planner<'a> {
                 .filter(|w| matches!(w.target.kind.as_str(), "Ingress" | "HTTPRoute"))
                 .map(|w| w.target.name.as_str()),
         );
-        let mut name = base.clone();
-        let mut number: usize = 2;
-        while taken.contains(name.as_str()) {
-            let suffix = format!("-{number}");
-            name.clone_from(&base);
-            name.truncate(253 - suffix.len());
-            name.truncate(name.trim_end_matches(['.', '-']).len());
-            name.push_str(&suffix);
-            number += 1;
-        }
-        name
+        free_name(base, "", |name| taken.contains(name))
     }
 
     /// The workloads behind Services `services`.
@@ -207,7 +201,7 @@ impl<'a> Planner<'a> {
             certificate,
         };
         let new = NewRoute {
-            name: &route_name(&reference.name, &hostname),
+            name: &self.free_route_name(&route_name(&reference.name, &hostname)),
             workload: &reference.name,
             service: &service,
             port: port.unwrap_or(80),
@@ -427,6 +421,9 @@ impl<'a> Planner<'a> {
             .cloned();
         let tls = tls_of(current)?;
         let mut operations = Vec::new();
+        if named.is_none() && tls_entry(&tls, hostname).is_some() {
+            return Ok(operations);
+        }
         let unfit = named
             .as_deref()
             .or(self.input.settings.cluster_issuer)

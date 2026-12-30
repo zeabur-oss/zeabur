@@ -349,13 +349,7 @@ impl Entrance {
                 served: ingresses
                     .find(|i| i.metadata.name.as_ref() == name)
                     .map_or_default(load_balancer),
-                https: Some(
-                    address
-                        .route
-                        .tls_hosts
-                        .iter()
-                        .any(|h| covers(h, address.host)),
-                ),
+                https: Some(address.route.tls_hosts.iter().any(|h| h == address.host)),
             };
         }
         let mut routes = read.http_routes.iter();
@@ -422,14 +416,4 @@ fn load_balancer(ingress: &Ingress) -> Vec<String> {
         .flatten()
         .flat_map(|entry| entry.ip.iter().chain(&entry.hostname).cloned())
         .collect()
-}
-
-/// Whether `pattern`, a host of an Ingress's `tls`, is `host` or a wildcard that covers it. The
-/// wildcard stands for one label.
-fn covers(pattern: &str, host: &str) -> bool {
-    pattern == host
-        || pattern
-            .strip_prefix("*.")
-            .zip(host.split_once('.'))
-            .is_some_and(|(suffix, (_, rest))| suffix == rest)
 }
