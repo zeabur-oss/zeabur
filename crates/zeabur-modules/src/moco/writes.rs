@@ -13,7 +13,7 @@ use super::crd::{
     BackupPolicy, BackupPolicySpec, BucketConfig, ClaimResources, ClaimSpec, EnvFromSource,
     Ephemeral, EphemeralClaim, JobConfig, SecretRef, WorkVolume,
 };
-use crate::changes::{Changes, created};
+use crate::changes::{Changes, Edit, created};
 use crate::database_backups::{
     KeysSecret, Names, Target, key_changes, own_schedule, split_destination, write,
 };
@@ -357,6 +357,34 @@ pub(crate) fn restored(
             database(source, metadata, &spec)?,
         ],
         kept: app.into_iter().collect(),
+    })
+}
+
+/// The `mysqld` container.
+fn server(spec: &mut ClusterEdit) -> Option<&mut ContainerEdit> {
+    let containers = spec
+        .pod_template
+        .as_mut()?
+        .spec
+        .as_mut()?
+        .containers
+        .as_mut()?;
+    containers
+        .iter_mut()
+        .find(|c| c.name.as_deref() == Some("mysqld"))
+}
+
+/// The server image that `object` runs.
+pub(crate) fn image(object: &Json) -> Option<String> {
+    server(&mut spec_of(object).ok()?)?.image.take()
+}
+
+/// `database` with the server image `image`.
+pub(crate) fn set_image(database: &Database, image: &str) -> Edit {
+    database.edit(|spec| {
+        if let Some(server) = server(spec) {
+            server.image = Some(image.to_owned());
+        }
     })
 }
 

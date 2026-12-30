@@ -1,0 +1,6 @@
+description: 'mariadb-operator: a scheduled Backup; a restore bootstraps from the bucket.'
+operation: modules.databaseChanges
+params:
+  namespace: shop
+  regionSaved: true
+  restoreFrom: '2026-10-29T03:00:00Z'

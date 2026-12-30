@@ -162,6 +162,19 @@ pub struct DatabaseProvider {
     pub restore: Option<Restore>,
     /// Gives a database another shape.
     pub resize: Option<Resize>,
+    /// The server image Zeabur upgrades; none when the operator chooses it.
+    pub server: Option<ServerImage>,
+}
+
+/// The server image of an operator's databases, which follows the catalog's.
+#[derive(Debug, Clone, Copy)]
+pub struct ServerImage {
+    /// The catalog template whose image it follows.
+    pub template: &'static str,
+    /// The image that a database's object runs.
+    pub of: fn(&StoredJson) -> Option<String>,
+    /// Gives a database an image.
+    pub set: fn(&Database, &str) -> Edit,
 }
 
 /// The edit that gives a database a shape; none when it has it.
@@ -251,6 +264,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
                 crate::cloudnative_pg::writes::reshape(spec, s.members, s.resources, s.storage);
             })
         }),
+        server: None,
     },
     DatabaseProvider {
         module: &crate::percona_mongodb::MODULE,
@@ -284,6 +298,11 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
                 );
             })
         }),
+        server: Some(ServerImage {
+            template: "mongodb",
+            of: crate::percona_mongodb::writes::image,
+            set: crate::percona_mongodb::writes::set_image,
+        }),
     },
     DatabaseProvider {
         module: &crate::mongodb_kubernetes::MODULE,
@@ -296,6 +315,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         backups: None,
         restore: None,
         resize: None,
+        server: None,
     },
     DatabaseProvider {
         module: &crate::moco::MODULE,
@@ -324,6 +344,11 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             database
                 .edit(|spec| crate::moco::writes::reshape(spec, s.members, s.resources, s.storage))
         }),
+        server: Some(ServerImage {
+            template: "mysql",
+            of: crate::moco::writes::image,
+            set: crate::moco::writes::set_image,
+        }),
     },
     DatabaseProvider {
         module: &crate::mariadb_operator::MODULE,
@@ -348,6 +373,11 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
                 crate::mariadb_operator::writes::reshape(spec, s.members, s.resources, s.storage);
             })
         }),
+        server: Some(ServerImage {
+            template: "mariadb",
+            of: crate::mariadb_operator::writes::image,
+            set: crate::mariadb_operator::writes::set_image,
+        }),
     },
     DatabaseProvider {
         module: &crate::dragonfly::MODULE,
@@ -360,6 +390,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         backups: None,
         restore: None,
         resize: Some(crate::dragonfly::writes::resized),
+        server: None,
     },
 ];
 

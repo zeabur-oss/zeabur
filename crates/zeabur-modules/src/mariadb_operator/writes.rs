@@ -14,7 +14,7 @@ use super::crd::{
     SqlJobSpec, Tls,
 };
 use crate::backups::{Location, Recorded};
-use crate::changes::{Changes, NoChange, created, write_object};
+use crate::changes::{Changes, Edit, NoChange, created, write_object};
 use crate::database_backups::{KeysSecret, Names, Target, key_changes, split_destination, write};
 use crate::database_restore::{Copy, KeptSecret, Start, database, made_for, own_account};
 use crate::databases::{Database, labelled};
@@ -532,6 +532,16 @@ pub(crate) fn restored(
         objects.push(serde_json::to_value(job)?);
     }
     Ok(Copy { objects, kept })
+}
+
+/// The server image that `object` runs.
+pub(crate) fn image(object: &Json) -> Option<String> {
+    spec_of::<ClusterEdit>(object).ok()?.image
+}
+
+/// `database` with the server image `image`.
+pub(crate) fn set_image(database: &Database, image: &str) -> Edit {
+    database.edit(|spec: &mut ClusterEdit| spec.image = Some(image.to_owned()))
 }
 
 #[cfg(test)]

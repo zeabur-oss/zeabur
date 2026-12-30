@@ -23,7 +23,6 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target, Unread};
-use zeabur_modules::databases::Engine;
 use zeabur_modules::{Module, Reading};
 
 use crate::cluster::backups::Velero;
@@ -355,9 +354,7 @@ async fn gather(
             .push(provider(catalogue, &cloudnative_pg::MODULE, state));
     }
     let other = databases::read_found(cluster, catalogue, project, |p| {
-        p.engine != Engine::Dragonfly
-            && !p.unmanaged
-            && p.module.id != zeabur_modules::cloudnative_pg::MODULE.id
+        p.backups.is_some() && p.module.id != zeabur_modules::cloudnative_pg::MODULE.id
     })
     .await?;
     g.unreadable.extend(other.errors);

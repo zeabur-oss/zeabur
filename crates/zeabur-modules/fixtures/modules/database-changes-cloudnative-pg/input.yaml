@@ -1,0 +1,48 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: shop
+  uid: u-pg
+spec:
+  instances: 1
+  storage:
+    size: 10Gi
+  plugins:
+  - name: barman-cloud.cloudnative-pg.io
+    enabled: true
+    isWALArchiver: true
+    parameters:
+      barmanObjectName: pg-backups
+      serverName: pg
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pg-backups
+  namespace: shop
+spec:
+  retentionPolicy: 7d
+  configuration:
+    destinationPath: s3://backups/pg
+    endpointURL: https://s3.test
+    s3Credentials:
+      accessKeyId:
+        name: pg-backups-s3
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: pg-backups-s3
+        key: ACCESS_SECRET_KEY
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-scheduled
+  namespace: shop
+spec:
+  schedule: 0 0 3 * * *
+  cluster:
+    name: pg
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

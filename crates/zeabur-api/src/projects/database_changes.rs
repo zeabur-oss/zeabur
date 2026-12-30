@@ -26,7 +26,7 @@ use zeabur_modules::database_backups::{
 };
 use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Shape, check_storage};
 use zeabur_modules::merge_patch::Json as Value;
-use zeabur_modules::{mariadb_operator, moco, percona_mongodb};
+use zeabur_modules::percona_mongodb;
 use zeabur_plan::{Change, Draft, ResourceRef};
 
 use super::backups::{BackupKeys, backup_name};
@@ -394,27 +394,10 @@ pub(crate) async fn update(
         .get(&engine)
         .filter(|p| p.version == form.version && p.updates(&database))
         .ok_or_else(unavailable)?;
-    let edit = match engine {
-        Engine::Mysql => database.edit(|spec: &mut moco::writes::ClusterEdit| {
-            if let Some(server) = spec
-                .pod_template
-                .as_mut()
-                .and_then(|p| p.spec.as_mut())
-                .and_then(|s| s.containers.as_mut())
-                .and_then(|cs| cs.iter_mut().find(|c| c.name.as_deref() == Some("mysqld")))
-            {
-                server.image = Some(patch.image.clone());
-            }
-        }),
-        Engine::Mariadb => database.edit(|spec: &mut mariadb_operator::writes::ClusterEdit| {
-            spec.image = Some(patch.image.clone());
-        }),
-        Engine::Mongodb => database.edit(|spec: &mut percona_mongodb::writes::ClusterEdit| {
-            spec.image = Some(patch.image.clone().into());
-        }),
-        Engine::Postgresql | Engine::Dragonfly => return Err(unavailable()),
-    }?
-    .ok_or_else(unavailable)?;
+    let server = DatabaseProvider::managed(engine)
+        .and_then(|p| p.server.as_ref())
+        .ok_or_else(unavailable)?;
+    let edit = (server.set)(&database, &patch.image)?.ok_or_else(unavailable)?;
     Ok(Json(Draft::of(vec![edit])))
 }
 

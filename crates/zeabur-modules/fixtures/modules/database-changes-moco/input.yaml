@@ -1,0 +1,54 @@
+apiVersion: moco.cybozu.com/v1beta2
+kind: MySQLCluster
+metadata:
+  name: mysql
+  namespace: shop
+  uid: u-mysql
+spec:
+  replicas: 1
+  podTemplate:
+    spec:
+      containers:
+      - name: mysqld
+        image: m:8.4.10
+  volumeClaimTemplates:
+  - metadata:
+      name: mysql-data
+    spec:
+      resources:
+        requests:
+          storage: 5Gi
+  backupPolicyName: mysql-backups
+---
+apiVersion: moco.cybozu.com/v1beta2
+kind: BackupPolicy
+metadata:
+  labels:
+    zeabur.com/database: mysql
+  name: mysql-backups
+  namespace: shop
+spec:
+  concurrencyPolicy: Forbid
+  jobConfig:
+    bucketConfig:
+      bucketName: backups
+      endpointURL: https://s3.test
+      usePathStyle: true
+    cpu: 500m
+    envFrom:
+    - secretRef:
+        name: mysql-backups-s3
+    memory: 1Gi
+    serviceAccountName: mysql-backup
+    threads: 2
+    workVolume:
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes:
+            - ReadWriteOnce
+            resources:
+              requests:
+                storage: 5Gi
+  schedule: 0 3 * * *
+  timeZone: Etc/UTC

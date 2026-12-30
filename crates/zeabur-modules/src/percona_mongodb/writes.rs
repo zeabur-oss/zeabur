@@ -10,7 +10,7 @@ use super::crd::{
     Retention, S3, Storage, Task,
 };
 use crate::backups::Recorded;
-use crate::changes::{Changes, NoChange, created};
+use crate::changes::{Changes, Edit, NoChange, created};
 use crate::database_backups::{KeysSecret, Names, Target, key_changes};
 use crate::database_restore::{Copy, KeptSecret, Start, database, made_for, own_account};
 use crate::databases::{Database, labelled};
@@ -636,6 +636,17 @@ pub(crate) fn restored(
         objects,
         kept: vec![users],
     })
+}
+
+/// The server image that `object` runs.
+pub(crate) fn image(object: &Json) -> Option<String> {
+    let image = spec_of::<ClusterEdit>(object).ok()?.image?;
+    image.as_str().map(str::to_owned)
+}
+
+/// `database` with the server image `image`.
+pub(crate) fn set_image(database: &Database, image: &str) -> Edit {
+    database.edit(|spec: &mut ClusterEdit| spec.image = Some(image.into()))
 }
 
 #[cfg(test)]
