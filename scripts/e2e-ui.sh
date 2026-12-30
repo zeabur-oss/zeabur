@@ -40,7 +40,7 @@ pod=$(kubectl -n "$namespace" get pods -l app=talker -o jsonpath='{.items[0].met
 # so wait on the restart count, not the reason.
 restarts=0
 for _ in $(seq 1 90); do
-  restarts=$(kubectl -n "$namespace" get pods -l app=crasher \
+  restarts=$(kubectl --request-timeout=20s -n "$namespace" get pods -l app=crasher \
     -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || true)
   if [[ "${restarts:-0}" -ge 2 ]]; then break; fi
   sleep 2

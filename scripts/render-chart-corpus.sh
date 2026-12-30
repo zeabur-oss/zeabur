@@ -9,7 +9,8 @@
 #
 # Needs network access to the chart registries. OUT_DIR defaults to fixtures/charts and CRD_DIR to
 # fixtures/crds next to this script. The catalogue is rendered twice and the script fails if the
-# two renders differ, so the corpus contains no random values.
+# two renders differ, so the corpus contains no random values. A run that fails leaves the corpus as
+# it was.
 #
 #   nix develop -c scripts/render-chart-corpus.sh [OUT_DIR [CRD_DIR]]
 set -euo pipefail
@@ -17,10 +18,11 @@ set -euo pipefail
 : "${ZEABUR_CATALOG:?run inside nix develop}"
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 commit=$(jq -r .nodes.catalog.locked.rev "$script_dir/../flake.lock")
-out_dir=${1:-$script_dir/../fixtures/charts}
-crd_dir=${2:-$script_dir/../fixtures/crds}
+final_out_dir=${1:-$script_dir/../fixtures/charts}
+final_crd_dir=${2:-$script_dir/../fixtures/crds}
 
 work=$(mktemp -d)
+out_dir=$work/charts crd_dir=$work/crds
 trap 'rm -rf "$work"' EXIT
 
 src=$work/catalog
@@ -195,9 +197,7 @@ licence() {
   esac
 }
 
-# Keeps the licence notices (LICENSE-*.txt), which are written by hand, not rendered.
 mkdir -p "$out_dir" "$crd_dir"
-rm -f "$out_dir"/*.yaml "$out_dir/README.md" "$crd_dir"/*.yaml "$crd_dir/README.md"
 rows=$work/rows crd_rows=$work/crd-rows
 failed=()
 : >"$rows"
@@ -245,7 +245,7 @@ while read -r component release name url; do
     failed+=("$component (no licence entry)")
     continue
   fi
-  curl -fsSL "$url" >"$crd_dir/$component.yaml"
+  curl --max-time 60 -fsSL "$url" >"$crd_dir/$component.yaml"
   if ! rg -q "^  name: $name\$" "$crd_dir/$component.yaml"; then
     failed+=("$component (no CRD $name at $url)")
   fi
@@ -323,8 +323,13 @@ EOF
   cat "$crd_rows"
 } >"$crd_dir/README.md"
 
-echo "rendered $(wc -l <"$rows") components into $out_dir ($total bytes)"
 if ((${#failed[@]})); then
   echo "error: no output for: ${failed[*]}" >&2
   exit 1
 fi
+# Keeps the licence notices (LICENSE-*.txt), which are written by hand, not rendered.
+mkdir -p "$final_out_dir" "$final_crd_dir"
+rm -f "$final_out_dir"/*.yaml "$final_crd_dir"/*.yaml
+cp "$out_dir"/* "$final_out_dir"
+cp "$crd_dir"/* "$final_crd_dir"
+echo "rendered $(wc -l <"$rows") components into $final_out_dir ($total bytes)"

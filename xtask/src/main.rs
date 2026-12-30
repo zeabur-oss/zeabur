@@ -89,7 +89,8 @@ impl Task {
 }
 
 fn main() -> ExitCode {
-    match Cli::parse().task.run() {
+    let task = Cli::parse().task;
+    match process::forward_signals().and_then(|()| task.run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             output::error(&message);

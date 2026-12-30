@@ -13,8 +13,6 @@ use crate::output;
 use crate::process::{BUILD, INSTALL, QUICK};
 
 pub(crate) const BUSYBOX: &str = "busybox:1.37";
-/// Zeabur's chart, whose `identity` dependency names the Zeabur Identity release to install.
-const CHART: &str = "deploy/chart/zeabur/Chart.yaml";
 const IDENTITY_DEV: &str = "docker.io/library/zeabur-identity:dev";
 const ZEABUR_DEV: &str = "docker.io/library/zeabur:dev";
 
@@ -38,9 +36,11 @@ pub(crate) struct Built {
     pub(crate) push: Vec<String>,
 }
 
-/// Build Zeabur unless supplied. Use the chart's Identity release unless built from source.
+/// Build Zeabur unless supplied. Use the Identity release that `chart` installs unless built from
+/// source.
 pub(crate) fn build(
     dev: &DevCluster,
+    chart: &Path,
     identity_src: Option<&Path>,
     zeabur_image: Option<&str>,
 ) -> Result<Built, String> {
@@ -54,8 +54,8 @@ pub(crate) fn build(
         push.push(identity.clone());
         identity
     } else {
-        let tag = identity_tag(dev)?;
-        let release = identity_release::fetch(dev, &tag)?.ok_or_else(|| no_release(&tag))?;
+        let tag = identity_tag(dev, chart)?;
+        let release = identity_release::fetch(dev, &tag)?.ok_or_else(|| no_release(chart, &tag))?;
         output::say(&format!(
             "Zeabur Identity: release {tag}, {}",
             release.image
@@ -103,12 +103,15 @@ struct Dependency {
     version: String,
 }
 
-/// The release tag of the Zeabur Identity that the chart installs: `v` and the version of its
-/// `identity` dependency.
-fn identity_tag(dev: &DevCluster) -> Result<String, String> {
-    let path = dev.root.join(CHART);
-    let text = fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    chart_identity_tag(&text).map_err(|e| format!("{}: {e}", path.display()))
+/// The release tag of the Zeabur Identity that `chart`, a directory or an archive, installs: `v`
+/// and the version of its `identity` dependency.
+fn identity_tag(dev: &DevCluster, chart: &Path) -> Result<String, String> {
+    let text = dev
+        .cmd("helm", QUICK)
+        .args(["show", "chart"])
+        .arg(chart)
+        .read()?;
+    chart_identity_tag(&text).map_err(|e| format!("{}: {e}", chart.display()))
 }
 
 fn chart_identity_tag(chart: &str) -> Result<String, String> {
@@ -121,10 +124,11 @@ fn chart_identity_tag(chart: &str) -> Result<String, String> {
         .ok_or_else(|| "no dependency named identity".to_owned())
 }
 
-fn no_release(tag: &str) -> String {
+fn no_release(chart: &Path, tag: &str) -> String {
     format!(
-        "{CHART} installs Zeabur Identity {tag}, which has no release: \
-         set ZEABUR_IDENTITY_SRC to a checkout to build"
+        "{} installs Zeabur Identity {tag}, which has no release: \
+         set ZEABUR_IDENTITY_SRC to a checkout to build",
+        chart.display()
     )
 }
 

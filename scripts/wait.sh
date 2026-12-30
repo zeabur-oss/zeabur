@@ -5,13 +5,14 @@
 # Prints, to standard error, what shows why pods in namespace $1 do not get ready.
 diagnose() {
   local namespace=$1 pod
-  kubectl -n "$namespace" get pods -o wide >&2 || true
-  kubectl -n "$namespace" get events --sort-by=.lastTimestamp >&2 || true
-  kubectl get nodes -o wide >&2 || true
+  local -a kubectl=(kubectl --request-timeout=20s)
+  "${kubectl[@]}" -n "$namespace" get pods -o wide >&2 || true
+  "${kubectl[@]}" -n "$namespace" get events --sort-by=.lastTimestamp >&2 || true
+  "${kubectl[@]}" get nodes -o wide >&2 || true
   while read -r pod; do
-    kubectl -n "$namespace" describe pod "$pod" >&2 || true
-    kubectl -n "$namespace" logs --all-containers --prefix --tail=40 "$pod" >&2 || true
-  done < <(kubectl -n "$namespace" get pods -o json 2>/dev/null | jq -r '
+    "${kubectl[@]}" -n "$namespace" describe pod "$pod" >&2 || true
+    "${kubectl[@]}" -n "$namespace" logs --all-containers --prefix --tail=40 "$pod" >&2 || true
+  done < <("${kubectl[@]}" -n "$namespace" get pods -o json 2>/dev/null | jq -r '
     .items[] | select(.status.phase != "Succeeded")
     | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)
     | .metadata.name' || true)
