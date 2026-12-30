@@ -36,7 +36,7 @@ impl Planner<'_> {
             let named = |entry: &str| test(&format!("{entry}/name"), json!(edit.name()));
             let operations = match (edit, existing) {
                 (EnvEdit::Set(set), existing) => {
-                    let variable = to_json(&EnvVar::from(set.clone()))?;
+                    let variable = to_json(set)?;
                     match existing {
                         Some(entry) => vec![named(&entry), replace(&entry, variable)],
                         None if current_env.is_some() => {

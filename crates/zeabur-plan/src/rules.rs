@@ -6,9 +6,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::api::core::v1::{
-    ConfigMapKeySelector, EnvVar, EnvVarSource, ObjectFieldSelector, SecretKeySelector,
-};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -84,7 +81,7 @@ impl<F> EnvEdit<F> {
     }
 }
 
-/// A variable as the `env` of a container has it, with a value or a `valueFrom`.
+/// A variable as the `env` of a container has it (`EnvVar`), with a value or a `valueFrom`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(try_from = "EnvFields<F>")]
@@ -237,56 +234,6 @@ pub struct KeyRef {
 pub struct FieldRef {
     /// Its path, such as `metadata.name`.
     pub field_path: String,
-}
-
-impl From<SecretValueFrom> for EnvVarSource {
-    fn from(from: SecretValueFrom) -> Self {
-        EnvValueFrom::SecretKeyRef(from.secret_key_ref).into()
-    }
-}
-
-impl From<EnvValueFrom> for EnvVarSource {
-    fn from(from: EnvValueFrom) -> Self {
-        match from {
-            EnvValueFrom::SecretKeyRef(KeyRef { name, key }) => Self {
-                secret_key_ref: Some(SecretKeySelector {
-                    name,
-                    key,
-                    optional: None,
-                }),
-                ..Self::default()
-            },
-            EnvValueFrom::ConfigMapKeyRef(KeyRef { name, key }) => Self {
-                config_map_key_ref: Some(ConfigMapKeySelector {
-                    name,
-                    key,
-                    optional: None,
-                }),
-                ..Self::default()
-            },
-            EnvValueFrom::FieldRef(FieldRef { field_path }) => Self {
-                field_ref: Some(ObjectFieldSelector {
-                    api_version: None,
-                    field_path,
-                }),
-                ..Self::default()
-            },
-        }
-    }
-}
-
-impl From<EnvSet> for EnvVar {
-    fn from(set: EnvSet) -> Self {
-        let (value, value_from) = match set.source {
-            EnvSource::Value(value) => (Some(value), None),
-            EnvSource::ValueFrom(from) => (None, Some(from.into())),
-        };
-        Self {
-            name: set.name,
-            value,
-            value_from,
-        }
-    }
 }
 
 /// Checks a list of environment changes (`mutation.validateEnv`).

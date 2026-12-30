@@ -1,6 +1,6 @@
 //! Checks for storage, probes and YAML edits, each one fixture operation (`fixtures/mutation`).
 
-use k8s_openapi::api::core::v1::{ExecAction, GRPCAction, HTTPGetAction, Probe, TCPSocketAction};
+use k8s_openapi::api::core::v1::{ExecAction, HTTPGetAction, Probe};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 #[expect(
@@ -343,20 +343,6 @@ pub fn probe_config(
             Err(refusal("missing_probe_handler"))
         };
     };
-    let port = match handler {
-        ProbeHandler::HttpGet(HttpCheck { port, .. })
-        | ProbeHandler::TcpSocket(PortCheck { port })
-        | ProbeHandler::Grpc(PortCheck { port }) => *port,
-        ProbeHandler::Exec(_) => None,
-    };
-    match port {
-        Some(port) if !(1..=65_535).contains(&port) => return Err(refusal("invalid_probe_port")),
-        Some(port) if !ports.is_empty() && !ports.contains(&port) => {
-            return Err(refusal("undeclared_probe_port"));
-        }
-        Some(_) | None => {}
-    }
-    let new_port = || port.ok_or_else(|| refusal("missing_probe_port"));
     // Only the handler asked for stays.
     let (http_get, tcp_socket, grpc) = (probe.http_get, probe.tcp_socket, probe.grpc);
     let mut probe = Probe {
@@ -366,19 +352,29 @@ pub fn probe_config(
         exec: None,
         ..probe
     };
+    let (port, new) = match handler {
+        ProbeHandler::HttpGet(check) => (check.port, http_get.is_none()),
+        ProbeHandler::TcpSocket(check) => (check.port, tcp_socket.is_none()),
+        ProbeHandler::Grpc(check) => (check.port, grpc.is_none()),
+        ProbeHandler::Exec(_) => (None, false),
+    };
+    match port {
+        None if new => return Err(refusal("missing_probe_port")),
+        Some(port) if !(1..=65_535).contains(&port) => return Err(refusal("invalid_probe_port")),
+        Some(port) if !ports.is_empty() && !ports.contains(&port) => {
+            return Err(refusal("undeclared_probe_port"));
+        }
+        Some(_) | None => {}
+    }
     match handler {
         ProbeHandler::HttpGet(HttpCheck { path, scheme, .. }) => {
             if path.as_ref().is_some_and(|p| !p.starts_with('/')) {
                 return Err(refusal("invalid_probe_path"));
             }
-            let mut get = match http_get {
-                Some(get) => get,
-                None => HTTPGetAction {
-                    port: IntOrString::Int(new_port()?),
-                    path: Some("/".to_owned()),
-                    ..HTTPGetAction::default()
-                },
-            };
+            let mut get = http_get.unwrap_or_else(|| HTTPGetAction {
+                path: Some("/".to_owned()),
+                ..HTTPGetAction::default()
+            });
             get.port = port.map_or(get.port, IntOrString::Int);
             get.path = path.clone().or(get.path);
             get.scheme = scheme
@@ -387,24 +383,12 @@ pub fn probe_config(
             probe.http_get = Some(get);
         }
         ProbeHandler::TcpSocket(_) => {
-            let mut socket = match tcp_socket {
-                Some(socket) => socket,
-                None => TCPSocketAction {
-                    port: IntOrString::Int(new_port()?),
-                    host: None,
-                },
-            };
+            let mut socket = tcp_socket.unwrap_or_default();
             socket.port = port.map_or(socket.port, IntOrString::Int);
             probe.tcp_socket = Some(socket);
         }
         ProbeHandler::Grpc(_) => {
-            let mut check = match grpc {
-                Some(check) => check,
-                None => GRPCAction {
-                    port: new_port()?,
-                    service: None,
-                },
-            };
+            let mut check = grpc.unwrap_or_default();
             check.port = port.unwrap_or(check.port);
             probe.grpc = Some(check);
         }

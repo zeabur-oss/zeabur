@@ -13,12 +13,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec, DeploymentStrategy};
 use k8s_openapi::api::core::v1::{
-    Capabilities, Container, ContainerPort, EnvFromSource, EnvVar, Lifecycle, LifecycleHandler,
-    LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec,
+    Capabilities, Container, ContainerPort, EnvFromSource, EnvVar, EnvVarSource, Lifecycle,
+    LifecycleHandler, LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec,
     PersistentVolumeClaimVolumeSource, PodSecurityContext, PodSpec, PodTemplateSpec, Probe,
-    ResourceRequirements, SeccompProfile, Secret, SecretEnvSource, SecurityContext, Service,
-    ServicePort, ServiceSpec, SleepAction, TCPSocketAction, Volume, VolumeMount,
-    VolumeResourceRequirements,
+    ResourceRequirements, SeccompProfile, Secret, SecretEnvSource, SecretKeySelector,
+    SecurityContext, Service, ServicePort, ServiceSpec, SleepAction, TCPSocketAction, Volume,
+    VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -526,7 +526,19 @@ fn claim(
 fn env_var(variable: &ServiceVariable) -> EnvVar {
     let (value, value_from) = match variable.value.clone() {
         ServiceValue::Text { value, .. } => (Some(value), None),
-        ServiceValue::Secret { value_from } => (None, Some(value_from.into())),
+        ServiceValue::Secret {
+            value_from: SecretValueFrom { secret_key_ref },
+        } => {
+            let source = EnvVarSource {
+                secret_key_ref: Some(SecretKeySelector {
+                    name: secret_key_ref.name,
+                    key: secret_key_ref.key,
+                    optional: None,
+                }),
+                ..EnvVarSource::default()
+            };
+            (None, Some(source))
+        }
     };
     EnvVar {
         name: variable.name.clone(),
