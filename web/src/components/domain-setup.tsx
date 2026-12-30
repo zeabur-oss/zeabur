@@ -138,8 +138,8 @@ export function DnsBlock({
   host: string
   check: DomainCheck
   suffixes?: readonly string[]
-  /** The person asked for a check, and it answered. */
-  checked: boolean
+  /** The person asked for a check, which was read or not. */
+  checked?: { read: boolean }
   checking: boolean
   onCheck: () => void
 }) {
@@ -147,6 +147,11 @@ export function DnsBlock({
   const dns = dnsSetup(host, check, suffixes)
   if (dns.as === "name") return null
   const { title, hint } = dnsStep(t, dns, host, wildcardFor(host, suffixes))
+  const found = () => {
+    if (checked && !checked.read) return t("domain.checkUnread")
+    return checked && dns.as === "missing" ? t("domain.result.stillMissing") : dnsResult(t, dns)
+  }
+  const settled = !checking && checked?.read !== false
   return (
     <div
       id={id}
@@ -170,12 +175,8 @@ export function DnsBlock({
           role="status"
           className="flex min-w-0 flex-1 basis-48 items-center gap-2 text-xs text-secondary"
         >
-          <StatusDot health={checking ? "idle" : foundHealth[dns.as]} />
-          {checking
-            ? t("domain.checking")
-            : checked && dns.as === "missing"
-              ? t("domain.result.stillMissing")
-              : dnsResult(t, dns)}
+          <StatusDot health={settled ? foundHealth[dns.as] : "idle"} />
+          {checking ? t("domain.checking") : found()}
         </p>
         <Button size="sm" variant="secondary" disabled={checking} onClick={onCheck}>
           {t("domain.checkAgain")}
