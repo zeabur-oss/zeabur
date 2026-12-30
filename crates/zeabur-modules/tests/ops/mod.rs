@@ -4,9 +4,13 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::PersistentVolume;
 use serde::Deserialize;
-use serde_json::{Value, from_value, to_value};
+use serde_json::{Value, from_value, json, to_value};
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
 use zeabur_kube::DynamicObject;
+use zeabur_modules::changes::NoChange;
+use zeabur_modules::database_backups::{KeysSecret, Target, Time, current_target};
+use zeabur_modules::database_restore::{Point, Start, StoredBackup, copy};
+use zeabur_modules::databases::{Database, DatabaseProvider, Objects, PROVIDERS, Shape};
 use zeabur_modules::{backups, cloudnative_pg, k8up, longhorn, network_policy, velero};
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
 
@@ -22,6 +26,7 @@ pub(crate) fn run(fixture: &Fixture) -> Result<Value, String> {
         Backups::NAME => run_op::<Backups>(fixture),
         BackupGaps::NAME => run_op::<BackupGaps>(fixture),
         LonghornGaps::NAME => run_op::<LonghornGaps>(fixture),
+        DatabaseChanges::NAME => run_op::<DatabaseChanges>(fixture),
         other => Err(format!("{}: no runner for operation {other}", fixture.name)),
     }
 }
@@ -275,5 +280,162 @@ impl FixtureOp for LonghornGaps {
             });
         }
         wire(longhorn::gaps(&params.namespace, &claims))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct DatabaseChangesParams {
+    namespace: String,
+    /// Whether the keys Secret has the region.
+    #[serde(default)]
+    region_saved: bool,
+    /// What the backup to restore is called where it is; none for an operator without backups.
+    restore_from: Option<String>,
+}
+
+/// The first object of `input` as its operator reads it, with the others.
+fn database(
+    input: &[Value],
+    namespace: &str,
+) -> Result<(&'static DatabaseProvider, Database), String> {
+    let first = input.first().ok_or("no database in the input")?;
+    let provider = PROVIDERS
+        .iter()
+        .find(|p| {
+            let version = first["apiVersion"].as_str().unwrap_or_default();
+            first["kind"] == p.clusters.kind && version.starts_with(p.clusters.group)
+        })
+        .ok_or("no provider reads the first object")?;
+    let mut with = Objects::default();
+    for read in provider.with {
+        with.insert(*read, objects(input, read.kind, read.group)?);
+    }
+    let object = from_value(first.clone()).map_err(|e| e.to_string())?;
+    let database = (provider.database)(namespace, &object, &with).map_err(|e| e.to_string())?;
+    Ok((provider, database))
+}
+
+/// The changes, each edit's YAML as an object, or why there are none.
+fn changes(made: Result<impl serde::Serialize, NoChange>) -> Result<Value, String> {
+    let mut changes = match made {
+        Ok(changes) => wire(changes)?,
+        Err(NoChange::Refused(why)) => return Ok(json!({ "refused": why })),
+        Err(error @ NoChange::Unwritten { .. }) => return Err(format!("{error:?}")),
+    };
+    for change in changes.as_array_mut().into_iter().flatten() {
+        if let Some(yaml) = change.get_mut("yaml") {
+            let text = yaml.as_str().unwrap_or_default();
+            *yaml = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(changes)
+}
+
+struct DatabaseChanges;
+
+impl FixtureOp for DatabaseChanges {
+    const NAME: &'static str = "modules.databaseChanges";
+    type Params = DatabaseChangesParams;
+
+    fn run(input: &[Value], params: Self::Params) -> Result<Value, String> {
+        let (provider, backed_up) = database(input, &params.namespace)?;
+        let mut found = serde_json::Map::new();
+        if let Some(backups) = &provider.backups {
+            let first = Target {
+                endpoint: "https://s3.test".to_owned(),
+                bucket: "backups".to_owned(),
+                path: String::new(),
+                region: String::new(),
+                access_key: "id".to_owned(),
+                secret_key: "key".to_owned(),
+                destination: None,
+                time: Time {
+                    weekly: false,
+                    day: 0,
+                    minute: 180,
+                },
+                keep_days: 7,
+            };
+            let next = Target {
+                path: "/deep/er/".to_owned(),
+                region: "eu-west-1".to_owned(),
+                time: Time {
+                    weekly: true,
+                    day: 6,
+                    minute: 1439,
+                },
+                keep_days: 365,
+                ..first.clone()
+            };
+            let keys = |exist, region_saved| KeysSecret {
+                exist,
+                region_saved,
+            };
+            let mut bare = input.first().cloned().unwrap_or_default();
+            if let Some(spec) = bare.pointer_mut("/spec").and_then(Value::as_object_mut) {
+                spec.retain(|field, _| {
+                    !["plugins", "backup", "backupPolicyName"].contains(&field.as_str())
+                });
+            }
+            let (_, bare) = database(&[bare], &params.namespace)?;
+            let set_up = (backups.set_up)(&bare, &first, None, keys(false, false));
+            found.insert("setUp".to_owned(), changes(set_up)?);
+            let current = current_target(&backed_up);
+            let saved = keys(true, params.region_saved);
+            let move_to = (backups.set_up)(&backed_up, &next, Some(&current), saved);
+            found.insert("move".to_owned(), changes(move_to)?);
+            found.insert("stop".to_owned(), changes((backups.stop)(&backed_up))?);
+            if let Some(now) = backups.now {
+                let one = now(&backed_up, "once").map(|change| [change]);
+                found.insert("now".to_owned(), changes(one)?);
+            }
+        }
+        if let Some(from) = params.restore_from {
+            let point = Point {
+                name: "nightly".to_owned(),
+                taken_at: None,
+                start: Start::Backup(StoredBackup {
+                    from,
+                    place: backups::Location {
+                        destination: format!("s3://backups/{}", backed_up.name),
+                        endpoint: Some("https://s3.test".to_owned()),
+                    },
+                    recorded: None,
+                }),
+            };
+            let made =
+                copy(&backed_up, &params.namespace, "copy", &point).map_err(|e| e.to_string())?;
+            let kept: BTreeMap<_, _> = made.kept.into_iter().map(|k| (k.into, k.from)).collect();
+            let restore = json!({"objects": made.objects, "kept": kept});
+            found.insert("restore".to_owned(), restore);
+        }
+        if let Some(resize) = provider.resize {
+            let limits = BTreeMap::from([
+                ("cpu".to_owned(), "2500m".to_owned()),
+                ("memory".to_owned(), "3Gi".to_owned()),
+            ]);
+            let shape = Shape {
+                members: 3,
+                resources: Some(json!({
+                    "requests": {"cpu": "1", "memory": "1Gi"},
+                    "limits": limits,
+                })),
+                limits: Some(&limits),
+                storage: "20Gi",
+            };
+            found.insert(
+                "resize".to_owned(),
+                changes(resize(&backed_up, shape).map(Vec::from_iter))?,
+            );
+        }
+        if let Some(server) = &provider.server {
+            let upgrade = json!({
+                "from": (server.of)(&backed_up.object),
+                "changes": changes((server.set)(&backed_up, "registry.test/server:2").map(Vec::from_iter))?,
+            });
+            found.insert("upgrade".to_owned(), upgrade);
+        }
+        Ok(Value::Object(found))
     }
 }

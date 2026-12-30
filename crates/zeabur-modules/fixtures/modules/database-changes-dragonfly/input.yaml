@@ -1,0 +1,11 @@
+apiVersion: dragonflydb.io/v1alpha1
+kind: Dragonfly
+metadata:
+  name: cache
+  namespace: shop
+  uid: u-cache
+spec:
+  replicas: 1
+  args:
+  - --dbfilename=dump
+  - --proactor_threads=1

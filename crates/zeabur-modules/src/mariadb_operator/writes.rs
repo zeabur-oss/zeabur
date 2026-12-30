@@ -3,16 +3,21 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::digest::{hex, sha256};
+use zeabur_plan::Change;
 
 use super::crd::{
     Backup, BackupSpec, BackupStorage, Capabilities, MariaDbRef, PodMetadata, PodSecurityContext,
     S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, SqlJob, SqlJobServer,
     SqlJobSpec, Tls,
 };
-use crate::backups::Location;
-use crate::database_backups::{Names, Target, split_destination};
+use crate::backups::{Location, Recorded};
+use crate::changes::{Changes, Edit, NoChange, created, write_object};
+use crate::database_backups::{KeysSecret, Names, Target, key_changes, split_destination, write};
+use crate::database_restore::{Copy, KeptSecret, Start, database, made_for, own_account};
+use crate::databases::{Database, labelled};
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The label of a catalogue template's Pods.
@@ -411,6 +416,132 @@ pub fn reshape(spec: &mut ClusterEdit, members: i64, resources: Option<Json>, st
         spec.resources = resources;
     }
     spec.storage.get_or_insert_default().size = Some(storage.to_owned());
+}
+
+/// The other schedules paused, the keys Secret, and the schedule at this place.
+pub(crate) fn set_up_backups(
+    database: &Database,
+    target: &Target,
+    _current: Option<&Target>,
+    keys: KeysSecret,
+) -> Changes {
+    let schedules = &database.backups.mariadb;
+    let backup = scheduled_backup(&database.name, &database.object, target, schedules);
+    let next = backup.metadata.name.as_deref().unwrap_or_default();
+    let before = schedules
+        .get(next)
+        .map(|spec| Backup::new(next, spec.clone()));
+    if before
+        .as_ref()
+        .is_some_and(|b| b.spec.storage != backup.spec.storage || b.spec.schedule.is_none())
+    {
+        return Err(NoChange::Refused(format!(
+            "Backup {next} already exists at a different location."
+        )));
+    }
+    let mut changes = pause(database, Some(next))?;
+    changes.extend(key_changes(database, target, keys)?);
+    changes.extend(write(database, backup, before.as_ref())?);
+    Ok(changes)
+}
+
+/// Every schedule paused.
+pub(crate) fn stop_backups(database: &Database) -> Changes {
+    pause(database, None)
+}
+
+/// A `Backup` named `name`, to where the backups of `database` go.
+pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoChange> {
+    let s3 = database.backups.mariadb_s3();
+    let backup = backup(&database.name, &database.object, s3, name);
+    created(&labelled(backup, &database.name), "Backup")
+}
+
+/// Pauses the other schedules before changing the shared keys or starting the next one.
+fn pause(database: &Database, keep: Option<&str>) -> Changes {
+    let names = Names::of(&database.name);
+    let mut changes = Vec::new();
+    for (name, spec) in &database.backups.mariadb {
+        let Some(schedule) = &spec.schedule else {
+            continue;
+        };
+        if keep == Some(name.as_str()) || schedule.suspend == Some(true) {
+            continue;
+        }
+        if !own_schedule(&names, name, spec) {
+            return Err(NoChange::Refused(format!(
+                "Database {} already has a backup schedule named {name} outside Zeabur.",
+                database.name
+            )));
+        }
+        let before = Backup::new(name, spec.clone());
+        let mut after = before.clone();
+        if let Some(schedule) = &mut after.spec.schedule {
+            schedule.suspend = Some(true);
+        }
+        changes.extend(write_object(&after, Some(&before))?);
+    }
+    Ok(changes)
+}
+
+/// The account of its Pods, the copy, and the job that loads the users of the backup.
+pub(crate) fn restored(
+    source: &Database,
+    _namespace: &str,
+    name: &str,
+    metadata: ObjectMeta,
+    start: &Start,
+) -> Result<Copy, serde_json::Error> {
+    let Start::Backup(backup) = start else {
+        return Ok(Copy::default());
+    };
+    let mut spec: ClusterEdit = spec_of(&source.object)?;
+    let runner = std::iter::once(&mut spec.service_account_name);
+    let own = own_account(&source.name, name, runner);
+    let root = format!("{name}-root");
+    let app = format!("{name}-app");
+    let kept = [
+        (&spec.root_password_secret_key_ref, &root),
+        (&spec.password_secret_key_ref, &app),
+    ]
+    .into_iter()
+    .filter_map(|(password, into)| {
+        let from = password.as_ref()?.name.clone()?;
+        let into = into.clone();
+        Some(KeptSecret { from, into })
+    })
+    .collect();
+    let region = match &backup.recorded {
+        Some(Recorded::Region(region)) => Some(region.clone()),
+        _ => None,
+    };
+    let s3 = source
+        .backups
+        .mariadb_s3()
+        .cloned()
+        .map(|now| at_place(now, &backup.place, region));
+    restore(&mut spec, (root, app), s3, &backup.from)?;
+    let mut objects: Vec<Json> = own
+        .map(serde_json::to_value)
+        .transpose()?
+        .into_iter()
+        .collect();
+    objects.push(database(source, metadata, &spec)?);
+    if let Some(mut job) = load_users(name, &source.object, &spec) {
+        job.metadata.labels = Some(made_for(name));
+        objects.push(serde_json::to_value(job)?);
+    }
+    Ok(Copy { objects, kept })
+}
+
+/// The server image that `object` runs.
+pub(crate) fn image(object: &Json) -> Option<String> {
+    spec_of::<ClusterEdit>(object).ok()?.image
+}
+
+/// `database` with the server image `image`.
+pub(crate) fn set_image(database: &Database, image: &str) -> Edit {
+    database.edit(|spec: &mut ClusterEdit| spec.image = Some(image.to_owned()))
 }
 
 #[cfg(test)]

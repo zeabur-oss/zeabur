@@ -3,10 +3,8 @@
 //! and a plan that renames the domain checks the new hostname. Both are changes of the plan, so
 //! the person sees them before the apply.
 
-use std::collections::BTreeMap;
-
 use url::Url;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::Denied;
 use zeabur_graph::controller_of;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, DynamicObject};
@@ -14,12 +12,12 @@ use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_modules::Reading;
 use zeabur_modules::blackbox_exporter::crd::VMProbe;
 use zeabur_modules::blackbox_exporter::{PROBES, is_ours, probe, targets};
+use zeabur_modules::changes::created;
 use zeabur_plan::{Change, Plan, PlanRequest, ResourceRef, ResumedObject, Write};
 
 use super::plan_problem;
 use crate::cluster::modules;
-use crate::error::{ApiError, project_read, read_problem};
-use crate::projects::database_changes::unread;
+use crate::error::{ApiError, project_read, read_problem, unread};
 use crate::projects::uptime::target;
 
 /// The changes for the checks of the domains that `plan`, made from `request`, removes or
@@ -70,25 +68,21 @@ pub(super) async fn follow(
         if !check.url.host_str().is_some_and(|h| hosts.contains(h)) {
             continue;
         }
-        out.push(Change::Delete {
-            resource: ResourceRef {
+        out.push(Change::delete(
+            ResourceRef {
                 group: PROBES.group.to_owned(),
                 version: PROBES.version.to_owned(),
                 resource: PROBES.resource.to_owned(),
             },
-            name: check.name.clone(),
-            resource_version: None,
-            uid: None,
-            owned: false,
-            with: None,
-        });
+            check.name.clone(),
+        ));
         if may_create && let Some((url, name)) = check.renamed(request) {
             // The new hostname may have a probe already, Zeabur's or not.
             let taken = probes
                 .iter()
                 .any(|probe| probe.metadata.name.as_ref() == Some(&name));
             if !taken && !written(&name) {
-                out.push(created(project, &name, &url)?);
+                out.push(created(&probe(project, &name, &url), "VMProbe")?);
             }
         }
     }
@@ -120,7 +114,7 @@ pub(super) async fn left(
         .iter()
         .filter_map(|check| check.renamed(request))
         .filter(|(_, name)| left(name))
-        .map(|(url, name)| created(project, &name, &url))
+        .map(|(url, name)| created(&probe(project, &name, &url), "VMProbe").map_err(ApiError::from))
         .collect()
 }
 
@@ -185,21 +179,6 @@ impl Check {
         url.set_host(Some(to)).ok()?;
         target(url.as_str())
     }
-}
-
-fn created(project: &str, name: &str, url: &str) -> Result<Change, ApiError> {
-    let object = serde_json::to_value(probe(project, name, url)).map_err(|e| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            format!("Zeabur could not write the VMProbe: {e}"),
-        ))
-    })?;
-    Ok(Change::Create {
-        object,
-        yaml: None,
-        generate: BTreeMap::new(),
-        copy_from: None,
-    })
 }
 
 /// Whether kube-apiserver lets the person `verb` checks in `project`. Without the right the

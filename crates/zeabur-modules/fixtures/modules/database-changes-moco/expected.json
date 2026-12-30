@@ -1,0 +1,359 @@
+{
+  "setUp": [
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "v1",
+        "kind": "ServiceAccount",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "mysql"
+          },
+          "name": "mysql-backup"
+        }
+      }
+    },
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "mysql"
+          },
+          "name": "mysql-backups-s3"
+        },
+        "stringData": {
+          "AWS_ACCESS_KEY_ID": "id",
+          "AWS_REGION": "us-east-1",
+          "AWS_SECRET_ACCESS_KEY": "key"
+        },
+        "type": "Opaque"
+      }
+    },
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "moco.cybozu.com/v1beta2",
+        "kind": "BackupPolicy",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "mysql"
+          },
+          "name": "mysql-backups"
+        },
+        "spec": {
+          "concurrencyPolicy": "Forbid",
+          "jobConfig": {
+            "bucketConfig": {
+              "bucketName": "backups",
+              "endpointURL": "https://s3.test",
+              "usePathStyle": true
+            },
+            "cpu": "500m",
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "mysql-backups-s3"
+                }
+              }
+            ],
+            "memory": "1Gi",
+            "serviceAccountName": "mysql-backup",
+            "threads": 2,
+            "workVolume": {
+              "ephemeral": {
+                "volumeClaimTemplate": {
+                  "spec": {
+                    "accessModes": [
+                      "ReadWriteOnce"
+                    ],
+                    "resources": {
+                      "requests": {
+                        "storage": "5Gi"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "schedule": "0 3 * * *",
+          "timeZone": "Etc/UTC"
+        }
+      }
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "moco.cybozu.com",
+        "version": "v1beta2",
+        "resource": "mysqlclusters"
+      },
+      "name": "mysql",
+      "yaml": {
+        "apiVersion": "moco.cybozu.com/v1beta2",
+        "kind": "MySQLCluster",
+        "metadata": {
+          "name": "mysql"
+        },
+        "spec": {
+          "backupPolicyName": "mysql-backups"
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "move": [
+    {
+      "op": "data",
+      "kind": "Secret",
+      "name": "mysql-backups-s3",
+      "changes": [
+        {
+          "op": "set",
+          "key": "AWS_ACCESS_KEY_ID",
+          "value": "id"
+        },
+        {
+          "op": "set",
+          "key": "AWS_SECRET_ACCESS_KEY",
+          "value": "key"
+        },
+        {
+          "op": "set",
+          "key": "AWS_REGION",
+          "value": "eu-west-1"
+        }
+      ]
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "moco.cybozu.com",
+        "version": "v1beta2",
+        "resource": "backuppolicies"
+      },
+      "name": "mysql-backups",
+      "yaml": {
+        "apiVersion": "moco.cybozu.com/v1beta2",
+        "kind": "BackupPolicy",
+        "metadata": {
+          "name": "mysql-backups"
+        },
+        "spec": {
+          "schedule": "59 23 * * 6"
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "stop": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "moco.cybozu.com",
+        "version": "v1beta2",
+        "resource": "mysqlclusters"
+      },
+      "name": "mysql",
+      "yaml": {
+        "apiVersion": "moco.cybozu.com/v1beta2",
+        "kind": "MySQLCluster",
+        "metadata": {
+          "name": "mysql"
+        },
+        "spec": {
+          "backupPolicyName": null
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "resize": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "moco.cybozu.com",
+        "version": "v1beta2",
+        "resource": "mysqlclusters"
+      },
+      "name": "mysql",
+      "yaml": {
+        "apiVersion": "moco.cybozu.com/v1beta2",
+        "kind": "MySQLCluster",
+        "metadata": {
+          "name": "mysql"
+        },
+        "spec": {
+          "podTemplate": {
+            "spec": {
+              "containers": [
+                {
+                  "image": "m:8.4.10",
+                  "name": "mysqld",
+                  "resources": {
+                    "limits": {
+                      "cpu": "2500m",
+                      "memory": "3Gi"
+                    },
+                    "requests": {
+                      "cpu": "1",
+                      "memory": "1Gi"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "replicas": 3,
+          "volumeClaimTemplates": [
+            {
+              "metadata": {
+                "name": "mysql-data"
+              },
+              "spec": {
+                "resources": {
+                  "requests": {
+                    "storage": "20Gi"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "restore": {
+    "kept": {},
+    "objects": [
+      {
+        "apiVersion": "v1",
+        "kind": "ServiceAccount",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "copy"
+          },
+          "name": "copy-restore"
+        }
+      },
+      {
+        "apiVersion": "moco.cybozu.com/v1beta2",
+        "kind": "MySQLCluster",
+        "metadata": {
+          "annotations": {
+            "zeabur.com/restored-backup": "nightly",
+            "zeabur.com/restored-from": "mysql"
+          },
+          "labels": {
+            "zeabur.com/database": "copy"
+          },
+          "name": "copy"
+        },
+        "spec": {
+          "podTemplate": {
+            "spec": {
+              "containers": [
+                {
+                  "image": "m:8.4.10",
+                  "name": "mysqld"
+                }
+              ]
+            }
+          },
+          "replicas": 1,
+          "restore": {
+            "jobConfig": {
+              "bucketConfig": {
+                "bucketName": "backups",
+                "endpointURL": "https://s3.test",
+                "usePathStyle": true
+              },
+              "cpu": "500m",
+              "envFrom": [
+                {
+                  "secretRef": {
+                    "name": "mysql-backups-s3"
+                  }
+                }
+              ],
+              "memory": "1Gi",
+              "serviceAccountName": "copy-restore",
+              "threads": 2,
+              "workVolume": {
+                "ephemeral": {
+                  "volumeClaimTemplate": {
+                    "spec": {
+                      "accessModes": [
+                        "ReadWriteOnce"
+                      ],
+                      "resources": {
+                        "requests": {
+                          "storage": "5Gi"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "restorePoint": "2026-10-29T03:00:00Z",
+            "sourceName": "mysql",
+            "sourceNamespace": "shop"
+          },
+          "volumeClaimTemplates": [
+            {
+              "metadata": {
+                "name": "mysql-data"
+              },
+              "spec": {
+                "resources": {
+                  "requests": {
+                    "storage": "5Gi"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "upgrade": {
+    "changes": [
+      {
+        "name": "mysql",
+        "op": "edit",
+        "resource": {
+          "group": "moco.cybozu.com",
+          "resource": "mysqlclusters",
+          "version": "v1beta2"
+        },
+        "specOnly": true,
+        "yaml": {
+          "apiVersion": "moco.cybozu.com/v1beta2",
+          "kind": "MySQLCluster",
+          "metadata": {
+            "name": "mysql"
+          },
+          "spec": {
+            "podTemplate": {
+              "spec": {
+                "containers": [
+                  {
+                    "image": "registry.test/server:2",
+                    "name": "mysqld"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "from": "m:8.4.10"
+  }
+}

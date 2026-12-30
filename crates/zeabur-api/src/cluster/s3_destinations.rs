@@ -46,7 +46,7 @@ use zeabur_model::{AccessReview, Listed, ObjectReference};
 use zeabur_modules::velero::cluster as v;
 use zeabur_plan::{Change, PlanRequest, Write};
 
-use crate::error::{ApiError, Problems, get_read, list_read, read_problem, to_json};
+use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::writes::{ClusterWrite, WriteTarget};
@@ -202,10 +202,6 @@ fn secrets() -> ResourceRef {
     ResourceRef::of::<Secret>()
 }
 
-fn invalid(detail: &str) -> ApiError {
-    ApiError::from(Problem::new(Kind::Invalid, detail))
-}
-
 async fn permission(cluster: &dyn Cluster, verb: &str, plural: &str) -> AccessReview {
     AccessReview::from(
         cluster
@@ -319,7 +315,7 @@ pub(crate) async fn keys(cluster: &dyn Cluster, name: &str) -> Result<(String, S
     key(ACCESS_KEY_ID)
         .zip(key(SECRET_ACCESS_KEY))
         .ok_or_else(|| {
-            invalid(&format!(
+            invalid(format!(
                 "S3 destination {name} has no keys. Add them on the cluster's Backups page."
             ))
         })

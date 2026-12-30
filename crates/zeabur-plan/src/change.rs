@@ -793,6 +793,30 @@ impl ChangeReads {
 }
 
 impl Change {
+    /// A `create` of `object`.
+    #[must_use]
+    pub const fn create(object: RawObject) -> Self {
+        Self::Create {
+            object,
+            yaml: None,
+            generate: BTreeMap::new(),
+            copy_from: None,
+        }
+    }
+
+    /// A `delete` of `name`, a `resource`, whatever its version, and of nothing else.
+    #[must_use]
+    pub const fn delete(resource: ResourceRef, name: String) -> Self {
+        Self::Delete {
+            resource,
+            name,
+            resource_version: None,
+            uid: None,
+            owned: false,
+            with: None,
+        }
+    }
+
     /// The workload the change edits, when it names one.
     pub(crate) const fn workload(&self) -> Option<&WorkloadRef> {
         if let Self::Env { workload, .. }

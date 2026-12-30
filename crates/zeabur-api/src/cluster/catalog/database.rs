@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use zeabur_modules::databases::{Database, Engine};
+use zeabur_modules::databases::{Database, DatabaseProvider};
 use zeabur_modules::merge_patch::spec_of;
-use zeabur_modules::{mariadb_operator, moco, percona_mongodb, seaweedfs};
+use zeabur_modules::seaweedfs;
 
 #[expect(
     clippy::disallowed_types,
@@ -69,36 +69,14 @@ fn default_object(
 }
 
 impl Patch {
-    pub(super) fn latest(catalog: &zeabur_catalog::Catalog, engine: Engine) -> Option<Self> {
-        let (id, kind) = match engine {
-            Engine::Mysql => ("mysql", "MySQLCluster"),
-            Engine::Mariadb => ("mariadb", "MariaDB"),
-            Engine::Mongodb => ("mongodb", "PerconaServerMongoDB"),
-            Engine::Postgresql | Engine::Dragonfly => return None,
-        };
-        let (version, object) = default_object(catalog, id, kind)?;
-        let image = match engine {
-            Engine::Mysql => {
-                spec_of::<moco::writes::ClusterEdit>(&object)
-                    .ok()?
-                    .pod_template?
-                    .spec?
-                    .containers?
-                    .into_iter()
-                    .find(|c| c.name.as_deref() == Some("mysqld"))?
-                    .image?
-            }
-            Engine::Mariadb => {
-                spec_of::<mariadb_operator::writes::ClusterEdit>(&object)
-                    .ok()?
-                    .image?
-            }
-            Engine::Mongodb => {
-                let spec: percona_mongodb::writes::ClusterEdit = spec_of(&object).ok()?;
-                spec.image?.as_str()?.to_owned()
-            }
-            Engine::Postgresql | Engine::Dragonfly => return None,
-        };
+    /// The server image of the catalog for the databases of `provider`.
+    pub(super) fn latest(
+        catalog: &zeabur_catalog::Catalog,
+        provider: &DatabaseProvider,
+    ) -> Option<Self> {
+        let server = provider.server.as_ref()?;
+        let (version, object) = default_object(catalog, server.template, provider.clusters.kind)?;
+        let image = (server.of)(&object)?;
         Self::pinned(version, image)
     }
 
