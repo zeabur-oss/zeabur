@@ -23,8 +23,8 @@ import { DiskFilters } from "@/routes/cluster/disk-filters"
 import { DiskOfProject } from "@/routes/cluster/disk-of-project"
 import { DiskWarnings, ServerRooms, serverDisks } from "@/routes/cluster/disks-head"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { DiskList } from "@/routes/project/disk-list"
-import { DiskResults } from "@/routes/project/disks"
+import { DiskList } from "@/components/disks/list"
+import { DiskResults } from "@/components/disks/results"
 import type { ClusterDisksSearch } from "@/routes/search"
 
 /** More projects than this fold. */

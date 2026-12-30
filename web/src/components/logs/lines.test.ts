@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test"
 
-import { chartOf, matchLines, parseLine } from "@/routes/service/log-lines"
+import { chartOf, matchLines, parseLine } from "@/components/logs/lines"
 
 describe("parseLine", () => {
   test("splits a UTC timestamp off the line", () => {

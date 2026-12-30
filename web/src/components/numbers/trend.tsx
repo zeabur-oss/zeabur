@@ -3,11 +3,11 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react"
 
 import { useT } from "@/i18n"
-import { MarkShape, type TrendProps } from "@/routes/service/trend-mark"
+import { MarkShape, type TrendProps } from "@/components/numbers/trend-mark"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
-const TrendChart = lazy(() => import("@/routes/service/trend-chart"))
+const TrendChart = lazy(() => import("@/components/numbers/trend-chart"))
 
 export function TrendCard({
   title,
