@@ -1,4 +1,5 @@
-import { noAnswer, reading, type Reading, type Schemas } from "@/api/client"
+import { reading, type Reading, type Schemas } from "@/api/client"
+import { noAnswer } from "@/model/problem"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState } from "react"
 

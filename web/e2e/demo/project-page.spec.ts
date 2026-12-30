@@ -71,7 +71,10 @@ test("the databases of an operator that does not answer are named, and the rest 
   await unreadDatabases(page, "shop", noAnswer)
   await page.goto("/projects/shop?view=list")
   await expect(page.getByRole("region", { name: "Services" })).toContainText("web")
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("the read took too long")
+  const alert = page.getByRole("main").getByRole("alert")
+  await expect(alert).toContainText("about clusters.postgresql.cnpg.io")
+  await expect(alert).toContainText("the read took too long")
+  await expect(alert).toContainText("A part of the cluster, such as an admission webhook, may be")
 })
 
 test("a person who may read only the databases sees them and what is refused", async ({ page }) => {

@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
-import { noAnswer, reading, type Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
+import { noAnswer } from "@/model/problem"
 import {
   databaseBackupsQuery,
   projectGapsQuery,

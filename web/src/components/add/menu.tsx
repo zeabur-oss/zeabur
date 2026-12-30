@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import PlusIcon from "~icons/ph/plus"
 
-import { noAnswer, reading, shownData, type Reading, type Schemas } from "@/api/client"
+import { reading, shownData, type Reading, type Schemas } from "@/api/client"
+import { noAnswer } from "@/model/problem"
 import {
   buildsQuery,
   capabilitiesQuery,
