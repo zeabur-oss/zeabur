@@ -44,6 +44,47 @@ impl Expanded<'_> {
         }
         error
     }
+
+    fn warn(
+        &mut self,
+        request: &PlanRequest,
+        kind: &str,
+        name: &str,
+        users: &[Reader],
+        missing: Vec<String>,
+        keys: &[AccessKey],
+    ) {
+        let target = ObjectName {
+            kind: kind.to_owned(),
+            name: name.to_owned(),
+        };
+        let workloads: Vec<_> = users
+            .iter()
+            .map(|reader| reader.workload.clone())
+            .filter(|workload| {
+                !deleted(request).any(|(resource, name)| {
+                    zeabur_plan::workload_of(resource, name).as_ref() == Some(workload)
+                })
+            })
+            .collect();
+        if !workloads.is_empty() {
+            self.warnings.push(Warning::StillUsed {
+                target: target.clone(),
+                workloads,
+            });
+        }
+        let projects: BTreeSet<String> = keys
+            .iter()
+            .filter_map(|key| key.secret_namespace.clone())
+            .collect();
+        if !(missing.is_empty() && projects.is_empty()) {
+            self.warnings.push(Warning::UsersUnread {
+                target,
+                resources: missing,
+                projects: projects.into_iter().collect(),
+            });
+        }
+    }
 }
 
 /// `request` with each deletion of a store or of a key, with what goes with it, spelled out.
@@ -176,49 +217,6 @@ fn objects(listed: &Listed) -> Vec<Fetched> {
         .objects()
         .filter_map(|(read, object)| fetched(read, &plan_resource(read), object.clone()))
         .collect()
-}
-
-impl Expanded<'_> {
-    fn warn(
-        &mut self,
-        request: &PlanRequest,
-        kind: &str,
-        name: &str,
-        users: &[Reader],
-        missing: Vec<String>,
-        keys: &[AccessKey],
-    ) {
-        let target = ObjectName {
-            kind: kind.to_owned(),
-            name: name.to_owned(),
-        };
-        let workloads: Vec<_> = users
-            .iter()
-            .map(|reader| reader.workload.clone())
-            .filter(|workload| {
-                !deleted(request).any(|(resource, name)| {
-                    zeabur_plan::workload_of(resource, name).as_ref() == Some(workload)
-                })
-            })
-            .collect();
-        if !workloads.is_empty() {
-            self.warnings.push(Warning::StillUsed {
-                target: target.clone(),
-                workloads,
-            });
-        }
-        let projects: BTreeSet<String> = keys
-            .iter()
-            .filter_map(|key| key.secret_namespace.clone())
-            .collect();
-        if !(missing.is_empty() && projects.is_empty()) {
-            self.warnings.push(Warning::UsersUnread {
-                target,
-                resources: missing,
-                projects: projects.into_iter().collect(),
-            });
-        }
-    }
 }
 
 /// The objects that do not read and may be the store's.
