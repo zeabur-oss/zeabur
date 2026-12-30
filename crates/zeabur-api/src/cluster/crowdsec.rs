@@ -537,21 +537,26 @@ async fn enabled(cluster: &dyn Cluster) -> Result<Option<bool>, ApiError> {
     }))
 }
 
+/// When Traefik last asked CrowdSec whom to block.
+async fn last_pull(cluster: &dyn Cluster, lapi: &Place) -> Result<Option<Timestamp>, ApiError> {
+    let bouncers: Vec<Bouncer> = read(cluster, lapi, &["bouncers", "list"]).await?;
+    Ok(bouncers
+        .into_iter()
+        .filter(|bouncer| !bouncer.revoked && bouncer.program == TRAEFIK_BOUNCER)
+        .filter_map(|bouncer| bouncer.last_pull)
+        .max())
+}
+
 async fn blocking(
     cluster: &dyn Cluster,
     lapi: Option<&Place>,
     clock: fn() -> Timestamp,
 ) -> Result<Blocking, ApiError> {
     let enabled = enabled(cluster).await?;
-    let bouncers: Vec<Bouncer> = match lapi {
-        Some(lapi) => read(cluster, lapi, &["bouncers", "list"]).await?,
-        None => Vec::new(),
+    let last_pull = match lapi {
+        Some(lapi) => last_pull(cluster, lapi).await?,
+        None => None,
     };
-    let last_pull = bouncers
-        .into_iter()
-        .filter(|bouncer| !bouncer.revoked && bouncer.program == TRAEFIK_BOUNCER)
-        .filter_map(|bouncer| bouncer.last_pull)
-        .max();
     let state = match (enabled, last_pull) {
         (Some(false), _) => ProtectionState::Off,
         (None, _) => ProtectionState::Stopped,
@@ -584,8 +589,8 @@ pub(crate) struct Attack {
     pub(crate) at: Timestamp,
     /// The hosts its requests named, in lower case. The client writes them.
     pub(crate) targets: BTreeSet<String>,
-    /// Whether CrowdSec decided to block the address and Traefik follows. A simulated decision
-    /// blocks nobody.
+    /// Whether CrowdSec decided to block the address and Traefik, which follows, has asked since.
+    /// A simulated decision blocks nobody.
     pub(crate) blocked: bool,
 }
 
@@ -619,13 +624,18 @@ pub(crate) async fn attacks(cluster: &dyn Cluster, now: Timestamp) -> Result<Att
         "timeout", "-s", "KILL", &time, "cscli", "alerts", "list", "--since", &days, "--limit",
         &most, "-o", "json",
     ];
-    let (out, enabled) = futures_util::try_join!(run(cluster, &lapi, &command), enabled(cluster))?;
+    let (out, enabled, last_pull) = futures_util::try_join!(
+        run(cluster, &lapi, &command),
+        enabled(cluster),
+        last_pull(cluster, &lapi),
+    )?;
+    let followed = last_pull.filter(|_| enabled == Some(true));
     let alerts: Option<Vec<EventfulAlert>> =
         serde_json::from_slice(&out).map_err(|e| failed(&e.to_string()))?;
     let newest_first: Vec<Attack> = alerts
         .unwrap_or_default()
         .into_iter()
-        .map(|alert| attack(alert, enabled == Some(true)))
+        .map(|alert| attack(alert, followed))
         .collect();
     let start = now - SignedDuration::from_hours(24 * ATTACK_DAYS);
     Ok(Attacks {
@@ -638,8 +648,9 @@ pub(crate) async fn attacks(cluster: &dyn Cluster, now: Timestamp) -> Result<Att
     })
 }
 
-/// `alert` as an attack; `follows` is whether Traefik follows CrowdSec's decisions now.
-fn attack(alert: EventfulAlert, follows: bool) -> Attack {
+/// `alert` as an attack; `followed` is when Traefik, which follows CrowdSec's decisions now, last
+/// asked for them.
+fn attack(alert: EventfulAlert, followed: Option<Timestamp>) -> Attack {
     let targets = alert
         .events
         .into_iter()
@@ -655,7 +666,7 @@ fn attack(alert: EventfulAlert, follows: bool) -> Attack {
         scenario: alert.scenario,
         at: alert.created_at,
         targets,
-        blocked: follows
+        blocked: followed.is_some_and(|at| at >= alert.created_at)
             && alert
                 .decisions
                 .iter()

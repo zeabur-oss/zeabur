@@ -1,0 +1,21 @@
+{
+  "objects": [
+    {
+      "target": {"kind": "Ingress", "name": "web-a-b-example-test-2"},
+      "write": {
+        "type": "create",
+        "body": {
+          "metadata": {"name": "web-a-b-example-test-2"},
+          "spec": {"tls": [{"hosts": ["a.b.example.test"], "secretName": "web-a-b-example-test-2-a-b-example-test-cert"}]}
+        }
+      }
+    },
+    {
+      "target": {"kind": "Secret", "name": "web-a-b-example-test-2-a-b-example-test-cert"},
+      "write": {"type": "create"}
+    }
+  ],
+  "warnings": [
+    {"type": "ownCertificate", "hostname": "a.b.example.test", "notAfter": "2027-01-01T00:00:00Z"}
+  ]
+}

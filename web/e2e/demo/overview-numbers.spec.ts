@@ -179,6 +179,20 @@ test.describe("without a metrics store, the site answers", () => {
     await expect(place(page, "Response time")).toContainText("Couldn't reach it from the cluster")
   })
 
+  test("no address, which points at the DNS", async ({ page }) => {
+    await page.route(/\/response(\?|$)/, async (route) => {
+      const response = await route.fetch()
+      const { id, url } = await response.json()
+      await route.fulfill({ response, json: { id, url, failed: "unresolved" } })
+    })
+    await page.goto(web)
+    await expect(
+      numbers(page).getByRole("button", {
+        name: /^The cluster couldn't find an IP address for \S+/,
+      }),
+    ).toBeVisible()
+  })
+
   test("404, which is no fault", async ({ page }) => {
     await page.goto("/projects/blog/services/Deployment/web")
     await expect(place(page, "Response time")).toContainText(/\S+\.\S+ answered 404/)
