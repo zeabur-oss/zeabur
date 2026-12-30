@@ -820,12 +820,12 @@ mod tests {
             let mut tls: Vec<IngressTLS> = Vec::new();
             for hostname in &hostnames {
                 let secret = issued_secret_name(&ingress, hostname, &tls);
-                assert!(secret.len() <= 253, "{secret}");
+                assert!(secret.len() <= 253);
                 tls = with_own_entry(&tls, hostname, &secret);
                 assert_eq!(issued_secret_name(&ingress, hostname, &tls), secret);
             }
             let names: BTreeSet<_> = tls.iter().map(|t| &t.secret_name).collect();
-            assert_eq!(names.len(), hostnames.len(), "{names:?}");
+            assert_eq!(names.len(), hostnames.len());
         }
     }
 }
