@@ -75,7 +75,7 @@ export function useDomainStates(
 ) {
   const [chosen, setChosen] = useState<string>()
   const [checking, setChecking] = useState<string>()
-  const [checked, setChecked] = useState<string>()
+  const [checked, setChecked] = useState<{ host: string; read: boolean }>()
   const trace = useQuery({ ...traceQuery(project, service.kind, service.name), enabled: on })
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
   const waiting = waitingOf(service, routes)
@@ -88,10 +88,11 @@ export function useDomainStates(
     if (host === open) setChosen(host)
     if (route) checkFromBrowser(host, hasTls(route))
     setChecking(host)
-    await trace.refetch()
+    const { isError } = await trace.refetch()
     setChecking(undefined)
-    setChecked(host)
+    setChecked({ host, read: !isError })
   }
+  const checkedOf = (host?: string) => (checked?.host === host ? checked : undefined)
   return {
     trace,
     choose: setChosen,
@@ -105,7 +106,7 @@ export function useDomainStates(
         uptime: host === undefined ? undefined : uptimeOf(host),
         ingressRecords: trace.data?.ingressRecords,
         loading: trace.isPending,
-        checked: host !== undefined && checked === host,
+        checked: checkedOf(host),
         checking: host !== undefined && checking === host,
         onCheck: (name: string) => void check(name),
         dnsOpen: host !== undefined && open === host,
