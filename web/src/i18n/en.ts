@@ -7687,8 +7687,6 @@ export const en = {
   "sentence.files.configMapReadOnly.fix": () => "Change them in the config file's editor.",
   "sentence.files.secretReadOnly": (p: P) => `These files come from secret ${p.object}.`,
   "sentence.files.secretReadOnly.fix": () => "Change them in the secret's editor.",
-  "sentence.crowdsec.exceptionLost": (p: P) => `${p.address} no longer has a CrowdSec exception`,
-  "sentence.crowdsec.exceptionLost.fix": () => "Unblock the address again.",
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
     "Check that all Pods in the crowdsec project are running, then try again.",

@@ -31,8 +31,12 @@ use crate::pods::exec::{exec_refusal, exec_right};
 const NAMESPACE: &str = "crowdsec";
 /// Where Traefik runs: the catalog's, and the one that K3s or RKE2 packages.
 const TRAEFIK_NAMESPACES: [&str; 2] = ["traefik", "kube-system"];
-/// The allowlist Zeabur writes to.
-const ALLOWLIST: &str = "zeabur";
+/// The allowlists Zeabur writes to. CrowdSec lets an address through when any list holds it, and
+/// one list holds it once. So a renewal goes to the list without the address, and the old exception
+/// goes after it [allowlists].
+///
+/// [allowlists]: https://github.com/crowdsecurity/crowdsec/blob/v1.8.3/pkg/database/allowlists.go
+const ALLOWLISTS: [&str; 2] = ["zeabur", "zeabur-2"];
 /// The most alerts with a decision read; the newest come first.
 const MAX_BLOCKED: usize = 100;
 const MAX_ATTACKS: usize = 20;
@@ -256,9 +260,16 @@ struct Allowlist {
 #[derive(Deserialize)]
 struct Exception {
     value: String,
-    #[serde(default)]
-    description: String,
     expiration: Option<Timestamp>,
+}
+
+impl Exception {
+    /// Go's zero time means that it never ends.
+    fn ends(&self) -> Timestamp {
+        self.expiration
+            .filter(|t| *t != Timestamp::constant(-62_135_596_800, 0))
+            .unwrap_or(Timestamp::MAX)
+    }
 }
 
 #[derive(Deserialize)]
@@ -696,45 +707,6 @@ fn parse(address: &str) -> Option<(String, bool)> {
         .then(|| (format!("{start}/{length}"), true))
 }
 
-async fn add_exception(
-    cluster: &dyn Cluster,
-    lapi: &Place,
-    address: &str,
-    comment: &str,
-    time: Option<&str>,
-) -> Result<(), ApiError> {
-    let mut add = vec!["allowlists", "add", ALLOWLIST, address, "-d", comment];
-    if let Some(time) = time {
-        add.extend(["-e", time]);
-    }
-    cscli(cluster, lapi, &add).await?;
-    Ok(())
-}
-
-async fn restore_exception(
-    cluster: &dyn Cluster,
-    lapi: &Place,
-    old: &Exception,
-    now: Timestamp,
-) -> Result<(), ApiError> {
-    // Go's zero time means the exception never expires.
-    let expires = old
-        .expiration
-        .filter(|t| *t != Timestamp::constant(-62_135_596_800, 0));
-    if expires.is_some_and(|t| t <= now) {
-        return Ok(());
-    }
-    let time = expires.map(|t| {
-        let left = t.duration_since(now);
-        if left.subsec_nanos() == 0 {
-            format!("{}s", left.as_secs())
-        } else {
-            format!("{}ns", left.as_nanos())
-        }
-    });
-    add_exception(cluster, lapi, &old.value, &old.description, time.as_deref()).await
-}
-
 /// Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
 /// and deletes the decisions against it. Traefik follows at its next pull, within a minute.
 #[utoipa::path(post, path = "/api/v1/cluster/components/crowdsec/allow", tag = "cluster",
@@ -742,7 +714,6 @@ async fn restore_exception(
     responses((status = 204, description = "CrowdSec lets the address through"),
               Problems<400>, Problems<403>, Problems<404>, Problems<409>))]
 pub(crate) async fn allow(
-    State(state): State<AppState>,
     Person(cluster): Person,
     Json(request): Json<AllowAddress>,
 ) -> Result<StatusCode, ApiError> {
@@ -763,47 +734,37 @@ pub(crate) async fn allow(
     let lapi = lapi(&pods(cluster, NAMESPACE).await?)?
         .ok_or_else(|| failed("CrowdSec's local API does not run."))?;
     let lists: Option<Vec<Allowlist>> = read(cluster, &lapi, &["allowlists", "list"]).await?;
-    let list = lists.iter().flatten().find(|list| list.name == ALLOWLIST);
-    if list.is_some() {
-        // `add` skips an address the list already holds, also one whose time is over.
-        cscli(
-            cluster,
-            &lapi,
-            &["allowlists", "remove", ALLOWLIST, &address],
-        )
-        .await?;
+    let existing = |name: &str| lists.iter().flatten().find(|list| list.name == name);
+    let old = ALLOWLISTS
+        .into_iter()
+        .filter_map(|name| {
+            let items = existing(name)?.items.iter().flatten();
+            let ends = items
+                .filter(|item| item.value == address)
+                .map(Exception::ends);
+            Some((ends.max()?, name))
+        })
+        .max()
+        .map(|(_, name)| name);
+    let [first, second] = ALLOWLISTS;
+    let new = if old == Some(first) { second } else { first };
+    if existing(new).is_some() {
+        // `add` skips an address the list holds, also one whose time is over, which `list` hides.
+        cscli(cluster, &lapi, &["allowlists", "remove", new, &address]).await?;
     } else {
         let about = "Addresses let through in Zeabur";
-        cscli(
-            cluster,
-            &lapi,
-            &["allowlists", "create", ALLOWLIST, "-d", about],
-        )
-        .await?;
+        cscli(cluster, &lapi, &["allowlists", "create", new, "-d", about]).await?;
     }
     let time = request
         .days
         .map(|days| format!("{}h", days.saturating_mul(24)));
-    if let Err(error) = add_exception(cluster, &lapi, &address, comment, time.as_deref()).await {
-        let old = list
-            .and_then(|l| l.items.as_ref())
-            .and_then(|items| items.iter().find(|item| item.value == address));
-        if let Some(old) = old
-            && let Err(restore) = restore_exception(cluster, &lapi, old, (state.clock)()).await
-        {
-            let mut problem = Problem::new(
-                Kind::Conflict,
-                format!(
-                    "{address} no longer has an exception. Unblock it again. {} ({})",
-                    error.0.detail, restore.0.detail
-                ),
-            );
-            problem.summary = Message::new("crowdsec.exceptionLost").with("address", address);
-            "Unblock the address again.".clone_into(&mut problem.fix);
-            problem.fix_key = Some(Message::new("crowdsec.exceptionLost.fix"));
-            return Err(ApiError::from(problem));
-        }
-        return Err(error);
+    let mut add = vec!["allowlists", "add", new, &address, "-d", comment];
+    if let Some(time) = &time {
+        add.extend(["-e", time]);
+    }
+    cscli(cluster, &lapi, &add).await?;
+    if let Some(old) = old {
+        cscli(cluster, &lapi, &["allowlists", "remove", old, &address]).await?;
     }
     let which = if range { "--range" } else { "--ip" };
     cscli(cluster, &lapi, &["decisions", "delete", which, &address]).await?;

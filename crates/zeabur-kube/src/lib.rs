@@ -823,19 +823,15 @@ contexts:
         assert!(!second.contains("alice-token"));
     }
 
-    /// Answers `429` and then `200` on one connection, and counts the requests.
-    async fn busy_then_ok(listener: tokio::net::TcpListener) -> usize {
+    /// Answers `status` and then `200` on one connection, and counts the requests.
+    async fn fails_then_ok(listener: tokio::net::TcpListener, status: http::StatusCode) -> usize {
         use tokio::io::AsyncWriteExt as _;
         let (mut socket, _) = listener.accept().await.unwrap();
         let mut seen = 0;
         while request(&mut socket).await.is_some() {
             seen += 1;
             let reply = if seen == 1 {
-                let status = serde_json::json!({"kind":"Status","apiVersion":"v1","status":"Failure","code":429,"reason":"TooManyRequests"}).to_string();
-                format!(
-                    "HTTP/1.1 429 Too Many Requests\r\nretry-after: 0\r\ncontent-length: {}\r\n\r\n{status}",
-                    status.len()
-                )
+                format!("HTTP/1.1 {status}\r\nretry-after: 0\r\ncontent-length: 2\r\n\r\n{{}}")
             } else {
                 "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}".to_owned()
             };
@@ -844,15 +840,33 @@ contexts:
         seen
     }
 
+    /// The answers kube-rs's policy sends a request again for.
+    const PASSING: [http::StatusCode; 3] = [
+        http::StatusCode::TOO_MANY_REQUESTS,
+        http::StatusCode::SERVICE_UNAVAILABLE,
+        http::StatusCode::GATEWAY_TIMEOUT,
+    ];
+
+    /// A write that a gateway answers with `504` may be stored, so a second one meets its own
+    /// object.
     #[tokio::test]
     async fn writes_and_upgrades_return_the_first_response() {
-        for request in [
-            http::Request::post("/api/v1/namespaces/shop/pods"),
-            http::Request::get("/api/v1/namespaces/shop/pods/web/exec")
-                .header(http::header::UPGRADE, "websocket"),
-        ] {
+        let path = "/api/v1/namespaces/shop/pods";
+        let requests = || {
+            [
+                http::Request::post(path),
+                http::Request::put(path),
+                http::Request::patch(path),
+                http::Request::delete(path),
+                http::Request::get(path).header(http::header::UPGRADE, "websocket"),
+            ]
+        };
+        for (status, request) in PASSING
+            .into_iter()
+            .flat_map(|status| requests().map(|request| (status, request)))
+        {
             let (listener, url) = listen().await;
-            let server = tokio::spawn(busy_then_ok(listener));
+            let server = tokio::spawn(fails_then_ok(listener, status));
             let client = own_pool(kube::Config::new(url), POOL_IDLE);
             let response = tokio::time::timeout(
                 PATIENCE,
@@ -863,7 +877,7 @@ contexts:
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(response.status(), http::StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(response.status(), status);
             server.abort();
         }
     }
@@ -892,19 +906,16 @@ users:
     }
 
     #[tokio::test]
-    async fn other_requests_are_still_retried_when_busy() {
-        let (listener, url) = listen().await;
-        let server = tokio::spawn(busy_then_ok(listener));
-        let client = own_pool(kube::Config::new(url), std::time::Duration::from_secs(60));
-        assert_eq!(version(&client).await.unwrap(), "{}");
-        drop(client);
-        assert_eq!(
-            tokio::time::timeout(PATIENCE, server)
-                .await
-                .unwrap()
-                .unwrap(),
-            2
-        );
+    async fn a_read_is_sent_again_after_a_passing_failure() {
+        for status in PASSING {
+            let (listener, url) = listen().await;
+            let server = tokio::spawn(fails_then_ok(listener, status));
+            let client = own_pool(kube::Config::new(url), std::time::Duration::from_secs(60));
+            assert_eq!(version(&client).await.unwrap(), "{}", "{status}");
+            drop(client);
+            let sent = tokio::time::timeout(PATIENCE, server).await.unwrap();
+            assert_eq!(sent.unwrap(), 2, "{status}");
+        }
     }
 
     /// Answers every request except a watch, whose answer never ends, and tells the most requests

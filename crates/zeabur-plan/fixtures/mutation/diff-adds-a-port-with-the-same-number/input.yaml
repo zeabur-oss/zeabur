@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dns
+  namespace: demo
+spec:
+  containers:
+    - name: dns
+      ports:
+        - containerPort: 53
+          protocol: TCP
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dns
+  namespace: demo
+spec:
+  containers:
+    - name: dns
+      ports:
+        - containerPort: 53
+          protocol: TCP
+        - containerPort: 53
+          protocol: UDP

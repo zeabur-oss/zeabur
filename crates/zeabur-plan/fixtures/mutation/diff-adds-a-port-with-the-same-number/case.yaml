@@ -1,0 +1,2 @@
+description: An unnamed port is known by its number and protocol, so a UDP port next to a TCP port with the same number is listed.
+operation: mutation.diff
