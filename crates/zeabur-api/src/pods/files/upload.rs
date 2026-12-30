@@ -19,7 +19,7 @@
 //!
 //! The server reads a message only when the container took the one before it. A browser keeps few
 //! bytes on their way when it counts from `received`. The server closes with `1000` after `done` or
-//! `error`, with `4001` when no bytes come for [`STALLED`], and with `4002` when the session ends.
+//! `error`, with `4001` when no bytes come for a minute, and with `4002` when the session ends.
 //! An upload that ends before `done` leaves what was at the path.
 //!
 //! # References
