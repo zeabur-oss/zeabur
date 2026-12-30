@@ -28,17 +28,20 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Kind, Problem};
-use zeabur_graph::controller_of;
+use zeabur_graph::{controller_of, created_by_claim_template};
 use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
-use zeabur_kube::k8s_openapi::api::core::v1::{Pod, Taint as NodeTaint, Toleration};
+use zeabur_kube::k8s_openapi::api::core::v1::{
+    Node, PersistentVolume, Pod, Taint as NodeTaint, Toleration,
+};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
     Cluster, ClusterExt as _, ClusterPod, ClusterWorkload, DynamicObject, ResourceRef,
 };
 use zeabur_model::WorkloadKind;
 use zeabur_model::kernel::tool::Tool;
+use zeabur_model::node_match::usable_on;
 use zeabur_model::tolerations::{goes_everywhere, restricts, tolerated};
 use zeabur_modules::{
     cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb, seaweedfs,
@@ -51,8 +54,8 @@ use zeabur_plan::reservation::{
     is_for_builds, keeps_running_pods, own_taint, reserves, taints_for, with_tolerations,
 };
 
-use super::maintenance::drain::kept_by_volumes;
-use super::maintenance::{find_node, hostname};
+use super::maintenance::drain::claims;
+use super::maintenance::{bound_volumes, find_node};
 use super::node_services::NodeWorkload;
 use super::{WIDE_LIMIT, require_admin};
 use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
@@ -242,8 +245,61 @@ struct Now {
     /// The service of a workload that is not one itself: the database of an operator's workload,
     /// the `CronJob` of a Job with a pod on the node.
     parents: BTreeMap<NodeWorkload, NodeWorkload>,
+    /// The disks each service declares, whether it runs or not.
+    disks: Vec<Disks>,
     projects: BTreeSet<String>,
     pods: Vec<Pod>,
+}
+
+/// The disks a workload declares for its replicas.
+struct Disks {
+    /// The service the workload is or belongs to.
+    service: NodeWorkload,
+    /// The workload.
+    workload: String,
+    /// The claims its pod template names.
+    claims: Vec<String>,
+    /// A StatefulSet's claim templates.
+    templates: Vec<String>,
+    replicas: u64,
+}
+
+impl Disks {
+    fn of(service: NodeWorkload, workload: &mut ClusterWorkload) -> Option<Self> {
+        let claims = std::mem::take(&mut workload.claims);
+        let templates = std::mem::take(&mut workload.claim_templates);
+        (!claims.is_empty() || !templates.is_empty()).then(|| Self {
+            service,
+            workload: workload.name.clone(),
+            claims,
+            templates,
+            replicas: workload.replicas,
+        })
+    }
+
+    /// Whether a replica mounts `claim`. A StatefulSet keeps the claims of the replicas it no
+    /// longer has; a stopped one counts as one replica, since it starts with the first.
+    fn has(&self, claim: &str) -> bool {
+        let replica = || claim.rsplit_once('-')?.1.parse::<u64>().ok();
+        self.claims.iter().any(|name| name == claim)
+            || (replica().is_some_and(|ordinal| ordinal < self.replicas.max(1))
+                && self
+                    .templates
+                    .iter()
+                    .any(|template| created_by_claim_template(claim, template, &self.workload)))
+    }
+}
+
+/// Whether the node `name` can use `volume` and no other of `nodes` can.
+fn only_on(volume: &PersistentVolume, name: &str, nodes: &[Node]) -> bool {
+    let bound = volume
+        .spec
+        .as_ref()
+        .and_then(|s| s.node_affinity.as_ref()?.required.as_ref());
+    bound.is_some()
+        && nodes
+            .iter()
+            .all(|node| usable_on(volume, node) == (node.metadata.name.as_deref() == Some(name)))
 }
 
 impl Now {
@@ -270,11 +326,12 @@ impl Now {
             .into_iter()
             .filter(|p| runs(p) && !is_mirror(p))
             .collect();
-        let (services, mut parents) = sorted(workloads?, &projects);
+        let (services, mut parents, disks) = sorted(workloads?, &projects);
         parents.extend(cron_jobs(cluster, &pods, &services).await?);
         Ok(Self {
             services,
             parents,
+            disks,
             projects,
             pods,
         })
@@ -291,30 +348,57 @@ impl Now {
         Ok(self.parents.get(&workload).cloned().unwrap_or(workload))
     }
 
-    /// Those of `services` with a pod here whose volume only this node, called `host`, has. `None`
+    /// Those of `services` with a volume that the node `name` can use and no other node can. `None`
     /// when the person may not read the volumes.
     async fn stranded(
         &self,
         cluster: &dyn Cluster,
         services: &BTreeSet<&NodeWorkload>,
-        host: &str,
+        name: &str,
     ) -> Result<Option<Vec<NodeWorkload>>, ApiError> {
-        let mut pods = Vec::new();
+        let mut mounted: BTreeSet<(String, NodeWorkload)> = BTreeSet::new();
         for pod in &self.pods {
-            if services.contains(&self.service_of(pod)?) {
-                pods.push(pod);
+            let service = self.service_of(pod)?;
+            if services.contains(&service) {
+                mounted.extend(claims(pod).map(|claim| (claim.to_owned(), service.clone())));
             }
         }
-        let kept = match kept_by_volumes(cluster, pods, host).await {
-            Ok(kept) => kept,
+        let disks: Vec<&Disks> = self
+            .disks
+            .iter()
+            .filter(|disks| services.contains(&disks.service))
+            .collect();
+        if mounted.is_empty() && disks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        let (volumes, nodes) =
+            futures_util::join!(bound_volumes(cluster), cluster.list::<Node>(None));
+        let volumes = match volumes {
+            Ok(volumes) => volumes,
             Err(error) if error.is_refused() => return Ok(None),
             Err(error) => return Err(ApiError::from(error.into_problem("the PersistentVolumes"))),
         };
-        let found: BTreeSet<_> = kept
-            .into_iter()
-            .map(|pod| self.service_of(pod))
-            .collect::<Result<_, _>>()?;
-        Ok(Some(found.into_iter().collect()))
+        let nodes = nodes
+            .map_err(|e| read_problem(e, "the cluster's nodes", list_read("", "nodes", None)))?;
+        let found: BTreeSet<&NodeWorkload> = volumes
+            .iter()
+            .filter(|(_, volume)| only_on(volume, name, &nodes))
+            .filter_map(|(claim, _)| claim.split_once('/'))
+            .flat_map(|(namespace, claim)| {
+                let mounted = mounted
+                    .iter()
+                    .filter(move |(name, _)| name == claim)
+                    .map(|(_, service)| service);
+                let declared = disks
+                    .iter()
+                    .filter(move |disks| disks.has(claim))
+                    .map(|disks| &disks.service);
+                mounted
+                    .chain(declared)
+                    .filter(move |service| service.namespace == namespace)
+            })
+            .collect();
+        Ok(Some(found.into_iter().cloned().collect()))
     }
 
     /// What runs on the node outside the projects and does not tolerate `taint`.
@@ -432,6 +516,7 @@ fn sorted(
 ) -> (
     BTreeMap<NodeWorkload, Found>,
     BTreeMap<NodeWorkload, NodeWorkload>,
+    Vec<Disks>,
 ) {
     let named = |kind: &str, workload: &ClusterWorkload, name: &str| NodeWorkload {
         namespace: workload.namespace.clone(),
@@ -444,7 +529,8 @@ fn sorted(
         .collect();
     let mut services = BTreeMap::new();
     let mut parents = BTreeMap::new();
-    for (resource, workload) in workloads {
+    let mut disks = Vec::new();
+    for (resource, mut workload) in workloads {
         if !projects.contains(&workload.namespace) {
             continue;
         }
@@ -452,10 +538,12 @@ fn sorted(
         if let Some((kind, name)) = &workload.owner {
             let owner = named(kind, &workload, name);
             if known.contains(&owner) {
+                disks.extend(Disks::of(owner.clone(), &mut workload));
                 parents.insert(this, owner);
                 continue;
             }
         }
+        disks.extend(Disks::of(this.clone(), &mut workload));
         let everywhere = !workload.tolerations.is_empty()
             && workload
                 .tolerations
@@ -477,7 +565,7 @@ fn sorted(
             },
         );
     }
-    (services, parents)
+    (services, parents, disks)
 }
 
 /// Who can use the node, and the services a person can choose for it.
@@ -618,10 +706,9 @@ pub(crate) async fn plan(
         .into_iter()
         .filter(|service| !chosen.contains(service) && !changes.still_allowed.contains(service))
         .collect();
-    let host = hostname(&tainted.node.metadata);
     Ok(Json(ReservationPlan {
         writes,
-        stranded: now.stranded(cluster, &left_out, &host).await?,
+        stranded: now.stranded(cluster, &left_out, &name).await?,
         replaced,
         still_allowed: changes.still_allowed,
         system: if was_reserved {
@@ -663,7 +750,6 @@ async fn plan_builds(
         .filter(|(_, found)| may(found, &tainted.taints) && !may(found, &taints))
         .map(|(workload, _)| workload)
         .collect();
-    let host = hostname(&tainted.node.metadata);
     let settings = builds::settings_write(state, cluster, Some(&taints)).await?;
     Ok(ReservationPlan {
         builds_move: settings.is_some(),
@@ -672,7 +758,7 @@ async fn plan_builds(
             .chain(settings)
             .collect(),
         replaced: Vec::new(),
-        stranded: now.stranded(cluster, &left_out, &host).await?,
+        stranded: now.stranded(cluster, &left_out, name).await?,
         still_allowed: (now.services.iter())
             .filter(|(_, found)| may(found, &taints))
             .map(|(workload, _)| workload.clone())

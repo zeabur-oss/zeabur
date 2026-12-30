@@ -17,7 +17,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 };
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ResourceRef};
 use zeabur_model::WorkloadKind;
-use zeabur_model::node_match::usable_on;
+use zeabur_model::node_match::{only_host, usable_on};
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco};
 use zeabur_plan::json::read_at;
 use zeabur_plan::reservation::is_for_builds;
@@ -45,8 +45,9 @@ pub struct ServiceServers {
     pub choice: Option<ServerChoice>,
     /// Its replicas tolerate every taint, so it may use every reserved node whatever the choice.
     pub everywhere: bool,
-    /// The one node that has its data, so it cannot run on another. Absent when the data can move
-    /// or is on several nodes, and when `errors` says that it is not known.
+    /// The one node that has its data, so it cannot run on another. It is not in `servers` when it
+    /// left the cluster. Absent when the data can move or is on several nodes, and when `errors`
+    /// says that it is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_on: Option<String>,
     /// The nodes, by name. One that takes only builds is left out, unless the service runs there
@@ -398,7 +399,8 @@ fn declared_claims(object: &serde_json::Value, kind: &str) -> Declared {
     }
 }
 
-/// The only node that every volume of one of the replicas can be used on, when there is one.
+/// The only node that every volume of one of the replicas can be used on, when there is one. When
+/// no node can use them, the host they name.
 ///
 /// # Errors
 ///
@@ -447,10 +449,14 @@ async fn data_on(
             volumes.all(|volume| usable_on(volume, node))
         })
     });
-    let only = with_data.next().filter(|_| nodes.len() > 1);
-    Ok(with_data
-        .next()
-        .is_none()
-        .then(|| only?.metadata.name.clone())
-        .flatten())
+    let Some(first) = with_data.next() else {
+        let hosts: BTreeSet<&str> = volumes.values().filter_map(only_host).collect();
+        let mut hosts = hosts.into_iter();
+        return Ok(hosts
+            .next()
+            .filter(|_| hosts.next().is_none())
+            .map(str::to_owned));
+    };
+    let one = nodes.len() > 1 && with_data.next().is_none();
+    Ok(first.metadata.name.clone().filter(|_| one))
 }

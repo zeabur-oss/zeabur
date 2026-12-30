@@ -26,6 +26,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use zeabur_model::adapters::provenance::detect_tool;
+use zeabur_model::pod_template_path;
 use zeabur_model::tolerations::toleration_lists;
 
 use crate::objects::{ResourceRef, absent_or_not_installed};
@@ -169,6 +170,22 @@ struct RawPodSpec {
     resources: Option<RawResources>,
     #[serde(default)]
     volumes: Vec<RawVolume>,
+}
+
+/// What the disks of a workload's replicas are named from. Only a `StatefulSet` has the templates.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct RawWorkloadSpec {
+    #[serde(default)]
+    replicas: Option<u64>,
+    #[serde(default)]
+    volume_claim_templates: Vec<RawClaimTemplate>,
+}
+
+#[derive(Deserialize)]
+struct RawClaimTemplate {
+    #[serde(default)]
+    metadata: ObjectMeta,
 }
 
 #[derive(Deserialize, Default)]
@@ -345,12 +362,31 @@ pub(crate) fn cluster_workload(
                 .unwrap_or_default()
         })
         .collect();
+    let pod = pod_template_path(&resource.api_version(), &resource.kind)
+        .and_then(|path| fields.pointer(&format!("/{}/spec", path.join("/"))))
+        .and_then(|spec| RawPodSpec::deserialize(spec).ok())
+        .unwrap_or_default();
+    let spec = fields
+        .get("spec")
+        .and_then(|spec| RawWorkloadSpec::deserialize(spec).ok())
+        .unwrap_or_default();
     ClusterWorkload {
         tool: detect_tool(&metadata),
         namespace: metadata.namespace.unwrap_or_default(),
         name: metadata.name.unwrap_or_default(),
         owner,
         tolerations,
+        claims: pod
+            .volumes
+            .into_iter()
+            .filter_map(|v| Some(v.persistent_volume_claim?.claim_name))
+            .collect(),
+        claim_templates: spec
+            .volume_claim_templates
+            .into_iter()
+            .filter_map(|claim| claim.metadata.name)
+            .collect(),
+        replicas: spec.replicas.unwrap_or_default(),
     }
 }
 

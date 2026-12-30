@@ -23,7 +23,7 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
-use zeabur_model::node_match::HOSTNAME;
+use zeabur_model::node_match::{HOSTNAME, only_host};
 use zeabur_plan::Write;
 
 use crate::error::{ApiError, Problems, get_read, list_of, read_problem};
@@ -167,26 +167,9 @@ pub(super) fn hostname(node: &ObjectMeta) -> String {
         .unwrap_or_default()
 }
 
-/// Whether a PersistentVolume can only be used on the node called `host`: every term of its
-/// required node affinity asks for that hostname and no other.
+/// Whether a PersistentVolume can only be used on the node called `host`.
 fn kept_on(volume: &PersistentVolume, host: &str) -> bool {
-    let terms = volume
-        .spec
-        .as_ref()
-        .and_then(|s| s.node_affinity.as_ref())
-        .and_then(|a| a.required.as_ref())
-        .map(|r| r.node_selector_terms.as_slice())
-        .filter(|t| !t.is_empty());
-    let Some(terms) = terms else {
-        return false;
-    };
-    terms.iter().all(|term| {
-        term.match_expressions.iter().flatten().any(|e| {
-            e.key == HOSTNAME
-                && e.operator == "In"
-                && matches!(e.values.as_deref(), Some([only]) if only == host)
-        })
-    })
+    only_host(volume) == Some(host)
 }
 
 fn is_control_plane(node: &Node) -> bool {
@@ -559,7 +542,7 @@ pub(crate) fn movable(pod: &ClusterPod) -> bool {
 /// The cluster's PersistentVolumes by the claim bound to them (`namespace/name`, from
 /// `spec.claimRef`), in one list. A volume keeps its `claimRef` after its claim is deleted; those
 /// are left out.
-async fn bound_volumes(
+pub(super) async fn bound_volumes(
     cluster: &dyn Cluster,
 ) -> Result<BTreeMap<String, PersistentVolume>, ClusterError> {
     Ok(cluster

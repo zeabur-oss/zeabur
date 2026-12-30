@@ -166,6 +166,17 @@ mod tests {
         );
     }
 
+    /// The node with the data left the cluster: no other can run the service.
+    #[tokio::test]
+    async fn a_volume_of_a_node_that_is_gone_still_says_where_the_data_is() {
+        let cluster = cluster(&json!({"volumes": [
+            {"name": "files", "persistentVolumeClaim": {"claimName": "files"}}]}));
+        cluster.update(|s| {
+            s.nodes.remove(0);
+        });
+        assert_eq!(servers(&cluster).await["dataOn"], "vps-1.example");
+    }
+
     /// CloudNativePG makes the pods of a database itself, without a StatefulSet.
     #[tokio::test]
     async fn a_volume_of_one_node_keeps_a_database_there() {

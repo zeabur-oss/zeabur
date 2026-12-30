@@ -366,6 +366,15 @@ mod tests {
 
     /// A disk that only vps-3 has.
     fn add_local_disk(cluster: &MemoryCluster) {
+        add_disk(
+            cluster,
+            "data-orders-0",
+            &json!({"key": "kubernetes.io/hostname", "operator": "In", "values": ["vps-3"]}),
+        );
+    }
+
+    /// The disk of `claim`, on the nodes that match `requirement`.
+    fn add_disk(cluster: &MemoryCluster, claim: &str, requirement: &Value) {
         cluster.update(|s| {
             s.served.push(ServedResource::readable(
                 "",
@@ -375,11 +384,10 @@ mod tests {
                 false,
             ));
             s.dynamic.push(read(json!({
-                "apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": "pvc-1"},
-                "spec": {"claimRef": {"namespace": "shop", "name": "data-orders-0"},
+                "apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": format!("pv-{claim}")},
+                "spec": {"claimRef": {"namespace": "shop", "name": claim},
                          "nodeAffinity": {"required": {"nodeSelectorTerms": [
-                             {"matchExpressions": [{"key": "kubernetes.io/hostname",
-                                 "operator": "In", "values": ["vps-3"]}]}]}}},
+                             {"matchExpressions": [requirement]}]}}},
                 "status": {"phase": "Bound"}
             })));
         });
@@ -426,6 +434,80 @@ mod tests {
                 .extend(["persistentvolumes".to_owned()]);
         });
         assert_eq!(plan(&app, none).await["stranded"], Value::Null);
+    }
+
+    /// A stopped service and a task between its runs have no pod on the node, and start again only
+    /// where their disk is. The third replica of `cache` is gone, so its disk holds nothing back.
+    #[tokio::test]
+    async fn a_service_left_out_that_does_not_run_now_is_named_too() {
+        let set = |name: &str, replicas: u32| {
+            read(json!({
+                "metadata": {"name": name, "namespace": "shop"},
+                "spec": {"replicas": replicas, "serviceName": name,
+                         "selector": {"matchLabels": {"app": name}},
+                         "template": {"spec": {"containers": []}},
+                         "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}
+            }))
+        };
+        let cluster = cluster_with(|shop| {
+            shop.stateful_sets
+                .extend([set("files", 0), set("cache", 1)]);
+            shop.cron_jobs.push(read(json!({
+                "metadata": {"name": "nightly", "namespace": "shop", "uid": "c"},
+                "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template": {"spec": {
+                    "containers": [{"name": "main", "image": "x"}],
+                    "volumes": [{"name": "out",
+                                 "persistentVolumeClaim": {"claimName": "dumps"}}]}}}}}
+            })));
+        });
+        let here = json!({"key": "kubernetes.io/hostname", "operator": "In", "values": ["vps-3"]});
+        for claim in ["data-files-0", "data-cache-2", "dumps"] {
+            add_disk(&cluster, claim, &here);
+        }
+        let app = app(&cluster);
+        let (nightly, files) = (
+            service("CronJob", "nightly"),
+            service("StatefulSet", "files"),
+        );
+        let none = plan(&app, json!({"type": "chosen", "services": []})).await;
+        assert_eq!(none["stranded"], json!([nightly, files]));
+        let chosen = plan(&app, json!({"type": "chosen", "services": [files]})).await;
+        assert_eq!(chosen["stranded"], json!([nightly]));
+    }
+
+    /// A disk of a cloud can be used on every node of its zone.
+    #[tokio::test]
+    async fn a_disk_of_a_zone_holds_a_service_back_while_no_other_node_is_in_it() {
+        let cluster = cluster_with(|shop| {
+            shop.pods.pop();
+            shop.pods.push(on_local_disk(pod(
+                "shop",
+                ("StatefulSet", "orders"),
+                "vps-3",
+            )));
+        });
+        let zone = "topology.kubernetes.io/zone";
+        let put = |at: usize, name: &str| {
+            cluster.update(|s| {
+                let labels = s.nodes[at].metadata.labels.as_mut().unwrap();
+                labels.insert(zone.to_owned(), name.to_owned());
+            });
+        };
+        add_disk(
+            &cluster,
+            "data-orders-0",
+            &json!({"key": zone, "operator": "In", "values": ["a"]}),
+        );
+        let app = app(&cluster);
+        let none = json!({"type": "chosen", "services": []});
+        put(1, "a");
+        for (other, stranded) in [
+            ("b", json!([service("MariaDB", "orders")])),
+            ("a", json!([])),
+        ] {
+            put(0, other);
+            assert_eq!(plan(&app, none.clone()).await["stranded"], stranded);
+        }
     }
 
     #[tokio::test]
