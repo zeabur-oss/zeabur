@@ -1,0 +1,337 @@
+{
+  "setUp": [
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "mongo"
+          },
+          "name": "mongo-backups-s3"
+        },
+        "stringData": {
+          "AWS_ACCESS_KEY_ID": "id",
+          "AWS_SECRET_ACCESS_KEY": "key"
+        },
+        "type": "Opaque"
+      }
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "psmdb.percona.com",
+        "version": "v1",
+        "resource": "perconaservermongodbs"
+      },
+      "name": "mongo",
+      "yaml": {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDB",
+        "metadata": {
+          "name": "mongo"
+        },
+        "spec": {
+          "backup": {
+            "enabled": true,
+            "image": "percona/percona-backup-mongodb:2.15.0",
+            "storages": {
+              "backups": {
+                "s3": {
+                  "bucket": "backups",
+                  "credentialsSecret": "mongo-backups-s3",
+                  "endpointUrl": "https://s3.test",
+                  "forcePathStyle": true,
+                  "prefix": "mongo",
+                  "region": "us-east-1"
+                },
+                "type": "s3"
+              }
+            },
+            "tasks": [
+              {
+                "enabled": true,
+                "name": "scheduled",
+                "retention": {
+                  "count": 7,
+                  "deleteFromStorage": true,
+                  "type": "count"
+                },
+                "schedule": "0 3 * * *",
+                "storageName": "backups",
+                "type": "logical"
+              }
+            ]
+          }
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "move": [
+    {
+      "op": "data",
+      "kind": "Secret",
+      "name": "mongo-backups-s3",
+      "changes": [
+        {
+          "op": "set",
+          "key": "AWS_ACCESS_KEY_ID",
+          "value": "id"
+        },
+        {
+          "op": "set",
+          "key": "AWS_SECRET_ACCESS_KEY",
+          "value": "key"
+        }
+      ]
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "psmdb.percona.com",
+        "version": "v1",
+        "resource": "perconaservermongodbs"
+      },
+      "name": "mongo",
+      "yaml": {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDB",
+        "metadata": {
+          "name": "mongo"
+        },
+        "spec": {
+          "backup": {
+            "storages": {
+              "backups": {
+                "s3": {
+                  "prefix": "deep/er",
+                  "region": "eu-west-1"
+                }
+              }
+            },
+            "tasks": [
+              {
+                "enabled": true,
+                "name": "scheduled",
+                "retention": {
+                  "count": 53,
+                  "deleteFromStorage": true,
+                  "type": "count"
+                },
+                "schedule": "59 23 * * 6",
+                "storageName": "backups",
+                "type": "logical"
+              }
+            ]
+          }
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "stop": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "psmdb.percona.com",
+        "version": "v1",
+        "resource": "perconaservermongodbs"
+      },
+      "name": "mongo",
+      "yaml": {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDB",
+        "metadata": {
+          "name": "mongo"
+        },
+        "spec": {
+          "backup": {
+            "enabled": false
+          }
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "resize": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "psmdb.percona.com",
+        "version": "v1",
+        "resource": "perconaservermongodbs"
+      },
+      "name": "mongo",
+      "yaml": {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDB",
+        "metadata": {
+          "name": "mongo"
+        },
+        "spec": {
+          "enableVolumeExpansion": true,
+          "replsets": [
+            {
+              "name": "rs0",
+              "resources": {
+                "limits": {
+                  "cpu": "2500m",
+                  "memory": "3Gi"
+                },
+                "requests": {
+                  "cpu": "1",
+                  "memory": "1Gi"
+                }
+              },
+              "size": 3,
+              "volumeSpec": {
+                "persistentVolumeClaim": {
+                  "resources": {
+                    "requests": {
+                      "storage": "20Gi"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "unsafeFlags": null
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "restore": {
+    "kept": {
+      "copy-secrets": "percona-server-mongodb-users"
+    },
+    "objects": [
+      {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDB",
+        "metadata": {
+          "annotations": {
+            "zeabur.com/restored-backup": "nightly",
+            "zeabur.com/restored-from": "mongo"
+          },
+          "labels": {
+            "zeabur.com/database": "copy"
+          },
+          "name": "copy"
+        },
+        "spec": {
+          "backup": {
+            "enabled": true,
+            "image": "percona/percona-backup-mongodb:2.15.0",
+            "storages": {
+              "backups": {
+                "s3": {
+                  "bucket": "backups",
+                  "credentialsSecret": "mongo-backups-s3",
+                  "endpointUrl": "https://s3.test",
+                  "forcePathStyle": true,
+                  "prefix": "mongo",
+                  "region": "us-east-1"
+                },
+                "type": "s3"
+              }
+            },
+            "tasks": []
+          },
+          "image": "percona/percona-server-mongodb:8.0.4",
+          "replsets": [
+            {
+              "env": [
+                {
+                  "name": "GLIBC_TUNABLES",
+                  "value": "glibc.pthread.rseq=1"
+                }
+              ],
+              "name": "rs0",
+              "size": 1,
+              "volumeSpec": {
+                "persistentVolumeClaim": {
+                  "resources": {
+                    "requests": {
+                      "storage": "4Gi"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "secrets": {
+            "users": "copy-secrets"
+          },
+          "unsafeFlags": {
+            "replsetSize": true
+          }
+        }
+      },
+      {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDBRestore",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "copy"
+          },
+          "name": "copy-restore"
+        },
+        "spec": {
+          "backupSource": {
+            "destination": "s3://backups/mongo/2026-10-29T03:00:00Z",
+            "type": "logical"
+          },
+          "clusterName": "copy"
+        }
+      }
+    ]
+  },
+  "upgrade": {
+    "changes": [
+      {
+        "name": "mongo",
+        "op": "edit",
+        "resource": {
+          "group": "psmdb.percona.com",
+          "resource": "perconaservermongodbs",
+          "version": "v1"
+        },
+        "specOnly": true,
+        "yaml": {
+          "apiVersion": "psmdb.percona.com/v1",
+          "kind": "PerconaServerMongoDB",
+          "metadata": {
+            "name": "mongo"
+          },
+          "spec": {
+            "image": "registry.test/server:2"
+          }
+        }
+      }
+    ],
+    "from": "percona/percona-server-mongodb:8.0.4"
+  },
+  "now": [
+    {
+      "object": {
+        "apiVersion": "psmdb.percona.com/v1",
+        "kind": "PerconaServerMongoDBBackup",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "mongo"
+          },
+          "name": "once"
+        },
+        "spec": {
+          "clusterName": "mongo",
+          "storageName": "backups",
+          "type": "logical"
+        }
+      },
+      "op": "create"
+    }
+  ]
+}

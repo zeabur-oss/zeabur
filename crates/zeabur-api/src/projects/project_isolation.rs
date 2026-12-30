@@ -7,15 +7,12 @@
 //!   `from` reach every pod of the project.
 //! - `GET /projects/{p}/network-policy/disallow?policy=`: delete that policy.
 
-use std::collections::BTreeMap;
-
 use axum::extract::RawQuery;
-use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::isolation::{allow_from, project_policy};
 use zeabur_plan::{Change, Draft, ResourceRef};
 
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, invalid};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -43,10 +40,6 @@ pub(crate) struct DisallowQuery {
     policy: String,
 }
 
-fn refused(detail: String) -> ApiError {
-    ApiError::from(Problem::new(Kind::Invalid, detail))
-}
-
 fn query_value(query: Option<&str>, key: &str) -> String {
     form_urlencoded::parse(query.unwrap_or_default().as_bytes())
         .find(|(name, _)| name == key)
@@ -68,12 +61,9 @@ fn policies() -> ResourceRef {
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = Draft)))]
 pub(crate) async fn isolate(_person: Person, Path(project): Path<String>) -> Json<Draft> {
-    Json(Draft::of(vec![Change::Create {
-        object: serde_json::to_value(project_policy(&project)).unwrap_or_default(),
-        yaml: None,
-        generate: BTreeMap::new(),
-        copy_from: None,
-    }]))
+    Json(Draft::of(vec![Change::create(
+        serde_json::to_value(project_policy(&project)).unwrap_or_default(),
+    )]))
 }
 
 /// The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
@@ -90,16 +80,13 @@ pub(crate) async fn allow(
 ) -> Result<Json<Draft>, ApiError> {
     let from = query_value(query.as_deref(), "from");
     if !is_dns_label(&from) || from == project {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "{from:?} is not the name of another namespace."
         )));
     }
-    Ok(Json(Draft::of(vec![Change::Create {
-        object: serde_json::to_value(allow_from(&project, &from)).unwrap_or_default(),
-        yaml: None,
-        generate: BTreeMap::new(),
-        copy_from: None,
-    }])))
+    Ok(Json(Draft::of(vec![Change::create(
+        serde_json::to_value(allow_from(&project, &from)).unwrap_or_default(),
+    )])))
 }
 
 /// Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is written.
@@ -115,16 +102,9 @@ pub(crate) async fn disallow(
 ) -> Result<Json<Draft>, ApiError> {
     let policy = query_value(query.as_deref(), "policy");
     if !is_dns_subdomain(&policy) {
-        return Err(refused(format!("{policy:?} is not the name of a policy.")));
+        return Err(invalid(format!("{policy:?} is not the name of a policy.")));
     }
-    Ok(Json(Draft::of(vec![Change::Delete {
-        resource: policies(),
-        name: policy,
-        resource_version: None,
-        uid: None,
-        owned: false,
-        with: None,
-    }])))
+    Ok(Json(Draft::of(vec![Change::delete(policies(), policy)])))
 }
 
 #[cfg(test)]

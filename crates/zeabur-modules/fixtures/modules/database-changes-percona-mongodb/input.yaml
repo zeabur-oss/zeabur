@@ -1,0 +1,52 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: mongo
+  namespace: shop
+  uid: u-mongo
+  generation: 1
+spec:
+  image: percona/percona-server-mongodb:8.0.4
+  replsets:
+  - name: rs0
+    size: 1
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 4Gi
+  unsafeFlags:
+    replsetSize: true
+  backup:
+    enabled: true
+    image: percona/percona-backup-mongodb:2.15.0
+    storages:
+      backups:
+        s3:
+          bucket: backups
+          credentialsSecret: mongo-backups-s3
+          endpointUrl: https://s3.test
+          forcePathStyle: true
+          prefix: mongo
+          region: us-east-1
+        type: s3
+    tasks:
+    - enabled: true
+      name: scheduled
+      retention:
+        count: 7
+        deleteFromStorage: true
+        type: count
+      schedule: 0 3 * * *
+      storageName: backups
+      type: logical
+status:
+  observedGeneration: 1
+  state: ready
+  conditions:
+  - type: PBMReady
+    status: 'True'
+  replsets:
+    rs0:
+      ready: 1
+      size: 1

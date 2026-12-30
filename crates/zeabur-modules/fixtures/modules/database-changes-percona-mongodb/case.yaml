@@ -1,0 +1,6 @@
+description: 'The Percona Operator: backups in the cluster''s own spec; a restore is an object of its own.'
+operation: modules.databaseChanges
+params:
+  namespace: shop
+  regionSaved: false
+  restoreFrom: s3://backups/mongo/2026-10-29T03:00:00Z

@@ -57,7 +57,7 @@ use zeabur_plan::{FILLED_AT_APPLY, Fill, Write};
 use crate::cluster::object_store::made_with_another_key;
 use crate::cluster::restore_copy::{self, routes};
 use crate::cluster::{backup_download, s3_destinations};
-use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::notifications::Notice;
@@ -1301,10 +1301,6 @@ fn unreadable(e: &impl std::fmt::Display) -> ApiError {
     ))
 }
 
-fn invalid(detail: String) -> ApiError {
-    ApiError::from(Problem::new(Kind::Invalid, detail))
-}
-
 /// The creation of the object `after` as the write of a plan. `after` is the body the write sends,
 /// so it is a `Value`: an edge.
 #[expect(
@@ -2165,7 +2161,7 @@ pub(crate) async fn plan(
     if let BackupsPlanRequest::Schedule { cron, .. } = &request
         && !cron::numeric(cron)
     {
-        return Err(invalid("Enter five cron fields, such as 0 3 * * *.".into()));
+        return Err(invalid("Enter five cron fields, such as 0 3 * * *."));
     }
     let sealer = crate::writes::sealer(&state, cluster.as_ref()).await?;
     let namespace = installed_velero(cluster.as_ref()).await?;

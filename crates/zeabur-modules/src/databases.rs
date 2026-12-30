@@ -22,6 +22,8 @@ use k8s_openapi::api::batch::v1::{Job, JobCondition};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
+use kube::Resource;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 #[expect(
@@ -31,14 +33,20 @@ use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::Conventions;
 pub(crate) use zeabur_model::adapters::images::tag;
+use zeabur_model::kernel::names::LABEL_DATABASE;
 use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{self, Condition, Readiness, Reason};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
+use zeabur_plan::ResourceRef;
 
 use crate::backups::{
     Findings, Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, Unread,
 };
+use crate::changes::{Edit, NoChange, edit_spec};
+use crate::database_backups::BackupChanges;
+use crate::database_restore::Restore;
 use crate::database_standing::{Abilities, Standing};
+use crate::merge_patch::{diff, object, spec_of};
 use crate::{Module, Read};
 
 #[expect(
@@ -148,6 +156,41 @@ pub struct DatabaseProvider {
     ///
     /// [cnpg-restart]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/internal/cmd/plugin/restart/restart.go
     pub restart: bool,
+    /// The changes to its databases' backups; none when Zeabur does not back them up.
+    pub backups: Option<BackupChanges>,
+    /// Makes a new database from a backup of one of its databases, or from a time.
+    pub restore: Option<Restore>,
+    /// Gives a database another shape.
+    pub resize: Option<Resize>,
+    /// The server image Zeabur upgrades; none when the operator chooses it.
+    pub server: Option<ServerImage>,
+}
+
+/// The server image of an operator's databases, which follows the catalog's.
+#[derive(Debug, Clone, Copy)]
+pub struct ServerImage {
+    /// The catalog template whose image it follows.
+    pub template: &'static str,
+    /// The image that a database's object runs.
+    pub of: fn(&StoredJson) -> Option<String>,
+    /// Gives a database an image.
+    pub set: fn(&Database, &str) -> Edit,
+}
+
+/// The edit that gives a database a shape; none when it has it.
+pub type Resize = fn(&Database, Shape<'_>) -> Edit;
+
+/// What a database is resized to.
+#[derive(Debug)]
+pub struct Shape<'a> {
+    /// How many members it runs.
+    pub members: i64,
+    /// What each member asks for and may use, as a container's `resources`; none leaves it.
+    pub resources: Option<StoredJson>,
+    /// The limits in `resources`.
+    pub limits: Option<&'a BTreeMap<String, String>>,
+    /// Each member's storage.
+    pub storage: &'a str,
 }
 
 /// `v1` `Secret`, in the project's namespace.
@@ -209,6 +252,19 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: true,
+        backups: Some(BackupChanges {
+            set_up: crate::cloudnative_pg::writes::set_up_backups,
+            stop: crate::cloudnative_pg::writes::stop_backups,
+            now: Some(crate::cloudnative_pg::writes::back_up_now),
+            record: Some(crate::cloudnative_pg::BACKUPS),
+        }),
+        restore: Some(crate::cloudnative_pg::writes::restored),
+        resize: Some(|database, s| {
+            database.edit(|spec| {
+                crate::cloudnative_pg::writes::reshape(spec, s.members, s.resources, s.storage);
+            })
+        }),
+        server: None,
     },
     DatabaseProvider {
         module: &crate::percona_mongodb::MODULE,
@@ -224,6 +280,29 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: false,
+        backups: Some(BackupChanges {
+            set_up: crate::percona_mongodb::writes::set_up_backups,
+            stop: crate::percona_mongodb::writes::stop_backups,
+            now: Some(crate::percona_mongodb::writes::back_up_now),
+            record: None,
+        }),
+        restore: Some(crate::percona_mongodb::writes::restored),
+        resize: Some(|database, s| {
+            database.edit(|spec| {
+                crate::percona_mongodb::writes::reshape(
+                    spec,
+                    s.members,
+                    s.resources,
+                    s.storage,
+                    database.storage.as_deref(),
+                );
+            })
+        }),
+        server: Some(ServerImage {
+            template: "mongodb",
+            of: crate::percona_mongodb::writes::image,
+            set: crate::percona_mongodb::writes::set_image,
+        }),
     },
     DatabaseProvider {
         module: &crate::mongodb_kubernetes::MODULE,
@@ -233,6 +312,10 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
         unmanaged: true,
         restart: false,
+        backups: None,
+        restore: None,
+        resize: None,
+        server: None,
     },
     DatabaseProvider {
         module: &crate::moco::MODULE,
@@ -250,6 +333,22 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: false,
+        backups: Some(BackupChanges {
+            set_up: crate::moco::writes::set_up_backups,
+            stop: crate::moco::writes::stop_backups,
+            now: None,
+            record: None,
+        }),
+        restore: Some(crate::moco::writes::restored),
+        resize: Some(|database, s| {
+            database
+                .edit(|spec| crate::moco::writes::reshape(spec, s.members, s.resources, s.storage))
+        }),
+        server: Some(ServerImage {
+            template: "mysql",
+            of: crate::moco::writes::image,
+            set: crate::moco::writes::set_image,
+        }),
     },
     DatabaseProvider {
         module: &crate::mariadb_operator::MODULE,
@@ -262,6 +361,23 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: false,
+        backups: Some(BackupChanges {
+            set_up: crate::mariadb_operator::writes::set_up_backups,
+            stop: crate::mariadb_operator::writes::stop_backups,
+            now: Some(crate::mariadb_operator::writes::back_up_now),
+            record: None,
+        }),
+        restore: Some(crate::mariadb_operator::writes::restored),
+        resize: Some(|database, s| {
+            database.edit(|spec| {
+                crate::mariadb_operator::writes::reshape(spec, s.members, s.resources, s.storage);
+            })
+        }),
+        server: Some(ServerImage {
+            template: "mariadb",
+            of: crate::mariadb_operator::writes::image,
+            set: crate::mariadb_operator::writes::set_image,
+        }),
     },
     DatabaseProvider {
         module: &crate::dragonfly::MODULE,
@@ -271,10 +387,22 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         database: |namespace, store, _| crate::dragonfly::database(namespace, store),
         unmanaged: false,
         restart: false,
+        backups: None,
+        restore: None,
+        resize: Some(crate::dragonfly::writes::resized),
+        server: None,
     },
 ];
 
 impl DatabaseProvider {
+    /// The provider whose databases of `engine` Zeabur manages.
+    #[must_use]
+    pub fn managed(engine: Engine) -> Option<&'static Self> {
+        PROVIDERS
+            .iter()
+            .find(|p| p.engine == engine && !p.unmanaged)
+    }
+
     /// The provider whose database object is a `resource` of `group`.
     #[must_use]
     pub fn of_resource(group: &str, resource: &str) -> Option<&'static Self> {
@@ -758,6 +886,45 @@ const PERCONA_SHELL: &str = "mongosh \
     --authenticationDatabase admin";
 
 impl Database {
+    /// The edit of its object that `change` makes, read as `T`; none when nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// When the object does not read as `T`.
+    pub fn edit<T>(&self, change: impl FnOnce(&mut T)) -> Edit
+    where
+        T: Serialize + DeserializeOwned + Default + Clone,
+    {
+        self.try_edit(|spec| {
+            change(spec);
+            Ok(())
+        })
+    }
+
+    /// [`Self::edit`] with a `change` that can fail.
+    ///
+    /// # Errors
+    ///
+    /// When `change` fails, or the object does not read as `T`.
+    pub fn try_edit<T>(&self, change: impl FnOnce(&mut T) -> Result<(), serde_json::Error>) -> Edit
+    where
+        T: Serialize + DeserializeOwned + Default + Clone,
+    {
+        let patch = || {
+            let before: T = spec_of(&self.object)?;
+            let mut after = before.clone();
+            change(&mut after)?;
+            Ok(diff(&object(&after)?, &object(&before)?))
+        };
+        let resource = ResourceRef {
+            group: self.api_group.clone(),
+            version: self.api_group_version.clone(),
+            resource: self.resource.clone(),
+        };
+        let patch = patch().map_err(NoChange::unwritten(&self.kind))?;
+        edit_spec(resource, &self.kind, &self.name, patch)
+    }
+
     /// The terminal of this database, for a cluster Zeabur could read.
     #[must_use]
     pub fn terminal(&self) -> DatabaseShell {
@@ -952,6 +1119,16 @@ impl Database {
                 .collect(),
         }
     }
+}
+
+/// `object` with the label of the database `database`.
+pub fn labelled<K: Resource>(mut object: K, database: &str) -> K {
+    object
+        .meta_mut()
+        .labels
+        .get_or_insert_default()
+        .insert(LABEL_DATABASE.to_owned(), database.to_owned());
+    object
 }
 
 /// The name to show in place of an object's own, from its `metadata`.

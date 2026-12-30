@@ -1,0 +1,401 @@
+{
+  "setUp": [
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "maria"
+          },
+          "name": "maria-backups-s3"
+        },
+        "stringData": {
+          "AWS_ACCESS_KEY_ID": "id",
+          "AWS_REGION": "us-east-1",
+          "AWS_SECRET_ACCESS_KEY": "key"
+        },
+        "type": "Opaque"
+      }
+    },
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "Backup",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "maria"
+          },
+          "name": "maria-scheduled"
+        },
+        "spec": {
+          "compression": "gzip",
+          "mariaDbRef": {
+            "name": "maria"
+          },
+          "maxRetention": "168h",
+          "podMetadata": {
+            "labels": {
+              "app.kubernetes.io/component": "backup",
+              "templates.zeabur.com/template": "shop"
+            }
+          },
+          "podSecurityContext": {
+            "fsGroup": 999,
+            "fsGroupChangePolicy": "OnRootMismatch",
+            "runAsGroup": 999,
+            "runAsNonRoot": true,
+            "runAsUser": 999,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "schedule": {
+            "cron": "0 3 * * *"
+          },
+          "securityContext": {
+            "allowPrivilegeEscalation": false,
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            }
+          },
+          "storage": {
+            "s3": {
+              "accessKeyIdSecretKeyRef": {
+                "key": "AWS_ACCESS_KEY_ID",
+                "name": "maria-backups-s3"
+              },
+              "bucket": "backups",
+              "endpoint": "s3.test",
+              "prefix": "maria",
+              "region": "us-east-1",
+              "secretAccessKeySecretKeyRef": {
+                "key": "AWS_SECRET_ACCESS_KEY",
+                "name": "maria-backups-s3"
+              },
+              "tls": {
+                "enabled": true
+              }
+            }
+          },
+          "successfulJobsHistoryLimit": 7,
+          "timeZone": "Etc/UTC"
+        }
+      }
+    }
+  ],
+  "move": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "k8s.mariadb.com",
+        "version": "v1alpha1",
+        "resource": "backups"
+      },
+      "name": "maria-scheduled",
+      "yaml": {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "Backup",
+        "metadata": {
+          "name": "maria-scheduled"
+        },
+        "spec": {
+          "schedule": {
+            "suspend": true
+          }
+        }
+      },
+      "specOnly": true
+    },
+    {
+      "op": "data",
+      "kind": "Secret",
+      "name": "maria-backups-s3",
+      "changes": [
+        {
+          "op": "set",
+          "key": "AWS_ACCESS_KEY_ID",
+          "value": "id"
+        },
+        {
+          "op": "set",
+          "key": "AWS_SECRET_ACCESS_KEY",
+          "value": "key"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "Backup",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "maria"
+          },
+          "name": "maria-5c3bd800"
+        },
+        "spec": {
+          "compression": "gzip",
+          "mariaDbRef": {
+            "name": "maria"
+          },
+          "maxRetention": "8760h",
+          "podMetadata": {
+            "labels": {
+              "app.kubernetes.io/component": "backup",
+              "templates.zeabur.com/template": "shop"
+            }
+          },
+          "podSecurityContext": {
+            "fsGroup": 999,
+            "fsGroupChangePolicy": "OnRootMismatch",
+            "runAsGroup": 999,
+            "runAsNonRoot": true,
+            "runAsUser": 999,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "schedule": {
+            "cron": "59 23 * * 6"
+          },
+          "securityContext": {
+            "allowPrivilegeEscalation": false,
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            }
+          },
+          "storage": {
+            "s3": {
+              "accessKeyIdSecretKeyRef": {
+                "key": "AWS_ACCESS_KEY_ID",
+                "name": "maria-backups-s3"
+              },
+              "bucket": "backups",
+              "endpoint": "s3.test",
+              "prefix": "deep/er",
+              "region": "eu-west-1",
+              "secretAccessKeySecretKeyRef": {
+                "key": "AWS_SECRET_ACCESS_KEY",
+                "name": "maria-backups-s3"
+              },
+              "tls": {
+                "enabled": true
+              }
+            }
+          },
+          "successfulJobsHistoryLimit": 53,
+          "timeZone": "Etc/UTC"
+        }
+      }
+    }
+  ],
+  "stop": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "k8s.mariadb.com",
+        "version": "v1alpha1",
+        "resource": "backups"
+      },
+      "name": "maria-scheduled",
+      "yaml": {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "Backup",
+        "metadata": {
+          "name": "maria-scheduled"
+        },
+        "spec": {
+          "schedule": {
+            "suspend": true
+          }
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "now": [
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "Backup",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "maria"
+          },
+          "name": "once"
+        },
+        "spec": {
+          "compression": "gzip",
+          "mariaDbRef": {
+            "name": "maria"
+          },
+          "podMetadata": {
+            "labels": {
+              "app.kubernetes.io/component": "backup",
+              "templates.zeabur.com/template": "shop"
+            }
+          },
+          "podSecurityContext": {
+            "fsGroup": 999,
+            "fsGroupChangePolicy": "OnRootMismatch",
+            "runAsGroup": 999,
+            "runAsNonRoot": true,
+            "runAsUser": 999,
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "securityContext": {
+            "allowPrivilegeEscalation": false,
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            }
+          },
+          "storage": {
+            "s3": {
+              "accessKeyIdSecretKeyRef": {
+                "key": "AWS_ACCESS_KEY_ID",
+                "name": "maria-backups-s3"
+              },
+              "bucket": "backups",
+              "endpoint": "s3.test",
+              "prefix": "maria",
+              "region": "us-east-1",
+              "secretAccessKeySecretKeyRef": {
+                "key": "AWS_SECRET_ACCESS_KEY",
+                "name": "maria-backups-s3"
+              },
+              "tls": {
+                "enabled": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "resize": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "k8s.mariadb.com",
+        "version": "v1alpha1",
+        "resource": "mariadbs"
+      },
+      "name": "maria",
+      "yaml": {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "MariaDB",
+        "metadata": {
+          "name": "maria"
+        },
+        "spec": {
+          "replicas": 3,
+          "replication": {
+            "enabled": true
+          },
+          "resources": {
+            "limits": {
+              "cpu": "2500m",
+              "memory": "3Gi"
+            },
+            "requests": {
+              "cpu": "1",
+              "memory": "1Gi"
+            }
+          },
+          "storage": {
+            "size": "20Gi"
+          }
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "restore": {
+    "kept": {},
+    "objects": [
+      {
+        "apiVersion": "k8s.mariadb.com/v1alpha1",
+        "kind": "MariaDB",
+        "metadata": {
+          "annotations": {
+            "zeabur.com/restored-backup": "nightly",
+            "zeabur.com/restored-from": "maria"
+          },
+          "labels": {
+            "zeabur.com/database": "copy"
+          },
+          "name": "copy"
+        },
+        "spec": {
+          "bootstrapFrom": {
+            "s3": {
+              "accessKeyIdSecretKeyRef": {
+                "key": "AWS_ACCESS_KEY_ID",
+                "name": "maria-backups-s3"
+              },
+              "bucket": "backups",
+              "endpoint": "s3.test",
+              "prefix": "maria",
+              "secretAccessKeySecretKeyRef": {
+                "key": "AWS_SECRET_ACCESS_KEY",
+                "name": "maria-backups-s3"
+              },
+              "tls": {
+                "enabled": true
+              }
+            },
+            "targetRecoveryTime": "2026-10-29T03:00:00Z"
+          },
+          "image": "mariadb:11.8.3",
+          "podMetadata": {
+            "labels": {
+              "templates.zeabur.com/template": "shop"
+            }
+          },
+          "replicas": 1,
+          "storage": {
+            "size": "10Gi"
+          }
+        }
+      }
+    ]
+  },
+  "upgrade": {
+    "changes": [
+      {
+        "name": "maria",
+        "op": "edit",
+        "resource": {
+          "group": "k8s.mariadb.com",
+          "resource": "mariadbs",
+          "version": "v1alpha1"
+        },
+        "specOnly": true,
+        "yaml": {
+          "apiVersion": "k8s.mariadb.com/v1alpha1",
+          "kind": "MariaDB",
+          "metadata": {
+            "name": "maria"
+          },
+          "spec": {
+            "image": "registry.test/server:2"
+          }
+        }
+      }
+    ],
+    "from": "mariadb:11.8.3"
+  }
+}

@@ -5,10 +5,9 @@
 //! changes of the plan, so the person sees them before the apply.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::Denied;
 use zeabur_graph::controller_of;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -19,12 +18,11 @@ use zeabur_modules::keda::crd::ScaledObject;
 use zeabur_modules::keda::{self, SCALED_OBJECTS};
 use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
 use zeabur_modules::vertical_pod_autoscaler::{AUTOSCALERS, for_workload, target};
-use zeabur_modules::{Read, Reading};
+use zeabur_modules::{Read, Reading, changes};
 use zeabur_plan::{Change, PlanRequest, ResourceRef, ServedKind};
 
 use crate::cluster::modules;
-use crate::error::ApiError;
-use crate::projects::database_changes::unread;
+use crate::error::{ApiError, unread};
 
 /// `request` with the autoscaler changes of the services it creates and deletes; `request`
 /// itself when it has none.
@@ -89,18 +87,10 @@ async fn created(
                 return Err(ApiError::from(error.into_problem(&what)));
             }
         }
-        let object = serde_json::to_value(for_workload(&workload)).map_err(|e| {
-            ApiError::from(Problem::new(
-                Kind::Internal,
-                format!("Zeabur could not write the VerticalPodAutoscaler: {e}"),
-            ))
-        })?;
-        out.push(Change::Create {
-            object,
-            yaml: None,
-            generate: BTreeMap::new(),
-            copy_from: None,
-        });
+        out.push(changes::created(
+            &for_workload(&workload),
+            "VerticalPodAutoscaler",
+        )?);
     }
     Ok(out)
 }
@@ -212,14 +202,7 @@ async fn made_for<T: kube::Resource + DeserializeOwned>(
             })
         })
         .filter_map(|object| object.meta().name.clone())
-        .map(|name| Change::Delete {
-            resource: resource.clone(),
-            name,
-            resource_version: None,
-            uid: None,
-            owned: false,
-            with: None,
-        })
+        .map(|name| Change::delete(resource.clone(), name))
         .collect())
 }
 

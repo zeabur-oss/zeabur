@@ -1,0 +1,40 @@
+{
+  "resize": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "dragonflydb.io",
+        "version": "v1alpha1",
+        "resource": "dragonflies"
+      },
+      "name": "cache",
+      "yaml": {
+        "apiVersion": "dragonflydb.io/v1alpha1",
+        "kind": "Dragonfly",
+        "metadata": {
+          "name": "cache"
+        },
+        "spec": {
+          "args": [
+            "--dbfilename=dump",
+            "--proactor_threads=3",
+            "--maxmemory=768mb",
+            "--version_check=false"
+          ],
+          "replicas": 3,
+          "resources": {
+            "limits": {
+              "cpu": "2500m",
+              "memory": "3Gi"
+            },
+            "requests": {
+              "cpu": "1",
+              "memory": "1Gi"
+            }
+          }
+        }
+      },
+      "specOnly": true
+    }
+  ]
+}

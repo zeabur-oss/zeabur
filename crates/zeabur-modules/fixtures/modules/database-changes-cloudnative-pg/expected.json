@@ -1,0 +1,374 @@
+{
+  "setUp": [
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "pg"
+          },
+          "name": "pg-backups-s3"
+        },
+        "stringData": {
+          "ACCESS_KEY_ID": "id",
+          "ACCESS_SECRET_KEY": "key",
+          "REGION": "us-east-1"
+        },
+        "type": "Opaque"
+      }
+    },
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "barmancloud.cnpg.io/v1",
+        "kind": "ObjectStore",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "pg"
+          },
+          "name": "pg-backups"
+        },
+        "spec": {
+          "configuration": {
+            "data": {
+              "compression": "snappy"
+            },
+            "destinationPath": "s3://backups/pg",
+            "endpointURL": "https://s3.test",
+            "s3Credentials": {
+              "accessKeyId": {
+                "key": "ACCESS_KEY_ID",
+                "name": "pg-backups-s3"
+              },
+              "region": {
+                "key": "REGION",
+                "name": "pg-backups-s3"
+              },
+              "secretAccessKey": {
+                "key": "ACCESS_SECRET_KEY",
+                "name": "pg-backups-s3"
+              }
+            },
+            "wal": {
+              "compression": "snappy"
+            }
+          },
+          "instanceSidecarConfiguration": {
+            "resources": {
+              "limits": {
+                "cpu": "500m",
+                "memory": "512Mi"
+              },
+              "requests": {
+                "cpu": "50m",
+                "memory": "128Mi"
+              }
+            }
+          },
+          "retentionPolicy": "7d"
+        }
+      }
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "postgresql.cnpg.io",
+        "version": "v1",
+        "resource": "clusters"
+      },
+      "name": "pg",
+      "yaml": {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Cluster",
+        "metadata": {
+          "name": "pg"
+        },
+        "spec": {
+          "plugins": [
+            {
+              "isWALArchiver": true,
+              "name": "barman-cloud.cloudnative-pg.io",
+              "parameters": {
+                "barmanObjectName": "pg-backups"
+              }
+            }
+          ]
+        }
+      },
+      "specOnly": true
+    },
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "ScheduledBackup",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "pg"
+          },
+          "name": "pg-scheduled"
+        },
+        "spec": {
+          "backupOwnerReference": "self",
+          "cluster": {
+            "name": "pg"
+          },
+          "method": "plugin",
+          "pluginConfiguration": {
+            "name": "barman-cloud.cloudnative-pg.io",
+            "parameters": {
+              "destinationPath": "s3://backups/pg",
+              "endpointURL": "https://s3.test"
+            }
+          },
+          "schedule": "0 0 3 * * *"
+        }
+      }
+    }
+  ],
+  "move": [
+    {
+      "op": "data",
+      "kind": "Secret",
+      "name": "pg-backups-s3",
+      "changes": [
+        {
+          "op": "set",
+          "key": "ACCESS_KEY_ID",
+          "value": "id"
+        },
+        {
+          "op": "set",
+          "key": "ACCESS_SECRET_KEY",
+          "value": "key"
+        },
+        {
+          "op": "set",
+          "key": "REGION",
+          "value": "eu-west-1"
+        }
+      ]
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "barmancloud.cnpg.io",
+        "version": "v1",
+        "resource": "objectstores"
+      },
+      "name": "pg-backups",
+      "yaml": {
+        "apiVersion": "barmancloud.cnpg.io/v1",
+        "kind": "ObjectStore",
+        "metadata": {
+          "name": "pg-backups"
+        },
+        "spec": {
+          "configuration": {
+            "destinationPath": "s3://backups/deep/er",
+            "s3Credentials": {
+              "region": {
+                "key": "REGION",
+                "name": "pg-backups-s3"
+              }
+            }
+          },
+          "retentionPolicy": "365d"
+        }
+      },
+      "specOnly": true
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "postgresql.cnpg.io",
+        "version": "v1",
+        "resource": "scheduledbackups"
+      },
+      "name": "pg-scheduled",
+      "yaml": {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "ScheduledBackup",
+        "metadata": {
+          "name": "pg-scheduled"
+        },
+        "spec": {
+          "pluginConfiguration": {
+            "name": "barman-cloud.cloudnative-pg.io",
+            "parameters": {
+              "destinationPath": "s3://backups/deep/er",
+              "endpointURL": "https://s3.test"
+            }
+          },
+          "schedule": "0 59 23 * * 6"
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "stop": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "postgresql.cnpg.io",
+        "version": "v1",
+        "resource": "clusters"
+      },
+      "name": "pg",
+      "yaml": {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Cluster",
+        "metadata": {
+          "name": "pg"
+        },
+        "spec": {
+          "plugins": [
+            {
+              "enabled": false,
+              "isWALArchiver": true,
+              "name": "barman-cloud.cloudnative-pg.io",
+              "parameters": {
+                "barmanObjectName": "pg-backups",
+                "serverName": "pg"
+              }
+            }
+          ]
+        }
+      },
+      "specOnly": true
+    },
+    {
+      "op": "edit",
+      "resource": {
+        "group": "postgresql.cnpg.io",
+        "version": "v1",
+        "resource": "scheduledbackups"
+      },
+      "name": "pg-scheduled",
+      "yaml": {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "ScheduledBackup",
+        "metadata": {
+          "name": "pg-scheduled"
+        },
+        "spec": {
+          "suspend": true
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "now": [
+    {
+      "op": "create",
+      "object": {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Backup",
+        "metadata": {
+          "labels": {
+            "zeabur.com/database": "pg"
+          },
+          "name": "once"
+        },
+        "spec": {
+          "cluster": {
+            "name": "pg"
+          },
+          "method": "plugin",
+          "pluginConfiguration": {
+            "name": "barman-cloud.cloudnative-pg.io",
+            "parameters": {
+              "destinationPath": "s3://backups/pg",
+              "endpointURL": "https://s3.test"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "resize": [
+    {
+      "op": "edit",
+      "resource": {
+        "group": "postgresql.cnpg.io",
+        "version": "v1",
+        "resource": "clusters"
+      },
+      "name": "pg",
+      "yaml": {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Cluster",
+        "metadata": {
+          "name": "pg"
+        },
+        "spec": {
+          "instances": 3,
+          "resources": {
+            "limits": {
+              "cpu": "2500m",
+              "memory": "3Gi"
+            },
+            "requests": {
+              "cpu": "1",
+              "memory": "1Gi"
+            }
+          },
+          "storage": {
+            "size": "20Gi"
+          }
+        }
+      },
+      "specOnly": true
+    }
+  ],
+  "restore": {
+    "kept": {},
+    "objects": [
+      {
+        "apiVersion": "postgresql.cnpg.io/v1",
+        "kind": "Cluster",
+        "metadata": {
+          "annotations": {
+            "zeabur.com/restored-backup": "nightly",
+            "zeabur.com/restored-from": "pg"
+          },
+          "labels": {
+            "zeabur.com/database": "copy"
+          },
+          "name": "copy"
+        },
+        "spec": {
+          "bootstrap": {
+            "recovery": {
+              "database": "app",
+              "owner": "app",
+              "recoveryTarget": {
+                "backupID": "20261029T030000",
+                "targetImmediate": true
+              },
+              "source": "pg"
+            }
+          },
+          "externalClusters": [
+            {
+              "name": "pg",
+              "plugin": {
+                "name": "barman-cloud.cloudnative-pg.io",
+                "parameters": {
+                  "barmanObjectName": "pg-backups",
+                  "serverName": "pg"
+                }
+              }
+            }
+          ],
+          "instances": 1,
+          "storage": {
+            "size": "10Gi"
+          }
+        }
+      }
+    ]
+  }
+}

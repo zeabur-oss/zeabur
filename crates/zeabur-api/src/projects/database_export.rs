@@ -32,7 +32,7 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ExecStream, ExitStatus, read_error};
-use zeabur_modules::databases::{Database, Engine, Objects, PROVIDERS};
+use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects};
 use zeabur_modules::moco;
 
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -200,10 +200,7 @@ async fn find(
             format!("Database {name} could not be found."),
         ))
     };
-    let provider = PROVIDERS
-        .iter()
-        .find(|p| p.engine == engine && !p.unmanaged)
-        .ok_or_else(not_found)?;
+    let provider = DatabaseProvider::managed(engine).ok_or_else(not_found)?;
     let read = &provider.clusters;
     let object = cluster
         .find_object(&read.resource(), Some(project), name)

@@ -1,0 +1,6 @@
+description: 'CloudNativePG: the keys, the ObjectStore, the plugin and the schedule; a restore recovers from the archive.'
+operation: modules.databaseChanges
+params:
+  namespace: shop
+  regionSaved: false
+  restoreFrom: 20261029T030000

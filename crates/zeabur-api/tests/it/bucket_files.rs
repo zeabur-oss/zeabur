@@ -54,9 +54,31 @@ mod tests {
         /// Once a request of this method is answered, another client writes these bytes to this
         /// key.
         meanwhile: Option<(Method, &'static str, &'static [u8])>,
+        /// Answers each request of this method with this status and body.
+        refuses: Option<(Method, StatusCode, &'static str)>,
+        /// The most keys a listing answers at once.
+        page: Option<usize>,
+        /// The folders whose files were deleted. As `SeaweedFS`, the gateway lists one until its
+        /// own key is deleted while nothing is in it.
+        emptied: std::collections::BTreeSet<String>,
     }
 
     impl Gateway {
+        fn delete(&mut self, key: &str) {
+            self.objects.remove(key);
+            if key.ends_with('/') {
+                let within = |k: &String| k != key && k.starts_with(key);
+                if !self.objects.keys().any(within) && !self.emptied.iter().any(within) {
+                    self.emptied.remove(key);
+                }
+                return;
+            }
+            let folders = key
+                .match_indices('/')
+                .map(|(i, _)| key.split_at(i + 1).0.to_owned());
+            self.emptied.extend(folders);
+        }
+
         fn tag(&self, bytes: &[u8]) -> String {
             self.joined
                 .get(bytes)
@@ -192,6 +214,9 @@ mod tests {
         let (bucket, key) = path.split_once('/').unwrap_or((path, ""));
         assert_eq!(bucket, "uploads");
         let mut held = held.lock().unwrap();
+        if let Some((_, status, text)) = held.refuses.as_ref().filter(|(m, ..)| *m == method) {
+            return (*status, *text).into_response();
+        }
         let aborts = method == Method::DELETE;
         if !holds(headers, held.objects.get(key)) {
             return error(StatusCode::PRECONDITION_FAILED, "PreconditionFailed");
@@ -204,7 +229,7 @@ mod tests {
             (Method::POST, "") if query.contains_key("delete") => {
                 assert!(headers.contains_key("content-md5"));
                 for key in keys_in(&String::from_utf8_lossy(body)) {
-                    held.objects.remove(&key);
+                    held.delete(&key);
                 }
                 xml("<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"></DeleteResult>".to_owned())
             }
@@ -266,7 +291,7 @@ mod tests {
                 None => error(StatusCode::NOT_FOUND, "NoSuchKey"),
             },
             (Method::DELETE, key) => {
-                held.objects.remove(key);
+                held.delete(key);
                 StatusCode::NO_CONTENT.into_response()
             }
             _ => StatusCode::NOT_IMPLEMENTED.into_response(),
@@ -299,10 +324,20 @@ mod tests {
         let delimiter = query.contains_key("delimiter");
         let mut contents = String::new();
         let mut folders = std::collections::BTreeSet::new();
-        for (key, (bytes, _)) in held.objects.range(prefix.clone()..) {
+        let mut next = String::new();
+        // The token is the first key of the next page.
+        let first = query.get("continuation-token").unwrap_or(&prefix);
+        for (i, (key, (bytes, _))) in held.objects.range(first.clone()..).enumerate() {
             let Some(rest) = key.strip_prefix(&prefix) else {
                 break;
             };
+            if held.page == Some(i) {
+                next = format!(
+                    "<NextContinuationToken>{}</NextContinuationToken>",
+                    escape(key)
+                );
+                break;
+            }
             match rest.split_once('/').filter(|_| delimiter) {
                 Some((folder, _)) => {
                     folders.insert(format!("{prefix}{folder}/"));
@@ -318,6 +353,14 @@ mod tests {
                 }
             }
         }
+        if delimiter {
+            let emptied = held.emptied.iter().filter_map(|f| f.strip_prefix(&prefix));
+            folders.extend(
+                emptied
+                    .filter_map(|rest| rest.split_once('/'))
+                    .map(|(folder, _)| format!("{prefix}{folder}/")),
+            );
+        }
         let folders = folders.iter().fold(String::new(), |mut out, f| {
             let _ignored = write!(
                 out,
@@ -328,8 +371,9 @@ mod tests {
         });
         format!(
             "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Prefix>{}</Prefix>{contents}{folders}\
-             <IsTruncated>false</IsTruncated></ListBucketResult>",
-            escape(&prefix)
+             <IsTruncated>{}</IsTruncated>{next}</ListBucketResult>",
+            escape(&prefix),
+            !next.is_empty()
         )
     }
 
@@ -1333,6 +1377,333 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert!(bytes == large, "the whole object streams");
+    }
+
+    #[tokio::test]
+    async fn an_object_reaches_the_person_as_it_arrives() {
+        let (chunks, received) = tokio::sync::mpsc::channel(1);
+        let body = Arc::new(Mutex::new(Some(Body::new(Arriving {
+            chunks: received,
+            length: 6,
+        }))));
+        let gateway = Router::new().fallback(move || {
+            let body = body.lock().unwrap().take().unwrap();
+            async move { Response::new(body) }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, gateway.into_make_service()).await });
+
+        chunks.send(Ok(Bytes::from_static(b"one"))).await.unwrap();
+        let request = Request::get(format!("{BASE}/object?key=film.mp4"))
+            .body(Body::empty())
+            .unwrap();
+        let answer = app(&store_at(&address)).oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.headers()["content-length"], "6");
+        let mut body = answer.into_body();
+        let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert_eq!(first, Bytes::from_static(b"one"));
+        chunks.send(Ok(Bytes::from_static(b"two"))).await.unwrap();
+        assert_eq!(body.collect().await.unwrap().to_bytes(), "two");
+    }
+
+    #[tokio::test]
+    async fn a_large_text_has_no_preview() {
+        let (held, app) = filled().await;
+        for (length, too_large) in [(1_000_000, false), (1_000_001, true)] {
+            let object = (vec![b'a'; length], "text/plain".to_owned());
+            held.lock()
+                .unwrap()
+                .objects
+                .insert("a.log".to_owned(), object);
+            let uri = format!("{BASE}/object/preview?key=a.log");
+            let (status, preview) = json_of(&app, "GET", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{preview}");
+            assert_eq!(preview["size"], length);
+            assert_eq!(preview["tooLarge"], too_large);
+            assert_eq!(preview.get("text").is_none(), too_large);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_deleted_folder_is_no_longer_listed() {
+        let (held, app) = filled().await;
+        {
+            let mut held = held.lock().unwrap();
+            // Each page ends inside a folder.
+            held.page = Some(2);
+            for key in [
+                "docs/a/b/1",
+                "docs/a/b/2",
+                "docs/a/b/3",
+                "docs/a/c",
+                "docs/z/1",
+            ] {
+                let object = (b"ab".to_vec(), "text/plain".to_owned());
+                held.objects.insert(key.to_owned(), object);
+            }
+        }
+        for (folder, objects) in [("docs/", 7), ("docs/", 0), ("empty/", 1)] {
+            let uri = format!("{BASE}/objects?prefix={folder}");
+            let (status, deleted) = json_of(&app, "DELETE", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{deleted}");
+            assert_eq!(deleted, json!({"objects": objects}), "{folder}");
+            let (_, top) = json_of(&app, "GET", &format!("{BASE}/objects"), None).await;
+            let folders = top["folders"].as_array().unwrap();
+            assert!(!folders.contains(&json!(folder)), "{top}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_of_several_pages_is_counted_and_deleted_whole() {
+        let (held, app) = filled().await;
+        {
+            let mut held = held.lock().unwrap();
+            held.page = Some(1000);
+            for i in 0..10_000 {
+                let object = (b"ab".to_vec(), "text/plain".to_owned());
+                held.objects.insert(format!("many/{i:05}"), object);
+            }
+            drop(held);
+        }
+        let count = format!("{BASE}/objects/count?prefix=many/");
+        let (_, counted) = json_of(&app, "GET", &count, None).await;
+        assert_eq!(
+            counted,
+            json!({"objects": 10_000, "bytes": 20_000, "more": false})
+        );
+        let one_more = (b"ab".to_vec(), "text/plain".to_owned());
+        held.lock()
+            .unwrap()
+            .objects
+            .insert("many/x".to_owned(), one_more);
+        let (_, counted) = json_of(&app, "GET", &count, None).await;
+        assert_eq!(
+            counted,
+            json!({"objects": 10_000, "bytes": 20_000, "more": true})
+        );
+        let uri = format!("{BASE}/objects?prefix=many/");
+        let (_, deleted) = json_of(&app, "DELETE", &uri, None).await;
+        assert_eq!(deleted, json!({"objects": 10_001}));
+        let held = held.lock().unwrap();
+        assert!(!held.objects.keys().any(|key| key.starts_with("many/")));
+        assert!(held.objects.contains_key("docs/readme.txt"));
+        drop(held);
+    }
+
+    #[expect(clippy::too_many_lines, reason = "one table of cases")]
+    #[tokio::test]
+    async fn a_refusal_of_the_gateway_names_what_it_refused() {
+        const BUSY: &str = "<Error><Code>InternalError</Code><Message>busy</Message></Error>";
+        const DENIED: &str = "<Error><Code>AccessDenied</Code></Error>";
+        const LARGE: &str = "<Error><Code>EntityTooLarge</Code></Error>";
+        const KEPT: &str = "<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Error>\
+            <Key>docs/readme.txt</Key><Code>InternalError</Code><Message>busy</Message></Error></DeleteResult>";
+        const NO_BUCKET: &str = "<Error><Code>NoSuchBucket</Code></Error>";
+        const NO_KEY: &str = "<Error><Code>NoSuchKey</Code></Error>";
+        let missing = StatusCode::NOT_FOUND;
+        let ended = json!({"key": "b.txt", "upload": "gone", "etags": ["x"], "replace": true});
+        let folder = json!({"prefix": "new/"});
+        let busy = StatusCode::INTERNAL_SERVER_ERROR;
+        let transfer = json!({"from": "docs/readme.txt", "to": "b.txt"});
+        let replaces = json!({"from": "docs/readme.txt", "to": "b.txt", "replace": true});
+        let new = json!({"key": "b.txt", "replace": true});
+        for (request, body, (refused, status, text), expected, detail) in [
+            (
+                "GET objects",
+                None,
+                (Method::GET, busy, BUSY),
+                503,
+                "The S3 gateway refused the listing: InternalError busy",
+            ),
+            (
+                "GET objects/count?prefix=docs/",
+                None,
+                (Method::GET, StatusCode::FORBIDDEN, DENIED),
+                503,
+                "The store's access key may not use the listing in bucket uploads: AccessDenied",
+            ),
+            (
+                "GET object?key=docs/readme.txt",
+                None,
+                (Method::GET, busy, BUSY),
+                503,
+                "The S3 gateway refused object docs/readme.txt: InternalError busy",
+            ),
+            (
+                "GET object?key=gone",
+                None,
+                (Method::PATCH, busy, BUSY),
+                404,
+                "The S3 gateway did not find object gone in bucket uploads: NoSuchKey",
+            ),
+            (
+                "GET objects",
+                None,
+                (Method::GET, missing, NO_BUCKET),
+                404,
+                "The store has no bucket uploads: NoSuchBucket",
+            ),
+            (
+                "DELETE objects?prefix=docs/",
+                None,
+                (Method::POST, missing, NO_BUCKET),
+                404,
+                "The store has no bucket uploads: NoSuchBucket",
+            ),
+            (
+                "POST folders",
+                Some(&folder),
+                (Method::PUT, missing, ""),
+                404,
+                "The S3 gateway did not find folder new/ in bucket uploads",
+            ),
+            (
+                "POST copies",
+                Some(&transfer),
+                (Method::PUT, missing, NO_KEY),
+                404,
+                "The S3 gateway did not find object docs/readme.txt in bucket uploads: NoSuchKey",
+            ),
+            (
+                "PUT uploads/part?key=b.txt&upload=gone&part=1",
+                None,
+                (Method::PATCH, busy, BUSY),
+                404,
+                "The S3 gateway did not find part 1 of the upload of b.txt in bucket uploads: NoSuchUpload",
+            ),
+            (
+                "POST uploads/completion",
+                Some(&ended),
+                (Method::PATCH, busy, BUSY),
+                404,
+                "The S3 gateway did not find the upload of b.txt in bucket uploads: NoSuchUpload",
+            ),
+            (
+                "GET object/preview?key=docs/readme.txt",
+                None,
+                (Method::GET, busy, BUSY),
+                503,
+                "The S3 gateway refused object docs/readme.txt: InternalError busy",
+            ),
+            (
+                "PUT object?key=b.txt",
+                None,
+                (Method::HEAD, busy, ""),
+                503,
+                "The S3 gateway refused object b.txt",
+            ),
+            (
+                "PUT object?key=b.txt",
+                None,
+                (Method::PUT, StatusCode::BAD_REQUEST, LARGE),
+                400,
+                "The S3 gateway refused the upload of b.txt: EntityTooLarge",
+            ),
+            (
+                "PUT object?key=docs/readme.txt",
+                None,
+                (Method::PATCH, busy, ""),
+                409,
+                "Bucket uploads already has an object docs/readme.txt.",
+            ),
+            (
+                "POST uploads",
+                Some(&new),
+                (Method::POST, busy, BUSY),
+                503,
+                "The S3 gateway refused the upload of b.txt: InternalError busy",
+            ),
+            (
+                "PUT uploads/part?key=b.txt&upload=u&part=2",
+                None,
+                (Method::PUT, busy, BUSY),
+                503,
+                "The S3 gateway refused part 2 of the upload of b.txt: InternalError busy",
+            ),
+            (
+                "DELETE uploads?key=b.txt&upload=u",
+                None,
+                (Method::DELETE, busy, BUSY),
+                503,
+                "The S3 gateway refused the upload of b.txt: InternalError busy",
+            ),
+            (
+                "POST folders",
+                Some(&folder),
+                (Method::PUT, busy, BUSY),
+                503,
+                "The S3 gateway refused folder new/: InternalError busy",
+            ),
+            (
+                "POST copies",
+                Some(&transfer),
+                (Method::PUT, busy, BUSY),
+                503,
+                "The S3 gateway refused object docs/readme.txt: InternalError busy",
+            ),
+            (
+                "POST copies",
+                Some(&transfer),
+                (Method::PUT, StatusCode::OK, BUSY),
+                503,
+                "The S3 gateway refused object docs/readme.txt: InternalError busy",
+            ),
+            (
+                "POST copies",
+                Some(&transfer),
+                (Method::PUT, StatusCode::OK, ""),
+                503,
+                "The gateway didn't confirm the copy. The original was kept. Compare b.txt with \
+              docs/readme.txt before retrying. The S3 gateway's answer to object docs/readme.txt is \
+              not one S3 sends: missing or invalid copy result",
+            ),
+            (
+                "POST moves",
+                Some(&replaces),
+                (Method::DELETE, busy, BUSY),
+                503,
+                "The S3 gateway refused object docs/readme.txt: InternalError busy",
+            ),
+            (
+                "POST moves",
+                Some(&replaces),
+                (Method::DELETE, StatusCode::PRECONDITION_FAILED, ""),
+                409,
+                "docs/readme.txt changed during the move, so it was not deleted. The version that was \
+              moved is at b.txt.",
+            ),
+            (
+                "DELETE objects?key=b.txt",
+                None,
+                (Method::DELETE, busy, BUSY),
+                503,
+                "The S3 gateway refused object b.txt: InternalError busy",
+            ),
+            (
+                "DELETE objects?prefix=docs/",
+                None,
+                (Method::GET, busy, BUSY),
+                503,
+                "The S3 gateway refused the listing: InternalError busy",
+            ),
+            (
+                "DELETE objects?prefix=docs/",
+                None,
+                (Method::POST, StatusCode::OK, KEPT),
+                503,
+                "The S3 gateway refused the delete: InternalError docs/readme.txt: busy",
+            ),
+        ] {
+            let (held, app) = filled().await;
+            held.lock().unwrap().refuses = Some((refused, status, text));
+            let (method, path) = request.split_once(' ').unwrap();
+            let uri = format!("{BASE}/{path}");
+            let (status, problem) = json_of(&app, method, &uri, body.cloned()).await;
+            assert_eq!(problem["detail"], detail, "{request}");
+            assert_eq!(status.as_u16(), expected, "{request} {problem}");
+        }
     }
 
     /// Run in a child process with other AWS keys and a credentials file in its environment;

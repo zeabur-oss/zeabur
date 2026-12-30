@@ -20,6 +20,7 @@ pub mod alertmanager;
 pub mod backups;
 pub mod blackbox_exporter;
 pub mod cert_manager;
+pub mod changes;
 pub mod cloudnative_pg;
 pub mod database_backups;
 pub mod database_restore;

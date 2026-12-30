@@ -26,7 +26,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::WorkloadKind;
 use zeabur_plan::{Change, Draft, DraftNote, service_labels};
 
-use crate::error::{ApiError, Problems, project_read, read_problem};
+use crate::error::{ApiError, Problems, invalid, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
@@ -158,10 +158,6 @@ fn build(
     }
 }
 
-fn refused(detail: String) -> ApiError {
-    ApiError::from(Problem::new(Kind::Invalid, detail))
-}
-
 /// The ClusterIP Service that gives a workload a private address on one port, to plan as a new
 /// object (`create`), with its address and the other ports it has as notes. Nothing is written.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/private-address", tag = "services",
@@ -188,7 +184,7 @@ pub(crate) async fn get(
         .find(|(key, _)| key == "port")
         .and_then(|(_, value)| value.parse::<i32>().ok())
         .filter(|p| (1..=65535).contains(p))
-        .ok_or_else(|| refused("The query needs a port, 1 to 65535.".to_owned()))?;
+        .ok_or_else(|| invalid("The query needs a port, 1 to 65535.".to_owned()))?;
     let objects = cluster
         .namespace_workloads(&project)
         .await
@@ -199,7 +195,7 @@ pub(crate) async fn get(
         .find(|w| w.kind() == workload_kind && w.name() == name)
         .ok_or_else(missing)?;
     let selector = workload.selector().ok_or_else(|| {
-        refused(format!(
+        invalid(format!(
             "A {kind} has no pod selector for a Service to use."
         ))
     })?;
@@ -209,7 +205,7 @@ pub(crate) async fn get(
         .filter(|l| !l.is_empty())
         .filter(|_| selector.match_expressions.as_ref().is_none_or(Vec::is_empty))
         .ok_or_else(|| {
-            refused(format!(
+            invalid(format!(
                 "The pod selector of {name} has no matchLabels, or has matchExpressions, so a Service cannot copy it."
             ))
         })?;
@@ -240,12 +236,7 @@ pub(crate) async fn get(
         notes.push(DraftNote::OtherPorts { ports: others });
     }
     Ok(Json(Draft {
-        changes: vec![Change::Create {
-            object,
-            yaml: None,
-            generate: BTreeMap::new(),
-            copy_from: None,
-        }],
+        changes: vec![Change::create(object)],
         notes,
     }))
 }

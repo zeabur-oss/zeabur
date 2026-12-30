@@ -13,14 +13,16 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::kernel::s3::is_bucket_name;
+use zeabur_modules::changes::created;
 use zeabur_modules::databases::check_storage;
 use zeabur_modules::merge_patch::{diff, object, spec_of};
 use zeabur_modules::seaweedfs::{self, writes};
 use zeabur_plan::{Change, Draft, ResourceRef};
 
 use super::backups::read_all;
-use super::volume_backups::{created, internal, missing, refused};
-use crate::error::{ApiError, Problems, get_read, read_problem};
+use crate::error::{
+    ApiError, Problems, get_read, invalid, missing, read_problem, unread, unwritten,
+};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -64,12 +66,7 @@ async fn find(
     )
     .await
     .map_err(|e| ApiError::from(e.into_problem(&format!("object storage of {project}"))))?
-    .map_err(|status| {
-        ApiError::from(Problem::new(
-            Kind::from_status(&status.reason, status.code),
-            status.message,
-        ))
-    })?;
+    .map_err(unread)?;
     let [stores, buckets] = read;
     let seaweed = stores
         .iter()
@@ -99,7 +96,7 @@ pub(crate) async fn create_bucket(
 ) -> Result<Json<Draft>, ApiError> {
     let bucket = form.bucket.trim();
     if !is_bucket_name(bucket) {
-        return Err(refused(not_a_bucket(bucket)));
+        return Err(invalid(not_a_bucket(bucket)));
     }
     let found = find(cluster.as_ref(), &project, &store).await?;
     if found.buckets.iter().any(|b| b.s3_name == bucket) {
@@ -129,14 +126,10 @@ pub(crate) async fn delete_bucket(
         .into_iter()
         .find(|b| b.s3_name == bucket)
         .ok_or_else(|| missing(&project, &format!("bucket {bucket} in store {store}")))?;
-    Ok(Json(Draft::of(vec![Change::Delete {
-        resource: resource(seaweedfs::BUCKETS.resource),
-        name: object.name,
-        resource_version: None,
-        uid: None,
-        owned: false,
-        with: None,
-    }])))
+    Ok(Json(Draft::of(vec![Change::delete(
+        resource(seaweedfs::BUCKETS.resource),
+        object.name,
+    )])))
 }
 
 /// The edit that grows the volume servers' disks of the store `store` to the size of `form`, and
@@ -161,7 +154,7 @@ pub(crate) async fn storage(
             .and_then(|v| v.requests.as_ref())
             .and_then(|r| r.get("storage"))
             .and_then(|s| s.as_str());
-        check_storage(current, storage).map_err(refused)?;
+        check_storage(current, storage).map_err(invalid)?;
         writes::grow(spec, storage);
         Ok(())
     })
@@ -196,7 +189,7 @@ pub(crate) async fn update(
             .as_ref()
             .filter(|p| p.version == form.version && p.applies_to_store(spec.image.as_deref()))
             .ok_or_else(|| {
-                refused(format!(
+                invalid(format!(
                     "Version {} is not available for {store}. Reload the settings.",
                     form.version
                 ))
@@ -227,12 +220,12 @@ async fn edit_store(
             )
         })?
         .ok_or_else(|| missing(project, &format!("object storage {store}")))?;
-    let before: writes::StoreEdit = spec_of(&live.data).map_err(|e| internal(read.kind, &e))?;
+    let before: writes::StoreEdit = spec_of(&live.data).map_err(|e| unwritten(read.kind, &e))?;
     let mut after = before.clone();
     change(&mut after)?;
     let patch = diff(
-        &object(&after).map_err(|e| internal(read.kind, &e))?,
-        &object(&before).map_err(|e| internal(read.kind, &e))?,
+        &object(&after).map_err(|e| unwritten(read.kind, &e))?,
+        &object(&before).map_err(|e| unwritten(read.kind, &e))?,
     );
     if patch.is_empty() {
         return Ok(Json(Draft::of(Vec::new())));
@@ -243,7 +236,7 @@ async fn edit_store(
         "metadata": {"name": store},
         "spec": patch,
     }))
-    .map_err(|e| internal(read.kind, &e))?;
+    .map_err(|e| unwritten(read.kind, &e))?;
     Ok(Json(Draft::of(vec![Change::Edit {
         resource: resource(read.resource),
         name: store.to_owned(),
