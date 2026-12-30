@@ -1,9 +1,9 @@
 //! The databases capability in the API: a project's databases in its document
 //! (`GET /projects/{p}`), and with their backups and restores (`GET /projects/{p}/databases`).
 //!
-//! The document needs only the operators' own objects ([`list`]), read beside its other kinds; the
+//! The document needs only the operators' own objects (`list`), read beside its other kinds; the
 //! pods and claims come from the document's read. An operator's API that fails, or does not answer
-//! within [`WITHIN`], is named in `errors`, so it does not keep the services back.
+//! within `WITHIN`, is named in `errors`, so it does not keep the services back.
 //!
 //! `GET /projects/{p}/databases` lists the database clusters an operator runs in the project
 //! (CloudNativePG for PostgreSQL, the Percona Operator for MongoDB and MongoDB Controllers for
