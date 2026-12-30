@@ -337,6 +337,30 @@ mod tests {
         );
     }
 
+    /// The controller can find the folder before the client asks again for a lost answer.
+    #[tokio::test]
+    async fn a_run_that_has_its_folder_answers_its_end_again() {
+        let (address, _registry) = serve_registry().await;
+        let cluster = cluster(&address);
+        let app = app(&cluster, &address);
+        let (_, started) = start(&app).await;
+        let (_, sent) = chunk(&app, &upload_of(&started), 0, b"one").await;
+        let last = upload_of(&sent);
+        let (_, first) = complete(&app, &last, b"one").await;
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                if object.metadata.name.as_deref() == Some("site-1") {
+                    object.data["status"] =
+                        json!({"phase": "Building", "source": {"revision": first["digest"]}});
+                }
+            }
+        });
+        let (status, again) = complete(&app, &last, b"one").await;
+        assert_eq!((status, again), (StatusCode::OK, first));
+        let (status, answer) = complete(&app, &last, b"another").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    }
+
     #[tokio::test]
     async fn a_missing_or_wrong_chunk_makes_no_artifact() {
         let (address, registry) = serve_registry().await;

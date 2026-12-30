@@ -61,3 +61,16 @@ test("a newer upload stops the older one at its next chunk", async () => {
   await send(() => left-- > 0).catch(() => undefined)
   expect(asked.filter(({ url }) => url.pathname === chunks)).toHaveLength(1)
 })
+
+test("an upload that a newer one took over does not start its build", async () => {
+  const asked = answering([
+    { json: start },
+    { json: { upload: "s-1" } },
+    { json: { upload: "s-2" } },
+    { json: { upload: "s-3" } },
+    { json: pushed },
+  ])
+  let left = 3
+  await send(() => left-- > 0).catch(() => undefined)
+  expect(asked).toHaveLength(4)
+})

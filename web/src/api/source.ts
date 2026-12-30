@@ -16,17 +16,24 @@ export async function sendSource(
   onProgress: (sent: number) => void,
   current: () => boolean = () => true,
 ): Promise<Schemas.UploadedSource> {
+  const stillCurrent = () => {
+    if (!current()) throw new Error("A newer upload took over.")
+  }
   const digest = await sha256(blob)
   let { upload, chunkSize: size } = await zeabur.startBuildSource(project, run)
   await sendParts(blob, {
     size,
     onProgress,
     send: async (chunk, start, onChunk) => {
-      if (!current()) throw new Error("A newer upload took over.")
+      stillCurrent()
       const url = zeabur.getUploadBuildSourceChunkUrl(project, run, { upload, start })
       upload = (await putPart<Schemas.SourceUpload>(url, chunk, onChunk)).upload
     },
   })
   const completion = { upload, digest, size: blob.size }
-  return retrying(() => zeabur.completeBuildSource(project, run, completion))
+  return retrying(async () => {
+    // The end of the upload starts the build.
+    stillCurrent()
+    return zeabur.completeBuildSource(project, run, completion)
+  })
 }

@@ -24,7 +24,7 @@ use zeabur_modules::zeabur_builder::BUILD_RUNS;
 use zeabur_modules::zeabur_builder::phases::BuildRun;
 use zeabur_registry::reference::{Reference, registry_name};
 
-use super::oci_push::{BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target};
+use super::oci_push::{BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target, artifact};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -115,7 +115,8 @@ pub(crate) async fn start(
     State(state): State<AppState>,
     Path((project, run)): Path<(String, String)>,
 ) -> Result<Json<SourceUploadStart>, ApiError> {
-    let (target, _) = issued_target(cluster.as_ref(), &state, &project, &run).await?;
+    let waiting = read_run(cluster.as_ref(), &project, &run).await?;
+    let (target, _) = issued_target(cluster.as_ref(), &state, &project, &waiting).await?;
     let started = state
         .pusher
         .start(&target)
@@ -151,7 +152,8 @@ pub(crate) async fn chunk(
         .and_then(|start| start.parse::<u64>().ok())
         .filter(|start| *start < MAX_LAYER)
         .ok_or_else(|| bad("`start` must be where the chunk begins in the folder."))?;
-    let (target, _) = issued_target(cluster.as_ref(), &state, &project, &run).await?;
+    let waiting = read_run(cluster.as_ref(), &project, &run).await?;
+    let (target, _) = issued_target(cluster.as_ref(), &state, &project, &waiting).await?;
     let bytes = axum::body::to_bytes(body, MAX_CHUNK)
         .await
         .map_err(|e| bad(&format!("The chunk did not arrive whole: {e}.")))?;
@@ -197,12 +199,17 @@ pub(crate) async fn complete(
         return Err(bad("`digest` must be `sha256:` and 64 hexadecimal digits."));
     }
     small_enough(size)?;
-    let (target, tag) = issued_target(cluster.as_ref(), &state, &project, &run).await?;
-    let pushed = state
-        .pusher
-        .finish(&target, &upload, &digest, size, &tag)
-        .await
-        .map_err(|e| push_problem(&e))?;
+    let waiting = read_run(cluster.as_ref(), &project, &run).await?;
+    let (_, revision) = artifact(&digest, size);
+    // The run has the folder already when the answer to an earlier request was lost.
+    if waiting.revision() != Some(revision.as_str()) {
+        let (target, tag) = issued_target(cluster.as_ref(), &state, &project, &waiting).await?;
+        state
+            .pusher
+            .finish(&target, &upload, &digest, size, &tag)
+            .await
+            .map_err(|e| push_problem(&e))?;
+    }
     Ok(Json(UploadedSource {
         origin: ObjectReference::complete(
             "builder.zeabur.com/v1alpha1",
@@ -210,7 +217,7 @@ pub(crate) async fn complete(
             Some(&project),
             &run,
         ),
-        digest: pushed.digest,
+        digest: revision,
         size,
     }))
 }
@@ -224,6 +231,26 @@ fn small_enough(size: u64) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The `BuildRun` `run`, read as the person.
+async fn read_run(cluster: &dyn Cluster, project: &str, run: &str) -> Result<BuildRun, ApiError> {
+    let what = format!("build run {run}");
+    let object = cluster
+        .find_object(&BUILD_RUNS.resource(), Some(project), run)
+        .await
+        .map_err(|e| {
+            let read = get_read(BUILD_RUNS.group, BUILD_RUNS.resource, Some(project), run);
+            read_problem(e, &what, read)
+        })?
+        .ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::NotFound,
+                format!("There is no BuildRun named {run}."),
+            ))
+        })?;
+    zeabur_modules::try_parsed(&object)
+        .map_err(|e| ApiError::from(ClusterError::from(e).into_problem(&what)))
+}
+
 /// Where the folder of `run` goes, with the token that pushes it, and its tag: read as the person,
 /// from the `BuildRun` and the upload Secret the controller wrote.
 ///
@@ -233,7 +260,7 @@ async fn issued_target(
     cluster: &dyn Cluster,
     state: &AppState,
     project: &str,
-    run: &str,
+    run: &BuildRun,
 ) -> Result<(Target, String), ApiError> {
     let registry = BuildRegistry::of(&state.settings, state.pusher.reach())
         .ok_or_else(|| {
@@ -251,27 +278,11 @@ async fn issued_target(
                 format!("Zeabur cannot upload to the registry in builds.registry: {error}."),
             ))
         })?;
-    let what = format!("build run {run}");
-    let object = cluster
-        .find_object(&BUILD_RUNS.resource(), Some(project), run)
-        .await
-        .map_err(|e| {
-            let read = get_read(BUILD_RUNS.group, BUILD_RUNS.resource, Some(project), run);
-            read_problem(e, &what, read)
-        })?
-        .ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::NotFound,
-                format!("There is no BuildRun named {run}."),
-            ))
-        })?;
-    let read: BuildRun = zeabur_modules::try_parsed(&object)
-        .map_err(|e| ApiError::from(ClusterError::from(e).into_problem(&what)))?;
     let now = (state.clock)();
-    let upload = read
+    let upload = run
         .status
         .as_ref()
-        .filter(|_| read.revision().is_none())
+        .filter(|_| run.revision().is_none())
         .and_then(|status| status.upload.as_ref())
         .filter(|upload| upload.expiration_time > now)
         .ok_or_else(|| {
