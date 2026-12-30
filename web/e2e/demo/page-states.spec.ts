@@ -212,7 +212,7 @@ test("a database restorable to any time does not keep an idle page reading", asy
     }))
     await route.fulfill({ json: { ...list, items } })
   })
-  await openWhole(page, "internal-tools")
+  await page.goto("/projects/internal-tools/data?tab=backups")
   await expect.poll(() => asked).toBeGreaterThan(0)
   await comeBack(page)
   await expect.poll(() => reads.project).toBe(2)

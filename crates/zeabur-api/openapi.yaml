@@ -9744,9 +9744,21 @@ components:
           items:
             type: string
           description: The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
+        standing:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseBackupStanding"
+            description: |-
+              How a database's backups stand, as `backups.standing` of
+              `GET /projects/{project}/databases`. Absent for a claim and the namespace.
+          - type: "null"
         state:
           $ref: "#/components/schemas/BackupState"
           description: How its backups stand.
+        store:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseBackupStore"
+            description: Where a database's backups go, as `backups.store` there.
+          - type: "null"
         target:
           $ref: "#/components/schemas/BackupTarget"
           description: The target.

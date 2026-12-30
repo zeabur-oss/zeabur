@@ -19,6 +19,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
     use zeabur_model::Loaded;
+    use zeabur_modules::databases::PROVIDERS;
     use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
@@ -669,6 +670,72 @@ mod tests {
             json!([]),
             "the rule for a database without a backup is CloudNativePG's"
         );
+    }
+
+    /// The two pages that show a database's backups say the same of them, whichever operator runs
+    /// it, and call them unknown when one of the objects that say it may not be read.
+    #[tokio::test]
+    async fn the_projects_backups_and_its_databases_agree_on_each_standing() {
+        let input = |module: &str| match module {
+            "cloudnative-pg" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-cloudnative-pg/input.yaml"
+                )
+            }
+            "percona-server-mongodb" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-percona-mongodb/input.yaml"
+                )
+            }
+            "moco" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-moco/input.yaml"
+                )
+            }
+            "mariadb-operator" => {
+                include_str!(
+                    "../../../zeabur-modules/fixtures/modules/database-changes-mariadb-operator/input.yaml"
+                )
+            }
+            other => panic!("no objects of {other}"),
+        };
+        for provider in PROVIDERS.iter().filter(|p| p.backups.is_some()) {
+            let module = provider.module.id;
+            let cluster = MemoryCluster::new(State {
+                served: [&provider.clusters]
+                    .into_iter()
+                    .chain(provider.with)
+                    .map(|r| ServedResource::readable(r.group, r.version, r.resource, r.kind, true))
+                    .collect(),
+                dynamic: serde_saphyr::from_multiple(input(module)).unwrap(),
+                ..State::default()
+            });
+            for refused in [None].into_iter().chain(provider.with.iter().map(Some)) {
+                cluster.update(|s| {
+                    s.forbidden_in_namespaces = refused
+                        .map(|r| format!("{}.{}", r.resource, r.group))
+                        .into_iter()
+                        .collect();
+                });
+                let app = after_mysql_backup(&cluster);
+                let (_, databases) =
+                    send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+                let (_, backups) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
+                let row = &backups["coverage"][0];
+                let database = &databases["items"][0];
+                assert_eq!(
+                    row["target"]["name"], database["name"],
+                    "{module} {backups}"
+                );
+                assert_eq!(row["standing"], database["backups"]["standing"], "{module}");
+                assert_eq!(row["store"], database["backups"]["store"], "{module}");
+                assert_eq!(
+                    row["standing"]["state"] == "unknown",
+                    refused.is_some(),
+                    "{module} without {refused:?}: {row}"
+                );
+            }
+        }
     }
 
     /// Databases of two engines may share a name: each keeps its own state and backups.

@@ -63,8 +63,12 @@ test("the services and the databases show together, from one read", async ({ pag
   const services = page.getByRole("region", { name: "Services" })
   await expect(services).toContainText("web")
   await expect(services).toContainText("orders", { timeout: 1 })
-  // The backups of the databases, for Needs attention.
-  await expect.poll(() => reads).toEqual(["project", "databases"])
+  // Its backups fail, and still the page needs no other read of the databases.
+  await expect(page.getByRole("region", { name: "Needs attention" })).toContainText(
+    "backups are failing",
+  )
+  await page.waitForLoadState("networkidle")
+  expect(reads).toEqual(["project"])
 })
 
 test("the databases of an operator that does not answer are named, and the rest shows", async ({
@@ -84,23 +88,16 @@ test("Needs attention does not repeat that an operator does not answer", async (
   await change(page, "getProject", ["shop"], (body) => ({
     ...body,
     databases: {
-      items: body.databases.items.map((d) => ({ ...d, unmanaged: false })),
+      items: body.databases.items,
       errors: [noAnswer],
       operators: body.databases.operators.map((operator) =>
         operator.engine === "postgresql" ? { ...operator, error: noAnswer } : operator,
       ),
     },
   }))
-  await page.route("**/api/v1/projects/shop/databases", (route) =>
-    route.fulfill({ status: 500, json: {} }),
-  )
-  await page.clock.install()
-  const failed = page.waitForResponse((r) => r.url().endsWith("/projects/shop/databases"))
   await page.goto("/projects/shop?view=list")
   const main = page.getByRole("main")
   await expect(main.getByText(silent)).toHaveCount(1)
-  await failed
-  await page.clock.runFor(30_000)
   await expect(main.getByText("Some checks failed to load")).toHaveCount(0)
 })
 

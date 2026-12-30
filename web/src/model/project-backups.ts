@@ -13,20 +13,24 @@ type Data = Schemas.ProjectBackups
 /** `restore` what there is; else `setUp` backups, or start one `now` when they are scheduled. */
 export type Offer = "restore" | "setUp" | "now"
 
-export interface BackupRow {
-  key: string
+/** A backup that may fail, and where it is written. */
+export interface Failure {
   name: string
+  failing: boolean
+  failingSince?: string
+  /** Where its failing backups are written, to tell one cause from another. */
+  location?: string
+}
+
+export interface BackupRow extends Failure {
+  key: string
   restorableTo?: string
   /** `none`: no backup covers it. `waiting`: scheduled, and none has finished. */
   standing: "restorable" | "none" | "waiting" | "reading" | "unknown" | "unsupported"
-  failing: boolean
-  failingSince?: string
   schedules: { cron: string; paused: boolean }[]
   offers: Offer[]
   /** The component that backs it up is not installed. */
   uninstalled: boolean
-  /** Where its failing backups are written, to tell one cause from another. */
-  location?: string
 }
 
 export type DatabaseRow = BackupRow & { kind: "database"; database: Database }
@@ -75,15 +79,19 @@ export interface ProjectBackupsSource {
   startable: (database: Database) => boolean
 }
 
-export function backupRows(source: ProjectBackupsSource): (DatabaseRow | DiskRow)[] {
+function diskRows(data: Data | undefined, disks: readonly ProjectDisk[]): DiskRow[] {
   const volumes = new Map(
-    source.data?.coverage.filter((c) => c.target.kind === "volume").map((c) => [c.target.name, c]),
+    data?.coverage.filter((c) => c.target.kind === "volume").map((c) => [c.target.name, c]),
   )
-  const disks = source.disks.flatMap((disk) =>
+  return disks.flatMap((disk) =>
     disk.disk.claims
       .filter((claim) => disk.kind !== "database" || volumes.has(claim))
-      .map((claim) => diskRow(source.data, disk, claim, volumes.get(claim))),
+      .map((claim) => diskRow(data, disk, claim, volumes.get(claim))),
   )
+}
+
+export function backupRows(source: ProjectBackupsSource): (DatabaseRow | DiskRow)[] {
+  const disks = diskRows(source.data, source.disks)
   // A database Zeabur cannot back up is backed up by its disks, when those are volumes.
   const listed = new Set(
     disks.flatMap(({ disk }) => (disk.kind === "database" ? [databaseKey(disk.database)] : [])),
@@ -104,24 +112,38 @@ const supported = (database: Database) => !database.unmanaged && !!database.back
 function databaseRow(source: ProjectBackupsSource, database: Database): DatabaseRow {
   const { standing, schedules, store } = database.backups
   const restorableTo = standing.restorableTo ?? undefined
-  const failing = standing.state === "failing" || standing.state === "stalled"
   return {
+    ...databaseFailure(source.data, database.name, standing, store),
     kind: "database",
     key: databaseKey(database),
     database,
-    name: database.name,
     restorableTo,
     standing: databaseStanding(database),
-    failing,
-    failingSince: standing.failingSince ?? undefined,
     schedules: schedules.map(({ cron, paused }) => ({ cron, paused })),
     offers: listed(databaseOffer(source, database)),
     uninstalled: standing.state === "notInstalled",
+  }
+}
+
+function databaseFailure(
+  data: Data | undefined,
+  name: string,
+  standing: Schemas.DatabaseBackupStanding,
+  store: Schemas.DatabaseBackupStore | null | undefined,
+): Failure {
+  const failing = standingFails(standing)
+  return {
+    name,
+    failing,
+    failingSince: standing.failingSince ?? undefined,
     location: failing
-      ? locationOf(source.data, store?.secretName ?? undefined, store?.endpoint ?? undefined)
+      ? locationOf(data, store?.secretName ?? undefined, store?.endpoint ?? undefined)
       : undefined,
   }
 }
+
+const standingFails = ({ state }: Schemas.DatabaseBackupStanding) =>
+  state === "failing" || state === "stalled"
 
 function databaseStanding(database: Database): BackupRow["standing"] {
   const { restorableTo, state } = database.backups.standing
@@ -208,33 +230,43 @@ const locationOf = (
   endpoint: string | undefined,
 ) => (secret ? data?.keysFrom[secret] : undefined) ?? endpoint
 
-export interface Outage {
+export interface Outage<Row extends Failure> {
   location: string
   /** The earliest time one of them stopped, when known. */
   since?: string
-  rows: (DatabaseRow | DiskRow)[]
+  rows: Row[]
 }
 
-/** The targets that none of `rows` is about. */
-export function unlisted(
-  coverage: readonly Schemas.BackupCoverage[],
-  rows: readonly (DatabaseRow | DiskRow)[],
-): Schemas.BackupCoverage[] {
-  const target = (kind: string, name: string, engine?: string | null) =>
-    [kind, engine ?? "", name].join("/")
-  const listed = new Set(
-    rows.map((row) =>
-      row.kind === "disk"
-        ? target("volume", row.claim)
-        : target("database", row.database.name, row.database.engine),
-    ),
+/** The targets whose backups fail, for Needs attention. */
+export const failingCoverage = (coverage: readonly Schemas.BackupCoverage[]) =>
+  coverage.filter((c) => (c.standing ? standingFails(c.standing) : c.state === "failing"))
+
+/** The failing backups of each database and disk, and the failing targets that no disk's own
+ * schedule stands for, by the name of the disk. */
+export function failures(data: Data, disks: readonly ProjectDisk[]) {
+  const failing = failingCoverage(data.coverage)
+  const all = diskRows(data, disks)
+  const named = new Map(all.map((row) => [row.claim, row]))
+  const databases = failing.flatMap(({ target, standing, store }) =>
+    standing ? [databaseFailure(data, target.name, standing, store)] : [],
   )
-  return coverage.filter(({ target: t }) => !listed.has(target(t.kind, t.name, t.engine)))
+  const rows: Failure[] = [...databases, ...all.filter((row) => row.failing)]
+  return {
+    rows,
+    others: failing
+      .filter((c) => !c.standing && !named.get(c.target.name)?.failing)
+      .map((coverage) => ({
+        coverage,
+        name:
+          (coverage.target.kind === "volume" && named.get(coverage.target.name)?.name) ||
+          coverage.target.name,
+      })),
+  }
 }
 
 /** Places where the backups of two or more are failing: one cause, said once. */
-export function outages(rows: (DatabaseRow | DiskRow)[]): Outage[] {
-  const places = new Map<string, (DatabaseRow | DiskRow)[]>()
+export function outages<Row extends Failure>(rows: readonly Row[]): Outage<Row>[] {
+  const places = new Map<string, Row[]>()
   for (const row of rows) {
     if (row.location === undefined) continue
     places.set(row.location, [...(places.get(row.location) ?? []), row])

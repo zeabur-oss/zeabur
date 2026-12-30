@@ -4,9 +4,9 @@ import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
 import {
   backupRows,
+  failures,
   mayHaveStored,
   outages,
-  unlisted,
   withStored,
   type StoredRead,
 } from "@/model/project-backups"
@@ -143,15 +143,24 @@ test("backups failing to one place are one cause, and one alone stays on its row
   expect(outages(rows.slice(1))).toEqual([])
 })
 
-test("a failing target with a row of its own is not named again", () => {
-  const { coverage } = data([
-    { target: { kind: "database", name: "orders", engine: "postgresql" } },
-    { target: { kind: "volume", name: "files" } },
-    { target: { kind: "namespace", name: "shop" } },
+test("what fails is named once: a database by its standing, a disk by its own schedule", () => {
+  const standing = { state: "failing", failingSince: AT } as const
+  const source = data([
+    {
+      target: { kind: "database", name: "orders", engine: "postgresql" },
+      state: "ok",
+      standing,
+      store: { name: "s", secretName: "orders-s3", inUse: true },
+    },
+    {
+      target: { kind: "database", name: "users", engine: "postgresql" },
+      state: "failing",
+      standing: { state: "off" },
+    },
+    { target: { kind: "volume", name: "files" }, state: "failing" },
+    { target: { kind: "namespace", name: "shop" }, state: "failing" },
   ])
-  const rows = rowsOf({
-    databases: [database("orders", { state: "failing" })],
-    disks: [disk("files")],
-  })
-  expect(unlisted(coverage, rows).map((c) => c.target.name)).toEqual(["shop"])
+  const { rows, others } = failures(source, [disk("files")])
+  expect(rows).toEqual([{ name: "orders", failing: true, failingSince: AT, location: "r2" }])
+  expect(others.map((o) => o.coverage.target.kind)).toEqual(["volume", "namespace"])
 })

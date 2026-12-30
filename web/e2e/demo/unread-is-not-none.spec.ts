@@ -35,7 +35,7 @@ test("a project is not called empty while its databases are unread", async ({ pa
   await expect(page.getByText("Couldn't read this project's services.").first()).toBeVisible()
 })
 
-for (const path of ["backups", "databases", "gaps"])
+for (const path of ["backups", "gaps"])
   test(`a project says that a problem may be missing when its ${path} are unread`, async ({
     page,
   }) => {

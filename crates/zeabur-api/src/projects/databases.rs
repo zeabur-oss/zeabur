@@ -287,12 +287,8 @@ pub(crate) async fn read(
         .await
         .map_err(failed)?;
     check_maria_restores(cluster, project, &mut items).await;
+    add_standings(&mut items, &operators, now);
     for database in &mut items {
-        let unread = operators
-            .iter()
-            .find(|o| o.module == database.provider)
-            .and_then(|o| o.backups_error.as_ref());
-        database.backups.standing = standing(database, unread, now);
         database.backups.current = Current::of(database);
         if !database.unmanaged {
             database.backup_abilities = Abilities::of(database.engine);
@@ -309,6 +305,21 @@ pub(crate) async fn read(
         items,
         errors: unreadable,
     })
+}
+
+/// Says how the backups of each database stand. `operators` are those it was read from.
+pub(crate) fn add_standings(
+    items: &mut [Database],
+    operators: &[DatabaseOperator],
+    now: Timestamp,
+) {
+    for database in items {
+        let unread = operators
+            .iter()
+            .find(|o| o.module == database.provider)
+            .and_then(|o| o.backups_error.as_ref());
+        database.backups.standing = standing(database, unread, now);
+    }
 }
 
 /// Reads why each failed MySQL restore failed: only the log of its Job says.

@@ -5,16 +5,10 @@ import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import { reading, type Schemas } from "@/api/client"
-import {
-  databaseBackupsQuery,
-  projectGapsQuery,
-  projectProblemsQuery,
-  projectQuery,
-} from "@/api/queries"
-import { failingCoverage, lastOf, useBackups, type Coverage } from "@/components/backups"
+import { projectGapsQuery, projectProblemsQuery, projectQuery } from "@/api/queries"
+import { lastOf, useBackups } from "@/components/backups"
 import { useVerdicts } from "@/components/browser-check"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
-import { useDatabases } from "@/components/databases"
 import { GapRow, useRowText } from "@/components/gaps"
 import { useGate } from "@/components/gate"
 import { UnreadKinds } from "@/components/refused"
@@ -23,15 +17,14 @@ import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { PHONE, useMedia } from "@/lib/media"
 import { useOutside } from "@/lib/project-name"
-import { unanswered } from "@/model/databases"
 import { partial } from "@/model/problems"
-import { outages, unlisted, type DatabaseRow, type DiskRow } from "@/model/project-backups"
+import { failingCoverage, failures, outages } from "@/model/project-backups"
 import type { Project, Service } from "@/model/service"
 import { isBroken, open, rowsOf, suggestionsOf, type SuggestionRow } from "@/model/suggestions"
 import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { SuspectRow, useSuspects } from "@/routes/project/suspects"
-import { useBackupRows } from "@/routes/project/use-backup-rows"
+import { useProjectDisks } from "@/routes/project/use-project-disks"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
@@ -58,32 +51,12 @@ interface Props {
 }
 
 export function NeedsAttention(props: Props) {
-  const backups = reading(useBackups(props.project))
-  const listed = useDatabases(props.project).data
-  // Only the backups are read apart, when there is a database that can have some.
-  const databases = reading(
-    useQuery({
-      ...databaseBackupsQuery(props.project),
-      enabled: !!listed?.items.some((database) => !database.unmanaged),
-    }),
-  )
-  const failing =
-    (backups.state === "known" && failingCoverage(backups.data.coverage).length > 0) ||
-    (databases.state === "known" &&
-      databases.data.items.some(({ backups: { standing } }) =>
-        ["failing", "stalled"].includes(standing.state),
-      ))
   const t = useT()
-  const unread = [
-    backups.state === "failed" ? t("cluster.backups") : "",
-    // The line at the services says it of an operator that does not answer.
-    databases.state === "failed" && unanswered(listed).length === 0
-      ? t("projectSettings.unreadDatabases")
-      : "",
-  ].filter(Boolean)
+  const backups = reading(useBackups(props.project))
+  const unread = backups.state === "failed" ? [t("cluster.backups")] : []
   // The disks behind the backups are read only when a backup fails.
-  return failing ? (
-    <WithBackups {...props} unread={unread} />
+  return backups.state === "known" && failingCoverage(backups.data.coverage).length > 0 ? (
+    <WithBackups {...props} unread={unread} read={backups.data} />
   ) : (
     <Attention {...props} backups={[]} unread={unread} />
   )
@@ -93,42 +66,35 @@ interface Checked {
   unread: string[]
 }
 
-function WithBackups(props: Props & Checked) {
-  const read = useBackupRows(props.project, props.data, props.unreadable)
+function WithBackups({ read, ...props }: Props & Checked & { read: Schemas.ProjectBackups }) {
+  const { disks } = useProjectDisks(props.project, props.data, props.unreadable)
   const outside = useOutside(props.project)
-  const lines = useBackupLines(read.rows, failingCoverage(read.data?.coverage ?? []), outside?.name)
+  const lines = useBackupLines(failures(read, disks), outside?.name)
   return <Attention {...props} backups={lines} />
 }
 
 /** One line for each place that stops several backups, as the Data page says it, then one for the
  * rest. */
 function useBackupLines(
-  rows: (DatabaseRow | DiskRow)[],
-  coverage: Coverage[],
+  { rows, others }: ReturnType<typeof failures>,
   /** The namespace, when it is not a project. */
   outside?: string,
 ): BackupLine[] {
   const { t, locale } = useI18n()
   const stopped = outages(rows)
   const said = new Set(stopped.flatMap((outage) => outage.rows))
-  const failing = rows.filter((row) => row.failing)
-  const disks = new Map(rows.flatMap((row) => (row.kind === "disk" ? [[row.claim, row]] : [])))
-  // A failing target no failing row stands for, under the name the Data page gives it.
-  const others = unlisted(coverage, failing)
   const found = [
-    ...failing.filter((row) => !said.has(row)).map((row) => row.name),
-    ...others
-      .filter((c) => c.target.kind !== "namespace")
-      .map((c) => disks.get(c.target.name)?.name ?? c.target.name),
+    ...rows.filter((row) => !said.has(row)).map((row) => row.name),
+    ...others.filter((o) => o.coverage.target.kind !== "namespace").map((o) => o.name),
   ]
   // The whole project comes last in a list, where it reads as part of the sentence.
   const alone = found.length === 0
   const all = outside
     ? t(alone ? "project.everythingIn" : "project.andEverythingIn", outside)
     : t(alone ? "dataBackups.whole" : "project.andWholeProject")
-  const names = others.some((c) => c.target.kind === "namespace") ? [...found, all] : found
+  const names = others.some((o) => o.coverage.target.kind === "namespace") ? [...found, all] : found
   const last = others
-    .flatMap((c) => lastOf(c)?.finishedAt ?? [])
+    .flatMap((o) => lastOf(o.coverage)?.finishedAt ?? [])
     .toSorted()
     .at(-1)
   const lines = stopped.map((outage) => ({
