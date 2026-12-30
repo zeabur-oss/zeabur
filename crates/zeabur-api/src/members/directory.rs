@@ -1,6 +1,6 @@
 //! Reading Zeabur Identity's people: the objects, and the views made from them.
 
-use kube::Resource;
+use kube::{Resource, ResourceExt as _};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use utoipa::ToSchema;
@@ -13,7 +13,6 @@ use zeabur_identity_api::invitation::Invitation;
 use zeabur_identity_api::upstream::ExternalId;
 use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
 use zeabur_model::{AccessReview, Listed, ObjectReference};
@@ -188,19 +187,6 @@ fn optional<O>(
     }
 }
 
-/// Whether the `User` that owns the object of `metadata` is one of `users`. What a removed member
-/// owned ends with them, also while the garbage collector has not deleted it yet.
-fn owner_exists(metadata: &ObjectMeta, users: &[User]) -> bool {
-    OwnerGraph::references(metadata)
-        .iter()
-        .filter(|owner| owner.kind == IdentityKind::User.kind())
-        .all(|owner| {
-            users
-                .iter()
-                .any(|user| user.metadata.uid.as_ref() == Some(&owner.uid))
-        })
-}
-
 impl Directory {
     /// Reads users and credentials, which every answer needs (a refusal is the answer), and
     /// invitations and grants, which only add to it.
@@ -225,21 +211,17 @@ impl Directory {
             return Ok(None);
         };
         undecoded.extend(credentials.undecoded);
-        let mut credentials = credentials.objects;
-        let (mut invitations, invitations_error) = optional(
+        let (invitations, invitations_error) = optional(
             invitations,
             namespace,
             IdentityKind::Invitation,
             &mut undecoded,
         );
-        let (mut grants, grants_error) =
+        let (grants, grants_error) =
             optional(grants, namespace, IdentityKind::Grant, &mut undecoded);
-        credentials.retain(|c| owner_exists(&c.metadata, &users.objects));
-        invitations.retain(|i| owner_exists(&i.metadata, &users.objects));
-        grants.retain(|g| owner_exists(&g.metadata, &users.objects));
         Ok(Some(Self {
             users: users.objects,
-            credentials,
+            credentials: credentials.objects,
             invitations,
             grants,
             invitations_error,
@@ -457,6 +439,14 @@ impl Directory {
             .invitations
             .iter()
             .filter(|i| i.spec.expires_at > now.as_second())
+            // A removed member's link is dead before the garbage collector deletes it.
+            .filter(|i| {
+                OwnerGraph::references(&i.metadata).iter().all(|owner| {
+                    self.users
+                        .iter()
+                        .any(|u| u.uid().as_ref() == Some(&owner.uid))
+                })
+            })
             .map(|i| self.invitation(i, namespace))
             .collect::<Result<Vec<_>, _>>()?;
         invitations.sort_by(|a, b| a.expires_at.cmp(&b.expires_at).then(a.name.cmp(&b.name)));

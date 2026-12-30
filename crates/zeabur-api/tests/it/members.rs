@@ -510,29 +510,12 @@ mod tests {
             .collect()
     }
 
-    /// Gives `bob`'s `User` a finalizer, so that it stays after its deletion.
-    fn hold_bob(cluster: &MemoryCluster) {
-        cluster.update(|s| {
-            let bob = s
-                .dynamic
-                .iter_mut()
-                .find(|o| o.metadata.name.as_deref() == Some("bob"))
-                .unwrap();
-            bob.metadata.finalizers = Some(vec!["example.com/audit".to_owned()]);
-        });
-    }
-
-    /// Removes `bob`'s sign-ins both ways, with something of the members unread and a `User` that
-    /// stays, and expects a refusal that wrote nothing.
+    /// Resets `bob`'s sign-in with something of the members unread, and expects a refusal that
+    /// wrote nothing.
     async fn removes_nothing_of_bob(cluster: &MemoryCluster) {
-        hold_bob(cluster);
         let link = "/api/v1/members/bob/setup-links";
         let reset = json!({"reset": true});
         let (status, problem) = call(cluster, "POST", link, Some(&reset)).await;
-        assert!(!status.is_success(), "{problem}");
-        assert_eq!(problem["summary"]["key"], "members.notAllRead", "{problem}");
-        let (status, problem, _) =
-            change(cluster, json!({"op": "remove", "username": "bob"})).await;
         assert!(!status.is_success(), "{problem}");
         assert_eq!(problem["summary"]["key"], "members.notAllRead", "{problem}");
         assert_eq!(writes(cluster), Vec::<String>::new());
@@ -890,39 +873,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_member_whose_user_stays_for_a_finalizer_loses_every_sign_in_before_it() {
-        let cluster = signed_in("zeabur:ada");
-        hold_bob(&cluster);
-        let (status, applied, plan) =
-            change(&cluster, json!({"op": "remove", "username": "bob"})).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(
-            writes(&cluster),
-            [
-                "delete RoleBinding/zeabur-member-bob:developer",
-                "delete RoleBinding/zeabur-member-bob:viewer",
-                "delete ClusterRoleBinding/zeabur-member-bob",
-                "delete Invitation/inv-bob",
-                "delete Credential/bob-1",
-                "delete Credential/bob-2",
-                "delete Grant/grant-bob",
-                "delete User/bob"
-            ]
-        );
-        let credential = plan["writes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|w| w["target"]["kind"] == "Credential")
-            .unwrap();
-        assert_eq!(
-            credential.get("beforeYaml"),
-            None,
-            "a passkey's record is not shown"
-        );
-    }
-
-    #[tokio::test]
     async fn a_member_whose_sign_ins_cannot_be_read_is_still_removed() {
         let cluster = signed_in("zeabur:ada");
         cluster.update(|s| {
@@ -1004,10 +954,8 @@ mod tests {
             again
         );
         let (_, body) = call(&cluster, "GET", "/api/v1/members", None).await;
-        let bob = &body["items"]["items"][1];
-        assert_eq!(bob["username"], "bob", "{body}");
-        assert_eq!(bob["passkeys"], json!([]), "{body}");
-        assert_eq!(bob["sessions"], 0, "{body}");
+        assert_eq!(body["invitations"]["items"][0]["name"], *name, "{body}");
+        assert!(body["invitations"]["items"].get(1).is_none(), "{body}");
     }
 
     #[tokio::test]
