@@ -248,6 +248,16 @@
       }
     },
     {
+      "yaml": "on: 1\nyes: 2\ntrue: 3\n1: 4\n01: 5\n",
+      "value": {
+        "on": 1,
+        "yes": 2,
+        "true": 3,
+        "1": 4,
+        "01": 5
+      }
+    },
+    {
       "yaml": "a: &x {b: 1}\nc:\n  <<: *x\n  d: 2\n",
       "value": {
         "a": {
@@ -275,6 +285,7 @@
   ],
   "unreadable": [
     "a: 1\na: 2\n",
+    "on: 1\n\"on\": 2\n",
     "a: b: c\n",
     "a: 'x\n",
     "a:\n\t- b\n",

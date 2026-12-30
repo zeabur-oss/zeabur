@@ -25,7 +25,16 @@ const customTags = (tags: Tags): Tags => [
 
 const formatOf = (tag: object) => ("format" in tag ? tag.format : undefined)
 
-const kubernetes: SchemaOptions = { schema: "yaml-1.1", compat: "yaml-1.1", customTags }
+/** A key as it was written: `on`, not `true`. */
+const keyText = (key: unknown) =>
+  isScalar(key) ? (typeof key.value !== "string" && key.source) || key.value : key
+
+const kubernetes: ParseOptions & SchemaOptions = {
+  schema: "yaml-1.1",
+  compat: "yaml-1.1",
+  customTags,
+  uniqueKeys: (a, b) => keyText(a) === keyText(b),
+}
 
 /** `text` as a document; a key is the text that was written, such as `on`. */
 export function readDocument(
@@ -35,7 +44,7 @@ export function readDocument(
   const document = parseDocument(text, { ...kubernetes, ...options })
   visit(document, {
     Pair(_, { key }) {
-      if (isScalar(key) && typeof key.value !== "string" && key.source) key.value = key.source
+      if (isScalar(key)) key.value = keyText(key)
     },
   })
   return document
