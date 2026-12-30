@@ -75,10 +75,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use tokio::time::Instant;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{
@@ -2203,6 +2205,10 @@ fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
     ApiError::from(to_zeabur(error).into_problem(what))
 }
 
+/// How long a step waits for the webhooks of the components before it. A person waits for the
+/// answer, so this is less than the 60 seconds nginx gives a request by default.
+const WEBHOOKS: Duration = Duration::from_secs(45);
+
 /// Writes the next step of `plan` and returns what kube-apiserver confirmed.
 ///
 /// # Errors
@@ -2214,7 +2220,8 @@ async fn apply_step(
     plan: &Plan,
     reads: &settings::Versions,
 ) -> Result<Vec<AppliedObject>, ApiError> {
-    let stopped = match apply_next(&PersonCluster::new(cluster), plan).await {
+    let person = PersonCluster::new(cluster).waiting_for_webhooks(Instant::now() + WEBHOOKS);
+    let stopped = match apply_next(&person, plan).await {
         Ok(applied) => return Ok(written(writes_of(plan, applied.step), &applied.written)),
         Err(ApplyError::Missing(missing)) => return Err(refusal(&missing)),
         Err(ApplyError::Stopped(stopped)) => *stopped,
