@@ -1,0 +1,62 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: maria
+  namespace: shop
+  uid: u-maria
+spec:
+  image: mariadb:11.8.3
+  replicas: 1
+  storage:
+    size: 10Gi
+  podMetadata:
+    labels:
+      templates.zeabur.com/template: shop
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Backup
+metadata:
+  labels:
+    zeabur.com/database: maria
+  name: maria-scheduled
+  namespace: shop
+spec:
+  compression: gzip
+  mariaDbRef:
+    name: maria
+  maxRetention: 168h
+  podMetadata:
+    labels:
+      app.kubernetes.io/component: backup
+      templates.zeabur.com/template: shop
+  podSecurityContext:
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+    runAsGroup: 999
+    runAsNonRoot: true
+    runAsUser: 999
+    seccompProfile:
+      type: RuntimeDefault
+  schedule:
+    cron: 0 3 * * *
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+  storage:
+    s3:
+      accessKeyIdSecretKeyRef:
+        key: AWS_ACCESS_KEY_ID
+        name: maria-backups-s3
+      bucket: backups
+      endpoint: s3.test
+      prefix: maria
+      region: us-east-1
+      secretAccessKeySecretKeyRef:
+        key: AWS_SECRET_ACCESS_KEY
+        name: maria-backups-s3
+      tls:
+        enabled: true
+  successfulJobsHistoryLimit: 7
+  timeZone: Etc/UTC

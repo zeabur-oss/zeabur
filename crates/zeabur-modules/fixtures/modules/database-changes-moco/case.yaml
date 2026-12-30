@@ -1,0 +1,6 @@
+description: 'MOCO: a policy the cluster names and an account for its Jobs; no backup on request.'
+operation: modules.databaseChanges
+params:
+  namespace: shop
+  regionSaved: true
+  restoreFrom: '2026-10-29T03:00:00Z'

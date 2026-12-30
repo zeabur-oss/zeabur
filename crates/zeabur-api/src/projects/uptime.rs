@@ -23,7 +23,7 @@ use zeabur_modules::blackbox_exporter::{self as blackbox, DEPLOYMENTS, EXPORTER,
 use zeabur_modules::prometheus_api::Namespace;
 
 use crate::cluster::modules;
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, unwritten};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::history::{Measurements, Uptime};
@@ -306,12 +306,7 @@ pub(crate) async fn get(
             let create = (check.is_none() && error.is_none())
                 .then(|| serde_json::to_value(blackbox::probe(&project, &name, &url)))
                 .transpose()
-                .map_err(|e| {
-                    ApiError::from(Problem::new(
-                        Kind::Internal,
-                        format!("Zeabur could not write the VMProbe: {e}"),
-                    ))
-                })?;
+                .map_err(|e| unwritten("VMProbe", &e))?;
             Ok(DomainUptime {
                 measured: readings.of(&url),
                 url,

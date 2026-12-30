@@ -1,0 +1,5 @@
+description: 'Dragonfly: only its size changes, with the flags that follow from its limits.'
+operation: modules.databaseChanges
+params:
+  namespace: shop
+  regionSaved: false

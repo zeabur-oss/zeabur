@@ -32,6 +32,7 @@ use zeabur_kube::{Cluster, ClusterExt, DynamicObject, LogOptions, unavailable_lo
 use zeabur_model::kernel::names::REPLICAS;
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
 use zeabur_modules::backups::Outcome;
+use zeabur_modules::changes::created;
 use zeabur_modules::k8up::crd::Restore;
 use zeabur_modules::k8up::{
     self, JobSettings, REPOSITORY_ANNOTATION, RestoreInto, RestoreView, SnapshotView,
@@ -40,9 +41,10 @@ use zeabur_modules::{NotReadable, Reading};
 use zeabur_plan::{Change, Draft, Write};
 
 use super::backups::read_all;
-use super::database_changes::unread;
 use super::volume_backups::{REGION, backend, pod_config, root};
-use crate::error::{ApiError, Problems, get_read, list_of, project_read, read_problem};
+use crate::error::{
+    ApiError, Problems, get_read, list_of, missing, project_read, read_problem, unread, unwritten,
+};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
@@ -470,13 +472,6 @@ pub enum RestoreTarget {
     Claim,
 }
 
-fn internal(what: &str, error: &serde_json::Error) -> ApiError {
-    ApiError::from(Problem::new(
-        Kind::Internal,
-        format!("Zeabur could not write the {what}: {error}"),
-    ))
-}
-
 /// `<claim>-restore-<UTC time to the second>`, with the claim cut so the name fits.
 fn restore_name(claim: &str, now: Timestamp) -> String {
     let stamp = format!("-restore-{}", now.strftime("%Y%m%d-%H%M%S"));
@@ -855,17 +850,11 @@ pub(crate) async fn draft(
     Path((project, claim)): Path<(String, String)>,
     Json(form): Json<RestoreForm>,
 ) -> Result<Json<Draft>, ApiError> {
-    let missing = |what: String| {
-        ApiError::from(Problem::new(
-            Kind::NotFound,
-            format!("Project {project} has no {what}, or you cannot see it."),
-        ))
-    };
     let mut unreadable = Vec::new();
     // A snapshot that is there can be restored; one that is not may be what does not read.
     let absent = |odd: &[NotReadable], what: String| {
         odd.first()
-            .map_or_else(|| missing(what), |e| unread(e.status()))
+            .map_or_else(|| missing(&project, &what), |e| unread(e.status()))
     };
     let [schedules, snapshots] = read_all(
         cluster.as_ref(),
@@ -889,7 +878,7 @@ pub(crate) async fn draft(
         .find::<PersistentVolumeClaim>(Some(&project), &claim)
         .await
         .map_err(read)?
-        .ok_or_else(|| missing(format!("claim {claim}")))?;
+        .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
     let noted = annotation(Some(&source), REPOSITORY_ANNOTATION);
     let (offered, more) = k8up::snapshots(&snapshots, schedule.as_ref(), noted, &claim).partial();
     odd.extend(more);
@@ -916,25 +905,13 @@ pub(crate) async fn draft(
     let name = restore_name(&claim, now);
     let restore = |into| {
         k8up::restore(settings.clone(), &source, &name, &form.snapshot, into)
-            .map(|object| Change::Create {
-                object,
-                yaml: None,
-                generate: BTreeMap::new(),
-                copy_from: None,
-            })
-            .map_err(|e| internal("K8up restore", &e))
+            .map(Change::create)
+            .map_err(|e| unwritten("K8up restore", &e))
     };
     let changes = match &form.into {
         RestoreTarget::NewClaim { name: into } => {
-            let object = serde_json::to_value(new_claim(&source, into, &form.snapshot))
-                .map_err(|e| internal("claim", &e))?;
             vec![
-                Change::Create {
-                    object,
-                    yaml: None,
-                    generate: BTreeMap::new(),
-                    copy_from: None,
-                },
+                created(&new_claim(&source, into, &form.snapshot), "claim")?,
                 restore(RestoreInto::NewClaim(into))?,
             ]
         }

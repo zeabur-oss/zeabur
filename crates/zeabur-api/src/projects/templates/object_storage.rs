@@ -16,6 +16,7 @@ use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::dns::{is_dns_subdomain, is_rfc1035_label};
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_OBJECT_STORAGE};
 use zeabur_model::kernel::s3::is_bucket_name;
+use zeabur_modules::changes::created;
 use zeabur_modules::merge_patch::spec_of;
 use zeabur_modules::seaweedfs::writes::{self, StoreEdit, volume_limits};
 use zeabur_plan::{Change, NewObjectStorage};
@@ -23,7 +24,6 @@ use zeabur_plan::{Change, NewObjectStorage};
 use super::{at, problem, template_change};
 use crate::error::ApiError;
 use crate::projects::object_storage_changes::not_a_bucket;
-use crate::projects::volume_backups::created;
 
 /// The template of object storage.
 pub(crate) const TEMPLATE: &str = "seaweedfs";

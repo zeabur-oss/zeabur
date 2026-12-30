@@ -41,7 +41,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
 use zeabur_kube::{Cluster, ObjectTarget, ResourceRef, WriteBody, WriteRequest};
-use zeabur_modules::databases::Engine;
+use zeabur_modules::databases::{Engine, PROVIDERS};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
@@ -258,9 +258,9 @@ impl Current {
         Self {
             components: Arc::new(zeabur_catalog::catalogue(&snapshot)),
             database_patches: Arc::new(
-                [Engine::Mysql, Engine::Mariadb, Engine::Mongodb]
-                    .into_iter()
-                    .filter_map(|engine| Some((engine, DatabasePatch::latest(&templates, engine)?)))
+                PROVIDERS
+                    .iter()
+                    .filter_map(|p| Some((p.engine, DatabasePatch::latest(&templates, p)?)))
                     .collect(),
             ),
             store_patch: DatabasePatch::latest_store(&templates).map(Arc::new),

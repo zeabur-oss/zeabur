@@ -6,8 +6,9 @@ use utoipa::openapi::content::ContentBuilder;
 use utoipa::openapi::response::{Response as ResponseDoc, ResponseBuilder};
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{IntoResponses, ToSchema};
-use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE, Problem};
+use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE, Problem, Status};
 use zeabur_kube::{ClusterError, ResourceRef};
+use zeabur_modules::changes::NoChange;
 
 use crate::extract::Json;
 
@@ -42,6 +43,15 @@ impl From<zeabur_catalog_engine::plan::HoldsError> for ApiError {
             }
         };
         Problem::new(Kind::ClusterError, detail).into()
+    }
+}
+
+impl From<NoChange> for ApiError {
+    fn from(none: NoChange) -> Self {
+        match none {
+            NoChange::Refused(detail) => invalid(detail),
+            NoChange::Unwritten { what, error } => unwritten(&what, &error),
+        }
     }
 }
 
@@ -87,6 +97,35 @@ pub(crate) fn read_problem(error: ClusterError, what: &str, read: Denied) -> Api
         problem.deny(read);
     }
     ApiError::from(problem)
+}
+
+/// What was asked cannot be done, as `detail` says.
+pub(crate) fn invalid(detail: impl Into<String>) -> ApiError {
+    ApiError::from(Problem::new(Kind::Invalid, detail))
+}
+
+/// A `404`: `project` has no `what` that the person can see.
+pub(crate) fn missing(project: &str, what: &str) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::NotFound,
+        format!("Project {project} has no {what}, or you cannot see it."),
+    ))
+}
+
+/// Why something in the cluster did not read.
+pub(crate) fn unread(status: Status) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::from_status(&status.reason, status.code),
+        status.message,
+    ))
+}
+
+/// The `what` of a change does not read or write as JSON.
+pub(crate) fn unwritten(what: &str, error: &serde_json::Error) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::Internal,
+        format!("Zeabur could not write the {what}: {error}"),
+    ))
 }
 
 /// `object` as JSON, for the body of a write.

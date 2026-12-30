@@ -16,17 +16,16 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Capabilities, Container, EnvFromSource, LocalObjectReference, PersistentVolumeClaim,
     PodSecurityContext, SeccompProfile, Secret, SecretEnvSource, SecretKeySelector,
     SecurityContext,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject};
+use zeabur_modules::changes::{created, write_object};
 use zeabur_modules::database_backups::Time;
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
@@ -39,9 +38,10 @@ use zeabur_plan::{
     ResourceRef,
 };
 
-use super::backups::read_all;
-use super::database_changes::{unread, write_object};
-use crate::error::{ApiError, Problems, get_read, read_problem};
+use super::backups::{BackupKeys, backup_name, read_all};
+use crate::error::{
+    ApiError, Problems, get_read, invalid, missing, read_problem, unread, unwritten,
+};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -87,25 +87,6 @@ pub struct VolumeBackupForm {
     pub run_as: BackupUser,
 }
 
-/// The keys of the bucket.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum BackupKeys {
-    /// Keys the person typed.
-    #[serde(rename_all = "camelCase")]
-    Typed {
-        /// The access key ID.
-        access_key: String,
-        /// The secret access key.
-        secret_key: String,
-    },
-    /// The keys of a saved S3 destination, which the apply copies.
-    Destination {
-        /// The destination's name.
-        name: String,
-    },
-}
-
 /// Who K8up's backup and prune pods run as: the service's own user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -127,44 +108,21 @@ pub enum BackupUser {
     },
 }
 
-pub(super) fn refused(detail: String) -> ApiError {
-    ApiError::from(Problem::new(Kind::Invalid, detail))
-}
-
-pub(super) fn internal(what: &str, error: &serde_json::Error) -> ApiError {
-    ApiError::from(Problem::new(
-        Kind::Internal,
-        format!("Zeabur could not write the {what}: {error}"),
-    ))
-}
-
-/// A `create` of `object`, a `what`.
-pub(super) fn created(object: &impl Serialize, what: &str) -> Result<Change, ApiError> {
-    serde_json::to_value(object)
-        .map(|object| Change::Create {
-            object,
-            yaml: None,
-            generate: BTreeMap::new(),
-            copy_from: None,
-        })
-        .map_err(|e| internal(what, &e))
-}
-
 /// Refuses a form whose values K8up or restic cannot use.
 fn check(claim: &str, form: &VolumeBackupForm) -> Result<(), ApiError> {
     if claim.len() > LABEL_VALUE_MAX {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Claim {claim} has a name longer than {LABEL_VALUE_MAX} characters, so no label selects it."
         )));
     }
     let endpoint = form.endpoint.trim();
     if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "{endpoint:?} is not an http or https URL."
         )));
     }
     if form.bucket.trim().is_empty() {
-        return Err(refused("The backups need a bucket.".to_owned()));
+        return Err(invalid("The backups need a bucket.".to_owned()));
     }
     if let BackupKeys::Typed {
         access_key,
@@ -172,17 +130,17 @@ fn check(claim: &str, form: &VolumeBackupForm) -> Result<(), ApiError> {
     } = &form.keys
         && (access_key.trim().is_empty() || secret_key.trim().is_empty())
     {
-        return Err(refused(
+        return Err(invalid(
             "The backups need both keys of the bucket.".to_owned(),
         ));
     }
     if form.time.day > 6 || form.time.minute >= 24 * 60 {
-        return Err(refused(
+        return Err(invalid(
             "The time is a day from 0 to 6 and a minute before midnight.".to_owned(),
         ));
     }
     if !(1..=365).contains(&form.keep_days) || form.keep_last > 100 || form.keep_weekly > 520 {
-        return Err(refused(
+        return Err(invalid(
             "Keep 1 to 365 days, at most 100 last and 520 weekly backups.".to_owned(),
         ));
     }
@@ -281,7 +239,7 @@ fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change
         string_data: Some(values),
         ..Secret::default()
     })
-    .map_err(|e| internal("Secret", &e))?;
+    .map_err(|e| unwritten("Secret", &e))?;
     Ok(match destination {
         None => Change::Create {
             object,
@@ -519,28 +477,14 @@ pub(crate) async fn draft(
     Ok(Json(Draft::of(changes)))
 }
 
-/// A `404`: `project` has no `what` that the person can see.
-pub(super) fn missing(project: &str, what: &str) -> ApiError {
-    ApiError::from(Problem::new(
-        Kind::NotFound,
-        format!("Project {project} has no {what}, or you cannot see it."),
-    ))
-}
-
 /// A `delete` of `name`, a `k8up.io/v1` `resource`.
 fn deleted(resource: &str, name: String) -> Change {
-    Change::Delete {
-        resource: ResourceRef {
-            group: "k8up.io".to_owned(),
-            version: "v1".to_owned(),
-            resource: resource.to_owned(),
-        },
-        name,
-        resource_version: None,
-        uid: None,
-        owned: false,
-        with: None,
-    }
+    let resource = ResourceRef {
+        group: "k8up.io".to_owned(),
+        version: "v1".to_owned(),
+        resource: resource.to_owned(),
+    };
+    Change::delete(resource, name)
 }
 
 /// Every `Schedule` of `project`.
@@ -606,11 +550,6 @@ pub(crate) async fn stop(
     )])))
 }
 
-/// `<claim>-<UTC time to the second>`.
-pub(super) fn backup_name(claim: &str, now: Timestamp) -> String {
-    format!("{claim}-{}", now.strftime("%Y%m%d-%H%M%S"))
-}
-
 /// The change that backs `claim` up now, read as the person: a `Backup` that runs once the
 /// schedule that covers the claim, as the project's backups show it. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/now/plan", tag = "projects",
@@ -668,11 +607,5 @@ mod tests {
             minute: 3 * 60,
         };
         assert_eq!(daily.later(60).cron(false), "0 4 * * *");
-    }
-
-    #[test]
-    fn a_backup_is_named_for_the_claim_and_the_utc_second() {
-        let now: Timestamp = "2026-12-08T09:05:03.250Z".parse().unwrap();
-        assert_eq!(backup_name("data", now), "data-20261208-090503");
     }
 }

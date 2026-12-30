@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::quantity::{bytes, millicores};
 
+use crate::changes::Edit;
+use crate::databases::{Database, Shape};
 use crate::merge_patch::{Json, Object};
 
 /// The memory each thread needs.
@@ -65,6 +67,13 @@ pub fn reshape(
         spec.args = Some(kept.chain(args(cpu, memory)).collect());
         spec.resources = Some(resources);
     }
+}
+
+/// [`reshape`] of `database`. Its storage stays: the operator keeps its claim template.
+pub(crate) fn resized(database: &Database, shape: Shape<'_>) -> Edit {
+    let limit = |resource| Some(shape.limits?.get(resource)?.as_str());
+    let resources = shape.resources.map(|r| (r, limit("cpu"), limit("memory")));
+    database.edit(|spec| reshape(spec, shape.members, resources))
 }
 
 #[cfg(test)]

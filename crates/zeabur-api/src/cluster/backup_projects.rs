@@ -30,7 +30,7 @@ use zeabur_modules::velero::holds::Holds;
 use crate::cluster::backup_download;
 use crate::cluster::backups::{VeleroBackups, backup_history, velero_backups, velero_namespace};
 use crate::cluster::object_store::made_with_another_key;
-use crate::error::{ApiError, Problems, list_read, read_problem};
+use crate::error::{ApiError, Problems, list_read, read_problem, unread};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::projects::backups::{ProjectBackups, read_velero, read_with_velero};
@@ -331,10 +331,7 @@ async fn held(
         Holds::No => return Ok(Vec::new()),
         Holds::Unclear => {
             let error = velero::unclear(&velero::BACKUPS, &backup.name);
-            return Err(ApiError::from(Problem::new(
-                Kind::from_status(&error.reason, error.code),
-                error.message,
-            )));
+            return Err(unread(error));
         }
     }
     if let Some(named) = spec.named_namespaces() {
@@ -498,15 +495,15 @@ pub(crate) async fn of_backup(
         .find(|b| b.name == name)
         .and_then(|b| point(&b).map(|p| (b, p)))
     else {
-        return Err(ApiError::from(velero.error.map_or_else(
+        return Err(velero.error.map_or_else(
             || {
-                Problem::new(
+                ApiError::from(Problem::new(
                     Kind::NotFound,
                     format!("Velero has no finished backup {name:?}."),
-                )
+                ))
             },
-            |e| Problem::new(Kind::from_status(&e.reason, e.code), e.message),
-        )));
+            unread,
+        ));
     };
     let namespaces = namespaces(person.as_ref()).await?;
     let live = live_projects(namespaces.clone())
