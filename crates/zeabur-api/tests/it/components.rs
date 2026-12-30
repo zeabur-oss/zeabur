@@ -2270,7 +2270,7 @@ mod tests {
 
             assert_eq!(status, expected, "{answer}");
             if expected != StatusCode::OK {
-                assert_eq!(answer["type"], "clusterError", "{answer}");
+                assert_eq!(answer["kind"], "cluster-error", "{answer}");
                 assert_eq!(answer["kubernetes"]["message"], refused.message);
             }
         }
