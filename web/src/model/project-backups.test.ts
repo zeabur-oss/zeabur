@@ -164,3 +164,19 @@ test("what fails is named once: a database by its standing, a disk by its own sc
   expect(rows).toEqual([{ name: "orders", failing: true, failingSince: AT, location: "r2" }])
   expect(others.map((o) => o.coverage.target.kind)).toEqual(["volume", "namespace"])
 })
+
+test("a disk with the name of the project does not hide that the whole project's backup fails", () => {
+  const volume = { kind: "volume", name: "shop" } as const
+  const source = {
+    ...data([
+      { target: volume, state: "failing" },
+      { target: { kind: "namespace", name: "shop" }, state: "failing" },
+    ]),
+    schedules: [
+      { name: "shop/shop", provider: "k8up", cron: "0 2 * * *", paused: false, targets: [volume] },
+    ],
+  }
+  const { rows, others } = failures(source, [disk("shop")])
+  expect(rows).toMatchObject([{ claim: "shop", failing: true }])
+  expect(others.map((o) => o.coverage.target.kind)).toEqual(["namespace"])
+})

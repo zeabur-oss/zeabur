@@ -247,6 +247,8 @@ export function failures(data: Data, disks: readonly ProjectDisk[]) {
   const failing = failingCoverage(data.coverage)
   const all = diskRows(data, disks)
   const named = new Map(all.map((row) => [row.claim, row]))
+  const diskOf = ({ kind, name }: Schemas.BackupTarget) =>
+    kind === "volume" ? named.get(name) : undefined
   const databases = failing.flatMap(({ target, standing, store }) =>
     standing ? [databaseFailure(data, target.name, standing, store)] : [],
   )
@@ -254,12 +256,10 @@ export function failures(data: Data, disks: readonly ProjectDisk[]) {
   return {
     rows,
     others: failing
-      .filter((c) => !c.standing && !named.get(c.target.name)?.failing)
+      .filter((c) => !c.standing && !diskOf(c.target)?.failing)
       .map((coverage) => ({
         coverage,
-        name:
-          (coverage.target.kind === "volume" && named.get(coverage.target.name)?.name) ||
-          coverage.target.name,
+        name: diskOf(coverage.target)?.name ?? coverage.target.name,
       })),
   }
 }
