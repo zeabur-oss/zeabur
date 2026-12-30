@@ -97,6 +97,64 @@ mod tests {
         }))
     }
 
+    /// A ready database of the operator `module`.
+    fn ready(module: &str) -> DynamicObject {
+        let conditions = |kinds: &[&str]| {
+            kinds
+                .iter()
+                .map(|kind| {
+                    json!({"type": kind, "status": "True", "reason": "R", "message": "",
+                           "lastTransitionTime": "2026-10-20T00:00:00Z"})
+                })
+                .collect::<Vec<_>>()
+        };
+        let of = |api_version: &str, kind: &str, spec: Value, status: Value| {
+            object(json!({
+                "apiVersion": api_version, "kind": kind,
+                "metadata": {"name": "db", "namespace": "shop", "uid": "uid-db"},
+                "spec": spec, "status": status
+            }))
+        };
+        match module {
+            "cloudnative-pg" => of(
+                "postgresql.cnpg.io/v1",
+                "Cluster",
+                json!({"instances": 1, "storage": {"size": "1Gi"}}),
+                json!({"instances": 1, "readyInstances": 1, "currentPrimary": "db-1",
+                       "phase": "Cluster in healthy state", "conditions": conditions(&["Ready"])}),
+            ),
+            "percona-server-mongodb" => of(
+                "psmdb.percona.com/v1",
+                "PerconaServerMongoDB",
+                json!({"image": "percona/percona-server-mongodb:8.0.4",
+                       "replsets": [{"name": "rs0", "size": 1}]}),
+                json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}}),
+            ),
+            "moco" => of(
+                "moco.cybozu.com/v1beta2",
+                "MySQLCluster",
+                json!({"replicas": 1,
+                       "podTemplate": {"spec": {"containers": [{"name": "mysqld", "image": "m:8.4.10"}]}},
+                       "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"}, "spec": {}}]}),
+                json!({"conditions": conditions(&["Initialized", "Available", "Healthy"]),
+                       "currentPrimaryIndex": 0, "syncedReplicas": 1}),
+            ),
+            "mariadb-operator" => of(
+                "k8s.mariadb.com/v1alpha1",
+                "MariaDB",
+                json!({"image": "mariadb:11.8.3"}),
+                json!({"conditions": conditions(&["Ready"])}),
+            ),
+            "dragonfly-operator" => of(
+                "dragonflydb.io/v1alpha1",
+                "Dragonfly",
+                json!({"replicas": 1}),
+                json!({"phase": "Ready"}),
+            ),
+            _ => mongodb_community(),
+        }
+    }
+
     /// The operators' resources this cluster serves.
     fn served() -> Vec<ServedResource> {
         [
@@ -374,6 +432,106 @@ mod tests {
                 .any(|s| s["name"] == "maria-proxy"),
             "{document}"
         );
+    }
+
+    /// Beside the operator's own object, a Job that makes the app database and what restores a
+    /// copy also say how a database is. The project and its list say the same as the databases
+    /// read, for each of them and each way it ends.
+    #[tokio::test]
+    async fn the_project_says_of_each_database_what_the_databases_read_says() {
+        let job = |name: String, outcome: &str| {
+            object(json!({
+                "apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": name, "namespace": "shop",
+                             "ownerReferences": [{"apiVersion": "v1", "kind": "Database",
+                                                  "name": "db", "uid": "uid-db",
+                                                  "controller": true}]},
+                "spec": {"template": {"spec": {"containers": [{"name": "job", "image": "x"}],
+                                               "restartPolicy": "Never"}}},
+                "status": match outcome {
+                    "failed" => json!({"failed": 1, "conditions": [{"type": "Failed",
+                        "status": "True", "reason": "BackoffLimitExceeded"}]}),
+                    "done" => json!({"succeeded": 1, "completionTime": "2026-10-22T03:01:00Z",
+                        "conditions": [{"type": "Complete", "status": "True"}]}),
+                    _ => json!({"active": 1}),
+                }
+            }))
+        };
+        let mut said = BTreeSet::new();
+        for provider in &PROVIDERS {
+            let module = provider.module.id;
+            let mut database = ready(module);
+            database.metadata.annotations = Some(BTreeMap::from([(
+                "zeabur.com/restored-from".to_owned(),
+                "source".to_owned(),
+            )]));
+            let name = database.metadata.name.clone().unwrap();
+            for outcome in ["running", "failed", "done"] {
+                let beside = [
+                    job(format!("{name}-app-setup"), outcome),
+                    job(zeabur_modules::moco::restore_job(&name), outcome),
+                    job(format!("{name}-restore"), outcome),
+                    object(json!({
+                        "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                        "metadata": {"name": format!("{name}-restore"), "namespace": "shop"},
+                        "spec": {"clusterName": name},
+                        "status": {"state": match outcome {
+                            "failed" => "error",
+                            "done" => "ready",
+                            _ => "running",
+                        }}
+                    })),
+                ];
+                for beside in beside {
+                    let about = format!("{module} beside {beside:?}");
+                    let mut state = State {
+                        namespaces: vec![
+                            serde_json::from_value(json!({"metadata": {"name": "shop",
+                                "labels": {"zeabur.com/project": "true"}}}))
+                            .unwrap(),
+                        ],
+                        served: std::iter::once(&provider.clusters)
+                            .chain(provider.with)
+                            .map(|r| {
+                                ServedResource::readable(
+                                    r.group, r.version, r.resource, r.kind, true,
+                                )
+                            })
+                            .collect(),
+                        dynamic: vec![database.clone()],
+                        ..State::default()
+                    };
+                    let mut objects = NamespaceObjects {
+                        namespace: "shop".to_owned(),
+                        ..NamespaceObjects::default()
+                    };
+                    if beside.types.as_ref().is_some_and(|t| t.kind == "Job") {
+                        objects.jobs = vec![
+                            serde_json::from_value(serde_json::to_value(&beside).unwrap()).unwrap(),
+                        ];
+                    } else {
+                        state.dynamic.push(beside);
+                    }
+                    state.objects.insert("shop".to_owned(), objects);
+                    let app = app(&MemoryCluster::new(state));
+                    let (_, document) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+                    let (_, whole) =
+                        send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+                    let (_, projects) = send(&app, "GET", "/api/v1/projects", None).await;
+                    let database = &whole["items"][0];
+                    let listed = document["databases"]["items"][0].as_object().unwrap();
+                    for (field, value) in listed {
+                        assert_eq!(*value, database[field], "{field}, {about}");
+                    }
+                    let health = database["status"]["health"].as_str().unwrap();
+                    let counted = &projects["items"][0]["workloads"]["health"];
+                    assert_eq!(counted["worst"], health, "{about}");
+                    said.insert((module, health.to_owned()));
+                }
+            }
+        }
+        assert!(said.contains(&("moco", "fail".to_owned())), "{said:?}");
+        assert!(said.contains(&("moco", "progress".to_owned())), "{said:?}");
     }
 
     #[tokio::test]

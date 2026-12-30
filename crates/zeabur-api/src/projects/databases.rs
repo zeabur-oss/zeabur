@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::Snapshot;
+use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject, LogOptions};
 use zeabur_model::adapters::Conventions;
@@ -452,13 +453,46 @@ pub(crate) async fn read_found(
     ))
 }
 
-/// The databases of every operator, without their backups, read as the person. A read that fails
-/// or takes longer than [`WITHIN`] is an error of its operator.
-pub(crate) async fn list(
-    cluster: &dyn Cluster,
-    catalogue: &[zeabur_catalog::Component],
-    project: &str,
-) -> Found {
+/// Each operator's database objects, or why there are none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
+pub(crate) struct Listed {
+    clusters: Vec<(
+        &'static DatabaseProvider,
+        Result<Vec<DynamicObject>, Status>,
+    )>,
+    errors: Vec<Status>,
+}
+
+impl Listed {
+    /// The databases without their backups. `jobs` are the project's: a Job sets up or restores
+    /// some databases, and says so before their operator does.
+    pub(crate) fn found(
+        self,
+        catalogue: &[zeabur_catalog::Component],
+        project: &str,
+        jobs: &[Job],
+    ) -> Found {
+        let mut with = Objects::default();
+        if self.clusters.iter().any(|(provider, clusters)| {
+            provider.with.contains(&databases::JOBS)
+                && clusters.as_ref().is_ok_and(|c| !c.is_empty())
+        }) {
+            let jobs = jobs
+                .iter()
+                .filter_map(|job| serde_json::from_value(serde_json::to_value(job).ok()?).ok())
+                .collect();
+            with.insert(databases::JOBS, jobs);
+        }
+        found(catalogue, project, self.clusters, &with, &[], self.errors)
+    }
+}
+
+/// The database objects of every operator, read as the person. A read that fails or takes longer
+/// than [`WITHIN`] is an error of its operator.
+pub(crate) async fn list(cluster: &dyn Cluster, project: &str) -> Listed {
     let reads = join_all(PROVIDERS.iter().map(|provider| async move {
         let read = &provider.clusters;
         let failed = |status| {
@@ -482,9 +516,11 @@ pub(crate) async fn list(
         ((provider, clusters), errors)
     }))
     .await;
-    let (listed, errors): (Vec<_>, Vec<_>) = reads.into_iter().unzip();
-    let errors = errors.into_iter().flatten().collect();
-    found(catalogue, project, listed, &Objects::default(), &[], errors)
+    let (clusters, errors): (Vec<_>, Vec<_>) = reads.into_iter().unzip();
+    Listed {
+        clusters,
+        errors: errors.into_iter().flatten().collect(),
+    }
 }
 
 /// What `listed`, each operator's objects or why there are none, and the objects read `with` them

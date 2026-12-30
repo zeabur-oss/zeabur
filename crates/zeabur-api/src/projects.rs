@@ -290,7 +290,7 @@ async fn workloads_of(
 ) -> Result<ProjectWorkloads, Status> {
     let (objects, databases, domains) = futures_util::join!(
         cluster.namespace_workloads(&project),
-        databases::list(cluster.as_ref(), &[], &project),
+        databases::list(cluster.as_ref(), &project),
         public_domains::read(cluster.as_ref(), &project),
     );
     let objects = objects.map_err(crate::views::status_of)?;
@@ -311,6 +311,7 @@ async fn workloads_of(
                 .error,
         );
     }
+    let databases = databases.found(&[], &project, &snapshot.jobs);
     errors.extend(databases.errors);
     let (databases, database_changed) = (databases.items, databases.changed_at);
     let domains = domains.map(|found| {
@@ -644,16 +645,18 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectWithDatabases>, ApiError> {
-    let (read, databases) = futures_util::join!(
+    let (read, listed, catalog) = futures_util::join!(
         state.project_reads.get(&cluster, &project, state.clock),
+        databases::list(cluster.as_ref(), &project),
         async {
             // Before the first snapshot, the catalog can take a minute.
             let catalog =
                 tokio::time::timeout(databases::WITHIN, crate::cluster::catalog::current(&state));
-            let catalog = catalog.await.unwrap_or_default();
-            databases::list(cluster.as_ref(), &catalog.components, &project).await
+            catalog.await.unwrap_or_default()
         },
     );
+    let jobs = read.as_ref().map_or(&[][..], |read| &read.snapshot.jobs);
+    let databases = listed.found(&catalog.components, &project, jobs);
     let (mut document, databases) = match read {
         Ok(read) => {
             let databases = DatabaseList::new(databases, &read.snapshot);
