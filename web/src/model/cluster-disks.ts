@@ -1,7 +1,7 @@
 // The disks of the whole cluster as the server found them: whose each is, and whether a Pod mounts
 // it. Which place and how much room to say is up to the page, as for a project's disks.
 import type { Schemas } from "@/api/client"
-import { placeOf, sharesServer, type Disk } from "@/model/disk"
+import { placeOf, sharesServer, uidOf, type Disk } from "@/model/disk"
 import { diskOrder, type DiskService, type ListedDisk } from "@/model/project-disks"
 import { classNamed } from "@/model/storage"
 import { databaseFill } from "@/model/volume-use"
@@ -27,6 +27,7 @@ function diskOf(row: Schemas.ClusterDisk, classes: Schemas.StorageClassView[]): 
   const storageClass = classNamed({ classes: { items: classes } }, row.storageClass)
   return {
     claims,
+    uid: uidOf(storage),
     storageClass,
     unlimited: sharesServer(storage, storageClass),
     size: row.size ?? undefined,

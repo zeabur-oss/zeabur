@@ -287,7 +287,7 @@ async fn compute_changes(
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let routes = objects.http_routes.clone();
-    let (snapshot, unreadable) = snapshot(objects, read_at);
+    let (mut snapshot, unreadable) = snapshot(objects, read_at);
     refuse_unread_users(request, &unreadable)?;
     let kinds = served_kinds(cluster, request).await?;
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
@@ -311,8 +311,16 @@ async fn compute_changes(
         edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
-    let reclaim_policies =
-        reclaim_policies(cluster, request, resume, &snapshot, &routes, &objects).await?;
+    let owners = if wanted.owners || !resume.is_empty() {
+        super::owners::read(cluster, &mut snapshot).await;
+        std::mem::take(&mut snapshot.owners)
+    } else {
+        Vec::new()
+    };
+    let reclaim_policies = reclaim_policies(
+        cluster, request, resume, &snapshot, &owners, &routes, &objects,
+    )
+    .await?;
     let reloader = if wanted.config_reload {
         crate::cluster::config_reload::runs(crate::cluster::config_reload::read(cluster).await.0)
     } else {
@@ -336,6 +344,7 @@ async fn compute_changes(
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
                 made: made.as_ref(),
+                owners: &owners,
                 ..Reads::default()
             },
             cluster: ClusterInputs {

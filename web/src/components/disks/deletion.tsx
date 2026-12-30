@@ -19,15 +19,21 @@ export interface DiskUser {
 
 /** Deletes one disk: the plan says what happens to its files and to the service, offers a backup
  * when there is none, and waits for a tick. `as` is who its backups run as. */
-export function useDiskDeletion(project: string, claim: string, as: BackupUser, user?: DiskUser) {
+export function useDiskDeletion(
+  project: string,
+  claim: { name: string; uid?: string },
+  as: BackupUser,
+  user?: DiskUser,
+) {
+  const { name, uid } = claim
   const { t, locale } = useI18n()
   const planner = usePlanner(project, undefined, true)
-  const backup = useDiskBackup(project, [claim])
+  const backup = useDiskBackup(project, [name])
   const [settingUp, setSettingUp] = useState(false)
   const backUpNow = () =>
     void zeabur
-      .planVolumeBackupNow(project, claim)
-      .then(({ changes }) => planner.reopen({ title: t("backups.volume.planNow", claim), changes }))
+      .planVolumeBackupNow(project, name)
+      .then(({ changes }) => planner.reopen({ title: t("backups.volume.planNow", name), changes }))
       .catch(toastRefusal(t, locale))
   const first = {
     now: { label: t("disk.delete.backUpFirst"), onClick: backUpNow },
@@ -39,14 +45,14 @@ export function useDiskDeletion(project: string, claim: string, as: BackupUser, 
       },
     },
   }
-  const last = lastBackupOf(useBackups(project).data, claim)
+  const last = lastBackupOf(useBackups(project).data, name)
   const lastBackup =
     last.at === undefined
       ? t(`disk.delete.${last.said}`)
       : t(`disk.delete.${last.said}`, formatDayTime(last.at, locale))
   const start = () =>
     planner.plan({
-      title: t("disk.delete.title", claim),
+      title: t("disk.delete.title", name),
       service: user?.workload,
       changes: [
         ...(user
@@ -62,7 +68,8 @@ export function useDiskDeletion(project: string, claim: string, as: BackupUser, 
         {
           op: "delete",
           resource: { group: "", version: "v1", resource: "persistentvolumeclaims" },
-          name: claim,
+          name,
+          uid,
         },
       ],
       summary: {
@@ -74,7 +81,7 @@ export function useDiskDeletion(project: string, claim: string, as: BackupUser, 
         ],
         action: t("disk.delete"),
       },
-      tick: (kept) => t("disk.delete.understood", claim, kept),
+      tick: (kept) => t("disk.delete.understood", name, kept),
       first: backup?.offer && first[backup.offer],
     })
   const dialog = (
@@ -83,7 +90,7 @@ export function useDiskDeletion(project: string, claim: string, as: BackupUser, 
       {settingUp ? (
         <ScheduleDrawer
           project={project}
-          claim={claim}
+          claim={name}
           user={as}
           onClose={() => setSettingUp(false)}
         />

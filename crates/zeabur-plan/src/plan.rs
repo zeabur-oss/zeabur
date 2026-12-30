@@ -105,6 +105,9 @@ pub struct Reads<'a> {
     /// What Zeabur made for the project's databases, when the request deletes an object other
     /// than a workload with what was made for it.
     pub made: Option<&'a crate::made::MadeReads>,
+    /// The owners of other kinds that the project's objects name, such as a `MaxScale` or a
+    /// `Certificate`, when the request deletes an object: what they own goes with their own owner.
+    pub owners: &'a [zeabur_graph::OwnerObject],
 }
 
 static NO_SECRET_VALUES: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
@@ -121,6 +124,7 @@ static NOTHING_READ: Reads<'static> = Reads {
     objects: &[],
     build_runs: None,
     builds_refused: false,
+    owners: &[],
     secret_values: &NO_SECRET_VALUES,
     releases: &NO_RELEASES,
     reclaim_policies: &NO_TEXTS,
@@ -1539,7 +1543,13 @@ mod class_tests {
                 .made
         );
         let alone = delete(resource("apps", "statefulsets"), false).reads();
-        assert_eq!(alone, ChangeReads::default());
+        assert_eq!(
+            alone,
+            ChangeReads {
+                owners: true,
+                ..ChangeReads::default()
+            }
+        );
     }
 }
 

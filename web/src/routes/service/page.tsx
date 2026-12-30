@@ -256,6 +256,7 @@ function ServiceView({
           op: "delete",
           resource: workloadResource[service.kind],
           name: service.name,
+          uid: service.origin.uid,
           owned: true,
         },
       ],

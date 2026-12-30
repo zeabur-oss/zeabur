@@ -56,3 +56,7 @@ export function scratchRows(t: Translate, losses: Schemas.DataLoss[]) {
     },
   ]
 }
+
+/** Whether data goes that is more than scratch space. */
+export const losesDisks = (losses: readonly Schemas.DataLoss[]) =>
+  losses.some((loss) => loss.kind !== "emptyDir")

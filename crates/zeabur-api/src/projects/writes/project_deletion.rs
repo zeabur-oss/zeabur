@@ -36,6 +36,17 @@ use crate::error::{ApiError, get_read, project_read, read_problem};
 use crate::projects::namespace::held_objects;
 use crate::projects::snapshot;
 
+/// The lists that the plan names services and volumes from.
+const LISTED: [&str; 7] = [
+    "services",
+    "persistentvolumeclaims",
+    "deployments.apps",
+    "statefulsets.apps",
+    "daemonsets.apps",
+    "jobs.batch",
+    "cronjobs.batch",
+];
+
 /// The plan that deletes `project`.
 pub(super) async fn compute(
     planner: &Planner<'_>,
@@ -65,7 +76,7 @@ pub(super) async fn compute(
     unreadable.extend(
         unread_objects
             .iter()
-            .filter(|u| u.resource() == "services")
+            .filter(|u| LISTED.contains(&u.resource().as_str()))
             .map(|u| refused_list(u, Some(project))),
     );
     let databases = databases(cluster, project, &mut unreadable).await?;

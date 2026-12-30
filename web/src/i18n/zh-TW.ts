@@ -2901,6 +2901,8 @@ export const zhTW: Messages = {
     `保留${latinStart(object)}${object}：${database} 仍在使用。`,
   "warn.madeUnlisted": (resources, label) =>
     `沒有權限列出 ${resources}。刪除資料庫後，請叢集管理員在專案的 Namespace 執行 kubectl get ${resources} -l ${label}，找出留下的物件。`,
+  "warn.claimsUnlisted": (name, claims) =>
+    `沒有權限列出磁碟，所以會保留 ${name} 的這些磁碟和裡面的資料：${claims}。`,
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 會啟動新的副本取代 ${pod}。`,
   "warn.claimDataDeleted": (claim: string, _volume: string) => `磁碟 ${claim} 裡的檔案會一起刪除。`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
@@ -4841,6 +4843,7 @@ export const zhTW: Messages = {
   "restore.volume.currentRunning": (services) =>
     `會清空現在的檔案，無法復原。${services} 要先停止。`,
   "restore.volume.over": "還原到目前的磁碟",
+  "restore.volume.beforeClaim": (claim) => `這份備份來自先前另一個同名的磁碟 ${claim}。`,
   "restore.volume.stoppedKeys": "自動備份已經停止，會用當時留下的金鑰讀取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的檔案不會變動`,
   "restore.volume.stopFirst": (service) =>
@@ -6715,7 +6718,7 @@ export const zhTW: Messages = {
   "preview.loss.claimDeleted": (claim, paths) =>
     `會刪除磁碟 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,
   "preview.loss.emptyDir": (name, volume, paths) =>
-    `${name} 把${latinStart(paths || volume)}${paths || volume}${latinEnd(paths || volume)}放在暫存空間，更換副本時會清空。`,
+    `${name} 把${latinStart(paths || volume)}${paths || volume}${latinEnd(paths || volume)}放在暫存空間，副本停止時會清空。`,
   "preview.loss.container": (name, paths) =>
     `${name} 的 ${paths} 裡的資料沒有存在磁碟上，請先匯出。`,
   "preview.loss.statefulSet": (name) => `${name} 的磁碟會刪除，裡面的資料也會遺失。`,

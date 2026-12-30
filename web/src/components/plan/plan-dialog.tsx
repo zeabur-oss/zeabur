@@ -1028,6 +1028,10 @@ function warningText(
       const said = claimDataSaid(t, warning)
       return { text: said.text, health: said.kept ? "warn" : "fail" }
     }
+    case "claimsUnlisted":
+      return namedText(t, warning.claims, (list) =>
+        t("warn.claimsUnlisted", warning.target.name, list),
+      )
     case "rightsMissing":
       return namedText(
         t,
@@ -1089,6 +1093,7 @@ function warningSentence(
         | "buildsUnknown"
         | "rightsMissing"
         | "claimDataMayBeLost"
+        | "claimsUnlisted"
         | "recreated"
         | "deletesProject"
         | "removesFinalizers"

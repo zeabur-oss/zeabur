@@ -112,6 +112,11 @@ fn annotation<'a>(
     annotations.get(key).map(String::as_str)
 }
 
+/// When `claim` was made.
+fn made_at(claim: Option<&PersistentVolumeClaim>) -> Option<Timestamp> {
+    Some(claim?.metadata.creation_timestamp.as_ref()?.0)
+}
+
 /// The claim that a restore made `claim` from, when it is still there.
 async fn origin(
     cluster: &dyn Cluster,
@@ -426,8 +431,9 @@ async fn of_claim(
         }
         unread.extend(odd);
         let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
+        let made = made_at(own.as_ref());
         let (snapshots, odd) =
-            k8up::snapshots(snapshots, schedule.as_ref(), noted, claim).partial();
+            k8up::snapshots(snapshots, schedule.as_ref(), noted, claim, made).partial();
         out.snapshots = snapshots;
         unread.extend(odd);
         out.schedule = schedule.and_then(|s| s.metadata.name);
@@ -880,7 +886,9 @@ pub(crate) async fn draft(
         .map_err(read)?
         .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
     let noted = annotation(Some(&source), REPOSITORY_ANNOTATION);
-    let (offered, more) = k8up::snapshots(&snapshots, schedule.as_ref(), noted, &claim).partial();
+    let made = made_at(Some(&source));
+    let (offered, more) =
+        k8up::snapshots(&snapshots, schedule.as_ref(), noted, &claim, made).partial();
     odd.extend(more);
     let snapshot = offered
         .into_iter()

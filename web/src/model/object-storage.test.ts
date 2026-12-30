@@ -30,6 +30,7 @@ describe("object storage", () => {
   test("deleting goes through the buckets and IAM objects before the Seaweed", () => {
     const store = {
       name: "files",
+      origin: { ...origin("Seaweed", "files"), uid: "u-files" },
       buckets: [{ name: "files-uploads" }],
       iam: [origin("S3Identity", "files-app"), origin("S3Credentials", "files-app")],
     }
@@ -41,7 +42,7 @@ describe("object storage", () => {
       "seaweeds",
     ])
     // With the service account and the administrator key made for it.
-    expect(changes.at(-1)).toMatchObject({ name: "files", owned: true })
+    expect(changes.at(-1)).toMatchObject({ name: "files", uid: "u-files", owned: true })
   })
 
   test("bucket names follow the server's bucket rule", () => {

@@ -801,7 +801,13 @@ export const shapeForm = (shape: DatabaseShape): Schemas.DatabaseShapeForm => ({
 export function deleteDatabase(database: Database): Change[] {
   const { group, version, resource } = databaseAddress(database)
   return [
-    { op: "delete", resource: { group, version, resource }, name: database.name, owned: true },
+    {
+      op: "delete",
+      resource: { group, version, resource },
+      name: database.name,
+      uid: database.origin.uid,
+      owned: true,
+    },
   ]
 }
 

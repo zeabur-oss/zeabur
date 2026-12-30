@@ -314,6 +314,7 @@ async fn gather(
                         name: c.name.clone().unwrap_or_default(),
                         labels: c.labels.clone().unwrap_or_default(),
                         annotations: c.annotations.clone().unwrap_or_default(),
+                        created_at: c.creation_timestamp.as_ref().map(|t| t.0),
                     })
                     .collect();
                 let snapshots =

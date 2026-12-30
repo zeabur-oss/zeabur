@@ -311,7 +311,7 @@ function ProjectAction(props: OneProps) {
   const { project, shown } = props
   const mayChange = useGate(project, "changeServices").open
   if (shown.kind === "other" && shown.removable && mayChange)
-    return <RemoveDisk project={project} claim={shown.key} />
+    return <RemoveDisk project={project} claim={shown.key} uid={shown.disk.uid} />
   const edits = mayChange && shown.kind === "service" && shown.users[0]?.kind !== "Job"
   return <OpenDisk {...props} word={edits ? t("common.edit") : t("common.view")} />
 }
@@ -324,9 +324,9 @@ function OpenDisk({ shown, nameOf, onOpen, word }: OneProps & { word: string }) 
   )
 }
 
-function RemoveDisk({ project, claim }: { project: string; claim: string }) {
+function RemoveDisk({ project, claim, uid }: { project: string; claim: string; uid?: string }) {
   const t = useT()
-  const deletion = useDiskDeletion(project, claim, { type: "root" })
+  const deletion = useDiskDeletion(project, { name: claim, uid }, { type: "root" })
   return (
     <>
       <Button

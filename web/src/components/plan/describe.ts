@@ -1,4 +1,4 @@
-import { replaceEffects } from "@/model/replace-effects"
+import { losesDisks, replaceEffects } from "@/model/replace-effects"
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import {
@@ -444,7 +444,7 @@ function costOf(t: Translate, ask: Asked, plan: Plan, mountsOf: MountsOf): strin
   )
   const keeping = touched.filter((w) => mountsOf(w).length > 0)
   const [one] = keeping
-  if (one && (plan.preview?.dataLoss.length ?? 0) === 0)
+  if (one && !losesDisks(plan.preview?.dataLoss ?? []))
     parts.push(
       touched.length === 1
         ? t("plan.cost.dataStaysOne", one.name, t("common.list", mountsOf(one)))

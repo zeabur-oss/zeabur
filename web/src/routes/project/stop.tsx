@@ -11,6 +11,7 @@ import { SettingsGroup } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { isNotInstalled } from "@/lib/status"
 import { pausingOf } from "@/model/project"
+import { losesDisks } from "@/model/replace-effects"
 import { rulesUnread } from "@/model/scaling"
 import { pauseKinds } from "@/routes/project/data"
 import { GroupRow } from "@/components/group"
@@ -129,7 +130,7 @@ function PauseRow({ project }: { project: string }) {
         lines: [t(now.domains ? "pauseAll.stopsDomains" : "pauseAll.stops", now.pausable.length)],
         action: t("projectSettings.pauseAll"),
         rows: ({ dataLoss }) => [
-          ...(dataLoss.length === 0
+          ...(!losesDisks(dataLoss)
             ? [{ title: t("pauseAll.settingsStay"), hint: t("pauseAll.keepsHint") }]
             : []),
           ...leftRunning(t, now),
