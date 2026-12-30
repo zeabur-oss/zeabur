@@ -3,7 +3,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { prepareI18n } from "@/i18n"
-import { HistoryOff } from "@/routes/service/history-off"
+import { HistoryOff } from "@/components/history-off"
 
 test("disabled history shows one notice and keeps the replica log", async () => {
   await prepareI18n("en")

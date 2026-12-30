@@ -1,8 +1,8 @@
 // The title of the table of disks, with its search and which disks it shows.
+import { FilterField } from "@/components/filter-field"
 import { useNavigate } from "@tanstack/react-router"
 
 import { useT } from "@/i18n"
-import { FilterBox } from "@/routes/project/filter-box"
 import type { ClusterDisksSearch } from "@/routes/search"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -37,7 +37,8 @@ export function DiskFilters({
     <div className="flex flex-wrap items-center justify-between gap-2">
       <SectionHeader id="disk-all" title={t("disk.cluster.all")} />
       <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-        <FilterBox
+        <FilterField
+          wide
           value={search.q ?? ""}
           onChange={(q) => set({ q: q || undefined })}
           label={t("disk.cluster.search")}

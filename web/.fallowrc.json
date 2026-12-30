@@ -63,7 +63,29 @@
       { "name": "model", "patterns": ["src/model/**"] },
       { "name": "components", "patterns": ["src/components/**", "src/theme.ts"] },
       { "name": "modules", "patterns": ["src/modules/**"] },
-      { "name": "routes", "patterns": ["src/routes/**"] },
+      {
+        "name": "route-shared",
+        "patterns": [
+          "src/routes/load.ts",
+          "src/routes/root.ts",
+          "src/routes/search.ts",
+          "src/routes/search.test.ts"
+        ]
+      },
+      // One zone for each page: a page does not import from another one.
+      { "name": "cluster", "patterns": ["src/routes/cluster/**"] },
+      { "name": "database", "patterns": ["src/routes/database/**"] },
+      { "name": "object-storage", "patterns": ["src/routes/object-storage/**"] },
+      { "name": "objects", "patterns": ["src/routes/objects/**"] },
+      { "name": "project", "patterns": ["src/routes/project/**"] },
+      { "name": "service", "patterns": ["src/routes/service/**"] },
+      { "name": "home-page", "patterns": ["src/routes/home*"] },
+      { "name": "settings-page", "patterns": ["src/routes/settings*", "src/routes/account*"] },
+      { "name": "projects-page", "patterns": ["src/routes/projects*"] },
+      { "name": "members-page", "patterns": ["src/routes/members*"] },
+      { "name": "problem-page", "patterns": ["src/routes/problem*"] },
+      { "name": "api-tokens-page", "patterns": ["src/routes/api-tokens*"] },
+      { "name": "connected-apps-page", "patterns": ["src/routes/connected-apps*"] },
       { "name": "app", "patterns": ["src/main.tsx", "src/router.tsx"] },
       { "name": "test-support", "patterns": ["src/test/**"] }
     ],
@@ -84,8 +106,203 @@
         "allow": ["components", "model", "auth", "api", "lib", "i18n", "stores"]
       },
       {
-        "from": "routes",
+        "from": "route-shared",
         "allow": [
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "cluster",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "database",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "object-storage",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "objects",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "project",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "service",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "home-page",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "settings-page",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "projects-page",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "members-page",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "problem-page",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "api-tokens-page",
+        "allow": [
+          "route-shared",
+          "modules",
+          "components",
+          "model",
+          "auth",
+          "session",
+          "api",
+          "lib",
+          "i18n",
+          "stores"
+        ]
+      },
+      {
+        "from": "connected-apps-page",
+        "allow": [
+          "route-shared",
           "modules",
           "components",
           "model",
@@ -100,7 +317,20 @@
       {
         "from": "app",
         "allow": [
-          "routes",
+          "route-shared",
+          "cluster",
+          "database",
+          "object-storage",
+          "objects",
+          "project",
+          "service",
+          "home-page",
+          "settings-page",
+          "projects-page",
+          "members-page",
+          "problem-page",
+          "api-tokens-page",
+          "connected-apps-page",
           "modules",
           "components",
           "model",

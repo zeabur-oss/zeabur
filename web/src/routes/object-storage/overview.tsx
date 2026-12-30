@@ -22,10 +22,10 @@ import { connectable, endpointOf, type ObjectStorage } from "@/model/object-stor
 import { serviceTitle, type Event } from "@/model/service"
 import { isFull } from "@/model/volume-use"
 import { Buckets } from "@/routes/object-storage/buckets"
-import type { ObjectStorageTab } from "@/routes/search"
-import { NoticeRow } from "@/routes/service/numbers"
-import { DiskNotice, StoreNumbers } from "@/routes/store/numbers"
-import { useOwnedDisk } from "@/routes/store/settings"
+import type { ObjectStorageTab } from "@/lib/page-places"
+import { NoticeRow } from "@/components/numbers/numbers"
+import { DiskNotice, StoreNumbers } from "@/components/store/numbers"
+import { useOwnedDisk } from "@/components/store/settings"
 
 interface Shown {
   project: string

@@ -23,7 +23,7 @@ import { SaveProblem } from "@/components/save-problem"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { nameOf } from "@/api/paths"
-import { SaveFile, type Keeping } from "@/routes/service/kept-file"
+import { SaveFile, type Keeping } from "@/components/pod-files/kept-file"
 import {
   canKeep,
   keyOf,
@@ -31,7 +31,7 @@ import {
   sourceOf,
   type Mount,
   type Source,
-} from "@/routes/service/file-paths"
+} from "@/components/pod-files/file-paths"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 const DataEditor = lazy(() =>

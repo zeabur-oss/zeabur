@@ -11,18 +11,15 @@ import { useGate, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { UploadProgress } from "@/components/upload-folder"
 import { quiet, type ButtonLook } from "@/components/wrong-port"
-import { useI18n, useSentence, useT } from "@/i18n"
-import { formatAgo, formatDuration, formatTime } from "@/lib/format"
+import { useSentence, useT } from "@/i18n"
 import { buildChoices } from "@/model/builds"
 import type { Overview } from "@/model/overview"
-import { sinceOf } from "@/model/recent"
 import { replicaCounts, statusOf, type Service } from "@/model/service"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 import { SourceDialog } from "@/routes/service/choose-source"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type OnTab = (place: ServicePlace, pod?: string) => void
 type RolloutProgress = Schemas.RolloutProgress
@@ -31,25 +28,6 @@ interface Standing {
   project: string
   service: Service
   onTab: OnTab
-}
-
-export function Since({ of }: { of: Parameters<typeof sinceOf>[0] }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const since = sinceOf(of)
-  if (!since) return null
-  const { as, at } = since
-  const ago = formatAgo(at, locale)
-  const words = {
-    stopped: () => t("overview.lastStopped", ago),
-    waiting: () => t("overview.waitingFor", formatDuration(Date.now() - Date.parse(at), locale, 1)),
-    started: () => t("overview.started", ago),
-  }
-  return (
-    <Tooltip content={formatTime(at, locale)}>
-      <time dateTime={at}>{words[as]()}</time>
-    </Tooltip>
-  )
 }
 
 export function LogsButton({ project, onTab }: { project: string; onTab: OnTab }) {

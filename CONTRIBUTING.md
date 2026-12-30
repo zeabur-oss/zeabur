@@ -310,6 +310,11 @@ component, change it there; Renovate moves the version once it is released. To t
 change here, point the dependency at a tarball of it (the design system's `design-system-change`
 skill) and never commit that `package.json` or `bun.lock`.
 
+A page does not import from another page's folder in `web/src/routes`. Code that one page uses
+stays with it. Code that several pages use goes to `web/src/components` (screens and hooks),
+`web/src/model` (decisions without React) or `web/src/modules`, and nothing below `routes` imports
+from it. Each page is its own zone in `web/.fallowrc.json`, so add a zone for a new page.
+
 A release binary embeds the built interface; see the `zeabur-ui` crate documentation.
 
 Motion work follows the `zeabur-ui` skill and the transitions.dev skills that `skills-lock.json`

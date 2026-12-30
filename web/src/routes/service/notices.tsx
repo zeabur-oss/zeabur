@@ -12,9 +12,9 @@ import { routeOf } from "@/model/address-reach"
 import { changeBefore, saidNothing } from "@/model/failure"
 import { lastStops } from "@/model/recent"
 import { restartsOf, statusOf, type Health, type Service } from "@/model/service"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 import { FailureFacts, useChangeWords } from "@/routes/service/failure"
-import { NoticeRow } from "@/routes/service/numbers"
+import { NoticeRow } from "@/components/numbers/numbers"
 import { useCause, useGoBack, type useStanding } from "@/routes/service/standing"
 import {
   BuildActions,

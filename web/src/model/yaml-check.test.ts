@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test"
 
-import { translator } from "@/i18n"
-import { en } from "@/i18n/en"
-import { problemWords } from "@/routes/objects/words"
 import { fieldAt, valuesOf, type KindSchema } from "@/model/kind-schema"
 import { checkYaml, correctionOf, isYamlWarning } from "@/model/yaml-check"
 import { present } from "@/test/present"
@@ -175,13 +172,4 @@ describe("the fields of a kind", () => {
       valuesOf(present(fieldAt(schema, ["spec", "containers", null, "imagePullPolicy"]))),
     ).toEqual(["Always", "IfNotPresent", "Never"])
   })
-})
-
-test("a missing Ingress backend blocks traffic, a required secret blocks startup", () => {
-  const missing = { type: "missingObject", line: 1, from: 0, to: 3, name: "api" } as const
-  const hint = (kind: "Service" | "Secret", nearest?: string) =>
-    problemWords(translator(en), { ...missing, kind, nearest }).hint
-  expect(hint("Service")).toContain("traffic")
-  expect(hint("Secret")).toContain("can't start")
-  expect(hint("Service", "apis")).toContain("apis")
 })

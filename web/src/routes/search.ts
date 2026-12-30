@@ -1,82 +1,18 @@
+import { modeIn, serviceTabs, type ServiceMode, type ServiceTab } from "@/lib/page-places"
 import * as z from "zod/mini"
+
+import {
+  databaseTabs,
+  keepsPod,
+  objectStorageTabs,
+  type DatabaseTab,
+  type ObjectStorageTab,
+} from "@/lib/page-places"
+import { projectOrders } from "@/model/project"
 
 import type { RowSort, RowType } from "@/model/service-rows"
 import { requestClasses, slowerThan, type RequestSearch } from "@/model/request-log"
 import { ranges, splits, type Range, type Split } from "@/model/usage"
-
-/** A service's tabs, in their order. */
-export const serviceTabs = [
-  "overview",
-  "logs",
-  "deployments",
-  "usage",
-  "networking",
-  "variables",
-  "files",
-  "settings",
-] as const
-export type ServiceTab = (typeof serviceTabs)[number]
-
-/** Second views of a tab, in `?mode=`: what security checks found, and the YAML of a service for
- * people who know Kubernetes, which leads to the Objects page. */
-const serviceModes = { findings: "overview", yaml: "settings" } as const
-export type ServiceMode = keyof typeof serviceModes
-const modeIn = (tab: ServiceTab = "overview", mode?: ServiceMode | "events") =>
-  mode && mode !== "events" && serviceModes[mode] === tab ? mode : undefined
-
-/** The parts of Settings, each an anchor. */
-const settingsParts = [
-  "display-name",
-  "build",
-  "images",
-  "updates",
-  "schedule",
-  "storage",
-  "compute",
-  "health-checks",
-  "security",
-  "tasks",
-] as const
-export type SettingsPart = (typeof settingsParts)[number]
-
-/** The parts a pending edit can belong to. */
-export type DraftPart = "variables" | "networking" | SettingsPart
-
-/** A place on a service's page: a tab, the events on Logs, a view, or a part of Settings. */
-export type ServicePlace = ServiceTab | "events" | ServiceMode | SettingsPart
-
-/** Where a place is: the tab, its view, and the part of Settings (the hash). */
-export function servicePlace(place?: ServicePlace): {
-  tab?: ServiceTab
-  source?: "events"
-  mode?: ServiceMode
-  hash?: SettingsPart
-} {
-  switch (place) {
-    case undefined:
-    case "overview":
-      return {}
-    case "findings":
-      return { mode: place }
-    case "events":
-      return { tab: "logs", source: place }
-    case "yaml":
-      return { tab: "settings", mode: place }
-    case "display-name":
-    case "build":
-    case "images":
-    case "updates":
-    case "schedule":
-    case "storage":
-    case "compute":
-    case "health-checks":
-    case "security":
-    case "tasks":
-      return { tab: "settings", hash: place }
-    default:
-      return { tab: place }
-  }
-}
 
 // An unknown or empty value reads as absent. No search param makes a page fail.
 const text = z.catch(z.optional(z.string().check(z.minLength(1))), undefined)
@@ -203,17 +139,6 @@ export const dataSearch = z.pipe(
   })),
 )
 
-/** A database's tabs, in their order. */
-export const databaseTabs = [
-  "overview",
-  "logs",
-  "connection",
-  "backups",
-  "files",
-  "settings",
-] as const
-export type DatabaseTab = (typeof databaseTabs)[number]
-
 /** The search of a database's or an object store's page. */
 interface StoreSearch<Tab> {
   /** Overview when absent. */
@@ -225,9 +150,6 @@ interface StoreSearch<Tab> {
    * absent. */
   previous?: boolean
 }
-
-/** The tabs that show one replica. */
-const keepsPod = (tab: string | undefined) => tab === "logs" || tab === "files"
 
 function storeFields<Tab extends string>(
   asked: Tab | "events" | undefined,
@@ -264,9 +186,6 @@ export const databaseSearch = z.pipe(
     }),
   ),
 )
-
-export const objectStorageTabs = ["overview", "logs", "connection", "files", "settings"] as const
-export type ObjectStorageTab = (typeof objectStorageTabs)[number]
 
 /** The search of an object store's page: Files adds the bucket and the folder open in it. */
 interface ObjectStorageSearch extends StoreSearch<ObjectStorageTab> {
@@ -344,15 +263,12 @@ export const componentsSearch = z.object({
   input: text,
 })
 
-const projectOrders = ["changed", "memory", "cpu", "name"] as const
-
 /** The projects list. */
 export const projectsSearch = z.object({
   q: text,
   /** Absent: the projects that need a look first. */
   sort: choice(projectOrders),
 })
-export type ProjectsSearch = z.output<typeof projectsSearch>
 
 const statusFilters = ["unhealthy", "healthy"] as const
 const typeFilters = ["domain", "internal", "data", "jobs"] as const satisfies readonly RowType[]
@@ -381,29 +297,3 @@ export const projectSearch = z.object({
   desc: flag,
 })
 export type ProjectSearch = z.output<typeof projectSearch>
-
-/** The search of a page with a service's tabs once `next` is open: the pod stays on the tabs that
- * show one. */
-export const tabSearch =
-  <Tab extends string>(next: Tab) =>
-  (previous: { pod?: string }) => ({
-    tab: next === "overview" ? undefined : next,
-    pod: keepsPod(next) ? previous.pod : undefined,
-  })
-
-export const sourceSearch =
-  (source?: "events") =>
-  <S extends object>(previous: S) => ({ ...previous, source })
-
-export const podSearch =
-  (pod?: string) =>
-  <S extends { pod?: string }>(search: S) => ({
-    ...search,
-    pod: pod || undefined,
-    previous: undefined,
-    container: undefined,
-  })
-
-export const previousSearch =
-  (on?: boolean) =>
-  <S extends object>(search: S) => ({ ...search, previous: on })
