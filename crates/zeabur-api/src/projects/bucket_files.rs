@@ -8,46 +8,23 @@
 //! key may do everything in the bucket, so the person's own right decides. No answer carries the
 //! key.
 //!
-//! S3 has no folders. A folder is a key prefix that ends in `/` [s3-folders]; a listing groups the
-//! keys under it (`list`), "make folder" writes the empty object `<prefix>/`, and deleting a
-//! folder deletes every key under the prefix, a thousand at a time [s3-delete]. S3 cannot move
-//! either; a move of one object copies it and deletes the old key [s3-copy]. Folders are neither
-//! moved nor copied.
-//!
-//! A write that is not to replace an object carries `If-None-Match: *`, and the delete that ends a
-//! move carries `If-Match` with the version that was there before the copy [s3-conditional], so
-//! neither takes what another client writes meanwhile. `SeaweedFS` checks an upload's condition
-//! from 3.97 on, and those of a copy and a delete from 4.18 on. An older one ignores them, so
-//! Zeabur also looks for the object before it writes.
+//! What S3 does for each of them is in [`crate::cluster::s3::objects`]. A folder is a key prefix
+//! that ends in `/`. Folders are neither moved nor copied.
 //!
 //! An upload streams through the server, which keeps none of it. The client sends a large object in
 //! parts [s3-multipart], one request for each: it starts an upload, sends the parts, then completes
-//! or aborts it. The gateway holds the parts and the client holds the upload's ID and the parts'
-//! tags, so any replica of the server takes any request. The gateway keeps the parts of an upload
-//! that is neither completed nor aborted. Zeabur aborts no upload on its own, because another
-//! client of the bucket can own it.
+//! or aborts it. The client holds the upload's ID and the parts' tags, so any replica of the server
+//! takes any request.
 //!
-//! [s3-folders]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-folders.html
-//! [s3-delete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
-//! [s3-copy]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html
-//! [s3-conditional]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-requests.html
 //! [s3-multipart]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::RawQuery;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
-use futures_util::TryStreamExt as _;
-use md5::{Digest as _, Md5};
-use rusty_s3::S3Action;
-use rusty_s3::actions::{
-    AbortMultipartUpload, CompleteMultipartUpload, CreateMultipartUpload, DeleteObject,
-    DeleteObjects, DeleteObjectsResponse, GetObject, HeadObject, ListObjectsV2,
-    ListObjectsV2Response, ObjectIdentifier, PutObject, UploadPart,
-};
+use rusty_s3::actions::ListObjectsV2Response;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use zeabur_core::problem::{Denied, Kind, Problem};
@@ -55,7 +32,8 @@ use zeabur_kube::Cluster;
 use zeabur_kube::forward::{NoPod, ready_pod};
 use zeabur_modules::seaweedfs;
 
-use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER, Said, Signed, WriteResult};
+use crate::cluster::s3::objects::{Count, Head, MAX_KEYS, MAX_PARTS, Stopped, content_type};
+use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
@@ -63,14 +41,8 @@ use crate::pods::files::{disposition, refuse};
 use crate::projects::backups::read_all;
 use crate::settings::ServiceAddress;
 
-/// The most keys a listing returns at once; the rest follow with `after`.
-pub const MAX_KEYS: usize = 1000;
-/// The most parts of an upload [s3-multipart].
-const MAX_PARTS: u16 = 10_000;
 /// The largest object shown as text or as an image, in bytes.
 pub const MAX_PREVIEW: u64 = 1_000_000;
-/// How long the gateway may take for a copy, which reads and writes the whole object.
-const COPY_TIME: Duration = Duration::from_mins(10);
 /// The most objects counted before a folder is deleted.
 pub const MAX_COUNT: u64 = 10_000;
 /// Image types shown in the page; any other object is downloaded as bytes, so the gateway's
@@ -346,94 +318,13 @@ fn named(key: &str) -> Result<&str, ApiError> {
     }
 }
 
-/// What `HeadObject` says of an object.
-struct Head {
-    size: u64,
-    content_type: Option<String>,
-    /// Its version, as `If-Match` takes it.
-    etag: Option<String>,
-}
-
-/// A bucket of a store, at its gateway.
-struct Place {
-    gateway: Gateway,
-    bucket: String,
-}
-
-impl Place {
-    /// The problem of `error` from the gateway, for `what` in the bucket.
-    fn refused(&self, what: &str) -> impl Fn(Failed) -> ApiError + use<> {
-        let bucket = self.bucket.clone();
-        let what = what.to_owned();
-        move |error| s3_problem(&error, &bucket, &what)
-    }
-
-    /// One page of the keys under `prefix`, after `token`: grouped by `/` with `folders`, else
-    /// every key under it.
-    async fn page(
-        &self,
-        prefix: &str,
-        token: Option<&str>,
-        folders: bool,
-    ) -> Result<ListObjectsV2Response, Failed> {
-        let mut list = ListObjectsV2::new(&self.gateway.bucket, Some(&self.gateway.keys));
-        list.with_prefix(prefix);
-        list.with_max_keys(MAX_KEYS);
-        if folders {
-            list.with_delimiter("/");
-        }
-        if let Some(token) = token {
-            list.with_continuation_token(token);
-        }
-        self.gateway
-            .parse(
-                Signed::new(list),
-                Body::empty(),
-                ListObjectsV2::parse_response,
-            )
-            .await
-    }
-
-    async fn head(&self, key: &str) -> Result<Head, Failed> {
-        let head = HeadObject::new(&self.gateway.bucket, Some(&self.gateway.keys), key);
-        let (headers, _) = self.gateway.read(Signed::new(head), Body::empty()).await?;
-        let size = length_of(&headers)
-            .ok_or_else(|| Failed::Garbled("the answer has no Content-Length".to_owned()))?;
-        Ok(Head {
-            size,
-            content_type: content_type(&headers),
-            etag: etag(&headers),
-        })
-    }
-
-    /// Refused when the bucket has an object `key`.
-    async fn free(&self, key: &str) -> Result<(), ApiError> {
-        match self.head(key).await {
-            Ok(_) => Err(self.taken(key)),
-            // Only a definite "not found" frees the name; any other answer could hide an object
-            // the write would replace.
-            Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => Ok(()),
-            Err(e) => Err(self.refused(&format!("object {key}"))(e)),
-        }
-    }
-
-    fn taken(&self, key: &str) -> ApiError {
-        refuse(
-            Kind::Conflict,
-            &format!("Bucket {} already has an object {key}.", self.bucket),
-            "exists",
-            &[("path", key)],
-        )
-    }
-}
-
 /// Finds `bucket` of `store` in `project` and reads its key as the person; with `change`, also
 /// asks kube-apiserver whether the person may update the `Bucket`.
-async fn place(
+async fn open(
     person: &Arc<dyn Cluster>,
     (project, store, bucket): (&str, &str, &str),
     change: bool,
-) -> Result<Place, ApiError> {
+) -> Result<Gateway, ApiError> {
     let cluster = person.as_ref();
     let failed = |e: zeabur_kube::ClusterError| {
         ApiError::from(e.into_problem(&format!("object storage of {project}")))
@@ -501,16 +392,11 @@ async fn place(
     }
     let keys = read_keys(cluster, project, store, &connection).await?;
     let forward = forward_to(person, &connection).await?;
-    let gateway =
-        Gateway::new(&connection.host, connection.port, bucket, keys, forward).map_err(|e| {
-            ApiError::from(Problem::new(
-                Kind::Unavailable,
-                format!("The store's S3 gateway could not be reached: {e}"),
-            ))
-        })?;
-    Ok(Place {
-        gateway,
-        bucket: bucket.to_owned(),
+    Gateway::new(&connection.host, connection.port, bucket, keys, forward).map_err(|e| {
+        ApiError::from(Problem::new(
+            Kind::Unavailable,
+            format!("The store's S3 gateway could not be reached: {e}"),
+        ))
     })
 }
 
@@ -647,11 +533,54 @@ async fn read_keys(
         })
 }
 
+/// The problem that says why an operation on `bucket` stopped.
+fn stopped(bucket: &str, stopped: &Stopped) -> ApiError {
+    match stopped {
+        Stopped::Failed { what, why } => s3_problem(why, bucket, what).into(),
+        Stopped::Exists { key } => refuse(
+            Kind::Conflict,
+            &format!("Bucket {bucket} already has an object {key}."),
+            "exists",
+            &[("path", key)],
+        ),
+        Stopped::Changed { from, to } => refuse(
+            Kind::Conflict,
+            &format!(
+                "{from} changed during the move, so it was not deleted. The version that was moved is at {to}."
+            ),
+            "changed",
+            &[("path", from), ("to", to)],
+        ),
+        Stopped::NotCompleted { key, why } => {
+            let problem = s3_problem(why, bucket, &format!("the upload of {key}"));
+            refuse(
+                problem.kind,
+                &problem.detail,
+                "uploadFailed",
+                &[("path", key)],
+            )
+        }
+        Stopped::CopyRefused { from, why } => {
+            let problem = s3_problem(why, bucket, &format!("object {from}"));
+            refuse(problem.kind, &problem.detail, "copyRefused", &[])
+        }
+        Stopped::CopyUnknown { from, to, why } => refuse(
+            Kind::Unavailable,
+            &format!(
+                "The gateway didn't confirm the copy. The original was kept. Compare {to} with {from} before retrying. {}",
+                s3_problem(why, bucket, &format!("object {from}")).detail
+            ),
+            "copyUnknown",
+            &[("from", from), ("to", to)],
+        ),
+    }
+}
+
 /// The problem of the gateway's `error` for `what` in `bucket`: the gateway's code and message
 /// only, which name no key [s3-errors].
 ///
 /// [s3-errors]: https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
-fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
+fn s3_problem(error: &Failed, bucket: &str, what: &str) -> Problem {
     let (kind, detail) = match error {
         Failed::Unreached(e) => (
             Kind::Unavailable,
@@ -696,38 +625,7 @@ fn s3_problem(error: &Failed, bucket: &str, what: &str) -> ApiError {
             }
         }
     };
-    Problem::new(kind, detail.trim_end_matches([' ', ':']).to_owned()).into()
-}
-
-/// Whether the gateway refused a request because its `If-Match` or `If-None-Match` did not hold.
-fn unmet(error: &Failed) -> bool {
-    matches!(error, Failed::Refused { status, said }
-        if *status == StatusCode::PRECONDITION_FAILED || said.code == "PreconditionFailed")
-}
-
-/// The `Content-Type` a request or an answer gives the object, if it gives a valid one.
-fn content_type(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .filter(|t| !t.is_empty() && t.len() <= 255)
-        .map(str::to_owned)
-}
-
-/// The `ETag` of an answer.
-fn etag(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get(header::ETAG)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned)
-}
-
-/// The `Content-Length` of an answer.
-fn length_of(headers: &HeaderMap) -> Option<u64> {
-    headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok())
+    Problem::new(kind, detail.trim_end_matches([' ', ':']).to_owned())
 }
 
 /// The type of `content_type` when it is one of [`IMAGES`].
@@ -754,11 +652,11 @@ pub(crate) async fn list(
 ) -> Result<Json<BucketListing>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = query.prefix()?;
-    let place = place(&cluster, (&project, &store, &bucket), false).await?;
-    let page = place
-        .page(prefix, query.after.as_deref(), true)
+    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
+    let page = gateway
+        .list(prefix, query.after.as_deref())
         .await
-        .map_err(place.refused("the listing"))?;
+        .map_err(|e| stopped(&bucket, &e))?;
     Ok(Json(listing(prefix, page)))
 }
 
@@ -801,32 +699,20 @@ pub(crate) async fn count(
 ) -> Result<Json<BucketCount>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = folder_prefix(&query)?;
-    let place = place(&cluster, (&project, &store, &bucket), false).await?;
-    let mut count = BucketCount {
-        objects: 0,
-        bytes: 0,
-        more: false,
-    };
-    let mut token = None;
-    'pages: loop {
-        let page = place
-            .page(prefix, token.as_deref(), false)
-            .await
-            .map_err(place.refused("the listing"))?;
-        for object in page.contents {
-            if count.objects == MAX_COUNT {
-                count.more = true;
-                break 'pages;
-            }
-            count.objects += 1;
-            count.bytes += object.size.unwrap_or_default();
-        }
-        match page.next_continuation_token {
-            Some(next) => token = Some(next),
-            None => break,
-        }
-    }
-    Ok(Json(count))
+    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
+    let Count {
+        objects,
+        bytes,
+        more,
+    } = gateway
+        .count(prefix, MAX_COUNT)
+        .await
+        .map_err(|e| stopped(&bucket, &e))?;
+    Ok(Json(BucketCount {
+        objects,
+        bytes,
+        more,
+    }))
 }
 
 /// A non-empty prefix ending in `/`: a folder.
@@ -854,18 +740,11 @@ pub(crate) async fn download(
 ) -> Result<Response, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&cluster, (&project, &store, &bucket), false).await?;
-    let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
-    let (parts, bytes) = place
-        .gateway
-        .send(Signed::new(get), Body::empty())
-        .await
-        .map_err(place.refused(&format!("object {key}")))?
-        .into_parts();
-    let mut response = Body::from_stream(bytes).into_response();
+    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
+    let object = gateway.get(key).await.map_err(|e| stopped(&bucket, &e))?;
+    let mut response = Body::from_stream(object.bytes).into_response();
     let headers = response.headers_mut();
-    if let Some(image) = image_of(content_type(&parts.headers).as_deref()).filter(|_| query.inline)
-    {
+    if let Some(image) = image_of(object.content_type.as_deref()).filter(|_| query.inline) {
         headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(image));
         headers.insert(
             header::CONTENT_DISPOSITION,
@@ -882,7 +761,7 @@ pub(crate) async fn download(
         HeaderName::from_static("x-content-type-options"),
         HeaderValue::from_static("nosniff"),
     );
-    if let Some(length) = length_of(&parts.headers) {
+    if let Some(length) = object.size {
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
     }
     Ok(response)
@@ -902,34 +781,23 @@ pub(crate) async fn preview(
 ) -> Result<Json<BucketPreview>, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let place = place(&cluster, (&project, &store, &bucket), false).await?;
-    let refused = place.refused(&format!("object {key}"));
+    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
     let Head {
         size, content_type, ..
-    } = place.head(key).await.map_err(&refused)?;
+    } = gateway.head(key).await.map_err(|e| stopped(&bucket, &e))?;
     let too_large = size > MAX_PREVIEW;
     let image = !too_large && image_of(content_type.as_deref()).is_some();
     let text = if too_large || image {
         None
     } else {
-        let get = GetObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
-        let mut stream = place
-            .gateway
-            .send(Signed::new(get), Body::empty())
-            .await
-            .map_err(&refused)?
-            .into_body();
-        let limit = usize::try_from(MAX_PREVIEW).unwrap_or(usize::MAX);
-        let mut bytes = Vec::new();
         // The object can grow between the `HEAD` and the `GET`.
-        while bytes.len() <= limit
-            && let Some(chunk) = stream.try_next().await.map_err(&refused)?
-        {
-            bytes.extend_from_slice(&chunk);
-        }
-        (bytes.len() <= limit && !bytes.contains(&0))
-            .then(|| String::from_utf8(bytes).ok())
-            .flatten()
+        let limit = usize::try_from(MAX_PREVIEW).unwrap_or(usize::MAX);
+        gateway
+            .get_small(key, limit)
+            .await
+            .map_err(|e| stopped(&bucket, &e))?
+            .filter(|bytes| !bytes.contains(&0))
+            .and_then(|bytes| String::from_utf8(bytes).ok())
     };
     Ok(Json(BucketPreview {
         key: key.to_owned(),
@@ -963,26 +831,11 @@ pub(crate) async fn upload(
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
     sized(&body)?;
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    if !query.replace {
-        place.free(key).await?;
-    }
-    let mut put = PutObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
-    if let Some(kind) = content_type(&headers) {
-        put.headers_mut().insert("content-type", kind);
-    }
-    only_new(&mut put, query.replace);
-    place
-        .gateway
-        .read(Signed::new(put), body)
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    gateway
+        .put(key, content_type(&headers), query.replace, body)
         .await
-        .map_err(|e| {
-            if unmet(&e) {
-                place.taken(key)
-            } else {
-                place.refused(&format!("the upload of {key}"))(e)
-            }
-        })?;
+        .map_err(|e| stopped(&bucket, &e))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -992,13 +845,6 @@ fn sized(body: &Body) -> Result<(), ApiError> {
         .exact()
         .map(drop)
         .ok_or_else(|| bad("An upload needs `Content-Length`."))
-}
-
-/// Lets `action` write only a key that has no object, unless it is to `replace` one.
-fn only_new<'a>(action: &mut impl S3Action<'a>, replace: bool) {
-    if !replace {
-        action.headers_mut().insert("if-none-match", "*");
-    }
 }
 
 /// Starts an upload in parts [s3-multipart]. An object that has the key is a `409`
@@ -1027,27 +873,12 @@ pub(crate) async fn start_upload(
     {
         return Err(bad("`contentType` is not a content type."));
     }
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    if !request.replace {
-        place.free(key).await?;
-    }
-    let mut create =
-        CreateMultipartUpload::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
-    if let Some(kind) = kind {
-        create.headers_mut().insert("content-type", kind);
-    }
-    let created = place
-        .gateway
-        .parse(
-            Signed::new(create),
-            Body::empty(),
-            CreateMultipartUpload::parse_response,
-        )
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    let upload = gateway
+        .start_upload(key, kind, request.replace)
         .await
-        .map_err(place.refused(&format!("the upload of {key}")))?;
-    Ok(Json(BucketUpload {
-        upload: created.upload_id().to_owned(),
-    }))
+        .map_err(|e| stopped(&bucket, &e))?;
+    Ok(Json(BucketUpload { upload }))
 }
 
 /// Sends one part of an upload. A part sent again replaces the one that has its number.
@@ -1069,23 +900,11 @@ pub(crate) async fn upload_part(
     let query = Query::parse(query.as_deref());
     let (key, id, number) = (query.key()?, query.upload()?, query.part()?);
     sized(&body)?;
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    let send = UploadPart::new(
-        &place.gateway.bucket,
-        Some(&place.gateway.keys),
-        key,
-        number,
-        id,
-    );
-    let etag = place
-        .gateway
-        .read(Signed::new(send), body)
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    let etag = gateway
+        .put_part(key, id, number, body)
         .await
-        .and_then(|(headers, _)| {
-            etag(&headers)
-                .ok_or_else(|| Failed::Garbled("the answer to a part has no ETag".to_owned()))
-        })
-        .map_err(place.refused(&format!("part {number} of the upload of {key}")))?;
+        .map_err(|e| stopped(&bucket, &e))?;
     Ok(Json(BucketPart { etag }))
 }
 
@@ -1109,64 +928,12 @@ pub(crate) async fn complete_upload(
     if request.etags.is_empty() || request.etags.len() > usize::from(MAX_PARTS) {
         return Err(bad("`etags` must have the tags of 1 to 10,000 parts."));
     }
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    let mut complete = CompleteMultipartUpload::new(
-        &place.gateway.bucket,
-        Some(&place.gateway.keys),
-        key,
-        &request.upload,
-        request.etags.iter().map(String::as_str),
-    );
-    only_new(&mut complete, request.replace);
-    let Err(error) = completed(&place.gateway, complete).await else {
-        return Ok(StatusCode::NO_CONTENT);
-    };
-    if unmet(&error) || no_upload(&error) {
-        // An earlier completion, whose answer was lost, can have made the object.
-        let stored = match place.head(key).await {
-            Ok(head) => head.etag,
-            Err(Failed::Refused { status, .. }) if status == StatusCode::NOT_FOUND => None,
-            Err(e) => return Err(place.refused(&format!("object {key}"))(e)),
-        };
-        if stored.is_some() && stored == joined_etag(&request.etags) {
-            return Ok(StatusCode::NO_CONTENT);
-        }
-    }
-    if unmet(&error) {
-        return Err(place.taken(key));
-    }
-    let problem = place.refused(&format!("the upload of {key}"))(error).0;
-    Err(refuse(
-        problem.kind,
-        &problem.detail,
-        "uploadFailed",
-        &[("path", key)],
-    ))
-}
-
-/// Sends `complete`. S3 can answer a completion that fails with 200 and an `<Error>`
-/// [s3-complete].
-///
-/// [s3-complete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
-async fn completed<'a, E>(
-    gateway: &Gateway,
-    complete: CompleteMultipartUpload<'a, E>,
-) -> Result<(), Failed>
-where
-    E: Iterator<Item = &'a str> + Clone,
-{
-    let signed = Signed::new(complete.clone());
-    let (_, answer) = gateway.read(signed, Body::from(complete.body())).await?;
-    match WriteResult::read(&answer) {
-        Some(WriteResult::Completed) => Ok(()),
-        Some(WriteResult::Error(said)) => Err(Failed::Refused {
-            status: StatusCode::OK,
-            said,
-        }),
-        Some(WriteResult::Copied) | None => Err(Failed::Garbled(
-            "missing or invalid upload result".to_owned(),
-        )),
-    }
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    gateway
+        .complete_upload(key, &request.upload, &request.etags, request.replace)
+        .await
+        .map_err(|e| stopped(&bucket, &e))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Ends an upload without an object. The gateway deletes its parts. An upload that is over already
@@ -1184,41 +951,12 @@ pub(crate) async fn abort_upload(
 ) -> Result<StatusCode, ApiError> {
     let query = Query::parse(query.as_deref());
     let (key, id) = (query.key()?, query.upload()?);
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    match abort(&place.gateway, key, id).await {
-        Err(e) if !no_upload(&e) => Err(place.refused(&format!("the upload of {key}"))(e)),
-        _ => Ok(StatusCode::NO_CONTENT),
-    }
-}
-
-async fn abort(gateway: &Gateway, key: &str, id: &str) -> Result<(), Failed> {
-    let abort = AbortMultipartUpload::new(&gateway.bucket, Some(&gateway.keys), key, id);
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
     gateway
-        .read(Signed::new(abort), Body::empty())
+        .abort_upload(key, id)
         .await
-        .map(drop)
-}
-
-/// The `ETag` of the object that S3 makes of parts with these tags: the MD5 of their MD5s, and how
-/// many they are [s3-integrity]. `None` when a tag is no MD5, as with some encryption.
-///
-/// [s3-integrity]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html
-fn joined_etag(parts: &[String]) -> Option<String> {
-    let mut all = Md5::new();
-    for part in parts {
-        let md5: [u8; 16] = hex::decode(part.trim_matches('"')).ok()?.try_into().ok()?;
-        all.update(md5);
-    }
-    Some(format!(
-        "\"{}-{}\"",
-        hex::encode(all.finalize()),
-        parts.len()
-    ))
-}
-
-/// Whether the gateway has no such upload: it was completed or aborted.
-fn no_upload(error: &Failed) -> bool {
-    matches!(error, Failed::Refused { said, .. } if said.code == "NoSuchUpload")
+        .map_err(|e| stopped(&bucket, &e))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Makes a folder: the empty object `<prefix>`.
@@ -1237,17 +975,11 @@ pub(crate) async fn make_folder(
     if request.prefix.is_empty() || !prefix_valid(&request.prefix) {
         return Err(bad("`prefix` must name a folder and end in `/`."));
     }
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    let put = PutObject::new(
-        &place.gateway.bucket,
-        Some(&place.gateway.keys),
-        &request.prefix,
-    );
-    place
-        .gateway
-        .read(Signed::new(put), Body::empty())
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    gateway
+        .make_folder(&request.prefix)
         .await
-        .map_err(place.refused(&format!("folder {}", request.prefix)))?;
+        .map_err(|e| stopped(&bucket, &e))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1269,36 +1001,11 @@ pub(crate) async fn move_object(
     Json(request): Json<BucketTransfer>,
 ) -> Result<StatusCode, ApiError> {
     transfer_valid(&request)?;
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    let BucketTransfer { from, to, .. } = &request;
-    let refused = place.refused(&format!("object {from}"));
-    let version = place
-        .head(from)
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    gateway
+        .rename(&request.from, &request.to, request.replace)
         .await
-        .and_then(|head| {
-            head.etag
-                .ok_or_else(|| Failed::Garbled("the answer has no ETag".to_owned()))
-        })
-        .map_err(&refused)?;
-    copy(&place, &request).await?;
-    let mut delete = DeleteObject::new(&place.gateway.bucket, Some(&place.gateway.keys), from);
-    delete.headers_mut().insert("if-match", version);
-    place
-        .gateway
-        .read(Signed::new(delete), Body::empty())
-        .await
-        .map_err(|e| {
-            if unmet(&e) {
-                refuse(
-                    Kind::Conflict,
-                    &format!("{from} changed during the move, so it was not deleted. The version that was moved is at {to}."),
-                    "changed",
-                    &[("path", from), ("to", to)],
-                )
-            } else {
-                refused(e)
-            }
-        })?;
+        .map_err(|e| stopped(&bucket, &e))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1317,8 +1024,11 @@ pub(crate) async fn copy_object(
     Json(request): Json<BucketTransfer>,
 ) -> Result<StatusCode, ApiError> {
     transfer_valid(&request)?;
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    copy(&place, &request).await?;
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    gateway
+        .copy(&request.from, &request.to, request.replace)
+        .await
+        .map_err(|e| stopped(&bucket, &e))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1330,65 +1040,6 @@ fn transfer_valid(request: &BucketTransfer) -> Result<(), ApiError> {
         return Err(bad("`to` is the object's own key."));
     }
     Ok(())
-}
-
-async fn copy(place: &Place, request: &BucketTransfer) -> Result<(), ApiError> {
-    if !request.replace {
-        place.free(&request.to).await?;
-    }
-    // `x-amz-copy-source` is `/<bucket>/<key>`, URL-encoded [s3-copy]: the path of the source's
-    // path-style address.
-    let source = place.gateway.bucket.object_url(&request.from);
-    let mut copy = PutObject::new(
-        &place.gateway.bucket,
-        Some(&place.gateway.keys),
-        &request.to,
-    );
-    copy.headers_mut()
-        .insert("x-amz-copy-source", source.path().to_owned());
-    only_new(&mut copy, request.replace);
-    let reply = place
-        .gateway
-        .read(Signed::new(copy).wait(COPY_TIME), Body::empty())
-        .await;
-    let error = match reply {
-        Ok((_, answer)) => match WriteResult::read(&answer) {
-            Some(WriteResult::Copied) => return Ok(()),
-            Some(WriteResult::Error(said)) => Failed::Refused {
-                status: StatusCode::OK,
-                said,
-            },
-            Some(WriteResult::Completed) | None => {
-                Failed::Garbled("missing or invalid copy result".to_owned())
-            }
-        },
-        Err(e) => e,
-    };
-    if unmet(&error) {
-        return Err(place.taken(&request.to));
-    }
-    let problem = s3_problem(&error, &place.bucket, &format!("object {}", request.from));
-    let to = &request.to;
-    if let Failed::Refused { status, .. } = error {
-        if status != StatusCode::OK {
-            return Err(problem);
-        }
-        return Err(refuse(
-            problem.0.kind,
-            &problem.0.detail,
-            "copyRefused",
-            &[],
-        ));
-    }
-    Err(refuse(
-        Kind::Unavailable,
-        &format!(
-            "The gateway didn't confirm the copy. The original was kept. Compare {to} with {} before retrying. {}",
-            request.from, problem.0.detail
-        ),
-        "copyUnknown",
-        &[("from", &request.from), ("to", to)],
-    ))
 }
 
 /// Deletes an object (`key`) or a folder and everything under it (`prefix`).
@@ -1406,91 +1057,27 @@ pub(crate) async fn delete(
     let query = Query::parse(query.as_deref());
     if query.key.is_some() {
         let key = query.key()?;
-        let place = place(&cluster, (&project, &store, &bucket), true).await?;
-        let delete = DeleteObject::new(&place.gateway.bucket, Some(&place.gateway.keys), key);
-        place
-            .gateway
-            .read(Signed::new(delete), Body::empty())
+        let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+        gateway
+            .delete(key)
             .await
-            .map_err(place.refused(&format!("object {key}")))?;
+            .map_err(|e| stopped(&bucket, &e))?;
         return Ok(Json(BucketDeleted { objects: 1 }));
     }
     let prefix = folder_prefix(&query)?;
-    let place = place(&cluster, (&project, &store, &bucket), true).await?;
-    let mut objects = 0;
-    let mut token = None;
-    loop {
-        let page = place
-            .page(prefix, token.as_deref(), false)
-            .await
-            .map_err(place.refused("the listing"))?;
-        let keys: Vec<ObjectIdentifier> = page
-            .contents
-            .into_iter()
-            .map(|o| ObjectIdentifier::new(o.key))
-            .collect();
-        if !keys.is_empty() {
-            delete_keys(&place, &keys)
-                .await
-                .map_err(place.refused("the delete"))?;
-            objects += keys.len() as u64;
-        }
-        match page.next_continuation_token {
-            Some(next) => token = Some(next),
-            None => break,
-        }
-    }
+    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
+    let objects = gateway
+        .delete_folder(prefix)
+        .await
+        .map_err(|e| stopped(&bucket, &e))?;
     Ok(Json(BucketDeleted { objects }))
-}
-
-/// Deletes up to [`MAX_KEYS`] `keys` in one `DeleteObjects` [s3-delete], which needs the body's
-/// `Content-MD5`.
-async fn delete_keys(place: &Place, keys: &[ObjectIdentifier]) -> Result<(), Failed> {
-    let mut delete = DeleteObjects::new(
-        &place.gateway.bucket,
-        Some(&place.gateway.keys),
-        keys.iter(),
-    );
-    delete.set_quiet(true);
-    let signed = Signed::new(delete.clone());
-    let (body, md5) = delete.body_with_md5();
-    let deleted = place
-        .gateway
-        .parse(
-            signed.header("content-md5", md5),
-            Body::from(body),
-            DeleteObjectsResponse::parse,
-        )
-        .await?;
-    deleted.errors.into_iter().next().map_or(Ok(()), |e| {
-        Err(Failed::Refused {
-            status: StatusCode::OK,
-            said: Said {
-                code: e.code,
-                message: format!("{}: {}", e.key, e.message),
-            },
-        })
-    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use rusty_s3::actions::ListObjectsV2;
 
-    #[test]
-    fn parts_give_the_tag_of_their_object() {
-        // The MD5s of `one` and `two`, and the MD5 of the two together.
-        let parts = [
-            "\"f97c5d29941bfb1b2fdab0874906ab82\"",
-            "b8a9f715dbb64fd5c56e7783c6820a61",
-        ];
-        let parts = parts.map(str::to_owned);
-        assert_eq!(
-            joined_etag(&parts).as_deref(),
-            Some("\"1397b7ee3222e3980d0d20f23a871b02-2\"")
-        );
-        assert_eq!(joined_etag(&["\"x\"".to_owned()]), None);
-    }
+    use super::*;
 
     #[test]
     fn keys_name_objects_and_prefixes_name_folders() {

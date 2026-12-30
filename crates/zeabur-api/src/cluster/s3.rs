@@ -16,6 +16,8 @@
 //! [s3-presign]: https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
 //! [s3-paths]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html#path-style-access
 
+pub(crate) mod objects;
+
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, ready};
@@ -37,9 +39,9 @@ use zeabur_kube::forward::PodPort;
 use zeabur_kube::{Cluster, ClusterError};
 
 /// How long the gateway may take to start answering once the request is sent.
-pub(crate) const FIRST_BYTE: Duration = Duration::from_secs(30);
+const FIRST_BYTE: Duration = Duration::from_secs(30);
 /// How long a request's bytes may stop, or the gateway may stop sending an answer's bytes.
-pub(crate) const QUIET: Duration = Duration::from_secs(30);
+const QUIET: Duration = Duration::from_secs(30);
 /// How long a signature holds; the gateway checks it when a request starts.
 const SIGNED_FOR: Duration = Duration::from_mins(5);
 /// The most bytes of an answer Zeabur reads, except an object's bytes.
@@ -134,13 +136,13 @@ impl tokio::io::AsyncWrite for Forwarded {
 #[derive(Clone)]
 pub(crate) struct Gateway {
     client: Client<Forward, Body>,
-    pub(crate) bucket: Bucket,
-    pub(crate) keys: Credentials,
+    bucket: Bucket,
+    keys: Credentials,
 }
 
 /// A signed request: its method, address and the headers in its signature.
 #[derive(Debug)]
-pub(crate) struct Signed {
+struct Signed {
     method: rusty_s3::Method,
     url: url::Url,
     headers: Vec<(String, String)>,
@@ -149,7 +151,7 @@ pub(crate) struct Signed {
 
 impl Signed {
     /// Signs `action`. Its headers must be sent as they are; [`Signed::header`] adds others.
-    pub(crate) fn new<'a, A: S3Action<'a>>(mut action: A) -> Self {
+    fn new<'a, A: S3Action<'a>>(mut action: A) -> Self {
         let headers = action
             .headers_mut()
             .iter()
@@ -164,13 +166,13 @@ impl Signed {
     }
 
     /// Lets the gateway take up to `wait` to start answering, instead of [`FIRST_BYTE`].
-    pub(crate) const fn wait(mut self, wait: Duration) -> Self {
+    const fn wait(mut self, wait: Duration) -> Self {
         self.first_byte = wait;
         self
     }
 
     /// Adds the header `name` outside the signature.
-    pub(crate) fn header(mut self, name: &str, value: String) -> Self {
+    fn header(mut self, name: &str, value: String) -> Self {
         self.headers.push((name.to_owned(), value));
         self
     }
@@ -199,11 +201,7 @@ impl Gateway {
     /// Sends `signed` with `body` as it arrives. The length of `body` must be known: S3 takes no
     /// other. An answer with an error status is [`Failed::Refused`]; any other
     /// answer's bytes stream.
-    pub(crate) async fn send(
-        &self,
-        signed: Signed,
-        body: Body,
-    ) -> Result<Response<Answer<Incoming>>, Failed> {
+    async fn send(&self, signed: Signed, body: Body) -> Result<Response<Answer<Incoming>>, Failed> {
         let uri: Uri = signed
             .url
             .as_str()
@@ -237,17 +235,13 @@ impl Gateway {
     }
 
     /// Sends `signed` with `body` and reads the whole answer.
-    pub(crate) async fn read(
-        &self,
-        signed: Signed,
-        body: Body,
-    ) -> Result<(HeaderMap, Bytes), Failed> {
+    async fn read(&self, signed: Signed, body: Body) -> Result<(HeaderMap, Bytes), Failed> {
         let (parts, answer) = self.send(signed, body).await?.into_parts();
         Ok((parts.headers, answer.whole().await?))
     }
 
     /// Sends `signed` and reads its answer as S3's XML with `parse`.
-    pub(crate) async fn parse<T, E: std::fmt::Display>(
+    async fn parse<T, E: std::fmt::Display>(
         &self,
         signed: Signed,
         body: Body,
@@ -290,7 +284,7 @@ pub(crate) struct Said {
 
 /// A 200 response can carry an S3 error.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WriteResult {
+enum WriteResult {
     Copied,
     Completed,
     Error(Said),
@@ -318,7 +312,7 @@ macro_rules! success {
 }
 
 impl WriteResult {
-    pub(crate) fn read(body: &[u8]) -> Option<Self> {
+    fn read(body: &[u8]) -> Option<Self> {
         use xmlparser::{ElementEnd, Token, Tokenizer};
 
         let text = std::str::from_utf8(body).ok()?.trim_ascii();
