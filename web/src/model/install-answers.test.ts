@@ -82,7 +82,7 @@ test("a secret and a value outside the form are asked for again and never stored
   })
   expect(savedAnswers("logs", plan())).toEqual({ values: retention, again: true })
   expect(JSON.stringify(saved)).toContain("30d")
-  expect(JSON.stringify(saved)).not.toMatch(/s3cret|hunter2/)
+  expect(JSON.stringify(saved)).not.toMatch(/s3cret|hunter2|auth\/token/)
 
   const token = { component: "logs", key: "auth/token", input: "token", state: "kept" } as const
   const written = plan({ releases: [release({ settingsVersion: version })], secrets: [token] })
@@ -90,7 +90,7 @@ test("a secret and a value outside the form are asked for again and never stored
 })
 
 test("another tab's answers stay, and are seen without a reload", () => {
-  const other = { values: retention, again: [] }
+  const other = { values: retention, secret: false, other: [] }
   saved["zeabur.components.answers.logs"] = JSON.stringify(other)
   keepAnswers("metrics", plan(), retention)
   keepAnswers("metrics")

@@ -12,31 +12,33 @@ const layers = z.object({
 
 const answers = z.object({
   values: z.record(z.string(), layers),
-  /** What the form asks for again: the names of secrets and of releases with other values. */
-  again: z.array(z.string()),
+  /** Whether a secret was given, which the form asks for again. */
+  secret: z.boolean(),
+  /** The releases with values from outside the form, which it asks for again. */
+  other: z.array(z.string()),
 })
 
 /** Read anew each time, and one entry for each component, so that two tabs keep each other's. */
 const answersOf = (id: string) =>
   persisted(`zeabur.components.answers.${id}`, z.nullable(answers), null)
 
-const secretName = (s: Fields["secrets"][number]) => `${s.component}/${s.key}`
 const releaseName = (r: Fields["releases"][number]) => `${r.component}/${r.release}`
 
 /** Keeps what `draft` sets in the form's own fields. A secret, and a value outside the form that may
  * be one, stay out. Without a draft it forgets the answers. */
 export function keepAnswers(id: string, base?: Fields, draft: Values = {}) {
   let values: Values = {}
-  const again = (base?.secrets ?? []).filter((s) => givenSecret(draft, s)).map(secretName)
+  const secret = !!base?.secrets.some((s) => givenSecret(draft, s))
+  const other: string[] = []
   for (const release of base?.releases ?? []) {
     const given = givenLayer(draft, release)
     if (!base || !isLayer(given) || release.settingsVersion) continue
     const layer = withInputs(base, draft, release, release)
     if (differences(release.layer, layer).length) values = withLayer(values, release, layer)
-    if (differences(layer, given).length) again.push(releaseName(release))
+    if (differences(layer, given).length) other.push(releaseName(release))
   }
-  const found = Object.keys(values).length > 0 || again.length > 0
-  answersOf(id).set(found ? { values: layersOf(values), again } : null)
+  const found = Object.keys(values).length > 0 || secret || other.length > 0
+  answersOf(id).set(found ? { values: layersOf(values), secret, other } : null)
 }
 
 const layersOf = (values: Values) =>
@@ -56,10 +58,8 @@ export function savedAnswers(id: string, plan: Fields & { done: boolean }) {
     const layer = givenLayer(saved.values, release)
     return layer ? withLayer(all, release, layer) : all
   }, {})
-  const missing = new Set([
-    ...open.map(releaseName),
-    ...plan.secrets.filter((s) => s.state !== "kept").map(secretName),
-  ])
-  const again = saved.again.some((name) => missing.has(name))
+  const again =
+    (saved.secret && plan.secrets.some((s) => s.state !== "kept")) ||
+    open.some((release) => saved.other.includes(releaseName(release)))
   return again || Object.keys(values).length ? { values, again } : undefined
 }
