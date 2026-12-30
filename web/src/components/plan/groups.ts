@@ -8,7 +8,7 @@ import { plainAmount } from "@/lib/quantity"
 import { partOrder } from "@/model/draft"
 import { podTemplatePath } from "@/model/pod-templates"
 import type { PodsOf } from "@/model/undo"
-import type { DraftPart } from "@/routes/search"
+import type { DraftPart } from "@/lib/page-places"
 
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef

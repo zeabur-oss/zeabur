@@ -57,6 +57,20 @@ test("a domain without a record is finished from its block", async ({ page }) =>
   await expect(block).toContainText("Record found")
 })
 
+test("a domain's check that was not read again keeps what the last one found", async ({ page }) => {
+  await answer(page, () => ({}))
+  await page.goto(url)
+  const block = page.getByRole("group", { name: `DNS record for ${host}` })
+  await expect(block).toContainText("Add this record at your DNS provider")
+  await page.route("**/services/deployment/web/trace", (route) => route.abort())
+  await block.getByRole("button", { name: "Check again" }).click()
+  await expect(block.getByRole("status")).toContainText("Couldn't read the connection check", {
+    timeout: 20_000,
+  })
+  await expect(block.getByRole("status")).not.toContainText("Checked just now")
+  await expect(block).toContainText("Add this record at your DNS provider")
+})
+
 test("a domain is added in a dialog that says what it still needs", async ({ page }) => {
   await page.goto(url)
   const domains = page.getByRole("region", { name: "Domains" })

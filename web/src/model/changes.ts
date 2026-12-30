@@ -1,5 +1,6 @@
 // A service's releases, the running one first. The API's timeline says who started each of them.
 import type { Schemas } from "@/api/client"
+import type { Translate } from "@/i18n"
 
 type Release = Schemas.WorkloadRelease
 type TimelineEntry = Schemas.TimelineEntry
@@ -25,3 +26,11 @@ export function releasesOf(releases: Release[], timeline?: TimelineEntry[]): Rel
         b.release.revision - a.release.revision,
     )
 }
+
+/** Who wrote it: the tool by name, or the field manager when no tool is known. */
+export const writerOf = (t: Translate, writer: TimelineEntry["writer"]) =>
+  writer
+    ? writer.tool === "other" || writer.tool === "controller"
+      ? writer.manager
+      : t(`timeline.tool.${writer.tool}`)
+    : undefined

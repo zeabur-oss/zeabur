@@ -1,48 +1,25 @@
-import { lazy, Suspense, type ReactNode } from "react"
+import {
+  frame,
+  LogsTab,
+  SourcePicker,
+  type SourceOption,
+  type Source,
+} from "@/components/logs/member-logs"
+import { lazy } from "react"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { Segmented } from "@/components/bits"
 import { ServiceEvents } from "@/components/event-frame"
 import { useOpenTerminal } from "@/components/open-terminal"
 import { refusedAmong } from "@/components/refused"
-import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { isTask, type Service } from "@/model/service"
-import { refusedPlaces } from "@/routes/project/data"
+import { refusedPlaces } from "@/model/refused-places"
 import type { RequestSearch } from "@/model/request-log"
-import type { LogSource } from "@/routes/service/log-toolbar"
 
 const RequestLog = lazy(() =>
   import("@/routes/service/request-log").then((m) => ({ default: m.RequestLog })),
 )
-const LogsTab = lazy(() => import("@/routes/service/logs").then((m) => ({ default: m.LogsTab })))
-
-const frame = (child: ReactNode) => (
-  <Suspense fallback={<Skeleton variant="card" className="min-h-96 w-full flex-1" />}>
-    {child}
-  </Suspense>
-)
-
-type Source = "app" | "requests" | "events"
-
-type SourceOption = { value: Source; label: string }
-
-/** What the Logs tab lists: what was written, the requests to a service, or what Kubernetes did.
- * Nothing to choose for a person who may read the events alone. */
-function SourcePicker({
-  sources,
-  source,
-  onChange,
-}: {
-  sources: SourceOption[]
-  source: Source
-  onChange: (source: Source) => void
-}) {
-  const t = useT()
-  return <Segmented label={t("logs.source")} value={source} onChange={onChange} options={sources} />
-}
-
 function ServiceSourcePicker({
   reachable,
   source,
@@ -157,72 +134,6 @@ export function Logs({
             request={search.request}
           />
         ),
-      )}
-    </div>
-  )
-}
-
-/** The logs of a database's or an object store's replicas, without the log store's history, and
- * its events. */
-export function MemberLogs({
-  project,
-  source,
-  about,
-  unreadable,
-  showsEvents,
-  onSource,
-  pod,
-  onPodChange,
-  previous,
-  onPreviousChange,
-}: {
-  project: string
-  source: LogSource
-  /** What the events are about. */
-  about: readonly string[]
-  unreadable: Schemas.Status[]
-  showsEvents: boolean
-  onSource: (source?: "events") => void
-  pod?: string
-  onPodChange: (pod?: string) => void
-  previous?: boolean
-  onPreviousChange: (previous?: boolean) => void
-}) {
-  const t = useT()
-  const logs = useLogsReadable(project)
-  const picker = logs ? (
-    <SourcePicker
-      sources={[
-        { value: "app", label: t("tab.logs") },
-        { value: "events", label: t("tab.events") },
-      ]}
-      source={showsEvents ? "events" : "app"}
-      onChange={(next) => onSource(next === "events" ? next : undefined)}
-    />
-  ) : null
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {showsEvents || !logs ? (
-        <ServiceEvents
-          project={project}
-          about={about}
-          pod={pod}
-          onAllPods={() => onPodChange(undefined)}
-          refused={refusedAmong(unreadable, refusedPlaces.events)}
-          picker={picker}
-        />
-      ) : (
-        frame(
-          <LogsTab
-            project={project}
-            source={source}
-            pod={pod}
-            onPodChange={onPodChange}
-            previous={previous}
-            onPreviousChange={onPreviousChange}
-            picker={picker}
-          />,
-        )
       )}
     </div>
   )

@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
 import { buildsOf, isBuilt } from "@/model/builds"
 import { isTask, type Network, type Service } from "@/model/service"
 import { serviceSettingsSections } from "@/modules/service-settings"
-import { refusedPlaces } from "@/routes/project/data"
+import { refusedPlaces } from "@/model/refused-places"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 // One chunk for the rows: a chunk of its own for each moves shared code onto the first page load.

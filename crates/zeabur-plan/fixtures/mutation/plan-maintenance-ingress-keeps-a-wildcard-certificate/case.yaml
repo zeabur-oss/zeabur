@@ -1,0 +1,10 @@
+description: "The maintenance Ingress of a hostname that a wildcard in the Ingress's tls covers names the hostname with the Secret of the wildcard."
+operation: mutation.plan
+params:
+  kinds: [{group: traefik.io, kind: Middleware, plural: middlewares, namespaced: true}]
+  request:
+    changes:
+      - op: maintenance
+        route: {kind: Ingress, name: shop}
+        hostname: www.shop.example.test
+        enabled: true

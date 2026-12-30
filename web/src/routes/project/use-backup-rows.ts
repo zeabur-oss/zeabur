@@ -6,8 +6,8 @@ import { useBackups } from "@/components/backups"
 import { mergeErrors } from "@/lib/status"
 import { backupRows, mayHaveStored, withStored } from "@/model/project-backups"
 import type { Project } from "@/model/service"
-import { startable } from "@/routes/database/backups"
-import { useProjectDisks } from "@/routes/project/use-project-disks"
+import { startable } from "@/components/database-backup/now"
+import { useProjectDisks } from "@/components/disks/use-project-disks"
 
 /** A row for each database and disk of the project, with what of it could not be read. */
 export function useBackupRows(project: string, data: Project, unreadable: Schemas.Status[]) {

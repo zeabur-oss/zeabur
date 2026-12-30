@@ -750,7 +750,7 @@ async fn a_site_that_does_not_answer_has_a_reason() {
     );
     assert_eq!(
         ask(&untrusting, "https://gone.test/", &[]).await,
-        Err(Unanswered::Other)
+        Err(Unanswered::Unresolved)
     );
     let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = closed.local_addr().unwrap();
@@ -800,6 +800,36 @@ async fn a_site_that_takes_the_request_and_says_nothing_times_out() {
     let url = format!("http://{}/", silent.local_addr().unwrap());
     let sites = Sites::resolving(Reach::Any, &tls(None).unwrap(), Proxies::none(), names(&[]));
     assert_eq!(ask(&sites, &url, &[]).await, Err(Unanswered::Timeout));
+}
+
+fn slow_dns(after: Duration) -> Resolver {
+    Arc::new(move |_host, port| {
+        Box::pin(async move {
+            tokio::time::sleep(after).await;
+            Ok(vec![SocketAddr::new("127.0.0.1".parse().unwrap(), port)])
+        })
+    })
+}
+
+#[tokio::test]
+async fn the_time_of_an_answer_has_the_time_its_name_took_to_resolve() {
+    let target = zeabur_test_support::tls::serve().await;
+    let tls = tls(Some(zeabur_test_support::tls::ca_a().as_bytes())).unwrap();
+    let lookup = Duration::from_millis(300);
+    let sites = Sites::resolving(Reach::Any, &tls, Proxies::none(), slow_dns(lookup));
+    let url = format!("https://registry.test:{}/", target.port());
+    let answered = sites.ask(url.parse().unwrap(), Vec::new()).await.unwrap();
+    assert!(answered.after >= lookup, "{:?}", answered.after);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_that_does_not_resolve_in_time_is_not_the_site_timing_out() {
+    let dns = slow_dns(Duration::from_mins(1));
+    let sites = Sites::resolving(Reach::Any, &tls(None).unwrap(), Proxies::none(), dns);
+    assert_eq!(
+        ask(&sites, "http://web.test/", &[]).await,
+        Err(Unanswered::Unresolved)
+    );
 }
 
 #[tokio::test]

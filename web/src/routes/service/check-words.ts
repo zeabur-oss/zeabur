@@ -2,7 +2,7 @@ import type { Schemas } from "@/api/client"
 import { useI18n, type Translate } from "@/i18n"
 import { capitalized, formatDayTime, formatDuration } from "@/lib/format"
 import { checkEvents, type CheckEvent } from "@/model/uptime"
-import type { TrendProps } from "@/routes/service/trend-mark"
+import type { TrendProps } from "@/components/numbers/trend-mark"
 
 /** What a failed check got. */
 export function reasonWords(t: Translate, reason?: Schemas.OutageReason | null): string {

@@ -1,3 +1,4 @@
+import { FilterField } from "@/components/filter-field"
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -25,9 +26,8 @@ import {
   type Placed,
   type Placement,
 } from "@/model/object-map"
-import { FilterBox } from "@/routes/project/filter-box"
-import { ProjectHeader } from "@/routes/project/header"
-import { refusedPlaces } from "@/routes/project/data"
+import { ProjectHeader } from "@/components/project-header"
+import { refusedPlaces } from "@/model/refused-places"
 import { rootUnread, type Roots } from "@/routes/objects/roots"
 import { unplacedWords } from "@/routes/objects/words"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -86,7 +86,8 @@ export function ServicesPage({
       />
       <PageColumn gap="md" className="mb-16">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <FilterBox
+          <FilterField
+            wide
             value={query}
             onChange={find}
             label={t("objects.search")}
