@@ -12,8 +12,8 @@ const layers = z.object({
 
 const answers = z.object({
   values: z.record(z.string(), layers),
-  /** Whether a secret was given, which the form asks for again. */
-  secret: z.boolean(),
+  /** Whether a masked field was filled in, which the form asks for again. */
+  masked: z.boolean(),
   /** The releases with values from outside the form, which it asks for again. */
   other: z.array(z.string()),
 })
@@ -28,7 +28,7 @@ const releaseName = (r: Fields["releases"][number]) => `${r.component}/${r.relea
  * be one, stay out. Without a draft it forgets the answers. */
 export function keepAnswers(id: string, base?: Fields, draft: Values = {}) {
   let values: Values = {}
-  const secret = !!base?.secrets.some((s) => givenSecret(draft, s))
+  const masked = !!base?.secrets.some((s) => givenSecret(draft, s))
   const other: string[] = []
   for (const release of base?.releases ?? []) {
     const given = givenLayer(draft, release)
@@ -37,8 +37,8 @@ export function keepAnswers(id: string, base?: Fields, draft: Values = {}) {
     if (differences(release.layer, layer).length) values = withLayer(values, release, layer)
     if (differences(layer, given).length) other.push(releaseName(release))
   }
-  const found = Object.keys(values).length > 0 || secret || other.length > 0
-  answersOf(id).set(found ? { values: layersOf(values), secret, other } : null)
+  const found = Object.keys(values).length > 0 || masked || other.length > 0
+  answersOf(id).set(found ? { values: layersOf(values), masked, other } : null)
 }
 
 const layersOf = (values: Values) =>
@@ -59,7 +59,7 @@ export function savedAnswers(id: string, plan: Fields & { done: boolean }) {
     return layer ? withLayer(all, release, layer) : all
   }, {})
   const again =
-    (saved.secret && plan.secrets.some((s) => s.state !== "kept")) ||
+    (saved.masked && plan.secrets.some((s) => s.state !== "kept")) ||
     open.some((release) => saved.other.includes(releaseName(release)))
   return again || Object.keys(values).length ? { values, again } : undefined
 }

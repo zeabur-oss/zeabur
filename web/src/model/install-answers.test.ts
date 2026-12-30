@@ -90,7 +90,7 @@ test("a secret and a value outside the form are asked for again and never stored
 })
 
 test("another tab's answers stay, and are seen without a reload", () => {
-  const other = { values: retention, secret: false, other: [] }
+  const other = { values: retention, masked: false, other: [] }
   saved["zeabur.components.answers.logs"] = JSON.stringify(other)
   keepAnswers("metrics", plan(), retention)
   keepAnswers("metrics")
