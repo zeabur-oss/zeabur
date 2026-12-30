@@ -86,9 +86,19 @@ mod tests {
 
     #[test]
     fn a_terminated_run_ends_the_command_under_way() {
+        assert_terminated_run_ends("");
+    }
+
+    #[test]
+    fn a_terminated_run_ends_a_command_that_ignores_the_signal() {
+        assert_terminated_run_ends("trap '' TERM");
+    }
+
+    /// Sends TERM to a run whose tool runs `setup` first, and expects that the tool's child ends.
+    fn assert_terminated_run_ends(setup: &str) {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("pid");
-        let k3d = format!("sleep 600 &\necho $! >'{}'\nwait", file.display());
+        let k3d = format!("{setup}\nsleep 60 &\necho $! >'{}'\nwait", file.display());
         let mut run = command(dir.path(), &["down"], &[("k3d", &k3d)])
             .stdout(Stdio::null())
             .spawn()

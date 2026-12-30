@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal, kill_process_group, test_kill_process_group};
 use tokio::io::AsyncWriteExt as _;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -34,6 +34,20 @@ static RUNNING: Mutex<Option<Pid>> = Mutex::new(None);
 
 fn running() -> MutexGuard<'static, Option<Pid>> {
     RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sends `signal` to `group` and waits until nothing of it is left, then kills what still runs
+/// after [`GRACE`].
+async fn stop(group: Pid, signal: Signal) {
+    let _gone = kill_process_group(group, signal);
+    let ended = async {
+        while test_kill_process_group(group).is_ok() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    if tokio::time::timeout(GRACE, ended).await.is_err() {
+        let _gone = kill_process_group(group, Signal::KILL);
+    }
 }
 
 /// Passes a signal that ends this program on to the command that runs, which is in a process group
@@ -66,7 +80,7 @@ pub(crate) fn forward_signals() -> Result<(), String> {
         });
         let group = running();
         if let Some(group) = *group {
-            let _gone = kill_process_group(group, received);
+            runtime.block_on(stop(group, received));
         }
         #[expect(clippy::exit, reason = "ends as the signal would have ended it")]
         std::process::exit(128 + received.as_raw());
@@ -227,9 +241,11 @@ impl Cmd {
         if finished.is_err()
             && let Some(group) = group
         {
-            let _gone = kill_process_group(group, Signal::TERM);
-            let _ended = tokio::time::timeout(GRACE, &mut done).await;
-            let _gone = kill_process_group(group, Signal::KILL);
+            // The child leaves its group only once it is waited for.
+            let _ended = tokio::join!(
+                stop(group, Signal::TERM),
+                tokio::time::timeout(GRACE, &mut done)
+            );
         }
         *running() = None;
         let (written, output) = finished
