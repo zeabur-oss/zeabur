@@ -65,7 +65,7 @@ pub use image_updates::{
 pub use kernel::quantity::ResourceList;
 pub use network::{
     Endpoint, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol, Route, RouteMiddleware,
-    RouteRule, RouteTls, TransportProtocol,
+    RouteRule, RouteTls, TransportProtocol, tls_entry,
 };
 pub use pod_security::{PodSecurityLevel, PodSecuritySetting, RunAs};
 pub use project::{

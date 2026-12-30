@@ -472,6 +472,7 @@ fn kstatus(
                     reason: filled(Some(&c.reason)),
                     message: filled(Some(&c.message)),
                     last_transition_time: Some(c.last_transition_time),
+                    observed_generation: None,
                 })
             })
             .collect(),
