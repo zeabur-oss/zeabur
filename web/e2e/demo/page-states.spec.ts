@@ -213,7 +213,10 @@ test("a database restorable to any time does not keep an idle page reading", asy
     await route.fulfill({ json: { ...list, items } })
   })
   await page.goto("/projects/internal-tools/data?tab=backups")
-  await expect.poll(() => asked).toBeGreaterThan(0)
+  await expect(page.getByRole("main")).toContainText("orders")
+  // A read still open when the person comes back is not made again.
+  await page.waitForLoadState("networkidle")
+  expect(asked).toBe(1)
   await comeBack(page)
   await expect.poll(() => reads.project).toBe(2)
   await page.clock.runFor("02:00")
