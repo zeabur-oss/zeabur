@@ -1,3 +1,4 @@
+import { FilterField } from "@/components/filter-field"
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { getRouteApi } from "@tanstack/react-router"
@@ -26,7 +27,6 @@ import { kindKey, visibleKinds, objectRows, type ObjectRow as Row } from "@/mode
 import { Back } from "@/routes/objects/back"
 import { CreateObject } from "@/routes/objects/services"
 import { OtherResources } from "@/routes/objects/other-resources"
-import { FilterBox } from "@/routes/project/filter-box"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { resourceOf } from "@/lib/status"
@@ -318,7 +318,13 @@ function ObjectToolbar({
   const emptyKinds = kinds.filter((k) => k.listed && k.items.length === 0)
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <FilterBox value={query} onChange={onQuery} label={t("objects.filter")} className="sm:w-64" />
+      <FilterField
+        wide
+        value={query}
+        onChange={onQuery}
+        label={t("objects.filter")}
+        className="sm:w-64"
+      />
       <Toggle pressed={generated} onChange={onGenerated} hidden={folded.length === 0}>
         {t("objects.generated")}
         <span className="text-muted-foreground tabular-nums">{folded.length}</span>

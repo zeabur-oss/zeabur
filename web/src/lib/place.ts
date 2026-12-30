@@ -4,7 +4,7 @@ import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/reac
 
 import type { Schemas } from "@/api/client"
 import { addressOf, objectKey, objectPlace, parseRefKey, refKey, type Ref } from "@/lib/objects"
-import { servicePlace, type ServicePlace } from "@/routes/search"
+import { servicePlace, type ServicePlace } from "@/lib/page-places"
 
 export type ProjectEntry = "overview" | "data" | "changes" | "create" | "objects" | "settings"
 

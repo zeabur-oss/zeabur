@@ -27,7 +27,7 @@ import {
   type TrendMark,
   type TrendMoment,
   type TrendSpan,
-} from "@/routes/service/trend-mark"
+} from "@/components/numbers/trend-mark"
 import {
   ChartContainer,
   ChartTooltip,

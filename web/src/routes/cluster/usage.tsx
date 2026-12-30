@@ -27,7 +27,7 @@ import {
 } from "@/model/cluster-usage"
 import { serviceId } from "@/model/service"
 import { hasUsage, serviceUsage } from "@/model/usage"
-import { Forbidden, NotListed } from "@/routes/cluster/forbidden"
+import { Forbidden, NotListed } from "@/components/cluster-forbidden"
 import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {

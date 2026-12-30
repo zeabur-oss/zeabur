@@ -10,13 +10,10 @@ import { nodeFill, systemName } from "@/model/node-health"
 import {
   CopyAddress,
   managesCluster,
-  NotMeasured,
-  ROOMS,
   ServerActions,
-  ServerLink,
   ServerMeters,
-  useFillText,
 } from "@/routes/cluster/server-parts"
+import { NotMeasured, ROOMS, ServerLink, useFillText } from "@/components/server-parts"
 
 type NodeView = Schemas.NodeView
 

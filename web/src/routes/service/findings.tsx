@@ -29,7 +29,7 @@ import { behaviorHealth, findingsOf, firstOf, healthOf, sourceState } from "@/mo
 import { problemText } from "@/model/problem"
 import type { Service } from "@/model/service"
 import { missedIn, severityHealth, severityIn } from "@/model/vulnerabilities"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 import { LogsButton, NewVersion } from "@/routes/service/status-card"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"

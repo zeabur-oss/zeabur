@@ -29,13 +29,13 @@ import {
   storeRef,
   type ObjectStorage,
 } from "@/model/object-storage"
-import { useEventsAbout } from "@/routes/project/data"
+import { useEventsAbout } from "@/components/events"
 import { StoreConnection } from "@/routes/object-storage/connection"
 import { BucketFilesTab, type BucketAt } from "@/routes/object-storage/files"
 import { StoreOverview } from "@/routes/object-storage/overview"
 import { ObjectStorageSettings, storeRenaming } from "@/routes/object-storage/settings"
-import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
-import { BarAddress, BarAside, StoreSince } from "@/routes/store/bar"
+import { objectStorageTabs, type ObjectStorageTab } from "@/lib/page-places"
+import { BarAddress, BarAside, StoreSince } from "@/components/store/bar"
 import {
   StoreMenu,
   StoreShell,
@@ -43,8 +43,8 @@ import {
   useStorePage,
   type ShellTab,
   YamlItem,
-} from "@/routes/store/shell"
-import { MemberLogs } from "@/routes/service/views"
+} from "@/components/store/shell"
+import { MemberLogs } from "@/components/logs/member-logs"
 
 const route = getRouteApi("/projects/$project/object-storage/$name")
 

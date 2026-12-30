@@ -15,7 +15,7 @@ import type { FileSource } from "@/components/files/source"
 import { writeFile } from "@/api/container-upload"
 import type { Translate } from "@/i18n"
 import { nameOf, parentOf, within } from "@/api/paths"
-import { ContainerDocument } from "@/routes/service/container-document"
+import { ContainerDocument } from "@/components/pod-files/container-document"
 import {
   allowedAt,
   markOf,
@@ -24,7 +24,7 @@ import {
   sourceOf,
   type Files,
   type Mount,
-} from "@/routes/service/file-paths"
+} from "@/components/pod-files/file-paths"
 
 const isNamed = (kind: Mount["kind"]) =>
   kind === "claim" || kind === "configMap" || kind === "secret"

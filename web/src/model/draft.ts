@@ -1,7 +1,7 @@
 // Edits gathered on a service's Networking, Variables and Settings tabs before one plan: which
 // part each belongs to, and how a later edit of the same thing replaces an earlier one.
 import type { Schemas } from "@/api/client"
-import type { DraftPart } from "@/routes/search"
+import type { DraftPart } from "@/lib/page-places"
 
 type Change = Schemas.Change
 

@@ -34,7 +34,7 @@ import {
   type Service,
 } from "@/model/service"
 import { measured, nearLimit, templateAmounts, type Measured } from "@/model/usage"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import {

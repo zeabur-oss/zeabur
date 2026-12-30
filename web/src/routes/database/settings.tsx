@@ -58,7 +58,7 @@ import {
   summaryOf,
   useEdits,
   WhyFixed,
-} from "@/routes/store/settings"
+} from "@/components/store/settings"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 

@@ -43,11 +43,11 @@ import {
 } from "@/model/databases"
 import type { Event, Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
-import type { DatabaseTab } from "@/routes/search"
-import { Restored } from "@/routes/database/restore"
-import { ProblemRow } from "@/routes/service/notices"
-import { NoticeRow } from "@/routes/service/numbers"
-import { DiskNotice, StoreNumbers } from "@/routes/store/numbers"
+import type { DatabaseTab } from "@/lib/page-places"
+import { Restored } from "@/components/database-backup/restore"
+import { ProblemNotice } from "@/components/problem-notice"
+import { NoticeRow } from "@/components/numbers/numbers"
+import { DiskNotice, StoreNumbers } from "@/components/store/numbers"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -120,12 +120,12 @@ function Notices({
   return (
     <>
       {cause ? (
-        <ProblemRow d={cause} onOpen={setOpened} />
+        <ProblemNotice d={cause} onOpen={setOpened} />
       ) : said ? (
         <NoticeRow dot={<StatusDot health={database.status.health} />}>{said}</NoticeRow>
       ) : null}
       {beside.map((d) => (
-        <ProblemRow key={diagnosisKey(d)} d={d} onOpen={setOpened} />
+        <ProblemNotice key={diagnosisKey(d)} d={d} onOpen={setOpened} />
       ))}
       <DiskNotice
         project={project}

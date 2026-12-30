@@ -6,7 +6,7 @@ import { ServerState } from "@/components/server-state"
 import { useT } from "@/i18n"
 import { nodeFill } from "@/model/node-health"
 import { healthRank } from "@/model/service"
-import { NotMeasured, ServerLink, useFillText } from "@/routes/cluster/server-parts"
+import { NotMeasured, ServerLink, useFillText } from "@/components/server-parts"
 import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 

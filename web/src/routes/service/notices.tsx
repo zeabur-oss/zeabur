@@ -12,9 +12,10 @@ import { routeOf } from "@/model/address-reach"
 import { changeBefore, saidNothing } from "@/model/failure"
 import { lastStops } from "@/model/recent"
 import { restartsOf, statusOf, type Service } from "@/model/service"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 import { FailureFacts, useChangeWords } from "@/routes/service/failure"
-import { NoticeRow } from "@/routes/service/numbers"
+import { NoticeRow } from "@/components/numbers/numbers"
+import { ProblemNotice } from "@/components/problem-notice"
 import { useCause, useGoBack, type useStanding } from "@/routes/service/standing"
 import {
   BuildActions,
@@ -53,9 +54,9 @@ export function useNotices(shown: Shown): ReactNode {
   const under = useUnderWay(shown)
   const domains = useDomainRows(shown)
   const lead = cause ? (
-    <ProblemRow key="cause" d={cause} onOpen={setOpened}>
+    <ProblemNotice key="cause" d={cause} onOpen={setOpened}>
       <What {...shown} cause={cause} failure={failure} />
-    </ProblemRow>
+    </ProblemNotice>
   ) : (
     under
   )
@@ -65,7 +66,7 @@ export function useNotices(shown: Shown): ReactNode {
     <>
       {lead}
       {list.map((d) => (
-        <ProblemRow key={diagnosisKey(d)} d={d} onOpen={setOpened} />
+        <ProblemNotice key={diagnosisKey(d)} d={d} onOpen={setOpened} />
       ))}
       {domains}
       {more > 0 ? (
@@ -126,29 +127,6 @@ function Opened({
       }
       onClose={onClose}
     />
-  )
-}
-
-/** One problem in a line, with the way to its diagnosis. */
-export function ProblemRow({
-  d,
-  onOpen,
-  children,
-}: {
-  d: Schemas.Diagnosis
-  onOpen: (d: Schemas.Diagnosis) => void
-  /** What it says in place of the cause. */
-  children?: ReactNode
-}) {
-  const t = useT()
-  const write = useSentence()
-  return (
-    <NoticeRow
-      dot={<StatusDot health={d.severity} />}
-      action={<More onClick={() => onOpen(d)}>{t("overview.seeDiagnosis")}</More>}
-    >
-      {children ?? write(d.cause)}
-    </NoticeRow>
   )
 }
 

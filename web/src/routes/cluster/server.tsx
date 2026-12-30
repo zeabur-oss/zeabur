@@ -17,18 +17,13 @@ import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import { memoryPressure, nodeFill, nodeReserved, systemName, unreserved } from "@/model/node-health"
-import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
-import { NotListed } from "@/routes/cluster/forbidden"
+import { AttentionEntry } from "@/components/cluster-attention"
+import { nodeItems } from "@/routes/cluster/attention"
+import { NotListed } from "@/components/cluster-forbidden"
 import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
-import {
-  CopyAddress,
-  managesCluster,
-  NotMeasured,
-  ROOMS,
-  ServerActions,
-  useFillText,
-} from "@/routes/cluster/server-parts"
+import { CopyAddress, managesCluster, ServerActions } from "@/routes/cluster/server-parts"
+import { NotMeasured, ROOMS, useFillText } from "@/components/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
 import { isMaintenance, Maintenance, MaintenanceUnread } from "@/routes/cluster/server-leftovers"
 import { ServerSettings } from "@/routes/cluster/server-settings"

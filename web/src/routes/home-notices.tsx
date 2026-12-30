@@ -9,7 +9,7 @@ import { clusterBackupsQuery } from "@/api/queries"
 import { useT, type Translate } from "@/i18n"
 import { verdictWords } from "@/model/backup-verdict"
 import { accessToFix } from "@/model/home-access"
-import { useUrgentVersions, type ClusterItem } from "@/routes/cluster/attention"
+import { useUrgentVersions, type ClusterItem } from "@/components/cluster-attention"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 export interface Notices {

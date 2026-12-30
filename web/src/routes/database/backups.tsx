@@ -1,5 +1,6 @@
 // A database's Backups tab: how far back it can be restored, its backups, and what a restore left
 // to do.
+import { BackUpNow, startable } from "@/components/database-backup/now"
 import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -7,7 +8,6 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { ActButton, type Act } from "@/components/act"
 import { More } from "@/components/bits"
 import { EmptyLine, EmptyPage } from "@/components/empty-page"
 import { GateTip, useGate } from "@/components/gate"
@@ -23,7 +23,6 @@ import { isRefused } from "@/lib/status"
 import { timeZoneChoice } from "@/lib/stores"
 import { backupStanding, isStalled } from "@/model/backup-standing"
 import {
-  backUpNowSummary,
   backupFieldsUnknown,
   backupsOn,
   daysOf,
@@ -39,9 +38,9 @@ import {
   useFirstTarget,
   useKeysFrom,
   useStartBackups,
-} from "@/routes/database/backup-settings"
+} from "@/components/database-backup/settings"
 import { RestoreRows } from "@/components/restore-rows"
-import { DatabaseRestore, DatabaseRestores } from "@/routes/database/restore"
+import { DatabaseRestore, DatabaseRestores } from "@/components/database-backup/restore"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import {
@@ -203,11 +202,6 @@ function CheckSettings({
   )
 }
 
-/** Backups are known to be off, so starting them overwrites none that could not be read. */
-export const startable = (database: Database) =>
-  !backupFieldsUnknown(database) &&
-  !["unknown", "notInstalled"].includes(database.backups.standing.state)
-
 /** Zeabur set these backups up, and could read them, so its form can change them. */
 const changeable = (database: Database) => ownBackups(database) && !backupFieldsUnknown(database)
 
@@ -249,50 +243,6 @@ function StartButtons({
         <Button onClick={plan}>{t("dbBackups.start")}</Button>
       </GateTip>
       {planner.dialog}
-    </>
-  )
-}
-
-/** Taking a backup of a database now; nothing where that can't work. */
-export function useBackUpNow(project: string, database: Database) {
-  const t = useT()
-  const planner = useDraftPlanner(project)
-  const gate = useGate(project, "backUpDatabases")
-  // A base backup needs the log that is not archived, so it would fail too.
-  if (!database.backupAbilities?.onDemand || database.backups.archiveFailure)
-    return { act: undefined, dialog: null }
-  const act: Act = {
-    label: t("db.backup.now"),
-    itemIcon: ArchiveIcon,
-    gate,
-    blocked: database.backups.ready ? undefined : t("db.backup.starting"),
-    run: () =>
-      planner.ask(zeabur.planDatabaseBackupNow(project, database.engine, database.name), {
-        title: t("db.backup.planNow", database.name),
-        summary: backUpNowSummary(t, database),
-      }),
-  }
-  return { act, dialog: planner.dialog }
-}
-
-export function BackUpNow({
-  project,
-  database,
-  size,
-  name,
-}: {
-  project: string
-  database: Database
-  size?: "sm"
-  /** The database, where the button is one of a list. */
-  name?: string
-}) {
-  const { act, dialog } = useBackUpNow(project, database)
-  if (!act) return null
-  return (
-    <>
-      <ActButton act={act} variant="secondary" size={size} name={name} />
-      {dialog}
     </>
   )
 }

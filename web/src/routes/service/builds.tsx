@@ -34,8 +34,8 @@ import {
   type Built,
 } from "@/model/builds"
 import { imageTag, isTask, type Service } from "@/model/service"
-import type { ServicePlace } from "@/routes/search"
-import { Row } from "@/routes/service/deployment-row"
+import type { ServicePlace } from "@/lib/page-places"
+import { Row } from "@/components/deployment-row"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { buildMethods } from "@/model/git-service"
 import { Button } from "@zeabur-oss/design-system/components/button"

@@ -12,7 +12,7 @@ import { isNotInstalled, unreadError } from "@/lib/status"
 import { topicOf } from "@/model/failure"
 import { versionsOf } from "@/model/project-changes"
 import type { Service } from "@/model/service"
-import { writerOf } from "@/routes/project/side"
+import { writerOf } from "@/model/changes"
 import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
 
 type Failure = Schemas.ServiceFailure

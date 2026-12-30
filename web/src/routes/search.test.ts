@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test"
 
 import {
   clusterEventsSearch,
-  servicePlace,
   databaseSearch,
   objectStorageSearch,
   serviceSearch,
 } from "@/routes/search"
+import { servicePlace } from "@/lib/page-places"
 
 describe("service places", () => {
   test("a place names its tab, and a part of Settings its anchor", () => {

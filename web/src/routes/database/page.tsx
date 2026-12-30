@@ -42,14 +42,15 @@ import {
   restartDatabase,
   type Database,
 } from "@/model/databases"
-import { useEventsAbout } from "@/routes/project/data"
-import { DatabaseBackups, useBackUpNow } from "@/routes/database/backups"
+import { useEventsAbout } from "@/components/events"
+import { DatabaseBackups } from "@/routes/database/backups"
+import { useBackUpNow } from "@/components/database-backup/now"
 import { DatabaseConnection } from "@/routes/database/connection"
 import { DatabaseFiles } from "@/routes/database/files"
 import { DatabaseOverview } from "@/routes/database/overview"
 import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
-import { databaseTabs, type DatabaseTab } from "@/routes/search"
-import { BarAddress, BarAside, BarButton, StoreSince } from "@/routes/store/bar"
+import { databaseTabs, type DatabaseTab } from "@/lib/page-places"
+import { BarAddress, BarAside, BarButton, StoreSince } from "@/components/store/bar"
 import {
   StoreMenu,
   StoreShell,
@@ -57,8 +58,8 @@ import {
   useStorePage,
   type ShellTab,
   YamlItem,
-} from "@/routes/store/shell"
-import { MemberLogs } from "@/routes/service/views"
+} from "@/components/store/shell"
+import { MemberLogs } from "@/components/logs/member-logs"
 import { databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
