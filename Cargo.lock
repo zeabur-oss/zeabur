@@ -3982,6 +3982,7 @@ dependencies = [
  "zeabur-graph",
  "zeabur-kube",
  "zeabur-model",
+ "zeabur-plan",
  "zeabur-registry",
  "zeabur-test-support",
 ]

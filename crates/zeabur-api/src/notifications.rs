@@ -42,7 +42,7 @@ use zeabur_modules::alertmanager::{
 };
 use zeabur_plan::Write;
 
-use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::writes::{ClusterWrite, WriteTarget};
@@ -202,10 +202,6 @@ fn not_installed() -> ApiError {
         Kind::NotFound,
         "Alerting is not installed in the cluster, so there are no notification channels.",
     ))
-}
-
-fn invalid(detail: String) -> ApiError {
-    ApiError::from(Problem::new(Kind::Invalid, detail))
 }
 
 fn exists(detail: String) -> ApiError {

@@ -33,9 +33,9 @@ flowchart BT
   kube[zeabur-kube] --> core
   auth[zeabur-auth] --> core
   graph[zeabur-graph] --> model
-  modules[zeabur-modules] --> kube & graph
   gaps[zeabur-gaps] --> graph
   plan[zeabur-plan] --> graph
+  modules[zeabur-modules] --> kube & plan
   release[zeabur-release]
   timeline[zeabur-timeline] --> gaps & plan
   apply[zeabur-apply] --> kube & plan & recommend
@@ -61,11 +61,11 @@ Arrows point from a crate to what it may depend on (transitive edges omitted).
 | 2 | [`zeabur-registry`](../../crates/zeabur-registry) | reading an image's manifest and configuration from its registry (OCI distribution API) |
 | 2 | [`zeabur-auth`](../../crates/zeabur-auth) | signing in through Zeabur Identity (OAuth client), sessions, cross-site checks |
 | 2 | [`zeabur-graph`](../../crates/zeabur-graph) | the projection rules (pure functions, tested with `fixtures/`) |
-| 3 | [`zeabur-modules`](../../crates/zeabur-modules) | each installed component's resources and what Zeabur OSS makes of them (one module per provider) |
 | 3 | [`zeabur-gaps`](../../crates/zeabur-gaps) | gap rules and plain-language diagnostics |
 | 3 | [`zeabur-release`](../../crates/zeabur-release) | template snapshots, overlays and revision history |
 | 3 | [`zeabur-plan`](../../crates/zeabur-plan) | change plans, minimal apply bodies, impact |
 | 3 | [`zeabur-catalog`](../../crates/zeabur-catalog) | capability detection, install guides and templates from the Zeabur Catalog API |
+| 4 | [`zeabur-modules`](../../crates/zeabur-modules) | each installed component's resources and what Zeabur OSS makes of them and changes in them (one module per provider) |
 | 4 | [`zeabur-timeline`](../../crates/zeabur-timeline) | a service's or a project's timeline, assembled from releases, field managers' writes, warnings and terminations |
 | 4 | [`zeabur-apply`](../../crates/zeabur-apply) | how the reviewed writes of a plan reach the cluster: their order, dry runs, sealed values, and what a refusal or a lost answer becomes |
 | 5 | [`zeabur-api`](../../crates/zeabur-api) | the HTTP API and its OpenAPI document |

@@ -22,6 +22,8 @@ use k8s_openapi::api::batch::v1::{Job, JobCondition};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
+use kube::Resource;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 #[expect(
@@ -31,14 +33,18 @@ use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::Conventions;
 pub(crate) use zeabur_model::adapters::images::tag;
+use zeabur_model::kernel::names::LABEL_DATABASE;
 use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{self, Condition, Readiness, Reason};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
+use zeabur_plan::{Change, ResourceRef};
 
 use crate::backups::{
     Findings, Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, Unread,
 };
+use crate::changes::{NoChange, edit_spec};
 use crate::database_standing::{Abilities, Standing};
+use crate::merge_patch::{diff, object, spec_of};
 use crate::{Module, Read};
 
 #[expect(
@@ -758,6 +764,48 @@ const PERCONA_SHELL: &str = "mongosh \
     --authenticationDatabase admin";
 
 impl Database {
+    /// The edit of its object that `change` makes, read as `T`; none when nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// When the object does not read as `T`.
+    pub fn edit<T>(&self, change: impl FnOnce(&mut T)) -> Result<Option<Change>, NoChange>
+    where
+        T: Serialize + DeserializeOwned + Default + Clone,
+    {
+        self.try_edit(|spec| {
+            change(spec);
+            Ok(())
+        })
+    }
+
+    /// [`Self::edit`] with a `change` that can fail.
+    ///
+    /// # Errors
+    ///
+    /// When `change` fails, or the object does not read as `T`.
+    pub fn try_edit<T>(
+        &self,
+        change: impl FnOnce(&mut T) -> Result<(), serde_json::Error>,
+    ) -> Result<Option<Change>, NoChange>
+    where
+        T: Serialize + DeserializeOwned + Default + Clone,
+    {
+        let patch = || {
+            let before: T = spec_of(&self.object)?;
+            let mut after = before.clone();
+            change(&mut after)?;
+            Ok(diff(&object(&after)?, &object(&before)?))
+        };
+        let resource = ResourceRef {
+            group: self.api_group.clone(),
+            version: self.api_group_version.clone(),
+            resource: self.resource.clone(),
+        };
+        let patch = patch().map_err(NoChange::unwritten(&self.kind))?;
+        edit_spec(resource, &self.kind, &self.name, patch)
+    }
+
     /// The terminal of this database, for a cluster Zeabur could read.
     #[must_use]
     pub fn terminal(&self) -> DatabaseShell {
@@ -952,6 +1000,16 @@ impl Database {
                 .collect(),
         }
     }
+}
+
+/// `object` with the label of the database `database`.
+pub fn labelled<K: Resource>(mut object: K, database: &str) -> K {
+    object
+        .meta_mut()
+        .labels
+        .get_or_insert_default()
+        .insert(LABEL_DATABASE.to_owned(), database.to_owned());
+    object
 }
 
 /// The name to show in place of an object's own, from its `metadata`.

@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem, Status};
+use zeabur_core::problem::{Denied, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, Listed};
@@ -19,7 +19,7 @@ use zeabur_modules::vertical_pod_autoscaler::{self as vpa, AUTOSCALERS};
 use zeabur_modules::{NotReadable, Reading, try_parsed};
 
 use crate::cluster::modules;
-use crate::error::{ApiError, Problems, list_of};
+use crate::error::{ApiError, Problems, list_of, unwritten};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -159,12 +159,8 @@ pub(crate) async fn get(
         if measured || names.contains(&workload.name.as_str()) {
             continue;
         }
-        let autoscaler = serde_json::to_value(vpa::for_workload(&workload)).map_err(|e| {
-            ApiError::from(Problem::new(
-                Kind::Internal,
-                format!("Zeabur could not write the VerticalPodAutoscaler: {e}"),
-            ))
-        })?;
+        let autoscaler = serde_json::to_value(vpa::for_workload(&workload))
+            .map_err(|e| unwritten("VerticalPodAutoscaler", &e))?;
         out.unmeasured.push(UnmeasuredWorkload {
             workload,
             autoscaler,

@@ -16,9 +16,8 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Capabilities, Container, EnvFromSource, LocalObjectReference, PersistentVolumeClaim,
     PodSecurityContext, SeccompProfile, Secret, SecretEnvSource, SecretKeySelector,
@@ -27,6 +26,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject};
+use zeabur_modules::changes::{created, write_object};
 use zeabur_modules::database_backups::Time;
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
@@ -40,8 +40,9 @@ use zeabur_plan::{
 };
 
 use super::backups::read_all;
-use super::database_changes::{unread, write_object};
-use crate::error::{ApiError, Problems, get_read, read_problem};
+use crate::error::{
+    ApiError, Problems, get_read, invalid, missing, read_problem, unread, unwritten,
+};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -127,44 +128,21 @@ pub enum BackupUser {
     },
 }
 
-pub(super) fn refused(detail: String) -> ApiError {
-    ApiError::from(Problem::new(Kind::Invalid, detail))
-}
-
-pub(super) fn internal(what: &str, error: &serde_json::Error) -> ApiError {
-    ApiError::from(Problem::new(
-        Kind::Internal,
-        format!("Zeabur could not write the {what}: {error}"),
-    ))
-}
-
-/// A `create` of `object`, a `what`.
-pub(super) fn created(object: &impl Serialize, what: &str) -> Result<Change, ApiError> {
-    serde_json::to_value(object)
-        .map(|object| Change::Create {
-            object,
-            yaml: None,
-            generate: BTreeMap::new(),
-            copy_from: None,
-        })
-        .map_err(|e| internal(what, &e))
-}
-
 /// Refuses a form whose values K8up or restic cannot use.
 fn check(claim: &str, form: &VolumeBackupForm) -> Result<(), ApiError> {
     if claim.len() > LABEL_VALUE_MAX {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Claim {claim} has a name longer than {LABEL_VALUE_MAX} characters, so no label selects it."
         )));
     }
     let endpoint = form.endpoint.trim();
     if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "{endpoint:?} is not an http or https URL."
         )));
     }
     if form.bucket.trim().is_empty() {
-        return Err(refused("The backups need a bucket.".to_owned()));
+        return Err(invalid("The backups need a bucket.".to_owned()));
     }
     if let BackupKeys::Typed {
         access_key,
@@ -172,17 +150,17 @@ fn check(claim: &str, form: &VolumeBackupForm) -> Result<(), ApiError> {
     } = &form.keys
         && (access_key.trim().is_empty() || secret_key.trim().is_empty())
     {
-        return Err(refused(
+        return Err(invalid(
             "The backups need both keys of the bucket.".to_owned(),
         ));
     }
     if form.time.day > 6 || form.time.minute >= 24 * 60 {
-        return Err(refused(
+        return Err(invalid(
             "The time is a day from 0 to 6 and a minute before midnight.".to_owned(),
         ));
     }
     if !(1..=365).contains(&form.keep_days) || form.keep_last > 100 || form.keep_weekly > 520 {
-        return Err(refused(
+        return Err(invalid(
             "Keep 1 to 365 days, at most 100 last and 520 weekly backups.".to_owned(),
         ));
     }
@@ -281,7 +259,7 @@ fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change
         string_data: Some(values),
         ..Secret::default()
     })
-    .map_err(|e| internal("Secret", &e))?;
+    .map_err(|e| unwritten("Secret", &e))?;
     Ok(match destination {
         None => Change::Create {
             object,
@@ -519,28 +497,14 @@ pub(crate) async fn draft(
     Ok(Json(Draft::of(changes)))
 }
 
-/// A `404`: `project` has no `what` that the person can see.
-pub(super) fn missing(project: &str, what: &str) -> ApiError {
-    ApiError::from(Problem::new(
-        Kind::NotFound,
-        format!("Project {project} has no {what}, or you cannot see it."),
-    ))
-}
-
 /// A `delete` of `name`, a `k8up.io/v1` `resource`.
 fn deleted(resource: &str, name: String) -> Change {
-    Change::Delete {
-        resource: ResourceRef {
-            group: "k8up.io".to_owned(),
-            version: "v1".to_owned(),
-            resource: resource.to_owned(),
-        },
-        name,
-        resource_version: None,
-        uid: None,
-        owned: false,
-        with: None,
-    }
+    let resource = ResourceRef {
+        group: "k8up.io".to_owned(),
+        version: "v1".to_owned(),
+        resource: resource.to_owned(),
+    };
+    Change::delete(resource, name)
 }
 
 /// Every `Schedule` of `project`.

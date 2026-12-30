@@ -29,26 +29,27 @@ use std::collections::BTreeMap;
 
 use axum::extract::State;
 use kube::Resource;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::kernel::names::LABEL_DATABASE;
+use zeabur_modules::changes::{NoChange, created, write_object};
 use zeabur_modules::database_backups::{
     KeysSecret, Names, Target, Time, check_target, current_target, own_backups, own_schedule,
     region_entry, region_in_secret, secret_keys,
 };
-use zeabur_modules::databases::{Database, Engine, Store, check_storage};
-use zeabur_modules::merge_patch::{Json as Value, Object, diff, object, spec_of};
+use zeabur_modules::databases::{Database, Engine, Store, check_storage, labelled};
+use zeabur_modules::merge_patch::Json as Value;
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb};
 use zeabur_plan::{Change, CopyS3KeysChange, DataEdit, DataKind, Draft, ResourceRef};
 
 use super::databases::read_found;
-use super::volume_backups::{BackupKeys, backup_name, created, internal, missing, refused};
-use crate::error::{ApiError, Problems, get_read, read_problem};
+use super::volume_backups::{BackupKeys, backup_name};
+use crate::error::{
+    ApiError, Problems, get_read, invalid, missing, read_problem, unread, unwritten,
+};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -131,24 +132,17 @@ pub(super) async fn find_with_backups(
         .find(|d| d.name == name)
         .ok_or_else(|| missing(project, &format!("database {name}")))?;
     if database.unmanaged {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Zeabur does not manage database {name}; edit its YAML instead."
         )));
     }
     if let Some(status) = database.unread() {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Zeabur could not read database {name}, so it does not change it: {}",
             status.message
         )));
     }
     Ok((database, backups_error))
-}
-
-pub(super) fn unread(status: Status) -> ApiError {
-    ApiError::from(Problem::new(
-        Kind::from_status(&status.reason, status.code),
-        status.message,
-    ))
 }
 
 /// The database `name` of `engine` in `project`, as [`find_with_backups`] reads it.
@@ -174,103 +168,21 @@ async fn find_backed_up(
         return Err(unread(status));
     }
     if !database.backups.errors.is_empty() {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Zeabur could not read the backups of database {name}, so it does not change them."
         )));
     }
     if database.engine == Engine::Dragonfly {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Database {name} snapshots to its own volume; Zeabur does not back it up."
         )));
     }
     Ok(database)
 }
 
-fn resource_of(database: &Database) -> ResourceRef {
-    ResourceRef {
-        group: database.api_group.clone(),
-        version: database.api_group_version.clone(),
-        resource: database.resource.clone(),
-    }
-}
-
-/// `object` with the label of the database `database`.
-pub(super) fn labelled<K: Resource>(mut object: K, database: &str) -> K {
-    object
-        .meta_mut()
-        .labels
-        .get_or_insert_default()
-        .insert(LABEL_DATABASE.to_owned(), database.to_owned());
-    object
-}
-
-/// An edit that merges `spec` into the spec of the object `name`; none when `spec` is empty.
-fn spec_edit(
-    resource: ResourceRef,
-    kind: &str,
-    name: &str,
-    spec: Object,
-) -> Result<Option<Change>, ApiError> {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Copy<'a> {
-        api_version: String,
-        kind: &'a str,
-        metadata: Named<'a>,
-        spec: Object,
-    }
-    #[derive(Serialize)]
-    struct Named<'a> {
-        name: &'a str,
-    }
-    if spec.is_empty() {
-        return Ok(None);
-    }
-    let yaml = serde_json::to_string(&Copy {
-        api_version: resource.api_version(),
-        kind,
-        metadata: Named { name },
-        spec,
-    })
-    .map_err(|e| internal(kind, &e))?;
-    Ok(Some(Change::Edit {
-        resource,
-        name: name.to_owned(),
-        yaml,
-        base: None,
-        spec_only: true,
-    }))
-}
-
-/// The database's object edited by `change`, read as `T`, if that changes it: a merge patch with
-/// a null for each field `change` removes.
-fn edit_object<T>(
-    database: &Database,
-    change: impl FnOnce(&mut T) -> Result<(), serde_json::Error>,
-) -> Result<Option<Change>, ApiError>
-where
-    T: Serialize + DeserializeOwned + Default + Clone,
-{
-    let what = &database.kind;
-    let before: T = spec_of(&database.object).map_err(|e| internal(what, &e))?;
-    let mut after = before.clone();
-    change(&mut after).map_err(|e| internal(what, &e))?;
-    let patch = diff(
-        &object(&after).map_err(|e| internal(what, &e))?,
-        &object(&before).map_err(|e| internal(what, &e))?,
-    );
-    spec_edit(resource_of(database), what, &database.name, patch)
-}
-
-#[derive(Deserialize)]
-struct SpecOf {
-    #[serde(default)]
-    spec: Object,
-}
-
 /// `after` created with the database's label, or, when the object exists as the form last wrote
 /// it, `before`, edited where the form changes it.
-fn write<K>(database: &Database, after: K, before: Option<&K>) -> Result<Option<Change>, ApiError>
+fn write<K>(database: &Database, after: K, before: Option<&K>) -> Result<Option<Change>, NoChange>
 where
     K: Resource<DynamicType = ()> + Serialize,
 {
@@ -278,30 +190,6 @@ where
         return write_object(&labelled(after, &database.name), None);
     }
     write_object(&after, before)
-}
-
-/// `after` created, or, when the object exists as `before`, its spec edited where they differ.
-pub(super) fn write_object<K>(after: &K, before: Option<&K>) -> Result<Option<Change>, ApiError>
-where
-    K: Resource<DynamicType = ()> + Serialize,
-{
-    let kind = K::kind(&());
-    let Some(before) = before else {
-        return created(after, &kind).map(Some);
-    };
-    let spec = |written: &K| {
-        object(written)
-            .and_then(|o| serde_json::from_value::<SpecOf>(o.into()))
-            .map(|o| o.spec)
-            .map_err(|e| internal(&kind, &e))
-    };
-    let resource = ResourceRef {
-        group: K::group(&()).into_owned(),
-        version: K::version(&()).into_owned(),
-        resource: K::plural(&()).into_owned(),
-    };
-    let name = after.meta().name.clone().unwrap_or_default();
-    spec_edit(resource, &kind, &name, diff(&spec(after)?, &spec(before)?))
 }
 
 /// The keys Secret, read as the person. A Secret the person may not read is taken to exist and
@@ -404,7 +292,7 @@ fn key_writes(
             None => created(&secret, "Secret")?,
             Some(destination) => Change::CopyS3Keys(CopyS3KeysChange {
                 destination: destination.clone(),
-                object: serde_json::to_value(&secret).map_err(|e| internal("Secret", &e))?,
+                object: serde_json::to_value(&secret).map_err(|e| unwritten("Secret", &e))?,
                 access_key_id: names.access_key_id.to_owned(),
                 secret_access_key: names.secret_access_key.to_owned(),
                 generate: BTreeMap::new(),
@@ -464,7 +352,7 @@ fn pause_mariadb(database: &Database, keep: Option<&str>) -> Result<Vec<Change>,
             continue;
         }
         if !mariadb_operator::writes::own_schedule(&names, name, spec) {
-            return Err(refused(format!(
+            return Err(invalid(format!(
                 "Database {} already has a backup schedule named {name} outside Zeabur.",
                 database.name
             )));
@@ -496,7 +384,7 @@ fn mariadb_backups(
         .as_ref()
         .is_some_and(|b| b.spec.storage != backup.spec.storage || b.spec.schedule.is_none())
     {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Backup {next} already exists at a different location."
         )));
     }
@@ -549,13 +437,9 @@ fn mysql_backups(
             })
             .as_ref(),
     )?);
-    changes.extend(edit_object(
-        database,
-        |spec: &mut moco::writes::ClusterEdit| {
-            spec.backup_policy_name = Some(names.store.clone());
-            Ok(())
-        },
-    )?);
+    changes.extend(database.edit(|spec: &mut moco::writes::ClusterEdit| {
+        spec.backup_policy_name = Some(names.store.clone());
+    })?);
 
     Ok(changes)
 }
@@ -579,7 +463,7 @@ pub(crate) async fn backups(
     let database = find_backed_up(cluster, project, engine, &name).await?;
     let keys = keys_of(cluster, project, &database).await?;
     let target = target_of(&form);
-    check_target(&target, keys).map_err(refused)?;
+    check_target(&target, keys).map_err(invalid)?;
     let current = own_backups(&database).then(|| current_target(&database));
     let name = database.name.as_str();
     let names = Names::of(name);
@@ -597,9 +481,8 @@ pub(crate) async fn backups(
                     .map(|c| cloudnative_pg::writes::object_store(name, c, keys.region_saved))
                     .as_ref(),
             )?);
-            changes.extend(edit_object(&database, |spec| {
+            changes.extend(database.edit(|spec| {
                 cloudnative_pg::writes::with_plugin(spec, Some(&names.store));
-                Ok(())
             })?);
             let scheduled = current
                 .as_ref()
@@ -619,7 +502,7 @@ pub(crate) async fn backups(
         }
         Engine::Mongodb => {
             changes.extend(key_writes(&database, &target, keys)?);
-            changes.extend(edit_object(&database, |spec| {
+            changes.extend(database.try_edit(|spec| {
                 percona_mongodb::writes::with_backups(spec, name, &target, current.as_ref())
             })?);
         }
@@ -650,9 +533,8 @@ pub(crate) async fn stop(
     let mut changes = Vec::new();
     match database.engine {
         Engine::Postgresql => {
-            changes.extend(edit_object(&database, |spec| {
+            changes.extend(database.edit(|spec| {
                 cloudnative_pg::writes::with_plugin(spec, None);
-                Ok(())
             })?);
             if own_schedule(&database).is_some() {
                 let schedule =
@@ -664,18 +546,13 @@ pub(crate) async fn stop(
                 )?);
             }
         }
-        Engine::Mongodb => changes.extend(edit_object(&database, |spec| {
+        Engine::Mongodb => changes.extend(database.edit(|spec| {
             percona_mongodb::writes::without_backups(spec);
-            Ok(())
         })?),
         Engine::Mysql => {
-            changes.extend(edit_object(
-                &database,
-                |spec: &mut moco::writes::ClusterEdit| {
-                    spec.backup_policy_name = None;
-                    Ok(())
-                },
-            )?);
+            changes.extend(database.edit(|spec: &mut moco::writes::ClusterEdit| {
+                spec.backup_policy_name = None;
+            })?);
         }
         Engine::Mariadb => changes.extend(pause_mariadb(&database, None)?),
         Engine::Dragonfly => {}
@@ -725,7 +602,7 @@ pub(crate) async fn now(
         ),
         Engine::Mongodb => {
             if !database.backups.ready {
-                return Err(refused(format!(
+                return Err(invalid(format!(
                     "Wait for database {name} to restart with backups before backing it up."
                 )));
             }
@@ -738,7 +615,7 @@ pub(crate) async fn now(
                 "PerconaServerMongoDBBackup",
             )
         }
-        Engine::Mysql | Engine::Dragonfly => Err(refused(format!(
+        Engine::Mysql | Engine::Dragonfly => Err(NoChange::Refused(format!(
             "Database {name} backs up only on its schedule."
         ))),
     }?;
@@ -760,7 +637,7 @@ pub(crate) async fn remove(
 ) -> Result<Json<Draft>, ApiError> {
     let database = find_backed_up(cluster.as_ref(), &project, engine, &name).await?;
     if database.engine != Engine::Postgresql {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Only a PostgreSQL backup record is removed this way; database {name} is not PostgreSQL."
         )));
     }
@@ -770,18 +647,14 @@ pub(crate) async fn remove(
             &format!("backup {backup} of database {name}"),
         ));
     }
-    Ok(Json(Draft::of(vec![Change::Delete {
-        resource: ResourceRef {
+    Ok(Json(Draft::of(vec![Change::delete(
+        ResourceRef {
             group: "postgresql.cnpg.io".to_owned(),
             version: "v1".to_owned(),
             resource: "backups".to_owned(),
         },
-        name: backup,
-        resource_version: None,
-        uid: None,
-        owned: false,
-        with: None,
-    }])))
+        backup,
+    )])))
 }
 
 /// The edit that gives the database of `form` its members, their resources and storage, read as
@@ -800,23 +673,22 @@ pub(crate) async fn shape(
 ) -> Result<Json<Draft>, ApiError> {
     let database = find(cluster.as_ref(), &project, engine, &name).await?;
     if form.members < 1 {
-        return Err(refused("A database has at least one member.".to_owned()));
+        return Err(invalid("A database has at least one member.".to_owned()));
     }
     let storage = form.storage.trim();
-    check_storage(database.storage.as_deref(), storage).map_err(refused)?;
+    check_storage(database.storage.as_deref(), storage).map_err(invalid)?;
     let resources: Option<Value> = form
         .resources
         .as_ref()
         .map(serde_json::to_value)
         .transpose()
-        .map_err(|e| internal("resources", &e))?;
+        .map_err(|e| unwritten("resources", &e))?;
     let members = form.members;
     let edit = match database.engine {
-        Engine::Postgresql => edit_object(&database, |spec| {
+        Engine::Postgresql => database.edit(|spec| {
             cloudnative_pg::writes::reshape(spec, members, resources, storage);
-            Ok(())
         }),
-        Engine::Mongodb => edit_object(&database, |spec| {
+        Engine::Mongodb => database.edit(|spec| {
             percona_mongodb::writes::reshape(
                 spec,
                 members,
@@ -824,15 +696,12 @@ pub(crate) async fn shape(
                 storage,
                 database.storage.as_deref(),
             );
-            Ok(())
         }),
-        Engine::Mysql => edit_object(&database, |spec| {
+        Engine::Mysql => database.edit(|spec| {
             moco::writes::reshape(spec, members, resources, storage);
-            Ok(())
         }),
-        Engine::Mariadb => edit_object(&database, |spec| {
+        Engine::Mariadb => database.edit(|spec| {
             mariadb_operator::writes::reshape(spec, members, resources, storage);
-            Ok(())
         }),
         Engine::Dragonfly => {
             let limit = |key: &str| {
@@ -841,13 +710,12 @@ pub(crate) async fn shape(
                     .and_then(|r| r.limits.get(key))
                     .map(String::as_str)
             };
-            edit_object(&database, |spec| {
+            database.edit(|spec| {
                 dragonfly::writes::reshape(
                     spec,
                     members,
                     resources.map(|r| (r, limit("cpu"), limit("memory"))),
                 );
-                Ok(())
             })
         }
     }?;
@@ -878,7 +746,7 @@ pub(crate) async fn update(
     let database = find(cluster.as_ref(), &project, engine, &name).await?;
     let catalog = crate::cluster::catalog::current(&state).await;
     let unavailable = || {
-        refused(format!(
+        invalid(format!(
             "Version {} is not available for {name}. Reload the database settings.",
             form.version
         ))
@@ -889,7 +757,7 @@ pub(crate) async fn update(
         .filter(|p| p.version == form.version && p.updates(&database))
         .ok_or_else(unavailable)?;
     let edit = match engine {
-        Engine::Mysql => edit_object(&database, |spec: &mut moco::writes::ClusterEdit| {
+        Engine::Mysql => database.edit(|spec: &mut moco::writes::ClusterEdit| {
             if let Some(server) = spec
                 .pod_template
                 .as_mut()
@@ -899,22 +767,13 @@ pub(crate) async fn update(
             {
                 server.image = Some(patch.image.clone());
             }
-            Ok(())
         }),
-        Engine::Mariadb => edit_object(
-            &database,
-            |spec: &mut mariadb_operator::writes::ClusterEdit| {
-                spec.image = Some(patch.image.clone());
-                Ok(())
-            },
-        ),
-        Engine::Mongodb => edit_object(
-            &database,
-            |spec: &mut percona_mongodb::writes::ClusterEdit| {
-                spec.image = Some(patch.image.clone().into());
-                Ok(())
-            },
-        ),
+        Engine::Mariadb => database.edit(|spec: &mut mariadb_operator::writes::ClusterEdit| {
+            spec.image = Some(patch.image.clone());
+        }),
+        Engine::Mongodb => database.edit(|spec: &mut percona_mongodb::writes::ClusterEdit| {
+            spec.image = Some(patch.image.clone().into());
+        }),
         Engine::Postgresql | Engine::Dragonfly => return Err(unavailable()),
     }?
     .ok_or_else(unavailable)?;
@@ -944,19 +803,18 @@ pub(crate) async fn automatic_updates(
 ) -> Result<Json<Draft>, ApiError> {
     let database = find(cluster.as_ref(), &project, engine, &name).await?;
     if database.automatic_updates.is_none() {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "The operator of database {name} has no automatic updates."
         )));
     }
     let apply = percona_mongodb::writes::updates(form.enabled, database.version.as_deref())
         .ok_or_else(|| {
-            refused(format!(
+            invalid(format!(
                 "The version of database {name} is unknown, so its automatic updates cannot be turned on."
             ))
         })?;
-    let edit = edit_object(&database, |spec| {
+    let edit = database.edit(|spec| {
         percona_mongodb::writes::automatic_updates(spec, apply);
-        Ok(())
     })?;
     Ok(Json(Draft::of(edit.into_iter().collect())))
 }
@@ -974,15 +832,14 @@ pub(crate) async fn per_thread_caches(
     Path((project, engine, name)): Path<(String, Engine, String)>,
 ) -> Result<Json<Draft>, ApiError> {
     if engine != Engine::Mongodb {
-        return Err(refused(format!(
+        return Err(invalid(format!(
             "Database {name} is not a MongoDB of the Percona Operator."
         )));
     }
     let database = find(cluster.as_ref(), &project, engine, &name).await?;
     let version = database.version.as_deref().or(database.image.as_deref());
-    let edit = edit_object(&database, |spec| {
+    let edit = database.edit(|spec| {
         percona_mongodb::writes::per_thread_caches(spec, version);
-        Ok(())
     })?;
     Ok(Json(Draft::of(edit.into_iter().collect())))
 }

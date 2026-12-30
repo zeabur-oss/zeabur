@@ -27,12 +27,13 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::backups::Location;
 use zeabur_modules::database_restore::{KeptSecret, NoPoint, Point, copy};
 use zeabur_modules::database_standing::standing;
-use zeabur_modules::databases::Engine;
+use zeabur_modules::databases::{Engine, labelled};
 use zeabur_plan::{Change, Draft, SecretValues};
 
-use super::database_changes::{find_with_backups, labelled, unread};
-use super::volume_backups::{internal, missing, refused};
-use crate::error::{ApiError, Problems, get_read, read_problem};
+use super::database_changes::find_with_backups;
+use crate::error::{
+    ApiError, Problems, get_read, invalid, missing, read_problem, unread, unwritten,
+};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -97,17 +98,17 @@ pub(crate) async fn restore(
         NoPoint::Elsewhere(Location {
             destination,
             endpoint,
-        }) => refused(format!(
+        }) => invalid(format!(
             "This backup of database {name} is in {destination} at {}, and the database now keeps \
              its backups in another place. Set its backups to that place again, then restore it.",
             endpoint.as_deref().unwrap_or("the default endpoint")
         )),
-        NoPoint::PlaceUnknown if engine == Engine::Postgresql => refused(format!(
+        NoPoint::PlaceUnknown if engine == Engine::Postgresql => invalid(format!(
             "The backup settings of database {name} changed after this backup, so it isn't known \
              whether the backup is still where they point. Once the next backup of the database \
              has finished, Zeabur OSS checks again."
         )),
-        NoPoint::PlaceUnknown => refused(format!(
+        NoPoint::PlaceUnknown => invalid(format!(
             "Nothing records where this backup of database {name} is stored, so Zeabur OSS can't \
              restore it."
         )),
@@ -137,21 +138,16 @@ pub(crate) async fn restore(
             ApiError::from(problem)
         }
         NoPoint::OutsideRange(at) => {
-            refused(format!("The backups of database {name} do not reach {at}."))
+            invalid(format!("The backups of database {name} do not reach {at}."))
         }
     })?;
     let new = form.name.as_str();
-    let made = copy(&database, &project, new, &point).map_err(|e| internal("new database", &e))?;
+    let made = copy(&database, &project, new, &point).map_err(|e| unwritten("new database", &e))?;
     let mut changes = Vec::new();
     for kept in &made.kept {
         changes.push(kept_secret(cluster, &project, new, kept).await?);
     }
-    changes.extend(made.objects.into_iter().map(|object| Change::Create {
-        object,
-        yaml: None,
-        generate: BTreeMap::new(),
-        copy_from: None,
-    }));
+    changes.extend(made.objects.into_iter().map(Change::create));
     Ok(Json(Draft::of(changes)))
 }
 
@@ -177,13 +173,13 @@ pub(crate) async fn again(
         .restored
         .and_then(|restored| restored.failure)
         .ok_or_else(|| {
-            refused(format!(
+            invalid(format!(
                 "Database {name} has no failed restore to try again, or another restore into it \
                  runs or has succeeded."
             ))
         })?;
-    Ok(Json(Draft::of(vec![Change::Create {
-        object: failure.again.ok_or_else(|| {
+    Ok(Json(Draft::of(vec![Change::create(
+        failure.again.ok_or_else(|| {
             let mut problem = Problem::new(
                 Kind::Invalid,
                 "Can't tell which backup this database was restored from.",
@@ -195,10 +191,7 @@ pub(crate) async fn again(
             );
             ApiError::from(problem)
         })?,
-        yaml: None,
-        generate: BTreeMap::new(),
-        copy_from: None,
-    }])))
+    )])))
 }
 
 /// The copy of the Secret `kept` names, for the database `database`.
@@ -246,5 +239,5 @@ fn empty_secret(database: &str, name: String) -> Result<serde_json::Value, ApiEr
         type_: Some("Opaque".to_owned()),
         ..Secret::default()
     };
-    serde_json::to_value(labelled(secret, database)).map_err(|e| internal("Secret", &e))
+    serde_json::to_value(labelled(secret, database)).map_err(|e| unwritten("Secret", &e))
 }
