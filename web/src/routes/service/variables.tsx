@@ -8,7 +8,7 @@ import PlusIcon from "~icons/ph/plus"
 import StackIcon from "~icons/ph/stack"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
-import { noAnswer, toProblem, reading, type Schemas } from "@/api/client"
+import { noAnswer, toProblem, reading, type Reading, type Schemas } from "@/api/client"
 import { configMapsQuery, databasesQuery, projectQuery } from "@/api/queries"
 import { ManagedTip, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
@@ -66,6 +66,9 @@ function useConfigMaps(project: string) {
   }
 }
 
+const isMissingSome = (read: Reading<Schemas.DatabaseList>) =>
+  read.state === "failed" || (read.state === "known" && !!noAnswer(read.data))
+
 /** What the rows share, and the dialogs they open. */
 function useVariablesOf({ project, service, edges, refused }: TabProps) {
   const t = useT()
@@ -119,9 +122,7 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
     secrets,
     configMaps,
     databases,
-    databasesUnread:
-      databasesRead.state === "failed" ||
-      (databasesRead.state === "known" && !!noAnswer(databasesRead.data)),
+    databasesUnread: isMissingSome(databasesRead),
     valueOf,
     editable: !service.provenance.tool,
     change: gates("changeServices"),
