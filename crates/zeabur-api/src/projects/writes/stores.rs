@@ -171,12 +171,29 @@ fn take<'a>(
             continue;
         };
         let resource = plan_resource(read);
-        let same = |change: &Change| {
-            matches!(change, Change::Delete { resource: of, name, owned: false, .. }
+        let is_part = |change: &&Change| {
+            matches!(change, Change::Delete { resource: of, name, .. }
                 if *of == resource && *name == part.name)
         };
-        if !request.changes.iter().any(same) && !changes.iter().any(same) {
-            changes.push(Change::delete(resource, part.name.clone()));
+        // A revoked key is one of its own parts: its deletion keeps the version it was asked for.
+        let (uid, resource_version) = match request.changes.iter().find(is_part) {
+            Some(Change::Delete { owned: false, .. }) => continue,
+            Some(Change::Delete {
+                uid,
+                resource_version,
+                ..
+            }) => (uid.clone(), resource_version.clone()),
+            _ => (None, None),
+        };
+        if !changes.iter().any(|change| is_part(&change)) {
+            changes.push(Change::Delete {
+                resource,
+                name: part.name.clone(),
+                resource_version,
+                uid,
+                owned: false,
+                with: None,
+            });
             added.push(ObjectName {
                 kind: part.kind.clone(),
                 name: part.name.clone(),

@@ -1837,7 +1837,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
                 "metadata": {"name": "pg", "namespace": "lab",
-                    "uid": "00000000-0000-0000-0000-000000000001",
+                    "uid": "00000000-0000-0000-0000-000000000016",
                     "creationTimestamp": created("pg")},
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
                     "storage": {"size": "5Gi"},
@@ -1857,7 +1857,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
                 "metadata": {"name": "mongo", "namespace": "lab",
-                    "uid": "00000000-0000-0000-0000-000000000001",
+                    "uid": "00000000-0000-0000-0000-000000000011",
                     "creationTimestamp": created("mongo")},
                 "spec": {"image": "percona/percona-server-mongodb:7.0.43-23",
                     "upgradeOptions": {"apply": "7.0-recommended", "schedule": "0 2 * * *"},
@@ -1870,7 +1870,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
                 "metadata": {"name": "mysql", "namespace": "lab",
-                    "uid": "00000000-0000-0000-0000-000000000001",
+                    "uid": "00000000-0000-0000-0000-000000000012",
                     "creationTimestamp": created("mysql"),
                     "annotations": {"zeabur.com/app-database": "app",
                         "zeabur.com/app-secret": "mysql-app"}},
@@ -1915,7 +1915,7 @@ fn state() -> State {
                 "apiVersion": "batch/v1", "kind": "Job",
                 "metadata": {"name": "moco-backup-mysql-29356020", "namespace": "lab",
                     "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
-                        "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
+                        "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000017",
                         "controller": true}]},
                 "spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [{
                     "name": "backup", "image": "ghcr.io/cybozu-go/moco-backup:0.37.0",
@@ -1927,7 +1927,7 @@ fn state() -> State {
                 "apiVersion": "batch/v1", "kind": "Job",
                 "metadata": {"name": "moco-backup-mysql-29350260", "namespace": "lab",
                     "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
-                        "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
+                        "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000017",
                         "controller": true}]},
                 "spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [{
                     "name": "backup", "image": "ghcr.io/cybozu-go/moco-backup:0.37.0",
@@ -1938,7 +1938,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
                 "metadata": {"name": "mysql-restored-1022", "namespace": "lab",
-                    "uid": "00000000-0000-0000-0000-000000000001",
+                    "uid": "00000000-0000-0000-0000-000000000013",
                     "creationTimestamp": created("mysql-restored-1022"),
                     "annotations": {"zeabur.com/app-database": "app",
                         "zeabur.com/app-secret": "mysql-app",
@@ -1959,7 +1959,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
                 "metadata": {"name": "mariadb", "namespace": "lab",
-                    "uid": "00000000-0000-0000-0000-000000000001",
+                    "uid": "00000000-0000-0000-0000-000000000014",
                     "creationTimestamp": created("mariadb")},
                 "spec": {"image": "mariadb:11.8.3", "replicas": 1, "database": "app", "username": "app",
                     "passwordSecretKeyRef": {"name": "mariadb-app", "key": "password"},
@@ -1972,7 +1972,7 @@ fn state() -> State {
             from(json!({
                 "apiVersion": "dragonflydb.io/v1alpha1", "kind": "Dragonfly",
                 "metadata": {"name": "dragonfly", "namespace": "lab",
-                    "uid": "00000000-0000-0000-0000-000000000001",
+                    "uid": "00000000-0000-0000-0000-000000000015",
                     "creationTimestamp": created("dragonfly")},
                 "spec": {"image": "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1", "replicas": 1,
                     "authentication": {"passwordFromSecret": {"name": "dragonfly-auth", "key": "password"}},

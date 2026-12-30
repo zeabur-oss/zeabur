@@ -75,7 +75,8 @@ mod tests {
             &["up", "--zeabur-chart", chart.path().to_str().unwrap()],
             &[
                 ("k3d", "exit 1"),
-                ("docker", "echo aarch64"),
+                // `docker build` gets its Dockerfile on stdin.
+                ("docker", "cat >/dev/null; echo aarch64"),
                 ("curl", "printf 404"),
             ],
         );

@@ -347,6 +347,19 @@ mod tests {
         );
     }
 
+    /// Given a key that was made again or changed since the person saw it, when they revoke the one
+    /// they saw, then the plan is refused.
+    #[tokio::test]
+    async fn a_key_that_is_no_longer_the_one_seen_is_not_revoked() {
+        let cluster = in_use().await;
+        for seen in ["uid", "resourceVersion"] {
+            let mut changes = planned("s3credentials", "files-cdn");
+            changes[0][seen] = json!("earlier");
+            let (status, plan) = plan(&cluster, &changes).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{seen}: {plan}");
+        }
+    }
+
     #[tokio::test]
     async fn a_key_that_stays_in_the_store_is_not_revoked() {
         let cluster = in_use().await;
