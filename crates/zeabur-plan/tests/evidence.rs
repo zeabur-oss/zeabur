@@ -18,7 +18,7 @@ mod tests {
     use zeabur_model::{WorkloadKind, WorkloadRef};
     use zeabur_plan::{
         Change, DataEdit, DataKind, Input, KeptReason, ObjectName, PlanRequest, ResourceRef,
-        ResumedObject, Target, Warning, owned, plan, plan_left,
+        ResumedObject, Target, Warning, Write, owned, plan, plan_left,
     };
 
     fn snapshot(objects: Vec<Value>) -> Snapshot {
@@ -402,6 +402,45 @@ mod tests {
         .unwrap();
         assert!(left.warnings.iter().any(routes_elsewhere));
         assert!(!left.objects.iter().any(|o| o.target.kind == "Ingress"));
+    }
+
+    #[test]
+    fn what_is_left_of_a_plan_starts_no_second_run_of_a_task() {
+        let template = json!({"spec": {"template": {"spec": {
+            "restartPolicy": "Never", "containers": [container(&json!({}))]}}}});
+        for policy in ["Allow", "Forbid", "Replace"] {
+            let cron_job = json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                "metadata": {"name": "backup", "namespace": "shop", "uid": "backup-uid"},
+                "spec": {"schedule": "@daily", "concurrencyPolicy": policy,
+                    "jobTemplate": template}});
+            let request = PlanRequest {
+                changes: vec![Change::RunTask {
+                    cron_job: "backup".to_owned(),
+                }],
+            };
+            let before = snapshot(vec![cron_job.clone()]);
+            let first = plan(Input::new(&before, "2026-11-06T00:00:00Z"), &request).unwrap();
+            let target = first.objects[0].target.clone();
+            let running = json!({"apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": target.name, "namespace": "shop", "uid": "run-uid",
+                    "ownerReferences": controlled_by("CronJob", "backup", "backup-uid")},
+                "spec": template["spec"]});
+            let now = snapshot(vec![cron_job, running]);
+            let resume = [ResumedObject {
+                target: target.clone(),
+                uid: Some("run-uid".to_owned()),
+                deletes: false,
+                done: true,
+            }];
+            let left =
+                plan_left(Input::new(&now, "2026-11-06T00:05:00Z"), &request, &resume).unwrap();
+            assert_eq!(left.objects.len(), 1, "{policy}");
+            assert_eq!(left.objects[0].target, target, "{policy}");
+            assert!(
+                matches!(left.objects[0].write, Write::Create { .. }),
+                "{policy}"
+            );
+        }
     }
 
     #[test]

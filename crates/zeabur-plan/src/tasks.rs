@@ -161,6 +161,7 @@ impl<'a> Planner<'a> {
                 format!("CronJob {name} has no uid."),
             ));
         };
+        let job = self.run_name("Job", name);
         let policy = TaskConcurrency::from_kubernetes(
             cron_job
                 .spec
@@ -174,6 +175,8 @@ impl<'a> Planner<'a> {
             .iter()
             .filter(|job| controlled_by(job, &uid) && !finished(job))
             .filter_map(|job| job.metadata.name.clone())
+            // The run that a stopped apply already started is this one.
+            .filter(|active| *active != job)
             .collect();
         match policy {
             TaskConcurrency::Allow => {}
@@ -190,8 +193,8 @@ impl<'a> Planner<'a> {
                 }
             }
             TaskConcurrency::Replace => {
-                for job in &active {
-                    self.delete(&jobs(), job, None)?;
+                for running in &active {
+                    self.delete(&jobs(), running, None)?;
                 }
             }
         }
@@ -205,7 +208,6 @@ impl<'a> Planner<'a> {
             "cronjob.kubernetes.io/instantiate".to_owned(),
             "manual".to_owned(),
         );
-        let job = manual_name(name, self.input.now);
         let body = Job {
             metadata: ObjectMeta {
                 name: Some(job.clone()),
