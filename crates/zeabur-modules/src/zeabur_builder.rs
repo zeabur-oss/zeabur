@@ -13,7 +13,8 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_builder_api::build::{Build, ConditionReason, NotifyType, SourceKind};
+pub use zeabur_builder_api::build::Build;
+use zeabur_builder_api::build::{ConditionReason, NotifyType, SourceKind};
 use zeabur_builder_api::build_run::{self, BuildRun, Phase};
 pub use zeabur_builder_api::cluster_builder::{ClusterBuilder, ModelAuth, ModelSpec};
 use zeabur_builder_api::cluster_builder::{Credential, Planner};
@@ -619,6 +620,9 @@ pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use zeabur_builder_api::build_run::{
+        BuildRunSpec, BuildRunStatus, CachePolicy, RunSource, Upload,
+    };
     use zeabur_kube::DynamicObject;
     use zeabur_model::adapters::images::repository;
     use zeabur_model::readiness::Reason;
@@ -858,23 +862,45 @@ mod tests {
     /// An uploaded folder can be sent once the controller says where, and only until it has it.
     #[test]
     fn a_run_takes_its_folder_while_it_waits_for_one() {
-        let takes = |status: serde_json::Value| {
-            let run = object(serde_json::json!({
-                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
-                "metadata": {"name": "site-1"}, "spec": {"buildRef": "site"}, "status": status
-            }));
+        let takes = |status: BuildRunStatus| {
+            let spec = BuildRunSpec {
+                build_ref: "site".to_owned(),
+                revision: None,
+                git_ref: None,
+                trigger: None,
+                cache_policy: CachePolicy::Use,
+            };
+            let mut run = BuildRun::new("site-1", spec);
+            run.status = Some(status);
             let read = runs(&[run]);
             (read[0].takes_upload, read[0].phase.clone().unwrap())
         };
-        let upload = serde_json::json!({"image": "zot:5000/demo/site/source:u", "secretName": "s",
-            "expirationTime": "2026-10-23T08:15:00Z"});
-        assert_eq!(takes(serde_json::json!({})), (false, "Pending".to_owned()));
-        let waits = serde_json::json!({"phase": "Pending", "upload": upload});
-        assert_eq!(takes(waits), (true, "Pending".to_owned()));
-        let has_it = serde_json::json!({"phase": "Pending", "upload": upload,
-            "source": {"revision": "sha256:00"}});
+        assert_eq!(
+            takes(BuildRunStatus::default()),
+            (false, "Pending".to_owned())
+        );
+        let waits = BuildRunStatus {
+            phase: Some(Phase::Pending),
+            upload: Some(Upload {
+                image: "zot:5000/demo/site/source:u".to_owned(),
+                secret_name: "s".to_owned(),
+                expiration_time: "2026-10-23T08:15:00Z".parse().unwrap(),
+            }),
+            ..BuildRunStatus::default()
+        };
+        assert_eq!(takes(waits.clone()), (true, "Pending".to_owned()));
+        let has_it = BuildRunStatus {
+            source: Some(RunSource {
+                revision: "sha256:00".to_owned(),
+                git_ref: None,
+            }),
+            ..waits.clone()
+        };
         assert_eq!(takes(has_it), (false, "Pending".to_owned()));
-        let ended = serde_json::json!({"phase": "Failed", "upload": upload});
+        let ended = BuildRunStatus {
+            phase: Some(Phase::Failed),
+            ..waits
+        };
         assert_eq!(takes(ended), (false, "Failed".to_owned()));
     }
 

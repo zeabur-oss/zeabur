@@ -619,11 +619,13 @@ mod tests {
     use axum::Router;
     use axum::http::{StatusCode, header};
     use axum::response::IntoResponse as _;
-    use serde_json::{Value, json};
+    use serde_json::json;
     use zeabur_api::access::SingleCluster;
+    use zeabur_builder_api::build::{Build, SourceKind, SuccessfulRun};
+    use zeabur_builder_api::build_run::{BuildRun, BuildRunStatus, Phase, Reason, Trigger, Upload};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
+    use zeabur_kube::{DynamicObject, Identity, NamespaceObjects, ServedResource, WriteBody};
 
     use super::*;
 
@@ -703,23 +705,31 @@ mod tests {
         cluster
     }
 
-    fn with_build(cluster: &MemoryCluster, source: &Value) {
+    fn dynamic(object: impl Serialize) -> DynamicObject {
+        serde_json::from_value(serde_json::to_value(object).unwrap()).unwrap()
+    }
+
+    fn with_build(cluster: &MemoryCluster, source: SourceKind) {
+        let mut build: Build = serde_json::from_value(json!({
+            "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
+            "metadata": {"name": "site", "namespace": "shop", "resourceVersion": "7",
+                "generation": 1},
+            "spec": {"builderRef": "railpack", "source": {"type": "archive"},
+                "output": {"image": "example/site"}},
+            "status": {}
+        }))
+        .unwrap();
+        build.spec.source.kind = source;
         cluster.update(|s| {
-            s.objects.get_mut("shop").unwrap().deployments.push(serde_json::from_value(json!({
-                "metadata":{"name":"site","namespace":"shop"},
-                "spec":{"selector":{"matchLabels":{"app":"site"}},"template":{"spec":{
-                    "containers":[{"name":"app","image":"example/site:latest"}]}}}
-            })).unwrap());
-            s.dynamic.push(
+            s.objects.get_mut("shop").unwrap().deployments.push(
                 serde_json::from_value(json!({
-                    "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
-                    "metadata": {"name": "site", "namespace": "shop", "resourceVersion": "7",
-                        "generation": 1},
-                    "spec": {"builderRef": "railpack", "source": source, "output":{"image":"example/site"}},
-                    "status": {}
+                    "metadata":{"name":"site","namespace":"shop"},
+                    "spec":{"selector":{"matchLabels":{"app":"site"}},"template":{"spec":{
+                        "containers":[{"name":"app","image":"example/site:latest"}]}}}
                 }))
                 .unwrap(),
             );
+            s.dynamic.push(dynamic(build));
         });
     }
 
@@ -727,22 +737,33 @@ mod tests {
     fn controller(cluster: &MemoryCluster) {
         answering(
             cluster,
-            json!({"phase": "Pending", "reason": "WaitingForUpload", "upload": {
-                "image": format!("{REGISTRY}/shop/site/source:tag"), "secretName": "site-upload",
-                "expirationTime": "2099-01-01T00:00:00Z"}}),
+            BuildRunStatus {
+                phase: Some(Phase::Pending),
+                reason: Some(Reason::WaitingForUpload),
+                upload: Some(Upload {
+                    image: format!("{REGISTRY}/shop/site/source:tag"),
+                    secret_name: "site-upload".to_owned(),
+                    expiration_time: "2099-01-01T00:00:00Z".parse().unwrap(),
+                }),
+                ..BuildRunStatus::default()
+            },
         );
     }
 
     /// A controller that gives every new `BuildRun` the status `status`.
-    fn answering(cluster: &MemoryCluster, status: Value) {
+    fn answering(cluster: &MemoryCluster, status: BuildRunStatus) {
         let cluster = cluster.clone();
         tokio::spawn(async move {
             loop {
                 cluster.update(|s| {
-                    for run in &mut s.dynamic {
-                        if run.data["spec"]["buildRef"].is_string() && run.data["status"].is_null()
-                        {
-                            run.data["status"] = status.clone();
+                    for object in &mut s.dynamic {
+                        if object.types.as_ref().is_none_or(|t| t.kind != "BuildRun") {
+                            continue;
+                        }
+                        let mut run: BuildRun = object.clone().try_parse().unwrap();
+                        if run.status.is_none() {
+                            run.status = Some(status.clone());
+                            *object = dynamic(run);
                         }
                     }
                 });
@@ -804,16 +825,15 @@ mod tests {
             .unwrap();
         let runs = created(&cluster, "\"BuildRun\"");
         assert_eq!(runs.len(), 1, "{runs:?}");
-        let run: Value = serde_json::from_str(&runs[0]).unwrap();
-        assert_eq!(
-            run["spec"],
-            json!({"buildRef": "site", "trigger": "manual"})
-        );
+        let run: BuildRun = serde_json::from_str(&runs[0]).unwrap();
+        assert_eq!(run.spec.build_ref, "site");
+        assert_eq!(run.spec.trigger, Some(Trigger::Manual));
+        assert_eq!(run.spec.revision, None);
         assert!(started.digest.starts_with("sha256:"), "{}", started.digest);
         assert_eq!(
             serde_json::to_value(&started).unwrap(),
             json!({"project": "shop", "service": "site", "digest": started.digest,
-                "buildRun": {"name": run["metadata"]["name"], "namespace": "shop"}})
+                "buildRun": {"name": run.metadata.name, "namespace": "shop"}})
         );
     }
 
@@ -853,14 +873,23 @@ mod tests {
             .collect()
     }
 
+    fn failed(reason: Reason, message: &str) -> BuildRunStatus {
+        BuildRunStatus {
+            phase: Some(Phase::Failed),
+            reason: Some(reason),
+            message: Some(message.to_owned()),
+            completion_time: Some("2026-12-18T00:00:00Z".parse().unwrap()),
+            ..BuildRunStatus::default()
+        }
+    }
+
     #[tokio::test]
     async fn an_upload_to_a_project_without_build_permission_says_who_can_allow_it() {
         let cluster = cluster();
-        with_build(&cluster, &json!({"type": "archive"}));
+        with_build(&cluster, SourceKind::Archive);
         answering(
             &cluster,
-            json!({"phase": "Failed", "reason": "NamespaceNotAllowed", "message": "bind the role",
-                "completionTime": "2026-12-18T00:00:00Z"}),
+            failed(Reason::NamespaceNotAllowed, "bind the role"),
         );
         let timing = Timing {
             wait: Duration::from_millis(200),
@@ -883,11 +912,10 @@ mod tests {
     #[tokio::test]
     async fn a_run_that_cannot_take_the_folder_says_why() {
         let cluster = cluster();
-        with_build(&cluster, &json!({"type": "archive"}));
+        with_build(&cluster, SourceKind::Archive);
         answering(
             &cluster,
-            json!({"phase": "Failed", "reason": "RegistryCredentialsMissing",
-                "message": "no signing key", "completionTime": "2026-12-18T00:00:00Z"}),
+            failed(Reason::RegistryCredentialsMissing, "no signing key"),
         );
         let timing = Timing {
             wait: Duration::from_secs(60),
@@ -904,7 +932,7 @@ mod tests {
     #[tokio::test]
     async fn a_run_list_that_reads_again_is_still_found() {
         let cluster = cluster();
-        with_build(&cluster, &json!({"type": "archive"}));
+        with_build(&cluster, SourceKind::Archive);
         controller(&cluster);
         cluster.update(|s| {
             s.forbidden_in_namespaces
@@ -936,7 +964,7 @@ mod tests {
     #[tokio::test]
     async fn an_existing_service_gets_one_run_for_the_folder() {
         let cluster = cluster();
-        with_build(&cluster, &json!({"type": "archive"}));
+        with_build(&cluster, SourceKind::Archive);
         controller(&cluster);
         cluster.update(|s| {
             s.forbidden_in_namespaces.insert("pods".into());
@@ -959,7 +987,7 @@ mod tests {
         for existing in [false, true] {
             let cluster = cluster();
             if existing {
-                with_build(&cluster, &json!({"type":"archive"}));
+                with_build(&cluster, SourceKind::Archive);
             }
             cluster.update(|s| {
                 s.forbidden_in_namespaces.insert("statefulsets.apps".into());
@@ -981,21 +1009,19 @@ mod tests {
     #[tokio::test]
     async fn an_ambiguous_upload_writes_nothing() {
         let cluster = cluster();
-        with_build(&cluster, &json!({"type":"archive"}));
+        with_build(&cluster, SourceKind::Archive);
         cluster.update(|s| {
             let mut other = s.dynamic[0].clone();
             other.metadata.name = Some("other".into());
             s.dynamic.push(other);
-            s.dynamic[0]
-                .data
-                .pointer_mut("/status")
-                .unwrap()
-                .as_object_mut()
-                .unwrap()
-                .insert(
-                    "lastSuccessfulRun".into(),
-                    json!({"name": "site-0", "image": "example/site:v1@sha256:abc"}),
-                );
+            let mut build: Build = s.dynamic[0].clone().try_parse().unwrap();
+            build.status.get_or_insert_default().last_successful_run = Some(SuccessfulRun {
+                name: "site-0".to_owned(),
+                revision: None,
+                image: Some("example/site:v1@sha256:abc".to_owned()),
+                exposed_ports: Vec::new(),
+            });
+            s.dynamic[0] = dynamic(build);
             let deployment = &mut s.objects.get_mut("shop").unwrap().deployments[0];
             let template = &mut deployment.spec.as_mut().unwrap().template;
             template.spec.as_mut().unwrap().containers[0].image =
@@ -1023,7 +1049,10 @@ mod tests {
         let cluster = cluster();
         with_build(
             &cluster,
-            &json!({"type": "git", "git": {"url": "https://example.com/a/b"}}),
+            serde_json::from_value(
+                json!({"type": "git", "git": {"url": "https://example.com/a/b"}}),
+            )
+            .unwrap(),
         );
         let api = local(&cluster);
         let error = deploy(

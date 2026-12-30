@@ -28,7 +28,7 @@ use zeabur_model::{ObjectReference, Tool};
 use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::phases::BuildRun;
 use zeabur_modules::zeabur_builder::{
-    self, AGENT, AgentBuilder, AgentCredential, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS,
+    self, AGENT, AgentBuilder, AgentCredential, BUILD_RUNS, BUILDS, Build, CLUSTER_BUILDERS,
     ClusterBuilder, ModelAuth, ModelSpec, PlanReport, SecretKeyRef,
 };
 use zeabur_plan::{FILLED_AT_APPLY, Write};
@@ -1023,12 +1023,10 @@ async fn affected(
         .await
         .map_err(|_error| ())?
         .ok_or(())?;
+    let builds: Vec<Build> = zeabur_modules::try_parsed_all(&builds).map_err(|_error| ())?;
     let mut services = BTreeSet::new();
     let mut images = BTreeSet::new();
-    for build in builds
-        .iter()
-        .filter(|b| b.data.pointer("/spec/builderRef").and_then(Value::as_str) == Some(AGENT))
-    {
+    for build in builds.iter().filter(|b| b.spec.builder_ref == AGENT) {
         if let Some(name) = build
             .metadata
             .labels
@@ -1037,16 +1035,12 @@ async fn affected(
         {
             services.insert(name.clone());
         }
-        for image in [
-            build.data.pointer("/spec/output/image"),
-            build.data.pointer("/status/lastSuccessfulRun/image"),
-        ]
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        {
-            images.insert(repository(image));
-        }
+        let output = build.spec.output.as_ref().and_then(|o| o.image.as_deref());
+        let built = build
+            .status
+            .as_ref()
+            .and_then(|s| s.last_successful_run.as_ref()?.image.as_deref());
+        images.extend([output, built].into_iter().flatten().map(repository));
     }
     let mut complete = true;
     if !images.is_empty() {

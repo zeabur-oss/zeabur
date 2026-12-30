@@ -133,6 +133,9 @@ use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::own_terminal::{App, Kubectl, Output, OwnTerminal};
 use zeabur_api::services::response::Sites;
+use zeabur_builder_api::build::{Build, ConditionReason, SourceKind, SuccessfulRun};
+use zeabur_builder_api::build_run::{BuildRun, Phase, Reason, RunSource, Upload};
+use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_core::problem::{Problem, Status};
 use zeabur_http::{Answered, Unanswered};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
@@ -4151,11 +4154,13 @@ fn builder_install(s: &mut State) {
     let (chart, _, namespace) = component_chart("zeabur-builder", "builder");
     s.dynamic.push(chart);
     let daemon = "buildkitd-blog-0";
-    for run in &mut s.dynamic {
-        if run.types.as_ref().is_some_and(|t| t.kind == "BuildRun")
-            && run.metadata.namespace.as_deref() == Some("blog")
-        {
-            set_status(run, "buildkitdInstance", json!(daemon));
+    for object in &mut s.dynamic {
+        let Some(mut run) = parsed::<BuildRun>(object) else {
+            continue;
+        };
+        if run.metadata.namespace.as_deref() == Some("blog") {
+            run.status.get_or_insert_default().buildkitd_instance = Some(daemon.to_owned());
+            *object = from_typed(run);
         }
     }
     let objects = s
@@ -5090,13 +5095,14 @@ fn short_digest(digest: &str, len: usize) -> &str {
     digest.get(7..7 + len).unwrap_or_default()
 }
 
-/// The text at `path` of an object.
-fn text<'a>(object: &'a DynamicObject, path: &str) -> Option<&'a str> {
-    object.data.pointer(path).and_then(Value::as_str)
-}
-
-fn is_kind(object: &DynamicObject, kind: &str) -> bool {
-    object.types.as_ref().is_some_and(|t| t.kind == kind)
+/// The object as a `K`, when it is one.
+fn parsed<K>(object: &DynamicObject) -> Option<K>
+where
+    K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
+{
+    let types = object.types.as_ref()?;
+    (types.kind == K::kind(&()) && types.api_version == K::api_version(&()))
+        .then(|| zeabur_modules::try_parsed(object).expect("a valid object of its kind"))
 }
 
 fn start_builds(s: &mut State, pushed: &Pushed) {
@@ -5104,48 +5110,55 @@ fn start_builds(s: &mut State, pushed: &Pushed) {
     let archives: BTreeSet<_> = s
         .dynamic
         .iter()
-        .filter(|o| is_kind(o, "Build") && text(o, "/spec/source/type") == Some("archive"))
-        .map(|o| (o.metadata.namespace.clone(), o.metadata.name.clone()))
+        .filter_map(parsed::<Build>)
+        .filter(|b| matches!(b.spec.source.kind, SourceKind::Archive))
+        .map(|b| (b.metadata.namespace, b.metadata.name))
         .collect();
-    for run in s.dynamic.iter_mut().filter(|o| is_kind(o, "BuildRun")) {
+    for object in &mut s.dynamic {
+        let Some(mut run) = parsed::<BuildRun>(object) else {
+            continue;
+        };
         let name = run.metadata.name.clone().unwrap_or_default();
         let namespace = run.metadata.namespace.clone().unwrap_or_default();
-        let build = text(run, "/spec/buildRef").unwrap_or_default().to_owned();
-        let phase = text(run, "/status/phase");
-        let waits = text(run, "/spec/revision").is_none()
-            && archives.contains(&(run.metadata.namespace.clone(), Some(build.clone())));
-        if phase.is_some_and(|p| p != "Pending") || (phase.is_some() && !waits) {
+        let build = run.spec.build_ref.clone();
+        let waits = run.spec.revision.is_none()
+            && archives.contains(&(Some(namespace.clone()), Some(build.clone())));
+        let status = run.status.get_or_insert_default();
+        let new = status.phase.is_none();
+        let still_waits = waits && status.phase == Some(Phase::Pending);
+        if !(new || still_waits) {
             continue;
         }
-        if waits && phase.is_none() {
-            let expires = now
-                .checked_add(SignedDuration::from_mins(15))
-                .unwrap_or(now)
-                .to_string();
-            set_status(run, "phase", json!("Pending"));
-            set_status(run, "reason", json!("WaitingForUpload"));
-            set_status(
-                run,
-                "upload",
-                json!({"image": format!("{REGISTRY}/{namespace}/{build}/source:{name}"),
-                    "secretName": format!("{name}-upload"), "expirationTime": expires}),
-            );
+        if waits && new {
+            status.phase = Some(Phase::Pending);
+            status.reason = Some(Reason::WaitingForUpload);
+            status.upload = Some(Upload {
+                image: format!("{REGISTRY}/{namespace}/{build}/source:{name}"),
+                secret_name: format!("{name}-upload"),
+                expiration_time: now
+                    .checked_add(SignedDuration::from_mins(15))
+                    .unwrap_or(now),
+            });
             s.secret_values.insert(
                 format!("{namespace}/{name}-upload"),
                 BTreeMap::from([("token".to_owned(), b"demo-token".to_vec())]),
             );
-            continue;
+        } else {
+            if waits {
+                let Some(revision) = pushed.lock().ok().and_then(|p| p.get(&name).cloned()) else {
+                    continue;
+                };
+                status.source = Some(RunSource {
+                    revision,
+                    git_ref: None,
+                });
+                status.upload = None;
+                status.reason = None;
+            }
+            status.phase = Some(Phase::Building);
+            status.start_time = Some(now);
         }
-        if waits {
-            let Some(digest) = pushed.lock().ok().and_then(|p| p.get(&name).cloned()) else {
-                continue;
-            };
-            set_status(run, "source", json!({"revision": digest}));
-            set_status(run, "upload", Value::Null);
-            set_status(run, "reason", Value::Null);
-        }
-        set_status(run, "phase", json!("Building"));
-        set_status(run, "startTime", json!(now.to_string()));
+        *object = from_typed(run);
     }
     finish_builds(s, now);
 }
@@ -5153,50 +5166,69 @@ fn start_builds(s: &mut State, pushed: &Pushed) {
 /// A run of an uploaded folder that has been building for eight seconds succeeds, and its `Build`
 /// has an image. Runs of a Git commit keep building.
 fn finish_builds(s: &mut State, now: Timestamp) {
-    let mut images = Vec::new();
-    for run in s.dynamic.iter_mut().filter(|o| is_kind(o, "BuildRun")) {
-        let started = text(run, "/status/startTime").and_then(|t| t.parse::<Timestamp>().ok());
-        let digest = text(run, "/status/source/revision")
-            .or_else(|| text(run, "/spec/revision"))
-            .filter(|r| r.starts_with("sha256:") && text(run, "/status/phase") == Some("Building"))
+    let mut finished = Vec::new();
+    for object in &mut s.dynamic {
+        let Some(mut run) = parsed::<BuildRun>(object) else {
+            continue;
+        };
+        let digest = run
+            .revision()
+            .filter(|r| r.starts_with("sha256:"))
             .map(str::to_owned);
-        let late = started.is_some_and(|t| now.duration_since(t) >= SignedDuration::from_secs(8));
-        if let Some(digest) = digest.filter(|_| late) {
-            set_status(run, "phase", json!("Succeeded"));
-            // A run from the fixtures started days ago and took a few minutes.
-            let finished = started
-                .and_then(|t| t.checked_add(SignedDuration::from_secs(215)).ok())
-                .map_or(now, |t| t.min(now));
-            set_status(run, "completionTime", json!(finished.to_string()));
-            set_status(run, "imageDigest", json!(digest));
-            images.push((
-                run.metadata.namespace.clone(),
-                text(run, "/spec/buildRef").map(str::to_owned),
-                run.metadata.name.clone(),
-                digest,
-            ));
-        }
+        let (Some(digest), Some(status)) = (digest, run.status.as_mut()) else {
+            continue;
+        };
+        let Some(started) = status.start_time.filter(|t| {
+            status.phase == Some(Phase::Building)
+                && now.duration_since(*t) >= SignedDuration::from_secs(8)
+        }) else {
+            continue;
+        };
+        status.phase = Some(Phase::Succeeded);
+        // A run from the fixtures started days ago and took a few minutes.
+        status.completion_time = started
+            .checked_add(SignedDuration::from_secs(215))
+            .ok()
+            .map(|t| t.min(now));
+        status.image_digest = Some(digest.clone());
+        *object = from_typed(&run);
+        finished.push((run, digest));
     }
-    for (namespace, build, run, digest) in images {
-        for build in s.dynamic.iter_mut().filter(|o| {
-            is_kind(o, "Build") && o.metadata.name == build && o.metadata.namespace == namespace
-        }) {
-            let repository = text(build, "/spec/output/image").unwrap_or_default();
-            let image = format!("{repository}:{}@{digest}", short_digest(&digest, 7));
-            set_status(build, "source", json!({"revision": digest}));
-            set_status(
-                build,
-                "lastSuccessfulRun",
-                json!({"name": run, "revision": digest, "image": image}),
+    for (run, digest) in finished {
+        for object in &mut s.dynamic {
+            let Some(mut build) = parsed::<Build>(object).filter(|b| {
+                b.metadata.namespace == run.metadata.namespace
+                    && b.metadata.name.as_ref() == Some(&run.spec.build_ref)
+            }) else {
+                continue;
+            };
+            let output = build.spec.output.as_ref().and_then(|o| o.image.as_deref());
+            let image = format!(
+                "{}:{}@{digest}",
+                output.unwrap_or_default(),
+                short_digest(&digest, 7)
             );
-            set_status(
-                build,
-                "conditions",
-                json!([{"type": "SourceReady", "status": "True", "reason": "Archive",
-                        "lastTransitionTime": now.to_string()},
-                    {"type": "Ready", "status": "True", "reason": "Succeeded",
-                        "lastTransitionTime": now.to_string()}]),
-            );
+            let status = build.status.get_or_insert_default();
+            status.source.revision = Some(digest.clone());
+            status.last_successful_run = Some(SuccessfulRun {
+                name: run.metadata.name.clone().unwrap_or_default(),
+                revision: Some(digest.clone()),
+                image: Some(image),
+                exposed_ports: Vec::new(),
+            });
+            let condition = |kind, reason: ConditionReason| Condition {
+                kind,
+                status: ConditionStatus::True,
+                reason: reason.to_string(),
+                message: String::new(),
+                last_transition_time: now,
+                observed_generation: None,
+            };
+            status.conditions = vec![
+                condition(ConditionType::SourceReady, ConditionReason::Archive),
+                condition(ConditionType::Ready, ConditionReason::Succeeded),
+            ];
+            *object = from_typed(build);
         }
     }
 }

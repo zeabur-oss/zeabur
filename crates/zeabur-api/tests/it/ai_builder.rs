@@ -911,7 +911,7 @@ mod tests {
         cluster.update(|s| {
             s.dynamic.push(serde_json::from_value(json!({"apiVersion":"builder.zeabur.com/v1alpha1","kind":"Build",
                 "metadata":{"name":"build-1","namespace":"shop","labels":{"zeabur.com/service":"docs"}},
-                "spec":{"builderRef":"agent","output":{"image":"registry/docs:v1"}}})).unwrap());
+                "spec":{"builderRef":"agent","source":{"type":"archive"},"output":{"image":"registry/docs:v1"}}})).unwrap());
             s.objects.get_mut("shop").unwrap().unreadable.push(zeabur_kube::Unreadable {
                 request: zeabur_core::problem::Denied::new("list", "apps", "deployments", Some("shop"), None),
                 status: Status::new(403, "Forbidden", "denied"),
