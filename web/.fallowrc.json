@@ -72,20 +72,10 @@
           "src/routes/search.test.ts"
         ]
       },
-      // One zone for each page: a page does not import from another one.
-      { "name": "cluster", "patterns": ["src/routes/cluster/**"] },
-      { "name": "database", "patterns": ["src/routes/database/**"] },
-      { "name": "object-storage", "patterns": ["src/routes/object-storage/**"] },
-      { "name": "objects", "patterns": ["src/routes/objects/**"] },
-      { "name": "project", "patterns": ["src/routes/project/**"] },
-      { "name": "service", "patterns": ["src/routes/service/**"] },
-      { "name": "home-page", "patterns": ["src/routes/home*"] },
-      { "name": "settings-page", "patterns": ["src/routes/settings*", "src/routes/account*"] },
-      { "name": "projects-page", "patterns": ["src/routes/projects*"] },
-      { "name": "members-page", "patterns": ["src/routes/members*"] },
-      { "name": "problem-page", "patterns": ["src/routes/problem*"] },
-      { "name": "api-tokens-page", "patterns": ["src/routes/api-tokens*"] },
-      { "name": "connected-apps-page", "patterns": ["src/routes/connected-apps*"] },
+      // A zone for each page folder, so that one does not import from another. The pages that are
+      // files directly in routes/ share a zone.
+      { "name": "page", "autoDiscover": ["src/routes"] },
+      { "name": "top-page", "patterns": ["src/routes/*"] },
       { "name": "app", "patterns": ["src/main.tsx", "src/router.tsx"] },
       { "name": "test-support", "patterns": ["src/test/**"] }
     ],
@@ -120,7 +110,7 @@
         ]
       },
       {
-        "from": "cluster",
+        "from": "page",
         "allow": [
           "route-shared",
           "modules",
@@ -135,172 +125,7 @@
         ]
       },
       {
-        "from": "database",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "object-storage",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "objects",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "project",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "service",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "home-page",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "settings-page",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "projects-page",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "members-page",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "problem-page",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "api-tokens-page",
-        "allow": [
-          "route-shared",
-          "modules",
-          "components",
-          "model",
-          "auth",
-          "session",
-          "api",
-          "lib",
-          "i18n",
-          "stores"
-        ]
-      },
-      {
-        "from": "connected-apps-page",
+        "from": "top-page",
         "allow": [
           "route-shared",
           "modules",
@@ -318,19 +143,8 @@
         "from": "app",
         "allow": [
           "route-shared",
-          "cluster",
-          "database",
-          "object-storage",
-          "objects",
-          "project",
-          "service",
-          "home-page",
-          "settings-page",
-          "projects-page",
-          "members-page",
-          "problem-page",
-          "api-tokens-page",
-          "connected-apps-page",
+          "page",
+          "top-page",
           "modules",
           "components",
           "model",
