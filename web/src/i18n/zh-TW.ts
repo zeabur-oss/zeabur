@@ -2103,6 +2103,7 @@ export const zhTW: Messages = {
   "components.helmNext": "更新和移除時，也請使用原本的安裝方式。",
   "components.howToChange": "修改方式",
   "components.other": "其他設定和 YAML",
+  "components.enterAgain": "關閉頁面後，機密資料和對 YAML 的修改不會保留，請再填一次。",
   "components.otherRefused": "「其他設定和 YAML」裡有不能使用的值，修正後才能繼續。",
   "components.installSteps": "安裝步驟",
   "components.removalSteps": "移除步驟",
