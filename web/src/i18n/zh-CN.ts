@@ -5821,6 +5821,7 @@ export const zhCN: Messages = {
   "trace.unverified": "无法确认是否可连接",
   "browserCheck.checking": "正在从你的浏览器检查…",
   "browserCheck.reachable": "可从你的浏览器访问",
+  "browserCheck.stillReachable": (state: string) => `${state}，但可从你的浏览器访问`,
   "browserCheck.unreachable": "无法从你的浏览器访问",
   "browserCheck.unreachableHint":
     "浏览器不会说明原因。检查域名的 DNS 记录和证书，以及服务有没有响应。",

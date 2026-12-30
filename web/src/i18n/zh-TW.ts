@@ -5836,6 +5836,7 @@ export const zhTW: Messages = {
   "trace.unverified": "無法確認是否可連線",
   "browserCheck.checking": "正在從你的瀏覽器檢查…",
   "browserCheck.reachable": "可從你的瀏覽器連線",
+  "browserCheck.stillReachable": (state: string) => `${state}，但可從你的瀏覽器連線`,
   "browserCheck.unreachable": "無法從你的瀏覽器連線",
   "browserCheck.unreachableHint":
     "瀏覽器不會說明原因。檢查網域的 DNS 紀錄和憑證，以及服務有沒有回應。",

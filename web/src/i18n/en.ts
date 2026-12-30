@@ -6456,6 +6456,7 @@ export const en = {
   "trace.unverified": "Couldn't confirm that it can be reached",
   "browserCheck.checking": "Checking from your browser…",
   "browserCheck.reachable": "Reachable from your browser",
+  "browserCheck.stillReachable": (state: string) => `${state}, but reachable from your browser`,
   "browserCheck.unreachable": "Not reachable from your browser",
   "browserCheck.unreachableHint":
     "The browser doesn't say why. Check the domain's DNS record and its certificate, and whether the service answers.",

@@ -80,11 +80,9 @@ export function useAddressState(route: Route | undefined, name: string, works: b
       ref: browser.ref,
       said: { health: browser.health, text: t(`browserCheck.${browser.state}`) },
     }
-  const words = [
-    addressWords(t, route.state, name),
-    works ? t("browserCheck.reachable") : undefined,
-  ].filter((word) => word !== undefined)
-  return { ref: browser.ref, said: { health: route.health, text: words.join(t("common.dot")) } }
+  const words = addressWords(t, route.state, name)
+  const text = works ? t("browserCheck.stillReachable", words) : words
+  return { ref: browser.ref, said: { health: route.health, text } }
 }
 
 /** Each hop from the address to a ready replica as Zeabur checked it. */
