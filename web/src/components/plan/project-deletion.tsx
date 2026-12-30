@@ -7,7 +7,7 @@ import ArchiveIcon from "~icons/ph/archive"
 import WarningIcon from "~icons/ph/warning"
 
 import { reading, type Schemas } from "@/api/client"
-import { databasesQuery } from "@/api/queries"
+import { databaseBackupsQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CoverageState, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
@@ -153,7 +153,7 @@ export function ProjectDeletion({
 }) {
   const t = useT()
   const backupsRead = reading(useBackups(project))
-  const databasesRead = reading(useQuery(databasesQuery(project)))
+  const databasesRead = reading(useQuery(databaseBackupsQuery(project)))
   const backups = backupsRead.state === "known" ? backupsRead.data : undefined
   const databases = databasesRead.state === "known" ? databasesRead.data.items : []
   const unread = [backupsRead, databasesRead].find((read) => read.state === "failed")

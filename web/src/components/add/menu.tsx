@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import PlusIcon from "~icons/ph/plus"
 
-import { reading, type Reading, type Schemas } from "@/api/client"
+import { noAnswer, reading, shownData, type Reading, type Schemas } from "@/api/client"
 import {
   buildsQuery,
   capabilitiesQuery,
@@ -90,12 +90,13 @@ function useObjectStorageChoice(project: string | undefined) {
 /** The engines the role allows and whose operator is known. */
 function useDatabaseChoices(project: string | undefined) {
   const gate = useGates(project)("changeDatabases")
-  const read = reading(useQuery({ ...databasesQuery(project ?? ""), enabled: !!project }))
+  const query = useQuery({ ...databasesQuery(project ?? ""), enabled: !!project })
+  const read = reading(query)
   return {
     gate,
     choices: gate.open && read.state === "known" ? knownEngines(read.data.operators) : [],
     loading: read.state === "loading",
-    unread: gate.open ? errorIn(read) : undefined,
+    unread: gate.open ? (errorIn(read) ?? noAnswer(shownData(query))) : undefined,
   }
 }
 

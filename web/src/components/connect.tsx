@@ -1,4 +1,4 @@
-import { reading, type Reading } from "@/api/client"
+import { noAnswer, reading, type Reading, type Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState } from "react"
 
@@ -384,7 +384,7 @@ function DatabaseField({
   database,
   onChoose,
 }: {
-  read: Reading<unknown>
+  read: Reading<Schemas.DatabaseList>
   usable: Connectable[]
   unusable: Connectable[]
   database?: Connectable
@@ -393,10 +393,14 @@ function DatabaseField({
   const t = useT()
   if (read.state === "loading") return <LoadingRows label={t("common.loading")} rows={2} />
   if (read.state === "failed") return <Problem error={read.error} />
+  const missing = noAnswer(read.data)
   return (
     <>
+      {missing ? <Problem error={missing} /> : null}
       {usable.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("connect.noDatabases")}</p>
+        missing ? null : (
+          <p className="type-meta text-muted-foreground">{t("connect.noDatabases")}</p>
+        )
       ) : (
         <FormField label={t("connect.database")}>
           <Select

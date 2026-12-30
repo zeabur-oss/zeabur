@@ -4,8 +4,13 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
-import { reading, type Schemas } from "@/api/client"
-import { projectGapsQuery, projectProblemsQuery, projectQuery } from "@/api/queries"
+import { noAnswer, reading, type Schemas } from "@/api/client"
+import {
+  databaseBackupsQuery,
+  projectGapsQuery,
+  projectProblemsQuery,
+  projectQuery,
+} from "@/api/queries"
 import { failingCoverage, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { useVerdicts } from "@/components/browser-check"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
@@ -53,7 +58,14 @@ interface Props {
 
 export function NeedsAttention(props: Props) {
   const backups = reading(useBackups(props.project))
-  const databases = reading(useDatabases(props.project))
+  const listed = useDatabases(props.project).data
+  // Only the backups are read apart, when there is a database that can have some.
+  const databases = reading(
+    useQuery({
+      ...databaseBackupsQuery(props.project),
+      enabled: !!listed?.items.some((database) => !database.unmanaged),
+    }),
+  )
   const failing =
     (backups.state === "known" && failingCoverage(backups.data.coverage).length > 0) ||
     (databases.state === "known" &&
@@ -63,7 +75,7 @@ export function NeedsAttention(props: Props) {
   const t = useT()
   const unread = [
     backups.state === "failed" ? t("cluster.backups") : "",
-    databases.state === "failed" ? t("projectSettings.unreadDatabases") : "",
+    databases.state === "failed" || noAnswer(listed) ? t("projectSettings.unreadDatabases") : "",
   ].filter(Boolean)
   // The disks behind the backups are read only when a backup fails.
   return failing ? (

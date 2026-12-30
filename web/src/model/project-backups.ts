@@ -85,14 +85,19 @@ export function backupRows(source: ProjectBackupsSource): (DatabaseRow | DiskRow
       .map((claim) => diskRow(source.data, disk, claim, volumes.get(claim))),
   )
   // A database Zeabur cannot back up is backed up by its disks, when those are volumes.
-  const listed = new Set(disks.map((row) => (row.disk.kind === "database" ? row.disk.database : 0)))
+  const listed = new Set(
+    disks.flatMap(({ disk }) => (disk.kind === "database" ? [databaseKey(disk.database)] : [])),
+  )
   const databases = source.databases
-    .filter((database) => supported(database) || !listed.has(database))
+    .filter((database) => supported(database) || !listed.has(databaseKey(database)))
     .map((database) => databaseRow(source, database))
   return [...databases, ...disks]
 }
 
 const listed = (offer: Offer | undefined) => (offer ? [offer] : [])
+
+const databaseKey = (database: Pick<Database, "engine" | "provider" | "name">) =>
+  `database/${database.engine}/${database.provider}/${database.name}`
 
 const supported = (database: Database) => !database.unmanaged && !!database.backupAbilities
 
@@ -102,7 +107,7 @@ function databaseRow(source: ProjectBackupsSource, database: Database): Database
   const failing = standing.state === "failing" || standing.state === "stalled"
   return {
     kind: "database",
-    key: `database/${database.engine}/${database.provider}/${database.name}`,
+    key: databaseKey(database),
     database,
     name: database.name,
     restorableTo,

@@ -8,7 +8,7 @@ import PlusIcon from "~icons/ph/plus"
 import StackIcon from "~icons/ph/stack"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
-import { toProblem, reading, type Schemas } from "@/api/client"
+import { noAnswer, toProblem, reading, type Schemas } from "@/api/client"
 import { configMapsQuery, databasesQuery, projectQuery } from "@/api/queries"
 import { ManagedTip, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
@@ -23,7 +23,7 @@ import { serviceLink } from "@/lib/place"
 import { resourceOf } from "@/lib/status"
 import { disconnectChange, disconnection } from "@/model/connect"
 import type { Edge } from "@/model/connections"
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import { quote, type EnvRow, type KeyRef } from "@/model/env-edit"
 import { groupVariables } from "@/model/env-groups"
 import { importedKeys } from "@/model/imported-keys"
@@ -77,7 +77,7 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
   const databases = databasesRead.state === "known" ? databasesRead.data.items : []
   const projectSecrets = useProjectSecrets(project)
   const valueOf = keyValueOf(secrets.states, configMaps)
-  const disconnectNote = (database: Database) =>
+  const disconnectNote = (database: DatabaseSummary) =>
     t(
       "connect.disconnectNote",
       database.name,
@@ -119,7 +119,9 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
     secrets,
     configMaps,
     databases,
-    databasesUnread: databasesRead.state === "failed",
+    databasesUnread:
+      databasesRead.state === "failed" ||
+      (databasesRead.state === "known" && !!noAnswer(databasesRead.data)),
     valueOf,
     editable: !service.provenance.tool,
     change: gates("changeServices"),

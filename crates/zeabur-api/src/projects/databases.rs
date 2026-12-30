@@ -1,10 +1,16 @@
-//! The databases capability in the API: `GET /projects/{p}/databases`.
+//! The databases capability in the API: a project's databases in its document
+//! (`GET /projects/{p}`), and with their backups and restores (`GET /projects/{p}/databases`).
 //!
-//! It lists the database clusters an operator runs in the project (CloudNativePG for PostgreSQL,
-//! the Percona Operator for MongoDB and MongoDB Controllers for Kubernetes for MongoDB, MOCO for
-//! MySQL, mariadb-operator for MariaDB, the Dragonfly Operator for Dragonfly; see
-//! `zeabur_modules::databases`), with their state, where to connect and their backups. Zeabur
-//! does not create the databases of MongoDB Controllers for Kubernetes and edits only their YAML.
+//! The document needs only the operators' own objects ([`list`]), read beside its other kinds; the
+//! pods and claims come from the document's read. An operator's API that fails, or does not answer
+//! within [`WITHIN`], is named in `errors`, so it does not keep the services back.
+//!
+//! `GET /projects/{p}/databases` lists the database clusters an operator runs in the project
+//! (CloudNativePG for PostgreSQL, the Percona Operator for MongoDB and MongoDB Controllers for
+//! Kubernetes for MongoDB, MOCO for MySQL, mariadb-operator for MariaDB, the Dragonfly Operator for
+//! Dragonfly; see `zeabur_modules::databases`), with their state, where to connect and their
+//! backups. Zeabur does not create the databases of MongoDB Controllers for Kubernetes and edits
+//! only their YAML.
 //!
 //! Each provider is data (`zeabur_modules::databases::PROVIDERS`): its database objects, and the
 //! other objects its databases are read with (backups, backup policies, the Jobs MOCO and
@@ -24,19 +30,24 @@
 //! Databases are created, changed and backed up through plans like any other change, and the
 //! writes go with the person's credential.
 
+use std::time::Duration;
+
 use axum::extract::State;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
+use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject, LogOptions};
 use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::group_with;
+use zeabur_model::{PodSummary, Provenance, ServiceStatus};
 use zeabur_modules::database_backups::Current;
 use zeabur_modules::database_standing::{Abilities, standing};
 use zeabur_modules::databases::{
-    Database, DatabaseProvider, Engine, Objects, PROVIDERS, RestoreStage,
+    AppUser, Connection, Database, DatabaseProvider, DatabaseShell, Engine, Objects, PROVIDERS,
+    RestoreStage,
 };
 use zeabur_modules::{Read, databases, mariadb_operator, moco, percona_mongodb};
 
@@ -74,7 +85,7 @@ pub struct DatabaseOperator {
     pub restart: bool,
 }
 
-/// A project's databases.
+/// A project's databases, with their backups and restores.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDatabases {
@@ -86,9 +97,149 @@ pub struct ProjectDatabases {
     pub errors: Vec<Status>,
 }
 
-/// The databases of a project, read as the person, from every database operator this build
-/// knows (CloudNativePG, the Percona Operator for MongoDB, MongoDB Controllers for Kubernetes,
-/// MOCO, mariadb-operator, the Dragonfly Operator).
+/// How long the project document waits for an operator's databases.
+pub(crate) const WITHIN: Duration = Duration::from_secs(3);
+
+/// A database in the project document: what the pages that list it, connect a service to it or
+/// open a terminal in it need. `GET /projects/{project}/databases` adds its backups, its restore
+/// and its settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseSummary {
+    /// The object it is read from.
+    pub origin: zeabur_model::ObjectReference,
+    /// The engine.
+    pub engine: Engine,
+    /// The provider (module id).
+    pub provider: String,
+    /// The object's `apiVersion`.
+    pub api_version: String,
+    /// The API group of `apiVersion`.
+    pub api_group: String,
+    /// The version of `apiVersion`, without its group.
+    pub api_group_version: String,
+    /// The object's kind.
+    pub kind: String,
+    /// The object's plural resource name.
+    pub resource: String,
+    /// Its name.
+    pub name: String,
+    /// The name to show in place of `name`, from the object's display-name annotation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Which tool manages the object, if any.
+    pub provenance: Provenance,
+    /// The group it is listed in, from its labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// How it is, for its status dot and word.
+    pub status: ServiceStatus,
+    /// Members asked for.
+    pub members: i64,
+    /// Members ready.
+    pub ready: i64,
+    /// The member taking writes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    /// The server version, as reported, else from the image tag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The size of each member's volume, as asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage: Option<String>,
+    /// The `StorageClass` of each member's volume, as asked for; absent for the cluster's default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_class: Option<String>,
+    /// The PersistentVolumeClaims it owns, by name; empty when they cannot be read.
+    pub claims: Vec<String>,
+    /// Where and as whom to connect.
+    pub connection: Connection,
+    /// The user a service connects as; absent when the database has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppUser>,
+    /// Where a terminal opens in it, and what runs there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell: Option<DatabaseShell>,
+    /// The pods it owns, by name; empty when they cannot be read.
+    pub pods: Vec<PodSummary>,
+    /// Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
+    /// export it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unmanaged: bool,
+    /// The fields that do not read, or, naming no field, why the object does not read at all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<Status>,
+}
+
+impl From<Database> for DatabaseSummary {
+    fn from(database: Database) -> Self {
+        Self {
+            origin: database.origin,
+            engine: database.engine,
+            provider: database.provider,
+            api_version: database.api_version,
+            api_group: database.api_group,
+            api_group_version: database.api_group_version,
+            kind: database.kind,
+            resource: database.resource,
+            name: database.name,
+            display_name: database.display_name,
+            provenance: database.provenance,
+            group: database.group,
+            status: database.state.status(),
+            members: database.members,
+            ready: database.ready,
+            primary: database.primary,
+            version: database.version,
+            storage: database.storage,
+            storage_class: database.storage_class,
+            claims: database.claims,
+            connection: database.connection,
+            app: database.app,
+            shell: database.shell,
+            pods: database.pods,
+            unmanaged: database.unmanaged,
+            errors: database.errors,
+        }
+    }
+}
+
+/// The databases in a project document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseList {
+    /// One per operator this build knows. `backupsError` says nothing here: no backup is read.
+    pub operators: Vec<DatabaseOperator>,
+    /// The databases, by engine, then name.
+    pub items: Vec<DatabaseSummary>,
+    /// What could not be read.
+    pub errors: Vec<Status>,
+}
+
+impl DatabaseList {
+    /// `found`, with the pods and claims among `snapshot`'s that each database owns.
+    pub(crate) fn new(found: Found, snapshot: &Snapshot) -> Self {
+        let Found {
+            operators,
+            mut items,
+            errors,
+            ..
+        } = found;
+        if !items.is_empty() {
+            add_members(&mut items, &Members::of_project(snapshot));
+            sort(&mut items);
+        }
+        Self {
+            operators,
+            items: items.into_iter().map(DatabaseSummary::from).collect(),
+            errors,
+        }
+    }
+}
+
+/// The databases of a project with their backups and restores, read as the person, from every
+/// database operator this build knows (CloudNativePG, the Percona Operator for MongoDB, MongoDB
+/// Controllers for Kubernetes, MOCO, mariadb-operator, the Dragonfly Operator).
 #[utoipa::path(get, path = "/api/v1/projects/{project}/databases", tag = "projects",
     operation_id = "getProjectDatabases",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -148,13 +299,10 @@ pub(crate) async fn read(
     }
     if !items.is_empty() {
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
-        for database in &mut items {
-            add_members(database, &members);
-            database.shell = Some(database.terminal());
-        }
+        add_members(&mut items, &members);
         explain_mysql_restores(cluster, project, &mut items, &members).await;
     }
-    items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));
+    sort(&mut items);
     Ok(ProjectDatabases {
         operators,
         items,
@@ -167,7 +315,7 @@ async fn explain_mysql_restores(
     cluster: &dyn Cluster,
     project: &str,
     items: &mut [Database],
-    members: &Members,
+    members: &Members<'_>,
 ) {
     let failed = items.iter_mut().filter(|db| {
         db.engine == Engine::Mysql
@@ -251,14 +399,14 @@ pub(crate) async fn read_found(
             .map(|provider| read_one(cluster, &provider.clusters, project)),
     )
     .await;
-    let mut found = Vec::new();
+    let mut listed = Vec::new();
     for (provider, read) in providers.into_iter().zip(reads) {
         let (clusters, refused) = read?;
         unreadable.extend(refused);
-        found.push((provider, clusters));
+        listed.push((provider, clusters));
     }
     let mut needed: Vec<&Read> = Vec::new();
-    for read in found
+    for read in listed
         .iter()
         .filter(|(_, clusters)| clusters.as_ref().is_ok_and(|c| !c.is_empty()))
         .flat_map(|(provider, _)| provider.with)
@@ -282,19 +430,77 @@ pub(crate) async fn read_found(
         };
         with_errors.push((*read, error));
     }
+    Ok(found(
+        catalogue,
+        project,
+        listed,
+        &with,
+        &with_errors,
+        unreadable,
+    ))
+}
 
-    let changed_at = found
+/// The databases of every operator, without their backups, read as the person. A read that fails
+/// or takes longer than [`WITHIN`] is an error of its operator.
+pub(crate) async fn list(
+    cluster: &dyn Cluster,
+    catalogue: &[zeabur_catalog::Component],
+    project: &str,
+) -> Found {
+    let reads = join_all(PROVIDERS.iter().map(|provider| async move {
+        let read = &provider.clusters;
+        let failed = |status| {
+            let request = read.resource().listed_in(Some(project));
+            let status = crate::views::refused(request, status);
+            (Err(status.clone()), vec![status])
+        };
+        let answer = tokio::time::timeout(WITHIN, read_one(cluster, read, project)).await;
+        let (clusters, errors) = match answer {
+            Ok(Ok(read)) => read,
+            Ok(Err(error)) => failed(crate::views::status_of(error)),
+            Err(_elapsed) => failed(Status::from_code(
+                504,
+                format!(
+                    "{} did not answer within {} seconds.",
+                    read.group,
+                    WITHIN.as_secs()
+                ),
+            )),
+        };
+        ((provider, clusters), errors)
+    }))
+    .await;
+    let (listed, errors): (Vec<_>, Vec<_>) = reads.into_iter().unzip();
+    let errors = errors.into_iter().flatten().collect();
+    found(catalogue, project, listed, &Objects::default(), &[], errors)
+}
+
+/// What `listed`, each operator's objects or why there are none, and the objects read `with` them
+/// say about the databases.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
+fn found(
+    catalogue: &[zeabur_catalog::Component],
+    project: &str,
+    listed: Vec<(&DatabaseProvider, Result<Vec<DynamicObject>, Status>)>,
+    with: &Objects,
+    with_errors: &[(Read, Option<Status>)],
+    errors: Vec<Status>,
+) -> Found {
+    let changed_at = listed
         .iter()
         .flat_map(|(_, clusters)| clusters.iter().flatten())
         .filter_map(|c| zeabur_timeline::last_change(&c.metadata))
         .max();
     let mut items = Vec::new();
     let mut operators = Vec::new();
-    for (provider, clusters) in found {
+    for (provider, clusters) in listed {
         let (error, backups_error) = match clusters {
             Ok(clusters) => {
                 items.extend(clusters.iter().map(|c| {
-                    let mut database = (provider.database)(project, c, &with)
+                    let mut database = (provider.database)(project, c, with)
                         .unwrap_or_else(|error| Database::unreadable(provider, project, c, &error));
                     if let Some(copy) = &mut database.restored
                         && copy.stage == RestoreStage::Unknown
@@ -330,12 +536,12 @@ pub(crate) async fn read_found(
             restart: provider.restart,
         });
     }
-    Ok(Found {
+    Found {
         operators,
         items,
         changed_at,
-        errors: unreadable,
-    })
+        errors,
+    }
 }
 
 /// The objects `read` lists in `project`, or why not, with the read it was refused.
@@ -355,8 +561,20 @@ async fn read_one(
     Ok((objects, unreadable))
 }
 
+fn sort(items: &mut [Database]) {
+    items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));
+}
+
+/// Gives each database the pods and claims it owns, and where its terminal opens.
+fn add_members(items: &mut [Database], members: &Members<'_>) {
+    for database in items {
+        add_members_of(database, members);
+        database.shell = Some(database.terminal());
+    }
+}
+
 /// Gives a database the pods and claims it owns, and Dragonfly its master.
-fn add_members(database: &mut Database, members: &Members) {
+fn add_members_of(database: &mut Database, members: &Members<'_>) {
     (database.pods, database.claims) = members.of(&database.object);
     // The Dragonfly Operator names its master only with a pod label.
     if database.engine == Engine::Dragonfly {

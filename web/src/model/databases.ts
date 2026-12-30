@@ -38,6 +38,9 @@ import { asRegarding } from "@/model/service"
 import { joinWords } from "@/lib/shell-words"
 import { unreadAsWhole } from "@/lib/status"
 
+/** A database as the project's document has it. */
+export type DatabaseSummary = Schemas.DatabaseSummary
+/** A database with its backups, its restore and its settings. */
 export type Database = Schemas.Database
 export type Engine = Schemas.DatabaseEngine
 type Change = Schemas.Change
@@ -687,7 +690,7 @@ export function databaseAddress(database: Database): ObjectAddress {
   }
 }
 
-export const databaseRef = ({ apiGroup, kind, name }: Database): Ref => ({
+export const databaseRef = ({ apiGroup, kind, name }: DatabaseSummary): Ref => ({
   group: apiGroup,
   kind,
   name,

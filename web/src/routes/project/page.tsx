@@ -4,21 +4,21 @@ import { useState } from "react"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import TreeStructureIcon from "~icons/ph/tree-structure"
 
-import { reading, type Reading, type Schemas } from "@/api/client"
+import { noAnswer, type Schemas } from "@/api/client"
 import { projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"
 import { OutsideEmpty, OutsideNotice } from "@/components/outside-notice"
 import { Freshness } from "@/components/freshness"
-import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
-import { BuildWarning, refusedAmong, RefusedKinds, UnreadKinds } from "@/components/refused"
+import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { useT } from "@/i18n"
+import { isRefused } from "@/lib/status"
 import { useHistoryIndex, useLocationText } from "@/lib/history"
 import { PHONE } from "@/lib/media"
 import { useOutside, useProjectSummary } from "@/lib/project-name"
@@ -62,39 +62,36 @@ function mapCanvas(broken: boolean): [number, number] {
 
 /**
  * The map when it can be read fitted to the screen, else the list. The view chosen last in this
- * project stands only where the map is readable; `?view` always does. Decided once the databases,
- * which the map also draws, have loaded.
+ * project stands only where the map is readable; `?view` always does. Decided once.
  */
 function useView(project: string, data: Project): ProjectView {
   const search = route.useSearch()
-  const databases = useDatabases(project)
+  const databases = useProjectDatabases(project)
   const whole = useQuery(projectQuery(project)).data ?? data
-  const [decided, setDecided] = useState<ProjectView>()
-  const decide = (): ProjectView => {
+  const [decided] = useState((): ProjectView => {
     if (window.matchMedia(PHONE).matches) return "list"
     const broken = data.services.some((s) => needsAttention(statusOf(s)))
-    const laid = mapLayout(data, whole, databases.data?.items ?? [])
+    const laid = mapLayout(data, whole, databases)
     if (!mapReadable(laid, ...mapCanvas(broken))) return "list"
     return projectView.get(project) ?? "map"
-  }
-  const initial = decided ?? decide()
-  if (decided === undefined && !databases.isPending) setDecided(initial)
-  return search.view ?? initial
+  })
+  return search.view ?? decided
 }
 
-/** What the page shows. Without a service, whether the project is `empty` is known only once its
- * databases are, and until then there is no view. */
+const noDatabases: Pick<Schemas.DatabaseList, "items" | "errors"> = { items: [], errors: [] }
+
+/** What the page shows. A project with nothing in it has no view, and is `empty` when all of it was
+ * read. */
 function useShown(project: string, data: Project, unreadable: Schemas.Status[]) {
   const view = useView(project, data)
-  const databases = reading(useDatabases(project))
+  const { items, errors } = useDatabases(project).data ?? noDatabases
   const refused = refusedAmong(unreadable, refusedPlaces.services)
   const bare = data.services.length === 0 && refused.length === 0
-  const none = databases.state === "known" && databases.data.items.length === 0
-  const hidden = bare && (none || databases.state !== "known")
+  const none = bare && items.length === 0
   return {
-    databases,
-    empty: bare && none && databases.data.errors.length === 0,
-    view: hidden ? undefined : view,
+    unread: errors,
+    empty: none && errors.length === 0,
+    view: none ? undefined : view,
   }
 }
 
@@ -107,7 +104,7 @@ function ProjectBody({
   data: Project
   unreadable: Schemas.Status[]
 }) {
-  const { databases, empty, view } = useShown(project, data, unreadable)
+  const { unread, empty, view } = useShown(project, data, unreadable)
   const outside = useOutside(project)
   return (
     <>
@@ -118,7 +115,7 @@ function ProjectBody({
         </PageColumn>
       ) : null}
       <BuildWarning errors={unreadable} />
-      <DatabasesUnread read={databases} bare={!view} />
+      <DatabasesUnread errors={unread} bare={!view} />
       {empty ? <NoServices project={project} /> : null}
       <PodAlerts project={project}>
         {view === "map" ? (
@@ -131,29 +128,16 @@ function ProjectBody({
   )
 }
 
-/** That the databases are not known: `bare` when the page has nothing else to show meanwhile. */
-function DatabasesUnread({
-  read,
-  bare,
-}: {
-  read: Reading<Schemas.ProjectDatabases>
-  bare: boolean
-}) {
-  const t = useT()
-  if (read.state === "failed")
-    return (
-      <PageColumn className="mb-4">
-        <Problem error={read.error} />
-      </PageColumn>
-    )
-  if (!bare || (read.state === "known" && !read.data.errors.length)) return null
+/** Why some databases are not known. A refusal is said only when the page is `bare`, without
+ * anything else to show. */
+function DatabasesUnread({ errors, bare }: { errors: Schemas.Status[]; bare: boolean }) {
+  const failure = noAnswer({ errors })
+  const refused = bare ? errors.filter(isRefused) : []
+  if (!failure && !refused.length) return null
   return (
-    <PageColumn>
-      {read.state === "known" ? (
-        <UnreadKinds errors={read.data.errors} />
-      ) : (
-        <LoadingRows label={t("common.loading")} rows={4} />
-      )}
+    <PageColumn className="mb-4">
+      {failure ? <Problem error={failure} /> : null}
+      <RefusedKinds errors={refused} line />
     </PageColumn>
   )
 }

@@ -155,6 +155,21 @@ const isDenial = (error: unknown): boolean =>
   (error.status === 403 || error.status === 404) &&
   error.problem.type !== "about:blank"
 
+/** Why some of a list is not known: a part of the read got no answer. A refusal is an answer. */
+export function noAnswer(read: { errors: Zeabur.Status[] } | undefined): Error | undefined {
+  const status = read?.errors.find((e) => e.code >= 500)
+  if (!status) return undefined
+  return new ApiError(status.code, {
+    type: "/problems/cluster-error",
+    kind: "cluster-error",
+    title: "The cluster couldn't complete the request",
+    status: status.code,
+    detail: status.message,
+    fix: "",
+    kubernetes: status,
+  })
+}
+
 /** What a read has to show, for a part that says elsewhere why it is missing. */
 export const shownData = <T>(query: Read<T>): T | undefined => {
   const read = reading(query)

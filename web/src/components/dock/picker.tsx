@@ -5,7 +5,7 @@ import HardDrivesIcon from "~icons/ph/hard-drives"
 import StackIcon from "~icons/ph/stack"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
-import { unreadWhy, isUnread, type Schemas } from "@/api/client"
+import { noAnswer, unreadWhy, isUnread, type Schemas } from "@/api/client"
 import { databasesQuery, nodesQuery, projectQuery } from "@/api/queries"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods, useTools } from "@/components/dock/tabs"
@@ -124,9 +124,9 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
         />
       ) : null}
       <PlacePanel>
-        {[view, databases]
-          .map(unreadWhy)
-          .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
+        {[unreadWhy(view), noAnswer(databases.data)].map((error, i) =>
+          error ? <Problem key={i} error={error} /> : null,
+        )}
         {choice || view.data ? (
           <Chosen project={project} choice={choice} tools={tools} errors={view.data?.errors} />
         ) : null}

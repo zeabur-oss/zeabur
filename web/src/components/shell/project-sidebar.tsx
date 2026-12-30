@@ -44,7 +44,7 @@ import {
 import { useOutside, useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
-import { databaseRef, dbWord, type Database } from "@/model/databases"
+import { databaseRef, dbWord, type DatabaseSummary } from "@/model/databases"
 import { storeRef } from "@/model/object-storage"
 import { projectTitle } from "@/model/project"
 import {
@@ -269,8 +269,6 @@ const listedOf = (data?: Project) =>
       }
     : { roots: [], services: [] }
 
-// The databases are read on their own: a person may list them when the project document is
-// refused.
 function Services({ project, data }: { project: string; data?: Project }) {
   const t = useT()
   const databases = reading(useQuery(databasesQuery(project)))
@@ -301,7 +299,7 @@ function ServiceGroups({ project, groups }: { project: string; groups: ListedGro
   const isRoot = (ref: Ref) => place.root !== undefined && sameRef(place.root, ref)
   const isCurrent = (service: Service) =>
     (!place.entry && place.service === serviceId(service)) || isRoot(workloadRef(service))
-  const isDatabase = (database: Database) =>
+  const isDatabase = (database: DatabaseSummary) =>
     place.database === `${databaseKind(database)}/${database.name}` || isRoot(databaseRef(database))
   const holds = ({ root, database }: Listed) =>
     database

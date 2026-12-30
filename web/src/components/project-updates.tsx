@@ -2,13 +2,11 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 
 import {
-  POLL,
-  changedRecently,
-  databasesQuery,
+  databaseBackupsQuery,
   objectStorageQuery,
   projectQuery,
+  pace,
   refreshFollowers,
-  soon,
   starting,
 } from "@/api/queries"
 import { useProjectSummary } from "@/lib/project-name"
@@ -24,19 +22,13 @@ export function ProjectUpdates({ project }: { project: string }) {
 }
 
 function Updates({ project }: { project: string }) {
-  // What moves after a change counts from that change.
-  const pace: typeof soon = (query, moves, errors) =>
-    changedRecently(project) ? soon(query, false, errors) || POLL : soon(query, moves, errors)
-  // Databases and object stores start before the project has a workload of theirs.
-  const databases = useQuery({
-    ...databasesQuery(project),
-    refetchInterval: (query) =>
-      pace(query, starting(query.state.data?.items), query.state.data?.errors),
-  }).data
+  // Read by the pages that show backups; what it says of them moves the rest too.
+  const databases = useQuery({ ...databaseBackupsQuery(project), enabled: false }).data
+  // Object stores start before the project has a workload of theirs.
   const stores = useQuery({
     ...objectStorageQuery(project),
     refetchInterval: (query) =>
-      pace(query, starting(query.state.data?.items), query.state.data?.errors),
+      pace(project, query, starting(query.state.data?.items), query.state.data?.errors),
   }).data
   const started = starting(databases?.items) || starting(stores?.items)
   const document = useQuery({
@@ -44,7 +36,10 @@ function Updates({ project }: { project: string }) {
     select: undefined,
     refetchOnWindowFocus: "always",
     refetchInterval: (query) =>
-      pace(query, started || query.state.data?.inProgress, query.state.data?.errors),
+      pace(project, query, started || query.state.data?.inProgress, [
+        ...(query.state.data?.errors ?? []),
+        ...(query.state.data?.databases.errors ?? []),
+      ]),
   }).data
   const visible = usePageVisible()
 
