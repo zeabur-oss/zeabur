@@ -201,14 +201,14 @@ mod tests {
         };
         assert_eq!(
             operations.get(2),
-            Some(&json!({"op": "test", "path": "/metadata/annotations", "value": {}}))
+            Some(&zeabur_plan::json::test("/metadata/annotations", json!({})))
         );
         assert_eq!(
             operations.get(3),
-            Some(
-                &json!({"op": "add", "path": "/metadata/annotations/reloader.stakater.com~1auto",
-                   "value": "true"})
-            )
+            Some(&zeabur_plan::json::add(
+                "/metadata/annotations/reloader.stakater.com~1auto",
+                json!("true")
+            ))
         );
         let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
         assert_eq!(project["services"][0]["configReload"]["auto"], true);

@@ -35,6 +35,7 @@ utoipa.workspace = true
 
 [dev-dependencies]
 regex.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [features]
 # `api::fixture`, the catalog the tests read, for the tests of other crates.

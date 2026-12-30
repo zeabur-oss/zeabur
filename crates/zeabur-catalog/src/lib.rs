@@ -20,7 +20,6 @@ pub mod api;
 pub mod cluster;
 pub mod install;
 pub mod installed;
-mod kube_version;
 pub mod measured;
 pub mod readme;
 pub mod templates;
@@ -197,7 +196,8 @@ fn install(components: &[Component], facts: &ClusterFacts) -> Option<ComponentRe
         .iter()
         .filter(|c| {
             distribution.is_none_or(|d| c.distributions.iter().any(|x| x == d))
-                && kube_version::admits(&c.kube_version, &facts.version).unwrap_or(false)
+                && zeabur_catalog_engine::kube_version::admits(&c.kube_version, &facts.version)
+                    .unwrap_or(false)
         })
         .min_by(|a, b| a.id.cmp(&b.id))
         .map(ComponentRef::from)

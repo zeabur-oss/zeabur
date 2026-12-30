@@ -417,11 +417,14 @@ mod tests {
         let version = read.metadata.resource_version.clone().unwrap();
         let patch = WriteRequest {
             target: configmap(&sandbox, "app"),
-            body: WriteBody::JsonPatch(json!([
-                {"op": "test", "path": "/metadata/resourceVersion", "value": version},
-                {"op": "test", "path": "/data/a", "value": "1"},
-                {"op": "replace", "path": "/data/a", "value": "10"}
-            ])),
+            body: WriteBody::JsonPatch(
+                serde_json::from_value(json!([
+                    {"op": "test", "path": "/metadata/resourceVersion", "value": version},
+                    {"op": "test", "path": "/data/a", "value": "1"},
+                    {"op": "replace", "path": "/data/a", "value": "10"}
+                ]))
+                .unwrap(),
+            ),
             dry_run: false,
         };
         sandbox.user().write(&patch).await.expect("patch");
@@ -534,11 +537,14 @@ mod tests {
             .expect("create the Secret");
         let patch = |dry_run| WriteRequest {
             target: target.clone(),
-            body: WriteBody::JsonPatch(json!([
-                {"op": "test", "path": "/metadata/resourceVersion",
-                 "value": created.resource_version.clone().unwrap()},
-                {"op": "add", "path": "/stringData", "value": {"password": "hunter2-value"}}
-            ])),
+            body: WriteBody::JsonPatch(
+                serde_json::from_value(json!([
+                    {"op": "test", "path": "/metadata/resourceVersion",
+                     "value": created.resource_version.clone().unwrap()},
+                    {"op": "add", "path": "/stringData", "value": {"password": "hunter2-value"}}
+                ]))
+                .unwrap(),
+            ),
             dry_run,
         };
 

@@ -38,6 +38,7 @@
 use std::collections::BTreeMap;
 
 use base64::Engine as _;
+use json_patch::PatchOperation;
 use k8s_openapi::api::core::v1::{
     Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, PodSpec, Probe,
     ResourceRequirements, Volume, VolumeMount, VolumeResourceRequirements,
@@ -1154,13 +1155,10 @@ impl<'a> Planner<'a> {
             ));
         }
         let changes_keys = operations.iter().flatten().any(|operation| {
-            let path = operation
-                .get("path")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            ["/data", "/stringData", "/binaryData"]
-                .iter()
-                .any(|field| path == *field || path.starts_with(&format!("{field}/")))
+            let field = operation.path().tokens().next();
+            field.is_some_and(|field| {
+                ["data", "stringData", "binaryData"].contains(&&*field.decoded())
+            })
         });
         for operation in operations {
             self.patch(index, operation)?;
@@ -1224,11 +1222,7 @@ fn object_of(yaml: &str) -> Result<Value, PlanError> {
 /// `data` [k8s-secret]. A value that is not UTF-8 text stays in `data`.
 ///
 /// [k8s-secret]: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/secret-v1/
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-fn as_string_data(operations: &mut [Vec<Value>]) {
+fn as_string_data(operations: &mut [Vec<PatchOperation>]) {
     let mut string_data = Map::new();
     let mut first = None;
     for (at, operation) in operations.iter_mut().enumerate() {
@@ -1252,22 +1246,25 @@ fn as_string_data(operations: &mut [Vec<Value>]) {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn without_text_values(patch: Value, string_data: &mut Map<String, Value>) -> Option<Value> {
-    use json_patch::{AddOperation, PatchOperation, ReplaceOperation};
-    let (pointer, value) = match serde_json::from_value(patch.clone()) {
-        Ok(
-            PatchOperation::Add(AddOperation { path, value })
-            | PatchOperation::Replace(ReplaceOperation { path, value }),
-        ) => (path.to_string(), value),
+fn without_text_values(
+    patch: PatchOperation,
+    string_data: &mut Map<String, Value>,
+) -> Option<PatchOperation> {
+    use json_patch::{AddOperation, ReplaceOperation};
+    let (PatchOperation::Add(AddOperation { path: at, value })
+    | PatchOperation::Replace(ReplaceOperation { path: at, value })) = patch.clone()
+    else {
+        return Some(patch);
+    };
+    let tokens: Vec<_> = at.tokens().collect();
+    let key = match tokens.as_slice() {
+        [map] if map.encoded() == "data" => None,
+        [map, key] if map.encoded() == "data" => Some(key.decoded().into_owned()),
         _ => return Some(patch),
     };
-    let key = pointer
-        .strip_prefix("/data/")
-        .filter(|key| !key.contains('/'))
-        .map(|key| key.replace("~1", "/").replace("~0", "~"));
     let mut values = match (&key, value) {
         (Some(key), value) => Map::from_iter([(key.clone(), value)]),
-        (None, Value::Object(values)) if pointer == "/data" => values,
+        (None, Value::Object(values)) => values,
         _ => return Some(patch),
     };
     values.retain(|key, value| {

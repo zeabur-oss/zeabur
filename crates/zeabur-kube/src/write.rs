@@ -33,6 +33,7 @@
 //! [k8s-ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/
 //! [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#background-deletion
 
+use json_patch::PatchOperation;
 use kube::api::{DynamicObject, Patch, PatchParams};
 use kube::core::Request;
 
@@ -281,15 +282,10 @@ fn built(request: &WriteRequest) -> Result<http::Request<Vec<u8>>, ClusterError>
     }
 }
 
-/// The operations of a plan as kube's JSON Patch.
-///
-/// Edge: the operations are a JSON Patch, whose values are JSON of any shape.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the operations are a JSON Patch, whose values are JSON of any shape"
-)]
-fn json_patch(operations: &serde_json::Value) -> Result<Patch<()>, ClusterError> {
-    serde_json::from_value(operations.clone())
+/// The operations as kube's JSON Patch: kube has its own, older version of the type.
+fn json_patch(operations: &[PatchOperation]) -> Result<Patch<()>, ClusterError> {
+    serde_json::to_value(operations)
+        .and_then(serde_json::from_value)
         .map(Patch::Json)
         .map_err(|e| ClusterError::Decode(e.to_string()))
 }

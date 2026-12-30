@@ -444,18 +444,17 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(applied["applied"][0]["resourceVersion"], "42");
-        let (writes, dry_runs) = cluster.inspect(|s| (s.writes.clone(), s.dry_runs)).unwrap();
-        assert_eq!(dry_runs, 2, "the plan and the apply each dry-run the write");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         assert_eq!(writes.len(), 1);
         let WriteBody::JsonPatch(operations) = &writes[0].body else {
             panic!("an env change is a JSON Patch");
         };
-        let (uid, reviewed) = operations.as_array().unwrap().split_first().unwrap();
-        assert_eq!(uid["value"], object["write"]["uid"]);
+        let (uid, reviewed) = operations.split_first().unwrap();
+        assert_eq!(json!(uid)["value"], object["write"]["uid"]);
         assert_eq!(json!(reviewed), object["write"]["operations"]);
         assert_eq!(
             reviewed[0],
-            json!({"op": "test", "path": "/metadata/resourceVersion", "value": "41"})
+            zeabur_plan::json::test("/metadata/resourceVersion", json!("41"))
         );
     }
 
@@ -1557,11 +1556,7 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        let (writes, dry_runs) = cluster.inspect(|s| (s.writes.clone(), s.dry_runs)).unwrap();
-        assert_eq!(
-            dry_runs, 4,
-            "the creation and the deletion are each dry-run at their plan and their apply"
-        );
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let WriteBody::Delete(preconditions) = &writes[1].body else {
             panic!("an undo of a creation is a deletion: {writes:?}");
         };

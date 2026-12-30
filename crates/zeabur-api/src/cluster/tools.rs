@@ -81,7 +81,7 @@ struct Computed {
 impl Computed {
     /// The pod's creation; none when a running pod is used.
     fn writes(&self) -> Vec<ClusterWrite> {
-        let Some(Write::Create { body }) = self.plan.objects.first().map(|o| &o.write) else {
+        let Some(Write::Create { body, .. }) = self.plan.objects.first().map(|o| &o.write) else {
             return Vec::new();
         };
         let target = WriteTarget {
@@ -91,7 +91,7 @@ impl Computed {
             namespace: self.namespace.clone(),
             name: self.pod.clone(),
         };
-        vec![ClusterWrite::create(target, body.clone(), body)]
+        vec![ClusterWrite::create(target, body.clone())]
     }
 }
 
@@ -181,9 +181,11 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Credential(handoff): Credential,
 ) -> Result<Json<ClusterToolsPlan>, ApiError> {
-    let (_, computed) = computed(&state, cluster.as_ref(), handoff).await?;
+    let (zeabur, computed) = computed(&state, cluster.as_ref(), handoff).await?;
+    let mut writes = computed.writes();
+    crate::writes::review(zeabur.as_ref(), &mut writes).await?;
     Ok(Json(ClusterToolsPlan {
-        writes: computed.writes(),
+        writes,
         namespace: computed.namespace,
         pod: computed.pod,
         warnings: computed.plan.warnings,
@@ -191,8 +193,8 @@ pub(crate) async fn plan(
 }
 
 /// Starts the person's cluster tools pod, or uses the one that still runs: the plan is worked
-/// out again from the request, after the same check, and Zeabur's own service account dry-runs
-/// the pod, then creates it.
+/// out again from the request, after the same check, and Zeabur's own service account creates the
+/// pod.
 #[utoipa::path(post, path = "/api/v1/cluster/tools/apply", tag = "cluster",
     operation_id = "applyClusterTools",
     responses((status = 200, body = ClusterToolsApplied),

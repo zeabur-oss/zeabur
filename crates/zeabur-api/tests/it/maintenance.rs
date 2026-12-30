@@ -2,7 +2,7 @@
 //! counts per node, against an in-memory cluster.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use axum::http::StatusCode;
@@ -44,7 +44,7 @@ mod tests {
         .unwrap()
     }
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         MemoryCluster::new(State {
             identity: Identity {
                 username: "alice".to_owned(),
@@ -757,16 +757,15 @@ mod tests {
             s.forbidden_writes.insert("Node/vps-3".to_owned());
         });
         let app = app(&cluster);
-        let planned = plan(&app, "cordon").await;
         let (status, body) = send(
             &app,
             "POST",
-            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&applied(&planned)),
+            "/api/v1/cluster/nodes/vps-3/maintenance/plan",
+            Some(&json!({"action": "cordon"})),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        assert!(!unschedulable(&cluster));
+        assert_eq!(body["denied"]["resource"], "nodes", "{body}");
     }
 
     #[tokio::test]
@@ -793,12 +792,12 @@ mod tests {
         assert_eq!(taken(&seen), [Feature::NodeMaintenance]);
 
         let refused = self::cluster();
-        refused.update(|s| {
-            s.forbidden_writes.insert("Node/vps-3".to_owned());
-        });
         let (used, seen) = recorder();
         let app = TestApi::new(&refused).with_used(used).router();
         let planned = plan(&app, "cordon").await;
+        refused.update(|s| {
+            s.forbidden_writes.insert("Node/vps-3".to_owned());
+        });
         let (status, _) = send(
             &app,
             "POST",

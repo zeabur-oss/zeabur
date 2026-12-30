@@ -4,7 +4,7 @@
 //! on the capabilities list only when Zeabur installed it; otherwise this page updates them.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -18,7 +18,7 @@ mod tests {
     const HOOK: &str = "https://hooks.slack.com/services/T0/B0/very-secret";
     const BASE: &str = "/api/v1/projects/shop/notifications";
 
-    fn alerting() -> MemoryCluster {
+    pub(crate) fn alerting() -> MemoryCluster {
         MemoryCluster::new(State {
             served: vec![
                 ServedResource::readable(
@@ -65,7 +65,7 @@ mod tests {
             .collect()
     }
 
-    fn add() -> Value {
+    pub(crate) fn add() -> Value {
         json!({"op": "add", "name": "ops", "events": ["out-of-memory", "crash-loop"],
                "settings": {"type": "slack", "webhookUrl": HOOK}})
     }

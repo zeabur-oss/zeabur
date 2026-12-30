@@ -75,10 +75,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use tokio::time::Instant;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{
@@ -1394,8 +1396,8 @@ pub(super) async fn component_settings(
         .ok_or_else(unknown)?;
     let place = write.place.as_ref().ok_or_else(unknown)?;
     let at = target(&place.resource, place.namespace.as_deref(), &place.name);
-    let before = read(cluster, &at).await?.map(|object| json!(object));
-    let after = json!(write.object);
+    let body = json!(write.object);
+    let field_manager = zeabur_plan::FieldManager::Settings;
     Ok(Some(ClusterWrite::new(
         WriteTarget {
             api_version: at.api_version,
@@ -1404,14 +1406,19 @@ pub(super) async fn component_settings(
             namespace: at.namespace,
             name: at.name,
         },
-        zeabur_plan::Write::Apply {
-            uid: write.object.metadata.uid.clone(),
-            body: after.clone(),
-            field_manager: zeabur_plan::FieldManager::Settings,
-            take: Vec::new(),
+        match write.object.metadata.uid.clone() {
+            // Settings someone made since the plan are not overwritten.
+            None => zeabur_plan::Write::Create {
+                body,
+                field_manager: Some(field_manager),
+            },
+            uid => zeabur_plan::Write::Apply {
+                uid,
+                body,
+                field_manager,
+                take: Vec::new(),
+            },
         },
-        before.as_ref(),
-        Some(&after),
     )))
 }
 
@@ -2203,6 +2210,10 @@ fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
     ApiError::from(to_zeabur(error).into_problem(what))
 }
 
+/// How long a step waits for the webhooks of the components before it. A person waits for the
+/// answer, so this is less than the 60 seconds nginx gives a request by default.
+const WEBHOOKS: Duration = Duration::from_secs(45);
+
 /// Writes the next step of `plan` and returns what kube-apiserver confirmed.
 ///
 /// # Errors
@@ -2214,7 +2225,8 @@ async fn apply_step(
     plan: &Plan,
     reads: &settings::Versions,
 ) -> Result<Vec<AppliedObject>, ApiError> {
-    let stopped = match apply_next(&PersonCluster::new(cluster), plan).await {
+    let person = PersonCluster::new(cluster).waiting_for_webhooks(Instant::now() + WEBHOOKS);
+    let stopped = match apply_next(&person, plan).await {
         Ok(applied) => return Ok(written(writes_of(plan, applied.step), &applied.written)),
         Err(ApplyError::Missing(missing)) => return Err(refusal(&missing)),
         Err(ApplyError::Stopped(stopped)) => *stopped,
@@ -2245,11 +2257,6 @@ async fn apply_step(
         })
         .collect::<Vec<_>>();
     let at = stopped.written.len();
-    let Some(sent) = steps.get(at).map(|step| step.request.body.clone()) else {
-        return Err(ApiError::from(
-            to_zeabur(stopped.error).into_problem("a write"),
-        ));
-    };
     let mut problem = zeabur_apply::problem(
         cluster,
         &steps,
@@ -2257,7 +2264,6 @@ async fn apply_step(
             applied: written(writes, &stopped.written),
             step: at,
             dry_run: stopped.dry_run,
-            sent,
             error: to_zeabur(stopped.error),
         },
     )

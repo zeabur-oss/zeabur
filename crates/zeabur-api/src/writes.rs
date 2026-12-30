@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use zeabur_apply::sealing::PlanKey;
 pub use zeabur_apply::{ClusterWrite, WriteTarget};
-pub(crate) use zeabur_apply::{Sealer, carry_out, in_scope, yaml};
+pub(crate) use zeabur_apply::{Sealer, carry_out, in_scope, review, yaml};
 use zeabur_apply::{open_sealed, refuse_fill};
 use zeabur_core::problem::{AppliedObject, Kind, Problem};
 use zeabur_kube::Cluster;

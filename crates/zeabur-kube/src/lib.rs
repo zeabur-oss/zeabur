@@ -63,6 +63,7 @@ mod watch;
 mod wide;
 mod write;
 
+pub use adapter::kube_status;
 /// The Kubernetes object types, for the Kubernetes version Zeabur supports at minimum (1.34).
 pub use k8s_openapi;
 /// An object of a kind Zeabur has no struct for, as the cluster port answers it.

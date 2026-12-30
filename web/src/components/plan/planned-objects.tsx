@@ -34,7 +34,7 @@ export function plannedObjects(writes: Schemas.PlannedObject[]) {
         o.beforeYaml === o.afterYaml &&
         writes.some(
           (first) =>
-            first.write.type === "apply" &&
+            (first.write.type === "apply" || first.write.type === "create") &&
             first.write.fieldManager === "zeabur-catalog" &&
             first.target.apiVersion === o.target.apiVersion &&
             first.target.kind === o.target.kind &&

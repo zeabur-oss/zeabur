@@ -30,11 +30,10 @@ use zeabur_plan::{
     Reads, Warning,
 };
 
-use super::plan_problem;
 use super::terminal::{self, Planner};
-use crate::error::{ApiError, get_read, project_read, read_problem};
+use super::{ProjectObjects, ReadObjects, plan_problem};
+use crate::error::{ApiError, get_read, read_problem};
 use crate::projects::namespace::held_objects;
-use crate::projects::snapshot;
 
 /// The lists that the plan names services and volumes from.
 const LISTED: [&str; 7] = [
@@ -50,13 +49,12 @@ const LISTED: [&str; 7] = [
 /// The plan that deletes `project`.
 pub(super) async fn compute(
     planner: &Planner<'_>,
-    cluster: &dyn Cluster,
-    project: &str,
+    objects: &ProjectObjects<'_>,
     request: &PlanRequest,
     now: &str,
-    read_at: Timestamp,
     zeabur_namespaces: Vec<String>,
 ) -> Result<Plan, ApiError> {
+    let (cluster, project) = (objects.cluster, objects.project);
     let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
     let what = format!("namespace {project}");
     let namespace = cluster
@@ -66,11 +64,11 @@ pub(super) async fn compute(
         .map(serde_json::to_value)
         .transpose()
         .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem(&what)))?;
-    let objects = cluster
-        .namespace_objects(project)
-        .await
-        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
-    let (snapshot, unread_objects) = snapshot(objects, read_at);
+    let ReadObjects {
+        snapshot,
+        unreadable: unread_objects,
+        ..
+    } = objects.get().await?;
     let mut unreadable = Vec::new();
     let services_unread = unread_objects.iter().any(|u| u.resource() == "services");
     unreadable.extend(
@@ -80,7 +78,7 @@ pub(super) async fn compute(
             .map(|u| refused_list(u, Some(project))),
     );
     let databases = databases(cluster, project, &mut unreadable).await?;
-    let reclaim_policies = volume_reclaim(cluster, &snapshot).await?;
+    let reclaim_policies = volume_reclaim(cluster, snapshot).await?;
     let tools_namespace = planner.settings.namespace.clone();
     let tools_pods = tools_pods(planner, cluster, project)
         .await
@@ -88,7 +86,7 @@ pub(super) async fn compute(
         .filter_map(|p| p.metadata.name)
         .collect();
     let (backups, project_backup_unknown) =
-        backups(cluster, project, read_at, &mut unreadable).await?;
+        backups(cluster, project, objects.read_at, &mut unreadable).await?;
     let deletion = DeletionInput {
         zeabur_namespaces,
         databases,
@@ -107,7 +105,7 @@ pub(super) async fn compute(
                 reclaim_policies: &reclaim_policies,
                 ..Reads::default()
             },
-            ..Input::new(&snapshot, now)
+            ..Input::new(snapshot, now)
         },
         request,
     )

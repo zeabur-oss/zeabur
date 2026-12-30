@@ -18,12 +18,13 @@ use zeabur_model::readiness::GenericStatus;
 /// How many owners are read at the same time.
 const CONCURRENCY: usize = 8;
 
-/// Adds the owners that `snapshot`'s objects name to `snapshot.owners`.
-pub(crate) async fn read(cluster: &dyn Cluster, snapshot: &mut Snapshot) {
+/// The owners that `snapshot`'s objects name, for `snapshot.owners`.
+pub(crate) async fn read(cluster: &dyn Cluster, snapshot: &Snapshot) -> Vec<OwnerObject> {
+    let mut graph = OwnerGraph::new(snapshot);
+    let mut owners = Vec::new();
     let mut served: Option<Vec<ServedResource>> = None;
     let mut tried = BTreeSet::new();
     loop {
-        let graph = OwnerGraph::new(snapshot);
         let wanted: Vec<ObjectKey> = graph
             .named_owners()
             .into_iter()
@@ -31,12 +32,12 @@ pub(crate) async fn read(cluster: &dyn Cluster, snapshot: &mut Snapshot) {
             .cloned()
             .collect();
         if wanted.is_empty() {
-            return;
+            return owners;
         }
         tried.extend(wanted.iter().cloned());
         if served.is_none() {
             let Ok(found) = cluster.served_resources().await else {
-                return;
+                return owners;
             };
             served = Some(found);
         }
@@ -55,7 +56,10 @@ pub(crate) async fn read(cluster: &dyn Cluster, snapshot: &mut Snapshot) {
             .buffered(CONCURRENCY)
             .collect()
             .await;
-        snapshot.owners.extend(found);
+        for owner in &found {
+            graph.insert_object(&owner.api_version, &owner.kind, &owner.metadata);
+        }
+        owners.extend(found);
     }
 }
 

@@ -1,26 +1,25 @@
 //! The one executor of plans, and what it answers.
 //!
-//! A plan is a list of [`Step`]s in the order they are sent. The planner decides the order; the
-//! executor only decides how far ahead it can try. It dry-runs every step it can before it sends
-//! the first one, so a refusal stops the apply before it changes anything. A step that needs
-//! something an earlier step makes cannot be tried before that is real: it starts a new group,
-//! dry-run once the group before it is sent. Two things make a dry run wait:
+//! A plan is a list of [`Step`]s in the order they are sent. The planner decides the order.
+//! The review tries each step with a dry run ([`review()`] does it for a cluster plan), and
+//! [`run`] sends the same steps, one after the other. A step cannot be tried while it needs what
+//! an earlier step makes ([`waits`]):
 //!
 //! - an earlier step makes its Namespace, or relabels it for Pod Security admission;
-//! - it names as its owner an object an earlier step makes, whose `uid` only the answer has.
+//! - it names as its owner an object an earlier step makes, whose `uid` only the answer has;
+//! - it is the second write of one object, such as a binding deleted and made again.
 //!
 //! Only the real MongoDB restore waits for the operator to see the new database. Its controllers
 //! share a cache, and [`updateStatus`] writes `observedGeneration` after the first reconciliation.
 //!
+//! [`review()`]: crate::review()
 //! [`updateStatus`]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/controller/perconaservermongodb/status.go#L309
 //!
-//! The second write of one object in a group, such as a binding deleted and made again, is not
-//! tried.
-//!
-//! An apply is not one transaction: kube-apiserver has none across objects. [`run`] answers the
-//! effects kube-apiserver confirmed, in order, and when it stops, the step it stopped at and
-//! whether that write may have been made. It takes nothing back and repeats nothing.
-//! [`run_to_end()`] does so in a task of its own, so a browser that closes stops no apply halfway.
+//! An apply is not one transaction: kube-apiserver has none across objects. A refusal that is new
+//! since the review can come after the first writes. [`run`] answers the effects kube-apiserver
+//! confirmed, in order, and when it stops, the step it stopped at and whether that write may have
+//! been made. It takes nothing back and repeats nothing. [`run_to_end()`] does so in a task of its
+//! own, so a browser that closes stops no apply halfway.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -71,8 +70,6 @@ pub struct Stopped {
     pub step: usize,
     /// Whether it was the step's dry run.
     pub dry_run: bool,
-    /// What was sent, which can differ from the step's: see the `default` ServiceAccount.
-    pub sent: WriteBody,
     /// Why.
     pub error: ClusterError,
 }
@@ -149,65 +146,47 @@ async fn execute(
     owners: &[Option<usize>],
 ) -> Result<Vec<AppliedObject>, Box<Stopped>> {
     let mut applied: Vec<AppliedObject> = Vec::new();
-    let mut start = 0;
-    while start < steps.len() {
-        let end = (start + 1..steps.len())
-            .find(|&later| waits(steps, owners, start..later, later))
-            .unwrap_or(steps.len());
-        let mut tried = BTreeSet::new();
-        let mut requests = Vec::new();
-        for (index, (step, owner)) in steps.iter().zip(owners).enumerate().take(end).skip(start) {
-            let mut request = step.request.clone();
-            if let Some(owner) = owner {
-                let uid = applied.get(*owner).and_then(|made| made.uid.as_deref());
-                if !own(&mut request.body, uid) {
-                    return Err(Box::new(Stopped {
-                        applied,
-                        step: index,
-                        dry_run: true,
-                        sent: request.body,
-                        error: ClusterError::Decode(format!(
-                            "kube-apiserver gave the owner of {} no uid",
-                            step.shown
-                        )),
-                    }));
-                }
-            }
-            requests.push((index, request, tried.insert(key(&step.request.target))));
-        }
-        for dry_run in [true, false] {
-            for (index, request, first) in &mut requests {
-                if dry_run && !*first {
-                    continue;
-                }
-                if let Some(uid) = made(&applied, &request.target) {
-                    name_uid(&mut request.body, uid);
-                }
-                let result = async {
-                    if !dry_run && request.target.kind == "PerconaServerMongoDBRestore" {
-                        wait_for_mongodb(cluster, request, &applied).await?;
-                    }
-                    write_once(cluster, request, dry_run).await
-                }
-                .await;
-                match result {
-                    Ok(_) if dry_run => {}
-                    Ok(written) => applied.push(effect(request, Some(written))),
-                    Err(error) => {
-                        return Err(Box::new(Stopped {
-                            applied,
-                            step: *index,
-                            dry_run,
-                            sent: request.body.clone(),
-                            error,
-                        }));
-                    }
-                }
+    for (index, (step, owner)) in steps.iter().zip(owners).enumerate() {
+        match send(cluster, step, *owner, &applied).await {
+            Ok(made) => applied.push(made),
+            Err(error) => {
+                return Err(Box::new(Stopped {
+                    applied,
+                    step: index,
+                    dry_run: false,
+                    error,
+                }));
             }
         }
-        start = end;
     }
     Ok(applied)
+}
+
+/// Sends `step` with the `uid`s that the steps before it, `applied`, gave.
+async fn send(
+    cluster: &dyn Cluster,
+    step: &Step,
+    owner: Option<usize>,
+    applied: &[AppliedObject],
+) -> Result<AppliedObject, ClusterError> {
+    let mut request = step.request.clone();
+    if let Some(owner) = owner {
+        let uid = applied.get(owner).and_then(|made| made.uid.as_deref());
+        if !own(&mut request.body, uid) {
+            return Err(ClusterError::Decode(format!(
+                "kube-apiserver gave the owner of {} no uid",
+                step.shown
+            )));
+        }
+    }
+    if let Some(uid) = made(applied, &request.target) {
+        name_uid(&mut request.body, uid);
+    }
+    if request.target.kind == "PerconaServerMongoDBRestore" {
+        wait_for_mongodb(cluster, &request, applied).await?;
+    }
+    let written = cluster.write(&request).await?;
+    Ok(effect(&request, Some(written)))
 }
 
 /// The uid of the object an earlier step of the apply made at `target`.
@@ -236,7 +215,9 @@ fn name_uid(body: &mut WriteBody, uid: &str) {
     }
 }
 
-/// Refuses a merge patch or an apply that names no uid, unless an earlier step makes its object.
+/// Refuses a merge patch or an apply that names no uid, unless an earlier step makes its object
+/// or Kubernetes itself does: it puts a ServiceAccount [`zeabur_plan::DEFAULT_ACCOUNT`] in each new
+/// namespace, before or after the step.
 fn all_name_uids(steps: &[Step]) -> Result<(), Box<Problem>> {
     let mut before = BTreeSet::new();
     for step in steps {
@@ -244,7 +225,10 @@ fn all_name_uids(steps: &[Step]) -> Result<(), Box<Problem>> {
             step.request.body,
             WriteBody::MergePatch(_) | WriteBody::Apply(_) | WriteBody::ApplyAs { .. }
         ) || crate::uid_in(&step.request.body).is_some();
-        if !named && !before.contains(&key(&step.request.target)) {
+        let target = &step.request.target;
+        let kubernetes =
+            target.kind == "ServiceAccount" && target.name == zeabur_plan::DEFAULT_ACCOUNT;
+        if !named && !kubernetes && !before.contains(&key(target)) {
             return Err(Box::new(Problem::new(
                 Kind::BadRequest,
                 format!(
@@ -253,7 +237,7 @@ fn all_name_uids(steps: &[Step]) -> Result<(), Box<Problem>> {
                 ),
             )));
         }
-        before.insert(key(&step.request.target));
+        before.insert(key(target));
     }
     Ok(())
 }
@@ -354,26 +338,28 @@ fn metadata(object: &Value) -> Option<ObjectMeta> {
     Object::deserialize(object).ok().map(|o| o.metadata)
 }
 
-/// Whether the step `later` cannot be tried until the steps `earlier` are sent.
-fn waits(
-    steps: &[Step],
-    owners: &[Option<usize>],
-    earlier: std::ops::Range<usize>,
-    later: usize,
-) -> bool {
-    let owned = owners
-        .get(later)
-        .copied()
-        .flatten()
-        .is_some_and(|owner| earlier.contains(&owner));
-    owned
-        || steps.get(later).is_some_and(|step| {
-            steps
-                .get(earlier)
-                .into_iter()
-                .flatten()
-                .any(|before| opens(&before.request, &step.request.target.namespace))
+/// Whether each of `steps` needs an earlier one made first, so that a dry run of it now would be
+/// refused or would answer something else.
+///
+/// # Errors
+///
+/// `400` for a step whose owner no earlier step makes.
+pub fn waits(steps: &[Step]) -> Result<Vec<bool>, Box<Problem>> {
+    let owners = owners(steps)?;
+    let mut before: Vec<&WriteRequest> = Vec::new();
+    Ok(steps
+        .iter()
+        .zip(owners)
+        .map(|(Step { request, .. }, owner)| {
+            let waits = owner.is_some()
+                || before.iter().any(|earlier| {
+                    key(&earlier.target) == key(&request.target)
+                        || opens(earlier, &request.target.namespace)
+                });
+            before.push(request);
+            waits
         })
+        .collect())
 }
 
 /// Whether `request` makes `namespace`, or changes the Pod Security level its pods are admitted
@@ -399,19 +385,16 @@ fn opens(request: &WriteRequest, namespace: &str) -> bool {
                 "/metadata/labels/{}",
                 PodSecurityLevel::ENFORCE.replace('/', "~1")
             );
-            // A patch that does not read is refused in the dry run.
-            json_patch::Patch::deserialize(operations).is_ok_and(|patch| {
-                patch.iter().any(|op| {
-                    !matches!(op, PatchOperation::Test(_))
-                        && ["/metadata/labels", enforce.as_str()].contains(&op.path().as_str())
-                })
+            operations.iter().any(|op| {
+                !matches!(op, PatchOperation::Test(_))
+                    && ["/metadata/labels", enforce.as_str()].contains(&op.path().as_str())
             })
         }
         WriteBody::EphemeralContainers(_) | WriteBody::Delete(_) => false,
     }
 }
 
-fn key(target: &ObjectTarget) -> ObjectKey<'_> {
+pub(crate) fn key(target: &ObjectTarget) -> ObjectKey<'_> {
     ObjectKey::new(
         &target.api_version,
         &target.plural,
@@ -486,30 +469,6 @@ async fn wait_for_mongodb(
     .unwrap_or(Ok(()))
 }
 
-/// Sends `request`. kube-apiserver makes the `default` ServiceAccount of a new namespace on its
-/// own, and may be first; a creation of it that meets one becomes the patch that switches its token
-/// off.
-async fn write_once(
-    cluster: &dyn Cluster,
-    request: &mut WriteRequest,
-    dry_run: bool,
-) -> Result<Written, ClusterError> {
-    request.dry_run = dry_run;
-    let result = cluster.write(request).await;
-    let taken = matches!(&result, Err(e) if e.code() == Some(409));
-    if taken
-        && request.target.kind == "ServiceAccount"
-        && request.target.name == zeabur_plan::DEFAULT_ACCOUNT
-        && matches!(request.body, WriteBody::Create(_))
-    {
-        request.body = WriteBody::JsonPatch(serde_json::json!([
-            {"op": "add", "path": "/automountServiceAccountToken", "value": false}
-        ]));
-        return cluster.write(request).await;
-    }
-    result
-}
-
 /// The object `request` writes, with what `written` answers. An object kube-apiserver named, one
 /// whose body has only a `metadata.generateName`, has that name.
 #[must_use]
@@ -542,7 +501,6 @@ pub async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) ->
         applied,
         step: index,
         dry_run,
-        sent,
         error,
     } = stopped;
     let Some(step) = steps.get(index) else {
@@ -552,18 +510,14 @@ pub async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) ->
     for WriteRequest { target, body, .. } in steps.iter().map(|step| &step.request) {
         values.add_written(&target.api_version, &target.kind, body);
     }
-    let sent = WriteRequest {
-        target: step.request.target.clone(),
-        body: sent,
-        dry_run,
-    };
-    let mut problem = refused(cluster, &step.shown, &sent, error, &values).await;
+    let sent = &step.request;
+    let mut problem = refused(cluster, &step.shown, sent, error, &values).await;
     problem.at = step.change.map(|change| ProblemAt {
         change,
         line: None,
         field: refusals::refused_field(&problem),
     });
-    let object = effect(&sent, None);
+    let object = effect(sent, None);
     if uncertain {
         problem.detail = format!(
             "The answer to the write of {} was lost, so it may or may not be written. {}",
@@ -596,6 +550,7 @@ mod tests {
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{Preconditions, ServedResource};
+    use zeabur_plan::json::add;
     use zeabur_plan::{FieldConflict, FieldManager, Write};
 
     use super::*;
@@ -668,7 +623,6 @@ mod tests {
         let (result, ()) = tokio::join!(run(&cluster, &steps), async {
             tokio::time::sleep(Duration::from_millis(750)).await;
             assert_eq!(written(&cluster), ["shop/copy"]);
-            assert_eq!(cluster.inspect(|s| s.dry_runs).unwrap(), 2);
             cluster.update(|s| s.dynamic[0].data["status"] = json!({"observedGeneration":1}));
         });
         result.unwrap();
@@ -724,10 +678,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_replacement_only_tries_the_delete_and_the_same_name_elsewhere_is_another_object() {
+    async fn a_replacement_waits_for_the_delete_and_the_same_name_elsewhere_is_another_object() {
         let cluster = MemoryCluster::default();
         let existing = run(&cluster, &[secret("first", "shared")]).await.unwrap();
-        let before = cluster.inspect(|s| s.dry_runs).unwrap();
         let delete = step(WriteRequest {
             target: ResourceRef::of::<Secret>().target("first", "shared"),
             body: WriteBody::Delete(Preconditions {
@@ -736,17 +689,13 @@ mod tests {
             }),
             dry_run: false,
         });
-        let applied = run(
-            &cluster,
-            &[
-                delete,
-                secret("first", "shared"),
-                secret("second", "shared"),
-            ],
-        )
-        .await
-        .unwrap();
-        assert_eq!(cluster.inspect(|s| s.dry_runs), Some(before + 2));
+        let steps = [
+            delete,
+            secret("first", "shared"),
+            secret("second", "shared"),
+        ];
+        assert_eq!(waits(&steps).unwrap(), [false, true, false]);
+        let applied = run(&cluster, &steps).await.unwrap();
         let effects: Vec<(&str, Option<&str>)> = applied
             .iter()
             .map(|a| (a.verb.as_str(), a.namespace.as_deref()))
@@ -768,7 +717,7 @@ mod tests {
         let labels = json!({"apiVersion": "v1", "kind": "ConfigMap",
             "metadata": {"namespace": "shop", "name": "web", "labels": {"a": "b"}}});
         let uid = Some("reviewed".to_owned());
-        let patch = json!({"op": "add", "path": "/metadata/labels", "value": {"a": "b"}});
+        let patch = add("/metadata/labels", json!({"a": "b"}));
         let taken = FieldConflict {
             field: ".metadata.labels.a".to_owned(),
             manager: "kubectl".to_owned(),
@@ -832,24 +781,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_dry_run_writes_nothing() {
-        let cluster = MemoryCluster::default();
-        cluster.update(|s| {
-            s.forbidden_writes.insert("Secret/second".to_owned());
-        });
-        let problem = run(
-            &cluster,
-            &[secret("shop", "first"), secret("shop", "second")],
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(written(&cluster), Vec::<String>::new());
-        let failed = problem.failed.unwrap();
-        assert_eq!((failed.step, failed.dry_run), (1, true));
-        assert_eq!((problem.applied, problem.unknown), (Vec::new(), None));
-    }
-
-    #[tokio::test]
     async fn an_apply_stops_at_a_refused_write_and_names_what_is_written() {
         let cluster = MemoryCluster::default();
         cluster.update(|s| {
@@ -863,6 +794,7 @@ mod tests {
             secret("shop", "web"),
             secret("shop", "never"),
         ];
+        assert_eq!(waits(&steps).unwrap(), [false, true, true]);
         let problem = run(&cluster, &steps).await.unwrap_err();
         assert_eq!(written(&cluster), ["/shop"]);
         let failed = problem.failed.unwrap();
@@ -930,7 +862,6 @@ mod tests {
                 applied: Vec::new(),
                 step: 0,
                 dry_run,
-                sent: steps[0].request.body.clone(),
                 error,
             };
             let problem = problem(&cluster, &steps, stopped).await;
@@ -939,24 +870,31 @@ mod tests {
         }
     }
 
+    /// Kubernetes makes it in each new namespace, before or after this write.
     #[tokio::test]
-    async fn an_account_kubernetes_made_first_is_patched_and_reported_as_patched() {
+    async fn the_default_account_is_applied_whether_or_not_it_is_there() {
         let cluster = MemoryCluster::default();
-        let account = || {
-            create(
-                &ResourceRef::of::<ServiceAccount>(),
-                "shop",
-                zeabur_plan::DEFAULT_ACCOUNT,
-            )
+        let account = |name: &str| {
+            let target = ResourceRef::of::<ServiceAccount>().target("shop", name);
+            let write = Write::Apply {
+                uid: None,
+                body: json!({"apiVersion": "v1", "kind": "ServiceAccount",
+                    "metadata": {"namespace": "shop", "name": name}}),
+                field_manager: FieldManager::Zeabur,
+                take: Vec::new(),
+            };
+            [step(crate::request(&target, &write))]
         };
-        run(&cluster, &[account()]).await.unwrap();
-        let applied = run(&cluster, &[account()]).await.unwrap();
-        assert_eq!(applied[0].verb, "patch");
+        let steps = account(zeabur_plan::DEFAULT_ACCOUNT);
+        let made = run(&cluster, &steps).await.unwrap();
+        let again = run(&cluster, &steps).await.unwrap();
+        assert_eq!(again[0].uid, made[0].uid);
+        let refused = run(&cluster, &account("other")).await.unwrap_err();
+        assert_eq!(refused.kind, Kind::BadRequest);
     }
 
-    #[tokio::test]
-    async fn a_patch_that_waits_for_its_owner_is_tried_before_it_is_sent() {
-        let cluster = MemoryCluster::default();
+    #[test]
+    fn a_patch_waits_for_the_owner_it_names() {
         let mut patch = step(WriteRequest {
             target: ResourceRef::of::<Secret>().target("shop", "rules"),
             body: WriteBody::MergePatch(json!({"metadata": {"ownerReferences": [{
@@ -965,8 +903,6 @@ mod tests {
         });
         patch.owned = true;
         let first = create(&ResourceRef::of::<ConfigMap>(), "shop", "owner");
-        let steps = [secret("shop", "rules"), first, patch];
-        run(&cluster, &steps).await.unwrap();
-        assert_eq!(cluster.inspect(|s| s.dry_runs), Some(3));
+        assert_eq!(waits(&[first, patch]).unwrap(), [false, true]);
     }
 }

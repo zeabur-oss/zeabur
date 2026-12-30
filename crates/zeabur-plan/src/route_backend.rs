@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
     IngressServiceBackend, IngressSpec, ServiceBackendPort,
@@ -118,14 +119,15 @@ pub(crate) trait RouteBackend: Sync {
         object: &Value,
         from: &str,
         to: &str,
-    ) -> Result<(Vec<Value>, bool), PlanError>;
+    ) -> Result<(Vec<PatchOperation>, bool), PlanError>;
 
     /// The patch that removes `hostname` from `object`; empty when it does not route it.
     #[expect(
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError>;
+    fn remove_host(&self, object: &Value, hostname: &str)
+    -> Result<Vec<PatchOperation>, PlanError>;
 
     /// Whether `hostname` is all that `object` routes, so removing it deletes the route.
     #[expect(
@@ -311,9 +313,9 @@ impl RouteBackend for TraefikIngress {
         object: &Value,
         from: &str,
         to: &str,
-    ) -> Result<(Vec<Value>, bool), PlanError> {
+    ) -> Result<(Vec<PatchOperation>, bool), PlanError> {
         let rules = read_ingress(object)?.spec.into_iter();
-        let mut operations: Vec<Value> = rules
+        let mut operations: Vec<PatchOperation> = rules
             .flat_map(|s| s.rules.into_iter().flatten())
             .enumerate()
             .filter(|(_, rule)| rule.host.as_deref() == Some(from))
@@ -335,13 +337,17 @@ impl RouteBackend for TraefikIngress {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError> {
+    fn remove_host(
+        &self,
+        object: &Value,
+        hostname: &str,
+    ) -> Result<Vec<PatchOperation>, PlanError> {
         let rules = read_ingress(object)?
             .spec
             .unwrap_or_default()
             .rules
             .unwrap_or_default();
-        let mut operations: Vec<Value> = rules
+        let mut operations: Vec<PatchOperation> = rules
             .iter()
             .enumerate()
             .rev()
@@ -531,7 +537,7 @@ impl RouteBackend for GatewayApi {
         object: &Value,
         from: &str,
         to: &str,
-    ) -> Result<(Vec<Value>, bool), PlanError> {
+    ) -> Result<(Vec<PatchOperation>, bool), PlanError> {
         let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
         let operations = hostnames
             .iter()
@@ -549,7 +555,11 @@ impl RouteBackend for GatewayApi {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError> {
+    fn remove_host(
+        &self,
+        object: &Value,
+        hostname: &str,
+    ) -> Result<Vec<PatchOperation>, PlanError> {
         let hostnames = read_http_route(object)?.spec.hostnames.unwrap_or_default();
         Ok(hostnames
             .iter()

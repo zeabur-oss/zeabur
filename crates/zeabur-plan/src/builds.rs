@@ -33,6 +33,7 @@ use zeabur_builder_api::build::{
 use zeabur_builder_api::build_run::{self, BuildRun, BuildRunSpec, Trigger};
 use zeabur_builder_api::common::SecretKeyRef;
 use zeabur_builder_api::labels;
+use zeabur_model::image::Reference;
 use zeabur_model::{
     ImagePolicy, KEEL_ANNOTATIONS, KEEL_POLL, UpdateWindow, WorkloadKind, WorkloadRef,
 };
@@ -149,7 +150,7 @@ impl Planner<'_> {
         image: &str,
     ) -> Result<(), PlanError> {
         let image = image.trim();
-        if image.is_empty() || image.chars().any(char::is_whitespace) {
+        if Reference::parse(image).is_none() {
             return Err(error(
                 ErrorKind::BadRequest,
                 "invalid_image",

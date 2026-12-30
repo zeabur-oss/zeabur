@@ -52,6 +52,7 @@ use zeabur_modules::velero::crd::{
 use zeabur_modules::velero::sync_log::{UnreadBackup, unread_backups};
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
+use zeabur_plan::json::{add, test};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write};
 
 use crate::cluster::object_store::made_with_another_key;
@@ -69,8 +70,6 @@ use crate::writes::{ClusterWrite, Sealer, WriteTarget};
 pub(crate) const GROUP: &str = "velero.io";
 /// The most backups an answer lists, newest first.
 const SHOWN: usize = 100;
-/// What a plan's YAML shows for the keys.
-const HIDDEN: &str = "(hidden)";
 
 /// The cluster's backups as Velero keeps them.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
@@ -1308,8 +1307,7 @@ fn unreadable(e: &impl std::fmt::Display) -> ApiError {
     reason = "a plan write carries the raw object of any kind"
 )]
 fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> ClusterWrite {
-    let shown = after.clone();
-    ClusterWrite::create(WriteTarget::of(resource, namespace, name), after, &shown)
+    ClusterWrite::create(WriteTarget::of(resource, namespace, name), after)
 }
 
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
@@ -1340,14 +1338,12 @@ where
         return Ok(None);
     }
     let operations = vec![
-        json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-        json!({"op": "add", "path": "/spec", "value": after.get("spec")}),
+        test("/metadata/resourceVersion", json!(version(Some(before)))),
+        add("/spec", json!(after.get("spec"))),
     ];
     Ok(Some(ClusterWrite::new(
         WriteTarget::of(resource, namespace, name),
         Write::patch(before.meta().uid.as_deref(), operations),
-        Some(&current),
-        Some(&after),
     )))
 }
 
@@ -1446,7 +1442,6 @@ async fn location_writes(
             }
             value(&secret)
         };
-        let shown = annotated(v::credentials_secret(namespace, HIDDEN))?;
         // Keys copied from a destination are read again at apply, so the newest keys are written.
         let written = if destination.is_some() {
             FILLED_AT_APPLY
@@ -1454,15 +1449,11 @@ async fn location_writes(
             file.as_str()
         };
         let write = match existing.as_ref() {
-            None => Write::Create {
-                body: annotated(v::credentials_secret(namespace, written))?,
-            },
+            None => Write::create(annotated(v::credentials_secret(namespace, written))?),
             Some(existing) => {
                 let mut operations = vec![
-                    json!({"op": "test", "path": "/metadata/resourceVersion",
-                           "value": version(Some(existing))}),
-                    json!({"op": "add", "path": "/stringData",
-                           "value": { v::CREDENTIALS_KEY: written }}),
+                    test("/metadata/resourceVersion", json!(version(Some(existing)))),
+                    add("/stringData", json!({ v::CREDENTIALS_KEY: written })),
                 ];
                 operations.extend(s3_destinations::mark_ops(
                     &existing.metadata,
@@ -1475,8 +1466,6 @@ async fn location_writes(
         let mut write = ClusterWrite::new(
             WriteTarget::of(&secrets(), namespace, v::CREDENTIALS),
             write,
-            None,
-            Some(&shown),
         );
         if let Some(destination) = destination {
             write.fill = Some(Fill::S3CredentialsFile {
@@ -1530,25 +1519,18 @@ async fn ca_write(
         })?
         .map(typed)
         .transpose()?;
-    let shown = value(&v::ca_secret(namespace, pem))?;
-    let write = existing.as_ref().map_or_else(
-        || Write::Create {
-            body: shown.clone(),
-        },
-        |existing| {
-            let operations = vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion",
-                       "value": version(Some(existing))}),
-                json!({"op": "add", "path": "/stringData", "value": { v::CA_KEY: pem }}),
-            ];
-            Write::patch(existing.metadata.uid.as_deref(), operations)
-        },
-    );
+    let write = if let Some(existing) = &existing {
+        let operations = vec![
+            test("/metadata/resourceVersion", json!(version(Some(existing)))),
+            add("/stringData", json!({ v::CA_KEY: pem })),
+        ];
+        Write::patch(existing.metadata.uid.as_deref(), operations)
+    } else {
+        Write::create(value(&v::ca_secret(namespace, pem))?)
+    };
     Ok(ClusterWrite::new(
         WriteTarget::of(&secrets(), namespace, v::CA),
         write,
-        None,
-        Some(&shown),
     ))
 }
 
@@ -1586,7 +1568,6 @@ async fn backup_key_write(
     let mut write = ClusterWrite::create(
         WriteTarget::of(&secrets(), namespace, v::BACKUP_KEY),
         value(&v::backup_key_secret(namespace, FILLED_AT_APPLY))?,
-        &value(&v::backup_key_secret(namespace, HIDDEN))?,
     );
     sealer.seal(
         &mut write,
@@ -1800,20 +1781,16 @@ async fn restore_writes(
                 &ResourceRef::of::<ConfigMap>(),
                 namespace,
                 name,
-                modifier.clone(),
+                modifier,
             ));
             // Velero reads the resource modifier as it starts the restore, so the modifier is made
             // first and gets its owner after.
             let body = v::owned_by(name, FILLED_AT_APPLY);
-            let mut after = modifier.clone();
-            json_patch::merge(&mut after, &body);
             owned = Some(ClusterWrite {
                 fill: Some(Fill::OwnerUid),
                 ..ClusterWrite::new(
                     WriteTarget::of(&ResourceRef::of::<ConfigMap>(), namespace, name),
                     Write::MergePatch { uid: None, body },
-                    Some(&modifier),
-                    Some(&after),
                 )
             });
             Some(into)
@@ -2198,6 +2175,7 @@ pub(crate) async fn plan(
         }
     }
     check_location_owner(cluster.as_ref(), &computed.writes).await?;
+    crate::writes::review(cluster.as_ref(), &mut computed.writes).await?;
     let restoring = restores(&request);
     let (backup, restore) = if !restoring {
         (made.clone(), None)
@@ -2277,8 +2255,8 @@ fn created<'a>(writes: &'a [ClusterWrite], resource: &ResourceRef) -> Option<&'a
         .find(|t| t.is(&resource.group, &resource.resource))
 }
 
-/// Carries out a backups plan: checks each write is one this module makes, dry-runs every
-/// write, then writes.
+/// Carries out a backups plan: checks each write is one this module makes, then
+/// writes.
 #[utoipa::path(post, path = "/api/v1/cluster/backups/apply", tag = "cluster",
     operation_id = "applyClusterBackups", request_body = BackupsApply,
     responses((status = 200, body = BackupsApplied),
@@ -2333,8 +2311,6 @@ mod tests {
             ..ClusterWrite::new(
                 WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "velero", "b-1"),
                 Write::MergePatch { uid: None, body },
-                None,
-                None,
             )
         };
         let owned = v::owned_by("b-1", FILLED_AT_APPLY);
