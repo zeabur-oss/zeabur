@@ -279,8 +279,10 @@ impl TryFrom<ProbeFields> for ProbeRequest {
             fields.grpc.map(ProbeHandler::Grpc),
             fields.exec.map(ProbeHandler::Exec),
         ];
-        let handler = at_most_one(handlers)
-            .ok_or("set only one of `httpGet`, `tcpSocket`, `grpc` and `exec`")?;
+        let handler = at_most_one(
+            handlers,
+            "set only one of `httpGet`, `tcpSocket`, `grpc` and `exec`",
+        )?;
         Ok(Self {
             handler,
             initial_delay_seconds: fields.initial_delay_seconds,

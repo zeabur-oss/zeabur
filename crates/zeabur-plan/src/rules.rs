@@ -4,10 +4,22 @@
 //! managed-object refusal codes, the diff a person confirms, and where a workload keeps its pod
 //! template.
 
+#![cfg_attr(
+    feature = "openapi",
+    expect(
+        clippy::option_if_let_else,
+        reason = "the code utoipa makes for the generic EnvSource"
+    )
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
 use serde_json::Value;
 use zeabur_model::adapters::provenance::Tool;
 use zeabur_model::kernel::dns::is_hostname;
@@ -156,6 +168,7 @@ impl<F> TryFrom<EnvFields<F>> for EnvSet<F> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase", try_from = "ValueFromFields")]
+#[expect(clippy::enum_variant_names, reason = "the names are Kubernetes'")]
 pub enum EnvValueFrom {
     /// A key of a Secret.
     SecretKeyRef(KeyRef),
@@ -167,6 +180,7 @@ pub enum EnvValueFrom {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[expect(clippy::struct_field_names, reason = "the names are Kubernetes'")]
 struct ValueFromFields {
     secret_key_ref: Option<KeyRef>,
     config_map_key_ref: Option<KeyRef>,
@@ -182,17 +196,19 @@ impl TryFrom<ValueFromFields> for EnvValueFrom {
             fields.config_map_key_ref.map(Self::ConfigMapKeyRef),
             fields.field_ref.map(Self::FieldRef),
         ];
-        at_most_one(sources)
-            .flatten()
-            .ok_or("set one of `secretKeyRef`, `configMapKeyRef` and `fieldRef`")
+        let problem = "set one of `secretKeyRef`, `configMapKeyRef` and `fieldRef`";
+        at_most_one(sources, problem)?.ok_or(problem)
     }
 }
 
-/// The one that is given, if any; `None` for more than one.
-pub(crate) fn at_most_one<T, const N: usize>(given: [Option<T>; N]) -> Option<Option<T>> {
+/// The one that is given, if any; `problem` for more than one.
+pub(crate) fn at_most_one<T, const N: usize>(
+    given: [Option<T>; N],
+    problem: &'static str,
+) -> Result<Option<T>, &'static str> {
     let mut given = given.into_iter().flatten();
     let first = given.next();
-    given.next().is_none().then_some(first)
+    given.next().map_or(Ok(first), |_| Err(problem))
 }
 
 /// A key of a Secret, where nothing else can hold the value.
