@@ -64,6 +64,12 @@ const MCK = "mongodb-kubernetes"
 export const operatorName = (operator: Pick<Schemas.DatabaseOperator, "module" | "engine">) =>
   operator.module === MCK ? "MongoDB Controllers for Kubernetes" : engineName(operator.engine)
 
+/** The operators that gave no answer, so their databases may be missing. A refusal is an answer. */
+export const unanswered = (
+  read: Pick<Schemas.DatabaseList, "operators"> | undefined,
+): Schemas.DatabaseOperator[] =>
+  read?.operators.filter(({ error }) => error && error.code >= 500) ?? []
+
 /** The server's licence, when it is not an open-source one. */
 export const engineLicence: Partial<Record<Engine, string>> = {
   dragonfly: "Apache-2.0 AND BUSL-1.1",

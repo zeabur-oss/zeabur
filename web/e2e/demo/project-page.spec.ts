@@ -1,6 +1,8 @@
 import { change, noAnswer, unreadDatabases } from "../api"
 import { expect, test } from "../fixtures"
 
+const silent = "PostgreSQL databases may be missing here. CloudNativePG isn't answering."
+
 test("a failure, the failing backups and the suggestions share Needs attention", async ({
   page,
 }) => {
@@ -70,11 +72,36 @@ test("the databases of an operator that does not answer are named, and the rest 
 }) => {
   await unreadDatabases(page, "shop", noAnswer)
   await page.goto("/projects/shop?view=list")
-  await expect(page.getByRole("region", { name: "Services" })).toContainText("web")
-  const alert = page.getByRole("main").getByRole("alert")
-  await expect(alert).toContainText("about clusters.postgresql.cnpg.io")
-  await expect(alert).toContainText("the read took too long")
-  await expect(alert).toContainText("A part of the cluster, such as an admission webhook, may be")
+  const services = page.getByRole("region", { name: "Services" })
+  await expect(services).toContainText("web")
+  await expect(services).toContainText(silent)
+  await expect(services).not.toContainText("the read took too long")
+  await services.getByRole("button", { name: "Details" }).click()
+  await expect(services).toContainText("the read took too long")
+})
+
+test("Needs attention does not repeat that an operator does not answer", async ({ page }) => {
+  await change(page, "getProject", ["shop"], (body) => ({
+    ...body,
+    databases: {
+      items: body.databases.items.map((d) => ({ ...d, unmanaged: false })),
+      errors: [noAnswer],
+      operators: body.databases.operators.map((operator) =>
+        operator.engine === "postgresql" ? { ...operator, error: noAnswer } : operator,
+      ),
+    },
+  }))
+  await page.route("**/api/v1/projects/shop/databases", (route) =>
+    route.fulfill({ status: 500, json: {} }),
+  )
+  await page.clock.install()
+  const failed = page.waitForResponse((r) => r.url().endsWith("/projects/shop/databases"))
+  await page.goto("/projects/shop?view=list")
+  const main = page.getByRole("main")
+  await expect(main.getByText(silent)).toHaveCount(1)
+  await failed
+  await page.clock.runFor(30_000)
+  await expect(main.getByText("Some checks failed to load")).toHaveCount(0)
 })
 
 test("a person who may read only the databases sees them and what is refused", async ({ page }) => {

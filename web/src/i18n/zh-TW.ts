@@ -224,6 +224,10 @@ export const zhTW: Messages = {
   "refused.terminal": "開啟終端機",
   "refused.reveal": "顯示機密變數的值",
   "refused.listThese": "列出這些物件",
+  "refused.unanswered": (engines, names) => {
+    const who = names.length ? `${listZh("zh-TW", names)} 目前沒有回應，` : ""
+    return `這裡可能少了 ${listZh("zh-TW", engines)} 資料庫。${who}頁面會自動重試。`
+  },
   "unusable.line": "無法讀取部分物件，因此沒有顯示。",
   "status.ready": "運作中",
   "status.rollingOut": "部署中",

@@ -171,11 +171,11 @@ test("a database that could not be read shows once the cluster answers", async (
   await unreadDatabases(page, "shop", noAnswer)
   await page.goto("/projects/shop?view=list")
   const main = page.getByRole("main")
-  await expect(main.getByRole("alert")).toContainText("the read took too long")
+  await expect(main).toContainText("PostgreSQL databases may be missing here")
   await page.unrouteAll()
   await page.clock.runFor(30_000)
   await expect(main.getByRole("link", { name: "orders" }).first()).toBeVisible()
-  await expect(main).not.toContainText("the read took too long")
+  await expect(main).not.toContainText("may be missing here")
 })
 
 test("a database restorable to any time does not keep an idle page reading", async ({ page }) => {

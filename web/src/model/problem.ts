@@ -1,9 +1,8 @@
 // The server's `title`, `detail` and `fix` are English (RFC 9457, for other clients); `detail` is
 // folded unless it is the only place that says what went wrong.
-import { ApiError, type Problem, type Schemas } from "@/api/client"
+import type { Problem, Schemas } from "@/api/client"
 import { inServerLanguage, writeSentence, type Locale, type Translate } from "@/i18n"
 import { fixes } from "@/i18n/en-fixes"
-import { resourceOf } from "@/lib/status"
 
 type Kind = Schemas.Kind
 
@@ -122,20 +121,4 @@ export function refusedField(
  */
 export function isRefusal(problem: Problem): boolean {
   return problem.kind === "forbidden" && Boolean(problem.kubernetes || problem.denied)
-}
-
-/** Why some of a list is not known: a part of the read got no answer. A refusal is an answer. */
-export function noAnswer(read: { errors: Schemas.Status[] } | undefined): Error | undefined {
-  const status = read?.errors.find((e) => e.code >= 500)
-  if (!status) return undefined
-  return new ApiError(status.code, {
-    type: "/problems/cluster-error",
-    kind: "cluster-error",
-    title: "The cluster couldn't complete the request",
-    status: status.code,
-    summary: { key: "problem.summary.cluster-error", params: { name: resourceOf(status) } },
-    detail: status.message,
-    fix: fixes["problem.fix.cluster-error"],
-    kubernetes: status,
-  })
 }

@@ -6,7 +6,6 @@ import StackIcon from "~icons/ph/stack"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import { unreadWhy, isUnread, type Schemas } from "@/api/client"
-import { noAnswer } from "@/model/problem"
 import { databasesQuery, nodesQuery, projectQuery } from "@/api/queries"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods, useTools } from "@/components/dock/tabs"
@@ -15,7 +14,7 @@ import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
 import { useOpenTerminal, useClusterTools } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { refusedAmong, UnreadKinds } from "@/components/refused"
+import { refusedAmong, UnansweredDatabases, UnreadKinds } from "@/components/refused"
 import { nodeReady, serverState } from "@/components/server-state"
 import { ServiceIcon } from "@/components/service-icon"
 import { plainReason, StatusDot } from "@/components/status"
@@ -24,6 +23,7 @@ import { useI18n, useT } from "@/i18n"
 import { openDatabaseShell, openKubectl, openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { usePlace } from "@/lib/place"
+import { unanswered } from "@/model/databases"
 import { podRuns, shortPodName, type Pod } from "@/model/service"
 import { firstPlace, terminalPlaces, type TerminalPlace } from "@/model/terminal-places"
 
@@ -107,6 +107,7 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
   const tools = useTools(project)
   const places = terminalPlaces(view.data, databases.data?.items ?? [])
   const { choice, choose } = useChoice(places, tools.offered, servers)
+  const unread = unreadWhy(view)
   if (view.isPending)
     return (
       <div className="flex-1 p-4">
@@ -125,9 +126,8 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
         />
       ) : null}
       <PlacePanel>
-        {[unreadWhy(view), noAnswer(databases.data)].map((error, i) =>
-          error ? <Problem key={i} error={error} /> : null,
-        )}
+        {unread ? <Problem error={unread} /> : null}
+        <UnansweredDatabases operators={unanswered(databases.data)} line />
         {choice || view.data ? (
           <Chosen project={project} choice={choice} tools={tools} errors={view.data?.errors} />
         ) : null}

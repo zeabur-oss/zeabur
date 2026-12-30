@@ -9,7 +9,6 @@ import StackIcon from "~icons/ph/stack"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { toProblem, reading, type Reading, type Schemas } from "@/api/client"
-import { noAnswer } from "@/model/problem"
 import { configMapsQuery, databasesQuery, projectQuery } from "@/api/queries"
 import { ManagedTip, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
@@ -24,7 +23,7 @@ import { serviceLink } from "@/lib/place"
 import { resourceOf } from "@/lib/status"
 import { disconnectChange, disconnection } from "@/model/connect"
 import type { Edge } from "@/model/connections"
-import type { DatabaseSummary } from "@/model/databases"
+import { unanswered, type DatabaseSummary } from "@/model/databases"
 import { quote, type EnvRow, type KeyRef } from "@/model/env-edit"
 import { groupVariables } from "@/model/env-groups"
 import { importedKeys } from "@/model/imported-keys"
@@ -68,7 +67,7 @@ function useConfigMaps(project: string) {
 }
 
 const isMissingSome = (read: Reading<Schemas.DatabaseList>) =>
-  read.state === "failed" || (read.state === "known" && !!noAnswer(read.data))
+  read.state === "failed" || (read.state === "known" && unanswered(read.data).length > 0)
 
 /** What the rows share, and the dialogs they open. */
 function useVariablesOf({ project, service, edges, refused }: TabProps) {

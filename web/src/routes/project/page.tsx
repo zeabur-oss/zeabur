@@ -5,25 +5,23 @@ import ListBulletsIcon from "~icons/ph/list-bullets"
 import TreeStructureIcon from "~icons/ph/tree-structure"
 
 import { type Schemas } from "@/api/client"
-import { noAnswer } from "@/model/problem"
 import { projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"
 import { OutsideEmpty, OutsideNotice } from "@/components/outside-notice"
 import { Freshness } from "@/components/freshness"
-import { Problem } from "@/components/problem"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
-import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
+import { BuildWarning, refusedAmong, RefusedKinds, UnansweredDatabases } from "@/components/refused"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { useT } from "@/i18n"
-import { isRefused } from "@/lib/status"
 import { useHistoryIndex, useLocationText } from "@/lib/history"
 import { PHONE } from "@/lib/media"
 import { useOutside, useProjectSummary } from "@/lib/project-name"
 import { projectView } from "@/lib/stores"
+import { unanswered } from "@/model/databases"
 import { mapReadable } from "@/model/layout"
 import { projectTitle } from "@/model/project"
 import { needsAttention, statusOf, type Project } from "@/model/service"
@@ -67,7 +65,7 @@ function mapCanvas(broken: boolean): [number, number] {
  */
 function useView(project: string, data: Project): ProjectView {
   const search = route.useSearch()
-  const databases = useProjectDatabases(project)
+  const databases = useDatabases(project).data?.items ?? []
   const whole = useQuery(projectQuery(project)).data ?? data
   const [decided] = useState((): ProjectView => {
     if (window.matchMedia(PHONE).matches) return "list"
@@ -79,19 +77,19 @@ function useView(project: string, data: Project): ProjectView {
   return search.view ?? decided
 }
 
-const noDatabases: Pick<Schemas.DatabaseList, "items" | "errors"> = { items: [], errors: [] }
+const noDatabases: Schemas.DatabaseList = { items: [], errors: [], operators: [] }
 
 /** What the page shows. A project with nothing in it has no view, and is `empty` when all of it was
  * read. */
 function useShown(project: string, data: Project, unreadable: Schemas.Status[]) {
   const view = useView(project, data)
-  const { items, errors } = useDatabases(project).data ?? noDatabases
+  const databases = useDatabases(project).data ?? noDatabases
   const refused = refusedAmong(unreadable, refusedPlaces.services)
   const bare = data.services.length === 0 && refused.length === 0
-  const none = bare && items.length === 0
+  const none = bare && databases.items.length === 0
   return {
-    unread: errors,
-    empty: none && errors.length === 0,
+    databases,
+    empty: none && databases.errors.length === 0,
     view: none ? undefined : view,
   }
 }
@@ -105,7 +103,7 @@ function ProjectBody({
   data: Project
   unreadable: Schemas.Status[]
 }) {
-  const { unread, empty, view } = useShown(project, data, unreadable)
+  const { databases, empty, view } = useShown(project, data, unreadable)
   const outside = useOutside(project)
   return (
     <>
@@ -116,7 +114,7 @@ function ProjectBody({
         </PageColumn>
       ) : null}
       <BuildWarning errors={unreadable} />
-      <DatabasesUnread errors={unread} bare={!view} />
+      {view ? null : <DatabasesUnread databases={databases} />}
       {empty ? <NoServices project={project} /> : null}
       <PodAlerts project={project}>
         {view === "map" ? (
@@ -129,16 +127,13 @@ function ProjectBody({
   )
 }
 
-/** Why some databases are not known. A refusal is said only when the page is `bare`, without
- * anything else to show. */
-function DatabasesUnread({ errors, bare }: { errors: Schemas.Status[]; bare: boolean }) {
-  const failure = noAnswer({ errors })
-  const refused = bare ? errors.filter(isRefused) : []
-  if (!failure && !refused.length) return null
+/** Why some databases are not known, on a page without anything else to show. */
+function DatabasesUnread({ databases }: { databases: Schemas.DatabaseList }) {
+  if (databases.errors.length === 0) return null
   return (
-    <PageColumn className="mb-4">
-      {failure ? <Problem error={failure} /> : null}
-      <RefusedKinds errors={refused} line />
+    <PageColumn gap="sm" className="mb-4">
+      <UnansweredDatabases operators={unanswered(databases)} line />
+      <RefusedKinds errors={databases.errors} line />
     </PageColumn>
   )
 }
@@ -235,10 +230,6 @@ function Header({
   )
 }
 
-function useProjectDatabases(project: string) {
-  return useDatabases(project).data?.items ?? []
-}
-
 function MapView({
   project,
   data,
@@ -250,6 +241,7 @@ function MapView({
 }) {
   const search = route.useSearch()
   const navigate = route.useNavigate()
+  const databases = useDatabases(project).data
   const select = (id?: string) =>
     void navigate({ search: (previous) => ({ ...previous, service: id }) })
   return (
@@ -261,6 +253,7 @@ function MapView({
         className="mb-4 shrink-0"
       />
       <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.services)} />
+      <UnansweredDatabases operators={unanswered(databases)} />
       <ProjectMap project={project} data={data} selected={search.service} onSelect={select} />
     </>
   )
@@ -279,7 +272,8 @@ function ListView({
   // After Back, Forward or a link, the filter box starts again from the URL.
   const entry = useHistoryIndex()
   const typed = useLocationText((search) => projectSearch.parse(search).q ?? "")
-  const databases = useProjectDatabases(project)
+  const read = useDatabases(project).data
+  const databases = read?.items ?? []
   // The domain column is empty where routes may not be listed.
   const refused = refusedAmong(unreadable, [...refusedPlaces.services, ...refusedPlaces.routes])
   return (
@@ -292,6 +286,7 @@ function ListView({
           count={data.services.length + databases.length}
         />
         <RefusedKinds errors={refused} />
+        <UnansweredDatabases operators={unanswered(read)} />
         <ServicesTable
           key={entry}
           project={project}

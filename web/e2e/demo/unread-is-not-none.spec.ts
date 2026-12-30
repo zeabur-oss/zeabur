@@ -24,11 +24,12 @@ async function open(page: Page, at: string, seen: (main: Locator) => Promise<voi
   }).toPass()
 }
 
+const missing = (within: Locator | Page) => within.getByText("databases may be missing here")
 const failed = (within: Locator | Page) => within.getByRole("alert")
 
 test("a project is not called empty while its databases are unread", async ({ page }) => {
   await unreadDatabases(page, "default", noAnswer)
-  await open(page, "/projects/default", (main) => expect(failed(main).first()).toBeVisible())
+  await open(page, "/projects/default", (main) => expect(missing(main)).toBeVisible())
   await expect(page.getByText("No services yet")).toHaveCount(0)
   await expect(page.getByText("These services aren't in Zeabur OSS yet")).toHaveCount(0)
   await expect(page.getByText("Couldn't read this project's services.").first()).toBeVisible()
@@ -47,7 +48,7 @@ for (const path of ["backups", "databases", "gaps"])
 test("creating says which choices are missing because of a failed read", async ({ page }) => {
   await unreadDatabases(page, "shop", noAnswer)
   await open(page, "/projects/shop/create", (main) =>
-    expect(failed(main.getByRole("region", { name: "Databases and storage" }))).toBeVisible(),
+    expect(missing(main.getByRole("region", { name: "Databases and storage" }))).toBeVisible(),
   )
   await expect(page.getByText("Object storage", { exact: true })).toBeVisible()
 })
@@ -56,7 +57,9 @@ test("the form of a database says that the read failed, not that there is none",
   page,
 }) => {
   await unreadDatabases(page, "shop", noAnswer)
-  await open(page, "/projects/shop/create/postgresql", (main) => expect(failed(main)).toBeVisible())
+  await open(page, "/projects/shop/create/postgresql", (main) =>
+    expect(missing(main)).toBeVisible(),
+  )
   await expect(page.getByText("Zeabur OSS has no form called")).toHaveCount(0)
 })
 
@@ -129,7 +132,7 @@ test("a database can be connected only once the databases are read", async ({ pa
   )
   await page.getByRole("button", { name: "Connect a database" }).click()
   const drawer = page.getByRole("dialog")
-  await expect(failed(drawer)).toBeVisible()
+  await expect(missing(drawer)).toBeVisible()
   await expect(drawer.getByText("No database in this project can be connected.")).toHaveCount(0)
 })
 

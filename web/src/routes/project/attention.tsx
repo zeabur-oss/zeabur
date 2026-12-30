@@ -5,7 +5,6 @@ import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import { reading, type Schemas } from "@/api/client"
-import { noAnswer } from "@/model/problem"
 import {
   databaseBackupsQuery,
   projectGapsQuery,
@@ -24,6 +23,7 @@ import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { PHONE, useMedia } from "@/lib/media"
 import { useOutside } from "@/lib/project-name"
+import { unanswered } from "@/model/databases"
 import { partial } from "@/model/problems"
 import { outages, unlisted, type DatabaseRow, type DiskRow } from "@/model/project-backups"
 import type { Project, Service } from "@/model/service"
@@ -76,7 +76,10 @@ export function NeedsAttention(props: Props) {
   const t = useT()
   const unread = [
     backups.state === "failed" ? t("cluster.backups") : "",
-    databases.state === "failed" || noAnswer(listed) ? t("projectSettings.unreadDatabases") : "",
+    // The line at the services says it of an operator that does not answer.
+    databases.state === "failed" && unanswered(listed).length === 0
+      ? t("projectSettings.unreadDatabases")
+      : "",
   ].filter(Boolean)
   // The disks behind the backups are read only when a backup fails.
   return failing ? (

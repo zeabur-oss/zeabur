@@ -207,6 +207,13 @@ export const en = {
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
   "refused.listThese": "Listing these",
+  "refused.unanswered": (engines: string[], names: string[]) => {
+    const list = new Intl.ListFormat("en")
+    const who = names.length
+      ? ` ${list.format(names)} ${names.length > 1 ? "aren't" : "isn't"} answering.`
+      : ""
+    return `${list.format(engines)} databases may be missing here.${who} This page keeps trying.`
+  },
   "unusable.line": "Couldn't read some objects, so they aren't shown.",
   // Status words
   "status.ready": "Running",
