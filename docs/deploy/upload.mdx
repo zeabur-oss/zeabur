@@ -10,7 +10,7 @@ You don't need a Git repository. The browser packages the folder and sends it th
 ## Before you begin
 
 - The requirements are the same as for [deploying from Git](./git.mdx): Zeabur Builder and Keel are installed, the chart has `builds.registry` configured, and you have permission to create services and Builds in the project. If components are missing, **Upload a folder** lists them, and clicking it opens the install dialog of the first one in **Cluster** → **Components**.
-- Zeabur Builder must have `registry.tokenKey` configured to issue a temporary upload token. Without it, you see **Couldn't start the upload**.
+- Zeabur Builder must have `registry.tokenSecretRef` configured to issue a temporary upload token. Without it, you see **Couldn't start the upload**.
 - You need permission to read secrets in the project. Zeabur Builder writes the upload token to a secret whose name ends in `-upload`. Zeabur OSS reads it with your permissions, not its own.
 
 ## Create a service
@@ -139,7 +139,7 @@ While the service waits for a folder, no build is running. If the upload ends ea
 | What you see | What to do next |
 | --- | --- |
 | **Waiting for upload** | The upload hasn't started, or the page was closed during the upload. Click **Upload a folder** in **Deployments**. |
-| **Couldn't start the upload.** | Read the reason under it. If Zeabur Builder didn't get ready for the folder, check that it has `registry.tokenKey` configured. |
+| **Couldn't start the upload.** | Read the reason under it. If Zeabur Builder didn't get ready for the folder, check that it has `registry.tokenSecretRef` configured. |
 | **Couldn't upload the folder.** | Check that you can read secrets in the project, then click **Try again**. Tokens expire after 15 minutes, so each try gets a new one. |
 | **No folder arrived within 15 minutes.** | The page was closed during the upload, or the connection was lost. Upload the folder again. |
 | The build reports that the source couldn't be found | The registry may have removed the uploaded content. By default, the registry keeps only the 20 most recent uploads for each service. Upload the folder again. |

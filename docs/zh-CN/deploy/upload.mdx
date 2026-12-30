@@ -10,7 +10,7 @@ description: 将电脑上的文件夹或 .zip 文件交给 Zeabur Builder 构建
 ## 开始前
 
 - 条件与[从 Git 部署](./git.mdx)相同：已安装 Zeabur Builder 和 Keel，chart 已配置 `builds.registry`，你有在项目中创建服务和 Build 的权限。缺少组件时，**上传文件夹**下方会写出缺少哪些，点击后会在**集群** → **组件**打开第一个组件的安装对话框。
-- Zeabur Builder 必须配置 `registry.tokenKey`，上传时才能获取有时效的令牌。未配置时，会看到**无法开始上传**。
+- Zeabur Builder 必须配置 `registry.tokenSecretRef`，上传时才能获取有时效的令牌。未配置时，会看到**无法开始上传**。
 - 你需要有读取项目中机密变量的权限。Zeabur Builder 将上传令牌写入名称以 `-upload` 结尾的机密变量，Zeabur 开源版使用你的权限读取，不使用自身的权限。
 
 ## 创建服务
@@ -139,7 +139,7 @@ oras push --registry-config auth.json --ca-file ca.crt --plain-http=false \
 | 页面上的情况 | 下一步 |
 | --- | --- |
 | **等待上传** | 上传尚未开始，或上传途中关闭了页面。在**部署记录**中点击**上传文件夹**。 |
-| **无法开始上传。** | 查看下方列出的原因。如果是 Zeabur Builder 没有准备好接收文件夹，确认它已配置 `registry.tokenKey`。 |
+| **无法开始上传。** | 查看下方列出的原因。如果是 Zeabur Builder 没有准备好接收文件夹，确认它已配置 `registry.tokenSecretRef`。 |
 | **无法上传文件夹。** | 确认你能读取项目中的机密变量，再点击**重试**。令牌在 15 分钟后失效，每次重试都会获得新的令牌。 |
 | **15 分钟内没有收到文件夹。** | 上传途中关闭了页面，或连接中断。重新上传文件夹。 |
 | 构建报告找不到来源 | 上传内容可能已由 registry 清理。registry 默认只保留每个服务最近 20 次上传的内容，重新上传即可。 |

@@ -201,19 +201,19 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 上傳依序分成三步：
 
-1. 向 Build 要上傳權杖。這是一份變更，直接套用。
-2. 從這台電腦把壓縮檔推到 registry。
-3. 把 digest 寫進 Build，開始建置。這也是一份變更，直接套用。
+1. 為服務建立一個 `BuildRun`。這是一份變更，直接套用。如果是新服務，同一份變更也會建立服務。
+2. 最多等 60 秒，等 Zeabur Builder 準備好接收壓縮檔。
+3. 從這台電腦把壓縮檔推到 registry，Zeabur Builder 接著開始建置。
 
-這些變更和網頁上的一樣。執行指令就是你對套用的確認，指令不會再詢問。如果要建立新服務，建立服務的那份變更就已包含上傳權杖的要求。
+這份變更和網頁上的一樣。執行指令就是你對套用的確認，指令不會再詢問。
 
-接著指令最多等 60 秒，找到建置這個 digest 的 BuildRun，並印出它的名稱。如果同一個資料夾之前上傳過，找到的就是之前那次 BuildRun。指令不會等建置完成。加上 `--output json` 時，指令會在 stdout 印出一個 JSON 物件：
+指令不會等建置完成。加上 `--output json` 時，指令會在 stdout 印出一個 JSON 物件：
 
 ```json
-{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
+{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-manual-1230130407", "namespace": "shop"}}
 ```
 
-60 秒內沒有找到這樣的 BuildRun 時，`buildRun` 是 `null`。用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 追蹤建置。
+用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 追蹤建置。
 
 ### 選項
 
