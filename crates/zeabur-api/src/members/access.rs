@@ -16,9 +16,11 @@
 //! needs the rights it grants or `bind` on the role [k8s-escalation]: in practice an admin with
 //! admin rights in use.
 //!
-//! An API token gets the same bindings as a member ([`Holder::Token`]), named
-//! `zeabur-api-token-<name>`, labelled [`TOKEN_LABEL`], for its ServiceAccount in
-//! `API_TOKENS_NAMESPACE`. A token is never an admin: admins sign in with passkeys only.
+//! An API token gets the same project bindings as a member ([`Holder::Token`]), named
+//! `zeabur-api-token-<name>:<role>`, labelled [`TOKEN_LABEL`], for its ServiceAccount in
+//! `API_TOKENS_NAMESPACE`. The chart binds the baseline to the group that every ServiceAccount of
+//! that namespace is in [k8s-sa-groups]. A token is never an admin: admins sign in with passkeys
+//! only.
 //!
 //! A holder who is a Developer in at least one project also gets a `RoleBinding` named
 //! `zeabur-registry-<binding>` in the build registry's namespace to [`REGISTRY_ROLE`], so
@@ -27,6 +29,7 @@
 //! push still needs the token a `Build` issues for its own repository.
 //!
 //! [k8s-roleref]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#clusterrolebinding-example
+//! [k8s-sa-groups]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-subjects
 //! [k8s-escalation]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#restrictions-on-role-binding-creation-or-update
 
 use zeabur_core::problem::Denied;

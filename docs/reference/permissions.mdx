@@ -110,13 +110,13 @@ An [API token](./api-tokens.mdx) gets roles the same way a member does. Its subj
 
 | Object | Scope and contents |
 |---|---|
-| `ClusterRoleBinding zeabur-api-token-<name>` | Binds `zeabur-member` to the ServiceAccount |
+| `ClusterRoleBinding zeabur-api-tokens`, one for all tokens | Binds `zeabur-member` to every ServiceAccount in `zeabur-api-tokens`. The chart creates it |
 | `RoleBinding zeabur-api-token-<name>:<role>` in each project | Binds the project's developer or viewer role to the same ServiceAccount |
 | `RoleBinding zeabur-registry-zeabur-api-token-<name>` in the build registry's namespace | Binds `zeabur-registry-client` to the same ServiceAccount while the token is a Developer in at least one project |
 
-These bindings and the ServiceAccount have the labels `zeabur.com/api-token: <name>` and `app.kubernetes.io/managed-by: zeabur`.
+The RoleBindings and the ServiceAccount have the labels `zeabur.com/api-token: <name>` and `app.kubernetes.io/managed-by: zeabur`.
 
-The chart creates the `zeabur-api-tokens` namespace and grants no role in it, so only admins can create ServiceAccounts there or request tokens for them. A pod can run only as a ServiceAccount in its own namespace, and members can't create pods in `zeabur-api-tokens`, so nobody else can run a pod as a token. Zeabur OSS refuses to make `zeabur-api-tokens` a project or give anyone a role in it.
+The chart creates the `zeabur-api-tokens` namespace and gives no one a role in it, so only admins can create ServiceAccounts there or request tokens for them. A pod can run only as a ServiceAccount in its own namespace, and members can't create pods in `zeabur-api-tokens`, so nobody else can run a pod as a token. Zeabur OSS refuses to make `zeabur-api-tokens` a project or give anyone a role in it.
 
 ## Admin accounts and regular accounts
 

@@ -676,7 +676,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         resolver,
         tools: Arc::new(tools::Sessions::default()),
         sign_in,
-        pusher: Arc::new(projects::oci_push::Pusher::new(
+        pusher: Arc::new(zeabur_registry::push::Pusher::new(
             reach.clone(),
             &tls,
             trusted_ca.clone(),

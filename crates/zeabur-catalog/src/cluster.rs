@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use kube::core::params::{DeleteParams, PropagationPolicy};
 use kube::core::response::{Status as KubeStatus, StatusCause, StatusDetails, StatusSummary};
@@ -19,6 +20,7 @@ use kube::core::{ApiResource, DynamicObject};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
+use tokio::time::Instant;
 use utoipa::ToSchema;
 use zeabur_catalog_engine::cluster::{Cluster, ClusterError, Written};
 use zeabur_catalog_engine::objects::{
@@ -31,7 +33,7 @@ use zeabur_kube::{
     ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
 };
 use zeabur_model::kernel::denied::Denied;
-use zeabur_model::status::{self, Status};
+use zeabur_model::status::Status;
 
 /// The object holding a release's settings, as read by the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -93,6 +95,7 @@ pub struct PersonCluster<'a> {
     cluster: &'a dyn zeabur_kube::Cluster,
     reads: Option<&'a Reads>,
     denied: Option<&'a Mutex<Option<Denied>>>,
+    webhooks_by: Option<Instant>,
 }
 
 impl<'a> PersonCluster<'a> {
@@ -103,7 +106,15 @@ impl<'a> PersonCluster<'a> {
             cluster,
             reads: None,
             denied: None,
+            webhooks_by: None,
         }
+    }
+
+    /// Try an apply again until `deadline` while kube-apiserver cannot call a webhook for it.
+    #[must_use]
+    pub const fn waiting_for_webhooks(mut self, deadline: Instant) -> Self {
+        self.webhooks_by = Some(deadline);
+        self
     }
 
     /// Keep the request attributes which the engine error does not carry.
@@ -157,7 +168,7 @@ impl PersonCluster<'_> {
             request.body,
             WriteBody::Apply(_) | WriteBody::ApplyAs { .. } | WriteBody::CreateAs { .. }
         ) {
-            apply_when_serving(|| self.cluster.write(&request)).await
+            apply_when_serving(self.webhooks_by, || self.cluster.write(&request)).await
         } else {
             self.cluster.write(&request).await
         }
@@ -457,7 +468,9 @@ pub fn from_zeabur(error: zeabur_kube::ClusterError) -> ClusterError {
 #[must_use]
 pub fn to_zeabur(error: ClusterError) -> zeabur_kube::ClusterError {
     match error {
-        ClusterError::Status(status) => zeabur_kube::ClusterError::Status(zeabur_status(*status)),
+        ClusterError::Status(status) => {
+            zeabur_kube::ClusterError::Status(zeabur_kube::kube_status(&status))
+        }
         ClusterError::Transport(e) => zeabur_kube::ClusterError::Transport(e),
         ClusterError::Decode(e) => zeabur_kube::ClusterError::Decode(e),
         other => zeabur_kube::ClusterError::Decode(other.to_string()),
@@ -495,99 +508,161 @@ fn kube_status(status: Status) -> KubeStatus {
     }
 }
 
-/// Convert an engine probe failure to Zeabur's Kubernetes status.
-#[must_use]
-pub fn zeabur_status(status: KubeStatus) -> Status {
-    let mut zeabur = Status::new(status.code, status.reason, status.message);
-    zeabur.details = status.details.map(|d| {
-        Box::new(status::StatusDetails {
-            name: d.name,
-            group: d.group,
-            kind: d.kind,
-            causes: d
-                .causes
-                .into_iter()
-                .map(|c| status::StatusCause {
-                    reason: c.reason,
-                    message: c.message,
-                    field: c.field,
-                })
-                .collect(),
-            retry_after_seconds: (d.retry_after_seconds != 0).then_some(d.retry_after_seconds),
-        })
-    });
-    zeabur
+/// Whether kube-apiserver refused a write because it could not call a webhook whose
+/// `failurePolicy` is `Fail`. The call or its answer failed: no endpoint, a refused connection, a
+/// timeout or an untrusted certificate [k8s-mutating] [k8s-validating]. The answer of a webhook
+/// that refuses the object starts with `admission webhook` [k8s-rejection].
+///
+/// [k8s-mutating]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/mutating/dispatcher.go#L204-L230
+/// [k8s-validating]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/validating/dispatcher.go#L199-L220
+/// [k8s-rejection]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/errors/statuserror.go
+fn webhook_not_called(error: &zeabur_kube::ClusterError) -> bool {
+    matches!(error, zeabur_kube::ClusterError::Status(status)
+        if status.code == 500
+            && status.message.starts_with("Internal error occurred: failed calling webhook"))
 }
 
-/// A chart can register admission before its webhook has an endpoint. Retry only that
-/// rejected apply, including preflight, without replaying earlier writes in the step.
+/// Repeats `apply` until `deadline` while [`webhook_not_called`]: a webhook's Deployment can be
+/// ready before its server listens or its `caBundle` is set. The last answer is returned.
+///
+/// A cancelled write can still reach the cluster, so none is cancelled: no attempt starts when
+/// less time is left than the last one took.
 async fn apply_when_serving<T, F>(
+    deadline: Option<Instant>,
     mut apply: impl FnMut() -> F,
 ) -> Result<T, zeabur_kube::ClusterError>
 where
     F: Future<Output = Result<T, zeabur_kube::ClusterError>>,
 {
-    for _ in 0..30 {
-        match apply().await {
-            Err(zeabur_kube::ClusterError::Status(status))
-                if status.code == 500
-                    && status.message.contains("failed calling webhook")
-                    && status
-                        .message
-                        .contains("no endpoints available for service") =>
-            {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            }
-            result => return result,
+    let mut delay = Duration::from_millis(500);
+    loop {
+        let start = Instant::now();
+        let result = apply().await;
+        let took = start.elapsed();
+        let again = result.as_ref().is_err_and(webhook_not_called)
+            && deadline.is_some_and(|deadline| Instant::now() + delay + took < deadline);
+        if !again {
+            return result;
         }
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(Duration::from_secs(5));
     }
-    apply().await
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use tokio::time::Instant;
     use zeabur_kube::ClusterError;
 
     use super::{Status, apply_when_serving};
 
-    const UNAVAILABLE: &str = "failed calling webhook \"validator.longhorn.io\": no endpoints available for service \"longhorn-admission-webhook\"";
+    /// What kube-apiserver v1.34 answers when it cannot call a webhook: `NewInternalError` around
+    /// `ErrCallingWebhook`.
+    const NOT_CALLED: [&str; 4] = [
+        "Internal error occurred: failed calling webhook \"validator.longhorn.io\": failed to call \
+         webhook: Post \"https://longhorn-admission-webhook.longhorn-system.svc:9502/v1/webhook/validation?timeout=10s\": \
+         no endpoints available for service \"longhorn-admission-webhook\"",
+        "Internal error occurred: failed calling webhook \"webhook.cert-manager.io\": failed to call \
+         webhook: Post \"https://cert-manager-webhook.cert-manager.svc:443/validate?timeout=30s\": \
+         dial tcp 10.43.7.12:443: connect: connection refused",
+        "Internal error occurred: failed calling webhook \"webhook.cert-manager.io\": failed to call \
+         webhook: Post \"https://cert-manager-webhook.cert-manager.svc:443/validate?timeout=30s\": \
+         context deadline exceeded",
+        "Internal error occurred: failed calling webhook \"webhook.cert-manager.io\": failed to call \
+         webhook: Post \"https://cert-manager-webhook.cert-manager.svc:443/validate?timeout=30s\": \
+         tls: failed to verify certificate: x509: certificate signed by unknown authority",
+    ];
 
-    #[tokio::test]
-    async fn retries_until_the_webhook_has_an_endpoint() {
-        let mut calls = 0;
-        let result = apply_when_serving(|| {
-            calls += 1;
-            std::future::ready(if calls == 1 {
-                Err(ClusterError::Status(Status::new(
-                    500,
-                    "InternalError",
-                    UNAVAILABLE,
-                )))
-            } else {
-                Ok(calls)
-            })
-        })
-        .await;
-        assert_eq!(result.unwrap(), 2);
+    fn refused(code: u16, reason: &str, message: &str) -> ClusterError {
+        ClusterError::Status(Status::new(code, reason, message))
     }
 
-    #[tokio::test]
-    async fn returns_other_refusals_immediately() {
-        for (code, message) in [
-            (403, UNAVAILABLE),
-            (500, "failed calling webhook: certificate expired"),
-            (500, "no endpoints available for service"),
-        ] {
-            let mut calls = 0;
-            let result = apply_when_serving(|| {
-                calls += 1;
-                std::future::ready(Err::<(), _>(ClusterError::Status(Status::new(
-                    code, "Error", message,
-                ))))
+    #[tokio::test(start_paused = true)]
+    async fn an_apply_waits_until_the_webhook_answers() {
+        for message in NOT_CALLED {
+            let start = Instant::now();
+            let serves = start + Duration::from_secs(40);
+            let result = apply_when_serving(Some(start + Duration::from_mins(1)), || async move {
+                if Instant::now() < serves {
+                    Err(refused(500, "InternalError", message))
+                } else {
+                    Ok(())
+                }
             })
             .await;
-            assert!(result.is_err());
-            assert_eq!(calls, 1);
+            assert_eq!(result, Ok(()), "{message}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_webhook_that_never_answers_gives_kube_apiservers_answer_by_the_deadline() {
+        for message in NOT_CALLED {
+            let error = refused(500, "InternalError", message);
+            let start = Instant::now();
+            let limit = Duration::from_mins(1);
+            let result = apply_when_serving::<(), _>(Some(start + limit), || {
+                std::future::ready(Err(error.clone()))
+            })
+            .await;
+            assert_eq!(result, Err(error.clone()), "{message}");
+            assert!(start.elapsed() <= limit, "{message}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_webhook_call_ends_by_the_deadline() {
+        let [_, _, timed_out, _] = NOT_CALLED;
+        let error = refused(500, "InternalError", timed_out);
+        let start = Instant::now();
+        let limit = Duration::from_secs(45);
+        let result = apply_when_serving::<(), _>(Some(start + limit), || async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            Err(error.clone())
+        })
+        .await;
+        assert_eq!(result, Err(error.clone()));
+        assert!(start.elapsed() <= limit, "{:?}", start.elapsed());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn other_answers_return_at_once() {
+        let deadline = Some(Instant::now() + Duration::from_mins(1));
+        let [no_endpoints, ..] = NOT_CALLED;
+        let denied =
+            format!("admission webhook \"a.example.com\" denied the request: {no_endpoints}");
+        for (deadline, error) in [
+            (None, refused(500, "InternalError", no_endpoints)),
+            (deadline, refused(500, "", &denied)),
+            (deadline, refused(403, "Forbidden", &denied)),
+            (
+                deadline,
+                refused(
+                    500,
+                    "InternalError",
+                    "Internal error occurred: etcdserver: no leader",
+                ),
+            ),
+            (
+                deadline,
+                refused(
+                    504,
+                    "Timeout",
+                    "Timeout: request did not complete within requested timeout",
+                ),
+            ),
+            (
+                deadline,
+                ClusterError::Transport("connection reset".to_owned()),
+            ),
+        ] {
+            let start = Instant::now();
+            let result =
+                apply_when_serving::<(), _>(deadline, || std::future::ready(Err(error.clone())))
+                    .await;
+            assert_eq!(result, Err(error));
+            assert_eq!(start.elapsed(), Duration::ZERO);
         }
     }
 }

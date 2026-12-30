@@ -110,11 +110,11 @@ zeabur.com/skipped-suggestions
 
 | 物件 | 範圍與內容 |
 |---|---|
-| `ClusterRoleBinding zeabur-api-token-<name>` | 綁定 `zeabur-member` 給該 ServiceAccount |
+| 所有權杖共用的 `ClusterRoleBinding zeabur-api-tokens` | 綁定 `zeabur-member` 給 `zeabur-api-tokens` 裡的每個 ServiceAccount，由 chart 建立 |
 | 各專案中的 `RoleBinding zeabur-api-token-<name>:<role>` | 綁定該專案的 developer 或 viewer 角色給同一個 ServiceAccount |
 | 建置用 registry 的 Namespace 中的 `RoleBinding zeabur-registry-zeabur-api-token-<name>` | 權杖至少在一個專案是開發者時，綁定 `zeabur-registry-client` 給同一個 ServiceAccount |
 
-這些 binding 和 ServiceAccount 都帶有 `zeabur.com/api-token: <name>` 和 `app.kubernetes.io/managed-by: zeabur` 標籤。
+這些 RoleBinding 和 ServiceAccount 都帶有 `zeabur.com/api-token: <name>` 和 `app.kubernetes.io/managed-by: zeabur` 標籤。
 
 Chart 會建立 `zeabur-api-tokens` Namespace，但不在裡面給任何角色，所以只有管理員能在那裡建立 ServiceAccount 或幫它們申請權杖。Pod 只能以同一個 Namespace 的 ServiceAccount 執行，成員又不能在 `zeabur-api-tokens` 建立 Pod，所以其他人沒辦法讓 Pod 以權杖的身分執行。Zeabur 開源版不會把 `zeabur-api-tokens` 當成專案，也不會讓任何人在裡面拿到角色。
 

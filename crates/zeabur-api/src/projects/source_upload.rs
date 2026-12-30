@@ -1,5 +1,5 @@
 //! `/projects/{p}/build-runs/{r}/source`: uploads a folder to the registry for the `BuildRun` that
-//! waits for it ([`super::oci_push`]), in chunks.
+//! waits for it ([`zeabur_registry::push`]), in chunks.
 //!
 //! No request carries more than one chunk, so none takes long and no proxy cuts it off. The client
 //! starts an upload, sends the chunks in order and ends it with the folder's digest. Zeabur keeps
@@ -20,11 +20,13 @@ use utoipa::{IntoParams, ToSchema};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::ObjectReference;
+use zeabur_model::image::{Reference, registry_name};
 use zeabur_modules::zeabur_builder::BUILD_RUNS;
 use zeabur_modules::zeabur_builder::phases::BuildRun;
-use zeabur_registry::reference::{Reference, registry_name};
+use zeabur_registry::push::{
+    BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target, artifact,
+};
 
-use super::oci_push::{BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target, artifact};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -262,10 +264,12 @@ async fn issued_target(
     project: &str,
     run: &BuildRun,
 ) -> Result<(Target, String), ApiError> {
-    let registry = BuildRegistry::of(&state.settings, state.pusher.reach())
+    let settings = &state.settings;
+    let name = settings.builds.registry.as_deref();
+    let registry = BuildRegistry::of(name, settings.upload_address.as_deref(), state.pusher.reach())
         .ok_or_else(|| {
             // Zeabur on the person's computer keeps no settings of its own.
-            let detail = if state.settings.namespace.is_none() {
+            let detail = if settings.namespace.is_none() {
                 "Zeabur found no build registry in the ConfigMap zeabur-info in the namespace kube-public. Ask an administrator to set builds.registry, and check that you can read that ConfigMap."
             } else {
                 "Zeabur has no registry to upload to. Ask an administrator to set builds.registry."
@@ -293,7 +297,7 @@ async fn issued_target(
         })?;
     let place = Reference::parse(&upload.image)
         .ok_or_else(|| bad("The BuildRun names no place to upload to."))?;
-    if place.registry != registry_name(registry.name()) {
+    if registry_name(&place.registry) != registry_name(registry.name()) {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
             format!(
@@ -321,13 +325,14 @@ async fn issued_target(
         .ok_or_else(|| bad("The upload Secret holds no token."))?;
     let ca = crate::images::published_ca(cluster, state, registry.name()).await;
 
+    let tag = place.manifest().to_owned();
     let target = Target {
         registry,
         repository: place.repository,
         token,
         ca,
     };
-    Ok((target, place.tag))
+    Ok((target, tag))
 }
 
 fn bad(detail: &str) -> ApiError {

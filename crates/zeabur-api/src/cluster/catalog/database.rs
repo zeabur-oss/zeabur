@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
+use zeabur_model::image::Reference;
 use zeabur_modules::databases::{Database, DatabaseProvider};
 use zeabur_modules::merge_patch::spec_of;
 use zeabur_modules::seaweedfs;
@@ -89,10 +90,9 @@ impl Patch {
 
     /// `image` when its tag is `version` and it has a digest.
     fn pinned(version: String, image: String) -> Option<Self> {
-        let (named, digest) = image.split_once("@sha256:")?;
-        let pinned = digest.len() == 64
-            && digest.bytes().all(|b| b.is_ascii_hexdigit())
-            && named.rsplit_once(':')?.1 == version;
+        let reference = Reference::parse(&image)?;
+        let pinned = reference.digest.is_some_and(|d| d.starts_with("sha256:"))
+            && reference.tag.as_deref() == Some(&version);
         pinned.then_some(Self { version, image })
     }
 
@@ -104,9 +104,8 @@ impl Patch {
             Some((line.parse::<u32>().ok()?, release.parse::<u32>().ok()?))
         };
         let tagged = |image: &str| {
-            let (repository, version) = image.split('@').next()?.rsplit_once(':')?;
-            let repository = repository.strip_prefix("docker.io/").unwrap_or(repository);
-            Some((repository.to_owned(), numbers(version)?))
+            let (name, version) = tagged(image)?;
+            Some((name, numbers(&version)?))
         };
         let Some(((repository, current), (target, next))) =
             image.and_then(tagged).zip(tagged(&self.image))
@@ -123,27 +122,22 @@ impl Patch {
     }
 
     fn applies(&self, image: Option<&str>) -> bool {
-        let Some((repository, version)) = image.and_then(|i| i.split('@').next()?.rsplit_once(':'))
+        let Some(((repository, version), (target, _))) =
+            image.and_then(tagged).zip(tagged(&self.image))
         else {
             return false;
         };
-        let Some((target, _)) = self
-            .image
-            .split('@')
-            .next()
-            .and_then(|i| i.rsplit_once(':'))
-        else {
+        let Some((current, next)) = release(&version).zip(release(&self.version)) else {
             return false;
         };
-        let Some((current, next)) = release(version).zip(release(&self.version)) else {
-            return false;
-        };
-        let on_docker_hub = |name: &str| name.strip_prefix("docker.io/").unwrap_or(name).to_owned();
-        on_docker_hub(repository) == on_docker_hub(target)
-            && current[0] == next[0]
-            && current[1] == next[1]
-            && current < next
+        repository == target && current[0] == next[0] && current[1] == next[1] && current < next
     }
+}
+
+/// The registry and repository of `image`, and its tag.
+fn tagged(image: &str) -> Option<((String, String), String)> {
+    let image = Reference::parse(image)?;
+    Some(((image.registry, image.repository), image.tag?))
 }
 
 #[cfg(test)]
@@ -154,9 +148,13 @@ mod tests {
     fn only_newer_patches_in_the_same_repository_and_release_line_are_offered() {
         let patch = Patch {
             version: "8.4.13.1".into(),
-            image: "mysql:8.4.13.1@sha256:abcd".into(),
+            image: "mysql:8.4.13.1@sha256:abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd".into(),
         };
-        for image in ["mysql:8.4.9", "mysql:8.4.13@sha256:abcd", "mysql:8.4.13.0"] {
+        for image in [
+            "mysql:8.4.9",
+            "mysql:8.4.13@sha256:abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+            "mysql:8.4.13.0",
+        ] {
             assert!(patch.applies(Some(image)), "{image}");
         }
         for image in [
@@ -177,7 +175,7 @@ mod tests {
 
         let percona = Patch {
             version: "8.0.32-14".into(),
-            image: "docker.io/percona/percona-server-mongodb:8.0.32-14@sha256:abcd".into(),
+            image: "docker.io/percona/percona-server-mongodb:8.0.32-14@sha256:abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd".into(),
         };
         for (tag, offered) in [
             ("8.0.12-4", true),
@@ -194,11 +192,14 @@ mod tests {
     fn a_store_is_offered_only_a_newer_release_of_its_line() {
         let patch = Patch {
             version: "4.57".into(),
-            image: "chrislusf/seaweedfs:4.57@sha256:abcd".into(),
+            image: "chrislusf/seaweedfs:4.57@sha256:abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd".into(),
         };
         for (image, offered) in [
             ("chrislusf/seaweedfs:4.48", true),
-            ("docker.io/chrislusf/seaweedfs:4.9@sha256:abcd", true),
+            (
+                "docker.io/chrislusf/seaweedfs:4.9@sha256:abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+                true,
+            ),
             ("chrislusf/seaweedfs:4.57", false),
             ("chrislusf/seaweedfs:4.60", false),
             ("chrislusf/seaweedfs:3.99", false),

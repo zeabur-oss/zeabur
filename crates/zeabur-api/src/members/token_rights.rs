@@ -297,7 +297,11 @@ impl Account {
             .subjects
             .iter()
             .any(|s| s.kind == "Group" && self.identity.groups.contains(&s.name));
-        if !named && !grouped {
+        // The chart binds every token to the baseline, which gives none of the acts asked about.
+        let baseline = binding.namespace().is_none()
+            && binding.role.kind == "ClusterRole"
+            && binding.role.name == BASELINE_ROLE;
+        if baseline || (!named && !grouped) {
             return;
         }
         let place = found
@@ -320,13 +324,9 @@ impl Account {
         if binding.name() == self.holder.registry_binding_name() {
             return role.name == REGISTRY_ROLE;
         }
-        match binding.namespace() {
-            None => binding.name() == self.holder.binding_name() && role.name == BASELINE_ROLE,
-            Some(_) => {
-                ProjectRole::of(role).is_some()
-                    && Holder::of(binding.metadata).as_ref() == Some(&self.holder)
-            }
-        }
+        binding.namespace().is_some()
+            && ProjectRole::of(role).is_some()
+            && Holder::of(binding.metadata).as_ref() == Some(&self.holder)
     }
 
     /// Whether kube-apiserver allows any of `requests`.

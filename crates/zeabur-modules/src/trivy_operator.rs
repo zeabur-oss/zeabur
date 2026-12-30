@@ -25,10 +25,9 @@ use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_graph::controller_of;
-use zeabur_model::adapters::images;
+use zeabur_model::image::{self, Reference, registry_name};
 use zeabur_model::table::{Table, TableRow};
 use zeabur_model::{WorkloadKind, WorkloadRef};
-use zeabur_registry::reference::{Reference, registry_name};
 
 use self::crd::{Artifact, ExposedSecretReport, Registry, Severity, VulnerabilityReport};
 use crate::{Module, Read};
@@ -203,18 +202,20 @@ impl<'a> ScannedImage<'a> {
             return false;
         };
         let registry = self.registry.map(registry_name);
-        if registry.is_some_and(|registry| registry != named.registry)
+        if registry.is_some_and(|registry| registry != registry_name(&named.registry))
             || self.repository != named.repository
         {
             return false;
         }
-        match (image.trim().split_once('@'), self.digest) {
-            (Some((_, digest)), Some(scanned)) => scanned == digest,
+        let (_, tag, digest) = image::split(image.trim());
+        match (digest, self.digest) {
+            (Some(digest), Some(scanned)) => scanned == digest,
             // The operator leaves the name before the tag of a short name with a digest.
-            (Some((name, _)), None) => {
-                self.tag == images::tag(name).unwrap_or_default() || self.tag == name
+            (Some(_), None) => {
+                self.tag == tag.unwrap_or_default()
+                    || image.trim().split('@').next() == Some(self.tag)
             }
-            (None, _) => self.tag == named.tag,
+            (None, _) => Some(self.tag) == named.tag.as_deref(),
         }
     }
 }
