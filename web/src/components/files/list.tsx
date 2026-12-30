@@ -36,8 +36,7 @@ export interface RowsProps {
   onOpen: (entry: Listed) => void
   /** Opens the entry's menu, from its button when `align` is `end`. */
   onMenu: (entry: Listed, point: Point, align?: "end") => void
-  /** Nothing when the typing is given up; resolves to why the name cannot be. */
-  /** Without a name when the person gives up. */
+  /** Without a name when the person gives up; resolves to why the name cannot be. */
   onNamed: (entry: Listed, name: string | undefined) => Promise<"taken" | undefined>
 }
 
