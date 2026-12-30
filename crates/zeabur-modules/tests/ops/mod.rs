@@ -155,8 +155,15 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
         });
     }
     let names: Vec<String> = claims.iter().map(|claim| claim.name.clone()).collect();
-    let databases = cloudnative_pg::databases(&objects(input, "Cluster", "postgresql.cnpg.io")?);
-    let findings = [
+    let scheduled = objects(input, "ScheduledBackup", "postgresql.cnpg.io")?;
+    let runs = objects(input, "Backup", "postgresql.cnpg.io")?;
+    let mut databases = objects(input, "Cluster", "postgresql.cnpg.io")?
+        .iter()
+        .map(|cluster| cloudnative_pg::database(namespace, cluster, &[], &scheduled, &runs))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.error)?;
+    databases.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut findings = vec![
         k8up::findings(
             namespace,
             &objects(input, "Schedule", "k8up.io")?,
@@ -169,12 +176,9 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
             &objects(input, "Backup", "velero.io")?,
             &names,
         ),
-        cloudnative_pg::findings(
-            namespace,
-            &objects(input, "ScheduledBackup", "postgresql.cnpg.io")?,
-            &objects(input, "Backup", "postgresql.cnpg.io")?,
-        ),
     ];
+    findings.extend(databases.iter().map(|d| d.backup_findings(None)));
+    let databases: Vec<_> = databases.iter().map(Database::backup_target).collect();
     let targets = backups::targets(namespace, &volumes(input)?, &databases);
     Ok(backups::coverage(
         k8s_openapi::jiff::Timestamp::UNIX_EPOCH,

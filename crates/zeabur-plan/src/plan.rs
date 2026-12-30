@@ -485,7 +485,7 @@ impl Merge {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn body(self) -> Value {
+    fn body(self, version: Option<&str>) -> Value {
         #[expect(
             clippy::disallowed_types,
             reason = "a plan's working object is a Value edited by JSON Patch"
@@ -504,6 +504,9 @@ impl Merge {
         put(&mut body, "stringData", self.string_data);
         put(&mut metadata, "labels", self.labels);
         put(&mut metadata, "annotations", self.annotations);
+        if let Some(version) = version {
+            metadata.insert("resourceVersion".to_owned(), Value::from(version));
+        }
         put(&mut body, "metadata", metadata);
         Value::Object(body)
     }
@@ -1170,7 +1173,7 @@ impl<'a> Planner<'a> {
             let write = if let Some(merge) = merge {
                 Write::MergePatch {
                     uid: uid.clone(),
-                    body: merge.body(),
+                    body: merge.body(resource_version.as_deref()),
                 }
             } else if let Some(keys) = keys {
                 let mut operations = keys.operations();

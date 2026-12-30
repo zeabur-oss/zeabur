@@ -20,6 +20,11 @@ describe("the standing", () => {
     expect(standingOf({ reading, blocking })).toBe("noDecisions")
   })
 
+  test("it does not work before Traefik asked for the first time, or while a check failed", () => {
+    expect(standingOf(state({ blocking: { state: "waiting" } }))).toBe("notAsked")
+    expect(standingOf(state({ blocking: { state: "unknown" } }))).toBe("unread")
+  })
+
   test("unparsed logs come before a blocking problem", () => {
     const reading = { state: "notUnderstood", lines: 145, nodes: 1, answered: 1 } as const
     const blocking = { state: "stopped" } as const

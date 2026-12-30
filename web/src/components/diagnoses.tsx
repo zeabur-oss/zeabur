@@ -23,7 +23,7 @@ import { writeBundle } from "@/model/bundle"
 import { originOf } from "@/model/origin"
 import { isTask, type Service } from "@/model/service"
 import { nextStep, PortFixButton, quiet, type ButtonLook } from "@/components/wrong-port"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 
 export type Diagnosis = Schemas.Diagnosis
 

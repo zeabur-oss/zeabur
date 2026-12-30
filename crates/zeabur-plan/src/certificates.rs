@@ -45,7 +45,7 @@ use crate::owned::{Stay, made_for};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
 use crate::route_backend::{Feature, backend, unsupported};
-use crate::rules::{LABEL_SERVICE, route_name};
+use crate::rules::{LABEL_SERVICE, free_name, route_name};
 
 pub(crate) const CLUSTER_ISSUER: &str = "cert-manager.io/cluster-issuer";
 pub(crate) const ISSUER: &str = "cert-manager.io/issuer";
@@ -100,20 +100,24 @@ pub fn own_secret_name(ingress: &str, hostname: &str) -> String {
     name
 }
 
-/// The Secret cert-manager fills for `hostname`: `<ingress>-tls` while no other entry names it.
+/// The Secret cert-manager fills for `hostname`: `<ingress>-tls` while no other entry names it,
+/// else one with the hostname. cert-manager issues nothing for an Ingress in which two entries name
+/// one Secret [cm-shim].
+///
+/// [cm-shim]: https://github.com/cert-manager/cert-manager/blob/v1.21.3/pkg/controller/certificate-shim/sync.go
 pub(crate) fn issued_secret_name(ingress: &str, hostname: &str, tls: &[IngressTLS]) -> String {
+    let taken = |name: &str| {
+        tls.iter().any(|t| {
+            t.secret_name.as_deref() == Some(name)
+                && !t.hosts.iter().flatten().all(|h| h == hostname)
+        })
+    };
     let first = format!("{ingress}-tls");
-    let taken = tls.iter().any(|t| {
-        t.secret_name.as_deref() == Some(first.as_str())
-            && !t.hosts.iter().flatten().all(|h| h == hostname)
-    });
-    if !taken {
-        return first;
+    if taken(&first) {
+        free_name(&route_name(ingress, hostname), "-tls", taken)
+    } else {
+        first
     }
-    let mut name = route_name(ingress, hostname);
-    name.truncate(249);
-    name.push_str("-tls");
-    name
 }
 
 fn secrets() -> ResourceRef {
@@ -793,5 +797,35 @@ impl Planner<'_> {
             deleted: true,
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hostnames_that_read_the_same_in_a_name_get_a_secret_each() {
+        let long = format!("{}.example.test", ["a".repeat(60).as_str(); 3].join("."));
+        for (ingress, hostnames) in [
+            (
+                "shop".to_owned(),
+                ["shop.test", "a.b.test", "a-b.test", "a-b-test"].map(str::to_owned),
+            ),
+            (
+                "s".repeat(60),
+                ["w", "x", "y", "z"].map(|end| format!("{long}.{end}")),
+            ),
+        ] {
+            let mut tls: Vec<IngressTLS> = Vec::new();
+            for hostname in &hostnames {
+                let secret = issued_secret_name(&ingress, hostname, &tls);
+                assert!(secret.len() <= 253);
+                tls = with_own_entry(&tls, hostname, &secret);
+                assert_eq!(issued_secret_name(&ingress, hostname, &tls), secret);
+            }
+            let names: BTreeSet<_> = tls.iter().map(|t| &t.secret_name).collect();
+            assert_eq!(names.len(), hostnames.len());
+        }
     }
 }

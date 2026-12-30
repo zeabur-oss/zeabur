@@ -131,6 +131,28 @@ export async function hold<K extends Operation>(
   })
 }
 
+/** Answers with the project as it is, but for the databases of one provider, which `why` keeps
+ * from being read. */
+export const unreadDatabases = (page: Page, project: string, why: api.Status) =>
+  change(page, "getProject", [project], (body) => ({
+    ...body,
+    databases: {
+      items: [],
+      errors: why.code === 404 ? [] : [why],
+      operators: body.databases.operators
+        .filter((operator) => operator.engine === "postgresql")
+        .map((operator) => ({ ...operator, error: why })),
+    },
+  }))
+
+/** What the server says of a provider that did not answer in time. */
+export const noAnswer: api.Status = {
+  code: 504,
+  reason: "Timeout",
+  message: "the read took too long",
+  details: { kind: "clusters", group: "postgresql.cnpg.io" },
+}
+
 /** Reads a project's part in full. A partial answer cannot show that an object is gone. */
 async function whole<T extends { errors: unknown[] }>(page: Page, project: string, part = "") {
   const path = `/api/v1/projects/${encodeURIComponent(project)}${part}`

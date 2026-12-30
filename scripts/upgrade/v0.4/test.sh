@@ -124,7 +124,7 @@ EOF
 # revision <name> <namespace> <number>: waits until Helm has deployed at least that revision.
 revision() {
   for _ in $(seq 60); do
-    [[ "$(helm list -n "$2" --filter "^$1$" -o json | jq -r '.[] | select(.status == "deployed") | .revision')" -ge "$3" ]] && return
+    [[ "$(timeout 20 helm list -n "$2" --filter "^$1$" -o json | jq -r '.[] | select(.status == "deployed") | .revision')" -ge "$3" ]] && return
     sleep 3
   done
   fail "Helm did not deploy revision $3 of $1"

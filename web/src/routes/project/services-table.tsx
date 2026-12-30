@@ -1,3 +1,4 @@
+import { FilterField } from "@/components/filter-field"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -20,7 +21,7 @@ import { databaseLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { isNotInstalled, unreadError } from "@/lib/status"
 import { cn } from "@/lib/utils"
-import { dbWord, type Database } from "@/model/databases"
+import { dbWord, type DatabaseSummary } from "@/model/databases"
 import { engineVersion } from "@/model/database-parts"
 import { serviceTitle, domainsOf, statusOf, type Project, type Service } from "@/model/service"
 import {
@@ -41,7 +42,6 @@ import {
 } from "@/model/service-rows"
 import type { ProjectUsage } from "@/model/usage"
 import { storeTitle } from "@/model/rename"
-import { FilterBox } from "@/routes/project/filter-box"
 import type { ProjectSearch } from "@/routes/search"
 
 const route = getRouteApi("/projects/$project")
@@ -68,7 +68,7 @@ const numberLabels = {
 interface TableProps {
   project: string
   data: Project
-  databases: readonly Database[]
+  databases: readonly DatabaseSummary[]
   typed: string
 }
 
@@ -333,7 +333,8 @@ function Tools({
   const wide = useMedia(WIDE)
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <FilterBox
+      <FilterField
+        wide
         value={query}
         onChange={onQuery}
         label={t("services.search")}
@@ -594,7 +595,7 @@ function DatabaseLine({
   children,
 }: {
   project: string
-  database: Database
+  database: DatabaseSummary
   children: ReactNode
 }) {
   return (

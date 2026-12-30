@@ -13,6 +13,8 @@ readme = "README.md"
 clap.workspace = true
 # The objects the development cluster applies, and the namespaces it lists.
 k8s-openapi.workspace = true
+# Stops a command with everything it started.
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Zeabur's Chart.yaml, whose identity dependency names the Zeabur Identity release; and scenes,

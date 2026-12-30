@@ -445,7 +445,7 @@ describe("app templates", () => {
         name: "miniflux",
         plural: "deployments",
       },
-      write: { type: "apply", body: kubeObject(), take: [".spec.replicas"] },
+      write: { type: "apply", body: kubeObject(), take: [conflict(".spec.replicas")] },
       changes: [],
       owners: [],
       conflicts: [conflict(".spec.replicas"), conflict(".spec.paused")],

@@ -4339,8 +4339,6 @@ impl ClusterAccess for Demo {
     }
 }
 
-/// Starts what the in-memory cluster leaves waiting: added debug containers and tools pods.
-/// The demo as an RKE2 cluster (`ZEABUR_DEMO_RKE2`).
 /// The `Ready` condition the kubelet keeps on every pod, from the containers' own.
 fn ready_condition(pod: &mut Pod) {
     let created = pod.metadata.creation_timestamp.clone();
@@ -4398,6 +4396,7 @@ fn down(s: &mut State, names: &str) {
     }
 }
 
+/// The demo as an RKE2 cluster (`ZEABUR_DEMO_RKE2`).
 fn rke2(s: &mut State) {
     let rke2 = |v: &str| v.replace("+k3s1", "+rke2r1").replace("-k3s1", "");
     s.version = rke2(&s.version);
@@ -5289,6 +5288,7 @@ fn mount_web_files(state: &mut State) {
     }
 }
 
+/// Starts what the in-memory cluster leaves waiting: added debug containers and tools pods.
 fn kubelet(cluster: MemoryCluster) {
     controller(cluster, 700, |s| {
         mount_web_files(s);
@@ -6029,6 +6029,16 @@ async fn fake_s3() -> std::io::Result<std::net::SocketAddr> {
                         .map(|(_, v)| v.into_owned())
                         .collect::<String>()
                     });
+                let etag = [("etag", "\"demo\"")];
+                let answer = if copied.is_some() {
+                    (
+                        etag,
+                        "<CopyObjectResult><ETag>\"demo\"</ETag></CopyObjectResult>",
+                    )
+                        .into_response()
+                } else {
+                    etag.into_response()
+                };
                 let object = match copied {
                     Some(source) => match objects.get(&source) {
                         Some(object) => object.clone(),
@@ -6041,11 +6051,7 @@ async fn fake_s3() -> std::io::Result<std::net::SocketAddr> {
                     ),
                 };
                 objects.insert(key, object);
-                (
-                    [("etag", "\"demo\"")],
-                    "<CopyObjectResult><ETag>\"demo\"</ETag></CopyObjectResult>",
-                )
-                    .into_response()
+                answer
             }
             (Method::GET | Method::HEAD, _) => match objects.get(&key) {
                 Some((bytes, kind, _)) => (
@@ -6141,6 +6147,173 @@ mod tests {
             zeabur_modules::try_parsed_all(&[agent_builder()]).expect("a ClusterBuilder");
         let agent = zeabur_modules::zeabur_builder::agent_builder(&builders).expect("the agent");
         assert_eq!(agent.provider.as_deref(), Some("anthropic"));
+    }
+
+    /// Whether `demo` has only fields and types that `real`, an answer of the real service, has. A
+    /// list's items are compared with the first of the real one; the labels of a `metric` are free.
+    fn assert_plays(demo: &Value, real: &Value, at: &str) {
+        match (demo, real) {
+            (Value::Object(demo), Value::Object(real)) => {
+                for (name, value) in demo {
+                    let at = format!("{at}.{name}");
+                    if name == "metric" {
+                        assert!(
+                            value
+                                .as_object()
+                                .is_some_and(|labels| labels.values().all(Value::is_string)),
+                            "{at}: {value}"
+                        );
+                        continue;
+                    }
+                    let real = real.get(name);
+                    assert_plays(
+                        value,
+                        real.unwrap_or_else(|| panic!("{at} is made up")),
+                        &at,
+                    );
+                }
+            }
+            // A sample: its time and its value.
+            (Value::Array(demo), Value::Array(real)) if real.len() == 2 && real[0].is_number() => {
+                assert_eq!(demo.len(), 2, "{at}");
+                for (demo, real) in demo.iter().zip(real) {
+                    assert_plays(demo, real, at);
+                }
+            }
+            (Value::Array(demo), Value::Array(real)) => {
+                for value in demo {
+                    assert_plays(value, &real[0], &format!("{at}[]"));
+                }
+            }
+            (Value::String(_), Value::String(_))
+            | (Value::Number(_), Value::Number(_))
+            | (Value::Bool(_), Value::Bool(_))
+            | (Value::Null, _) => {}
+            _ => panic!("{at} is {demo}, really {real}"),
+        }
+    }
+
+    /// Sends one request to the server at `address` and reads the answer's body.
+    async fn body(address: &str, request: &str, content: &str) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let length = content.len();
+        let request = format!(
+            "{request} HTTP/1.0\r\nauthorization: Bearer ghs_demo_4242\r\n\
+             content-length: {length}\r\n\r\n{content}"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains(" 20"), "{request}: {head}");
+        body.to_owned()
+    }
+
+    #[tokio::test]
+    async fn the_demo_answers_in_the_shape_of_github() {
+        let real: Value = serde_json::from_str(include_str!("demo-upstream/github.json")).unwrap();
+        let (url, _app) = fake_github(true).await.unwrap();
+        let address = url.trim_start_matches("http://");
+        for (request, name) in [
+            ("GET /app/installations", "/installations"),
+            ("GET /app/installations/4242", "/installations/0"),
+            ("POST /app/installations/4242/access_tokens", "/token"),
+            ("POST /app-manifests/demo-code/conversions", "/conversion"),
+            ("GET /installation/repositories", "/repositories"),
+            ("GET /repos/acme/web/contents", "/folder"),
+            ("GET /repos/acme/web/contents/Dockerfile", "/file"),
+        ] {
+            let demo = serde_json::from_str(&body(address, request, "").await).unwrap();
+            assert_plays(&demo, real.pointer(name).unwrap(), request);
+        }
+    }
+
+    #[test]
+    fn the_demo_answers_in_the_shape_of_prometheus() {
+        let real: Value =
+            serde_json::from_str(include_str!("demo-upstream/prometheus.json")).unwrap();
+        let mut state = state();
+        DISKS.get_or_init(|| disks(&mut state.objects));
+        let web = r#"namespace="shop",pod=~"web-[a-z0-9]{1,10}-[a-z0-9]{5}""#;
+        let service = r#"namespace="shop",service=~"web""#;
+        for (kind, promql) in [
+            (
+                "matrix",
+                format!("container_memory_working_set_bytes{{{web}}}"),
+            ),
+            ("matrix", format!("service_requests{{{service}}}")),
+            ("matrix", r#"probe_success{namespace="shop"}"#.to_owned()),
+            (
+                "vector",
+                format!("service_request_duration_seconds_bucket{{{service}}}"),
+            ),
+            (
+                "vector",
+                format!("timestamp(service_requests_counted{{{service}}})"),
+            ),
+            ("vector", r#"probe_success{namespace="shop"}"#.to_owned()),
+            ("vector", "node_filesystem_size_bytes".to_owned()),
+        ] {
+            let mut query = form_urlencoded::Serializer::new(String::new());
+            query.append_pair("query", &promql);
+            let route = if kind == "matrix" {
+                query
+                    .append_pair("start", "1435781430")
+                    .append_pair("end", "1435785030")
+                    .append_pair("step", "60");
+                "/api/v1/query_range"
+            } else {
+                query.append_pair("time", "1435785030");
+                "/api/v1/query"
+            };
+            let demo = store(&format!("{route}?{}", query.finish())).unwrap();
+            assert_eq!(demo["data"]["resultType"], kind, "{promql}");
+            assert_ne!(demo["data"]["result"], json!([]), "{promql}");
+            assert_plays(&demo, &real[kind], &promql);
+        }
+    }
+
+    /// The path of each element in `xml`.
+    fn elements(xml: &str) -> BTreeSet<String> {
+        use xmlparser::{ElementEnd, Token, Tokenizer};
+        let mut open: Vec<&str> = Vec::new();
+        let mut paths = BTreeSet::new();
+        for token in Tokenizer::from(xml) {
+            let token = token.unwrap();
+            if let Token::ElementStart { local, .. } = token {
+                open.push(local.as_str());
+                paths.insert(open.join("/"));
+            } else if let Token::ElementEnd { end, .. } = token
+                && end != ElementEnd::Open
+            {
+                open.pop();
+            }
+        }
+        paths
+    }
+
+    #[tokio::test]
+    async fn the_demo_answers_in_the_shape_of_s3() {
+        let real = elements(include_str!("demo-upstream/s3.xml"));
+        let address = fake_s3().await.unwrap().to_string();
+        let list = "GET /uploads/?list-type=2&delimiter=%2F&max-keys=1";
+        let delete = "<Delete><Object><Key>robots.txt</Key></Object></Delete>";
+        for (request, content, first) in [
+            (list, "", "ListBucketResult"),
+            ("GET /uploads/?list-type=2", "", "ListBucketResult"),
+            ("POST /uploads/?delete", delete, "DeleteResult"),
+        ] {
+            let demo = elements(&body(&address, request, content).await);
+            assert!(demo.contains(first), "{request}: {demo:?}");
+            for path in demo {
+                assert!(
+                    real.contains(&format!("Answers/{path}")),
+                    "{request}: {path} is made up"
+                );
+            }
+        }
+        assert_eq!(body(&address, "PUT /uploads/new.txt", "new").await, "");
     }
 
     #[test]

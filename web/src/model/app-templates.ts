@@ -288,7 +288,7 @@ export function changedFields(objects: Schemas.PlannedObject[]) {
       kind: object.target.kind,
       name: object.target.name,
       conflict,
-      taken: taken.includes(conflict.field),
+      taken: taken.some((t) => t.field === conflict.field),
     }))
   })
 }

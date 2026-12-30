@@ -1,5 +1,6 @@
 // The backups of a project: one cause once, each database and disk with one action, and what the
 // whole project can come back to.
+import { FilterField } from "@/components/filter-field"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import DatabaseIcon from "~icons/ph/database"
@@ -22,11 +23,10 @@ import { serviceLink } from "@/lib/place"
 import { outages, type DatabaseRow, type DiskRow, type Outage } from "@/model/project-backups"
 import type { Project } from "@/model/service"
 import { backupUser, k8upOf } from "@/model/volume-backups"
-import { BackupSettings } from "@/routes/database/backup-settings"
-import { DatabaseRestore, DatabaseRestores } from "@/routes/database/restore"
+import { BackupSettings } from "@/components/database-backup/settings"
+import { DatabaseRestore, DatabaseRestores } from "@/components/database-backup/restore"
 import { BackupList } from "@/routes/project/backup-list"
 import { WholeProject } from "@/routes/project/backup-whole"
-import { FilterBox } from "@/routes/project/filter-box"
 import { useBackupRows } from "@/routes/project/use-backup-rows"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -76,7 +76,13 @@ export function Backups({
       <section className="flex flex-col gap-3">
         <SectionHeader title={t("dataBackups.list")} />
         {rows.length >= FILTERED ? (
-          <FilterBox value={query} onChange={setQuery} label={t("dataBackups.filter")} slash />
+          <FilterField
+            wide
+            value={query}
+            onChange={setQuery}
+            label={t("dataBackups.filter")}
+            slash
+          />
         ) : null}
         {rows.length === 0 ? (
           read.complete ? (
@@ -155,7 +161,7 @@ function Causes({
   onOpen,
 }: {
   project: string
-  outages: Outage[]
+  outages: Outage<DatabaseRow | DiskRow>[]
   rows: Row[]
   data: Schemas.ProjectBackups | undefined
   onOpen: (row: Row, drawer: Opened["drawer"]) => void
@@ -202,7 +208,7 @@ function OutageLine({
   onOpen,
 }: {
   project: string
-  outage: Outage
+  outage: Outage<DatabaseRow | DiskRow>
   onOpen: (row: Row, drawer: Opened["drawer"]) => void
 }) {
   const { t, locale } = useI18n()

@@ -37,12 +37,12 @@ use k8s_openapi::api::networking::v1::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use zeabur_model::Message;
 use zeabur_model::adapters::error_pages::{
     MAINTENANCE_PORT, PAGE_SERVER_LABEL, PAGES_PORT, PageServer, is_page_server, page_server,
 };
 use zeabur_model::adapters::traefik;
 use zeabur_model::http_route::{HttpRoute, maintenance_backend};
+use zeabur_model::{Message, tls_entry};
 
 use crate::access::{middleware_resource, owner_of};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
@@ -59,7 +59,6 @@ use crate::rules::route_name;
 /// The prefix of the Traefik annotations on an Ingress that set up its router.
 const ROUTER_PREFIX: &str = "traefik.ingress.kubernetes.io/router.";
 const PRIORITY: &str = "traefik.ingress.kubernetes.io/router.priority";
-const NAME_MAX: usize = 253;
 
 /// The largest page, so that the ConfigMap stays far below its limit of 1 MiB.
 const PAGE_MAX: usize = 64 * 1024;
@@ -199,6 +198,7 @@ impl Planner<'_> {
     /// The project's page server: the one Service labelled [`PAGE_SERVER_LABEL`], in the project
     /// or among the objects this plan creates.
     pub(crate) fn page_server(&self) -> Result<PageServer, PlanError> {
+        self.refuse_unread("services", "it cannot find the page server")?;
         let requested: Vec<Service> = self
             .requested
             .iter()
@@ -373,9 +373,8 @@ impl Planner<'_> {
         })?;
         let services = crate::route::ingress_services(object)?;
         let workload = self.behind(&services).into_iter().next();
-        let mut name = route_name(workload.as_ref().map_or(ingress, |w| &w.name), hostname);
-        name.truncate(NAME_MAX - SUFFIX.len());
-        name.push_str(SUFFIX);
+        let base = route_name(workload.as_ref().map_or(ingress, |w| &w.name), hostname);
+        let name = self.free_route_name(&base, SUFFIX);
         let mut annotations: BTreeMap<String, String> = meta
             .annotations
             .iter()
@@ -393,15 +392,12 @@ impl Planner<'_> {
         );
         let source: Ingress = crate::route::read_ingress(object)?;
         let source = source.spec.unwrap_or_default();
-        let tls = source
-            .tls
-            .into_iter()
-            .flatten()
-            .find(|t| t.hosts.iter().flatten().any(|h| h == hostname))
-            .map(|t| IngressTLS {
+        let tls = tls_entry(source.tls.as_deref().unwrap_or_default(), hostname).map(|(_, t)| {
+            IngressTLS {
                 hosts: Some(vec![hostname.to_owned()]),
-                secret_name: t.secret_name,
-            });
+                secret_name: t.secret_name.clone(),
+            }
+        });
         let rule = IngressRule {
             host: Some(hostname.to_owned()),
             http: Some(HTTPIngressRuleValue {

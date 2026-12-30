@@ -15,7 +15,7 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { databasesQuery } from "@/api/queries"
+import { databaseBackupsQuery } from "@/api/queries"
 import { ActButton, allowed, type Act } from "@/components/act"
 import { EngineVersion } from "@/components/databases"
 import { useGate, type Gate } from "@/components/gate"
@@ -42,14 +42,15 @@ import {
   restartDatabase,
   type Database,
 } from "@/model/databases"
-import { useEventsAbout } from "@/routes/project/data"
-import { DatabaseBackups, useBackUpNow } from "@/routes/database/backups"
+import { useEventsAbout } from "@/components/events"
+import { DatabaseBackups } from "@/routes/database/backups"
+import { useBackUpNow } from "@/components/database-backup/now"
 import { DatabaseConnection } from "@/routes/database/connection"
 import { DatabaseFiles } from "@/routes/database/files"
 import { DatabaseOverview } from "@/routes/database/overview"
 import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
-import { databaseTabs, type DatabaseTab } from "@/routes/search"
-import { BarAddress, BarAside, BarButton, StoreSince } from "@/routes/store/bar"
+import { databaseTabs, type DatabaseTab } from "@/lib/page-places"
+import { BarAddress, BarAside, BarButton, StoreSince } from "@/components/store/bar"
 import {
   StoreMenu,
   StoreShell,
@@ -57,8 +58,8 @@ import {
   useStorePage,
   type ShellTab,
   YamlItem,
-} from "@/routes/store/shell"
-import { MemberLogs } from "@/routes/service/views"
+} from "@/components/store/shell"
+import { MemberLogs } from "@/components/logs/member-logs"
 import { databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
@@ -88,7 +89,7 @@ const tabLabel = {
 export function DatabasePage() {
   const t = useT()
   const { project, engine, name } = route.useParams()
-  const query = useQuery(databasesQuery(project))
+  const query = useQuery(databaseBackupsQuery(project))
   if (isUnread(query))
     return (
       <Column>

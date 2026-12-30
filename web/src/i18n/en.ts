@@ -207,6 +207,13 @@ export const en = {
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
   "refused.listThese": "Listing these",
+  "refused.unanswered": (engines: string[], names: string[]) => {
+    const list = new Intl.ListFormat("en")
+    const who = names.length
+      ? ` ${list.format(names)} ${names.length > 1 ? "aren't" : "isn't"} answering.`
+      : ""
+    return `${list.format(engines)} databases may be missing here.${who} This page keeps trying.`
+  },
   "unusable.line": "Couldn't read some objects, so they aren't shown.",
   // Status words
   "status.ready": "Running",
@@ -1405,6 +1412,8 @@ export const en = {
   "numbers.notReached": "Couldn't reach it from the cluster",
   "numbers.fromCluster": (url: string) =>
     `Couldn't reach ${url} from the cluster, so there is no response time. Some clusters can't reach their own public address.`,
+  "numbers.unresolved": (host: string) =>
+    `The cluster couldn't find an IP address for ${host}, so there is no response time. Check the domain's DNS record and the cluster's DNS.`,
   "numbers.unread": "Couldn't read",
   "numbers.storeFailed": "The metrics store didn't respond",
   "numbers.usageFailed": "metrics-server didn't respond",

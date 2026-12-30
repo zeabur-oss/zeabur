@@ -25,8 +25,10 @@ import { compareProjects, otherNamespaces, projectTitle, readable } from "@/mode
 import { failedReads, homeRows, homeState, uncheckedNotes, uncheckedProjects } from "@/model/home"
 import type { HomeFacts, HomeRow } from "@/model/home"
 import { ProjectCards, RECENT, useProjectsUsage } from "@/components/project-card"
+// Moves with the server's verdicts (#566).
+// fallow-ignore-next-line boundary-violation
 import { AttentionEntry, type ClusterItem } from "@/routes/cluster/attention"
-import { Forbidden } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/components/cluster-forbidden"
 import { useNotices } from "@/routes/home-notices"
 import { byRoom, HomeServers, SERVERS_SHOWN } from "@/routes/home-servers"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"

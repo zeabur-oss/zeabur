@@ -134,6 +134,14 @@ export function soon(
   return moves && paceOf(query, fast)
 }
 
+/** As `soon`, and for a while after a change made here: what moves after it counts from it. */
+export const pace: (project: string, ...asked: Parameters<typeof soon>) => number | false = (
+  project,
+  query,
+  moves,
+  errors,
+) => (changedRecently(project) ? soon(query, false, errors) || POLL : soon(query, moves, errors))
+
 export interface PollOptions {
   poll?: boolean
 }
@@ -196,6 +204,10 @@ export const projectQuery = (project: string) =>
     queryFn: async ({ signal }) => await zeabur.getProject(project, { signal }),
     select: withoutOwnedJobs,
   })
+
+/** A project's databases, from the answer that has its services. */
+export const databasesQuery = (project: string) =>
+  queryOptions({ ...projectQuery(project), select: ({ databases }) => databases })
 
 type Store = Pick<Schemas.Database, "status" | "pods"> &
   Partial<Pick<Schemas.Database, "backups" | "restored">>
@@ -1038,12 +1050,14 @@ export const clusterAlertsQuery = queryOptions({
   refetchInterval: CLUSTER_POLL,
 })
 
-export const databasesQuery = (project: string) =>
+/** A project's databases with their backups and restores, for the page of a database and the backup
+ * screens. A page that only lists them reads `databasesQuery`. */
+export const databaseBackupsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "databases"],
     queryFn: async ({ signal }) => await zeabur.getProjectDatabases(project, { signal }),
     refetchInterval: (query) =>
-      soon(query, starting(query.state.data?.items), query.state.data?.errors),
+      pace(project, query, starting(query.state.data?.items), query.state.data?.errors),
   })
 
 /** The services that read one database. */

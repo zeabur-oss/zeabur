@@ -251,6 +251,14 @@ mod tests {
         let quiet = state(&cluster(true, true, 0, &old)).await.1;
         assert_eq!(quiet["reading"]["state"], "waiting");
         assert_eq!(quiet["blocking"]["state"], "stopped");
+        let first = cluster(true, true, 1, &now);
+        first.update(|s| {
+            let bouncers = json!([{"name": "traefik", "type": "Crowdsec-Bouncer-Traefik-Plugin",
+                "revoked": false, "last_pull": null}]);
+            s.stream_output
+                .insert(BOUNCERS.to_owned(), bouncers.to_string().into_bytes());
+        });
+        assert_eq!(state(&first).await.1["blocking"]["state"], "waiting");
         let recording = state(&cluster(true, false, 1, &now)).await.1;
         assert_eq!(recording["blocking"]["state"], "off");
         let (status, down) = state(&cluster(false, true, 1, &now)).await;

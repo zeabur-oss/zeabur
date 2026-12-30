@@ -200,7 +200,7 @@ async fn plan_object(
     let mut take = Vec::new();
     for conflict in &conflicts {
         if taken.contains(&&conflict.field) {
-            take.push(conflict.field.clone());
+            take.push(conflict.clone());
         } else {
             remove_field(&mut body, &conflict.field);
         }
@@ -208,6 +208,10 @@ async fn plan_object(
     let (resource_version, uid) = found
         .as_ref()
         .map_or_default(|f| (f.metadata.resource_version.clone(), f.metadata.uid.clone()));
+    // A conflict does not show a Secret's value, so the version tells whether it changed.
+    if !take.is_empty() && target.kind == Secret::KIND {
+        pin(&mut body, resource_version.as_deref());
+    }
     Ok(PlannedObject {
         target: Target {
             api_version: target.api_version,
@@ -246,8 +250,8 @@ async fn plan_object(
 /// another writer created it, is refused instead of giving it other values. One that exists gets
 /// a merge patch: its create recorded the generated values as `zeabur-catalog`'s, so an apply
 /// that leaves them out would remove them; the patch sets the labels, the annotations and the
-/// missing keys, and removes nothing. A patch that fills in keys names the `resourceVersion`
-/// read, so a second apply of it, or one after another write, is refused the same way.
+/// missing keys, and removes nothing. It names the `resourceVersion` read, so a second apply of
+/// it, or one after another write, is refused the same way.
 fn generated_write(
     target: ObjectTarget,
     found: Option<DynamicObject>,
@@ -257,12 +261,7 @@ fn generated_write(
     let exists = found.is_some();
     let (resource_version, uid) =
         found.map_or_default(|f| (f.metadata.resource_version, f.metadata.uid));
-    if !fills.is_empty()
-        && let Some(version) = &resource_version
-        && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
-    {
-        metadata.insert("resourceVersion".to_owned(), json!(version));
-    }
+    pin(&mut body, resource_version.as_deref());
     PlannedObject {
         target: Target {
             api_version: target.api_version,
@@ -289,6 +288,15 @@ fn generated_write(
         fills,
         after_from_dry_run: exists,
         conflicts: Vec::new(),
+    }
+}
+
+/// Makes `body` a write of the object at `version` only.
+fn pin(body: &mut Value, version: Option<&str>) {
+    if let Some(version) = version
+        && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
+    {
+        metadata.insert("resourceVersion".to_owned(), json!(version));
     }
 }
 
@@ -399,4 +407,56 @@ pub(super) fn refused(mut error: ApiError) -> ApiError {
 
 fn internal(e: &serde_json::Error) -> ApiError {
     ApiError::from(Problem::new(Kind::Internal, e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use zeabur_kube::memory::MemoryCluster;
+    use zeabur_kube::{WriteBody, WriteRequest};
+
+    use super::*;
+
+    /// A conflict does not show what a Secret holds, so the apply can't tell a changed value from
+    /// the reviewed one.
+    #[tokio::test]
+    async fn a_field_taken_over_in_a_secret_names_the_version_that_was_reviewed() {
+        let cluster = MemoryCluster::default();
+        let target = ObjectTarget {
+            api_version: "v1".to_owned(),
+            kind: Secret::KIND.to_owned(),
+            plural: "secrets".to_owned(),
+            namespace: "shop".to_owned(),
+            name: "keys".to_owned(),
+        };
+        let body = |owner: &str| {
+            json!({"apiVersion": "v1", "kind": "Secret",
+                "metadata": {"name": "keys", "namespace": "shop", "labels": {"owner": owner}}})
+        };
+        cluster
+            .write(&WriteRequest {
+                target: target.clone(),
+                body: WriteBody::CreateAs {
+                    field_manager: "kubectl",
+                    object: body("person"),
+                },
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+        let upgrade: TemplateUpgrade = serde_json::from_value(json!({
+            "template": "site", "revision": "r1",
+            "take": [{"kind": "Secret", "name": "keys", "fields": [".metadata.labels.owner"]}]
+        }))
+        .unwrap();
+        let found = read(&cluster, &target).await.unwrap();
+        let version = found.as_ref().unwrap().metadata.resource_version.clone();
+        let planned = plan_object(&cluster, &upgrade, target, found, body("site"), Vec::new())
+            .await
+            .unwrap();
+        let Write::Apply { body, take, .. } = planned.write else {
+            panic!("{:?}", planned.write);
+        };
+        assert_eq!(take[0].field, ".metadata.labels.owner");
+        assert_eq!(body["metadata"]["resourceVersion"], json!(version));
+    }
 }

@@ -224,6 +224,10 @@ export const zhTW: Messages = {
   "refused.terminal": "開啟終端機",
   "refused.reveal": "顯示機密變數的值",
   "refused.listThese": "列出這些物件",
+  "refused.unanswered": (engines, names) => {
+    const who = names.length ? `${listZh("zh-TW", names)} 目前沒有回應，` : ""
+    return `這裡可能少了 ${listZh("zh-TW", engines)} 資料庫。${who}頁面會自動重試。`
+  },
   "unusable.line": "無法讀取部分物件，因此沒有顯示。",
   "status.ready": "運作中",
   "status.rollingOut": "部署中",
@@ -1287,6 +1291,8 @@ export const zhTW: Messages = {
   "numbers.notReached": "無法從叢集連線",
   "numbers.fromCluster": (url) =>
     `無法從叢集連線到 ${url}，所以沒有回應時間。有些叢集無法連線到自己的公開位址。`,
+  "numbers.unresolved": (host) =>
+    `叢集查不到 ${host} 的 IP 位址，所以沒有回應時間。請檢查網域的 DNS 紀錄和叢集的 DNS。`,
   "numbers.unread": "無法讀取",
   "numbers.storeFailed": "指標儲存服務沒有回應",
   "numbers.usageFailed": "metrics-server 沒有回應",

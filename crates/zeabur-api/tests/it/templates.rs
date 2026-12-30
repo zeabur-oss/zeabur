@@ -3,7 +3,7 @@
 //! objects of the template in the project.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
@@ -23,7 +23,7 @@ mod tests {
     use crate::common::{apply_body, send};
     use crate::support::{FixtureCatalog, TestApi, fixture_templates, resume_of};
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
             "labels": {"zeabur.com/project": "true"}}}))
         .unwrap();
@@ -45,7 +45,7 @@ mod tests {
         })
     }
 
-    fn serve_cloudnative_pg(cluster: &MemoryCluster) {
+    pub(crate) fn serve_cloudnative_pg(cluster: &MemoryCluster) {
         cluster.update(|s| {
             s.served.push(ServedResource {
                 verbs: ["create", "get", "list"].map(str::to_owned).to_vec(),
@@ -54,7 +54,7 @@ mod tests {
         });
     }
 
-    fn settings() -> Settings {
+    pub(crate) fn settings() -> Settings {
         Settings {
             domains: DomainSettings {
                 suffixes: Vec::new(),
@@ -70,14 +70,14 @@ mod tests {
 
     /// What the browser sends for Miniflux: the template alone, as Zeabur makes its generated
     /// input.
-    fn miniflux() -> Value {
+    pub(crate) fn miniflux() -> Value {
         json!({"changes": [
             {"op": "template", "template": "miniflux", "revision": revision("miniflux"),
                 "domain": "rss.example.com"},
         ]})
     }
 
-    fn recording() -> Value {
+    pub(crate) fn recording() -> Value {
         let mut request = miniflux();
         request["changes"][0]["recordRelease"] = json!(true);
         request["changes"][0]["edits"]["apps/v1/Deployment/miniflux"] =
@@ -85,7 +85,7 @@ mod tests {
         request
     }
 
-    fn next_release(n: u32) -> Value {
+    pub(crate) fn next_release(n: u32) -> Value {
         let mut request = upgrade(&[]);
         request["changes"][0]["releaseRevision"] = json!(n);
         request
@@ -264,7 +264,7 @@ mod tests {
         send(app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await
     }
 
-    fn refuse_writes_of(cluster: &MemoryCluster, what: &str) {
+    pub(crate) fn refuse_writes_of(cluster: &MemoryCluster, what: &str) {
         cluster.update(|s| {
             s.write_refusals.insert(
                 what.to_owned(),
@@ -1347,7 +1347,7 @@ mod tests {
     }
 
     /// Miniflux's upgrade, taking over `take` of its Deployment.
-    fn upgrade(take: &[&str]) -> Value {
+    pub(crate) fn upgrade(take: &[&str]) -> Value {
         let mut change = json!({"op": "upgradeTemplate", "template": "miniflux",
             "revision": revision("miniflux"), "domain": "rss.example.com"});
         if !take.is_empty() {
@@ -1576,11 +1576,7 @@ mod tests {
             .iter()
             .find(|o| o["target"]["kind"] == "Deployment")
             .unwrap();
-        assert_eq!(
-            object["write"]["take"],
-            json!([".spec.replicas"]),
-            "{object}"
-        );
+        assert_eq!(object["write"]["take"], object["conflicts"], "{object}");
         assert_eq!(replicas(&cluster).await, json!(1));
     }
 

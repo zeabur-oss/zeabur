@@ -4,7 +4,7 @@
 //! claim template made it and nothing uses it.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use axum::http::StatusCode;
@@ -631,7 +631,7 @@ mod tests {
         assert_eq!(refused["errors"][0]["reason"], "Forbidden", "{refused}");
     }
 
-    fn with_snapshot() -> MemoryCluster {
+    pub(crate) fn with_snapshot() -> MemoryCluster {
         let endpoint = "http://seaweedfs:8333";
         k8up(vec![
             schedule(endpoint),
@@ -644,7 +644,7 @@ mod tests {
         ])
     }
 
-    async fn draft(cluster: &MemoryCluster, form: &Value) -> (StatusCode, Value) {
+    pub(crate) async fn draft(cluster: &MemoryCluster, form: &Value) -> (StatusCode, Value) {
         send(
             &app(cluster),
             "POST",

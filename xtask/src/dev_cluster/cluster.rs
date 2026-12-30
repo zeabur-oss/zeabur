@@ -8,6 +8,7 @@ use k8s_openapi::api::core::v1::ConfigMap;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 use super::{DevCluster, IDENTITY_HOST, ZEABUR_HOST, images, registries};
+use crate::output;
 use crate::process::{INSTALL, QUICK, wait_for};
 
 pub(crate) const NAME: &str = "zeabur-dev";
@@ -28,13 +29,37 @@ anonymous:
 jwt: []
 ";
 
-/// Creates the cluster unless it runs, and writes its kubeconfig.
-pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
-    if !dev
-        .cmd("k3d", QUICK)
+pub(crate) fn exists(dev: &DevCluster) -> bool {
+    dev.cmd("k3d", QUICK)
         .args(["cluster", "get", NAME])
         .attempt()
+}
+
+/// Loads `br_netfilter` before k3s starts, which the node's container cannot do.
+///
+/// Otherwise the kernel loads it for the first iptables rule with `-m physdev`, one of k3s'
+/// network policy controller, while that rule holds the lock of nftables [physdev]. Loading waits
+/// for the lock of the network devices, whose holder, a pod's network being set up, waits for the
+/// lock of nftables [event]. Then no pod starts or stops any more (#1681).
+///
+/// [physdev]: https://github.com/torvalds/linux/blob/v7.0/net/netfilter/xt_physdev.c#L110
+/// [event]: https://github.com/torvalds/linux/blob/v7.0/net/netfilter/nft_chain_filter.c#L415
+fn load_br_netfilter(dev: &DevCluster) {
+    if let Err(e) = dev
+        .cmd("sudo", QUICK)
+        .args(["-n", "modprobe", "br_netfilter"])
+        .probe()
     {
+        output::say(&format!(
+            "br_netfilter is not loaded, so pods may hang while k3s starts: {e}"
+        ));
+    }
+}
+
+/// Creates the cluster unless it runs, and writes its kubeconfig.
+pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
+    if !exists(dev) {
+        load_br_netfilter(dev);
         let mirrors =
             registries::parse_mirrors(&env::var("ZEABUR_REGISTRY_MIRRORS").unwrap_or_default())?;
         let registries = dev.write("registries.yaml", &registries::render(&mirrors))?;
