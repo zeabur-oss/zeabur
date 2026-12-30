@@ -524,6 +524,9 @@ fn webhook_not_called(error: &zeabur_kube::ClusterError) -> bool {
 
 /// Repeats `apply` until `deadline` while [`webhook_not_called`]: a webhook's Deployment can be
 /// ready before its server listens or its `caBundle` is set. The last answer is returned.
+///
+/// A cancelled write can still reach the cluster, so none is cancelled: no attempt starts when
+/// less time is left than the last one took.
 async fn apply_when_serving<T, F>(
     deadline: Option<Instant>,
     mut apply: impl FnMut() -> F,
@@ -533,9 +536,11 @@ where
 {
     let mut delay = Duration::from_millis(500);
     loop {
+        let start = Instant::now();
         let result = apply().await;
+        let took = start.elapsed();
         let again = result.as_ref().is_err_and(webhook_not_called)
-            && deadline.is_some_and(|deadline| Instant::now() + delay < deadline);
+            && deadline.is_some_and(|deadline| Instant::now() + delay + took < deadline);
         if !again {
             return result;
         }
@@ -604,6 +609,21 @@ mod tests {
             assert_eq!(result, Err(error.clone()), "{message}");
             assert!(start.elapsed() <= limit, "{message}");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_webhook_call_ends_by_the_deadline() {
+        let [_, _, timed_out, _] = NOT_CALLED;
+        let error = refused(500, "InternalError", timed_out);
+        let start = Instant::now();
+        let limit = Duration::from_secs(45);
+        let result = apply_when_serving::<(), _>(Some(start + limit), || async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            Err(error.clone())
+        })
+        .await;
+        assert_eq!(result, Err(error.clone()));
+        assert!(start.elapsed() <= limit, "{:?}", start.elapsed());
     }
 
     #[tokio::test(start_paused = true)]
