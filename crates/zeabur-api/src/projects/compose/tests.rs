@@ -56,7 +56,7 @@ fn image<'a>(changes: &'a [Value], name: &str) -> &'a Value {
 }
 
 fn from_secret(name: &str, secret: &str, key: &str) -> Value {
-    json!({"name": name, "value": "", "valueFrom": {"secretName": secret, "key": key}})
+    json!({"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": key}}})
 }
 
 const SHOP: &str = r#"

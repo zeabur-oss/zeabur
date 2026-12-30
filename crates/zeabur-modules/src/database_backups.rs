@@ -528,11 +528,7 @@ pub(crate) fn key_changes(database: &Database, target: &Target, keys: KeysSecret
     if keys.exist && target.destination.is_none() {
         let changes: Vec<DataEdit> = typed
             .chain(region.filter(|_| region_in_secret(database.engine)))
-            .map(|(key, value)| DataEdit {
-                op: "set".to_owned(),
-                key,
-                value: Some(value),
-            })
+            .map(|(key, value)| DataEdit::Set { key, value })
             .collect();
         if changes.is_empty() {
             return Ok(Vec::new());

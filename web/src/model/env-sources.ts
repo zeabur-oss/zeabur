@@ -3,7 +3,7 @@
 import type { Schemas } from "@/api/client"
 import { databaseOfEnv } from "@/model/connect"
 import type { DatabaseSummary } from "@/model/databases"
-import { sameRef, type EnvRow, type KeyRef } from "@/model/env-edit"
+import { sameRef, type EnvRow, type EnvValueFrom, type KeyRef, type KeySet } from "@/model/env-edit"
 
 /** The key an `env` entry references, when it is a Secret's or ConfigMap's. */
 function keyRefOf(env: Schemas.EnvVar): KeyRef | undefined {
@@ -28,12 +28,12 @@ export function isEditable(
 /** The changes that write `edits`: into each object that exists, or a new Secret made with
  * them. */
 export function keyChanges(
-  edits: readonly { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }[],
+  edits: readonly { kind: KeyRef["kind"]; name: string; changes: KeySet[] }[],
   exists: (kind: KeyRef["kind"], name: string) => boolean,
 ): Schemas.Change[] {
   return edits.map(({ kind, name, changes }): Schemas.Change => {
     if (exists(kind, name)) return { op: "data", kind, name, changes }
-    const values = Object.fromEntries(changes.map((edit) => [edit.key, edit.value ?? ""]))
+    const values = Object.fromEntries(changes.map((edit) => [edit.key, edit.value]))
     return {
       op: "create",
       object:
@@ -85,31 +85,20 @@ function rowOf(container: string, env: Schemas.EnvVar): EnvRow {
 
 function withEnvEdit(rows: EnvRow[], container: string, edit: Schemas.EnvEdit): EnvRow[] {
   const at = (row: EnvRow) => row.container === container && row.was?.name === edit.name
-  const from = refOfEdit(edit)
-  const set = { from, value: from ? "" : (edit.value ?? ""), moved: false }
-  if (!rows.some(at))
-    return edit.op === "remove"
-      ? rows
-      : [
-          ...rows,
-          {
-            id: `staged/${container}/${edit.name}`,
-            container,
-            name: edit.name,
-            removed: false,
-            ...set,
-          },
-        ]
-  return rows.map((row) =>
-    !at(row) ? row : edit.op === "remove" ? { ...row, removed: true } : { ...row, ...set },
-  )
+  if (edit.op === "remove") return rows.map((row) => (at(row) ? { ...row, removed: true } : row))
+  const set = {
+    from: "valueFrom" in edit ? refOf(edit.valueFrom) : undefined,
+    value: "value" in edit ? edit.value : "",
+    moved: false,
+  }
+  if (rows.some(at)) return rows.map((row) => (at(row) ? { ...row, ...set } : row))
+  const id = `staged/${container}/${edit.name}`
+  return [...rows, { id, container, name: edit.name, removed: false, ...set }]
 }
 
-function refOfEdit(edit: Schemas.EnvEdit): KeyRef | undefined {
-  const from = edit.valueFrom
-  if (!from?.key) return undefined
-  if (from.secretName) return { kind: "Secret", name: from.secretName, key: from.key }
-  if (from.configMapName) return { kind: "ConfigMap", name: from.configMapName, key: from.key }
+function refOf(from: EnvValueFrom): KeyRef | undefined {
+  if ("secretKeyRef" in from) return { kind: "Secret", ...from.secretKeyRef }
+  if ("configMapKeyRef" in from) return { kind: "ConfigMap", ...from.configMapKeyRef }
   return undefined
 }
 

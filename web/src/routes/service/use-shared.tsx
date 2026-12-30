@@ -9,6 +9,7 @@ import { usePlanStep } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
+import { readsKey } from "@/model/env-edit"
 import { variableSourcesOf, type Service } from "@/model/service"
 import { ContainerField } from "@/routes/service/container-field"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -70,14 +71,15 @@ function planned(t: Translate, asked: Asked) {
     return { problems, change: name && !problems.group ? change : undefined }
   }
   const problems = { group: undefined, variable: variableProblem(t, own, variable) }
-  const valueFrom = kind === "Secret" ? { secretName: name, key } : { configMapName: name, key }
+  if (!name || !key || problems.variable) return { problems, change: undefined }
+  const valueFrom = readsKey({ kind, name, key })
   const change: Schemas.Change = {
     op: "env",
     workload,
     container,
     changes: [{ op: "set", name: variable, valueFrom }],
   }
-  return { problems, change: name && key && !problems.variable ? change : undefined }
+  return { problems, change }
 }
 
 /** Read a config file or secret of the project in one container: every key (`envFrom`) or one key

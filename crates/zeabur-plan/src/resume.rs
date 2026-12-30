@@ -80,11 +80,7 @@ pub fn left_deletions(resume: &[ResumedObject]) -> impl Iterator<Item = &Resumed
 
 /// Whether `refusal` says that the object already is as its change asks.
 pub(crate) fn as_asked(resume: &[ResumedObject], refusal: &PlanError) -> bool {
-    !resume.is_empty()
-        && matches!(
-            refusal.code.as_str(),
-            "unchanged" | "no_changes" | "same_pages" | "already_current"
-        )
+    !resume.is_empty() && refusal.kind == ErrorKind::Unchanged
 }
 
 /// Whether `refusal` of `change` can mean that the stopped apply already made it. A refused

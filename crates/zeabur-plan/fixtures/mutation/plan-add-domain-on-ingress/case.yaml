@@ -18,4 +18,4 @@ params:
       - op: addDomain
         workload: {kind: Deployment, name: web}
         hostname: b.example.test
-        ingress: true
+        route: {type: ingress}

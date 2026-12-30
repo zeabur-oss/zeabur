@@ -1293,8 +1293,9 @@ export const imageCommandQuery = (project: string, image: string, secrets: reado
   queryOptions({
     queryKey: ["project", project, "image-command", image, secrets],
     queryFn: async ({ signal }) => {
-      for (const pullSecret of [...secrets, undefined]) {
-        const read = await zeabur.inspectImage(project, { image, pullSecret }, { signal })
+      const pulls = secrets.map((name) => ({ type: "secret" as const, name }))
+      for (const pull of [...pulls, undefined]) {
+        const read = await zeabur.inspectImage(project, { image, pull }, { signal })
         if (!read.unreadable) return { entrypoint: read.entrypoint, cmd: read.cmd }
       }
       return null

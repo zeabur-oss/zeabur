@@ -24,8 +24,8 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild, ZeaburBuilderEnv};
 use zeabur_plan::{
-    BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvValueFrom, LABEL_SERVICE,
-    NameValue, ResourceRef, made_for, service_labels, variables_name,
+    BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvSource, LABEL_SERVICE,
+    NameValue, ResourceRef, SecretValueFrom, made_for, service_labels, variables_name,
 };
 
 use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
@@ -132,30 +132,18 @@ pub(crate) fn changes_for(
         .removed
         .iter()
         .filter(|name| removable(name) && build.env.iter().any(|e| e.name == **name));
-    let env: Vec<EnvEdit> = removals
-        .map(|name| EnvEdit {
-            op: "remove".to_owned(),
-            name: name.clone(),
-            value: None,
-            value_from: None,
-        })
+    let env = removals
+        .map(|name| EnvEdit::Remove { name: name.clone() })
         .chain(
             form.set
                 .iter()
                 .filter(|v| !reads(build, &secret, &v.name))
-                .map(|v| EnvEdit {
-                    op: "set".to_owned(),
-                    name: v.name.clone(),
-                    value: None,
-                    value_from: Some(EnvValueFrom {
-                        secret_name: Some(secret.clone()),
-                        config_map_name: None,
-                        key: Some(v.name.clone()),
-                        field_path: None,
-                    }),
+                .map(|v| {
+                    let from = SecretValueFrom::new(&secret, &v.name);
+                    EnvEdit::set(&v.name, EnvSource::ValueFrom(from))
                 }),
         )
-        .collect();
+        .collect::<Vec<_>>();
     let directory = clean_path(&form.directory);
     let dockerfile = clean_path(&form.dockerfile);
     let context_dir =
@@ -196,15 +184,10 @@ pub(crate) fn changes_for(
     } else if exists && (!form.set.is_empty() || !dropped.is_empty()) {
         let edits = dropped
             .into_iter()
-            .map(|key| DataEdit {
-                op: "remove".to_owned(),
-                key: key.clone(),
-                value: None,
-            })
-            .chain(form.set.iter().map(|v| DataEdit {
-                op: "set".to_owned(),
+            .map(|key| DataEdit::Remove { key: key.clone() })
+            .chain(form.set.iter().map(|v| DataEdit::Set {
                 key: v.name.clone(),
-                value: Some(v.value.clone()),
+                value: v.value.clone(),
             }))
             .collect();
         changes.push(Change::Data {
@@ -347,13 +330,12 @@ mod tests {
             panic!("{changes:?}");
         };
         assert_eq!(options.context_dir.as_deref(), Some("apps"));
-        assert_eq!(options.env[0].name, "NPM_TOKEN");
         assert_eq!(
-            options.env[0]
-                .value_from
-                .as_ref()
-                .and_then(|f| f.secret_name.as_deref()),
-            Some("web-build-env")
+            options.env,
+            [EnvEdit::set(
+                "NPM_TOKEN",
+                EnvSource::ValueFrom(SecretValueFrom::new("web-build-env", "NPM_TOKEN"))
+            )]
         );
         assert_eq!(object["metadata"]["name"], "web-build-env");
         assert_eq!(
@@ -441,17 +423,20 @@ mod tests {
         else {
             panic!("{changes:?}");
         };
-        let removed: Vec<_> = options
-            .env
-            .iter()
-            .map(|e| (e.op.as_str(), e.name.as_str()))
-            .collect();
-        assert_eq!(removed, [("remove", "B"), ("remove", "C")]);
+        assert_eq!(
+            options.env,
+            ["B", "C"].map(|name| EnvEdit::Remove {
+                name: name.to_owned()
+            })
+        );
         assert_eq!(name, "web-build-env");
-        let edits: Vec<_> = edits
-            .iter()
-            .map(|e| (e.op.as_str(), e.key.as_str()))
-            .collect();
-        assert_eq!(edits, [("remove", "B"), ("set", "A")]);
+        let [
+            DataEdit::Remove { key: removed },
+            DataEdit::Set { key: set, .. },
+        ] = &edits[..]
+        else {
+            panic!("{edits:?}");
+        };
+        assert_eq!((removed.as_str(), set.as_str()), ("B", "A"));
     }
 }

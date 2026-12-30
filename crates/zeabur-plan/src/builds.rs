@@ -43,7 +43,7 @@ use crate::checks::ResourceRef;
 use crate::json::{add, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
 use crate::project::set_key;
-use crate::rules::{EnvEdit, validate_env};
+use crate::rules::{EnvEdit, EnvSet, EnvSource, SecretValueFrom, validate_env};
 
 /// The API group of Zeabur Builder's resources.
 pub const BUILDER_GROUP: &str = zeabur_builder_api::GROUP;
@@ -77,7 +77,7 @@ fn keel_annotations(update: &Update) -> [Option<String>; 4] {
 
 fn unchanged_update(reference: &WorkloadRef) -> PlanError {
     error(
-        ErrorKind::BadRequest,
+        ErrorKind::Unchanged,
         "unchanged",
         format!(
             "{} {} is already updated this way.",
@@ -163,7 +163,7 @@ impl Planner<'_> {
         let before = self.current(index).pointer(&path).cloned();
         if before.as_ref().and_then(Value::as_str) == Some(image) {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!("Container {} already runs {image}.", target.name),
             ));
@@ -451,19 +451,6 @@ impl Planner<'_> {
             validate_env(&change.env)
                 .map_err(|r| error(ErrorKind::BadRequest, &r.0, "The variables are not valid."))?;
         }
-        if change.env.iter().any(|e| {
-            e.value_from.as_ref().is_some_and(|from| {
-                from.secret_name.is_none()
-                    || from.config_map_name.is_some()
-                    || from.field_path.is_some()
-            })
-        }) {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "unsupported_env_source",
-                "A build variable reads its value only from a Secret key.",
-            ));
-        }
         let index = self.build(&change.build)?;
         let before = self.current(index).clone();
         for (field, value) in [
@@ -489,7 +476,7 @@ impl Planner<'_> {
         }
         if *self.current(index) == before {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!("Build {} already builds this way.", change.build),
             ));
@@ -539,33 +526,36 @@ impl Planner<'_> {
         &mut self,
         index: usize,
         build: &str,
-        edit: &EnvEdit,
+        edit: &EnvEdit<SecretValueFrom>,
     ) -> Result<(), PlanError> {
         let env = self.typed_build(index)?.spec.env;
-        let existing = env.iter().position(|e| e.name == edit.name);
-        let entry = to_json(&build_variable(edit))?;
-        let operations = match (edit.op.as_str(), existing) {
-            ("set", Some(at)) => {
-                let at = format!("/spec/env/{at}");
-                vec![
-                    test(&format!("{at}/name"), json!(edit.name)),
-                    replace(&at, entry),
-                ]
-            }
-            ("set", None) if !env.is_empty() => vec![add("/spec/env/-", entry)],
-            ("set", None) => vec![add("/spec/env", Value::Array(vec![entry]))],
-            (_, Some(at)) => {
+        let existing = env.iter().position(|e| e.name == *edit.name());
+        let named = |entry: &str| test(&format!("{entry}/name"), json!(edit.name()));
+        let operations = match (edit, existing) {
+            (EnvEdit::Set(set), Some(at)) => {
                 let entry = format!("/spec/env/{at}");
                 vec![
-                    test(&format!("{entry}/name"), json!(edit.name)),
-                    remove(&entry),
+                    named(&entry),
+                    replace(&entry, to_json(&build_variable(set))?),
                 ]
             }
-            (_, None) => {
+            (EnvEdit::Set(set), None) => {
+                let entry = to_json(&build_variable(set))?;
+                vec![if env.is_empty() {
+                    add("/spec/env", Value::Array(vec![entry]))
+                } else {
+                    add("/spec/env/-", entry)
+                }]
+            }
+            (EnvEdit::Remove { .. }, Some(at)) => {
+                let entry = format!("/spec/env/{at}");
+                vec![named(&entry), remove(&entry)]
+            }
+            (EnvEdit::Remove { name }, None) => {
                 return Err(error(
                     ErrorKind::NotFound,
                     "unknown_env_var",
-                    format!("Build {build} has no variable {}.", edit.name),
+                    format!("Build {build} has no variable {name}."),
                 ));
             }
         };
@@ -573,20 +563,24 @@ impl Planner<'_> {
     }
 }
 
-/// A build variable as `edit` sets it: a literal value, or a key of a Secret.
-fn build_variable(edit: &EnvEdit) -> EnvVar {
-    let from = edit.value_from.as_ref().map(|from| EnvVarSource {
-        secret_key_ref: SecretKeyRef {
-            name: from.secret_name.clone().unwrap_or_default(),
-            key: from.key.clone().unwrap_or_default(),
-        },
-    });
+/// A build variable as `set` gives it.
+fn build_variable(set: &EnvSet<SecretValueFrom>) -> EnvVar {
+    let (value, value_from) = match &set.source {
+        EnvSource::Value(value) => (Some(value.clone()), None),
+        EnvSource::ValueFrom(SecretValueFrom { secret_key_ref }) => (
+            None,
+            Some(EnvVarSource {
+                secret_key_ref: SecretKeyRef {
+                    name: secret_key_ref.name.clone(),
+                    key: secret_key_ref.key.clone(),
+                },
+            }),
+        ),
+    };
     EnvVar {
-        name: edit.name.clone(),
-        value: from
-            .is_none()
-            .then(|| edit.value.clone().unwrap_or_default()),
-        value_from: from,
+        name: set.name.clone(),
+        value,
+        value_from,
     }
 }
 

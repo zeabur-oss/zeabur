@@ -134,8 +134,9 @@ function repoint(env: Env, from: Repoint, to: Repoint): EnvEdit | undefined {
   const at = `@${from.connection.host}:`
   if (env.source.kind === "Secret") {
     const name = env.source.name ? matchingSecret(env.source.name, from, to) : undefined
-    if (!name || name === env.source.name) return undefined
-    return { op: "set", name: env.name, valueFrom: { secretName: name, key: env.source.key } }
+    const { key } = env.source
+    if (!name || !key || name === env.source.name) return undefined
+    return { op: "set", name: env.name, valueFrom: { secretKeyRef: { name, key } } }
   }
   if (env.source.kind !== "Literal" || !env.value?.includes(at)) return undefined
   return { op: "set", name: env.name, value: env.value.replaceAll(at, `@${to.connection.host}:`) }

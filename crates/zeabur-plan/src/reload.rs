@@ -58,7 +58,7 @@ impl Planner<'_> {
             .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
         if on == enabled && (enabled || before.is_none()) {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!(
                     "{} {} is already {}.",

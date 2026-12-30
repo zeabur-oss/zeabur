@@ -13,7 +13,7 @@ import { someNames } from "@/lib/some-names"
 import { windowText } from "@/model/image-updates"
 import { podTemplatePath } from "@/model/pod-templates"
 import { replacementKey } from "@/model/replace-effects"
-import { probeDefaults, templateProbe } from "@/model/probe-edit"
+import { probeDefaults, templateProbe, type ProbeHandler } from "@/model/probe-edit"
 import { labelText } from "@/model/reservation"
 import { imageDifference } from "@/model/service"
 import { startForm } from "@/model/start-command"
@@ -44,11 +44,11 @@ function probeSentence(t: Translate, change: ChangeOf<"probe">, plan?: SentenceP
   const values = templateProbe(template, container ?? undefined, probe)
   if (!values || values.handler === "none") return ""
   const { port, path, command } = values
-  const checks: Record<Schemas.ProbeHandler, () => string> = {
-    HTTPGet: () => t("confirm.check.http", port, path || "/"),
-    TCPSocket: () => t("confirm.check.tcp", port),
-    GRPC: () => t("confirm.check.grpc", port),
-    Exec: () => t("confirm.check.exec", command),
+  const checks: Record<ProbeHandler, () => string> = {
+    httpGet: () => t("confirm.check.http", port, path || "/"),
+    tcpSocket: () => t("confirm.check.tcp", port),
+    grpc: () => t("confirm.check.grpc", port),
+    exec: () => t("confirm.check.exec", command),
   }
   return t(
     `confirm.probeSet.${probe}`,

@@ -226,7 +226,7 @@ impl<'a> Planner<'a> {
             })?;
         if release.current {
             return Err(error(
-                ErrorKind::Invalid,
+                ErrorKind::Unchanged,
                 "already_current",
                 format!("{} already runs release {revision}.", reference.name),
             ));
@@ -400,7 +400,7 @@ impl<'a> Planner<'a> {
             Ok(())
         } else {
             Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!("{name} has these labels and annotations already."),
             ))
@@ -459,7 +459,7 @@ impl<'a> Planner<'a> {
                 "in no group"
             };
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!("{} {} is {place}.", reference.kind.as_str(), reference.name),
             ));
@@ -623,7 +623,7 @@ impl<'a> Planner<'a> {
     ) -> Result<(), PlanError> {
         if new_mount_path.is_none() && read_only.is_none() {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "no_changes",
                 "Nothing to change on the mount.",
             ));
@@ -677,7 +677,7 @@ impl<'a> Planner<'a> {
     ) -> Result<(), PlanError> {
         if from == to {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "no_changes",
                 "The workload already mounts that claim.",
             ));
@@ -890,7 +890,7 @@ impl<'a> Planner<'a> {
         let changes = edit_operations(current, &edited);
         if changes.is_empty() {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "no_changes",
                 format!("Container {name} already has these values."),
             ));
@@ -1148,7 +1148,7 @@ impl<'a> Planner<'a> {
         }
         if operations.is_empty() {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "no_changes",
                 "The edited copy is the same as the object.",
             ));

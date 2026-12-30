@@ -3,5 +3,4 @@ operation: mutation.probeConfig
 params:
   container: app
   probe:
-    handler: TCPSocket
-    port: 5678
+    tcpSocket: {port: 5678}

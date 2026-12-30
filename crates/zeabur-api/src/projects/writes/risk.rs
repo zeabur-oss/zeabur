@@ -202,7 +202,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::ChooseBuild { .. }
         | Change::Rebuild { .. }
         | Change::Upload { .. } => weight(RiskLevel::Low),
-        Change::Data { changes, .. } if changes.iter().any(|edit| edit.op == "remove") => {
+        Change::Data { changes, .. } if changes.iter().any(|edit| edit.value().is_none()) => {
             high(RiskReason::DeletesKeys)
         }
         Change::EgressLimit(limit) if limit.enabled => high(RiskReason::Isolates),
@@ -415,15 +415,17 @@ mod tests {
 
     #[test]
     fn removing_a_key_is_high_and_setting_one_is_normal() {
-        let data = |op: &str| {
-            change(json!({"op": "data", "kind": "ConfigMap", "name": "app",
-                "changes": [{"op": op, "key": "A", "value": "1"}]}))
+        let data = |edit: serde_json::Value| {
+            change(json!({"op": "data", "kind": "ConfigMap", "name": "app", "changes": [edit]}))
         };
         assert_eq!(
-            reasons(&weigh(&[data("remove")], &[])),
+            reasons(&weigh(&[data(json!({"op": "remove", "key": "A"}))], &[])),
             [RiskReason::DeletesKeys]
         );
-        assert_eq!(weigh(&[data("set")], &[]).level, RiskLevel::Normal);
+        assert_eq!(
+            weigh(&[data(json!({"op": "set", "key": "A", "value": "1"}))], &[]).level,
+            RiskLevel::Normal
+        );
     }
 
     #[test]

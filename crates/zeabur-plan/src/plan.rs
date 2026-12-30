@@ -289,6 +289,8 @@ pub struct Words {
 pub enum ErrorKind {
     /// The request is malformed.
     BadRequest,
+    /// The object already is as the change asks.
+    Unchanged,
     /// Something it names does not exist.
     NotFound,
     /// It conflicts with who manages the object or what is already there.
@@ -1500,9 +1502,7 @@ mod class_tests {
                 name: "web".to_owned(),
             },
             hostname: "shop.example.com".to_owned(),
-            certificate: None,
-            ingress: false,
-            parent: None,
+            route: None,
         });
         let rename = Change::RenameDomain {
             route: RouteRef {

@@ -30,9 +30,9 @@ mod tests {
     use serde_json::{Value, from_value, json};
     use zeabur_graph::Snapshot;
     use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
-    use zeabur_plan::checks::{ProbeHandler, ProbeRequest, ResourceRef};
+    use zeabur_plan::checks::{HttpCheck, ProbeHandler, ProbeRequest, ResourceRef};
     use zeabur_plan::json::apply_patch;
-    use zeabur_plan::rules::EnvEdit;
+    use zeabur_plan::rules::{EnvEdit, EnvSource};
     use zeabur_plan::{
         Change, ClusterInputs, DataEdit, DataKind, Fetched, Input, Plan, PlanError, PlanRequest,
         ProbeKind, Reads, Release, ReleasePods, RouteKind, RouteRef, Write, plan,
@@ -255,15 +255,10 @@ mod tests {
         }
         let variable = w.first_variable();
         let host = w.first_host();
-        let env_edit = |op: &str, value: Option<&str>| Change::Env {
+        let env_edit = |edit: EnvEdit| Change::Env {
             workload: w.reference(),
             container: Some(w.container.clone()),
-            changes: vec![EnvEdit {
-                op: op.to_owned(),
-                name: variable.clone(),
-                value: value.map(str::to_owned),
-                value_from: None,
-            }],
+            changes: vec![edit],
         };
         let yaml = |edit: &dyn Fn(&mut Value)| {
             let mut edited = zeabur_plan::edit::editable(&w.workload());
@@ -282,8 +277,11 @@ mod tests {
             "/spec/template/spec/containers/0"
         };
         match which {
-            0 => (w.clone(), env_edit("set", Some("changed"))),
-            1 => (w.clone(), env_edit("remove", None)),
+            0 => {
+                let changed = EnvSource::Value("changed".to_owned());
+                (w.clone(), env_edit(EnvEdit::set(variable, changed)))
+            }
+            1 => (w.clone(), env_edit(EnvEdit::Remove { name: variable })),
             2 => (
                 w.clone(),
                 Change::Probe {
@@ -291,9 +289,11 @@ mod tests {
                     container: Some(w.container.clone()),
                     probe: ProbeKind::Liveness,
                     set: Some(ProbeRequest {
-                        handler: Some(ProbeHandler::HttpGet),
-                        port: Some(w.port),
-                        path: Some("/healthz".to_owned()),
+                        handler: Some(ProbeHandler::HttpGet(HttpCheck {
+                            port: Some(w.port),
+                            path: Some("/healthz".to_owned()),
+                            scheme: None,
+                        })),
                         ..ProbeRequest::default()
                     }),
                 },
@@ -337,10 +337,9 @@ mod tests {
                     resource_version: None,
                     kind: DataKind::ConfigMap,
                     name: "settings".to_owned(),
-                    changes: vec![DataEdit {
-                        op: "set".to_owned(),
+                    changes: vec![DataEdit::Set {
                         key: w.key.clone(),
-                        value: Some("2".to_owned()),
+                        value: "2".to_owned(),
                     }],
                 },
             ),
@@ -350,11 +349,7 @@ mod tests {
                     resource_version: None,
                     kind: DataKind::Secret,
                     name: "credentials".to_owned(),
-                    changes: vec![DataEdit {
-                        op: "remove".to_owned(),
-                        key: w.key.clone(),
-                        value: None,
-                    }],
+                    changes: vec![DataEdit::Remove { key: w.key.clone() }],
                 },
             ),
             9 => (
@@ -369,9 +364,7 @@ mod tests {
                 Change::AddDomain(zeabur_plan::AddDomainChange {
                     workload: w.reference(),
                     hostname: "new-domain.example.test".to_owned(),
-                    certificate: None,
-                    ingress: false,
-                    parent: None,
+                    route: None,
                 }),
             ),
             11 => (

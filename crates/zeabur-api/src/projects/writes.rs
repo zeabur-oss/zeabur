@@ -206,7 +206,7 @@ impl From<zeabur_plan::json::ReadError> for ApiError {
 pub(crate) fn plan_problem(error: PlanError) -> ApiError {
     let kind = match error.kind {
         _ if error.managed_by.is_some() => Kind::Managed,
-        ErrorKind::BadRequest => Kind::BadRequest,
+        ErrorKind::BadRequest | ErrorKind::Unchanged => Kind::BadRequest,
         ErrorKind::NotFound => Kind::NotFound,
         ErrorKind::Conflict => Kind::Conflict,
         ErrorKind::Invalid => Kind::Refused,

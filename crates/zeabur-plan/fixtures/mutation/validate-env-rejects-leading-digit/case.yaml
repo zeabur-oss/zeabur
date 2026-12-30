@@ -4,3 +4,4 @@ params:
   changes:
     - op: set
       name: 1_INVALID
+      value: a

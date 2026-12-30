@@ -1,8 +1,8 @@
 //! axum's `Json`, `Path` and `WebSocketUpgrade`, refusing as a [`Problem`] like every other
 //! answer.
 //!
-//! A refusal says where the request is wrong, not what serde expected there, which would list
-//! every variant of the type.
+//! A refusal says where the request is wrong and why. It leaves out the value sent, which may be a
+//! secret, and a list of every variant of a type.
 //!
 //! # Origin of a WebSocket
 //!
@@ -72,18 +72,45 @@ fn behind<E: std::error::Error + 'static>(rejection: &JsonRejection) -> Option<&
     None
 }
 
+/// Why serde did not take a value, without the value.
+fn reason(error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    // An error inside a tagged enum has no position.
+    let text = match text.rsplit_once(" at line ") {
+        Some((reason, _)) if error.line() > 0 => reason,
+        Some(_) | None => text.as_str(),
+    };
+    let sent = ["invalid type: ", "invalid value: "]
+        .iter()
+        .find_map(|kind| text.find(kind));
+    match (sent, text.rsplit_once(", expected ")) {
+        (Some(at), Some((_, expected))) => format!("{}expected {expected}", &text[..at]),
+        (Some(at), None) => format!("{}wrong value", &text[..at]),
+        (None, _) => match text.split_once(", expected one of") {
+            Some((variant, _)) if variant.starts_with("unknown variant") => variant.to_owned(),
+            Some(_) | None => text.to_owned(),
+        },
+    }
+}
+
 fn json_refusal(rejection: &JsonRejection) -> ApiError {
     match rejection {
         JsonRejection::MissingJsonContentType(_) => bad_request(
             "Send the request body as JSON, with `Content-Type: application/json`.".to_owned(),
         ),
         JsonRejection::JsonDataError(_) => {
-            let path = behind::<serde_path_to_error::Error<serde_json::Error>>(rejection)
-                .map(|e| e.path().to_string());
-            bad_request(match path.as_deref() {
-                None | Some(".") => "The request body is not what this request takes.".to_owned(),
-                Some(path) => format!("The request body has a wrong value at `{path}`."),
-            })
+            let error = behind::<serde_path_to_error::Error<serde_json::Error>>(rejection);
+            bad_request(
+                match error.map(|e| (e.path().to_string(), reason(e.inner()))) {
+                    None => "The request body is not what this request takes.".to_owned(),
+                    Some((path, reason)) if path == "." => {
+                        format!("The request body is not what this request takes: {reason}.")
+                    }
+                    Some((path, reason)) => {
+                        format!("The request body has a wrong value at `{path}`: {reason}.")
+                    }
+                },
+            )
         }
         JsonRejection::JsonSyntaxError(_) => {
             // Trailing characters come as serde_json's own error, the rest wrapped with a path.
@@ -199,7 +226,10 @@ mod tests {
     #[serde(rename_all = "camelCase", tag = "op")]
     enum Change {
         Create,
-        Delete,
+        Delete {
+            #[expect(dead_code, reason = "only parsed")]
+            token: String,
+        },
     }
 
     #[derive(Debug, Deserialize)]
@@ -221,17 +251,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_wrong_value_names_the_field_and_not_the_type() {
-        let problem = refusal(
-            Some("application/json"),
-            &json!({"changes":[{"op":"creatSe"}]}).to_string(),
-        )
-        .await;
-        assert_eq!(problem.kind, Kind::BadRequest);
-        assert_eq!(
-            problem.detail,
-            "The request body has a wrong value at `changes[0].op`."
-        );
+    async fn a_wrong_value_names_the_field_and_the_reason() {
+        for (change, detail) in [
+            (
+                json!({"op": "creatSe"}),
+                "`changes[0].op`: unknown variant `creatSe`, expected `create` or `delete`.",
+            ),
+            (
+                json!({"op": "delete"}),
+                "`changes[0]`: missing field `token`.",
+            ),
+        ] {
+            let body = json!({"changes": [change]}).to_string();
+            let problem = refusal(Some("application/json"), &body).await;
+            assert_eq!(problem.kind, Kind::BadRequest);
+            assert_eq!(
+                problem.detail,
+                format!("The request body has a wrong value at {detail}")
+            );
+        }
+    }
+
+    #[test]
+    fn the_reason_leaves_out_the_value_sent() {
+        for (sent, expected) in [
+            (json!("s3cret, expected\", at line 1"), "expected u16"),
+            (json!(-7), "expected u16"),
+        ] {
+            let error = serde_json::from_value::<u16>(sent).unwrap_err();
+            assert_eq!(reason(&error), expected);
+        }
     }
 
     #[tokio::test]

@@ -10,14 +10,12 @@ use crate::change::{DataEdit, DataKind, Target, Warning};
 use crate::edit::edit_operations;
 use crate::json::pointer;
 
-fn set_value(edit: &DataEdit) -> Result<&str, PlanError> {
-    edit.value.as_deref().ok_or_else(|| {
-        error(
-            ErrorKind::BadRequest,
-            "missing_value",
-            "Supply a value for the key.",
-        )
-    })
+fn key_exists(name: &str, key: &str) -> PlanError {
+    error(
+        ErrorKind::Conflict,
+        "key_exists",
+        format!("{name} already has a key named {key}. Choose another name."),
+    )
 }
 
 #[expect(
@@ -119,36 +117,23 @@ impl Planner<'_> {
         };
         let index = self.working(target, json_object);
         let current = self.current(index);
-        for edit in edits {
-            if edit.key.is_empty()
-                || !edit
-                    .key
+        for key in edits.iter().map(DataEdit::key) {
+            if key.is_empty()
+                || !key
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
             {
                 return Err(error(
                     ErrorKind::BadRequest,
                     "invalid_key",
-                    format!("{:?} is not a valid key.", edit.key),
+                    format!("{key:?} is not a valid key."),
                 ));
             }
-            if !(matches!(edit.op.as_str(), "set" | "remove")
-                || kind == DataKind::Secret && edit.op == "add")
-            {
-                return Err(error(
-                    ErrorKind::BadRequest,
-                    "invalid_data_op",
-                    "Use set or remove, or add for a new secret key.",
-                ));
-            }
-            if current
-                .pointer(&pointer(&["binaryData", &edit.key]))
-                .is_some()
-            {
+            if current.pointer(&pointer(&["binaryData", key])).is_some() {
                 return Err(error(
                     ErrorKind::Invalid,
                     "key_in_binary_data",
-                    format!("{} holds binary data; edit it as YAML.", edit.key),
+                    format!("{key} holds binary data; edit it as YAML."),
                 ));
             }
         }
@@ -181,15 +166,22 @@ impl Planner<'_> {
             .cloned()
             .unwrap_or_default();
         for edit in edits {
-            if edit.op == "set" {
-                let value = set_value(edit)?;
-                data.insert(edit.key.clone(), json!(value));
-            } else if data.remove(&edit.key).is_none() {
-                return Err(error(
-                    ErrorKind::NotFound,
-                    "unknown_key",
-                    format!("{name} has no key {}.", edit.key),
-                ));
+            match edit {
+                DataEdit::Add { key, .. } if data.contains_key(key) => {
+                    return Err(key_exists(name, key));
+                }
+                DataEdit::Set { key, value } | DataEdit::Add { key, value } => {
+                    data.insert(key.clone(), json!(value));
+                }
+                DataEdit::Remove { key } => {
+                    if data.remove(key).is_none() {
+                        return Err(error(
+                            ErrorKind::NotFound,
+                            "unknown_key",
+                            format!("{name} has no key {key}."),
+                        ));
+                    }
+                }
             }
         }
         if let Some(object) = edited.as_object_mut() {
@@ -209,11 +201,11 @@ impl Planner<'_> {
         edits: &[DataEdit],
     ) -> Result<(), PlanError> {
         self.refuse_beside_copy(index, name)?;
-        let keys: BTreeSet<&String> = edits.iter().map(|e| &e.key).collect();
+        let keys: BTreeSet<&String> = edits.iter().map(DataEdit::key).collect();
         self.detach_s3_keys(index, keys.into_iter())?;
         let changes = self.keys.entry(index).or_default();
         for edit in edits {
-            if edit.op == "add" {
+            if let DataEdit::Add { key, .. } = edit {
                 let keys = self.input.reads.secret_values.get(name).ok_or_else(|| {
                     error(
                         ErrorKind::BadRequest,
@@ -221,21 +213,13 @@ impl Planner<'_> {
                         format!("Couldn't check the keys in {name}."),
                     )
                 })?;
-                if keys.contains_key(&edit.key) || changes.set.contains_key(&edit.key) {
-                    return Err(error(
-                        ErrorKind::Conflict,
-                        "key_exists",
-                        format!(
-                            "{name} already has a key named {}. Choose another name.",
-                            edit.key
-                        ),
-                    ));
+                if keys.contains_key(key) || changes.set.contains_key(key) {
+                    return Err(key_exists(name, key));
                 }
             }
-            if edit.op == "remove" {
-                changes.remove(&edit.key);
-            } else {
-                changes.set(&edit.key, set_value(edit)?);
+            match edit.value() {
+                Some(value) => changes.set(edit.key(), value),
+                None => changes.remove(edit.key()),
             }
         }
         Ok(())

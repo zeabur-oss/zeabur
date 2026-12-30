@@ -32,6 +32,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_plan::ImagePull;
 use zeabur_registry::reference::{Reference, registry_name};
 use zeabur_registry::{Credential, Inspected, Transport, Unreadable};
 
@@ -239,17 +240,14 @@ impl Transport for Broken {
 
 /// The image to read.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 pub struct InspectRequest {
     /// The image reference, as a container's `image`.
     pub image: String,
-    /// A `kubernetes.io/dockerconfigjson` or `kubernetes.io/dockercfg` Secret of the project,
-    /// read as the person, whose entry for the image's registry is used.
+    /// What the image is read with: a login, or a Secret, read as the person, whose entry for the
+    /// image's registry is used.
     #[serde(default)]
-    pub pull_secret: Option<String>,
-    /// Credentials typed in, used instead of `pullSecret`.
-    #[serde(default)]
-    pub registry: Option<zeabur_plan::RegistryLogin>,
+    pub pull: Option<ImagePull>,
 }
 
 /// A port the image declares (`EXPOSE`).
@@ -356,36 +354,40 @@ pub(crate) async fn inspect(
         ))
     })?;
     may_deploy(cluster.as_ref(), &project).await?;
-    let credential = match (&request.registry, &request.pull_secret) {
-        (Some(login), _) => reference
-            .credential_scope(&login.server)
-            .map(|_| Credential {
-                username: login.username.clone(),
-                password: SecretString::from(login.password.clone()),
-            }),
-        (None, Some(secret)) => match cluster.reveal_secret(&project, secret).await {
-            Ok(values) => match from_pull_secret(&values, &reference) {
-                Some(credential) => Some(credential),
-                None => {
+    let credential = match &request.pull {
+        Some(ImagePull::Login(login)) => {
+            reference
+                .credential_scope(&login.server)
+                .map(|_| Credential {
+                    username: login.username.clone(),
+                    password: SecretString::from(login.password.clone()),
+                })
+        }
+        Some(ImagePull::Secret { name: secret }) => {
+            match cluster.reveal_secret(&project, secret).await {
+                Ok(values) => match from_pull_secret(&values, &reference) {
+                    Some(credential) => Some(credential),
+                    None => {
+                        return Ok(Json(ImageInspection::unreadable(
+                            image,
+                            UnreadableReason::Credentials,
+                            Some(format!(
+                                "the Secret {secret} has no entry for {}/{}",
+                                reference.registry, reference.repository
+                            )),
+                        )));
+                    }
+                },
+                Err(error) => {
                     return Ok(Json(ImageInspection::unreadable(
                         image,
                         UnreadableReason::Credentials,
-                        Some(format!(
-                            "the Secret {secret} has no entry for {}/{}",
-                            reference.registry, reference.repository
-                        )),
+                        Some(error.to_string()),
                     )));
                 }
-            },
-            Err(error) => {
-                return Ok(Json(ImageInspection::unreadable(
-                    image,
-                    UnreadableReason::Credentials,
-                    Some(error.to_string()),
-                )));
             }
-        },
-        (None, None) => None,
+        }
+        None => None,
     };
     let architectures = cluster
         .list::<Node>(None)

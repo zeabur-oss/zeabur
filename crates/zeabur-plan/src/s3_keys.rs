@@ -421,10 +421,9 @@ mod tests {
                 resource_version: None,
                 kind: crate::DataKind::Secret,
                 name: "backups".to_owned(),
-                changes: vec![crate::DataEdit {
-                    op: "set".to_owned(),
+                changes: vec![crate::DataEdit::Set {
                     key: "ACCESS_KEY_ID".to_owned(),
-                    value: Some("mine".to_owned()),
+                    value: "mine".to_owned(),
                 }],
             }],
         };

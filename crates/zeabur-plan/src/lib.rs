@@ -58,20 +58,24 @@ pub use certificates::{CheckedCertificate, IssuerRead, own_secret_name};
 pub use change::{
     AddDomainChange, BasicAuthUser, BuildMethod, BuildOptionsChange, CachePolicy,
     CertificateChange, CertificateSource, Change, ChangeReads, CommandUnprovenReason,
-    ConnectionRef, ContainerCapabilities, CopyS3KeysChange, DataEdit, DataKind, EgressLimitChange,
-    EnvImportChange, ErrorPageHtml, FILLED_AT_APPLY, FieldConflict, FieldManager, FieldOwners,
-    FileContent, Fill, GatewayParent, HttpOnlyReason, IpAllowChange, KeptReason, LabelVolumeChange,
-    NameValue, NewObjectStorage, ObjectName, Plan, PlanClass, PlanRequest, PlannedObject,
-    ProbeKind, PublicPortChange, Random, RandomEncoding, RouteKind, RouteRef, S3Keys, SecretValues,
-    TakeOver, Target, TemplateChange, TemplateUpgrade, Update, Warning, Write,
+    ConnectionRef, ContainerCapabilities, CopyS3KeysChange, DataEdit, DataKind, DomainRoute,
+    EgressLimitChange, EnvImportChange, ErrorPageHtml, FILLED_AT_APPLY, FieldConflict,
+    FieldManager, FieldOwners, FileContent, Fill, GatewayParent, HttpOnlyReason, IpAllowChange,
+    KeptReason, LabelVolumeChange, NameValue, NewObjectStorage, ObjectName, Plan, PlanClass,
+    PlanRequest, PlannedObject, ProbeKind, PublicPortChange, Random, RandomEncoding, RouteKind,
+    RouteRef, S3Keys, SecretValues, TakeOver, Target, TemplateChange, TemplateUpgrade, Update,
+    Warning, Write,
 };
-pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
+pub use checks::{
+    AccessMode, ExecCheck, HttpCheck, HttpScheme, PortCheck, ProbeHandler, ProbeRequest,
+    ResourceRef, VolumeRequest,
+};
 pub use create::{ServedKind, create_order, created_object, resolve};
 pub use delete::{DataClaims, MONGODB_CLAIMS_FINALIZER, data_claims};
 pub use draft::{Draft, DraftNote};
 pub use image_service::{
-    HostPort, IMAGE_PATTERN, ImageServiceChange, RegistryLogin, ServiceVariable, ServiceVolume,
-    WaitFor, image_service_objects,
+    HostPort, IMAGE_PATTERN, ImagePull, ImageServiceChange, RegistryLogin, ServiceValue,
+    ServiceVariable, ServiceVolume, WaitFor, image_service_objects,
 };
 pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, made_for, owned, workload_of};
@@ -88,7 +92,10 @@ pub use public_port::public_service_name;
 pub use release_changes::Difference;
 pub use releases::{Release, ReleasePods};
 pub use resume::{ResumedObject, left_deletions};
-pub use rules::{EnvEdit, EnvValueFrom, FieldChange, LABEL_SERVICE, SERVICE_LABEL, service_labels};
+pub use rules::{
+    EnvEdit, EnvSet, EnvSource, EnvValueFrom, FieldChange, FieldRef, KeyRef, LABEL_SERVICE,
+    SERVICE_LABEL, SecretValueFrom, service_labels,
+};
 pub use tasks::{KEPT_RUNS_MAX, TASK_NAME_MAX};
 pub use zeabur_model::TaskConcurrency;
 pub use zeabur_model::adapters::gateway::{Attachable, Listener, attachable};

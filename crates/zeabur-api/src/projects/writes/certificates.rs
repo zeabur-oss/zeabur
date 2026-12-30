@@ -22,8 +22,8 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_modules::cert_manager;
 use zeabur_plan::{
-    AddDomainChange, CertificateChange, CertificateSource, Change, CheckedCertificate, Fetched,
-    IssuerRead, PlanRequest, RouteKind,
+    CertificateChange, CertificateSource, Change, CheckedCertificate, Fetched, IssuerRead,
+    PlanRequest, RouteKind,
 };
 
 use crate::error::{ApiError, Problems};
@@ -41,13 +41,8 @@ fn choices(
         .iter()
         .enumerate()
         .filter_map(|(at, change)| {
-            if let Change::AddDomain(AddDomainChange {
-                hostname,
-                certificate,
-                ..
-            }) = change
-            {
-                Some((at, hostname.as_str(), certificate.as_ref()))
+            if let Change::AddDomain(add) = change {
+                Some((at, add.hostname.as_str(), add.certificate()))
             } else if let Change::Certificate(CertificateChange {
                 hostname,
                 certificate,

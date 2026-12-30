@@ -131,10 +131,9 @@ impl Planner<'_> {
             return self.data(
                 DataKind::Secret,
                 name,
-                &[DataEdit {
-                    op: "set".to_owned(),
+                &[DataEdit::Set {
                     key: "users".to_owned(),
-                    value: Some(users),
+                    value: users,
                 }],
                 None,
             );

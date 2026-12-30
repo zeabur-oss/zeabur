@@ -30,7 +30,7 @@ export interface ImageService {
   volumes?: ServiceVolume[]
   replicas: number
   /** The private registry's login: typed in, or a Secret of the project. */
-  pull?: Pick<Schemas.ImageServiceChange, "registry" | "pullSecret">
+  pull?: Schemas.ImagePull
   security: Profile
   start: StartText
 }
@@ -120,9 +120,9 @@ export const servedPortProblem = (
     variables.some(
       (v) =>
         v.name === "PORT" &&
-        !v.valueFrom &&
+        "value" in v &&
         !v.expands &&
-        (!/^\+?\d+$/.test(v.value ?? "") || Number(v.value) !== Number(port)),
+        (!/^\+?\d+$/.test(v.value) || Number(v.value) !== Number(port)),
     )
   )
     return "mismatch"
@@ -185,7 +185,7 @@ export function imageChange(form: ImageService): Schemas.ImageServiceChange {
     secretVariables: form.secretVariables,
     volumes: form.volumes ?? [],
     replicas: form.replicas,
-    ...form.pull,
+    ...(form.pull ? { pull: form.pull } : {}),
     ...startField(form.start),
     security: form.security,
   }

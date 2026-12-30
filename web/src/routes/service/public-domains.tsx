@@ -74,11 +74,11 @@ export function PublicDomains(props: Props) {
           hint={hint}
           choices={project}
           onCancel={onAdded}
-          onReview={(host, choice) => {
+          onReview={(host, route) => {
             const workload = { kind: service.kind, name: service.name }
             plan({
               title: t("title.addDomain", host),
-              changes: [{ op: "addDomain", workload, hostname: host, ...choice }],
+              changes: [{ op: "addDomain", workload, hostname: host, route }],
             })
             states.choose(host)
             onAdded()

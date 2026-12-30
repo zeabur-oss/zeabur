@@ -10,12 +10,12 @@ use super::{ErrorKind, PlanError, Planner, error, route_json, to_json};
 use crate::access::redirect_rule;
 use crate::certificates::{CLUSTER_ISSUER, ISSUER, issued_secret_name, tls_of};
 use crate::change::{
-    AddDomainChange, CertificateSource, GatewayParent, HttpOnlyReason, ObjectName, RouteKind,
-    RouteRef, Warning,
+    AddDomainChange, CertificateSource, DomainRoute, GatewayParent, HttpOnlyReason, ObjectName,
+    RouteKind, RouteRef, Warning,
 };
 use crate::error_pages::shows_maintenance;
 use crate::json::{add, meta_of, pointer};
-use crate::route_backend::{Feature, NewHost, NewRoute, backend, unsupported};
+use crate::route_backend::{NewHost, NewRoute, backend};
 use crate::rules::{route_name, validate_hostname};
 
 fn listener_mismatch(gateways: &str, hostname: &str) -> PlanError {
@@ -128,7 +128,7 @@ impl<'a> Planner<'a> {
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
     pub(super) fn add_domain(&mut self, change: &AddDomainChange) -> Result<(), PlanError> {
         let reference = &change.workload;
-        let certificate = change.certificate.as_ref();
+        let certificate = change.certificate();
         let hostname = change.hostname.to_ascii_lowercase();
         validate_hostname(&hostname).map_err(|r| {
             error(
@@ -138,24 +138,6 @@ impl<'a> Planner<'a> {
             )
         })?;
         let gateway = backend(RouteKind::HttpRoute);
-        if change.ingress && change.parent.is_some() {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "conflicting_routes",
-                "Choose either Ingress or a Gateway.",
-            ));
-        }
-        if change.parent.is_some()
-            && certificate.is_some()
-            && !gateway.supports(Feature::ChosenCertificate)
-        {
-            return Err(unsupported(
-                Feature::ChosenCertificate,
-                gateway,
-                "its certificate comes from the Gateway's listener. Choose a certificate only for \
-                 a domain on an Ingress.",
-            ));
-        }
         self.workload(reference)?;
         let endpoints: Vec<(String, Option<i32>)> = self
             .project
@@ -186,7 +168,10 @@ impl<'a> Planner<'a> {
                 format!("{hostname} already routes somewhere in this project."),
             ));
         }
-        let parent = Self::new_route_parent(change);
+        let parent = match &change.route {
+            Some(DomainRoute::Gateway(parent)) => Some(parent),
+            Some(DomainRoute::Ingress { .. }) | None => None,
+        };
         if let Some(parent) = parent {
             self.check_parent(parent, &hostname)?;
         }
@@ -255,21 +240,13 @@ impl<'a> Planner<'a> {
             let name = object.metadata.name.clone().unwrap_or_default();
             return backend(RouteKind::Ingress).join(self, &name, to_json(&object)?, &host);
         }
-        // An HTTPRoute that already routes to the workload, when it can take the certificate.
-        if !change.ingress
-            && certificate.is_none_or(|_| gateway.supports(Feature::ChosenCertificate))
+        // An HTTPRoute that already routes to the workload.
+        if change.route.is_none()
             && let Some(route) = self.joinable_http_route(&names, &hostname, None)
         {
             return gateway.join(self, route.route_name(), route_json(route), &host);
         }
         backend(RouteKind::Ingress).create(self, &new, &host)
-    }
-
-    /// The Gateway of a new domain's `HTTPRoute`; without one the domain joins or gets an Ingress.
-    /// This is the one place that picks the kind of a new route: to prefer `HTTPRoute`, return a
-    /// default Gateway here.
-    const fn new_route_parent(change: &AddDomainChange) -> Option<&GatewayParent> {
-        change.parent.as_ref()
     }
 
     /// Refuses `parent` when the Gateways could be read and none of its listeners accepts a

@@ -3,6 +3,4 @@ operation: mutation.probeConfig
 params:
   container: app
   probe:
-    handler: HTTPGet
-    port: 5678
-    path: /healthz
+    httpGet: {port: 5678, path: /healthz}

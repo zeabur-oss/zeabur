@@ -71,7 +71,6 @@ impl FixtureOp for ValidateEnv {
     type Params = ValidateEnvParams;
 
     fn run(_: &[Value], params: Self::Params) -> Result<Value, String> {
-        // An unknown op still parses, so its refusal comes from the rule.
         Ok(ok(validate_env(&params.changes.0)))
     }
 }

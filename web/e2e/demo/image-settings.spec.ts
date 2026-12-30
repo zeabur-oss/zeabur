@@ -104,6 +104,8 @@ stringData: {.dockerconfigjson: '{"auths": {"ghcr.io": {}}}'}
   const request = page.waitForRequest("**/projects/shop/plan")
   await form.getByRole("button", { name: "Deploy", exact: true }).click()
   const [created] = (await request).postDataJSON().changes
-  expect(created).toMatchObject({ op: "createImageService", pullSecret: "api-registry" })
-  expect(created.registry).toBeUndefined()
+  expect(created).toMatchObject({
+    op: "createImageService",
+    pull: { type: "secret", name: "api-registry" },
+  })
 })

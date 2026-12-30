@@ -3209,9 +3209,15 @@ mod tests {
     /// `op`, as JSON Patch does.
     #[test]
     fn every_response_union_tags_by_type() {
-        const REQUESTS: [(&str, &str); 7] = [
+        const REQUESTS: [(&str, &str); 10] = [
             ("AiBuilderRequest", "the body of the AI builder plan"),
             ("Change", "the changes of a project plan request"),
+            ("EnvEdit", "the edits of an environment change"),
+            (
+                "EnvEdit_SecretValueFrom",
+                "the edits of the build variables",
+            ),
+            ("DataEdit", "the edits of a ConfigMap or Secret change"),
             ("MemberChange", "the changes of a members plan request"),
             ("BackupsPlanRequest", "the body of the cluster backups plan"),
             ("OpenTerminal", "the terminal to open"),

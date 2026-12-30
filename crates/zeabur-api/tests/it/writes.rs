@@ -158,13 +158,17 @@ pub(crate) mod tests {
             let mut edit = json!({"op":"data","kind":kind,"name":name,
                 "resourceVersion":file_version(&app,secret).await,
                 "changes":[{"op":"set","key":"file"}]});
-            let (status, _) = post(
+            let (status, problem) = post(
                 app.clone(),
                 "/api/v1/projects/shop/plan",
                 &json!({"changes":[edit]}),
             )
             .await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(
+                problem["detail"],
+                "The request body has a wrong value at `changes[0]`: missing field `value`."
+            );
             edit["changes"][0]["value"] = json!("");
             crate::support::planned_and_applied(&app, "shop", json!([edit])).await;
             cluster

@@ -8,4 +8,4 @@ params:
       - op: addDomain
         workload: {kind: Deployment, name: web}
         hostname: "*.example.test"
-        certificate: {type: issuer, name: letsencrypt-dns}
+        route: {type: ingress, certificate: {type: issuer, name: letsencrypt-dns}}

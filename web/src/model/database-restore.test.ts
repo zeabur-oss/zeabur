@@ -209,7 +209,7 @@ describe("moving services between the original and the restored database", () =>
           {
             op: "set",
             name: "MONGOPASSWORD",
-            valueFrom: { secretName: "copy-custom-user-secret", key: "app" },
+            valueFrom: { secretKeyRef: { name: "copy-custom-user-secret", key: "app" } },
           },
           {
             op: "set",

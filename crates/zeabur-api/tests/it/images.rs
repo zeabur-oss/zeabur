@@ -166,7 +166,7 @@ mod tests {
             &app,
             "POST",
             PATH,
-            Some(&json!({"image": "registry.test/acme/api:1", "pullSecret": "api-registry"})),
+            Some(&json!({"image": "registry.test/acme/api:1", "pull": {"type": "secret", "name": "api-registry"}})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -210,7 +210,7 @@ mod tests {
             &app,
             "POST",
             PATH,
-            Some(&json!({"image":"registry.test/acme/api:1","pullSecret":"scoped"})),
+            Some(&json!({"image":"registry.test/acme/api:1","pull": {"type": "secret", "name": "scoped"}})),
         )
         .await;
         assert_eq!(body["exposedPorts"][0]["port"], 3000, "{body}");
@@ -237,7 +237,7 @@ mod tests {
             &app,
             "POST",
             PATH,
-            Some(&json!({"image":"registry.test/acme/api:1","pullSecret":"scoped"})),
+            Some(&json!({"image":"registry.test/acme/api:1","pull": {"type": "secret", "name": "scoped"}})),
         )
         .await;
         assert_eq!(body["unreadable"], "credentials", "{body}");
@@ -251,7 +251,7 @@ mod tests {
             &app,
             "POST",
             PATH,
-            Some(&json!({"image": "registry.test/acme/api:1", "pullSecret": "api-registry"})),
+            Some(&json!({"image": "registry.test/acme/api:1", "pull": {"type": "secret", "name": "api-registry"}})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -269,7 +269,7 @@ mod tests {
             "POST",
             PATH,
             Some(&json!({"image": "registry.test/acme/api:1",
-                         "registry": {"server": "ghcr.io", "username": "me", "password": "pw"}})),
+                         "pull": {"type": "login", "server": "ghcr.io", "username": "me", "password": "pw"}})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -287,7 +287,7 @@ mod tests {
             "POST",
             PATH,
             Some(&json!({"image": "registry.test/acme/api:1",
-                         "registry": {"server": "registry.test/other", "username": "me", "password": "pw"}})),
+                         "pull": {"type": "login", "server": "registry.test/other", "username": "me", "password": "pw"}})),
         )
         .await;
         assert_eq!(body["unreadable"], "unauthorized");
@@ -296,7 +296,7 @@ mod tests {
             "POST",
             PATH,
             Some(&json!({"image": "registry.test/acme/api:1",
-                         "registry": {"server": "https://registry.test", "username": "me", "password": "pw"}})),
+                         "pull": {"type": "login", "server": "https://registry.test", "username": "me", "password": "pw"}})),
         )
         .await;
         assert_eq!(body["exposedPorts"][0]["port"], 3000, "{body}");
@@ -314,7 +314,7 @@ mod tests {
             &app,
             "POST",
             PATH,
-            Some(&json!({"image": "registry.test/acme/api:1", "pullSecret": "api-registry"})),
+            Some(&json!({"image": "registry.test/acme/api:1", "pull": {"type": "secret", "name": "api-registry"}})),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");

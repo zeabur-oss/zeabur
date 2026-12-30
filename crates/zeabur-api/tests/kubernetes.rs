@@ -639,7 +639,7 @@ mod tests {
         // A probe, a replica count and resources, in one write.
         let (status, body) = plan_and_apply(&app, &ns, json!([
             {"op": "probe", "workload": workload, "probe": "readiness",
-             "set": {"handler": "TCPSocket", "port": 8080}},
+             "set": {"tcpSocket": {"port": 8080}}},
             {"op": "scale", "workload": workload, "replicas": 2},
             {"op": "resources", "workload": workload, "requests": {"cpu": "10m", "memory": "16Mi"},
              "limits": {"memory": "64Mi"}}
@@ -970,7 +970,7 @@ mod tests {
             json!({"op": "env", "workload": workload,
                 "changes": [{"op": "set", "name": "LEVEL", "value": "3"}]}),
             json!({"op": "probe", "workload": workload, "probe": "readiness",
-                "set": {"handler": "TCPSocket", "port": 8080}}),
+                "set": {"tcpSocket": {"port": 8080}}}),
             json!({"op": "resources", "workload": workload,
                 "requests": {"cpu": "10m", "memory": "16Mi"}, "limits": {"memory": "64Mi"}}),
         ];

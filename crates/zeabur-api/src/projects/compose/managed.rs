@@ -16,7 +16,6 @@ use zeabur_modules::seaweedfs::{self, writes};
 use zeabur_plan::compose::{
     ComposeService, ComposeVariable, Conversion, Counterpart, ManagedService, Part,
 };
-use zeabur_plan::rules::EnvValueFrom;
 use zeabur_plan::{Change, HostPort, NewObjectStorage, ServiceVariable};
 
 use crate::error::ApiError;
@@ -345,30 +344,20 @@ impl Target {
                 });
                 let host = &connection.host;
                 let value = own_port.map_or_else(|| host.clone(), |own| format!("{host}:{own}"));
-                vec![literal(name, value)]
+                vec![ServiceVariable::literal(name, value)]
             }
             Part::Password => vec![self.secret(name, &app.password_key)],
             Part::User => vec![match (&connection.username_key, store) {
                 (Some(key), true) => self.secret(name, key),
-                _ => literal(name, app.username.clone()),
+                _ => ServiceVariable::literal(name, app.username.clone()),
             }],
-            Part::Database => vec![literal(name, app.database.clone()?)],
+            Part::Database => vec![ServiceVariable::literal(name, app.database.clone()?)],
             Part::Mention => return None,
         })
     }
 
     fn secret(&self, name: &str, key: &str) -> ServiceVariable {
-        ServiceVariable {
-            name: name.to_owned(),
-            value: String::new(),
-            value_from: Some(EnvValueFrom {
-                secret_name: Some(self.app.secret_name.clone()),
-                key: Some(key.to_owned()),
-                config_map_name: None,
-                field_path: None,
-            }),
-            expands: false,
-        }
+        ServiceVariable::from_secret(name, &self.app.secret_name, key)
     }
 
     /// The connection URL as the variable `name`, in place of `written`: PostgreSQL's from its
@@ -402,14 +391,14 @@ impl Target {
                 let uri = beside("DATABASE_URL", "POSTGRES_URI");
                 return vec![
                     self.secret(&uri, "uri"),
-                    ServiceVariable {
-                        expands: true,
-                        ..literal(name, format!("$({uri}){options}"))
-                    },
+                    ServiceVariable::expanding(name, format!("$({uri}){options}")),
                 ];
             }
             Counterpart::ObjectStorage => {
-                return vec![literal(name, format!("http://{host}:{port}"))];
+                return vec![ServiceVariable::literal(
+                    name,
+                    format!("http://{host}:{port}"),
+                )];
             }
             Counterpart::Mongodb => {
                 let password = beside("MONGO_URL", "MONGOPASSWORD");
@@ -436,20 +425,8 @@ impl Target {
         };
         vec![
             self.secret(&password, &self.app.password_key),
-            ServiceVariable {
-                expands: true,
-                ..literal(name, url)
-            },
+            ServiceVariable::expanding(name, url),
         ]
-    }
-}
-
-fn literal(name: &str, value: String) -> ServiceVariable {
-    ServiceVariable {
-        name: name.to_owned(),
-        value,
-        value_from: None,
-        expands: false,
     }
 }
 

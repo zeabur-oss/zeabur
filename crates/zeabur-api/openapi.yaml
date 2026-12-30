@@ -8753,30 +8753,20 @@ components:
       - workload
       - hostname
       properties:
-        certificate:
-          oneOf:
-          - $ref: "#/components/schemas/CertificateSource"
-            description: |-
-              Where its certificate comes from; absent: as the route already does, else the chart's
-              `ClusterIssuer`. With a source the hostname goes on an Ingress (see the `certificates`
-              module).
-          - type: "null"
         hostname:
           type: string
           description: The hostname.
-        ingress:
-          type: boolean
-          description: Use Ingress even if an existing HTTPRoute could serve the hostname.
-        parent:
+        route:
           oneOf:
-          - $ref: "#/components/schemas/GatewayParent"
+          - $ref: "#/components/schemas/DomainRoute"
             description: |-
-              The Gateway for an `HTTPRoute`. Incompatible with `ingress` or `certificate`.
-              Omit all three to join a compatible route or create an Ingress.
+              What routes it. Left out: a route that already leads to the workload and can take the
+              hostname, else a new Ingress.
           - type: "null"
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
+      additionalProperties: false
     AddressKind:
       type: string
       description: What kind of address a trace follows.
@@ -10868,10 +10858,8 @@ components:
         env:
           type: array
           items:
-            $ref: "#/components/schemas/EnvEdit"
-          description: |-
-            The build variables to set or remove, `spec.env`. A value from a Secret names only
-            `secretName` and `key`.
+            $ref: "#/components/schemas/EnvEdit_SecretValueFrom"
+          description: The build variables to set or remove, `spec.env`.
         method:
           oneOf:
           - $ref: "#/components/schemas/BuildMethod"
@@ -15447,23 +15435,55 @@ components:
             When backups run; 03:00 every day when they have no schedule, or one that is neither daily
             nor weekly.
     DataEdit:
-      type: object
+      oneOf:
+      - type: object
+        description: Set a key, new or not.
+        required:
+        - key
+        - value
+        - op
+        properties:
+          key:
+            type: string
+            description: The key.
+          op:
+            type: string
+            enum:
+            - set
+          value:
+            type: string
+            description: The value; for a Secret, the plain text (Zeabur encodes it).
+      - type: object
+        description: Set a key the object does not have yet.
+        required:
+        - key
+        - value
+        - op
+        properties:
+          key:
+            type: string
+            description: The key.
+          op:
+            type: string
+            enum:
+            - add
+          value:
+            type: string
+            description: The value, as for `set`.
+      - type: object
+        description: Remove a key.
+        required:
+        - key
+        - op
+        properties:
+          key:
+            type: string
+            description: The key.
+          op:
+            type: string
+            enum:
+            - remove
       description: One requested change to a ConfigMap or Secret key.
-      required:
-      - op
-      - key
-      properties:
-        key:
-          type: string
-          description: The key.
-        op:
-          type: string
-          description: "`set`, `remove`, or `add` for a new Secret key."
-        value:
-          type:
-          - string
-          - "null"
-          description: The value for `set` or `add`; for a Secret, the plain text (Zeabur encodes it).
     DataKind:
       type: string
       description: A ConfigMap or a Secret.
@@ -17080,6 +17100,37 @@ components:
           description: >-
             An sslip.io or nip.io name, which resolves to the address it carries and needs
             no record.
+    DomainRoute:
+      oneOf:
+      - type: object
+        description: An Ingress.
+        required:
+        - type
+        properties:
+          certificate:
+            oneOf:
+            - $ref: "#/components/schemas/CertificateSource"
+              description: |-
+                Where its certificate comes from; left out: as the Ingress already does, else the
+                chart's `ClusterIssuer` (see the `certificates` module).
+            - type: "null"
+          type:
+            type: string
+            enum:
+            - ingress
+      - allOf:
+        - $ref: "#/components/schemas/GatewayParent"
+          description: An `HTTPRoute` on this Gateway, whose listener has the certificate.
+        - type: object
+          required:
+          - type
+          properties:
+            type:
+              type: string
+              enum:
+              - gateway
+        description: An `HTTPRoute` on this Gateway, whose listener has the certificate.
+      description: The kind of route a new hostname goes on.
     DomainSettings:
       type: object
       description: |-
@@ -17377,28 +17428,61 @@ components:
       - warning
       - termination
     EnvEdit:
-      type: object
+      oneOf:
+      - allOf:
+        - $ref: "#/components/schemas/EnvSet_EnvValueFrom"
+          description: Set a variable.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - set
+        description: Set a variable.
+      - type: object
+        description: Remove a variable.
+        required:
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: The variable.
+          op:
+            type: string
+            enum:
+            - remove
       description: One requested change to a container's environment.
-      required:
-      - op
-      - name
-      properties:
-        name:
-          type: string
-          description: The variable.
-        op:
-          type: string
-          description: "`set` or `remove`."
-        value:
-          type:
-          - string
-          - "null"
-          description: The literal value, for `set`.
-        valueFrom:
-          oneOf:
-          - $ref: "#/components/schemas/EnvValueFrom"
-            description: Where the value is read from instead, for `set`.
-          - type: "null"
+    EnvEdit_SecretValueFrom:
+      oneOf:
+      - allOf:
+        - $ref: "#/components/schemas/EnvSet_SecretValueFrom"
+          description: Set a variable.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - set
+        description: Set a variable.
+      - type: object
+        description: Remove a variable.
+        required:
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: The variable.
+          op:
+            type: string
+            enum:
+            - remove
+      description: One requested change to a container's environment.
     EnvImportChange:
       type: object
       description: A [`Change::EnvImport`].
@@ -17424,30 +17508,99 @@ components:
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
-    EnvValueFrom:
-      type: object
-      description: A value read from a Secret or ConfigMap key, or a pod field.
-      properties:
-        configMapName:
-          type:
-          - string
-          - "null"
-          description: The ConfigMap.
-        fieldPath:
-          type:
-          - string
-          - "null"
-          description: A pod field (the downward API).
-        key:
-          type:
-          - string
-          - "null"
-          description: The key in that object.
-        secretName:
-          type:
-          - string
-          - "null"
-          description: The Secret.
+    EnvSet_EnvValueFrom:
+      allOf:
+      - $ref: "#/components/schemas/EnvSource_EnvValueFrom"
+        description: Its value.
+      - type: object
+        required:
+        - name
+        properties:
+          name:
+            type: string
+            description: The variable.
+      description: A variable as the `env` of a container has it, with a value or a `valueFrom`.
+    EnvSet_SecretValueFrom:
+      allOf:
+      - $ref: "#/components/schemas/EnvSource_SecretValueFrom"
+        description: Its value.
+      - type: object
+        required:
+        - name
+        properties:
+          name:
+            type: string
+            description: The variable.
+      description: A variable as the `env` of a container has it, with a value or a `valueFrom`.
+    EnvSource_EnvValueFrom:
+      oneOf:
+      - type: object
+        description: The value itself.
+        required:
+        - value
+        properties:
+          value:
+            type: string
+            description: The value itself.
+      - type: object
+        description: Read from an object when the container starts.
+        required:
+        - valueFrom
+        properties:
+          valueFrom:
+            oneOf:
+            - type: object
+              description: A key of a Secret.
+              required:
+              - secretKeyRef
+              properties:
+                secretKeyRef:
+                  $ref: "#/components/schemas/KeyRef"
+                  description: A key of a Secret.
+            - type: object
+              description: A key of a ConfigMap.
+              required:
+              - configMapKeyRef
+              properties:
+                configMapKeyRef:
+                  $ref: "#/components/schemas/KeyRef"
+                  description: A key of a ConfigMap.
+            - type: object
+              description: A field of the pod (the downward API).
+              required:
+              - fieldRef
+              properties:
+                fieldRef:
+                  $ref: "#/components/schemas/FieldRef"
+                  description: A field of the pod (the downward API).
+            description: What a variable reads, as Kubernetes' `EnvVarSource` names it.
+      description: Where the value of a variable comes from.
+    EnvSource_SecretValueFrom:
+      oneOf:
+      - type: object
+        description: The value itself.
+        required:
+        - value
+        properties:
+          value:
+            type: string
+            description: The value itself.
+      - type: object
+        description: Read from an object when the container starts.
+        required:
+        - valueFrom
+        properties:
+          valueFrom:
+            type: object
+            description: A key of a Secret, where nothing else can hold the value.
+            required:
+            - secretKeyRef
+            properties:
+              secretKeyRef:
+                $ref: "#/components/schemas/KeyRef"
+                description: The key.
+            additionalProperties: false
+      description: Where the value of a variable comes from.
     EnvVar:
       type: object
       description: One `env` entry.
@@ -17628,6 +17781,18 @@ components:
         markdown:
           type: string
           description: The text to copy.
+    ExecCheck:
+      type: object
+      description: The command of an exec check.
+      required:
+      - command
+      properties:
+        command:
+          type: array
+          items:
+            type: string
+          description: The command and its arguments. No shell reads them.
+      additionalProperties: false
     ExitReason:
       type: string
       description: How a terminal's process ended, when it gave no exit code.
@@ -17858,6 +18023,16 @@ components:
       - zeabur
       - zeabur-catalog
       - zeabur-settings
+    FieldRef:
+      type: object
+      description: A field of a pod.
+      required:
+      - fieldPath
+      properties:
+        fieldPath:
+          type: string
+          description: Its path, such as `metadata.name`.
+      additionalProperties: false
     FileContent:
       oneOf:
       - type: object
@@ -18847,6 +19022,7 @@ components:
           - string
           - "null"
           description: "The listener; absent: every listener that accepts the route."
+      additionalProperties: false
     GatewayView:
       type: object
       description: A Gateway that accepts an `HTTPRoute` from the project.
@@ -19462,6 +19638,27 @@ components:
           format: int32
           description: The port.
           minimum: 0
+    HttpCheck:
+      type: object
+      description: The request of an HTTP check.
+      properties:
+        path:
+          type:
+          - string
+          - "null"
+          description: The path; `/` for a new handler.
+        port:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The port.
+        scheme:
+          oneOf:
+          - $ref: "#/components/schemas/HttpScheme"
+            description: The scheme; `HTTP` for a new handler.
+          - type: "null"
+      additionalProperties: false
     HttpOnlyReason:
       type: string
       description: Why a new hostname gets no HTTPS.
@@ -19469,6 +19666,12 @@ components:
       - noIssuer
       - certificatesElsewhere
       - wildcardNeedsDns01
+    HttpScheme:
+      type: string
+      description: The scheme of an HTTP check.
+      enum:
+      - HTTP
+      - HTTPS
     IdleUse:
       type: object
       description: |-
@@ -19584,6 +19787,36 @@ components:
       - minor
       - major
       - sameTag
+    ImagePull:
+      oneOf:
+      - allOf:
+        - $ref: "#/components/schemas/RegistryLogin"
+          description: A login to its registry. A new service keeps it in the Secret `<name>-registry`.
+        - type: object
+          required:
+          - type
+          properties:
+            type:
+              type: string
+              enum:
+              - login
+        description: A login to its registry. A new service keeps it in the Secret `<name>-registry`.
+      - type: object
+        description: >-
+          A `kubernetes.io/dockerconfigjson` or `kubernetes.io/dockercfg` Secret of the
+          project.
+        required:
+        - name
+        - type
+        properties:
+          name:
+            type: string
+            description: The Secret.
+          type:
+            type: string
+            enum:
+            - secret
+      description: What a private image is pulled with.
     ImageScans:
       type: object
       description: How far the scans of the images could be read.
@@ -19651,17 +19884,10 @@ components:
           format: int32
           description: "The port the app listens on. Left out: a worker, which takes no connections."
           minimum: 1
-        pullSecret:
-          type:
-          - string
-          - "null"
-          description: The Secret of the project the image is pulled with, when there is no `registry`.
-        registry:
+        pull:
           oneOf:
-          - $ref: "#/components/schemas/RegistryLogin"
-            description: >-
-              The registry login the image is pulled with, kept in the Secret
-              `<name>-registry`.
+          - $ref: "#/components/schemas/ImagePull"
+            description: What a private image is pulled with.
           - type: "null"
         replicas:
           type: integer
@@ -19699,6 +19925,7 @@ components:
           - $ref: "#/components/schemas/WaitFor"
             description: Hosts and ports an init container waits for before the app starts.
           - type: "null"
+      additionalProperties: false
     ImageUpdates:
       type: object
       description: A long-running workload's automatic image updates.
@@ -19913,18 +20140,14 @@ components:
         image:
           type: string
           description: The image reference, as a container's `image`.
-        pullSecret:
-          type:
-          - string
-          - "null"
-          description: |-
-            A `kubernetes.io/dockerconfigjson` or `kubernetes.io/dockercfg` Secret of the project,
-            read as the person, whose entry for the image's registry is used.
-        registry:
+        pull:
           oneOf:
-          - $ref: "#/components/schemas/RegistryLogin"
-            description: Credentials typed in, used instead of `pullSecret`.
+          - $ref: "#/components/schemas/ImagePull"
+            description: |-
+              What the image is read with: a login, or a Secret, read as the person, whose entry for the
+              image's registry is used.
           - type: "null"
+      additionalProperties: false
     InspectSourceRequest:
       type: object
       description: The part of a repository to look into.
@@ -20202,6 +20425,20 @@ components:
       - repositoryOnly
       - usedByDatabase
       - usedByRoute
+    KeyRef:
+      type: object
+      description: A key of a Secret or ConfigMap.
+      required:
+      - name
+      - key
+      properties:
+        key:
+          type: string
+          description: The key in it.
+        name:
+          type: string
+          description: The object.
+      additionalProperties: false
     Kind:
       type: string
       description: |-
@@ -25737,6 +25974,17 @@ components:
       - cluster
       - node
       - loadBalancer
+    PortCheck:
+      type: object
+      description: The port of a TCP or gRPC check.
+      properties:
+        port:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The port.
+      additionalProperties: false
     PortFix:
       type: object
       description: "The port a container should use instead: the only one its image declares."
@@ -25819,14 +26067,6 @@ components:
           items:
             $ref: "#/components/schemas/Rollout"
           description: The workloads whose pods change, sorted.
-    ProbeHandler:
-      type: string
-      description: How a probe checks the container.
-      enum:
-      - HTTPGet
-      - TCPSocket
-      - GRPC
-      - Exec
     ProbeKind:
       type: string
       description: |-
@@ -25839,29 +26079,31 @@ components:
       - startup
     ProbeRequest:
       type: object
-      description: >-
-        The fields of a probe that a person changes. The probe keeps each field left
-        out.
+      description: |-
+        The fields of a probe that a person changes, named as in Kubernetes' `Probe`. The probe keeps
+        each field left out. At most one of `httpGet`, `tcpSocket`, `grpc` and `exec`: a new probe
+        needs one, and another than the present one replaces it and keeps the timings.
       properties:
-        command:
-          type:
-          - array
-          - "null"
-          items:
-            type: string
-          description: The command and its arguments, for exec. No shell reads them.
+        exec:
+          oneOf:
+          - $ref: "#/components/schemas/ExecCheck"
+            description: A command in the container; healthy on exit status 0.
+          - type: "null"
         failureThreshold:
           type:
           - integer
           - "null"
           format: int32
           description: Failures in a row that count.
-        handler:
+        grpc:
           oneOf:
-          - $ref: "#/components/schemas/ProbeHandler"
-            description: |-
-              How it checks. A new probe needs it. Another handler than the present one replaces it and
-              keeps the timings.
+          - $ref: "#/components/schemas/PortCheck"
+            description: A gRPC health check (`grpc.health.v1.Health`). A new one needs its port.
+          - type: "null"
+        httpGet:
+          oneOf:
+          - $ref: "#/components/schemas/HttpCheck"
+            description: An HTTP `GET`; healthy on a status from 200 to 399. A new one needs its port.
           - type: "null"
         initialDelaySeconds:
           type:
@@ -25869,34 +26111,24 @@ components:
           - "null"
           format: int32
           description: Seconds before the first check.
-        path:
-          type:
-          - string
-          - "null"
-          description: The path, for HTTP; `/` for a new handler.
         periodSeconds:
           type:
           - integer
           - "null"
           format: int32
           description: Seconds between checks.
-        port:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: The port, for HTTP, TCP and gRPC. A new handler of these needs it.
-        scheme:
-          type:
-          - string
-          - "null"
-          description: "`HTTP` (the default) or `HTTPS`, for HTTP."
+        tcpSocket:
+          oneOf:
+          - $ref: "#/components/schemas/PortCheck"
+            description: A TCP connection. A new one needs its port.
+          - type: "null"
         timeoutSeconds:
           type:
           - integer
           - "null"
           format: int32
           description: Seconds a check may take.
+      additionalProperties: false
     ProbeSummary:
       type: object
       description: What one probe checks.
@@ -27811,6 +28043,7 @@ components:
         username:
           type: string
           description: The user name.
+      additionalProperties: false
     RejectedCredentials:
       type: string
       description: Which credentials a Git host rejected.
@@ -29917,6 +30150,16 @@ components:
         value:
           type: string
           description: "The value: text as is, binary data as base64."
+    SecretValueFrom:
+      type: object
+      description: A key of a Secret, where nothing else can hold the value.
+      required:
+      - secretKeyRef
+      properties:
+        secretKeyRef:
+          $ref: "#/components/schemas/KeyRef"
+          description: The key.
+      additionalProperties: false
     SecretValues:
       type: object
       description: Values of a Secret that another one copies.
@@ -30743,28 +30986,42 @@ components:
           items:
             $ref: "#/components/schemas/RouteTraceView"
           description: Its domains, by route and host, then its private addresses.
+    ServiceValue:
+      oneOf:
+      - type: object
+        description: The value itself.
+        required:
+        - value
+        properties:
+          expands:
+            type: boolean
+            description: |-
+              The value reads other variables with `$(…)`, so it stays in the Deployment, where
+              Kubernetes expands it. A value without this is literal, whatever it contains.
+          value:
+            type: string
+            description: The value.
+      - type: object
+        description: Read when the container starts.
+        required:
+        - valueFrom
+        properties:
+          valueFrom:
+            $ref: "#/components/schemas/SecretValueFrom"
+            description: The Secret key.
+      description: The value of a variable of a new service.
     ServiceVariable:
-      type: object
-      description: "A variable of a new service: a value, or a key of a Secret."
-      required:
-      - name
-      properties:
-        expands:
-          type: boolean
-          description: |-
-            The value reads other variables with `$(…)`, so it stays in the Deployment, where
-            Kubernetes expands it. A value without this is literal, whatever it contains.
-        name:
-          type: string
-          description: The variable's name.
-        value:
-          type: string
-          description: Its value, when it has no `valueFrom`.
-        valueFrom:
-          oneOf:
-          - $ref: "#/components/schemas/EnvValueFrom"
-            description: The Secret key it reads instead.
-          - type: "null"
+      allOf:
+      - $ref: "#/components/schemas/ServiceValue"
+        description: Its value.
+      - type: object
+        required:
+        - name
+        properties:
+          name:
+            type: string
+            description: The variable's name.
+      description: A variable of a new service.
     ServiceVolume:
       type: object
       description: A claim of a new service and where it is mounted.
