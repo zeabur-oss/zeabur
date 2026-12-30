@@ -35,7 +35,6 @@ mod tests {
     #[test]
     fn without_a_terminal_a_missing_service_exits_4_and_names_the_flag() {
         let folder = tempfile::tempdir().unwrap();
-        std::fs::write(folder.path().join("index.html"), "").unwrap();
         let folder = folder.path().to_str().unwrap();
         let output = run(&["up", folder, "--output", "json"]);
         assert_eq!(output.status.code(), Some(4));
@@ -80,6 +79,7 @@ mod tests {
         );
 
         let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("index.html"), "").unwrap();
         let folder = folder.path().to_str().unwrap();
         let output = run(&["up", folder, "--service", "site", "--output", "json"]);
         assert_eq!(output.status.code(), Some(3));
