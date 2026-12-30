@@ -19,7 +19,6 @@ import { useProjectSummary } from "@/lib/project-name"
 import { isRefused, listItems, unreadError } from "@/lib/status"
 import { memberName, projectPeople } from "@/model/members"
 import { buildNumber, mayAdopt, mayChange } from "@/model/project"
-import { reachOf } from "@/model/project-reach"
 import { BuildDrawer } from "@/routes/project/build-limits"
 import { ProjectDetails } from "@/routes/project/details"
 import { ReachDrawer, reachText } from "@/routes/project/network-settings"
@@ -161,13 +160,13 @@ function MembersCard({ project, data }: { project: string; data?: Schemas.Member
 
 function ConnectionsRow({ project, asked }: { project: string; asked: boolean }) {
   const t = useT()
-  const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
+  const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy?.project
   const gate = useGate(project, "changeNetworkPolicies")
   if (!reach) return null
   return (
     <EditRow
       title={t("projectSettings.reach")}
-      sub={reachText(t, reachOf(reach))}
+      sub={reachText(t, reach)}
       editable={gate.open}
       asked={asked}
     >

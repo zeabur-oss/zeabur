@@ -296,7 +296,7 @@ test("the schedule and each backup name the projects left out", async ({ page })
 test("backups made with another key say what to do before a restore", async ({ page }) => {
   await change(page, "getClusterBackups", [], (body) => ({
     ...body,
-    verdict: { state: "unread" as const, health: "warn" as const },
+    verdict: { state: "otherKey" as const, health: "warn" as const },
     unread: ["zeabur-20261014030000", "zeabur-20261015030000"].map((name) => ({
       name,
       location: "default",

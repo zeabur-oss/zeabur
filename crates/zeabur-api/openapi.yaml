@@ -4177,91 +4177,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NamespaceAccessRequest"
-  "/api/v1/projects/{project}/network-policy/allow":
-    get:
-      tags:
-      - projects
-      summary: |-
-        The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
-        as a new object (`create`). Nothing is written.
-      operationId: getAllowChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: from
-        in: query
-        description: The namespace to let in.
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/network-policy/disallow":
-    get:
-      tags:
-      - projects
-      summary: >-
-        Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is
-        written.
-      operationId: getDisallowChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: policy
-        in: query
-        description: The policy that lets a namespace in.
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/network-policy/isolate":
-    get:
-      tags:
-      - projects
-      summary: |-
-        The policy that stops other projects from reaching the project's pods, to plan as a new object
-        (`create`). Nothing is written.
-      operationId: getIsolationChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
   "/api/v1/projects/{project}/network-policy/presets":
     get:
       tags:
@@ -4291,6 +4206,51 @@ paths:
               schema:
                 $ref: "#/components/schemas/PresetList"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/network-policy/reach":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The changes that make the project's policies say who can connect: `closed` with the namespaces
+        of `from`, or every project. Empty when they say so already. Nothing is written.
+      operationId: getReachChanges
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: closed
+        in: query
+        description: "`true`: only the projects of `from` can connect."
+        required: false
+        schema:
+          type: boolean
+      - name: from
+        in: query
+        description: A namespace that can connect. Repeat it for several.
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -22146,19 +22106,6 @@ components:
       - allowed
       - limited
       - blocked
-    NetworkPolicyAllowedNamespace:
-      type: object
-      description: A namespace that a policy lets reach every pod of the project.
-      required:
-      - namespace
-      - policy
-      properties:
-        namespace:
-          type: string
-          description: The namespace.
-        policy:
-          type: string
-          description: The policy that lets it in.
     NetworkPolicyConnection:
       type: object
       description: |-
@@ -22230,21 +22177,41 @@ components:
         object:
           $ref: "#/components/schemas/KubeObject"
           description: The NetworkPolicy to create.
+    NetworkPolicyProjectReach:
+      type: object
+      description: Which other projects may connect to a project.
+      required:
+      - closed
+      - from
+      - others
+      properties:
+        closed:
+          type: boolean
+          description: |-
+            Only the namespaces of `from` can connect. A policy that lets one namespace in keeps the
+            others out, with or without the project's own policy.
+        from:
+          type: array
+          items:
+            type: string
+          description: The other namespaces a policy lets in whole, by `kubernetes.io/metadata.name`.
+          uniqueItems: true
+        others:
+          type: array
+          items:
+            type: string
+          description: |-
+            The project's other policies, by name. They stay whatever is chosen, and can limit a
+            service further or let more in.
     NetworkPolicyReachability:
       type: object
       description: The project's reachability.
       required:
       - policies
-      - projectPolicy
-      - allowedNamespaces
+      - project
       - services
       - connections
       properties:
-        allowedNamespaces:
-          type: array
-          items:
-            $ref: "#/components/schemas/NetworkPolicyAllowedNamespace"
-          description: The other namespaces a policy lets in whole, by `kubernetes.io/metadata.name`.
         connections:
           type: array
           items:
@@ -22255,9 +22222,9 @@ components:
           items:
             type: string
           description: The project's policies, by name.
-        projectPolicy:
-          type: boolean
-          description: The project has its own policy, [`PROJECT_POLICY`].
+        project:
+          $ref: "#/components/schemas/NetworkPolicyProjectReach"
+          description: Which other projects may connect.
         services:
           type: array
           items:

@@ -814,6 +814,10 @@ mod tests {
         let open = get(&cluster, "/api/v1/projects/shop").await;
         let reach = &open["extensions"]["networkPolicy"];
         assert_eq!(reach["policies"], json!([]));
+        assert_eq!(
+            reach["project"],
+            json!({"closed": false, "from": [], "others": []})
+        );
         assert_eq!(reach["services"][0]["fromIngressController"], "allowed");
         cluster.update(|s| {
             s.dynamic.push(
@@ -883,40 +887,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_isolation_drafts_create_and_delete_the_projects_policies_and_plan() {
+    async fn who_can_connect_is_a_draft_that_plans_from_the_policies_as_they_are() {
+        let url = "/api/v1/projects/shop/network-policy/reach";
         let cluster = cluster();
-        let isolate = get(&cluster, "/api/v1/projects/shop/network-policy/isolate").await;
-        plans_cleanly(&cluster, &isolate).await;
-        assert_eq!(isolate["changes"][0]["op"], "create");
-        assert_eq!(
-            isolate["changes"][0]["object"]["metadata"]["name"],
-            "zeabur-project"
-        );
-        assert_eq!(
-            isolate["changes"][0]["object"]["metadata"]["namespace"],
-            "shop"
-        );
-        let allow = get(
-            &cluster,
-            "/api/v1/projects/shop/network-policy/allow?from=blog",
-        )
-        .await;
-        assert_eq!(
-            allow["changes"][0]["object"]["metadata"]["name"],
-            "zeabur-allow-from-blog"
-        );
-        plans_cleanly(&cluster, &allow).await;
-        let disallow = get(
-            &cluster,
-            "/api/v1/projects/shop/network-policy/disallow?policy=zeabur-allow-from-blog",
-        )
-        .await;
-        assert_eq!(disallow["changes"][0]["op"], "delete");
-        assert_eq!(disallow["changes"][0]["name"], "zeabur-allow-from-blog");
-        assert_eq!(
-            disallow["changes"][0]["resource"]["resource"],
-            "networkpolicies"
-        );
         cluster.update(|s| {
             s.served.push(ServedResource::readable(
                 "networking.k8s.io",
@@ -925,26 +898,37 @@ mod tests {
                 "NetworkPolicy",
                 true,
             ));
-            s.dynamic.push(
-                serde_json::from_value(json!({
-                    "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
-                    "metadata": {"name": "zeabur-allow-from-blog", "namespace": "shop",
-                        "resourceVersion": "3"},
-                    "spec": {"podSelector": {}}
-                }))
-                .unwrap(),
-            );
         });
-        plans_cleanly(&cluster, &disallow).await;
-        for url in [
-            "/api/v1/projects/shop/network-policy/allow",
-            "/api/v1/projects/shop/network-policy/allow?from=shop",
-            "/api/v1/projects/shop/network-policy/allow?from=Not%20A%20Name",
-            "/api/v1/projects/shop/network-policy/disallow?policy=",
-        ] {
-            let (status, ..) = call(app(&cluster), "GET", url).await;
+        let close = get(&cluster, &format!("{url}?closed=true&from=blog")).await;
+        let names: Vec<_> = close["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| &c["object"]["metadata"]["name"])
+            .collect();
+        assert_eq!(names, ["zeabur-allow-from-blog", "zeabur-project"]);
+        plans_cleanly(&cluster, &close).await;
+        cluster.update(|s| {
+            for change in close["changes"].as_array().unwrap() {
+                let mut policy = change["object"].clone();
+                policy["metadata"]["resourceVersion"] = json!("3");
+                s.dynamic.push(serde_json::from_value(policy).unwrap());
+            }
+        });
+        let open = get(&cluster, url).await;
+        assert_eq!(open["changes"][1]["op"], "delete", "{open}");
+        plans_cleanly(&cluster, &open).await;
+        for from in ["shop", "Not%20A%20Name", ""] {
+            let url = format!("{url}?closed=true&from={from}");
+            let (status, ..) = call(app(&cluster), "GET", &url).await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url}");
         }
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("networkpolicies.networking.k8s.io".to_owned());
+        });
+        let (status, ..) = call(app(&cluster), "GET", url).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
