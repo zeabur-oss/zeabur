@@ -88,3 +88,11 @@ test("a secret and a value outside the form are asked for again and never stored
   const written = plan({ releases: [release({ settingsVersion: version })], secrets: [token] })
   expect(savedAnswers("logs", written)).toBeUndefined()
 })
+
+test("another tab's answers stay, and are seen without a reload", () => {
+  const other = { values: retention, again: [] }
+  saved["zeabur.components.answers.logs"] = JSON.stringify(other)
+  keepAnswers("metrics", plan(), retention)
+  keepAnswers("metrics")
+  expect(savedAnswers("logs", plan())?.values).toEqual(retention)
+})

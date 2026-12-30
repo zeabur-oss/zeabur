@@ -10,18 +10,15 @@ const layers = z.object({
   releases: z.record(z.string(), z.record(z.string(), z.unknown())),
 })
 
-const answers = persisted(
-  "zeabur.components.answers",
-  z.record(
-    z.string(),
-    z.object({
-      values: z.record(z.string(), layers),
-      /** What the form asks for again: the names of secrets and of releases with other values. */
-      again: z.array(z.string()),
-    }),
-  ),
-  {},
-)
+const answers = z.object({
+  values: z.record(z.string(), layers),
+  /** What the form asks for again: the names of secrets and of releases with other values. */
+  again: z.array(z.string()),
+})
+
+/** Read anew each time, and one entry for each component, so that two tabs keep each other's. */
+const answersOf = (id: string) =>
+  persisted(`zeabur.components.answers.${id}`, z.nullable(answers), null)
 
 const secretName = (s: Fields["secrets"][number]) => `${s.component}/${s.key}`
 const releaseName = (r: Fields["releases"][number]) => `${r.component}/${r.release}`
@@ -29,7 +26,6 @@ const releaseName = (r: Fields["releases"][number]) => `${r.component}/${r.relea
 /** Keeps what `draft` sets in the form's own fields. A secret, and a value outside the form that may
  * be one, stay out. Without a draft it forgets the answers. */
 export function keepAnswers(id: string, base?: Fields, draft: Values = {}) {
-  const { [id]: _, ...others } = answers.get()
   let values: Values = {}
   const again = (base?.secrets ?? []).filter((s) => givenSecret(draft, s)).map(secretName)
   for (const release of base?.releases ?? []) {
@@ -40,7 +36,7 @@ export function keepAnswers(id: string, base?: Fields, draft: Values = {}) {
     if (differences(layer, given).length) again.push(releaseName(release))
   }
   const found = Object.keys(values).length > 0 || again.length > 0
-  answers.set(found ? { ...others, [id]: { values: layersOf(values), again } } : others)
+  answersOf(id).set(found ? { values: layersOf(values), again } : null)
 }
 
 const layersOf = (values: Values) =>
@@ -53,7 +49,7 @@ const layersOf = (values: Values) =>
 
 /** The answers that `plan` has not written yet, and whether some must be typed again. */
 export function savedAnswers(id: string, plan: Fields & { done: boolean }) {
-  const saved = answers.get()[id]
+  const saved = answersOf(id).get()
   if (!saved || plan.done) return undefined
   const open = plan.releases.filter((r) => !r.settingsVersion)
   const values = open.reduce<Values>((all, release) => {
