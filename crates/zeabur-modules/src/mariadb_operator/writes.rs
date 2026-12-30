@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::digest::{hex, sha256};
 use zeabur_plan::Change;
@@ -12,9 +13,10 @@ use super::crd::{
     S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, SqlJob, SqlJobServer,
     SqlJobSpec, Tls,
 };
-use crate::backups::Location;
+use crate::backups::{Location, Recorded};
 use crate::changes::{Changes, NoChange, created, write_object};
 use crate::database_backups::{KeysSecret, Names, Target, key_changes, split_destination, write};
+use crate::database_restore::{Copy, KeptSecret, Start, database, made_for, own_account};
 use crate::databases::{Database, labelled};
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
@@ -480,6 +482,56 @@ fn pause(database: &Database, keep: Option<&str>) -> Changes {
         changes.extend(write_object(&after, Some(&before))?);
     }
     Ok(changes)
+}
+
+/// The account of its Pods, the copy, and the job that loads the users of the backup.
+pub(crate) fn restored(
+    source: &Database,
+    _namespace: &str,
+    name: &str,
+    metadata: ObjectMeta,
+    start: &Start,
+) -> Result<Copy, serde_json::Error> {
+    let Start::Backup(backup) = start else {
+        return Ok(Copy::default());
+    };
+    let mut spec: ClusterEdit = spec_of(&source.object)?;
+    let runner = std::iter::once(&mut spec.service_account_name);
+    let own = own_account(&source.name, name, runner);
+    let root = format!("{name}-root");
+    let app = format!("{name}-app");
+    let kept = [
+        (&spec.root_password_secret_key_ref, &root),
+        (&spec.password_secret_key_ref, &app),
+    ]
+    .into_iter()
+    .filter_map(|(password, into)| {
+        let from = password.as_ref()?.name.clone()?;
+        let into = into.clone();
+        Some(KeptSecret { from, into })
+    })
+    .collect();
+    let region = match &backup.recorded {
+        Some(Recorded::Region(region)) => Some(region.clone()),
+        _ => None,
+    };
+    let s3 = source
+        .backups
+        .mariadb_s3()
+        .cloned()
+        .map(|now| at_place(now, &backup.place, region));
+    restore(&mut spec, (root, app), s3, &backup.from)?;
+    let mut objects: Vec<Json> = own
+        .map(serde_json::to_value)
+        .transpose()?
+        .into_iter()
+        .collect();
+    objects.push(database(source, metadata, &spec)?);
+    if let Some(mut job) = load_users(name, &source.object, &spec) {
+        job.metadata.labels = Some(made_for(name));
+        objects.push(serde_json::to_value(job)?);
+    }
+    Ok(Copy { objects, kept })
 }
 
 #[cfg(test)]

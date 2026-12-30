@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use zeabur_plan::Change;
 
@@ -17,9 +18,9 @@ use crate::database_backups::{
     KeysSecret, Names, Target, current_target, key_changes, own_schedule, paused, region_entry,
     write,
 };
-use crate::database_restore::{Start, StoredBackup};
+use crate::database_restore::{Copy, Start, StoredBackup, database};
 use crate::databases::{Database, Store, labelled};
-use crate::merge_patch::{Json, Object, SizeEdit, set};
+use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The Barman Cloud plugin.
 pub const PLUGIN: &str = "barman-cloud.cloudnative-pg.io";
@@ -417,6 +418,22 @@ pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoC
         store.and_then(Store::location).as_ref(),
     );
     created(&labelled(backup, &database.name), "Backup")
+}
+
+/// The copy, which recovers from the backups of `source`.
+pub(crate) fn restored(
+    source: &Database,
+    _namespace: &str,
+    _name: &str,
+    metadata: ObjectMeta,
+    start: &Start,
+) -> Result<Copy, serde_json::Error> {
+    let mut spec = spec_of(&source.object)?;
+    restore(&mut spec, source, start)?;
+    Ok(Copy {
+        objects: vec![database(source, metadata, &spec)?],
+        ..Copy::default()
+    })
 }
 
 #[cfg(test)]

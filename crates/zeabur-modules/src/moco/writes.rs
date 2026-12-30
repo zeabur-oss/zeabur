@@ -8,6 +8,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 
+use super::APP_SECRET;
 use super::crd::{
     BackupPolicy, BackupPolicySpec, BucketConfig, ClaimResources, ClaimSpec, EnvFromSource,
     Ephemeral, EphemeralClaim, JobConfig, SecretRef, WorkVolume,
@@ -16,9 +17,9 @@ use crate::changes::{Changes, created};
 use crate::database_backups::{
     KeysSecret, Names, Target, key_changes, own_schedule, split_destination, write,
 };
-use crate::database_restore::StoredBackup;
+use crate::database_restore::{Copy, KeptSecret, Start, StoredBackup, account, database};
 use crate::databases::{Database, labelled};
-use crate::merge_patch::{ClaimEdit, Json, Object, set};
+use crate::merge_patch::{ClaimEdit, Json, Object, set, spec_of};
 
 /// The claim template of the data volume.
 const DATA: &str = "mysql-data";
@@ -321,6 +322,42 @@ pub(crate) fn set_up_backups(
 pub(crate) fn stop_backups(database: &Database) -> Changes {
     let edit = database.edit(|spec: &mut ClusterEdit| spec.backup_policy_name = None)?;
     Ok(Vec::from_iter(edit))
+}
+
+/// The account of the restore Job, and the copy.
+pub(crate) fn restored(
+    source: &Database,
+    namespace: &str,
+    name: &str,
+    mut metadata: ObjectMeta,
+    start: &Start,
+) -> Result<Copy, serde_json::Error> {
+    let Start::Backup(backup) = start else {
+        return Ok(Copy::default());
+    };
+    let mut spec = spec_of(&source.object)?;
+    let job = format!("{name}-restore");
+    restore(&mut spec, source, namespace, job.clone(), backup)?;
+    let app = metadata
+        .annotations
+        .as_mut()
+        .and_then(|annotations| annotations.get_mut(APP_SECRET))
+        .map(|secret| {
+            let into = format!("{name}-app");
+            KeptSecret {
+                from: std::mem::replace(secret, into.clone()),
+                into,
+            }
+        });
+    Ok(Copy {
+        objects: vec![
+            // MOCO binds the Job's account to a Role of its own and the Job reads the cluster
+            // through it, so its token stays mounted.
+            serde_json::to_value(account(name, job, None))?,
+            database(source, metadata, &spec)?,
+        ],
+        kept: app.into_iter().collect(),
+    })
 }
 
 #[cfg(test)]

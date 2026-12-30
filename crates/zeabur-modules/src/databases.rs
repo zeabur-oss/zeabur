@@ -44,6 +44,7 @@ use crate::backups::{
 };
 use crate::changes::{NoChange, edit_spec};
 use crate::database_backups::BackupChanges;
+use crate::database_restore::Restore;
 use crate::database_standing::{Abilities, Standing};
 use crate::merge_patch::{diff, object, spec_of};
 use crate::{Module, Read};
@@ -157,6 +158,8 @@ pub struct DatabaseProvider {
     pub restart: bool,
     /// The changes to its databases' backups; none when Zeabur does not back them up.
     pub backups: Option<BackupChanges>,
+    /// Makes a new database from a backup of one of its databases, or from a time.
+    pub restore: Option<Restore>,
 }
 
 /// `v1` `Secret`, in the project's namespace.
@@ -224,6 +227,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             now: Some(crate::cloudnative_pg::writes::back_up_now),
             record: Some(crate::cloudnative_pg::BACKUPS),
         }),
+        restore: Some(crate::cloudnative_pg::writes::restored),
     },
     DatabaseProvider {
         module: &crate::percona_mongodb::MODULE,
@@ -245,6 +249,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             now: Some(crate::percona_mongodb::writes::back_up_now),
             record: None,
         }),
+        restore: Some(crate::percona_mongodb::writes::restored),
     },
     DatabaseProvider {
         module: &crate::mongodb_kubernetes::MODULE,
@@ -255,6 +260,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         unmanaged: true,
         restart: false,
         backups: None,
+        restore: None,
     },
     DatabaseProvider {
         module: &crate::moco::MODULE,
@@ -278,6 +284,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             now: None,
             record: None,
         }),
+        restore: Some(crate::moco::writes::restored),
     },
     DatabaseProvider {
         module: &crate::mariadb_operator::MODULE,
@@ -296,6 +303,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             now: Some(crate::mariadb_operator::writes::back_up_now),
             record: None,
         }),
+        restore: Some(crate::mariadb_operator::writes::restored),
     },
     DatabaseProvider {
         module: &crate::dragonfly::MODULE,
@@ -306,6 +314,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         unmanaged: false,
         restart: false,
         backups: None,
+        restore: None,
     },
 ];
 
