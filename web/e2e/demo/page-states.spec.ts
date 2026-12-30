@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { noAnswer, unreadDatabases } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 
 /** Serves shop's Postgres as `change` makes it. */
@@ -95,7 +96,7 @@ async function openWhole(page: Page, project: string) {
 async function countReads(
   page: Page,
   project: string,
-  change: () => Partial<Schemas.ProjectDocument>,
+  change: () => Partial<Schemas.ProjectWithDatabases>,
 ) {
   const reads = { project: 0, problems: 0 }
   const url = `/api/v1/projects/${project}`
@@ -167,30 +168,29 @@ for (const { title, inProgress, errors, finalErrors } of [
 
 test("a database that could not be read shows once the cluster answers", async ({ page }) => {
   await page.clock.install()
-  const url = "**/api/v1/projects/internal-tools/databases"
-  let reads = 0
-  await page.route(url, async (route) => {
-    reads += 1
-    await route.abort()
-  })
-  await countReads(page, "internal-tools", () => ({}))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
-  // The first read and its retries.
-  await expect(async () => {
-    await page.clock.runFor(5_000)
-    expect(reads).toBeGreaterThan(3)
-  }).toPass()
-
-  await page.unroute(url)
-  const answered = page.waitForResponse(url)
+  await unreadDatabases(page, "shop", noAnswer)
+  await page.goto("/projects/shop?view=list")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("alert")).toContainText("the read took too long")
+  await page.unrouteAll()
   await page.clock.runFor(30_000)
-  expect((await answered).ok()).toBe(true)
+  await expect(main.getByRole("link", { name: "orders" }).first()).toBeVisible()
+  await expect(main).not.toContainText("the read took too long")
 })
 
 test("a database restorable to any time does not keep an idle page reading", async ({ page }) => {
   await page.clock.install()
-  const reads = await countReads(page, "internal-tools", () => ({}))
+  const listed = (await (
+    await page.request.get("/api/v1/projects/shop")
+  ).json()) as Schemas.ProjectWithDatabases
+  const reads = await countReads(page, "internal-tools", () => ({
+    databases: {
+      ...listed.databases,
+      items: listed.databases.items
+        .slice(0, 1)
+        .map((d) => ({ ...d, status: { ...d.status, health: "ok" as const }, pods: [] })),
+    },
+  }))
   const path = "/api/v1/projects/internal-tools/databases"
   const list = (await (await page.request.get(path)).json()) as Schemas.ProjectDatabases
   const shop = (await (

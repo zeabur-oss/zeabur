@@ -6,7 +6,7 @@
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
@@ -346,6 +346,136 @@ mod tests {
             named(&answer, "cache").get("group").is_none(),
             "no group label"
         );
+    }
+
+    /// The project document's databases are those of the databases read, field for field.
+    #[tokio::test]
+    async fn the_project_document_has_its_databases_with_their_members() {
+        let app = app(&cluster());
+        let (status, document) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{document}");
+        let (_, whole) = send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+        for name in ["mysql", "maria", "cache", "events"] {
+            let listed = named(&document["databases"], name).as_object().unwrap();
+            let database = named(&whole, name);
+            assert!(!listed.contains_key("backups"), "{name}");
+            for (field, value) in listed {
+                assert_eq!(*value, database[field], "{field} of {name}");
+            }
+        }
+        let maria = &named(&document["databases"], "maria")["pods"];
+        assert_eq!(maria[1]["name"], "maria-proxy-6d-x", "through a ReplicaSet");
+        assert!(
+            document["services"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["name"] == "maria-proxy"),
+            "{document}"
+        );
+    }
+
+    #[tokio::test]
+    async fn opening_a_project_lists_each_kind_once() {
+        let recorded = zeabur_kube::recording::Recording::new(cluster());
+        let api = TestApi::new(&recorded).router();
+        let (status, document) = send(&api, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{document}");
+        let calls = recorded.tally();
+        // The workloads, pods, ReplicaSets and claims, databases' own included.
+        assert_eq!(calls.get("namespace_objects shop"), Some(&1), "{calls:?}");
+        assert!(
+            calls
+                .keys()
+                .any(|call| call.contains("mysqlclusters.moco.cybozu.com")),
+            "{calls:?}"
+        );
+        for (call, times) in &calls {
+            assert_eq!(*times, 1, "{call}");
+            for again in ["namespace_workloads", "jobs.batch", "backup", "claims"] {
+                assert!(!call.contains(again), "{call}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_read_only_the_databases_sees_them_and_what_is_refused() {
+        let cluster = database_only();
+        cluster.update(|s| {
+            s.granted_reads = Some(BTreeSet::from([
+                "list dragonflies.dragonflydb.io".to_owned()
+            ]));
+        });
+        let app = app(&cluster);
+        let (status, document) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{document}");
+        assert_eq!(
+            named(&document["databases"], "cache")["status"]["word"],
+            "ready"
+        );
+        assert_eq!(document["services"], json!([]));
+        let refused = |resource: &str| {
+            let errors = document["errors"].as_array().unwrap();
+            errors.iter().any(|e| {
+                e["code"] == 403
+                    && e["details"]["kind"] == resource
+                    && e["denied"]["resource"] == resource
+            })
+        };
+        for resource in ["deployments", "pods", "services", "secrets", "ingresses"] {
+            assert!(refused(resource), "{resource}: {document}");
+        }
+
+        cluster.update(|s| s.granted_reads = Some(BTreeSet::new()));
+        let (status, problem) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_operator_that_fails_or_never_answers_does_not_keep_the_project_back() {
+        let hanging: fn(&mut State) = |s| {
+            s.hanging.insert("mysqlclusters.moco.cybozu.com".to_owned());
+        };
+        let broken: fn(&mut State) = |s| {
+            s.broken
+                .insert("list mysqlclusters.moco.cybozu.com".to_owned());
+        };
+        for (change, code) in [(hanging, 504), (broken, 503)] {
+            let cluster = cluster();
+            cluster.update(change);
+            let started = tokio::time::Instant::now();
+            let (status, document) =
+                send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+            assert_eq!(status, StatusCode::OK, "{document}");
+            assert!(!document["services"].as_array().unwrap().is_empty());
+            let databases = &document["databases"];
+            assert_eq!(named(databases, "maria")["name"], "maria");
+            let error = &databases["errors"][0];
+            assert_eq!(error["code"], code, "{databases}");
+            assert_eq!(error["details"]["kind"], "mysqlclusters", "{databases}");
+            let operators = databases["operators"].as_array().unwrap();
+            let moco = operators.iter().find(|o| o["module"] == "moco").unwrap();
+            assert_eq!(moco["error"]["code"], code, "{moco}");
+        }
+    }
+
+    /// The page reads the project again soon while one of its databases starts.
+    #[tokio::test]
+    async fn a_project_is_in_progress_while_a_database_starts() {
+        let cluster = database_only();
+        let read = async || {
+            let (_, document) = send(&app(&cluster), "GET", "/api/v1/projects/shop", None).await;
+            document["inProgress"].clone()
+        };
+        cluster.update(|s| {
+            s.objects.clear();
+        });
+        assert_eq!(read().await, false);
+        cluster.update(|s| {
+            s.dynamic[0].data["status"]["phase"] = json!("ResourcesCreated");
+        });
+        assert_eq!(read().await, true);
     }
 
     #[tokio::test]

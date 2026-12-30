@@ -164,6 +164,7 @@ export function noAnswer(read: { errors: Zeabur.Status[] } | undefined): Error |
     kind: "cluster-error",
     title: "The cluster couldn't complete the request",
     status: status.code,
+    summary: { key: "problem.summary.cluster-error" },
     detail: status.message,
     fix: "",
     kubernetes: status,
