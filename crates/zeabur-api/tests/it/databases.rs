@@ -702,15 +702,14 @@ mod tests {
         for provider in PROVIDERS.iter().filter(|p| p.backups.is_some()) {
             let module = provider.module.id;
             let cluster = MemoryCluster::new(State {
-                served: [&provider.clusters]
-                    .into_iter()
+                served: std::iter::once(&provider.clusters)
                     .chain(provider.with)
                     .map(|r| ServedResource::readable(r.group, r.version, r.resource, r.kind, true))
                     .collect(),
                 dynamic: serde_saphyr::from_multiple(input(module)).unwrap(),
                 ..State::default()
             });
-            for refused in [None].into_iter().chain(provider.with.iter().map(Some)) {
+            for refused in std::iter::once(None).chain(provider.with.iter().map(Some)) {
                 cluster.update(|s| {
                     s.forbidden_in_namespaces = refused
                         .map(|r| format!("{}.{}", r.resource, r.group))
