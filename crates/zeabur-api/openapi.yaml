@@ -14778,6 +14778,12 @@ components:
           - string
           - "null"
           description: Why, in words.
+        observedGeneration:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: The `metadata.generation` the condition is about, when the controller says it.
         reason:
           type:
           - string
@@ -17519,7 +17525,9 @@ components:
           name:
             type: string
             description: The variable.
-      description: A variable as the `env` of a container has it, with a value or a `valueFrom`.
+      description: >-
+        A variable as the `env` of a container has it (`EnvVar`), with a value or a
+        `valueFrom`.
     EnvSet_SecretValueFrom:
       allOf:
       - $ref: "#/components/schemas/EnvSource_SecretValueFrom"
@@ -17531,7 +17539,9 @@ components:
           name:
             type: string
             description: The variable.
-      description: A variable as the `env` of a container has it, with a value or a `valueFrom`.
+      description: >-
+        A variable as the `env` of a container has it (`EnvVar`), with a value or a
+        `valueFrom`.
     EnvSource_EnvValueFrom:
       oneOf:
       - type: object
@@ -29213,8 +29223,9 @@ components:
           items:
             type: string
           description: |-
-            The hosts its `spec.tls` serves over HTTPS, sorted, without duplicates. It says HTTPS is
-            configured, not that the certificate is valid.
+            The hosts its `spec.tls` serves over HTTPS, sorted, without duplicates: those it lists, and
+            those of the rules that a wildcard in it covers. It says HTTPS is configured, not that the
+            certificate is valid.
     RouteKind:
       type: string
       description: The kinds of route object.
@@ -31315,6 +31326,7 @@ components:
       type: string
       description: Why a site did not answer.
       enum:
+      - unresolved
       - timeout
       - refused
       - certificate

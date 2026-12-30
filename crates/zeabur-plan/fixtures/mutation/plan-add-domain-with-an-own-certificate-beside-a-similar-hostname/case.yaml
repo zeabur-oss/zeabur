@@ -1,0 +1,10 @@
+description: "Two hostnames that read the same once their dots are dashes get an Ingress each: the second one's name gets a number."
+operation: mutation.plan
+params:
+  certificates: {"a.b.example.test": "2027-01-01T00:00:00Z"}
+  request:
+    changes:
+      - op: addDomain
+        workload: {kind: Deployment, name: web}
+        hostname: a.b.example.test
+        route: {type: ingress, certificate: {type: own, certificate: "PEM", key: "PEM"}}

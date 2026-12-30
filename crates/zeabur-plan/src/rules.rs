@@ -309,6 +309,27 @@ pub fn route_name(workload: &str, hostname: &str) -> String {
     name
 }
 
+/// `base` and `suffix` as an object name that is not `taken`: from the second try on, with a number
+/// between them. Two hostnames can read the same once their dots are dashes or the name is cut.
+pub(crate) fn free_name(base: &str, suffix: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut number: usize = 1;
+    loop {
+        let end = if number == 1 {
+            suffix.to_owned()
+        } else {
+            format!("-{number}{suffix}")
+        };
+        let mut name = base.to_owned();
+        name.truncate(253 - end.len());
+        name.truncate(name.trim_end_matches(['.', '-']).len());
+        name.push_str(&end);
+        if !taken(&name) {
+            return name;
+        }
+        number += 1;
+    }
+}
+
 // ── Managed objects ──────────────────────────────────────────────────────────────────────────
 
 /// The refusal code of an edit to an object `tool` manages.

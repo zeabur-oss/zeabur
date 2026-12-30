@@ -1,2 +1,2 @@
-description: An Ingress's spec.tls hosts are listed, sorted and without duplicates, as hosts with HTTPS configured.
+description: An Ingress's spec.tls hosts are listed, sorted and without duplicates, as hosts with HTTPS configured, and so is the host of a rule that a wildcard in them covers. A wildcard covers one label.
 operation: projection.routes

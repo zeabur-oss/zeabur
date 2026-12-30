@@ -610,6 +610,9 @@ pub trait HttpRouteExt {
     /// (<https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#backendref>).
     fn local_services(&self) -> impl Iterator<Item = &str>;
 
+    /// [`Self::local_services`], each with the port of its backend.
+    fn local_service_ports(&self) -> impl Iterator<Item = (&str, Option<i32>)>;
+
     /// [`Self::local_services`], each with the field path naming its backend
     /// (`spec.rules[0].backendRefs[1]`).
     fn local_service_refs(&self) -> impl Iterator<Item = (String, &str)>;
@@ -686,6 +689,12 @@ impl HttpRouteExt for HttpRoute {
 
     fn local_services(&self) -> impl Iterator<Item = &str> {
         self.local_service_refs().map(|(_, name)| name)
+    }
+
+    fn local_service_ports(&self) -> impl Iterator<Item = (&str, Option<i32>)> {
+        local_backends(self)
+            .filter(|(_, backend)| forwards(backend))
+            .filter_map(|(_, backend)| Some((backend.name.as_deref()?, backend.port)))
     }
 
     fn local_service_refs(&self) -> impl Iterator<Item = (String, &str)> {

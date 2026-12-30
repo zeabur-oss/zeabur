@@ -5,3 +5,4 @@ params:
     - op: set
       name: NODE-ENV
       value: a
+      value: a
