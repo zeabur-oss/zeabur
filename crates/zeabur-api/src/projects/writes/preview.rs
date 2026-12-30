@@ -54,6 +54,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan reads the objects of the project of any kind"
+)]
 use zeabur_kube::DynamicObject;
 use zeabur_kube::k8s_openapi::api::apps::v1::{
     DaemonSetUpdateStrategy, DeploymentStrategy, StatefulSetPersistentVolumeClaimRetentionPolicy,

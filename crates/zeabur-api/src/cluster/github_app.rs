@@ -52,6 +52,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::AccessReview;
 use zeabur_plan::Write;
+use zeabur_plan::json::{add, test};
 
 use crate::error::{ApiError, Problems, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
@@ -1069,8 +1070,8 @@ fn put(
         None => ClusterWrite::create(target, after),
         Some(before) => {
             let operations = vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-                json!({"op": "add", "path": "/data", "value": to_json(data)?}),
+                test("/metadata/resourceVersion", json!(version(Some(before)))),
+                add("/data", json!(to_json(data)?)),
             ];
             ClusterWrite::new(
                 target,
@@ -1137,10 +1138,10 @@ async fn save(
             kept.insert(PAGE_ANNOTATION.to_owned(), app.html_url.clone());
             // `data` empties first, so keys this App does not have go.
             let operations = vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-                json!({"op": "add", "path": "/data", "value": {}}),
-                json!({"op": "add", "path": "/stringData", "value": written}),
-                json!({"op": "add", "path": "/metadata/annotations", "value": kept}),
+                test("/metadata/resourceVersion", json!(version(Some(before)))),
+                add("/data", json!({})),
+                add("/stringData", json!(written)),
+                add("/metadata/annotations", json!(kept)),
             ];
             ClusterWrite::new(
                 target,

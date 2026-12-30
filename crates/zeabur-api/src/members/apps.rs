@@ -5,6 +5,7 @@
 //! hash.
 
 use axum::extract::State;
+use json_patch::PatchOperation;
 use serde::{Deserialize as _, Serialize};
 use serde_json::json;
 use url::Url;
@@ -22,12 +23,13 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::status::FIELD_VALUE_INVALID;
 use zeabur_model::{Status, StatusCause};
 use zeabur_plan::Write;
+use zeabur_plan::json::{add, remove, test};
 use zeabur_plan::members::{AppKind, MemberChange};
 
 use super::directory::{IdentityKind, Named, Read, read, read_error, setup_links};
 use super::handlers::not_installed;
 use super::plan::{get, identity_target, plain};
-use super::writes::{bad, managed, refuse};
+use super::writes::{bad, is_test, managed, refuse};
 use crate::error::{ApiError, Problems, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
@@ -266,7 +268,7 @@ pub(crate) async fn compute(
             if client.spec.kind == ClientType::Public {
                 return Err(bad(format!("The app {client_id} has no secret.")));
             }
-            let replace = json!({"op": "add", "path": SECRET_HASH, "value": HASH_AT_APPLY});
+            let replace = add(SECRET_HASH, json!(HASH_AT_APPLY));
             Some(patch(&client, vec![replace]))
         }
         MemberChange::DisconnectApp { client_id } => {
@@ -302,14 +304,9 @@ async fn existing(
 }
 
 /// A patch of `client` as read.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-fn patch(client: &OAuthClient, operations: Vec<serde_json::Value>) -> ClusterWrite {
+fn patch(client: &OAuthClient, operations: Vec<PatchOperation>) -> ClusterWrite {
     let meta = &client.metadata;
-    let read =
-        json!({"op": "test", "path": "/metadata/resourceVersion", "value": meta.resource_version});
+    let read = test("/metadata/resourceVersion", json!(meta.resource_version));
     let namespace = meta.namespace.as_deref().unwrap_or_default();
     ClusterWrite::new(
         identity_target(KIND, namespace, client.name()),
@@ -336,10 +333,7 @@ fn edit(client: &OAuthClient, change: &MemberChange) -> Result<Option<ClusterWri
     let mut operations = Vec::new();
     let mut set = |field: &str, value: Option<_>| {
         let path = format!("/spec/{field}");
-        operations.push(value.map_or_else(
-            || json!({"op": "remove", "path": path}),
-            |value| json!({"op": "add", "path": path, "value": value}),
-        ));
+        operations.push(value.map_or_else(|| remove(&path), |value| add(&path, json!(value))));
     };
 
     let name = name.trim();
@@ -577,9 +571,8 @@ pub(crate) fn makes(namespace: &str, change: &MemberChange, write: &ClusterWrite
 fn patches_only(write: &ClusterWrite, paths: &[&str]) -> bool {
     matches!(&write.write, Write::Patch { operations, .. }
     if operations.iter().all(|op| {
-        op["op"] == "test"
-            || ((op["op"] == "add" || op["op"] == "remove")
-                && paths.iter().any(|path| op["path"] == *path))
+        let changes = matches!(op, PatchOperation::Add(_) | PatchOperation::Remove(_));
+        is_test(op) || (changes && paths.contains(&op.path().as_str()))
     }))
 }
 
@@ -625,8 +618,8 @@ pub(crate) fn fill(
             *body = to_json(&client)?;
         }
         Write::Patch { operations, .. } => {
-            operations.retain(|op| op["op"] == "test");
-            operations.push(json!({"op": "add", "path": SECRET_HASH, "value": hash}));
+            operations.retain(is_test);
+            operations.push(add(SECRET_HASH, json!(hash)));
         }
         Write::MergePatch { .. }
         | Write::Apply { .. }

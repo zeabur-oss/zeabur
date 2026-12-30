@@ -124,10 +124,7 @@ pub(super) fn fill(
     }
     let slot = match write {
         Write::Create { body, .. } => body.pointer_mut("/data/file"),
-        Write::Patch { operations, .. } => operations
-            .iter_mut()
-            .find(|op| op["op"] == "add" && op["path"] == "/data/file")
-            .and_then(|op| op.get_mut("value")),
+        Write::Patch { .. } => write.added_mut("/data/file"),
         Write::MergePatch { .. }
         | Write::Delete { .. }
         | Write::Apply { .. }

@@ -90,12 +90,15 @@ mod tests {
         assert_eq!(writes[0].target.namespace, "");
         assert_eq!(
             writes[0].body,
-            WriteBody::JsonPatch(json!([
-                {"op": "test", "path": "/metadata/uid", "value": "uid-Namespace--shop"},
-                {"op": "test", "path": "/metadata/resourceVersion", "value": "5"},
-                {"op": "test", "path": "/metadata/labels", "value": {"team":"web"}},
-                {"op": "add", "path": "/metadata/labels/zeabur.com~1project", "value": "true"}
-            ]))
+            WriteBody::JsonPatch(
+                serde_json::from_value(json!([
+                    {"op": "test", "path": "/metadata/uid", "value": "uid-Namespace--shop"},
+                    {"op": "test", "path": "/metadata/resourceVersion", "value": "5"},
+                    {"op": "test", "path": "/metadata/labels", "value": {"team":"web"}},
+                    {"op": "add", "path": "/metadata/labels/zeabur.com~1project", "value": "true"}
+                ]))
+                .unwrap()
+            )
         );
 
         let (status, applied) = plan_and_apply(

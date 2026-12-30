@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::apps::v1::{
     ControllerRevision, DaemonSet, Deployment, ReplicaSet, StatefulSet,
 };
@@ -2633,9 +2634,8 @@ fn check_uid(
 fn patched(
     target: &ObjectTarget,
     current: &Value,
-    operations: &Value,
+    operations: &[PatchOperation],
 ) -> Result<Value, ClusterError> {
-    let operations = operations.as_array().map_or(&[][..], Vec::as_slice);
     let mut object = apply_patch(current, operations)?;
     if let Some(field) = unknown_field(&target.kind, &object) {
         return Err(invalid(&field));
@@ -2897,11 +2897,9 @@ fn release(object: &mut Value, taken: &[OwnedField]) {
     clippy::disallowed_types,
     reason = "the object is of any kind, and the patch a JSON Patch"
 )]
-fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, ClusterError> {
-    let patch: json_patch::Patch = serde_json::from_value(Value::Array(operations.to_vec()))
-        .map_err(|_malformed| not_applied())?;
+fn apply_patch(document: &Value, operations: &[PatchOperation]) -> Result<Value, ClusterError> {
     let mut out = document.clone();
-    json_patch::patch(&mut out, &patch).map_err(|_dropped_by_kube_apiserver| not_applied())?;
+    json_patch::patch(&mut out, operations).map_err(|_dropped_by_kube_apiserver| not_applied())?;
     Ok(out)
 }
 
@@ -2918,8 +2916,10 @@ fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, ClusterE
     clippy::disallowed_types,
     reason = "the Pod is stored as JSON and the patch is a JSON Patch"
 )]
-fn with_ephemeral_containers(current: &Value, operations: &Value) -> Result<Value, ClusterError> {
-    let operations = operations.as_array().map_or(&[][..], Vec::as_slice);
+fn with_ephemeral_containers(
+    current: &Value,
+    operations: &[PatchOperation],
+) -> Result<Value, ClusterError> {
     let patched = apply_patch(current, operations)?;
     let list = |object: &Value, path: &str| -> Vec<Value> {
         object

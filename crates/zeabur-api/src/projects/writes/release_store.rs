@@ -27,6 +27,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, WriteRequest,
 };
+use zeabur_plan::json::{replace, test};
 use zeabur_plan::{Change, PlanRequest, PlannedObject, ResumedObject, Target, Write};
 use zeabur_release::{
     Base, Identity, Index, Overlay, ReleaseError as Error, Revision, TYPE, checksum,
@@ -175,8 +176,8 @@ fn indexed(
         Write::patch(
             held.metadata.uid.as_deref(),
             vec![
-                json!({"op":"test","path":"/metadata/resourceVersion","value":version}),
-                json!({"op":"replace","path":"/data/index","value":value}),
+                test("/metadata/resourceVersion", json!(version)),
+                replace("/data/index", json!(value)),
             ],
         )
     } else {

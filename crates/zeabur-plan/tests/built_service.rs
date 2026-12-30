@@ -18,6 +18,7 @@
 mod tests {
     use std::path::Path;
 
+    use json_patch::PatchOperation;
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
     use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
@@ -1053,8 +1054,12 @@ mod tests {
             | Write::Apply { body, .. } => &body["stringData"],
             Write::Patch { operations, .. } => operations
                 .iter()
-                .find(|op| op["op"] == "add" && op["path"] == "/stringData")
-                .map(|op| &op["value"])
+                .find_map(|op| {
+                    let PatchOperation::Add(op) = op else {
+                        return None;
+                    };
+                    (op.path == *"/stringData").then_some(&op.value)
+                })
                 .expect("the Secret's keys are set"),
             other @ (Write::Delete { .. } | Write::EphemeralContainers { .. }) => {
                 panic!("{other:?}")

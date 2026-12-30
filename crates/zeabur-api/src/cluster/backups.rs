@@ -52,6 +52,7 @@ use zeabur_modules::velero::crd::{
 use zeabur_modules::velero::sync_log::{UnreadBackup, unread_backups};
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
+use zeabur_plan::json::{add, test};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write};
 
 use crate::cluster::object_store::made_with_another_key;
@@ -1337,8 +1338,8 @@ where
         return Ok(None);
     }
     let operations = vec![
-        json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-        json!({"op": "add", "path": "/spec", "value": after.get("spec")}),
+        test("/metadata/resourceVersion", json!(version(Some(before)))),
+        add("/spec", json!(after.get("spec"))),
     ];
     Ok(Some(ClusterWrite::new(
         WriteTarget::of(resource, namespace, name),
@@ -1451,10 +1452,8 @@ async fn location_writes(
             None => Write::create(annotated(v::credentials_secret(namespace, written))?),
             Some(existing) => {
                 let mut operations = vec![
-                    json!({"op": "test", "path": "/metadata/resourceVersion",
-                           "value": version(Some(existing))}),
-                    json!({"op": "add", "path": "/stringData",
-                           "value": { v::CREDENTIALS_KEY: written }}),
+                    test("/metadata/resourceVersion", json!(version(Some(existing)))),
+                    add("/stringData", json!({ v::CREDENTIALS_KEY: written })),
                 ];
                 operations.extend(s3_destinations::mark_ops(
                     &existing.metadata,
@@ -1522,9 +1521,8 @@ async fn ca_write(
         .transpose()?;
     let write = if let Some(existing) = &existing {
         let operations = vec![
-            json!({"op": "test", "path": "/metadata/resourceVersion",
-                   "value": version(Some(existing))}),
-            json!({"op": "add", "path": "/stringData", "value": { v::CA_KEY: pem }}),
+            test("/metadata/resourceVersion", json!(version(Some(existing)))),
+            add("/stringData", json!({ v::CA_KEY: pem })),
         ];
         Write::patch(existing.metadata.uid.as_deref(), operations)
     } else {

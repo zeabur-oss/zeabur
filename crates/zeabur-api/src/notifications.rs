@@ -41,6 +41,7 @@ use zeabur_modules::alertmanager::{
     ChannelsVerdict, VmAlertmanagerConfig,
 };
 use zeabur_plan::Write;
+use zeabur_plan::json::{add, replace, test};
 
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -715,11 +716,12 @@ impl Edit<'_> {
         if !edited.secret.is_empty() {
             writes.push(match secret {
                 Some(secret) => {
-                    let mut patch = vec![json!({"op": "test", "path": "/metadata/resourceVersion",
-                                                "value": version(Some(&secret.metadata))})];
+                    let mut patch = vec![test(
+                        "/metadata/resourceVersion",
+                        json!(version(Some(&secret.metadata))),
+                    )];
                     patch.extend(edited.secret.iter().map(|(key, value)| {
-                        json!({"op": "add", "path": format!("/data/{key}"),
-                               "value": STANDARD.encode(value)})
+                        add(&format!("/data/{key}"), json!(STANDARD.encode(value)))
                     }));
                     ClusterWrite::new(
                         WriteTarget::of(&ResourceRef::of::<Secret>(), namespace, &object_name),
@@ -762,12 +764,14 @@ impl Edit<'_> {
             return Ok(None);
         }
         let mut patch = vec![
-            json!({"op": "test", "path": "/metadata/resourceVersion",
-                   "value": version(Some(&object.metadata))}),
-            json!({"op": "replace", "path": "/spec", "value": value(&made)?}),
+            test(
+                "/metadata/resourceVersion",
+                json!(version(Some(&object.metadata))),
+            ),
+            replace("/spec", json!(value(&made)?)),
         ];
         if let Some(aim) = aim.filter(|_| retarget) {
-            patch.push(json!({"op": "add", "path": target_path, "value": aim}));
+            patch.push(add(&target_path, json!(aim)));
         }
         Ok(Some(ClusterWrite::new(
             WriteTarget::of(&am::CONFIGS.resource(), self.namespace, &object_name),
@@ -798,10 +802,11 @@ fn events_writes(
         Write::patch(
             current.metadata.uid.as_deref(),
             vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion",
-                       "value": version(Some(&current.metadata))}),
-                json!({"op": "add", "path": "/spec/route/matchers",
-                       "value": after.spec.route.matchers}),
+                test(
+                    "/metadata/resourceVersion",
+                    json!(version(Some(&current.metadata))),
+                ),
+                add("/spec/route/matchers", json!(after.spec.route.matchers)),
             ],
         ),
     )])

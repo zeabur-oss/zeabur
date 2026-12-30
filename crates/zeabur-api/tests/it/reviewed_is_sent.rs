@@ -63,7 +63,7 @@ mod tests {
                 field_manager,
                 object,
             } => ("createAs", *field_manager, false, object.clone()),
-            WriteBody::JsonPatch(operations) => ("patch", "zeabur", false, operations.clone()),
+            WriteBody::JsonPatch(operations) => ("patch", "zeabur", false, json!(operations)),
             WriteBody::MergePatch(object) => ("mergePatch", "zeabur", false, object.clone()),
             WriteBody::Apply(object) => ("apply", "zeabur", false, object.clone()),
             WriteBody::ApplyAs {
@@ -72,7 +72,7 @@ mod tests {
                 force,
             } => ("apply", *field_manager, *force, object.clone()),
             WriteBody::EphemeralContainers(operations) => {
-                ("ephemeralContainers", "zeabur", false, operations.clone())
+                ("ephemeralContainers", "zeabur", false, json!(operations))
             }
             WriteBody::Delete(preconditions) => (
                 "delete",
@@ -440,7 +440,9 @@ mod tests {
     }
 
     fn sets(path: &str, value: &Value) -> WriteBody {
-        WriteBody::JsonPatch(json!([{"op": "add", "path": path, "value": value}]))
+        WriteBody::JsonPatch(
+            serde_json::from_value(json!([{"op": "add", "path": path, "value": value}])).unwrap(),
+        )
     }
 
     /// kube-apiserver raises the `generation` only for a change of the spec. A label that changes

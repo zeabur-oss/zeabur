@@ -18,6 +18,7 @@ pub mod sealing;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use json_patch::{PatchOperation, TestOperation};
 use kube::api::TypeMeta;
 pub use review::review;
 pub use run::{Step, Stopped, effect, problem, run, run_to_end, to_end, waits};
@@ -34,6 +35,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
 };
+use zeabur_plan::json::test;
 use zeabur_plan::{FieldManager, Fill, Write};
 
 use crate::sealing::{self as token, PlanKey, TokenError};
@@ -203,20 +205,16 @@ fn with_uid(body: &Value, uid: Option<&str>) -> Value {
 /// The uid of the object that `body` is sent to, when it names one.
 #[expect(
     clippy::disallowed_methods,
-    clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 pub(crate) fn uid_in(body: &WriteBody) -> Option<&str> {
     match body {
-        WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations) => operations
-            .as_array()?
-            .iter()
-            .find(|op| {
-                ["op", "path"].map(|key| op.get(key).and_then(Value::as_str))
-                    == [Some("test"), Some(UID)]
-            })?
-            .get("value")?
-            .as_str(),
+        WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations) => {
+            tests(operations)
+                .find(|test| test.path == *UID)?
+                .value
+                .as_str()
+        }
         WriteBody::MergePatch(body)
         | WriteBody::Apply(body)
         | WriteBody::ApplyAs { object: body, .. } => body.pointer(UID)?.as_str(),
@@ -241,7 +239,7 @@ pub fn body(write: &Write) -> WriteBody {
             object: body.clone(),
         },
         Write::Patch { uid, operations } => {
-            let read = serde_json::json!({"op": "test", "path": UID, "value": uid});
+            let read = test(UID, serde_json::json!(uid));
             let operations = std::iter::once(read).chain(operations.iter().cloned());
             WriteBody::JsonPatch(operations.collect())
         }
@@ -263,7 +261,7 @@ pub fn body(write: &Write) -> WriteBody {
             force: *field_manager == FieldManager::Settings || !take.is_empty(),
         },
         Write::EphemeralContainers { operations } => {
-            WriteBody::EphemeralContainers(Value::Array(operations.clone()))
+            WriteBody::EphemeralContainers(operations.clone())
         }
         Write::Delete {
             uid,
@@ -286,26 +284,27 @@ pub fn request(target: &ObjectTarget, write: &Write) -> WriteRequest {
     }
 }
 
+/// The `test` operations of a JSON Patch.
+fn tests(operations: &[PatchOperation]) -> impl Iterator<Item = &TestOperation> {
+    operations.iter().filter_map(|op| {
+        let PatchOperation::Test(test) = op else {
+            return None;
+        };
+        Some(test)
+    })
+}
+
 /// Whether every `test` operation of a JSON Patch holds on `object`: the value at its path equals
 /// the one it names [rfc6902-test].
 ///
 /// [rfc6902-test]: https://www.rfc-editor.org/rfc/rfc6902#section-4.6
 #[expect(
-    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 #[must_use]
-pub fn tests_hold(operations: &Value, object: &Value) -> bool {
-    operations.as_array().is_none_or(|operations| {
-        operations
-            .iter()
-            .filter(|op| op.get("op").and_then(Value::as_str) == Some("test"))
-            .all(|op| {
-                let path = op.get("path").and_then(Value::as_str).unwrap_or("");
-                object.pointer(path) == op.get("value")
-            })
-    })
+pub fn tests_hold(operations: &[PatchOperation], object: &Value) -> bool {
+    tests(operations).all(|test| test.path.resolve(object) == Ok(&test.value))
 }
 
 /// Refuses the first of `writes` that this apply does not make: `reason` says why a write is

@@ -10,6 +10,7 @@ pub(crate) mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use base64::Engine as _;
+    use json_patch::PatchOperation;
     use serde_json::{Value, json};
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
@@ -534,10 +535,8 @@ pub(crate) mod tests {
                     let WriteBody::JsonPatch(ops) = &w.body else {
                         return None;
                     };
-                    ops.as_array()?
-                        .iter()
-                        .find(|op| op["path"] == "/stringData")
-                        .map(|op| op["value"].clone())
+                    let set = ops.iter().find(|op| op.path() == "/stringData")?;
+                    Some(json!(set)["value"].clone())
                 })
                 .unwrap()
         };
@@ -569,11 +568,14 @@ pub(crate) mod tests {
             operations.get(2..),
             Some(
                 &[
-                    json!({"op": "add", "path": "/stringData",
-                           "value": {"ACCESS_KEY_ID": "mine", "ACCESS_SECRET_KEY": "my-secret"}}),
-                    json!({"op": "remove",
-                           "path": "/metadata/annotations/zeabur.com~1s3-destination-keys"}),
-                    json!({"op": "remove", "path": "/metadata/labels/zeabur.com~1s3-destination"}),
+                    zeabur_plan::json::add(
+                        "/stringData",
+                        json!({"ACCESS_KEY_ID": "mine", "ACCESS_SECRET_KEY": "my-secret"})
+                    ),
+                    zeabur_plan::json::remove(
+                        "/metadata/annotations/zeabur.com~1s3-destination-keys"
+                    ),
+                    zeabur_plan::json::remove("/metadata/labels/zeabur.com~1s3-destination"),
                 ][..]
             ),
             "{operations:?}"
@@ -643,10 +645,9 @@ pub(crate) mod tests {
         patch.clone()
     }
 
-    fn last_patch(cluster: &MemoryCluster) -> Vec<Value> {
+    fn last_patch(cluster: &MemoryCluster) -> Vec<PatchOperation> {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let Some(WriteBody::JsonPatch(Value::Array(operations))) = writes.last().map(|w| &w.body)
-        else {
+        let Some(WriteBody::JsonPatch(operations)) = writes.last().map(|w| &w.body) else {
             panic!("no patch of the Secret: {writes:?}");
         };
         operations.clone()

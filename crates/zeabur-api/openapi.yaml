@@ -8775,6 +8775,20 @@ components:
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
+    AddOperation:
+      type: object
+      description: JSON Patch 'add' operation representation
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+        value:
+          description: Value to add to the target location.
     AddressKind:
       type: string
       description: What kind of address a trace follows.
@@ -15322,6 +15336,23 @@ components:
       enum:
       - denied
       - unknownKeys
+    CopyOperation:
+      type: object
+      description: JSON Patch 'copy' operation representation
+      required:
+      - from
+      - path
+      properties:
+        from:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            to copy value from.
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
     CopyS3KeysChange:
       type: object
       description: The Secret of a [`Change::CopyS3Keys`].
@@ -22001,6 +22032,23 @@ components:
       - persistent
       - config
       - ephemeral
+    MoveOperation:
+      type: object
+      description: JSON Patch 'move' operation representation
+      required:
+      - from
+      - path
+      properties:
+        from:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            to move value from.
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
     NameSource:
       type: string
       description: Where the cluster's name comes from.
@@ -23951,6 +23999,81 @@ components:
         secondFactor:
           type: boolean
           description: Whether sign-in asks for an authenticator code after the password.
+    PatchOperation:
+      oneOf:
+      - allOf:
+        - $ref: "#/components/schemas/AddOperation"
+          description: "'add' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - add
+        description: "'add' operation"
+      - allOf:
+        - $ref: "#/components/schemas/RemoveOperation"
+          description: "'remove' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - remove
+        description: "'remove' operation"
+      - allOf:
+        - $ref: "#/components/schemas/ReplaceOperation"
+          description: "'replace' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - replace
+        description: "'replace' operation"
+      - allOf:
+        - $ref: "#/components/schemas/MoveOperation"
+          description: "'move' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - move
+        description: "'move' operation"
+      - allOf:
+        - $ref: "#/components/schemas/CopyOperation"
+          description: "'copy' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - copy
+        description: "'copy' operation"
+      - allOf:
+        - $ref: "#/components/schemas/TestOperation"
+          description: "'test' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - test
+        description: "'test' operation"
+      description: JSON Patch single patch operation
     PendingRestart:
       type: object
       description: |-
@@ -25323,7 +25446,7 @@ components:
           operations:
             type: array
             items:
-              type: object
+              $ref: "#/components/schemas/PatchOperation"
             description: The operations.
           type:
             type: string
@@ -25427,7 +25550,7 @@ components:
           operations:
             type: array
             items:
-              type: object
+              $ref: "#/components/schemas/PatchOperation"
             description: The operations.
           type:
             type: string
@@ -28051,6 +28174,31 @@ components:
         target:
           $ref: "#/components/schemas/ObjectName"
           description: The object.
+    RemoveOperation:
+      type: object
+      description: JSON Patch 'remove' operation representation
+      required:
+      - path
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+    ReplaceOperation:
+      type: object
+      description: JSON Patch 'replace' operation representation
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+        value:
+          description: Value to replace with.
     ReplacedService:
       type: object
       description: A service whose replicas are replaced, because its settings change.
@@ -32161,6 +32309,20 @@ components:
             $ref: "#/components/schemas/WhyCommand"
             description: Why it was not opened.
       description: What became of it.
+    TestOperation:
+      type: object
+      description: JSON Patch 'test' operation representation
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+        value:
+          description: Value to test against.
     Threshold:
       type: object
       description: The shares at which a fill turns amber and red.

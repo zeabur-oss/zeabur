@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
@@ -11,6 +11,7 @@ use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, ObjectTarget, ServicePort, WriteBody, WriteRequest,
 };
 use zeabur_model::{AccessReview, ObjectReference};
+use zeabur_plan::json::{add, remove, test};
 
 use super::{CONFIG_MAP, METRICS_STORE_KEY, Settings, parse_service_port};
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -321,9 +322,6 @@ pub(crate) async fn set(
 /// The write that makes the ConfigMap hold each value under its key (or nothing, for the
 /// default); `None` when it already does. A patch tests the `resourceVersion` it was read at,
 /// so a change made in between is refused (`409`) rather than overwritten.
-///
-/// The JSON Patch operations are a raw wire format and an edge: `WriteBody::JsonPatch` sends
-/// them as written.
 fn write_body(
     name: &str,
     stored: Option<&ConfigMap>,
@@ -349,26 +347,25 @@ fn write_body(
     };
     let changes: Vec<_> = match &stored.data {
         None if set.is_empty() => Vec::new(),
-        None => vec![json!({"op": "add", "path": "/data", "value": set})],
+        None => vec![add("/data", json!(set))],
         Some(data) => keys
             .iter()
             .filter(|&&(key, value)| data.get(key).map(String::as_str) != value)
             .map(|&(key, value)| {
                 let pointer = format!("/data/{key}");
-                value.map_or_else(
-                    || json!({"op": "remove", "path": pointer}),
-                    |value| json!({"op": "add", "path": pointer, "value": value}),
-                )
+                value.map_or_else(|| remove(&pointer), |value| add(&pointer, json!(value)))
             })
             .collect(),
     };
     if changes.is_empty() {
         return None;
     }
-    let mut patch = vec![json!({"op": "test", "path": "/metadata/resourceVersion",
-        "value": stored.metadata.resource_version})];
+    let mut patch = vec![test(
+        "/metadata/resourceVersion",
+        json!(stored.metadata.resource_version),
+    )];
     patch.extend(changes);
-    Some(WriteBody::JsonPatch(Value::Array(patch)))
+    Some(WriteBody::JsonPatch(patch))
 }
 
 #[cfg(test)]
@@ -424,12 +421,9 @@ mod tests {
         ) else {
             panic!("not a patch");
         };
-        assert_eq!(
-            patch[0],
-            json!({"op": "test", "path": "/metadata/resourceVersion", "value": "7"})
-        );
-        assert_eq!(patch[1]["op"], "add");
-        assert_eq!(patch[1]["path"], "/data/metrics-store");
+        assert_eq!(patch[0], test("/metadata/resourceVersion", json!("7")));
+        assert_eq!(json!(patch[1])["op"], "add");
+        assert_eq!(patch[1].path(), "/data/metrics-store");
         let empty = at_version("7", None);
         let Some(WriteBody::JsonPatch(patch)) = write_body(
             CONFIG_MAP,
@@ -438,7 +432,7 @@ mod tests {
         ) else {
             panic!("not a patch");
         };
-        assert_eq!(patch[1]["path"], "/data");
+        assert_eq!(patch[1].path(), "/data");
     }
 
     #[test]
@@ -449,10 +443,7 @@ mod tests {
         else {
             panic!("not a patch");
         };
-        assert_eq!(
-            patch[1],
-            json!({"op": "remove", "path": "/data/metrics-store"})
-        );
+        assert_eq!(patch[1], remove("/data/metrics-store"));
         let unchanged = at_version("7", Some(&[]));
         assert_eq!(
             write_body(CONFIG_MAP, Some(&unchanged), &[(METRICS_STORE_KEY, None)]),
@@ -468,7 +459,7 @@ mod tests {
             panic!("not a patch");
         };
         assert_eq!(
-            patch,
+            json!(patch),
             json!([
                 {"op": "test", "path": "/metadata/resourceVersion", "value": "7"},
                 {"op": "add", "path": "/data/new", "value": "z"},

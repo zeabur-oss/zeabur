@@ -33,6 +33,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
+use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -44,6 +45,7 @@ use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
 use zeabur_model::{AccessReview, Listed, ObjectReference};
 use zeabur_modules::velero::cluster as v;
+use zeabur_plan::json::{add, test};
 use zeabur_plan::{Change, PlanRequest, Write};
 
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem, to_json};
@@ -370,11 +372,11 @@ pub(crate) fn mark(secret: &mut Secret, destination: &str, keys: &str) {
 /// The JSON Patch operations that mark the Secret with the metadata `existing` as a copy of
 /// `destination` with the keys in `keys`, or remove the marks when `destination` is `None`. The
 /// operations are the patch body, so they are `Value`s: an edge of this module.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-pub(crate) fn mark_ops(existing: &ObjectMeta, destination: Option<&str>, keys: &str) -> Vec<Value> {
+pub(crate) fn mark_ops(
+    existing: &ObjectMeta,
+    destination: Option<&str>,
+    keys: &str,
+) -> Vec<PatchOperation> {
     let mut ops = Vec::new();
     for (field, key, value, current) in [
         ("labels", LABEL, destination, &existing.labels),
@@ -396,7 +398,7 @@ pub(crate) fn mark_ops(existing: &ObjectMeta, destination: Option<&str>, keys: &
             }
         }
         if map != before {
-            ops.push(json!({"op": "add", "path": format!("/metadata/{field}"), "value": map}));
+            ops.push(add(&format!("/metadata/{field}"), json!(map)));
         }
     }
     ops
@@ -536,8 +538,8 @@ fn patch(
 ) -> ClusterWrite {
     let name = before.metadata.name.as_deref().unwrap_or_default();
     let operations = vec![
-        json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-        json!({"op": "add", "path": path, "value": value}),
+        test("/metadata/resourceVersion", json!(version(Some(before)))),
+        add(path, json!(value)),
     ];
     ClusterWrite::new(
         own(resource, name),
@@ -633,8 +635,8 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept
         Write::patch(
             copy.uid.as_deref(),
             vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion", "value": copy.version}),
-                json!({"op": "add", "path": "/stringData", "value": data}),
+                test("/metadata/resourceVersion", json!(copy.version)),
+                add("/stringData", json!(data)),
             ],
         ),
     ))

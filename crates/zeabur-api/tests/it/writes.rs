@@ -449,12 +449,12 @@ pub(crate) mod tests {
         let WriteBody::JsonPatch(operations) = &writes[0].body else {
             panic!("an env change is a JSON Patch");
         };
-        let (uid, reviewed) = operations.as_array().unwrap().split_first().unwrap();
-        assert_eq!(uid["value"], object["write"]["uid"]);
+        let (uid, reviewed) = operations.split_first().unwrap();
+        assert_eq!(json!(uid)["value"], object["write"]["uid"]);
         assert_eq!(json!(reviewed), object["write"]["operations"]);
         assert_eq!(
             reviewed[0],
-            json!({"op": "test", "path": "/metadata/resourceVersion", "value": "41"})
+            zeabur_plan::json::test("/metadata/resourceVersion", json!("41"))
         );
     }
 

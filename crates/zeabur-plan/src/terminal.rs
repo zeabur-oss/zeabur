@@ -79,7 +79,7 @@ pub use zeabur_model::kernel::names::{
 };
 
 use crate::change::{Plan, PlannedObject, Target, Warning, Write};
-use crate::json::value_of;
+use crate::json::{add, test, value_of};
 use crate::plan::{ErrorKind, PlanError, error, shown, yaml};
 use crate::rules::diff;
 
@@ -404,20 +404,20 @@ pub fn debug_container_with(
         .spec
         .as_ref()
         .and_then(|s| s.ephemeral_containers.as_ref());
-    let mut operations = vec![json!({"op": "test", "path": "/metadata/uid", "value": uid})];
+    let mut operations = vec![test("/metadata/uid", json!(uid))];
     match existing {
         Some(list) => {
-            operations.push(
-                json!({"op": "test", "path": "/spec/ephemeralContainers", "value": value_of(list)}),
-            );
-            operations.push(
-                json!({"op": "add", "path": "/spec/ephemeralContainers/-", "value": value_of(&container)}),
-            );
+            operations.push(test("/spec/ephemeralContainers", json!(value_of(list))));
+            operations.push(add(
+                "/spec/ephemeralContainers/-",
+                json!(value_of(&container)),
+            ));
         }
         None => {
-            operations.push(
-                json!({"op": "add", "path": "/spec/ephemeralContainers", "value": [value_of(&container)]}),
-            );
+            operations.push(add(
+                "/spec/ephemeralContainers",
+                json!([value_of(&container)]),
+            ));
         }
     }
     let mut changed = pod.clone();
@@ -821,6 +821,7 @@ pub fn tools_pod_reused(namespace: &str, pod: &str) -> Plan {
 
 #[cfg(test)]
 mod tests {
+    use json_patch::PatchOperation;
     use zeabur_model::kernel::names::LABEL_PROJECT;
 
     use super::*;
@@ -849,7 +850,7 @@ mod tests {
     }
 
     /// The JSON Patch operations of `plan`'s one write.
-    fn operations(plan: &Plan) -> &[Value] {
+    fn operations(plan: &Plan) -> &[PatchOperation] {
         let Write::EphemeralContainers { operations } = &plan.objects[0].write else {
             panic!("{:?}", plan.objects[0].write)
         };
@@ -893,7 +894,7 @@ mod tests {
         let plan = debug_container(&pod(), None, "busybox:1.37.0", "2026-10-21T00:00:00Z").unwrap();
         assert_eq!(
             operations(&plan).first(),
-            Some(&json!({"op": "test", "path": "/metadata/uid", "value": "u-1"}))
+            Some(&test("/metadata/uid", json!("u-1")))
         );
         let added = added(&plan);
         assert!(added.name.starts_with(DEBUG_PREFIX));
@@ -1007,8 +1008,7 @@ mod tests {
              "state": {"terminated": {"reason": "Completed", "exitCode": 0}}}
         ]));
         let plan = debug_container(&pod, None, "b", "t").unwrap();
-        let steps: Vec<Step> =
-            serde_json::from_value(Value::Array(operations(&plan).to_vec())).unwrap();
+        let steps: Vec<Step> = serde_json::from_value(json!(operations(&plan))).unwrap();
         let steps: Vec<_> = steps
             .iter()
             .map(|s| (s.op.as_str(), s.path.as_str()))

@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use json_patch::PatchOperation;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 #[expect(
@@ -1760,8 +1761,7 @@ pub enum Write {
         /// The `metadata.uid` of the object as read; the apply tests it first.
         uid: String,
         /// The operations.
-        #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
-        operations: Vec<RawObject>,
+        operations: Vec<PatchOperation>,
     },
     /// An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading its values.
     /// The body of one for an object that was read names its `metadata.resourceVersion`, so an
@@ -1818,8 +1818,7 @@ pub enum Write {
     #[serde(rename_all = "camelCase")]
     EphemeralContainers {
         /// The operations.
-        #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
-        operations: Vec<RawObject>,
+        operations: Vec<PatchOperation>,
     },
 }
 
@@ -2113,11 +2112,7 @@ impl Write {
     /// A JSON Patch of the object that was read with `uid`. An object read without one gets an
     /// empty `uid`, which no object has, so the patch is refused.
     #[must_use]
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    pub fn patch(uid: Option<&str>, operations: Vec<Value>) -> Self {
+    pub fn patch(uid: Option<&str>, operations: Vec<PatchOperation>) -> Self {
         Self::Patch {
             uid: uid.unwrap_or_default().to_owned(),
             operations,
@@ -2142,35 +2137,56 @@ impl Write {
                 }
             }
             Self::Patch { operations, .. } => {
-                let sets = operations
-                    .iter()
-                    .filter(|op| op["op"] == "add" || op["op"] == "replace");
-                for op in sets {
-                    let Some(path) = op["path"].as_str() else {
-                        continue;
+                for op in operations {
+                    let (path, value) = match op {
+                        PatchOperation::Add(op) => (&op.path, &op.value),
+                        PatchOperation::Replace(op) => (&op.path, &op.value),
+                        PatchOperation::Remove(_)
+                        | PatchOperation::Move(_)
+                        | PatchOperation::Copy(_)
+                        | PatchOperation::Test(_) => continue,
                     };
-                    for map in MAPS {
-                        let Some(rest) = path.strip_prefix('/').and_then(|p| p.strip_prefix(map))
-                        else {
-                            continue;
-                        };
-                        match rest.strip_prefix('/') {
-                            Some(key) => {
-                                keys.insert(key.replace("~1", "/").replace("~0", "~"));
-                            }
-                            None if rest.is_empty() => {
-                                if let Some(values) = op["value"].as_object() {
-                                    keys.extend(values.keys().cloned());
-                                }
-                            }
-                            None => {}
+                    let mut tokens = path.tokens();
+                    if !tokens
+                        .next()
+                        .is_some_and(|map| MAPS.contains(&&*map.decoded()))
+                    {
+                        continue;
+                    }
+                    match tokens.next() {
+                        Some(key) => {
+                            keys.insert(key.decoded().into_owned());
                         }
+                        None => keys.extend(
+                            value
+                                .as_object()
+                                .into_iter()
+                                .flat_map(serde_json::Map::keys)
+                                .cloned(),
+                        ),
                     }
                 }
             }
             Self::Delete { .. } | Self::EphemeralContainers { .. } => {}
         }
         keys
+    }
+
+    /// The value that a JSON Patch adds at `path`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's write body is a Value edited in place"
+    )]
+    pub fn added_mut(&mut self, path: &str) -> Option<&mut Value> {
+        let Self::Patch { operations, .. } = self else {
+            return None;
+        };
+        operations.iter_mut().find_map(|op| {
+            let PatchOperation::Add(op) = op else {
+                return None;
+            };
+            (op.path == *path).then_some(&mut op.value)
+        })
     }
 
     /// Sets `values` in the `stringData` of a create, a merge patch, an apply or the `add` of
@@ -2188,11 +2204,7 @@ impl Write {
             Self::Create { body, .. }
             | Self::MergePatch { body, .. }
             | Self::Apply { body, .. } => body.get_mut("stringData")?.as_object_mut()?,
-            Self::Patch { operations, .. } => operations
-                .iter_mut()
-                .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
-                .get_mut("value")?
-                .as_object_mut()?,
+            Self::Patch { .. } => self.added_mut("/stringData")?.as_object_mut()?,
             Self::Delete { .. } | Self::EphemeralContainers { .. } => return None,
         };
         map.extend(values.into_iter().map(|(key, value)| (key, value.into())));

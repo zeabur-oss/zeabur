@@ -73,7 +73,7 @@ mod tests {
     }
 
     /// The Deployment with `operations` applied to it.
-    fn patched(operations: &[Value]) -> Value {
+    fn patched(operations: &[json_patch::PatchOperation]) -> Value {
         apply_patch(&web(), operations).unwrap()
     }
 

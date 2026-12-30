@@ -136,6 +136,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_plan::Write;
+    use zeabur_plan::json::replace;
 
     use super::*;
     use crate::WriteTarget;
@@ -161,10 +162,7 @@ mod tests {
         let mut writes = [
             ClusterWrite::new(
                 WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "shop", "web"),
-                Write::patch(
-                    uid.as_deref(),
-                    vec![json!({"op": "replace", "path": "/data/a", "value": "new"})],
-                ),
+                Write::patch(uid.as_deref(), vec![replace("/data/a", json!("new"))]),
             ),
             create(&ResourceRef::of::<Secret>(), "shop", "keys", &key),
             create(&ResourceRef::of::<Namespace>(), "", "other", &json!({})),

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::extract::State;
 use axum::http::HeaderMap;
 use futures_util::future::join_all;
+use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -31,6 +32,7 @@ use zeabur_modules::zeabur_builder::{
     self, AGENT, AgentBuilder, AgentCredential, BUILD_RUNS, BUILDS, Build, CLUSTER_BUILDERS,
     ClusterBuilder, ModelAuth, ModelSpec, PlanReport, SecretKeyRef,
 };
+use zeabur_plan::json::{add, remove, test};
 use zeabur_plan::{FILLED_AT_APPLY, Write};
 
 use super::{backup_projects, modules};
@@ -815,10 +817,10 @@ fn checked_model(
     Ok(())
 }
 
-fn patch(meta: &ObjectMeta, mut operations: Vec<Value>) -> Write {
+fn patch(meta: &ObjectMeta, mut operations: Vec<PatchOperation>) -> Write {
     operations.insert(
         0,
-        json!({"op":"test","path":"/metadata/resourceVersion","value":meta.resource_version}),
+        test("/metadata/resourceVersion", json!(meta.resource_version)),
     );
     Write::patch(meta.uid.as_deref(), operations)
 }
@@ -963,20 +965,27 @@ fn builder_write(
                 continue;
             }
             let path = format!("/spec/agent/model/{field}");
-            ops.push(value.map_or_else(
-                || json!({"op":"remove","path":path}),
-                |value| json!({"op":"add","path":path,"value":value}),
-            ));
+            ops.push(value.map_or_else(|| remove(&path), |value| add(&path, json!(value))));
         }
         if ops.is_empty() && !cleanup {
             return None;
         }
         // Advance the version even when only the project selection changes.
-        ops.push(if builder.metadata.annotations.as_ref().is_none_or(BTreeMap::is_empty) {
-            json!({"op":"add","path":"/metadata/annotations","value":{REVISION:revision}})
-        } else {
-            json!({"op":"add","path":zeabur_plan::json::pointer(&["metadata","annotations",REVISION]),"value":revision})
-        });
+        ops.push(
+            if builder
+                .metadata
+                .annotations
+                .as_ref()
+                .is_none_or(BTreeMap::is_empty)
+            {
+                add("/metadata/annotations", json!({REVISION:revision}))
+            } else {
+                add(
+                    &zeabur_plan::json::pointer(&["metadata", "annotations", REVISION]),
+                    json!(revision),
+                )
+            },
+        );
         Some(ClusterWrite {
             before_yaml: yaml(&shown(before)),
             after_yaml: yaml(&shown(desired)),

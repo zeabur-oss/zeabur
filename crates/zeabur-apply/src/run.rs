@@ -385,12 +385,9 @@ fn opens(request: &WriteRequest, namespace: &str) -> bool {
                 "/metadata/labels/{}",
                 PodSecurityLevel::ENFORCE.replace('/', "~1")
             );
-            // A patch that does not read is refused in the dry run.
-            json_patch::Patch::deserialize(operations).is_ok_and(|patch| {
-                patch.iter().any(|op| {
-                    !matches!(op, PatchOperation::Test(_))
-                        && ["/metadata/labels", enforce.as_str()].contains(&op.path().as_str())
-                })
+            operations.iter().any(|op| {
+                !matches!(op, PatchOperation::Test(_))
+                    && ["/metadata/labels", enforce.as_str()].contains(&op.path().as_str())
             })
         }
         WriteBody::EphemeralContainers(_) | WriteBody::Delete(_) => false,
@@ -553,6 +550,7 @@ mod tests {
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{Preconditions, ServedResource};
+    use zeabur_plan::json::add;
     use zeabur_plan::{FieldConflict, FieldManager, Write};
 
     use super::*;
@@ -719,7 +717,7 @@ mod tests {
         let labels = json!({"apiVersion": "v1", "kind": "ConfigMap",
             "metadata": {"namespace": "shop", "name": "web", "labels": {"a": "b"}}});
         let uid = Some("reviewed".to_owned());
-        let patch = json!({"op": "add", "path": "/metadata/labels", "value": {"a": "b"}});
+        let patch = add("/metadata/labels", json!({"a": "b"}));
         let taken = FieldConflict {
             field: ".metadata.labels.a".to_owned(),
             manager: "kubectl".to_owned(),

@@ -23,6 +23,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
+use zeabur_plan::json::test;
 use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, RoleBinding};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
 
@@ -32,7 +33,7 @@ use super::directory::{IdentityKind, Named, Read, read, read_error, setup_links}
 use super::handlers::{directory, issuer_of};
 use super::tokens::{self, IssuedTokenView};
 use super::writes::{
-    INVITE_SECONDS, SetupLinkView, admin_patch, bad, end_others, is_username, link,
+    INVITE_SECONDS, SetupLinkView, admin_patch, bad, end_others, is_test, is_username, link,
     made_invitation, new_user, refuse, user_object,
 };
 use crate::error::{ApiError, Problems, read_problem, to_json};
@@ -129,7 +130,7 @@ impl Computed {
     /// is gone; with `version`, also once it changed.
     fn still(&mut self, target: WriteTarget, uid: Option<&String>, version: Option<&String>) {
         let operations = version
-            .map(|v| json!({"op": "test", "path": "/metadata/resourceVersion", "value": v}))
+            .map(|v| test("/metadata/resourceVersion", json!(v)))
             .into_iter()
             .collect();
         self.writes.push(ClusterWrite::new(
@@ -246,9 +247,6 @@ impl Computed {
             return;
         };
         let target = identity_target(IdentityKind::User, namespace, user.name());
-        let Value::Array(operations) = operations else {
-            return;
-        };
         self.writes.push(ClusterWrite::new(
             target,
             Write::patch(user.metadata.uid.as_deref(), operations),
@@ -1025,7 +1023,7 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
 /// Whether `write` changes nothing: a patch that only tests the object as read.
 fn tests_only(write: &ClusterWrite) -> bool {
     matches!(&write.write, Write::Patch { operations, .. }
-        if operations.iter().all(|op| op["op"] == "test"))
+        if operations.iter().all(is_test))
 }
 
 /// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey,
@@ -1341,10 +1339,10 @@ async fn issue_token(
         })?;
     let record = WriteRequest {
         target: account_target(name).object(),
-        body: WriteBody::JsonPatch(json!(api_token::expiry_patch(
+        body: WriteBody::JsonPatch(api_token::expiry_patch(
             name,
             earlier.map_or(token.expires_at, |earlier| earlier.max(token.expires_at)),
-        ))),
+        )),
         dry_run: false,
     };
     let recorded = cluster.write(&record).await.is_ok();
@@ -1569,7 +1567,7 @@ mod tests {
         let writes = &computed.writes;
         assert!(
             matches!(&writes[0].write, Write::Patch { operations, .. } if operations.contains(
-                &json!({"op": "test", "path": "/metadata/resourceVersion", "value": "7"})
+                &test("/metadata/resourceVersion", json!("7"))
             )),
             "the patch holds only while the User is the one read"
         );
