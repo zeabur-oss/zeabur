@@ -269,30 +269,36 @@ mod tests {
         assert_eq!(cleaned(&cluster).await, only(OLD));
     }
 
-    /// The person's token expires while the bytes come. The session has a new one by then.
+    /// The person's token expires while the bytes come, then the person signs out: the clean-up
+    /// takes the last token of the session.
     #[tokio::test]
-    async fn an_upload_that_outlasts_the_token_goes_on_with_the_sessions_new_one() {
+    async fn an_upload_that_outlasts_its_token_is_cleaned_up_after_a_sign_out() {
         let first = cluster();
-        let later = Arc::new(std::sync::Mutex::new(None::<MemoryCluster>));
-        let (old, kept) = (first.clone(), Arc::clone(&later));
+        let (keep, mut later) = tokio::sync::watch::channel(None::<MemoryCluster>);
+        let old = first.clone();
+        // Another cluster with the same files, because clones share what they refuse.
         let renewed = move || -> Arc<dyn Cluster> {
             let files = old.inspect(|s| s.files.clone()).unwrap();
             let cluster = cluster();
             cluster.update(|s| s.files = files);
-            *kept.lock().unwrap() = Some(cluster.clone());
+            keep.send_replace(Some(cluster.clone()));
             Arc::new(cluster)
         };
-        let (_session, signed_out) = tokio::sync::watch::channel(false);
+        let (sign_out, signed_out) = tokio::sync::watch::channel(false);
         let router = signed_in(first.clone(), renewed, signed_out, Options::default());
-        let mut socket = started(router, 3).await;
+        let mut socket = started(router, 6).await;
+        send(&mut socket, b"new").await;
+        assert_eq!(frame(&mut socket).await, received(3));
         first.update(|s| {
             s.exec_refused.insert("shop/web-1".to_owned());
         });
-        send(&mut socket, b"new").await;
-        assert_eq!(frame(&mut socket).await, received(3));
-        assert_eq!(frame(&mut socket).await, json!({"type": "done"}));
-        let cluster = later.lock().unwrap().take().unwrap();
-        assert_eq!(data(&cluster), only(b"new"));
+        skip(Duration::from_secs(30)).await;
+        let later = later.wait_for(Option::is_some).await.unwrap().clone();
+        let later = later.unwrap();
+        assert!(data(&later).keys().any(|p| p.contains(".zeabur-")));
+        sign_out.send_replace(true);
+        assert_eq!(close_code(&mut socket).await.0, CloseCode::from(4002));
+        assert_eq!(cleaned(&later).await, only(OLD));
     }
 
     /// The browser reads the error of a container that stops taking bytes, although more bytes

@@ -56,6 +56,10 @@ use crate::pods::exec::{
 /// How long the server waits for the next bytes.
 const STALLED: Duration = Duration::from_mins(1);
 
+/// How often an upload takes the session's current token, which is renewed a minute before it
+/// expires.
+const RENEWAL: Duration = Duration::from_secs(30);
+
 /// The parameters of an upload.
 #[expect(
     dead_code,
@@ -171,16 +175,28 @@ async fn write(
 ) -> Result<(), ApiError> {
     let query = Query::parse(request.uri.query());
     let (replace, size) = (query.replace, allowed_size(query.size)?);
-    let first = Arc::clone(&cluster);
+    let latest = watch::Sender::new(Arc::clone(&cluster));
     let (place, path, real) = target(cluster, project, pod, query).await?;
     let mut signed_out = state.access.signed_out(request);
     let bytes = received(socket, size, &mut signed_out, cut);
-    // The person's token can expire while the bytes come. One that is over cannot delete the
-    // unfinished file.
-    let later = async { state.access.renewed(request).await.unwrap_or(first) };
-    files::upload(place.target(), &real, size, Box::pin(bytes), replace, later)
-        .await
-        .map_err(|e| place.problem(e, &path))
+    let later = async { Arc::clone(&latest.borrow()) };
+    let written = files::upload(place.target(), &real, size, Box::pin(bytes), replace, later);
+    tokio::select! {
+        written = written => written.map_err(|e| place.problem(e, &path)),
+        never = renew(state, request, &latest) => never,
+    }
+}
+
+/// Keeps in `latest` a connection whose token is not over. The token of the request can expire
+/// while the bytes come, and the end of the session leaves no way to a new one, but the unfinished
+/// file must still go.
+async fn renew(state: &AppState, request: &Parts, latest: &watch::Sender<Arc<dyn Cluster>>) -> ! {
+    loop {
+        tokio::time::sleep(RENEWAL).await;
+        if let Ok(cluster) = state.access.renewed(request).await {
+            latest.send_replace(cluster);
+        }
+    }
 }
 
 fn allowed_size(size: Option<u64>) -> Result<u64, ApiError> {
