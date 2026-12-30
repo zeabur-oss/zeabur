@@ -4,6 +4,7 @@ import type { Schemas } from "@/api/client"
 import { queryClient } from "@/api/queries"
 import { applyComponent, planComponent } from "@/api/zeabur"
 import { store } from "@/lib/stores"
+import { keepAnswers } from "@/model/install-answers"
 
 /** How long the tab waits before it reads how far the cluster has come. */
 const POLL_MS = 3_000
@@ -55,6 +56,7 @@ export const settingsVersions = ({ releases }: Schemas.ComponentPlan) =>
  * until the plan is done or stops. One run per component; starting it again replaces the last. */
 export function startInstall(job: Job, reviewed: Schemas.ComponentPlan) {
   if (settingsLocked(installOf(installs.get(), job.id))) return
+  keepAnswers(job.id, job.action === "install" ? job.base : undefined, job.values)
   const install = { ...job, plan: reviewed }
   installs.set([...installs.get().filter((i) => i.id !== job.id), install])
   void run(install, reviewed)
@@ -79,7 +81,10 @@ async function run(install: Install, reviewed: Schemas.ComponentPlan) {
   const current = () => installs.get().includes(install)
   const update = (change: Partial<Install>) => {
     const next = { ...install, ...change }
-    if (next.plan.done) next.values = {}
+    if (next.plan.done) {
+      next.values = {}
+      keepAnswers(id)
+    }
     installs.set(installs.get().map((i) => (i === install ? next : i)))
     install = next
   }

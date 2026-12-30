@@ -48,6 +48,7 @@ import {
   settingsVersions,
   startInstall,
 } from "@/model/installs"
+import { savedAnswers } from "@/model/install-answers"
 import { buttonOf } from "@/model/component-button"
 import {
   type ComponentEntry,
@@ -187,9 +188,14 @@ function useDraft(
     if (from) setEdited({ values, base: from })
   }
   const value = useSuggestion(id, focus, edited === undefined)
-  const draft = edited?.values ?? suggestedDraft(base, id, focus, value)
-  return { base, draft, setDraft }
+  const saved = savedOf(id, install, base)
+  const draft = edited?.values ?? saved?.values ?? suggestedDraft(base, id, focus, value)
+  return { base, draft, setDraft, again: saved?.again }
 }
+
+/** The answers of an install that another page started. This tab still has those of its own. */
+const savedOf = (id: string, install: Install | undefined, plan: Plan | undefined) =>
+  plan && !install ? savedAnswers(id, plan) : undefined
 
 function useSuggestion(id: string, focus: string | undefined, enabled: boolean) {
   const gaps = useQuery({
@@ -222,7 +228,7 @@ function useInstall(entry: ComponentEntry) {
   const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
   const current = useCurrentPlan(entry, checked?.plan)
   const { job, install, focus, plan } = current
-  const { base: original, draft, setDraft } = useDraft(id, focus, install, plan)
+  const { base: original, draft, setDraft, again } = useDraft(id, focus, install, plan)
   const base = isRunning(install) ? plan : original
   const next = plan && nextOf(plan, installed, { changed: isChanged(plan, draft) })
   const check = useMutation({
@@ -282,6 +288,7 @@ function useInstall(entry: ComponentEntry) {
     manageable: current.manageable,
     draft,
     setDraft,
+    again,
     submit,
     loading: current.loading,
     checking: check.isPending,
@@ -584,6 +591,9 @@ function Settings({ install }: { install: Installing }) {
   const refused = tried && isMissing(plan)
   return (
     <>
+      {install.again ? (
+        <p className="type-body text-pretty text-secondary">{t("components.enterAgain")}</p>
+      ) : null}
       {refused && isOtherRefused(plan, draft) ? (
         <p className="type-body text-pretty text-destructive">{t("components.otherRefused")}</p>
       ) : null}

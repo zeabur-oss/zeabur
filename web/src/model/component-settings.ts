@@ -1,6 +1,6 @@
 // A component input can set several values in several releases.
 import type { Schemas } from "@/api/client"
-import { givenLayer, isUpgrade, type Values } from "@/model/component-plan"
+import { type Fields, givenLayer, isUpgrade, type Values } from "@/model/component-plan"
 import { textOf, valueOf, type TemplateInput } from "@/model/inputs"
 
 export type Layer = Record<string, unknown>
@@ -109,6 +109,30 @@ export function fieldOf(releases: Release[], values: Values, input: TemplateInpu
     valueIn(given(seaweed), ["rbac", "clusterWide"]) === false &&
     (held == null || (Array.isArray(held) && !held.length))
   return { text: textOf(ownNamespace ? ["seaweedfs-operator"] : held), fallback, refused, mixed }
+}
+
+export const withLayer = (values: Values, release: Release, layer: unknown): Values => ({
+  ...values,
+  [release.component]: {
+    ...values[release.component],
+    releases: {
+      ...values[release.component]?.releases,
+      [release.release]: layer as Layer,
+    },
+  },
+})
+
+/** The layer of `onto` with the inputs that `draft` changes in `release`. An input is replayed
+ * whole, including literal patches that already matched the base. */
+export function withInputs(base: Fields, draft: Values, release: Release, onto: Release): Layer {
+  let layer = onto.layer
+  for (const input of base.forms[release.component]?.inputs ?? []) {
+    if (!release.patches[input.name]) continue
+    const { text, mixed } = fieldOf([release], draft, input)
+    if (!mixed && text !== fieldOf([release], {}, input).text)
+      layer = setInput(onto, layer, input, text)
+  }
+  return layer
 }
 
 /** `layer` with `value` at `path`. An `undefined` value takes the key out, and the maps it leaves
