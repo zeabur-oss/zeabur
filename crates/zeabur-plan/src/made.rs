@@ -116,12 +116,23 @@ fn key(object: &Fetched) -> (&str, &str) {
     (&object.resource.resource, &object.name)
 }
 
+/// The API group of the databases whose operator reads the kinds of `group`: the backup plugin of
+/// `CloudNativePG` has its own.
+fn operator(group: &str) -> &str {
+    match group {
+        "barmancloud.cnpg.io" => "postgresql.cnpg.io",
+        group => group,
+    }
+}
+
 /// The objects of `reads` that the operator of root `name`, a `resource`, has a kind for, and
-/// those that the root or one of these names.
+/// those that the root or one of these names. An object of a kind of `other`, the operator of the
+/// other root of this name, is not among them: it can have the name of one that this root names.
 fn reached<'a>(
     reads: &'a MadeReads,
     resource: &ResourceRef,
     name: &str,
+    other: &str,
 ) -> BTreeSet<(&'a str, &'a str)> {
     let root = reads
         .roots
@@ -130,12 +141,15 @@ fn reached<'a>(
     let own = reads
         .objects
         .iter()
-        .filter(|o| o.resource.group == resource.group);
+        .filter(|o| operator(&o.resource.group) == resource.group);
     let mut out: BTreeSet<_> = own.clone().map(key).collect();
     let mut sources: Vec<&Fetched> = root.chain(own).collect();
     while let Some(source) = sources.pop() {
         for object in &reads.objects {
-            if mentions(&source.object, &object.name) && out.insert(key(object)) {
+            if operator(&object.resource.group) != other
+                && mentions(&source.object, &object.name)
+                && out.insert(key(object))
+            {
                 sources.push(object);
             }
         }
@@ -181,8 +195,9 @@ pub(crate) fn made(
         d.name == name && d.resource.group != resource.group && label_of(&d.resource) == label
     });
     let split = twin.map(|twin| {
-        let ours = reached(reads, resource, name);
-        (ours, reached(reads, &twin.resource, name))
+        let ours = reached(reads, resource, name, &twin.resource.group);
+        let theirs = reached(reads, &twin.resource, name, &resource.group);
+        (ours, theirs)
     });
     for (object, meta) in &objects {
         if !made_for(meta, None, Some((label, name))) || owned(meta) || object.resource == *resource

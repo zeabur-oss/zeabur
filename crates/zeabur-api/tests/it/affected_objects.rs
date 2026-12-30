@@ -152,9 +152,10 @@ mod tests {
             .unwrap()
     }
 
-    /// Given a PostgreSQL and a MySQL database that are both named pg, when the MySQL one is
-    /// deleted, then the backup schedule and the backup storage of the PostgreSQL one stay, and a
-    /// Secret that nothing leads to stays by name.
+    /// Given a PostgreSQL and a MySQL database that are both named pg, so their
+    /// backup settings have one name too, when the MySQL one is deleted, then the backup schedule
+    /// and the backup storage of the PostgreSQL one stay, and a Secret that nothing leads to stays
+    /// by name.
     #[tokio::test]
     async fn a_database_does_not_take_what_was_made_for_one_of_the_same_name() {
         let cluster = cluster();
@@ -184,19 +185,19 @@ mod tests {
                 "MySQLCluster",
                 "pg",
                 json!({}),
-                json!({"backupPolicyName": "pg-backup"}),
+                json!({"backupPolicyName": "pg-backups"}),
             ),
             (
                 "moco.cybozu.com/v1beta2",
                 "BackupPolicy",
-                "pg-backup",
+                "pg-backups",
                 labels.clone(),
                 json!({"jobConfig": {"env": [{"secretKeyRef": {"name": "pg-backup-keys"}}]}}),
             ),
             (
                 "barmancloud.cnpg.io/v1",
                 "ObjectStore",
-                "pg-store",
+                "pg-backups",
                 labels.clone(),
                 json!({"configuration": {"s3Credentials": {"accessKeyId": {"name": "pg-s3"}}}}),
             ),
@@ -217,7 +218,7 @@ mod tests {
                     && o.types.as_ref().is_some_and(|t| t.kind == "Cluster")
             });
             postgres.unwrap().data["spec"]["plugins"] =
-                json!([{"parameters": {"barmanObjectName": "pg-store"}}]);
+                json!([{"parameters": {"barmanObjectName": "pg-backups"}}]);
         });
 
         let request = delete("moco.cybozu.com", "v1beta2", "mysqlclusters", "pg");
@@ -227,12 +228,12 @@ mod tests {
             [
                 ("MySQLCluster", "pg"),
                 ("Secret", "pg-backup-keys"),
-                ("BackupPolicy", "pg-backup"),
+                ("BackupPolicy", "pg-backups"),
             ]
         );
         let mut left = left(&cluster);
         left.sort_unstable();
-        assert_eq!(left, ["pg", "pg-daily", "pg-notes", "pg-s3", "pg-store"]);
+        assert_eq!(left, ["pg", "pg-backups", "pg-daily", "pg-notes", "pg-s3"]);
         let stays = warnings(&planned, "stays");
         let notes = stays.iter().any(|w| w["object"]["name"] == "pg-notes");
         assert!(notes, "{planned}");
