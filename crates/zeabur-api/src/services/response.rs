@@ -76,13 +76,15 @@ pub struct SiteResponse {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SiteFailure {
+    /// The host did not resolve where Zeabur runs.
+    Unresolved,
     /// No answer within 5 seconds.
     Timeout,
     /// The connection was refused.
     Refused,
     /// The certificate is not trusted, or is not for this host.
     Certificate,
-    /// Another failure, such as a name that does not resolve.
+    /// Another failure, such as an answer that is not HTTP.
     Other,
 }
 
@@ -171,6 +173,7 @@ fn no_address(document: &ProjectDocument, name: &str) -> Problem {
 const fn failure(why: Unanswered, scheme_known: bool) -> Option<SiteFailure> {
     match why {
         Unanswered::NotAllowed | Unanswered::Proxy => None,
+        Unanswered::Unresolved => Some(SiteFailure::Unresolved),
         Unanswered::Certificate => Some(SiteFailure::Certificate),
         Unanswered::Timeout | Unanswered::Refused | Unanswered::Other if !scheme_known => None,
         Unanswered::Timeout => Some(SiteFailure::Timeout),
@@ -349,13 +352,7 @@ impl Entrance {
                 served: ingresses
                     .find(|i| i.metadata.name.as_ref() == name)
                     .map_or_default(load_balancer),
-                https: Some(
-                    address
-                        .route
-                        .tls_hosts
-                        .iter()
-                        .any(|h| covers(h, address.host)),
-                ),
+                https: Some(address.route.tls_hosts.iter().any(|h| h == address.host)),
             };
         }
         let mut routes = read.http_routes.iter();
@@ -422,14 +419,4 @@ fn load_balancer(ingress: &Ingress) -> Vec<String> {
         .flatten()
         .flat_map(|entry| entry.ip.iter().chain(&entry.hostname).cloned())
         .collect()
-}
-
-/// Whether `pattern`, a host of an Ingress's `tls`, is `host` or a wildcard that covers it. The
-/// wildcard stands for one label.
-fn covers(pattern: &str, host: &str) -> bool {
-    pattern == host
-        || pattern
-            .strip_prefix("*.")
-            .zip(host.split_once('.'))
-            .is_some_and(|(suffix, (_, rest))| suffix == rest)
 }

@@ -15,7 +15,7 @@ import {
 } from "@/api/queries"
 import { useStorage } from "@/components/storage-class"
 import { useAsOf } from "@/components/freshness"
-import { useI18n, useT } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
 import { capitalized, formatAgo, formatDayTime, formatDuration } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
 import { isNotInstalled, isRefused, listItems, unreadError } from "@/lib/status"
@@ -432,6 +432,12 @@ function RequestChart({
   )
 }
 
+/** Why the cluster has no response time for `url`. */
+const notReachedHint = (t: Translate, url: string, failed?: Schemas.SiteFailure | null) =>
+  failed === "unresolved"
+    ? t("numbers.unresolved", new URL(url).hostname)
+    : t("numbers.fromCluster", url)
+
 /** What the answer of a site says: how long it took, or that visitors see an error page. */
 function useAnswer() {
   const { t, locale } = useI18n()
@@ -467,11 +473,14 @@ function useAnswer() {
       short: t("numbers.answered", status),
     }
   }
-  const notReached = (url: string): Omit<Figure, "id" | "label"> => ({
+  const notReached = (
+    url: string,
+    failed?: Schemas.SiteFailure | null,
+  ): Omit<Figure, "id" | "label"> => ({
     value: "–",
     tone: "quiet",
     note: t("numbers.notReached"),
-    hint: t("numbers.fromCluster", url),
+    hint: notReachedHint(t, url, failed),
   })
   return { measured, answered, notReached }
 }
@@ -485,9 +494,9 @@ function useSiteFigure({ check, site }: Facts): Figure {
   const base = { id: "responseTime" as const, label: t("usage.latency") }
   if (checked) return { ...base, ...checked }
   if (!site.data) return base
-  const { status, seconds, url } = site.data
+  const { status, seconds, url, failed } = site.data
   // An answer that was here keeps its place when the next request fails.
-  if (status == null) return { ...base, ...notReached(url) }
+  if (status == null) return { ...base, ...notReached(url, failed) }
   return { ...base, ...answered({ status, seconds, url }, site.dataUpdatedAt), hint: url }
 }
 
@@ -565,7 +574,7 @@ function useReplicaFigures(service: Service, { rule, site, failing, slots }: Fac
     ready: (): Omit<Figure, "id"> => ({
       ...plain(ready, desired),
       ...(rule && slots?.[0] === "waiting" && { note: t("numbers.upTo", count(rule.maximum)) }),
-      hint: site.data?.failed ? t("numbers.fromCluster", site.data.url) : undefined,
+      hint: site.data?.failed ? notReachedHint(t, site.data.url, site.data.failed) : undefined,
       tone: failing && ready < desired ? "fail" : undefined,
     }),
     restarts: (): Omit<Figure, "id"> => ({

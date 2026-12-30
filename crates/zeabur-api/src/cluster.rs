@@ -401,6 +401,7 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
                 reason: c.reason.clone(),
                 message: c.message.clone(),
                 last_transition_time: c.last_transition_time.as_ref().map(|t| t.0),
+                observed_generation: None,
             })
             .collect(),
     };

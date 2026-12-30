@@ -1,0 +1,10 @@
+description: "A hostname that reads the same as another in a name, once its dots are dashes, gets a maintenance Ingress of its own beside the other's."
+operation: mutation.plan
+params:
+  kinds: [{group: traefik.io, kind: Middleware, plural: middlewares, namespaced: true}]
+  request:
+    changes:
+      - op: maintenance
+        route: {kind: Ingress, name: shop}
+        hostname: www.shop.example.test
+        enabled: true
