@@ -8,7 +8,7 @@ import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
 import { shownData, type Reading, type Schemas } from "@/api/client"
-import { projectTimelineQuery } from "@/api/queries"
+import { projectChangesQuery } from "@/api/queries"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { Ago } from "@/components/bits"
@@ -38,7 +38,6 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
-import { activityTone, warningTone } from "@/model/severity"
 import { refusedPlaces } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
 
@@ -51,9 +50,6 @@ export const writerOf = (t: Translate, writer: Entry["writer"]) =>
       ? writer.manager
       : t(`timeline.tool.${writer.tool}`)
     : undefined
-
-/** Warnings and crashes: a service's status and Needs attention already say them. */
-const isTrouble = (entry: Entry) => entry.kind === "warning" || entry.kind === "termination"
 
 /**
  * What changed in the project, newest first: releases, writes and who made them. Warnings and
@@ -72,7 +68,7 @@ export function Activity({
   unreadable: Schemas.Status[]
 }) {
   const t = useT()
-  const timeline = useQuery(projectTimelineQuery(project))
+  const timeline = useQuery(projectChangesQuery(project))
   const items = shownData(timeline)?.items
   return (
     <div className="flex flex-col gap-3">
@@ -81,7 +77,7 @@ export function Activity({
         <TimelineEntries
           project={project}
           services={services}
-          entries={items.filter((entry) => !isTrouble(entry))}
+          entries={items}
           empty={t("timeline.empty")}
         />
       ) : events.state === "loading" || (events.state === "failed" && timeline.isPending) ? (
@@ -139,30 +135,7 @@ function TimelineEntries({
   )
 }
 
-/** The replica a change names: a link to its events while the workload still runs it. */
-function ReplicaName({
-  project,
-  service,
-  name,
-}: {
-  project: string
-  service?: Service
-  name: string
-}) {
-  const replica = service?.pods.find((p) => p.name === name)
-  if (!service || !replica) return <span translate="no">{name}</span>
-  return (
-    <Link
-      {...podEventsLink(project, service, replica.name)}
-      className="hover:text-foreground hover:underline"
-      translate="no"
-    >
-      {replica.name}
-    </Link>
-  )
-}
-
-/** The line under a change: the workload unless the sentence names it, the replica, and who. */
+/** The line under a change: the workload unless the sentence names it, and who. */
 function RowMeta({
   project,
   service,
@@ -175,7 +148,6 @@ function RowMeta({
   who?: string
 }) {
   const t = useT()
-  const replica = entry.message.params?.replica
   return (
     <span className="flex flex-wrap items-center gap-x-1.5">
       {names(entry) ? null : service ? (
@@ -189,25 +161,12 @@ function RowMeta({
       ) : (
         <span translate="no">{entry.workload.name}</span>
       )}
-      {replica ? (
-        <span>
-          {t("events.forPod")} <ReplicaName project={project} service={service} name={replica} />
-        </span>
-      ) : null}
       {who ? <span>{t("timeline.by", who)}</span> : null}
     </span>
   )
 }
 
-/** How many times a change repeated, when its sentence does not already say. */
-const timesOf = (entry: Entry) =>
-  (entry.count ?? 0) > 1 && entry.message.params?.count === undefined ? entry.count : undefined
-
-/** A warning's note from the cluster, shown under its sentence. */
-const warningNote = (entry: Entry) =>
-  entry.kind === "warning" ? entry.message.params?.note : undefined
-
-/** One change in the timeline: its sentence, the workload and replica it names, and who made it. */
+/** One change in the timeline: its sentence, the workload it names, and who made it. */
 function TimelineRow({
   project,
   services,
@@ -223,29 +182,17 @@ function TimelineRow({
     (s) => s.kind === entry.workload.kind && s.name === entry.workload.name,
   )
   const who = writerOf(t, entry.writer)
-  const note = warningNote(entry)
   return (
     <TimelineItem
-      tone={activityTone(entry, service && statusOf(service).health)}
+      tone={entry.kind === "release" ? "brand" : "idle"}
       time={<Ago iso={entry.at} />}
-      title={
-        <span className="wrap-anywhere">
-          {write(entry.message)}
-          {timesOf(entry) ? <span className="text-muted-foreground"> ×{entry.count}</span> : null}
-        </span>
-      }
+      title={<span className="wrap-anywhere">{write(entry.message)}</span>}
       meta={
-        names(entry) && !who && !entry.message.params?.replica ? undefined : (
+        names(entry) && !who ? undefined : (
           <RowMeta project={project} service={service} entry={entry} who={who} />
         )
       }
-    >
-      {note ? (
-        <p className="type-meta break-words text-muted-foreground" translate="no">
-          {note}
-        </p>
-      ) : undefined}
-    </TimelineItem>
+    />
   )
 }
 
@@ -315,11 +262,7 @@ function EventEntries({
         return (
           <TimelineItem
             key={event.id}
-            tone={
-              isWarning(event)
-                ? warningTone(event.warning, service && statusOf(service).health)
-                : "idle"
-            }
+            tone="idle"
             time={event.lastSeenAt ? <Ago iso={event.lastSeenAt} /> : undefined}
             title={
               <span>

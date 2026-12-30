@@ -208,7 +208,6 @@ test("denying new schedules and denying restores affect only those actions", asy
   let scheduleDenied = true
   await change(page, "getClusterBackups", [], (body) => ({
     ...body,
-    serverAvailable: true,
     schedules: { items: [] },
     verdict: { state: "noSchedule", health: "warn" } as const,
     canChange: { allowed: false, denied: scheduleDenied },

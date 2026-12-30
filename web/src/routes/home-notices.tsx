@@ -7,6 +7,7 @@ import { isStatus, type Schemas } from "@/api/client"
 import { membersQuery } from "@/api/members"
 import { clusterBackupsQuery } from "@/api/queries"
 import { useT, type Translate } from "@/i18n"
+import { verdictWords } from "@/model/backup-verdict"
 import { accessToFix } from "@/model/home-access"
 import { useUrgentVersions, type ClusterItem } from "@/routes/cluster/attention"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -33,7 +34,9 @@ export function useNotices(): Notices {
   return {
     items: [
       ...versions.items.map((item) => ({ ...item, link: item.link ?? <ClusterLink /> })),
-      ...(verdict?.health === "fail" ? [backupItem(t, verdict)] : []),
+      ...(verdict && (verdict.health === "fail" || verdict.state === "partial")
+        ? [backupItem(t, verdict)]
+        : []),
       ...(access ? accessItems(t, access) : []),
     ],
     pending: versions.pending || backups.isPending || members.isPending,
@@ -61,8 +64,8 @@ function ClusterLink() {
 
 const backupItem = (t: Translate, verdict: Schemas.BackupVerdict): ClusterItem => ({
   key: "backups",
-  health: "warn",
-  text: t(`clusterBackups.verdict.${verdict.state as "failed"}`),
+  health: verdict.health,
+  text: verdictWords(t, verdict),
   detail: verdict.backup ?? undefined,
   link: (
     <Link to="/cluster/backups" className={button}>

@@ -23,7 +23,6 @@ import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
 import {
   CopyAddress,
-  fullTone,
   managesCluster,
   NotMeasured,
   ROOMS,
@@ -169,7 +168,7 @@ function Room({ node }: { node: NodeView }) {
             label={t(`cluster.${room}`)}
             value={
               fill ? (
-                <span className={fullTone(room, fill)}>{text.share(fill)}</span>
+                <span className={text.tone(room, fill)}>{text.share(fill)}</span>
               ) : (
                 <NotMeasured />
               )

@@ -4090,20 +4090,6 @@ export const en = {
   // Cluster → Backups (Velero)
   "cluster.backups": "Backups",
   "clusterBackups.what": "the cluster's backups",
-  "clusterBackups.verdict.noLocation": "Backups aren't set up. Choose where they go first.",
-  "clusterBackups.verdict.locationUnavailable":
-    "Velero can't reach the backup location, so backups fail.",
-  "clusterBackups.verdict.noSchedule":
-    "A backup location is set, but no schedule runs backups yet.",
-  "clusterBackups.verdict.paused": "Backups are paused.",
-  "clusterBackups.verdict.scheduleRefused": "The backup schedule isn't valid, so no backups run.",
-  "clusterBackups.verdict.missed": "Scheduled backups have stopped.",
-  "clusterBackups.verdict.waiting": "Backups are set up. None has run yet.",
-  "clusterBackups.verdict.failed": "The last backup didn't finish.",
-  "clusterBackups.verdict.running": "A backup is running.",
-  "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unknown":
-    "Backup status unavailable. Open cluster backups to see the run history.",
   "clusterBackups.sizeUnknown": "Some disk backup sizes are missing, so there's no total.",
   "clusterBackups.unreadable": (names: string) =>
     `Couldn't read ${names}. Open the records below for details.`,

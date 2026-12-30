@@ -5,6 +5,7 @@ import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { nodeManifestQuery } from "@/api/node-manifest"
+import { nodesQuery } from "@/api/queries"
 import { Frame } from "@/components/members/frame"
 import { ServerTerminal } from "@/components/server-terminal"
 import { LoadingRows } from "@/components/page"
@@ -126,8 +127,10 @@ export function CopyAddress({ address }: { address: string }) {
 export const ROOMS = ["cpu", "memory", "disk"] as const
 type Room = (typeof ROOMS)[number]
 
+/** A fill of a node in words and colours. */
 export function useFillText() {
   const t = useT()
+  const thresholds = useQuery(nodesQuery).data?.thresholds
   const { cores, memoryPair, percent } = useQuantityFormat()
   const amounts = (room: Room, { amount, whole }: Fill) =>
     room === "cpu"
@@ -135,13 +138,16 @@ export function useFillText() {
       : t("node.bytesOf", ...memoryPair(amount, whole))
   const share = ({ basis, share: of }: Fill) =>
     basis === "used" ? percent(of) : t("cluster.reservedShare", percent(of))
-  return { amounts, share }
-}
-
-/** The colour of a share in text. */
-export function fullTone(room: Room, fill: Fill) {
-  const health = fillHealth(room, fill)
-  return health === "fail" ? "text-fail-strong" : health === "warn" ? "text-warn-strong" : undefined
+  const tone = (room: Room, fill: Fill) => {
+    const health = fillHealth(thresholds, room, fill)
+    return health === "fail"
+      ? "text-fail-strong"
+      : health === "warn"
+        ? "text-warn-strong"
+        : undefined
+  }
+  const limits = (room: Room, fill?: Fill) => barLimits(thresholds, room, fill?.basis)
+  return { amounts, share, tone, limits }
 }
 
 /** CPU, memory and disk as bars. A figure nobody measured is a dash, never zero. */
@@ -156,7 +162,7 @@ export function ServerMeters({ node }: { node: NodeView }) {
           <div key={room} className="contents">
             <dt className="text-secondary">{t(`cluster.${room}`)}</dt>
             <dd>
-              <SegmentedBar value={fill?.share ?? 0} segments={32} {...barLimits(room, fill)} />
+              <SegmentedBar value={fill?.share ?? 0} segments={32} {...text.limits(room, fill)} />
             </dd>
             <dd className="text-right text-main tabular-nums">
               {fill ? (

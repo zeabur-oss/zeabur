@@ -9,20 +9,10 @@ import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { objectPlace } from "@/lib/objects"
 import { cn } from "@/lib/utils"
-import { finishedOf, stateBadge } from "@/model/backup-state"
-import type { Health } from "@/model/service"
+import { finishedOf, outcomeHealth, stateBadge } from "@/model/backup-state"
 import { subjectOf } from "@/lib/status"
 
-type Outcome = Schemas.BackupOutcome
 export type Coverage = Schemas.BackupCoverage
-
-const outcomeHealth: Record<Outcome, Health> = {
-  succeeded: "ok",
-  partiallyFailed: "warn",
-  failed: "fail",
-  running: "progress",
-  unknown: "idle",
-}
 
 const row = "flex items-center gap-2.5 border-t border-rule py-2.5"
 

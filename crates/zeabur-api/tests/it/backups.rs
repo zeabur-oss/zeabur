@@ -280,7 +280,7 @@ mod tests {
                 "warn",
                 None,
             ),
-            (vec![location(), paused()], "paused", "idle", None),
+            (vec![location(), paused()], "paused", "warn", None),
             (vec![location(), schedule()], "waiting", "progress", None),
             (
                 vec![location(), schedule(), backup("b1", "Failed")],
@@ -290,8 +290,8 @@ mod tests {
             ),
             (
                 vec![location(), schedule(), backup("b1", "PartiallyFailed")],
-                "failed",
-                "fail",
+                "partial",
+                "warn",
                 Some("b1"),
             ),
             (
@@ -319,6 +319,19 @@ mod tests {
             assert_eq!(found["verdict"]["health"], health, "{state}");
             assert_eq!(found["verdict"]["backup"].as_str(), about, "{state}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_location_velero_cannot_use_is_named_with_what_its_check_met() {
+        let mut broken = location();
+        broken.data["status"] = json!({"phase": "Unavailable",
+            "message": "operation error S3: ListObjectsV2, StatusCode: 403, api error AccessDenied"});
+        let app = app(&velero(vec![broken, schedule()]));
+        let (_, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(
+            found["verdict"]["location"],
+            json!({"name": "default", "problem": "accessDenied"})
+        );
     }
 
     #[tokio::test]
@@ -363,9 +376,9 @@ mod tests {
             ),
             (
                 with("@every 24h", last("2026-12-07T03:00:00Z")),
-                json!({"state": "unknown", "health": "warn", "schedule": "zeabur"}),
+                json!({"state": "timesUnknown", "health": "idle", "schedule": "zeabur"}),
             ),
-            (paused, json!({"state": "paused", "health": "idle"})),
+            (paused, json!({"state": "paused", "health": "warn"})),
         ] {
             let cron = schedule.data["spec"]["schedule"].clone();
             let cluster = velero(vec![location(), schedule, backup("b1", "Completed")]);
@@ -1393,7 +1406,7 @@ mod tests {
         let (_, found) = send(&app, "GET", url, None).await;
         assert_eq!(
             found["verdict"],
-            json!({"state": "unread", "health": "warn"})
+            json!({"state": "otherKey", "health": "warn"})
         );
         assert_eq!(found["unread"][0]["name"], "zeabur-0", "{found}");
         assert_eq!(found["unread"][0]["otherKey"], true, "{found}");
@@ -1809,12 +1822,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_page_says_whether_veleros_server_is_available() {
+    async fn no_backup_runs_while_veleros_server_is_down() {
         let cluster = velero(vec![location(), schedule()]);
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["serverAvailable"], true);
+        assert_eq!(found["verdict"]["state"], "waiting");
         for down in [
             json!({"availableReplicas": 1, "conditions": [{"type": "Available", "status": "False"}]}),
             json!({"conditions": [{"type": "Available", "status": "True"}]}),
@@ -1825,7 +1838,11 @@ mod tests {
             });
             let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
             assert_eq!(status, StatusCode::OK, "{found}");
-            assert_eq!(found["serverAvailable"], false, "{down}");
+            assert_eq!(
+                found["verdict"],
+                json!({"state": "serverDown", "health": "fail"}),
+                "{down}"
+            );
         }
     }
 

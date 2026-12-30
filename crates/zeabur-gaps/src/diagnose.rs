@@ -604,10 +604,6 @@ fn exit_fix(variant: &str, logs: &'static str) -> &'static str {
     }
 }
 
-fn is_oom(termination: &ContainerTermination) -> bool {
-    termination.reason.as_deref() == Some("OOMKilled")
-}
-
 fn memory_limit<'a>(service: &'a Service, container: &str) -> Option<&'a str> {
     service
         .containers
@@ -663,7 +659,7 @@ fn crash_loop(
     now: Option<Timestamp>,
 ) {
     if let Some(terminated) = &status.terminated
-        && is_oom(terminated)
+        && terminated.out_of_memory
     {
         out_of_memory(
             found,
@@ -686,7 +682,7 @@ fn crash_loop(
     if status.restarts < 1 {
         return;
     }
-    if is_oom(last) {
+    if last.out_of_memory {
         if backing_off || !status.ready || recent(when, now) {
             out_of_memory(
                 found,
@@ -770,7 +766,7 @@ fn run_failed(
         *passed = (*passed).max(when);
         return;
     }
-    if is_oom(termination) {
+    if termination.out_of_memory {
         out_of_memory(found, None, pod, status, field, termination);
         return;
     }

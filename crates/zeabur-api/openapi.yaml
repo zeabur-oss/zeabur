@@ -10213,7 +10213,7 @@ components:
       description: "Who K8up's backup and prune pods run as: the service's own user."
     BackupVerdict:
       type: object
-      description: "What the Backups tab says first: the state, how it shows, and the backup it is about."
+      description: "What the Backups tab and Home say first: the state, how it shows, and the backup it is about."
       required:
       - state
       - health
@@ -10223,8 +10223,8 @@ components:
           - string
           - "null"
           description: |-
-            The backup it is about: the newest one with a known outcome, for `failed`, `running`
-            and `ok`.
+            The backup it is about: the newest one with a known outcome, for `failed`, `partial`,
+            `running` and `ok`.
         error:
           oneOf:
           - $ref: "#/components/schemas/Status"
@@ -10233,6 +10233,11 @@ components:
         health:
           $ref: "#/components/schemas/Health"
           description: How it shows.
+        location:
+          oneOf:
+          - $ref: "#/components/schemas/BackupVerdictLocation"
+            description: The location it is about, for `locationUnavailable`.
+          - type: "null"
         reason:
           type:
           - string
@@ -10242,19 +10247,33 @@ components:
           type:
           - string
           - "null"
-          description: The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+          description: The schedule it is about, for `scheduleRefused`, `missed` and `timesUnknown`.
         since:
           type:
           - string
           - "null"
           format: date-time
           description: |-
-            For `failed` and `locationUnavailable`: when the first backup of the current run of
-            failures started. Absent when none has failed yet. For `missed`: the first time without a
-            backup.
+            For `failed`, `partial` and `locationUnavailable`: when the first backup of the current run
+            of failures started. Absent when none has failed yet. For `missed`: the first time without
+            a backup.
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
+    BackupVerdictLocation:
+      type: object
+      description: A location Velero cannot use.
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: The S3 destination its keys came from, else its own name.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/VeleroLocationProblem"
+            description: What Velero's last check of it met.
+          - type: "null"
     BackupsApplied:
       type: object
       description: What an apply wrote.
@@ -13302,7 +13321,6 @@ components:
       description: The cluster's backups as Velero keeps them.
       required:
       - namespace
-      - serverAvailable
       - locations
       - schedules
       - backups
@@ -13373,9 +13391,6 @@ components:
         schedules:
           $ref: "#/components/schemas/Listed_VeleroSchedule"
           description: When they run.
-        serverAvailable:
-          type: boolean
-          description: A Deployment of Velero's server is `Available`. Without one, no schedule runs.
         totalBackups:
           type:
           - integer
@@ -15234,6 +15249,9 @@ components:
           - string
           - "null"
           description: The container's termination message, or the runtime's.
+        outOfMemory:
+          type: boolean
+          description: The kernel stopped it for its memory (`OOMKilled`).
         reason:
           type:
           - string
@@ -15842,6 +15860,7 @@ components:
       description: How a database's backups stand.
       required:
       - state
+      - health
       properties:
         anyTime:
           type: boolean
@@ -15876,6 +15895,9 @@ components:
           - "null"
           format: date-time
           description: Since when it is not backed up, while `state` is `failing`.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: How it shows.
         message:
           type:
           - string
@@ -22718,10 +22740,14 @@ components:
       type: object
       description: The thresholds a node is judged by.
       required:
+      - cpu
       - tight
       - memory
       - disk
       properties:
+        cpu:
+          $ref: "#/components/schemas/Threshold"
+          description: CPU in use.
         disk:
           $ref: "#/components/schemas/Threshold"
           description: |-
@@ -22733,7 +22759,7 @@ components:
         tight:
           type: number
           format: double
-          description: The share of allocatable reserved above which new pods may not fit.
+          description: "The share of allocatable reserved above which new pods may not fit: amber at most."
     NodeTotals:
       type: object
       description: The cluster's totals over every node.
@@ -33714,6 +33740,8 @@ components:
       enum:
       - notInstalled
       - unknown
+      - timesUnknown
+      - serverDown
       - noLocation
       - locationUnavailable
       - noSchedule
@@ -33722,8 +33750,10 @@ components:
       - missed
       - waiting
       - failed
+      - partial
       - running
       - unread
+      - otherKey
       - ok
     Via:
       type: string

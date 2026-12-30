@@ -190,10 +190,22 @@ export const logContainers = (pod: Pod, named: string[]): string[] => [
   ]),
 ]
 
+/** When one of the containers last stopped for its memory, if that was its latest stop: its
+ * current run's when that has ended, else its previous run's. */
+export function outOfMemory(
+  statuses: readonly Schemas.ContainerStatusSummary[],
+): { at?: string } | undefined {
+  const [latest] = statuses
+    .map((c) => c.terminated ?? c.lastTermination)
+    .filter((stop) => stop?.outOfMemory)
+    .toSorted((a, b) => (b?.finishedAt ?? "").localeCompare(a?.finishedAt ?? ""))
+  return latest ? { at: latest.finishedAt ?? undefined } : undefined
+}
+
 /** The latest end of a container's earlier run: what the pod last restarted for. */
 export function lastStop(
   pod: Pod,
-): { container: string; code: number; reason?: string; finished?: string } | undefined {
+): { container: string; code: number; outOfMemory: boolean; finished?: string } | undefined {
   const last = (pod.containerStatuses ?? [])
     .flatMap((c) => (c.lastTermination ? [{ ...c.lastTermination, container: c.name }] : []))
     .toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0]
@@ -201,7 +213,7 @@ export function lastStop(
     ? {
         container: last.container,
         code: last.exitCode,
-        reason: last.reason ?? undefined,
+        outOfMemory: last.outOfMemory === true,
         finished: last.finishedAt ?? undefined,
       }
     : undefined

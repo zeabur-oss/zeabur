@@ -2,20 +2,7 @@
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { backsUp, lastRun, type Database } from "@/model/databases"
-import type { Tone } from "@zeabur-oss/design-system/variants/tone"
-
-type Standing = Schemas.DatabaseBackupStanding
-
-const TONE = {
-  ok: "ok",
-  waiting: "progress",
-  failing: "warn",
-  stalled: "warn",
-  unscheduled: "warn",
-  off: "warn",
-  notInstalled: "warn",
-  unknown: "idle",
-} as const satisfies Record<Standing["state"], Tone>
+import type { Health } from "@/model/service"
 
 /** The headline: how far back the data can come, or why it cannot. */
 function headline(t: Translate, { backups }: Database, day: (iso: string) => string) {
@@ -58,8 +45,8 @@ export const backupStanding = (
   t: Translate,
   database: Database,
   day: (iso: string) => string,
-): { tone: Tone; headline: string; outlook: string } => ({
-  tone: TONE[database.backups.standing.state],
+): { tone: Health; headline: string; outlook: string } => ({
+  tone: database.backups.standing.health,
   headline: headline(t, database, day),
   outlook: outlook(t, database, day),
 })

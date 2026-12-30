@@ -8,6 +8,7 @@ import { GroupRow } from "@/components/group"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
+import { outcomeHealth } from "@/model/backup-state"
 import type { DatabaseRow, DiskRow } from "@/model/project-backups"
 import type { Health } from "@/model/service"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -57,10 +58,10 @@ function useWhole(project: string, data: Data | undefined, rows: (DatabaseRow | 
 
 /** A newest backup that did not succeed: what happened, not what to restore. */
 const unsettled = {
-  unknown: ["dataBackups.wholeUnknown", "idle"],
-  partiallyFailed: ["clusterBackups.history.partial", "warn"],
-  failed: ["dataBackups.wholeFailed", "warn"],
-  running: ["clusterBackups.cause.running", "progress"],
+  unknown: "dataBackups.wholeUnknown",
+  partiallyFailed: "clusterBackups.history.partial",
+  failed: "dataBackups.wholeFailed",
+  running: "clusterBackups.cause.running",
 } as const
 
 function standingWords(
@@ -78,9 +79,8 @@ function standingWords(
       health: "ok",
       sub: held,
     }
-  const [word, health] = unsettled[outcome]
   const sub = time ? t("dataBackups.canRestoreToWith", time, held) : undefined
-  return { title: t(word), health, sub }
+  return { title: t(unsettled[outcome]), health: outcomeHealth[outcome], sub }
 }
 
 /** What the whole-project backup copies: the files of a disk only where the server says so. */

@@ -7,7 +7,7 @@
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_model::Status;
+use zeabur_model::{Health, Status};
 
 use crate::backups::{Outcome, Run, Schedule};
 use crate::database_backups::Time;
@@ -44,13 +44,29 @@ pub enum BackupState {
     Unknown,
 }
 
+impl BackupState {
+    /// How it shows. The database itself works in each of them.
+    const fn health(self) -> Health {
+        match self {
+            Self::Ok => Health::Ok,
+            Self::Waiting => Health::Progress,
+            Self::Failing | Self::Stalled | Self::Unscheduled | Self::Off | Self::NotInstalled => {
+                Health::Warn
+            }
+            Self::Unknown => Health::Idle,
+        }
+    }
+}
+
 /// How a database's backups stand.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = DatabaseBackupStanding)]
 pub struct Standing {
     /// Whether it is still being backed up.
     pub state: BackupState,
+    /// How it shows.
+    pub health: Health,
     /// The newest time its data can be restored to: the end of its log when any time can, else the
     /// newest backup. Absent when it cannot be restored, or that is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -86,6 +102,32 @@ pub struct Standing {
     /// What did not read, while `state` is `unknown`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<Status>,
+}
+
+impl Standing {
+    const fn of(state: BackupState) -> Self {
+        Self {
+            state,
+            health: state.health(),
+            restorable_to: None,
+            any_time: false,
+            any_time_from: None,
+            archive_break: None,
+            before_break_to: None,
+            next_at: None,
+            failing_since: None,
+            missed_schedule: None,
+            message: None,
+            stalled: Vec::new(),
+            errors: Vec::new(),
+        }
+    }
+}
+
+impl Default for Standing {
+    fn default() -> Self {
+        Self::of(BackupState::Unknown)
+    }
 }
 
 /// How many backups of a database are kept, as its operator counts them.
@@ -221,10 +263,7 @@ const fn failed(run: &Run) -> bool {
 pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) -> Standing {
     let backups = &database.backups;
     if unread.is_some_and(Status::is_not_found) {
-        return Standing {
-            state: BackupState::NotInstalled,
-            ..Standing::default()
-        };
+        return Standing::of(BackupState::NotInstalled);
     }
     let setup: Vec<Status> = database
         .unread()
@@ -298,7 +337,6 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         _ => (None, None),
     };
     Standing {
-        state,
         restorable_to: window.map(|(_, to)| to).or(newest),
         any_time: window.is_some(),
         any_time_from: window.and_then(|(from, _)| from),
@@ -314,6 +352,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         message,
         stalled,
         errors,
+        ..Standing::of(state)
     }
 }
 

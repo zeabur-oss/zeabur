@@ -82,8 +82,6 @@ pub struct ClusterBackups {
     pub error: Option<Status>,
     /// The namespace Velero's server works in; Velero's default when no server was found.
     pub namespace: String,
-    /// A Deployment of Velero's server is `Available`. Without one, no schedule runs.
-    pub server_available: bool,
     /// Where backups go.
     pub locations: Listed<v::Location>,
     /// When they run.
@@ -126,9 +124,12 @@ pub enum VerdictState {
     /// Velero is not installed.
     NotInstalled,
     /// A location, schedule or backup list could not be read, or an object in it does not match
-    /// its definition, so what the others say may not be the whole truth: `error` says why. Or
-    /// Zeabur does not work out the times of `schedule`, so it may have missed some.
+    /// its definition, so what the others say may not be the whole truth: `error` says why.
     Unknown,
+    /// Zeabur does not work out the times of `schedule`, so it may have missed some.
+    TimesUnknown,
+    /// No Deployment of Velero's server is `Available`, so no schedule runs.
+    ServerDown,
     /// There is no main location: none is the default and none is named `default`.
     NoLocation,
     /// Velero's last check could not reach the main location.
@@ -143,18 +144,33 @@ pub enum VerdictState {
     Missed,
     /// A schedule runs, and no backup has finished yet.
     Waiting,
-    /// The newest backup failed, or failed for some items.
+    /// The newest backup failed.
     Failed,
+    /// The newest backup failed for some items.
+    Partial,
     /// A backup is running.
     Running,
     /// Every active schedule makes its backups, and the bucket holds older ones that Velero cannot
     /// read: `unread` names them.
     Unread,
+    /// As `unread`, and all of those were made with another backup key.
+    OtherKey,
     /// The newest backup succeeded, and every active schedule makes its backups.
     Ok,
 }
 
-/// What the Backups tab says first: the state, how it shows, and the backup it is about.
+/// A location Velero cannot use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[schema(as = BackupVerdictLocation)]
+pub struct BrokenLocation {
+    /// The S3 destination its keys came from, else its own name.
+    pub name: String,
+    /// What Velero's last check of it met.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<v::LocationProblem>,
+}
+
+/// What the Backups tab and Home say first: the state, how it shows, and the backup it is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = BackupVerdict)]
@@ -163,16 +179,19 @@ pub struct Verdict {
     pub state: VerdictState,
     /// How it shows.
     pub health: Health,
-    /// The backup it is about: the newest one with a known outcome, for `failed`, `running`
-    /// and `ok`.
+    /// The backup it is about: the newest one with a known outcome, for `failed`, `partial`,
+    /// `running` and `ok`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
-    /// The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+    /// The schedule it is about, for `scheduleRefused`, `missed` and `timesUnknown`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
-    /// For `failed` and `locationUnavailable`: when the first backup of the current run of
-    /// failures started. Absent when none has failed yet. For `missed`: the first time without a
-    /// backup.
+    /// The location it is about, for `locationUnavailable`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<BrokenLocation>,
+    /// For `failed`, `partial` and `locationUnavailable`: when the first backup of the current run
+    /// of failures started. Absent when none has failed yet. For `missed`: the first time without
+    /// a backup.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<Timestamp>,
     /// Velero's own words, for `scheduleRefused`.
@@ -186,12 +205,17 @@ pub struct Verdict {
 impl Verdict {
     const fn of(state: VerdictState) -> Self {
         let health = match state {
-            VerdictState::NotInstalled | VerdictState::Paused => Health::Idle,
+            VerdictState::NotInstalled | VerdictState::Unknown | VerdictState::TimesUnknown => {
+                Health::Idle
+            }
             VerdictState::NoLocation
             | VerdictState::NoSchedule
-            | VerdictState::Unknown
-            | VerdictState::Unread => Health::Warn,
-            VerdictState::LocationUnavailable
+            | VerdictState::Paused
+            | VerdictState::Partial
+            | VerdictState::Unread
+            | VerdictState::OtherKey => Health::Warn,
+            VerdictState::ServerDown
+            | VerdictState::LocationUnavailable
             | VerdictState::ScheduleRefused
             | VerdictState::Missed
             | VerdictState::Failed => Health::Fail,
@@ -203,6 +227,7 @@ impl Verdict {
             health,
             backup: None,
             schedule: None,
+            location: None,
             since: None,
             reason: None,
             error: None,
@@ -219,9 +244,11 @@ impl Verdict {
 
     /// The verdict over what Velero holds: the main location first, then the schedules, then
     /// the newest backup. A schedule that makes no backups comes before them. A running backup
-    /// counts even while every schedule is paused.
+    /// counts even while every schedule is paused. `keys_from` is the S3 destination of the
+    /// default location.
     fn read(
         locations: &[v::Location],
+        keys_from: Option<&str>,
         schedules: &[v::ScheduleView],
         backups: &[v::BackupView],
     ) -> Self {
@@ -230,6 +257,13 @@ impl Verdict {
         };
         if location.phase == v::LocationPhase::Unavailable {
             return Self {
+                location: Some(BrokenLocation {
+                    name: keys_from
+                        .filter(|_| location.default)
+                        .unwrap_or(&location.name)
+                        .to_owned(),
+                    problem: location.problem,
+                }),
                 since: failing_since(backups),
                 ..Self::of(VerdictState::LocationUnavailable)
             };
@@ -249,9 +283,13 @@ impl Verdict {
             Some(Outcome::Running) => about(VerdictState::Running),
             _ if schedules.iter().all(|s| s.paused) => Self::of(VerdictState::Paused),
             None => Self::of(VerdictState::Waiting),
-            Some(Outcome::Failed | Outcome::PartiallyFailed) => Self {
+            Some(outcome @ (Outcome::Failed | Outcome::PartiallyFailed)) => Self {
                 since: failing_since(backups),
-                ..about(VerdictState::Failed)
+                ..about(if outcome == Outcome::Failed {
+                    VerdictState::Failed
+                } else {
+                    VerdictState::Partial
+                })
             },
             Some(_) => schedules
                 .iter()
@@ -260,7 +298,7 @@ impl Verdict {
                     || about(VerdictState::Ok),
                     |s| Self {
                         schedule: Some(s.name.clone()),
-                        ..Self::of(VerdictState::Unknown)
+                        ..Self::of(VerdictState::TimesUnknown)
                     },
                 ),
         }
@@ -269,7 +307,11 @@ impl Verdict {
     /// This verdict, unless it says that nothing is wrong while Velero cannot read `unread`.
     fn with(self, unread: &[UnreadBackup]) -> Self {
         if !unread.is_empty() && matches!(self.state, VerdictState::Waiting | VerdictState::Ok) {
-            return Self::of(VerdictState::Unread);
+            return Self::of(if unread.iter().all(|b| b.other_key) {
+                VerdictState::OtherKey
+            } else {
+                VerdictState::Unread
+            });
         }
         self
     }
@@ -831,7 +873,6 @@ fn unread(
         restores: Listed::Error(error.clone()),
         error: Some(error),
         namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
-        server_available: false,
         total_backups: None,
         can_change: AccessReview::default(),
         can_restore: AccessReview::default(),
@@ -1038,10 +1079,19 @@ async fn read_velero(
         .or_else(|| backups.error());
     let (unread, log_error) =
         unread_in_buckets(cluster, &servers, &locations.objects, &backups).await;
-    let verdict = missing.map_or_else(
-        || Verdict::read(&readable_locations, &readable_schedules, &listed).with(&unread),
-        |error| Verdict::unknown(error.clone()),
-    );
+    let verdict = if !servers.iter().any(available) {
+        Verdict::of(VerdictState::ServerDown)
+    } else if let Some(error) = missing {
+        Verdict::unknown(error.clone())
+    } else {
+        Verdict::read(
+            &readable_locations,
+            keys_from.as_deref(),
+            &readable_schedules,
+            &listed,
+        )
+        .with(&unread)
+    };
     Ok(ClusterBackups {
         verdict,
         unread,
@@ -1053,7 +1103,6 @@ async fn read_velero(
         notice: Notice::default(),
         error: None,
         namespace: namespace.to_owned(),
-        server_available: servers.iter().any(available),
         locations: locations.listed(readable_locations, v::Location::unreadable),
         schedules: schedules.listed(readable_schedules, v::ScheduleView::unreadable),
         total_backups: backups.refusal.is_none().then_some(total_backups),

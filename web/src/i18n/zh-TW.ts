@@ -3697,17 +3697,6 @@ export const zhTW: Messages = {
   // 叢集 → 備份（Velero）
   "cluster.backups": "備份",
   "clusterBackups.what": "叢集的備份",
-  "clusterBackups.verdict.noLocation": "尚未設定備份。請先選擇備份的存放位置。",
-  "clusterBackups.verdict.locationUnavailable": "Velero 無法連線到備份位置，備份都會失敗。",
-  "clusterBackups.verdict.noSchedule": "備份位置已設定，但尚未設定備份排程。",
-  "clusterBackups.verdict.paused": "備份已暫停。",
-  "clusterBackups.verdict.scheduleRefused": "備份排程的設定有誤，備份不會執行。",
-  "clusterBackups.verdict.missed": "排程的備份停了。",
-  "clusterBackups.verdict.waiting": "備份已設定，尚未執行過。",
-  "clusterBackups.verdict.failed": "上一次備份沒有完成。",
-  "clusterBackups.verdict.running": "正在備份。",
-  "clusterBackups.verdict.ok": "備份依排程執行。",
-  "clusterBackups.verdict.unknown": "讀不到備份狀態。到叢集的「備份」查看紀錄。",
   "clusterBackups.sizeUnknown": "缺少部分磁碟備份的大小，無法加總。",
   "clusterBackups.unreadable": (names) =>
     `讀不到${latinStart(names)}${names}。開啟下方紀錄查看原因。`,

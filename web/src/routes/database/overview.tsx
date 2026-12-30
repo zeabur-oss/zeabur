@@ -29,7 +29,7 @@ import { useI18n, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
 import { formatAgo, formatDayTime } from "@/lib/format"
 import { backupStanding, backupTrouble } from "@/model/backup-standing"
-import { outcomeHealth } from "@/model/cluster-backups"
+import { outcomeHealth } from "@/model/backup-state"
 import { workloadsOf } from "@/model/database-parts"
 import {
   amountsOf,
@@ -230,7 +230,7 @@ function LastBackup({ database, onTab }: Shown) {
           </>
         ) : (
           <>
-            <StatusDot health="warn" />
+            <StatusDot health={database.backups.standing.health} />
             {none}
           </>
         )}
