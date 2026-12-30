@@ -13,7 +13,8 @@
 //! it adds, less the running pods it removes or replaces. A quota refuses a Pod only for a
 //! resource the Pod asks for (`CheckRequest`, [k8s-quota-admission]), so the refusal is at a
 //! workload that grows, whatever the order of the changes. The dry run of one Pod does not know
-//! what the plan removes, so its refusal by a quota counts only when the plan removes nothing.
+//! what the plan removes, so when the plan removes pods, this sum decides in place of its refusal
+//! by a quota that the sum covers.
 //!
 //! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node) and quotas
 //! with scopes. When the person may not create Pods, or the quotas cannot be read, nothing is
@@ -327,7 +328,9 @@ pub(super) async fn dry_run(
                 }
                 need
             }
-            Tried::NoRoom { problem, .. } if !removes => return Err(ApiError::from(*problem)),
+            Tried::NoRoom { problem, .. } if !removes || !judged(&problem, &quotas) => {
+                return Err(ApiError::from(*problem));
+            }
             // A pod that runs has the `LimitRange`'s defaults, which the one sent has not.
             Tried::NoRoom { sent, .. } => pods
                 .iter()
@@ -558,6 +561,23 @@ fn over(
     Some(problem)
 }
 
+/// Whether [`over`] can decide about the quota and the resource that `refusal` names.
+fn judged(refusal: &Problem, quotas: &[ResourceQuota]) -> bool {
+    let named = |name: &str| refusal.why.as_ref()?.params.get(name);
+    let known = named("resource").is_some_and(|r| Need::default().amount(r).is_some());
+    known
+        && quotas
+            .iter()
+            .any(|quota| quota.metadata.name.as_ref() == named("quota") && !is_scoped(quota))
+}
+
+/// Whether `quota` counts only some of the project's pods.
+fn is_scoped(quota: &ResourceQuota) -> bool {
+    quota.spec.as_ref().is_some_and(|s| {
+        s.scopes.as_ref().is_some_and(|v| !v.is_empty()) || s.scope_selector.is_some()
+    })
+}
+
 /// The first resource of an unscoped `quota` that the step `at` takes past `status.hard`, with the
 /// quota's hard and used amounts.
 fn exceeded<'q>(
@@ -565,10 +585,7 @@ fn exceeded<'q>(
     steps: &[Step<'_, '_>],
     at: usize,
 ) -> Option<(&'q str, String, String)> {
-    let scoped = quota.spec.as_ref().is_some_and(|s| {
-        s.scopes.as_ref().is_some_and(|v| !v.is_empty()) || s.scope_selector.is_some()
-    });
-    if scoped {
+    if is_scoped(quota) {
         return None;
     }
     let step = steps.get(at)?;

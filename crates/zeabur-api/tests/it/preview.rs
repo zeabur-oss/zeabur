@@ -230,6 +230,37 @@ mod tests {
         }
     }
 
+    /// What the plan removes is not known to make room in a quota for some pods only, nor for a
+    /// resource other than CPU, memory and pods, so kube-apiserver's answer stands.
+    #[tokio::test]
+    async fn a_refusal_that_the_plan_cannot_judge_stands() {
+        for (scopes, resource, used) in [
+            (json!(["NotTerminating"]), "requests.cpu", "800m"),
+            (json!([]), "requests.example.com/gpu", "4"),
+        ] {
+            let cluster = full();
+            cluster.update(|s| {
+                let quota = read_quota(&scopes, resource, used);
+                s.resource_quotas.insert("shop".to_owned(), vec![quota]);
+            });
+            let message = format!(
+                "pods \"api-dry-run\" is forbidden: exceeded quota: compute, requested: \
+                 {resource}=1, used: {resource}={used}, limited: {resource}={used}"
+            );
+            refuses_pod(&cluster, "api", 403, "Forbidden", &message);
+            let problem = refused(&cluster, json!([scaled("web", 1), scaled("api", 3)])).await;
+            assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
+            assert_eq!(problem["at"]["change"], 1, "{problem}");
+        }
+    }
+
+    fn read_quota(scopes: &Value, resource: &str, amount: &str) -> ResourceQuota {
+        serde_json::from_value(json!({"metadata": {"name": "compute", "namespace": "shop"},
+            "spec": {"scopes": scopes},
+            "status": {"hard": {resource: amount}, "used": {resource: amount}}}))
+        .unwrap()
+    }
+
     /// Each scale fits alone. The first one is admitted, so the refusal is at the second.
     #[tokio::test]
     async fn of_two_scales_that_fit_alone_the_second_is_refused() {
