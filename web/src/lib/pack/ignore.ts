@@ -85,8 +85,8 @@ export function excluder(files: readonly IgnoreFile[]) {
     return ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("/"))]
   }
 
-  /** Whether the rules of the folders above `path` leave it out; the deepest word wins. */
-  const decided = (path: string, directory: boolean): boolean => {
+  /** Whether the `.gitignore` files above `path` leave it out; the deepest word wins. */
+  const ignoredByGit = (path: string, directory: boolean): boolean => {
     const asked = directory ? `${path}/` : path
     let out = false
     for (const folder of chainOf(path)) {
@@ -94,7 +94,12 @@ export function excluder(files: readonly IgnoreFile[]) {
       if (result?.ignored) out = true
       else if (result?.unignored) out = false
     }
-    if (out || (directory && exceptions)) return out
+    return out
+  }
+
+  const decided = (path: string, directory: boolean): boolean => {
+    if (ignoredByGit(path, directory)) return true
+    if (directory && exceptions) return false
     return docker.findLast((rule) => rule.pattern.test(path))?.negated === false
   }
 

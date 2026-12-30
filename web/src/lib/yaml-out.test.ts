@@ -40,7 +40,7 @@ describe("toYaml", () => {
   test("a value that starts or ends like YAML syntax stays a string", () => {
     expect(
       toYaml([{ a: "prefix:", b: "a:b", c: "- value", d: "-", e: "? x", f: "-v", g: "x\ty" }]),
-    ).toBe('a: "prefix:"\nb: a:b\nc: "- value"\nd: "-"\ne: "? x"\nf: -v\ng: "x\\ty"\n')
+    ).toBe('a: "prefix:"\nb: a:b\nc: "- value"\nd: "-"\ne: "? x"\nf: "-v"\ng: "x\\ty"\n')
   })
 
   test("separates documents and parses", () => {

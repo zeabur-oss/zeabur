@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { conditionHealth, statusParts, toYaml } from "@/model/object-status"
+import { conditionHealth, statusParts } from "@/model/object-status"
 
 describe("statusParts", () => {
   test("a Deployment: conditions apart, counts as pairs", () => {
@@ -66,35 +66,5 @@ describe("conditionHealth", () => {
   test("kstatus: Reconciling is in progress and Stalled fails", () => {
     expect(conditionHealth({ type: "Reconciling", status: "True" })).toBe("progress")
     expect(conditionHealth({ type: "Stalled", status: "True" })).toBe("warn")
-  })
-})
-
-describe("toYaml", () => {
-  test("nests maps and lists as kubectl does and quotes what would read as something else", () => {
-    expect(
-      toYaml({
-        containerStatuses: [
-          { name: "web", ready: true, state: { running: { startedAt: "2026-10-23T01:02:03Z" } } },
-        ],
-        ingress: [{ ip: "10.0.0.1", ports: [] }],
-        note: "yes",
-        message: "back-off 10s: restarting",
-      }),
-    ).toBe(
-      [
-        "containerStatuses:",
-        "- name: web",
-        "  ready: true",
-        "  state:",
-        "    running:",
-        '      startedAt: "2026-10-23T01:02:03Z"',
-        "ingress:",
-        '- ip: "10.0.0.1"',
-        "  ports: []",
-        'note: "yes"',
-        'message: "back-off 10s: restarting"',
-        "",
-      ].join("\n"),
-    )
   })
 })

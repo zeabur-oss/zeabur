@@ -13,6 +13,9 @@ Each crate keeps the cases it is tested with, so a packaged crate carries them:
 keeps the format, the operations, the chart corpus (`charts/`), the CRDs of the kinds that
 `zeabur-modules` reads and writes (`crds/`) and the scenes (`scenes/`).
 
+`source-trees.json` and `yaml.json` hold cases that both the Rust crates and `web/` run, so the
+two cannot drift apart: what a folder uploads, and what YAML means.
+
 A scene is not a case: `scenes/<scene>/objects.yaml` holds the objects of one namespace as a real
 cluster wrote them, read by `zeabur_test_support::scene` for the API tests, the demo and the
 browser tests. `make.sh` makes the state on a VM's cluster; `cargo xtask capture-scene <scene>

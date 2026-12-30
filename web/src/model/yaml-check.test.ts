@@ -3,9 +3,12 @@ import { describe, expect, test } from "bun:test"
 import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { problemWords } from "@/routes/objects/words"
+import { documentsOf, lineOf } from "@/model/create"
 import { fieldAt, valuesOf, type KindSchema } from "@/model/kind-schema"
 import { checkYaml, correctionOf, isYamlWarning } from "@/model/yaml-check"
 import { present } from "@/test/present"
+
+import shared from "../../../fixtures/yaml.json" with { type: "json" }
 
 const ref = (name: string, description?: string) => ({
   description,
@@ -41,6 +44,7 @@ const schema: KindSchema = {
       required: ["name"],
       properties: {
         name: { type: "string" },
+        image: { type: "string" },
         port: { "x-kubernetes-int-or-string": true },
         cpu: ref("io.k8s.apimachinery.pkg.api.resource.Quantity"),
         periodSeconds: { type: "integer", description: "How often to check." },
@@ -70,6 +74,29 @@ const schema: KindSchema = {
     },
     "io.k8s.apimachinery.pkg.api.resource.Quantity": { type: "string" },
   },
+}
+
+const deploymentSchema: KindSchema = {
+  type: "object",
+  properties: {
+    apiVersion: { type: "string" },
+    kind: { type: "string" },
+    metadata: { type: "object", additionalProperties: true },
+    spec: {
+      type: "object",
+      properties: {
+        selector: { type: "object", additionalProperties: true },
+        template: {
+          type: "object",
+          properties: {
+            metadata: { type: "object", additionalProperties: true },
+            spec: ref("PodSpec"),
+          },
+        },
+      },
+    },
+  },
+  $defs: schema.$defs,
 }
 
 const container = (...lines: string[]) =>
@@ -116,6 +143,26 @@ describe("checking an object's YAML", () => {
     expect(correctionOf(problem)).toBe("periodSeconds")
   })
 
+  // `crates/zeabur-api/tests/it/writes.rs` creates the same object.
+  test("an unknown key is found on the line that the API names by its path", () => {
+    const { yaml, path, line } = shared.unknownKey
+    const problem = present(checkYaml(yaml, deploymentSchema)[0])
+    expect(problem).toMatchObject({ type: "unknown", line })
+    expect(problemWords(translator(en), problem)).toEqual({
+      is: "imagePullPolcy isn't a field here",
+      hint: "Did you mean imagePullPolicy?",
+    })
+    expect(lineOf(present(documentsOf(yaml)[0]), path)).toBe(line)
+  })
+
+  test("a value that kubectl reads as another type needs quotes", () => {
+    const [problem] = checkYaml("metadata:\n  labels:\n    enabled: yes\nspec: {}\n", schema)
+    expect(problem).toMatchObject({ type: "wrongType", line: 3, field: "enabled" })
+    expect(problemWords(translator(en), present(problem)).hint).toBe(
+      "Put the value in quotation marks",
+    )
+  })
+
   test("a field nothing is close to, or whose right name is already there, offers no correction", () => {
     expect(check("sidecar: true")[0]).toMatchObject({ type: "unknown", nearest: undefined })
     expect(check("periodSeconds: 5", "periodSecond: 10")[0]).toMatchObject({ nearest: undefined })
@@ -132,7 +179,7 @@ describe("checking an object's YAML", () => {
       { type: "wrongType", field: "periodSeconds", expected: "integer" },
     ])
     expect(check("env:", "  - name: PORT", "    value: 3000")).toMatchObject([
-      { type: "wrongType", field: "value", expected: "string", quoted: "3000", line: 7 },
+      { type: "wrongType", field: "value", expected: "string", unquoted: true, line: 7 },
     ])
     expect(checkYaml("spec: []", schema)).toMatchObject([{ expected: "object", line: 1 }])
   })

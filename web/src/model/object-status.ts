@@ -40,6 +40,15 @@ function asConditions(value: unknown): Condition[] | undefined {
   return all ? (value as Condition[]) : undefined
 }
 
+/** `value` on one line for each scalar, unless it is nested deeper. */
+function asFields(key: string, value: unknown): [string, string][] | undefined {
+  if (isScalar(value)) return [[key, String(value)]]
+  if (Array.isArray(value))
+    return value.every(isScalar) ? [[key, value.map(String).join(", ")]] : undefined
+  if (!isMap(value) || !Object.values(value).every(isScalar)) return undefined
+  return Object.entries(value).map(([inner, scalar]) => [`${key}.${inner}`, String(scalar)])
+}
+
 export function statusParts(status: Record<string, unknown> | null | undefined): StatusParts {
   const parts: StatusParts = { conditions: [], fields: [] }
   const nested: Record<string, unknown> = {}
@@ -50,13 +59,9 @@ export function statusParts(status: Record<string, unknown> | null | undefined):
     const value = status?.[key]
     if (isEmpty(value)) continue
     const conditions = key === "conditions" ? asConditions(value) : undefined
+    const fields = conditions ? [] : asFields(key, value)
     if (conditions) parts.conditions = conditions
-    else if (isScalar(value)) parts.fields.push([key, String(value)])
-    else if (Array.isArray(value) && value.every(isScalar))
-      parts.fields.push([key, value.map(String).join(", ")])
-    else if (isMap(value) && Object.values(value).every(isScalar))
-      for (const [inner, scalar] of Object.entries(value))
-        parts.fields.push([`${key}.${inner}`, String(scalar)])
+    if (fields) parts.fields.push(...fields)
     else nested[key] = value
   }
   if (Object.keys(nested).length > 0) parts.nested = nested
@@ -77,37 +82,4 @@ export function conditionHealth({ type, status }: Condition, failed?: string | n
   if (type === "Reconciling") return status === "True" ? "progress" : "ok"
   if (type === failed) return "warn"
   return (status === "True") !== negative.test(type) ? "ok" : "warn"
-}
-
-const reserved = /^(true|false|null|yes|no|on|off|y|n|~)$/i
-const plain = /^[A-Za-z]([\w .,'/()-]*[\w.)])?$/
-
-function inline(value: unknown): string {
-  if (Array.isArray(value)) return "[]"
-  if (isMap(value)) return "{}"
-  if (typeof value !== "string") return String(value)
-  return plain.test(value) && !reserved.test(value) ? value : JSON.stringify(value)
-}
-
-const isBlock = (value: unknown) => (Array.isArray(value) || isMap(value)) && !isEmpty(value)
-
-function lines(value: unknown, depth: number): string[] {
-  const pad = "  ".repeat(depth)
-  if (Array.isArray(value))
-    return value.flatMap((item: unknown) => {
-      if (!isBlock(item)) return [`${pad}- ${inline(item)}`]
-      const [first = "", ...rest] = lines(item, depth + 1)
-      return [`${pad}- ${first.slice(pad.length + 2)}`, ...rest]
-    })
-  if (!isMap(value)) return [`${pad}${inline(value)}`]
-  return Object.entries(value).flatMap(([key, item]) =>
-    isBlock(item)
-      ? [`${pad}${inline(key)}:`, ...lines(item, Array.isArray(item) ? depth : depth + 1)]
-      : [`${pad}${inline(key)}: ${inline(item)}`],
-  )
-}
-
-/** Read-only YAML; strings that a YAML reader would take for something else are quoted. */
-export function toYaml(value: unknown): string {
-  return `${lines(value, 0).join("\n")}\n`
 }

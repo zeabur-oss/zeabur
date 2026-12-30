@@ -1,4 +1,4 @@
-import { parse, stringify } from "yaml"
+import { readYaml, writeYaml } from "@/lib/yaml"
 
 type MapValue = Record<string, unknown>
 type Operation =
@@ -79,8 +79,8 @@ export function operations(base: string, text: string, pins: string[] = []): Ope
         })
     })
   }
-  const before: unknown = parse(base)
-  const after: unknown = parse(text)
+  const before: unknown = readYaml(base)
+  const after: unknown = readYaml(text)
   check(map(before) && map(after))
   visit(before, after, "")
   return out
@@ -116,8 +116,8 @@ function resolveField(doc: unknown, path: string, testing: boolean, tested: Set<
 
 /** The editable subset changes map fields only. Array position alone is never an identity. */
 export function applyOperations(base: string, source: string) {
-  const doc: unknown = parse(base)
-  const patch: unknown = parse(source)
+  const doc: unknown = readYaml(base)
+  const patch: unknown = readYaml(source)
   check(Array.isArray(patch) && patch.length <= 1024)
   const pins: string[] = []
   const tested = new Set<string>()
@@ -151,7 +151,7 @@ export function applyOperations(base: string, source: string) {
       writable: true,
     })
   }
-  const text = stringify(doc, { lineWidth: 0 })
+  const text = writeYaml(doc)
   // Refuse to silently discard a hand-written test or change the order of dependent operations.
   check(equal(operations(base, text, pins), patch))
   return { text, pins }

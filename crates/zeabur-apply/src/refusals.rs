@@ -2,7 +2,7 @@
 //! quota's or a policy's refusal (see [`crate::admission`]).
 
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, StatusCause};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest};
 
 use crate::admission;
@@ -148,7 +148,8 @@ pub fn replaced(what: &str) -> Problem {
 /// invalid field, which is how a JSON Patch that does not apply is answered [k8s-patch]. Both are
 /// `changed` here, with the fix to plan again. A `422` that names a field stays as kube-apiserver
 /// gave it, as do `429` (with its `Retry-After`) and other refusals. A `403` also names the request
-/// that was refused ([`denied`]).
+/// that was refused ([`denied`]). A field that the kind does not have is `invalid` and named, also
+/// when it is created, which kube-apiserver answers with `400 BadRequest`.
 ///
 /// [k8s-patch]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
 fn write_problem(error: ClusterError, what: &str, write: &WriteRequest, answered: &str) -> Problem {
@@ -182,6 +183,15 @@ fn write_problem(error: ClusterError, what: &str, write: &WriteRequest, answered
     let mut problem = error.into_problem(what);
     if problem.kind == Kind::Forbidden {
         problem.deny(denied(write));
+    }
+    if problem.kind == Kind::BadRequest
+        && let Some(field) = refused_field(&problem)
+    {
+        problem.detail = format!("The cluster rejected the change to {what}.");
+        problem
+            .fields
+            .push(StatusCause::invalid(&field, &"unknown field"));
+        return problem.refined(Kind::Invalid);
     }
     problem
 }

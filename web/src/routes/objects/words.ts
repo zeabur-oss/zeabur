@@ -162,7 +162,7 @@ export function problemWords(t: Translate, problem: YamlProblem): { is: string; 
     case "wrongType":
       return {
         is: t("yaml.wrongType", problem.field, typeName(t, problem.expected)),
-        hint: problem.quoted ? t("yaml.quoted") : undefined,
+        hint: problem.unquoted ? t("yaml.quote") : undefined,
       }
     case "notAllowed":
       return {

@@ -9,7 +9,7 @@ import trees from "../../../../fixtures/source-trees.json" with { type: "json" }
 const file = (path: string, text = ""): SourceFile => ({ path, data: new Blob([text]) })
 
 /** The entries of the archive as `ls -F` marks them. */
-async function listed(blob: Blob, files: Record<string, string>) {
+async function listed(blob: Blob, files: Case["files"]) {
   return (await readTar(blob)).map((entry) => {
     const { path, type, mode, link, text } = entry
     expect(entry.modified).toBe(modified)
@@ -23,9 +23,9 @@ async function listed(blob: Blob, files: Record<string, string>) {
 
 interface Case {
   about: string
-  files: Record<string, string>
+  files: Record<string, string | undefined>
   executable?: string[]
-  links?: Record<string, string>
+  links?: Record<string, string | undefined>
   /** What `zeaburctl up` packs, and the panel from a zip, which tells modes and links. */
   archive: string[]
   /** What the panel packs from a folder: a browser tells neither. */
@@ -33,7 +33,7 @@ interface Case {
 }
 
 // `crates/zeaburctl/src/pack.rs` runs the same cases.
-const { modified, cases } = trees as { modified: number; cases: Case[] }
+const { modified, cases }: { modified: number; cases: Case[] } = trees
 
 describe("a source tree packs as in zeaburctl up", () => {
   test.each(cases.map((c) => [c.about, c] as const))("%s", async (_, each) => {

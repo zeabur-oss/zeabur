@@ -1,7 +1,7 @@
 import CaretRightIcon from "~icons/ph/caret-right"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import { applyOperations, operations, fieldPointer } from "@/model/template-patch"
-import { parseDocument, stringify } from "yaml"
+import { readDocument, writeYaml } from "@/lib/yaml"
 import { Segmented } from "@/components/bits"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
@@ -46,7 +46,7 @@ function editor(
   pins: string[],
   pin: (path: string, keep: boolean) => void,
 ) {
-  const doc = parseDocument(text)
+  const doc = readDocument(text)
   const fields = editableFields(doc)
   const name = key.split("/").at(-1) ?? key
   const kind = key.split("/").at(-2)
@@ -72,7 +72,7 @@ function editor(
     change,
     text,
     original,
-    baseDoc: parseDocument(original),
+    baseDoc: readDocument(original),
     pins,
     pin,
   }
@@ -432,7 +432,7 @@ function PatchMode({
           onChange={(value) => {
             if (problem) return
             if (value === "patch") {
-              setPatch(stringify(operations(active.original, active.text, active.pins)))
+              setPatch(writeYaml(operations(active.original, active.text, active.pins)))
             } else onYaml()
           }}
         />
