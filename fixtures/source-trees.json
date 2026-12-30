@@ -341,6 +341,7 @@
         "README.md": ""
       },
       "archive": [
+        ".dockerignore",
         "package.json",
         "util/",
         "util/docker/",
@@ -448,6 +449,56 @@
         "[ab",
         "b",
         "c"
+      ]
+    },
+    {
+      "about": "dockerignore: the build still gets its Dockerfile and `.dockerignore`",
+      "files": {
+        ".dockerignore": "Dockerfile\n.dockerignore\n*.md\n",
+        "Dockerfile": "FROM scratch\n",
+        "a.md": "",
+        "app.js": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "Dockerfile",
+        "app.js"
+      ]
+    },
+    {
+      "about": "dockerignore: a Dockerfile of another name or in a folder that is left out goes up, with its own ignore file",
+      "files": {
+        ".dockerignore": "**/Dockerfile*\n**/.dockerignore\ndocker\n*.Dockerfile\n",
+        "api.Dockerfile": "",
+        "apps/web/.dockerignore": "",
+        "apps/web/Dockerfile": "",
+        "docker/Dockerfile.prod": "",
+        "docker/Dockerfile.prod.dockerignore": "",
+        "docker/run.sh": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "api.Dockerfile",
+        "apps/",
+        "apps/web/",
+        "apps/web/.dockerignore",
+        "apps/web/Dockerfile",
+        "docker/",
+        "docker/Dockerfile.prod",
+        "docker/Dockerfile.prod.dockerignore"
+      ]
+    },
+    {
+      "about": "gitignore: leaves out a Dockerfile as any other file",
+      "files": {
+        ".gitignore": "Dockerfile.local\ntmp/\n",
+        "Dockerfile": "",
+        "Dockerfile.local": "",
+        "tmp/Dockerfile": ""
+      },
+      "archive": [
+        ".gitignore",
+        "Dockerfile"
       ]
     }
   ]

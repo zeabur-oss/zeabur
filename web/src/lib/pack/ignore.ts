@@ -67,6 +67,12 @@ function dockerRules(text: string): DockerRule[] {
   })
 }
 
+/** What the build may read itself, wherever its settings say: a Dockerfile, the
+ * `Dockerfile.dockerignore` beside it, or the `.dockerignore` of the folder to build. As with
+ * `docker build`, a `.dockerignore` does not leave these out. */
+const buildReads = (path: string) =>
+  /(?:^|\/)\.dockerignore$/.test(path) || /dockerfile[^/]*$/i.test(path)
+
 export function excluder(files: readonly IgnoreFile[]) {
   const git = new Map<string, Ignore>()
   let docker: DockerRule[] = []
@@ -112,11 +118,17 @@ export function excluder(files: readonly IgnoreFile[]) {
     return out
   }
 
+  const outOfGit = (path: string, directory: boolean): boolean =>
+    path !== "" && (isGit(path) || ignoredByGit(path, directory) || outOfGit(dirname(path), true))
+
   return {
     /** Whether the folder at `path`, or one above it, is left out. */
     folder: folderOut,
     /** Whether the file at `path` is left out. */
-    file: (path: string) => isGit(path) || folderOut(dirname(path)) || decided(path, false),
+    file: (path: string) =>
+      buildReads(path)
+        ? outOfGit(path, false)
+        : isGit(path) || folderOut(dirname(path)) || decided(path, false),
   }
 }
 

@@ -51,13 +51,15 @@ describe("a source tree packs as in zeaburctl up", () => {
 })
 
 describe("pack", () => {
-  test("lists the paths it keeps, so an ignored Dockerfile is not offered", async () => {
+  test("lists the paths it keeps, so only a Dockerfile that goes up is offered", async () => {
     const packed = await pack([
       file("Dockerfile", "FROM scratch"),
-      file(".dockerignore", "Dockerfile\n"),
+      file(".dockerignore", "Dockerfile\nindex.js\n"),
+      file(".gitignore", "old\n"),
+      file("old/Dockerfile", "FROM scratch"),
       file("index.js"),
     ])
-    expect(packed.paths).toEqual([".dockerignore", "index.js"])
+    expect(packed.paths).toEqual(["Dockerfile", ".dockerignore", ".gitignore"])
   })
 
   const UTF16 = new Uint8Array([0xff, 0xfe, 0x73, 0, 0x65, 0, 0x63, 0])

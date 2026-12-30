@@ -8,9 +8,11 @@
 //! cannot bring back something below a folder that is left out. A `.dockerignore` counts only at
 //! the top, as Docker reads it [patternmatcher]: every pattern starts at the top, also covers
 //! what is below a folder it matches, and an exception can bring that back. A path is left out
-//! when either says so. A folder without a file in it is left out, as Git keeps none. A symbolic
-//! link stays when it points to a relative path inside the folder, as the unpack rule requires;
-//! any other, and any file that is neither regular nor a folder, is left out and counted.
+//! when either says so. As with `docker build` [buildfiles], a `.dockerignore` keeps no file from
+//! the build that the build itself reads ([`build_reads`]). A folder without a file in it is left
+//! out, as Git keeps none. A symbolic link stays when it points to a relative path inside the
+//! folder, as the unpack rule requires; any other, and any file that is neither regular nor a
+//! folder, is left out and counted.
 //!
 //! Nothing is packed when an ignore file is there but cannot be read as UTF-8 text, or when an
 //! entry that is not left out cannot be read or has a name that is not UTF-8.
@@ -21,9 +23,14 @@
 //!   ignore," pattern format. <https://git-scm.com/docs/gitignore#_pattern_format>
 //! - [patternmatcher] Moby, `patternmatcher` v0.6.1, `patternmatcher.go` and
 //!   `ignorefile/ignorefile.go`. <https://github.com/moby/patternmatcher/tree/v0.6.1>
+//! - [buildfiles] Docker, `cli` v29.1.3, `TrimBuildFilesFromExcludes` in
+//!   `cli/command/image/build/dockerignore.go`, and `BuildKit` v0.26.3, `ReadEntrypoint` in
+//!   `frontend/dockerui/config.go`.
+//!   <https://github.com/docker/cli/blob/v29.1.3/cli/command/image/build/dockerignore.go>
 //!
 //! [gitignore]: https://git-scm.com/docs/gitignore#_pattern_format
 //! [patternmatcher]: https://github.com/moby/patternmatcher/tree/v0.6.1
+//! [buildfiles]: https://github.com/docker/cli/blob/v29.1.3/cli/command/image/build/dockerignore.go
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -375,7 +382,7 @@ pub(crate) fn pack(root: &Path) -> Result<Packed, PackError> {
         entries: Vec::new(),
         skipped: 0,
     };
-    walk.folder("")?;
+    walk.folder("", false)?;
     let Walk {
         mut entries,
         skipped,
@@ -465,12 +472,23 @@ fn archive(root: &Path, entries: &[(String, Entry)]) -> Result<Vec<u8>, PackErro
 }
 
 impl Walk<'_> {
-    fn folder(&mut self, relative: &str) -> Result<(), PackError> {
+    /// Adds what goes in the archive from the folder `relative`. One that the `.dockerignore`
+    /// leaves `out` is searched for what a rule brings back, as far as it can be read.
+    fn folder(&mut self, relative: &str, out: bool) -> Result<(), PackError> {
         let here = self.root.join(relative);
-        let names: Vec<OsString> = fs::read_dir(&here)
+        let read = fs::read_dir(&here)
             .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect())
-            .map_err(unreadable(relative))?;
-        let own = ignore_file(self.root, &joined(relative, ".gitignore"))?;
+            .map_err(unreadable(relative))
+            .and_then(|names: Vec<OsString>| {
+                Ok((
+                    names,
+                    ignore_file(self.root, &joined(relative, ".gitignore"))?,
+                ))
+            });
+        let (names, own) = match read {
+            Err(_) if out => return Ok(()),
+            read => read?,
+        };
         self.git.push(GitRules {
             base: relative.to_owned(),
             list: own
@@ -485,14 +503,21 @@ impl Walk<'_> {
             }
             let path = joined(relative, &name.to_string_lossy());
             let meta = fs::symlink_metadata(here.join(&name)).map_err(unreadable(&path))?;
-            if self.leaves_out(&path, meta.is_dir()) {
+            if ignored_by_git(&self.git, &path, meta.is_dir()) {
+                continue;
+            }
+            let out = decided(&self.docker, &path, meta.is_dir()).unwrap_or_default();
+            if out && !meta.is_dir() && !build_reads(&path) {
                 continue;
             }
             if name.to_str().is_none() {
+                if out {
+                    continue;
+                }
                 return Err(PackError::Name(path));
             }
             if meta.is_dir() {
-                self.folder(&path)?;
+                self.folder(&path, out)?;
             } else if meta.is_file() {
                 self.entries.push((path, Entry::File { size: meta.len() }));
             } else if meta.is_symlink() {
@@ -509,13 +534,14 @@ impl Walk<'_> {
         self.git.pop();
         Ok(())
     }
+}
 
-    fn leaves_out(&self, path: &str, is_dir: bool) -> bool {
-        // An exception can bring back something below a folder.
-        let enter = is_dir && self.docker.iter().any(|rule| rule.negated);
-        ignored_by_git(&self.git, path, is_dir)
-            || (!enter && decided(&self.docker, path, is_dir).unwrap_or_default())
-    }
+/// Whether the build may read the file at `path` itself, by its name: a Dockerfile, the
+/// `Dockerfile.dockerignore` beside it, or the `.dockerignore` of the folder to build. Which ones
+/// it reads is a setting of the service, so all of them go up.
+fn build_reads(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name == ".dockerignore" || name.to_ascii_lowercase().contains("dockerfile")
 }
 
 /// Whether the link at `path` with a relative `target` points inside the folder. The target
@@ -716,6 +742,13 @@ mod tests {
         let dir = folder(&[(".gitignore", "vendor/\n"), ("vendor/a", "")]);
         fs::write(dir.path().join("vendor/.gitignore"), b"\xff").unwrap();
         assert!(!names(&pack(dir.path()).unwrap()).contains("vendor"));
+    }
+
+    #[test]
+    fn a_folder_the_dockerignore_leaves_out_does_not_stop_the_packing_when_it_cannot_be_read() {
+        let dir = folder(&[(".dockerignore", "data\n"), ("data/a", ""), ("app.js", "")]);
+        fs::write(dir.path().join("data/.gitignore"), b"\xff").unwrap();
+        assert!(!names(&pack(dir.path()).unwrap()).contains("data"));
     }
 
     // The file systems of a Mac refuse such a name.

@@ -24,7 +24,7 @@ description: 将电脑上的文件夹或 .zip 文件交给 Zeabur Builder 构建
 
 打包时：
 
-- 不会上传 `.gitignore` 排除的文件，子文件夹中的 `.gitignore` 仅作用于该文件夹。只读取最上层的 `.dockerignore`，匹配规则从最上层开始计算，与 Docker 一致。`!docs/README.md` 这类例外也可用于已排除的文件夹。
+- 不会上传 `.gitignore` 排除的文件，子文件夹中的 `.gitignore` 仅作用于该文件夹。只读取最上层的 `.dockerignore`，匹配规则从最上层开始计算，与 Docker 一致。构建需要 `.dockerignore` 和文件名包含 `Dockerfile` 的文件，即使它们被列入其中，也会上传。`!docs/README.md` 这类例外也可用于已排除的文件夹。
 - 如果无法读取 `.gitignore`、`.dockerignore` 或要上传的文件，打包会停止并显示文件名。`.gitignore` 和 `.dockerignore` 需要是 UTF-8 文本文件。
 - 不会上传 `.git` 和空文件夹。如果程序需要某个空文件夹，请在里面放一个文件，例如 `.gitkeep`。
 - 浏览器无法读取文件权限，因此会将以 `#!` 开头的文件设为可执行。
