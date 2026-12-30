@@ -1,7 +1,7 @@
-// Uploading a folder to a Build that builds one: ask for an upload token (a plan), wait for Zeabur
-// Builder's answer, send the packed folder to Zeabur, which pushes it to the registry, then name
-// its digest in the Build (a plan). The folder stays in memory until the upload is done, so a page
-// that was left open can try again; nothing is kept once it is closed.
+// Uploading a folder to a Build that builds one: a plan creates a BuildRun, which waits for the
+// folder; once Zeabur Builder has made a place for it, the packed folder goes to Zeabur, which
+// pushes it to the registry, and the run builds it. The folder stays in memory until the upload is
+// done, so a page that was left open can try again; nothing is kept once it is closed.
 import { toast } from "sonner"
 
 import { applyPlan } from "@/model/apply"
@@ -10,12 +10,13 @@ import * as zeabur from "@/api/zeabur"
 import { buildsQuery, refresh, projectChanged } from "@/api/queries"
 import { sendSource } from "@/api/source"
 import type { Translate } from "@/i18n"
+import { listItems } from "@/lib/status"
 import { store } from "@/lib/stores"
 import { turns } from "@/lib/turns"
-import type { Build } from "@/model/builds"
+import { createdRun, runFinished, type BuildRun } from "@/model/builds"
 import type { Unfinished } from "@/model/effects"
 
-export type UploadStage = "token" | "sending" | "naming"
+export type UploadStage = "starting" | "sending"
 
 export type UploadState =
   | { phase: "running"; stage: UploadStage; sent: number; total: number }
@@ -42,60 +43,47 @@ const change = (key: string, state: UploadState, blob?: Blob) =>
 export const useUpload = (project: string, build: string): UploadState | undefined =>
   uploads.useValue()[keyOf(project, build)]?.state
 
-/** A value Zeabur Builder has not been asked with: at most 63 letters and digits. */
-export function newRequest(now = Date.now(), random = Math.random): string {
-  return `u${now.toString(36)}${Math.floor(random() * 36 ** 6)
-    .toString(36)
-    .padStart(6, "0")}`
-}
-
-const TOKEN_WAIT_MS = 90_000
+const PLACE_WAIT_MS = 90_000
 const POLL_MS = 1_000
 
 /**
- * Waits until the Build has answered `request`, or `timeout` ms pass. `read` gives the Build as it
- * is now.
+ * Waits until the run takes its folder, has ended, or `timeout` ms pass, and gives it as it is
+ * then. `read` gives the run as it is now.
  */
-export async function waitForToken(
-  read: () => Promise<Build | undefined>,
-  request: string,
+export async function waitForPlace(
+  read: () => Promise<BuildRun | undefined>,
   {
-    timeout = TOKEN_WAIT_MS,
+    timeout = PLACE_WAIT_MS,
     interval = POLL_MS,
     sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
   } = {},
-): Promise<boolean> {
+): Promise<BuildRun | undefined> {
   for (let waited = 0; waited <= timeout; waited += interval) {
-    if ((await read())?.uploadRequest === request) return true
+    const run = await read()
+    if (run && (run.takesUpload || runFinished(run))) return run
     await sleep(interval)
   }
-  return false
+  return undefined
 }
 
 export interface UploadStart {
   project: string
   build: string
   blob: Blob
-  /** The token request the Build was created with; left out: ask for a token first. */
-  request?: string
+  /** The run that waits for the folder; left out: create one first. */
+  run?: string
   t: Translate
 }
 
 /** Uploads `blob` to `build`; the state is in [`uploads`]. A later upload to the same Build stops
- * this one, which then names no digest and shows nothing more. */
-export async function startUpload({ project, build, blob, request: asked, t }: UploadStart) {
+ * this one, which then shows nothing more. */
+export async function startUpload({ project, build, blob, run: made, t }: UploadStart) {
   const key = keyOf(project, build)
   const total = blob.size
-  let stage: UploadStage = "token"
+  let stage: UploadStage = "starting"
   const start = started.get(key) ?? turns()
   started.set(key, start)
   const current = start()
-  const planAndApply = async (change: Schemas.Change) => {
-    const changes = [change]
-    const plan = await zeabur.planProject(project, { changes })
-    if (!current()) return
-    return applyPlan(project, changes, plan)
-  }
   const show = (state: UploadState, kept?: Blob) => {
     if (current()) change(key, state, kept)
   }
@@ -109,33 +97,27 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
     show({ phase: "failed", stage, problem, unknown }, blob)
     if (unknown) readAgain()
   }
-  const request = asked ?? newRequest()
   try {
     running()
-    if (!asked) {
-      const ending = await planAndApply({ op: "uploadToken", build, request })
-      if (!ending) return
+    let name = made
+    if (!name) {
+      const changes: Schemas.Change[] = [{ op: "upload", build }]
+      const plan = await zeabur.planProject(project, { changes })
+      if (!current()) return
+      const ending = await applyPlan(project, changes, plan)
       if (ending.end !== "done") return failed(ending)
+      name = createdRun(plan)
     }
-    const answered = await waitForToken(async () => {
-      const found = await zeabur.getProjectBuilds(project)
-      return found.builds.find((b) => b.name === build)
-    }, request)
+    if (!name) throw notReady()
+    const run = await waitForPlace(async () => {
+      const { runs } = await zeabur.getProjectBuilds(project)
+      return listItems(runs)?.find((r) => r.name === name)
+    })
     if (!current()) return
-    if (!answered)
-      throw new ApiError(
-        503,
-        localProblem(503, "Zeabur Builder did not answer the request for an upload token."),
-      )
+    if (!run?.takesUpload) throw notReady(run?.message)
     stage = "sending"
     running()
-    const { digest } = await sendSource(project, build, request, blob, running, current)
-    if (!current()) return
-    stage = "naming"
-    running(total)
-    const ending = await planAndApply({ op: "archiveDigest", build, digest, request })
-    if (!ending) return
-    if (ending.end !== "done") return failed(ending)
+    await sendSource(project, name, blob, running, current)
     readAgain()
     if (!current()) return
     show({ phase: "done" })
@@ -144,6 +126,9 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
     show({ phase: "failed", stage, problem: toProblem(error) }, blob)
   }
 }
+
+const notReady = (why?: string | null) =>
+  new ApiError(503, localProblem(503, why ?? "Zeabur Builder did not get ready for the folder."))
 
 /** Tries a failed upload again with the folder still in memory. */
 export function retryUpload(project: string, build: string, t: Translate) {

@@ -80,6 +80,8 @@ name = "demo"
 test = true
 
 [dev-dependencies]
+# The objects of Zeabur Builder's controller, which the demo plays.
+zeabur-builder-api.workspace = true
 proptest.workspace = true
 rcgen.workspace = true
 # Zeabur Catalog's API as files, for the tests and the demo.

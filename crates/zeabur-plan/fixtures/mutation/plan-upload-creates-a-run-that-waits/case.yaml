@@ -1,0 +1,7 @@
+description: "A new folder is a BuildRun without a revision, which waits for the folder."
+operation: mutation.plan
+params:
+  now: '2026-10-23T08:00:00Z'
+  request:
+    changes:
+      - {op: upload, build: site}

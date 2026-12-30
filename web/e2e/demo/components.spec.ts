@@ -140,6 +140,38 @@ test("install starts at once with the chosen values and goes on when the drawer 
   )
 })
 
+test("an install that goes on in a new page keeps the values of the steps to come", async ({
+  page,
+}) => {
+  let operatorReady = false
+  const { drawer, applied } = await openLogs(page, (plan) => {
+    const [operator, ...rest] = plan.steps
+    if (!operator || applied.length === 0) return plan
+    if (operatorReady) return withLast(plan, { state: "pending" })
+    return {
+      ...plan,
+      next: undefined,
+      progress: { ...plan.progress, ...lastState.waiting, step: operator.id },
+      steps: [{ ...operator, state: "waiting" }, ...rest],
+    }
+  })
+  const retention = drawer.getByRole("combobox", { name: "Keep logs for" })
+  await retention.click()
+  await page.getByRole("option", { name: "30 days" }).click()
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect(drawer.getByRole("status")).toContainText("You can close this")
+
+  page.on("dialog", (dialog) => void dialog.accept())
+  operatorReady = true
+  await page.reload()
+  await page.getByRole("button", { name: "VictoriaLogs" }).click()
+  await expect(retention).toContainText("30 days")
+  const before = applied.length
+  await drawer.getByRole("button", { name: /^(Install|Continue)$/ }).click()
+  await expect.poll(() => applied.length).toBeGreaterThan(before)
+  expect(JSON.stringify(applied.at(-1)?.postDataJSON())).toContain('"30d"')
+})
+
 test("leaving a stored Secret blank sends no replacement", async ({ page }) => {
   const component = "victoria-logs"
   const key = "logs/auth/token"

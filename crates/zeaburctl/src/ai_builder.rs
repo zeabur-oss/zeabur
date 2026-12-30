@@ -255,21 +255,6 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
             read.base_url.as_deref().unwrap_or_default(),
             read.sign_in.as_deref().unwrap_or_default()
         ));
-        if !agent
-            .conditions
-            .iter()
-            .any(|condition| condition.type_ == "Ready")
-        {
-            lines.push(text(lang, "Checking…", "正在檢查…", "正在检查…").to_owned());
-        }
-        for c in &agent.conditions {
-            lines.push(format!(
-                "{}  {}  {}",
-                c.type_,
-                c.status,
-                c.reason.as_deref().unwrap_or_default()
-            ));
-        }
     } else {
         lines.push(
             text(

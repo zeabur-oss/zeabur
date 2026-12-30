@@ -3664,6 +3664,7 @@ dependencies = [
  "xmlparser",
  "zeabur-api",
  "zeabur-apply",
+ "zeabur-builder-api",
  "zeabur-catalog",
  "zeabur-catalog-engine",
  "zeabur-core",
@@ -3732,7 +3733,7 @@ dependencies = [
 [[package]]
 name = "zeabur-builder-api"
 version = "0.4.1"
-source = "git+https://github.com/zeabur-oss/builder?tag=v0.4.1#c31f02e34140ece9bb43abd50ba44653421d367f"
+source = "git+https://github.com/zeabur-oss/builder?rev=ce792e531c390c42a94b826a39d5801a2cea4f66#ce792e531c390c42a94b826a39d5801a2cea4f66"
 dependencies = [
  "jiff 0.2.46",
  "k8s-openapi",
@@ -4126,6 +4127,7 @@ dependencies = [
  "tokio",
  "tower",
  "zeabur-api",
+ "zeabur-builder-api",
  "zeabur-catalog",
  "zeabur-core",
  "zeabur-http",

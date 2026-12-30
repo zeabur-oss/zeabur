@@ -169,7 +169,6 @@ pub(crate) fn changes_for(
             context_dir,
             dockerfile,
             env,
-            fresh_plan: None,
             method: None,
         }));
     }

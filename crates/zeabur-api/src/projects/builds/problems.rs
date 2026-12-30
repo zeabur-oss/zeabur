@@ -293,7 +293,7 @@ mod tests {
         let service = checkout("", LONG_AGO);
         let run = |extra: Value| -> zeabur_builder::ZeaburBuilderRun {
             let mut value = json!({"name": "checkout-1", "build": "checkout", "phase": "Failed",
-                "tags": []});
+                "tags": [], "takesUpload": false});
             if let (Some(fields), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
                 fields.extend(extra.clone());
             }

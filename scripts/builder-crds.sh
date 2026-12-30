@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the CRDs of the Zeabur Builder release in xtask/pins/zeabur-builder to
+# Copies the CRDs of the Zeabur Builder release or commit in xtask/pins/zeabur-builder to
 # crates/zeabur-plan/tests/zeabur-builder-crds.yaml, which the Build that Zeabur plans is checked
 # against (crates/zeabur-plan/tests/built_service.rs). Run it after moving the pin.
 set -euo pipefail

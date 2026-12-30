@@ -75,9 +75,6 @@ pub enum RejectedCredentials {
     Token,
 }
 
-/// How long a request to build again may wait for its run.
-const REBUILD_WINDOW: SignedDuration = SignedDuration::from_mins(2);
-
 /// Whether `run` came to an end.
 fn finished(run: &ZeaburBuilderRun) -> bool {
     matches!(
@@ -180,7 +177,11 @@ impl ProjectBuild {
 }
 
 fn judged(mut build: ZeaburBuilderBuild, runs: Option<&[ZeaburBuilderRun]>) -> ProjectBuild {
-    let newest = runs.and_then(|runs| runs.iter().find(|r| r.build == build.name));
+    // A folder that never arrived built nothing, so the run before it still counts.
+    let counts = |r: &ZeaburBuilderRun| !(build.archive && finished(r) && r.revision.is_none());
+    let newest = runs.and_then(|runs| runs.iter().find(|r| r.build == build.name && counts(r)));
+    // The Build names the folder a little later than its run.
+    build.awaiting_upload &= newest.is_none_or(|r| r.revision.is_none());
     build.problem = runs.and_then(|_| problem_of(&build, newest));
     let reason = build.problem.as_ref().and_then(|p| p.reason.as_deref());
     ProjectBuild {
@@ -278,10 +279,9 @@ fn built_image<'a>(
     failed.then_some(selected)
 }
 
-/// Whether a build is under way or about to be at `now`: a run not finished, a `Build` with no
-/// image, run or problem yet, or a request to build again, at most [`REBUILD_WINDOW`] old, that no
-/// run has answered yet.
-fn building(builds: &[ProjectBuild], runs: &[ZeaburBuilderRun], now: Timestamp) -> bool {
+/// Whether a build is under way or about to be: a run not finished, or a `Build` with no image, run
+/// or problem yet. A build that waits for its folder is neither.
+fn building(builds: &[ProjectBuild], runs: &[ZeaburBuilderRun]) -> bool {
     builds.iter().any(|selected| {
         let build = &selected.build;
         if build.awaiting_upload {
@@ -294,20 +294,7 @@ fn building(builds: &[ProjectBuild], runs: &[ZeaburBuilderRun], now: Timestamp) 
         if build.suspended {
             return false;
         }
-        if build.latest_image.is_none() && build.problem.is_none() && newest.is_none() {
-            return true;
-        }
-        let Some(asked) = build
-            .rebuild_requested
-            .as_deref()
-            .and_then(|t| t.parse::<Timestamp>().ok())
-        else {
-            return false;
-        };
-        now.duration_since(asked) <= REBUILD_WINDOW
-            && newest
-                .and_then(|r| r.created_at)
-                .is_none_or(|created| created < asked)
+        build.latest_image.is_none() && build.problem.is_none() && newest.is_none()
     })
 }
 
@@ -336,8 +323,7 @@ pub struct ProjectBuilds {
     /// A build is under way or about to be, so a client polls sooner.
     pub building: bool,
     /// The `agent` builder, whose model writes a Dockerfile: none when the cluster does not have
-    /// it or the person cannot read `ClusterBuilder`s. A service can build with it only while it
-    /// is ready.
+    /// it or the person cannot read `ClusterBuilder`s.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<zeabur_builder::AgentBuilder>,
     /// Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none.
@@ -489,7 +475,7 @@ pub(crate) async fn apply_build_status(
         return failed(Some(status));
     }
     BuildStatus {
-        moving: building(&builds, runs, now)
+        moving: building(&builds, runs)
             || builds
                 .iter()
                 .filter_map(|b| b.run(runs))
@@ -680,9 +666,7 @@ async fn read(
         Ok(builds) => (builds, None),
         Err(error) => (Vec::new(), Some(error)),
     };
-    let building = runs
-        .as_ref()
-        .is_ok_and(|(_, runs)| building(&builds, runs, now));
+    let building = runs.as_ref().is_ok_and(|(_, runs)| building(&builds, runs));
     let daemon = match &runs {
         Ok((objects, _)) => buildkitd(cluster, objects).await,
         Err(_) => None,
@@ -790,7 +774,7 @@ mod tests {
     fn run(phase: Option<&str>, reason: Option<&str>, created: Option<&str>) -> ProjectBuildRun {
         let run: ZeaburBuilderRun = serde_json::from_value(json!({
             "name": "web-1", "build": "web", "phase": phase, "reason": reason,
-            "createdAt": created, "tags": [],
+            "createdAt": created, "tags": [], "takesUpload": false,
         }))
         .unwrap();
         ProjectBuildRun {
@@ -863,8 +847,7 @@ mod tests {
     }
 
     #[test]
-    fn building_covers_runs_new_builds_and_fresh_rebuild_requests() {
-        let now: Timestamp = "2026-10-23T08:01:00Z".parse().unwrap();
+    fn building_covers_runs_and_builds_without_an_image() {
         let building = |builds: &[ZeaburBuilderBuild], runs: &[ProjectBuildRun]| {
             let runs: Vec<_> = runs.iter().map(|r| r.run.clone()).collect();
             let builds: Vec<_> = builds
@@ -872,7 +855,7 @@ mod tests {
                 .cloned()
                 .map(|b| judged(b, Some(&runs)))
                 .collect();
-            building(&builds, &runs, now)
+            building(&builds, &runs)
         };
         let built = |extra: &Value| vec![build(extra)];
         let done = run(Some("Succeeded"), None, Some("2026-10-23T07:00:00Z"));
@@ -880,23 +863,28 @@ mod tests {
         assert!(!building(&built(&image), std::slice::from_ref(&done)));
         assert!(building(&built(&image), &[run(None, None, None)]));
         assert!(building(&built(&json!({})), &[]));
-        let suspended = built(&json!({"suspended":true,"rebuildRequested":"2026-10-23T08:00:30Z"}));
+        let suspended = built(&json!({"suspended": true}));
         assert!(!building(&suspended, &[]));
         assert!(!building(&suspended, std::slice::from_ref(&done)));
         assert!(building(&suspended, &[run(None, None, None)]));
         let failing = json!({"problem": problem("RefNotFound")});
         assert!(!building(&built(&failing), &[]));
-        let asked = |at: &str| {
-            let mut extra = image.clone();
-            extra["rebuildRequested"] = json!(at);
-            built(&extra)
-        };
-        let fresh = asked("2026-10-23T08:00:30Z");
-        assert!(building(&fresh, std::slice::from_ref(&done)));
-        let stale = asked("2026-10-23T07:30:00Z");
-        assert!(!building(&stale, std::slice::from_ref(&done)));
-        let answered = run(Some("Succeeded"), None, Some("2026-10-23T08:00:40Z"));
-        assert!(!building(&fresh, &[answered]));
+    }
+
+    /// A folder that never arrived is no failed build, and one that did ends the wait.
+    #[test]
+    fn an_upload_that_never_arrived_leaves_the_build_as_it_was() {
+        let archive = build(&json!({"archive": true, "awaitingUpload": true}));
+        let mut never = run(Some("Failed"), Some("SourceFailed"), None).run;
+        never.revision = None;
+        let judged_as = judged(archive.clone(), Some(std::slice::from_ref(&never)));
+        assert_eq!(judged_as.build.problem, None);
+        assert_eq!(judged_as.current_run, None);
+        assert!(judged_as.build.awaiting_upload);
+        never.revision = Some("sha256:00".to_owned());
+        let judged_as = judged(archive, Some(&[never]));
+        assert!(judged_as.build.problem.is_some());
+        assert!(!judged_as.build.awaiting_upload);
     }
 
     #[test]

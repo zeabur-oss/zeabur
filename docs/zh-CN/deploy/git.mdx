@@ -165,7 +165,7 @@ Zeabur Builder 每分钟检查一次分支。有新提交时，Builder 会构建
 
 每次构建的详细信息中，**Dockerfile 与分析结果** 显示 Dockerfile 是否由 AI 写出、找到的语言和端口、应用程序读取的变量，以及用掉的模型 token。Zeabur 开源版只显示 token 数，不换算费用，费用请按服务商的价格计算。AI 没有写出 Dockerfile 时，这里会说明原因和需要修改的内容，例如根目录。
 
-想让每次构建都重写 Dockerfile，例如应用程序的目录结构变了，就开启**每次构建都重新规划**，然后检查并应用。开启后每次构建都会用到 token；关闭则沿用已保存的 Dockerfile。
+应用程序的目录结构变了，想重写 Dockerfile 时，在**部署记录**标签页点击**重新构建**旁的**更多构建操作**，选择**不使用缓存重新构建**。这次构建会用到 token，之后的构建沿用新的 Dockerfile。
 
 ## 用 kubectl 完成相同操作
 
@@ -314,10 +314,24 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 
 | 界面操作 | kubectl |
 | --- | --- |
-| **重新构建** | `kubectl -n shop annotate build web --overwrite builder.zeabur.com/rebuild="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` |
 | 关闭**新构建完成后自动部署** | `kubectl -n shop annotate deployment web keel.sh/policy-` |
 | 开启**新构建完成后自动部署** | `kubectl -n shop annotate deployment web keel.sh/policy=force` |
-| **部署最新镜像** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
+| **部署最新镜像** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.lastSuccessfulRun.image}')"` |
+
+**重新构建**会创建一个 BuildRun，使用分支最新的提交构建：
+
+```sh
+kubectl -n shop create -f - <<'EOF'
+apiVersion: builder.zeabur.com/v1alpha1
+kind: BuildRun
+metadata:
+  generateName: web-
+spec:
+  buildRef: web
+EOF
+```
+
+不想使用缓存时，在 `spec` 下加上 `cachePolicy: Ignore`。如果构建方式是**用 AI 写 Dockerfile**，这样也会重写 Dockerfile。
 
 移除 Zeabur 开源版后，Zeabur Builder 和 Keel 仍会继续构建和部署，这两个组件不依赖 Zeabur 开源版。
 

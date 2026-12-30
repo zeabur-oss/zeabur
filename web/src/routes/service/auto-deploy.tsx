@@ -1,5 +1,4 @@
-// What happens after a push or an upload: whether a new build goes live, and whether the agent plans
-// again.
+// What happens after a push or an upload: whether a new build goes live.
 import { useQuery } from "@tanstack/react-query"
 
 import { capabilitiesQuery } from "@/api/queries"
@@ -13,41 +12,30 @@ import { missingKeel } from "@/model/git-service"
 import { isTask, type Service } from "@/model/service"
 
 interface Props {
+  service: Service
   build: Build
   /** The Build's name, when the service has several. */
   name?: string
+  keelWebhook: string
 }
 
-export function BuildSwitches({
-  service,
-  keelWebhook,
+/** The switch that deploys each new build. */
+export function AutoDeploy({
   managed,
   ...props
 }: Props & {
-  service: Service
-  keelWebhook: string
   /** Whether the workload cannot be changed here. */
   managed: boolean
 }) {
+  if (isTask(props.service.kind)) return null
   return (
-    <>
-      {isTask(service.kind) ? null : (
-        // It writes the workload; the plan's switch writes the Build, which is an object of its own.
-        <ReadOnlySettings value={managed}>
-          <AutoUpdate service={service} keelWebhook={keelWebhook} {...props} />
-        </ReadOnlySettings>
-      )}
-      {props.build.builder === "agent" ? <FreshPlan service={service} {...props} /> : null}
-    </>
+    <ReadOnlySettings value={managed}>
+      <AutoUpdate {...props} />
+    </ReadOnlySettings>
   )
 }
 
-function AutoUpdate({
-  service,
-  build,
-  name,
-  keelWebhook,
-}: Props & { service: Service; keelWebhook: string }) {
+function AutoUpdate({ service, build, name, keelWebhook }: Props) {
   const t = useT()
   const capabilities = useQuery({ ...capabilitiesQuery, retry: false })
   const missing = missingKeel(capabilities.data?.items)
@@ -90,32 +78,5 @@ function AutoUpdate({
         />
       ) : null}
     </>
-  )
-}
-
-/** The switch that makes every build plan again. */
-function FreshPlan({ service, build, name }: Props & { service: Service }) {
-  const t = useT()
-  const { before, value: fresh, set, applied } = useEdit(!!build.freshPlan)
-  useHold(
-    `fresh-plan:${build.name}`,
-    fresh === before
-      ? undefined
-      : {
-          changes: [{ op: "buildOptions", build: build.name, freshPlan: fresh }],
-          part: "build",
-          said: [saidSwitch(t, t("builds.agent.fresh"), fresh)],
-          scope: { ops: ["buildOptions"], workload: { kind: service.kind, name: service.name } },
-          applied,
-        },
-  )
-  return (
-    <SettingSwitch
-      label={t("builds.agent.fresh")}
-      container={name}
-      hint={t("builds.agent.freshHint")}
-      checked={fresh}
-      onChange={set}
-    />
   )
 }

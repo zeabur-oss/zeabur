@@ -19,6 +19,8 @@ import {
   pathsOf,
   setInput,
   valueIn,
+  withInputs,
+  withLayer,
   withValue,
 } from "@/model/component-settings"
 import {
@@ -43,17 +45,6 @@ type InputsProps = {
   onChange: (values: Values) => void
 }
 
-const withLayer = (values: Values, release: Schemas.ComponentRelease, layer: unknown): Values => ({
-  ...values,
-  [release.component]: {
-    ...values[release.component],
-    releases: {
-      ...values[release.component]?.releases,
-      [release.release]: layer as Record<string, unknown>,
-    },
-  },
-})
-
 /** Carry only edits made since the drawer opened onto the latest settings. */
 export function keepEdits(base: Fields, draft: Values, current: Fields): Values {
   let kept = draft
@@ -63,17 +54,9 @@ export function keepEdits(base: Fields, draft: Values, current: Fields): Values 
       (r) => r.component === release.component && r.release === release.release,
     )
     if (!now || !isLayer(given)) continue
-    let patched = now.layer
-    // Replay the whole input, including literal patches that already matched the base.
-    for (const input of base.forms[release.component]?.inputs ?? []) {
-      if (!release.patches[input.name]) continue
-      const { text, mixed } = fieldOf([release], draft, input)
-      if (!mixed && text !== fieldOf([release], {}, input).text)
-        patched = setInput(now, patched, input, text)
-    }
     const layer = differences(release.layer, given).reduce(
       (next, path) => withValue(next, path, valueIn(given, path)),
-      patched,
+      withInputs(base, draft, release, now),
     )
     kept = withLayer(kept, release, layer)
   }

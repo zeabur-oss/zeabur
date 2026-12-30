@@ -52,7 +52,7 @@ kubectl get configmap zeabur-info --namespace kube-public --context prod -o json
 | 服务 | Deployment 或 StatefulSet，以及为它创建的所有对象，都带有 `zeabur.com/service=<service>` 标签 |
 | 域名 | 项目中的 `Ingress`，选择了 Gateway 时是 `HTTPRoute` |
 | 服务的构建配置 | 与服务同名的 `Build`（`builds.builder.zeabur.com`） |
-| 一次构建 | 一个 `BuildRun`（`buildruns.builder.zeabur.com`）。`Build` 的 `.status.lastBuildRunRef` 记录最新的名称 |
+| 一次构建 | 一个 `BuildRun`（`buildruns.builder.zeabur.com`）。`Build` 的 `.status.lastRun.name` 记录最新的名称 |
 
 ```sh
 kubectl get namespaces --selector zeabur.com/project=true --context prod
@@ -67,13 +67,13 @@ kubectl get all --selector zeabur.com/service=site --namespace shop --context pr
 跟踪 Git 分支的 `Build` 大约每分钟检查一次分支；由 GitHub App 通知新提交时，每 10 分钟检查一次。推送后，先等本次提交对应的构建开始，再等它结束。用 `git rev-parse HEAD` 查看提交号：
 
 ```sh
-kubectl wait build/site --for=jsonpath='{.status.lastRunRevision}'=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b --namespace shop --context prod --timeout=5m
-kubectl get build site --namespace shop --context prod -o jsonpath='{.status.lastBuildRunRef}'
+kubectl wait build/site --for=jsonpath='{.status.lastRun.revision}'=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b --namespace shop --context prod --timeout=5m
+kubectl get build site --namespace shop --context prod -o jsonpath='{.status.lastRun.name}'
 kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --namespace shop --context prod --timeout=30m
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`zeaburctl up --output json` 会输出用于构建已上传文件夹的 `BuildRun`。上传完成后，从第三条命令开始运行。`buildRun` 为 `null`，表示命令在 60 秒内没找到对应的构建。从第一条命令开始，把提交的 SHA 换成 JSON 输出中的 `digest`。
+`zeaburctl up --output json` 会输出用于构建已上传文件夹的 `BuildRun`。上传完成后，从第三条命令开始运行。
 
 `.status.phase` 的值为 `Succeeded`、`Failed` 或 `Cancelled`。构建失败时，先看哪个步骤出错，再查看构建副本的日志。副本大约保留十分钟：
 

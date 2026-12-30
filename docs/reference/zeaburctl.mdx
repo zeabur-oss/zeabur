@@ -201,19 +201,19 @@ The command sends a `tar.gz` archive. It keeps executable permissions, and symbo
 
 The upload has three steps, in order:
 
-1. Request an upload token from the Build. This is a change plan that the command applies directly.
-2. Push the archive to the registry from your computer.
-3. Write the digest to the Build to start the build. This is also a change plan that the command applies directly.
+1. Create a `BuildRun` for the service. This is a change plan that the command applies directly. For a new service, the same plan creates the service.
+2. Wait up to 60 seconds until Zeabur Builder is ready for the archive.
+3. Push the archive to the registry from your computer. Zeabur Builder then builds it.
 
-These are the same change plans the web interface uses. Running the command confirms that you want to apply them; the command doesn't ask again. When creating a new service, the service creation plan already includes the upload token request.
+The plan is the same as in the web interface. Running the command confirms that you want to apply it; the command doesn't ask again.
 
-The command then waits up to 60 seconds for the BuildRun that builds this digest, and names it. If you uploaded the same folder before, that is the earlier run. The command doesn't wait for the build to finish. With `--output json`, it prints one JSON object on stdout:
+The command doesn't wait for the build to finish. With `--output json`, it prints one JSON object on stdout:
 
 ```json
-{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
+{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-manual-1230130407", "namespace": "shop"}}
 ```
 
-`buildRun` is `null` when `up` cannot find such a run within 60 seconds. Follow the build with `kubectl get buildruns.builder.zeabur.com <name> --namespace shop`.
+Follow the build with `kubectl get buildruns.builder.zeabur.com <name> --namespace shop`.
 
 ### Options
 

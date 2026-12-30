@@ -103,13 +103,13 @@ fn read(changes: &[Change], templates: &zeabur_catalog::Catalog) -> Found {
             composed(compose, templates, &mut found);
         } else if let Change::CreateBuiltService(service) = change {
             found.feature(Feature::ServiceCreated(match service.build.source {
-                BuildSource::Upload { .. } => Source::Upload,
+                BuildSource::Upload => Source::Upload,
                 BuildSource::Git { .. } => Source::Git,
             }));
             found.hosts.extend(service.host.clone());
         } else if let Change::SetBuild(set) = change {
             found.feature(Feature::BuildSourceSet(match set.build.source {
-                BuildSource::Upload { .. } => Source::Upload,
+                BuildSource::Upload => Source::Upload,
                 BuildSource::Git { .. } => Source::Git,
             }));
         } else if let Change::CreateImageService(image) = change {

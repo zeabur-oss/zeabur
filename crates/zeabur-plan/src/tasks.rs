@@ -161,6 +161,7 @@ impl<'a> Planner<'a> {
                 format!("CronJob {name} has no uid."),
             ));
         };
+        let job = self.run_name("Job", name);
         let policy = TaskConcurrency::from_kubernetes(
             cron_job
                 .spec
@@ -174,6 +175,8 @@ impl<'a> Planner<'a> {
             .iter()
             .filter(|job| controlled_by(job, &uid) && !finished(job))
             .filter_map(|job| job.metadata.name.clone())
+            // The run that a stopped apply already started is this one.
+            .filter(|active| *active != job)
             .collect();
         match policy {
             TaskConcurrency::Allow => {}
@@ -190,8 +193,8 @@ impl<'a> Planner<'a> {
                 }
             }
             TaskConcurrency::Replace => {
-                for job in &active {
-                    self.delete(&jobs(), job, None)?;
+                for running in &active {
+                    self.delete(&jobs(), running, None)?;
                 }
             }
         }
@@ -205,7 +208,6 @@ impl<'a> Planner<'a> {
             "cronjob.kubernetes.io/instantiate".to_owned(),
             "manual".to_owned(),
         );
-        let job = manual_job_name(name, self.input.now);
         let body = Job {
             metadata: ObjectMeta {
                 name: Some(job.clone()),
@@ -457,12 +459,12 @@ pub(crate) fn finished(job: &Job) -> bool {
         })
 }
 
-/// `<cron job>-manual-<MMDDhhmmss of now>`, kept within the 63 characters of a Job's
-/// `job-name` label.
-fn manual_job_name(cron_job: &str, now: &str) -> String {
+/// `<of>-manual-<MMDDhhmmss of now>`, the name of a run of `of` that a person starts, kept within
+/// the 63 characters of a label.
+pub(crate) fn manual_name(of: &str, now: &str) -> String {
     let digits: String = now.chars().filter(char::is_ascii_digit).collect();
     let stamp = digits.get(4..14).unwrap_or(&digits);
-    let mut base = cron_job.to_owned();
+    let mut base = of.to_owned();
     base.truncate(63 - "-manual-".len() - stamp.len());
     format!("{}-manual-{stamp}", base.trim_end_matches('-'))
 }
@@ -480,11 +482,11 @@ mod tests {
     #[test]
     fn a_manual_run_fits_a_label() {
         assert_eq!(
-            manual_job_name("backup", "2026-10-23T10:15:30Z"),
+            manual_name("backup", "2026-10-23T10:15:30Z"),
             "backup-manual-1023101530"
         );
         let long = "a".repeat(52);
-        assert!(manual_job_name(&long, "2026-10-23T10:15:30Z").len() <= 63);
+        assert!(manual_name(&long, "2026-10-23T10:15:30Z").len() <= 63);
     }
 
     #[test]

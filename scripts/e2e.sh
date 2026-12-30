@@ -169,10 +169,11 @@ kt exec deployment/talker -- true
 kt rollout restart deployment/talker >/dev/null
 wait_for "$project" kubectl -n "$project" rollout status deployment/talker --timeout=180s
 if kubectl get crd builds.builder.zeabur.com >/dev/null 2>&1; then
-  [[ "$(kt auth can-i patch builds.builder.zeabur.com)" == yes ]] ||
+  [[ "$(kt auth can-i create buildruns.builder.zeabur.com)" == yes ]] ||
     { echo "error: the API token may not build again" >&2; exit 1; }
-  for build in $(kubectl -n "$project" get builds.builder.zeabur.com -o name); do
-    kt annotate "$build" --overwrite builder.zeabur.com/rebuild="$(date -u +%Y-%m-%dT%H:%M:%SZ)" >/dev/null
+  for build in $(kubectl -n "$project" get builds.builder.zeabur.com -o jsonpath='{.items[*].metadata.name}'); do
+    jq -n --arg build "$build" '{apiVersion: "builder.zeabur.com/v1alpha1", kind: "BuildRun",
+      metadata: {name: "\($build)-token"}, spec: {buildRef: $build}}' | kt create -f - >/dev/null
   done
 fi
 refused_token=(

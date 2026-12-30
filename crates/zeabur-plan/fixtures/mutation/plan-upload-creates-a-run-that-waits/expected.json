@@ -1,0 +1,19 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "BuildRun",
+        "name": "site-manual-1023080000"
+      },
+      "write": {
+        "type": "create"
+      },
+      "after": {
+        "spec": {
+          "buildRef": "site",
+          "trigger": "manual"
+        }
+      }
+    }
+  ]
+}

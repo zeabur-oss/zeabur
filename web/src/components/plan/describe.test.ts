@@ -893,7 +893,7 @@ group("deploying an uploaded folder", () => {
     {
       op: "createBuiltService",
       name: "site",
-      build: { source: { type: "upload", request: "u1" }, method: "railpack" },
+      build: { source: { type: "upload" }, method: "railpack" },
     },
   ]
 
@@ -916,7 +916,7 @@ group("changing or stopping a service's build", () => {
     expect(
       lines(set({ type: "git", url: "https://github.com/acme/site", access: { type: "public" } })),
     ).toContain("confirm.setBuild(site)")
-    expect(lines(set({ type: "upload", request: "u2" }))).toContain("confirm.setBuildUpload(site)")
+    expect(lines(set({ type: "upload" }))).toContain("confirm.setBuildUpload(site)")
     expect(lines(stop)).toContain("confirm.removeBuild(site)")
     expect(actionOf(t, { changes: stop })).toBe("action.stopBuilding")
   })

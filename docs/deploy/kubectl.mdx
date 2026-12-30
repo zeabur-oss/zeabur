@@ -52,7 +52,7 @@ Every signed-in person can read `zeabur-info`. If it doesn't exist, the cluster 
 | Service | A Deployment or StatefulSet, and every object made for it, with the label `zeabur.com/service=<service>` |
 | Domain | An `Ingress` in the project, or an `HTTPRoute` when you choose a Gateway |
 | A service's build settings | A `Build` (`builds.builder.zeabur.com`) with the service's name |
-| One build | A `BuildRun` (`buildruns.builder.zeabur.com`). The `Build`'s `.status.lastBuildRunRef` names the newest |
+| One build | A `BuildRun` (`buildruns.builder.zeabur.com`). The `Build`'s `.status.lastRun.name` names the newest |
 
 ```sh
 kubectl get namespaces --selector zeabur.com/project=true --context prod
@@ -67,13 +67,13 @@ kubectl get all --selector zeabur.com/service=site --namespace shop --context pr
 A `Build` that follows a Git branch checks it about once a minute, or every 10 minutes when a GitHub App tells it about new commits. After a push, wait until it has a run for your commit (`git rev-parse HEAD`), then wait until that run ends:
 
 ```sh
-kubectl wait build/site --for=jsonpath='{.status.lastRunRevision}'=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b --namespace shop --context prod --timeout=5m
-kubectl get build site --namespace shop --context prod -o jsonpath='{.status.lastBuildRunRef}'
+kubectl wait build/site --for=jsonpath='{.status.lastRun.revision}'=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b --namespace shop --context prod --timeout=5m
+kubectl get build site --namespace shop --context prod -o jsonpath='{.status.lastRun.name}'
 kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --namespace shop --context prod --timeout=30m
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`zeaburctl up --output json` prints the `BuildRun` that builds the uploaded folder, so after an upload, start at the third command. If `buildRun` is `null`, the command couldn't find a matching run within 60 seconds. Start with the first command, replacing the commit SHA with the `digest` from the JSON output.
+`zeaburctl up --output json` prints the `BuildRun` that builds the uploaded folder, so after an upload, start at the third command.
 
 `.status.phase` is `Succeeded`, `Failed` or `Cancelled`. For a failed run, read the step that failed, and the build pod's logs while the pod exists (about ten minutes):
 

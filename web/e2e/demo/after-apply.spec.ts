@@ -366,10 +366,7 @@ test("the folder goes up when its plan is confirmed after the person left the fo
 }) => {
   await canBuild(page)
   const { until, release } = gate()
-  let request = ""
   await page.route(plans, async (route) => {
-    const asked = route.request().postDataJSON() as Schemas.ProjectPlanRequest
-    request = /"request":"(\w+)"/.exec(JSON.stringify(asked))?.[1] ?? request
     const response = await route.fetch()
     const plan = (await response.json()) as Schemas.PlanResponse
     await until
@@ -378,18 +375,10 @@ test("the folder goes up when its plan is confirmed after the person left the fo
       json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
     })
   })
-  // The demo cluster has no Zeabur Builder to answer the request for a token.
-  await page.route("**/api/v1/projects/shop/builds", async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as Schemas.ProjectBuilds
-    const builds = body.builds.map((b) =>
-      b.name === "left" ? { ...b, uploadRequest: request } : b,
-    )
-    await route.fulfill({ response, json: { ...body, builds } })
-  })
   const sent = page.waitForRequest(
     (r) =>
-      r.method() === "POST" && new URL(r.url()).pathname.endsWith("/builds/left/source/uploads"),
+      r.method() === "POST" &&
+      /\/build-runs\/left-manual-\d+\/source\/uploads$/.test(new URL(r.url()).pathname),
   )
 
   await page.goto("/projects/shop/create/upload")

@@ -6,6 +6,9 @@ import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import type { Stopped } from "@/components/plan/stopped"
 
+/** What the page that asked does once `plan` is applied. */
+export type OnApplied = (plan: Pick<Schemas.PlanResponse, "objects">) => void
+
 export interface Open {
   project: string
   ask: PlanAsk
@@ -18,7 +21,7 @@ export interface Open {
   /** The write of that plan whose answer was lost. */
   uncertain?: Schemas.AppliedObject
   /** What the page that asked does once the change is applied, as it was when it asked. */
-  onApplied?: () => void
+  onApplied?: OnApplied
   hooks?: PlanHooks
 }
 

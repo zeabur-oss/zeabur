@@ -460,7 +460,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_rebuild_reads_the_build_and_plans_its_annotation() {
+    async fn a_rebuild_reads_the_build_and_plans_a_run() {
         let cluster = cluster();
         let app = app(&cluster);
         let (status, problem) = post(
@@ -494,11 +494,8 @@ mod tests {
         )
         .await;
         let object = &planned["objects"][0];
-        assert_eq!(object["target"]["kind"], "Build");
-        assert_eq!(
-            object["changes"][0]["path"],
-            "metadata.annotations.builder.zeabur.com/rebuild"
-        );
+        assert_eq!(object["target"]["kind"], "BuildRun");
+        assert_eq!(object["after"]["spec"]["buildRef"], "web");
     }
 
     #[tokio::test]

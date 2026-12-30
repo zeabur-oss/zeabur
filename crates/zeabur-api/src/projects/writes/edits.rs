@@ -114,9 +114,8 @@ pub(super) async fn edited_objects(
 /// The object `change` edits as YAML, deletes or restarts, or the `Build` it is about, when the
 /// plan reads it on its own.
 fn edited<'a>(change: &'a Change, builds: &'a ResourceRef) -> Option<(&'a ResourceRef, &'a str)> {
-    if let Change::Rebuild { build }
-    | Change::UploadToken { build, .. }
-    | Change::ArchiveDigest { build, .. }
+    if let Change::Rebuild { build, .. }
+    | Change::Upload { build }
     | Change::BuildOptions(zeabur_plan::BuildOptionsChange { build, .. })
     | Change::AutoUpdate {
         update: zeabur_plan::Update::NewBuilds { build, .. },
