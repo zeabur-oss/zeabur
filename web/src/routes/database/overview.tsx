@@ -43,11 +43,13 @@ import {
 } from "@/model/databases"
 import type { Event, Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
-import type { DatabaseTab } from "@/routes/search"
-import { Restored } from "@/routes/database/restore"
+import type { DatabaseTab } from "@/lib/page-places"
+import { Restored } from "@/components/database-backup/restore"
+// Moves with the server's verdicts (#566).
+// fallow-ignore-next-line boundary-violation
 import { ProblemRow } from "@/routes/service/notices"
-import { NoticeRow } from "@/routes/service/numbers"
-import { DiskNotice, StoreNumbers } from "@/routes/store/numbers"
+import { NoticeRow } from "@/components/numbers/numbers"
+import { DiskNotice, StoreNumbers } from "@/components/store/numbers"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 

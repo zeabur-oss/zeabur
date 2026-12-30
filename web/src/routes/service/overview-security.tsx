@@ -23,7 +23,7 @@ import { attackReason } from "@/model/crowdsec"
 import { behaviorHealth, sourceState, worstAlert } from "@/model/findings"
 import { sitesOf, type Health, type Network, type Service } from "@/model/service"
 import { countsOf, severityHealth, severityIn, worstOf } from "@/model/vulnerabilities"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 import { useFindings } from "@/routes/service/findings"
 
 export function ServiceSecurity({

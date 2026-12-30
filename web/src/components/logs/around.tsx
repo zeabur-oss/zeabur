@@ -3,8 +3,8 @@ import { Link } from "@tanstack/react-router"
 
 import { useT } from "@/i18n"
 import { around, type AroundRequest } from "@/model/request-log"
-import { useRequestTimes } from "@/routes/service/request-format"
-import { RequestStatus } from "@/routes/service/request-row"
+import { useRequestTimes } from "@/components/logs/request-format"
+import { RequestStatus } from "@/components/logs/request-status"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 

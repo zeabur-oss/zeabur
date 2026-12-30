@@ -12,7 +12,7 @@ import { useT, type Translate } from "@/i18n"
 import { isNotInstalled } from "@/lib/status"
 import { pausingOf } from "@/model/project"
 import { rulesUnread } from "@/model/scaling"
-import { pauseKinds } from "@/routes/project/data"
+import { pauseKinds } from "@/model/refused-places"
 import { GroupRow } from "@/components/group"
 import { Button } from "@zeabur-oss/design-system/components/button"
 

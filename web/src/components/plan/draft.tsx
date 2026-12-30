@@ -12,7 +12,7 @@ import type { Schemas } from "@/api/client"
 import type { PlanAsk } from "@/components/plan/planner"
 import { useT, type Translate } from "@/i18n"
 import { draftable, dropChanges, editCount, leftAfter, mergeChanges, partOf } from "@/model/draft"
-import type { DraftPart } from "@/routes/search"
+import type { DraftPart } from "@/lib/page-places"
 
 /** Which staged changes a form's edits stand in for: these ops, of this workload (and probe). */
 interface Scope {

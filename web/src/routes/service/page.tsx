@@ -42,14 +42,14 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
-import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
+import { inServiceTabs, refusedPlaces } from "@/model/refused-places"
+import { podSearch } from "@/lib/page-places"
 import {
-  podSearch,
   serviceTabs,
   type DraftPart,
   type ServicePlace,
   type ServiceTab as Page,
-} from "@/routes/search"
+} from "@/lib/page-places"
 import { ServiceAddress, ServiceButtons, ServiceSince } from "@/routes/service/bar"
 import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
@@ -63,7 +63,7 @@ import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { VariablesTab } from "@/routes/service/variables"
 import { Logs } from "@/routes/service/views"
-import { StoreShell, type ShellTab } from "@/routes/store/shell"
+import { StoreShell, type ShellTab } from "@/components/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
   overview: InfoIcon,

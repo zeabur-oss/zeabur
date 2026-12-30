@@ -14,10 +14,10 @@ import { isRefusal } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { join, nameOf, parentOf } from "@/api/paths"
 import { named } from "@/lib/named"
-import { useKeeping, type Keeping } from "@/routes/service/kept-file"
+import { useKeeping, type Keeping } from "@/components/pod-files/kept-file"
 import { podRuns, type Pod, type Service } from "@/model/service"
-import { ContainerFiles, SourceEditor } from "@/routes/service/container-document"
-import { containerSource } from "@/routes/service/container-source"
+import { ContainerFiles, SourceEditor } from "@/components/pod-files/container-document"
+import { containerSource } from "@/components/pod-files/container-source"
 import {
   canKeep,
   mountOf,
@@ -28,9 +28,9 @@ import {
   type Files,
   type Mount,
   type Source,
-} from "@/routes/service/file-paths"
-import { DebugOffer, RefusedFiles, Unread } from "@/routes/service/file-states"
-import { ReplicaPicker } from "@/routes/service/replica-picker"
+} from "@/components/pod-files/file-paths"
+import { DebugOffer, RefusedFiles, Unread } from "@/components/pod-files/file-states"
+import { ReplicaPicker } from "@/components/pod-files/replica-picker"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 /** All four are given, so going elsewhere clears the ones left out. */
