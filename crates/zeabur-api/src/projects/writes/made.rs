@@ -14,7 +14,7 @@ use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_modules::Read;
 use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
-use zeabur_modules::seaweedfs::SEAWEEDS;
+use zeabur_modules::seaweedfs::{CREDENTIALS, SEAWEEDS};
 use zeabur_plan::json::meta_of;
 use zeabur_plan::made::{LABELS, MadeReads};
 use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
@@ -77,7 +77,7 @@ async fn listed(
     }
 }
 
-fn plan_resource(read: &Read) -> ResourceRef {
+pub(super) fn plan_resource(read: &Read) -> ResourceRef {
     ResourceRef {
         group: read.group.to_owned(),
         version: read.version.to_owned(),
@@ -92,7 +92,11 @@ fn plan_resource(read: &Read) -> ResourceRef {
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option<Fetched> {
+pub(super) fn fetched(
+    read: &Read,
+    resource: &ResourceRef,
+    object: DynamicObject,
+) -> Option<Fetched> {
     let name = object.metadata.name.clone()?;
     let mut value = serde_json::to_value(object).ok()?;
     let fields = value.as_object_mut()?;
@@ -117,6 +121,7 @@ pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError
         } = change
             && zeabur_plan::workload_of(resource, name).is_none()
             && !titled(resource)
+            && *resource != plan_resource(&CREDENTIALS)
         {
             return Err(ApiError::from(Problem {
                 at: Some(ProblemAt {
@@ -127,7 +132,7 @@ pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError
                 summary: zeabur_model::Message::new("problem.summary.ownedUnsupported"),
                 ..Problem::new(
                     Kind::Refused,
-                    "Only workloads, databases and object stores support `owned`. Leave it out to delete this object.",
+                    "Only workloads, databases, object stores and their access keys support `owned`. Leave it out to delete this object.",
                 )
             }));
         }

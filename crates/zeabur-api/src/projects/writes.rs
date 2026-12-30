@@ -41,6 +41,7 @@ pub(crate) mod releases;
 mod resume;
 pub(crate) mod risk;
 mod secrets;
+mod stores;
 mod template_upgrade;
 pub(crate) mod terminal;
 mod uptime_checks;
@@ -290,6 +291,8 @@ async fn compute_changes(
     let (snapshot, unreadable) = snapshot(objects, read_at);
     refuse_unread_users(request, &unreadable)?;
     let kinds = served_kinds(cluster, request).await?;
+    let expanded = stores::with_parts(cluster, project, request, &snapshot, &unreadable).await?;
+    let request = &*expanded.request;
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
     let gateways = if wanted.gateways {
@@ -307,8 +310,15 @@ async fn compute_changes(
     };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let (mut objects, runs, builds_refused) =
-        edited_objects(cluster, project, request, resume, wanted.builds).await?;
+    let (mut objects, runs, builds_refused) = edited_objects(
+        cluster,
+        project,
+        request,
+        resume,
+        wanted.builds,
+        &expanded.objects,
+    )
+    .await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
     let reclaim_policies =
@@ -356,7 +366,9 @@ async fn compute_changes(
         request,
         resume,
     )
-    .map_err(plan_problem)?;
+    .map_err(|error| expanded.at_asked(plan_problem(error)))?;
+    stores::refuse_taken_secrets(&plan, &snapshot, project)?;
+    plan.warnings.extend(expanded.warnings.iter().cloned());
     let policies: Vec<&str> = deleted(request)
         .filter(|(resource, _)| {
             resource.group == "networking.k8s.io" && resource.resource == "networkpolicies"
@@ -697,7 +709,9 @@ async fn apply_writes(
             &request.resume,
         ))
         .await?;
-        still_deleted(&request.writes, &reviewed(&fresh.plan))?;
+        let fresh = reviewed(&fresh.plan);
+        still_deleted(&request.writes, &fresh)?;
+        stores::refuse_added_parts(&request.writes, &fresh)?;
     }
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;

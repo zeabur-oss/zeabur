@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { answer, noAnswer, unreadDatabases } from "../api"
+import { noAnswer, storesOf, unreadDatabases } from "../api"
 import { expect, test } from "../fixtures"
 
 /** Fails every read of these paths of the API. */
@@ -315,7 +315,7 @@ test("Activity distinguishes unread events from an empty fallback", async ({ pag
 async function partialProject(page: Page, error: Schemas.Status) {
   await page.route("**/api/v1/projects/shop", async (route) => {
     const response = await route.fetch()
-    const project: Schemas.ProjectWithDatabases = await response.json()
+    const project: Schemas.ProjectWithStores = await response.json()
     project.errors.push(error)
     if (error.details?.kind === "cronjobs")
       project.services = project.services.filter((s) => s.kind !== "CronJob")
@@ -375,7 +375,7 @@ test("Restart all and Pause name the missing workload kind", async ({ page }) =>
 
 const refusedDatabases = (page: Page, why: Schemas.Status) => unreadDatabases(page, "shop", why)
 const refusedStores = (page: Page, why: Schemas.Status) =>
-  answer(page, "getProjectObjectStorage", ["shop"], {
+  storesOf(page, "shop", {
     items: [],
     errors: why.code === 404 ? [] : [why],
     module: "seaweedfs-operator",

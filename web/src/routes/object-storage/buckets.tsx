@@ -22,7 +22,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-sys
 export const bucketsUnread = (errors: ObjectStorage["errors"]) =>
   errors?.some(
     (error) =>
-      error.details?.kind === "Bucket" ||
+      ["Bucket", "buckets"].includes(error.details?.kind ?? "") ||
       (error.details?.kind === "Seaweed" && unreadAsWhole([error])),
   )
 

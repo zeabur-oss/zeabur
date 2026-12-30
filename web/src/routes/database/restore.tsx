@@ -1,10 +1,9 @@
 // Restoring a database into a new one, and moving services between the two.
-import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 
 import type { Schemas } from "@/api/client"
-import { databaseReadersQuery } from "@/api/queries"
+import { useReaders } from "@/components/connection"
 import * as zeabur from "@/api/zeabur"
 import { useStoreNames } from "@/components/add/taken"
 import { useTargets } from "@/components/connect"
@@ -274,13 +273,12 @@ function TryAgain({
   )
 }
 
-/** The services that read `database`. The names say it all only when it is `known`. */
-function useReaders(project: string, database: Database) {
-  const { data, isPending, isError } = useQuery(databaseReadersQuery(project, database))
-  const known = !isError && data?.errors.length === 0
+/** The names of the services that use `database`. They say it all only when they are `known`. */
+function useReaderNames(project: string, database: Database) {
+  const { readers, unread, known, loading } = useReaders(project, database)
   return {
-    names: (data?.items ?? []).map((service) => service.name),
-    state: isPending ? "loading" : known ? "known" : "unknown",
+    names: readers.map((reader) => reader.workload.name),
+    state: loading ? "loading" : known && unread.length === 0 ? "known" : "unknown",
   }
 }
 
@@ -312,7 +310,7 @@ function FinishedCopy(props: CopyProps) {
   const from = useDataFrom(copy)
   const over = pointServices(database, copy, targets)
   const back = pointServices(copy, database, targets)
-  const readers = useReaders(project, database)
+  const readers = useReaderNames(project, database)
   const { tone, title, hint } = finished(t, copy)
   if (readers.names.length > 0)
     return (
@@ -519,7 +517,7 @@ function pointLine(
   t: Translate,
   here: Database,
   original: string,
-  { names, state }: ReturnType<typeof useReaders>,
+  { names, state }: ReturnType<typeof useReaderNames>,
   canPoint: boolean,
 ) {
   if (!canSwitchTo(here)) return t("db.restored.waiting", here.name)
@@ -545,7 +543,7 @@ function PointStep({
   const planner = usePlanner(project)
   const gate = useGate(project, "changeServices")
   const changes = pointServices(original, here, useTargets(project))
-  const readers = useReaders(project, original)
+  const readers = useReaderNames(project, original)
   const ready = canSwitchTo(here)
   if (ready && readers.state === "loading") return null
   const plan = () =>

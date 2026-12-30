@@ -364,9 +364,8 @@ async fn open(
         ))
     };
     let iam = seaweedfs::Iam {
-        identities: &[],
-        policies: &[],
         bindings: &bindings,
+        ..seaweedfs::Iam::default()
     };
     let found = stores
         .iter()

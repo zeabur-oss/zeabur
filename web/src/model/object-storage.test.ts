@@ -8,9 +8,7 @@ import {
   keyProblem,
   keyStatements,
   revokedOutside,
-  revokeKey,
   scopedKeys,
-  deleteObjectStorage,
   newObjectStorage,
 } from "@/model/object-storage"
 import { at, engineTemplates, origin } from "@/test/fixtures"
@@ -25,23 +23,6 @@ describe("object storage", () => {
   test("a new store starts with the disk of the catalog's template", () => {
     expect(newObjectStorage(engineTemplates())).toMatchObject({ name: "files", storage: "10Gi" })
     expect(newObjectStorage().storage).toBe("")
-  })
-
-  test("deleting goes through the buckets and IAM objects before the Seaweed", () => {
-    const store = {
-      name: "files",
-      buckets: [{ name: "files-uploads" }],
-      iam: [origin("S3Identity", "files-app"), origin("S3Credentials", "files-app")],
-    }
-    const changes = deleteObjectStorage(store)
-    expect(changes.map((c) => c.op === "delete" && c.resource.resource)).toEqual([
-      "buckets",
-      "s3identities",
-      "s3credentials",
-      "seaweeds",
-    ])
-    // With the service account and the administrator key made for it.
-    expect(changes.at(-1)).toMatchObject({ name: "files", owned: true })
   })
 
   test("bucket names follow the server's bucket rule", () => {
@@ -130,17 +111,6 @@ describe("object storage", () => {
     ],
   ])("a key whose policy has %s is not shown as limited", (_, statements) => {
     expect(keyGrants(statements)).toBeUndefined()
-  })
-
-  test("revoking a key deletes the objects the server names, in its order", () => {
-    const objects = [
-      { kind: "S3Credentials", name: "partner" },
-      { kind: "S3Identity", name: "partner-user" },
-    ]
-    const names = revokeKey({ type: "deletes", objects }).map((c) =>
-      c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
-    )
-    expect(names).toEqual(["s3credentials/partner", "s3identities/partner-user"])
   })
 
   test("objects made outside Zeabur that go with a key are named", () => {

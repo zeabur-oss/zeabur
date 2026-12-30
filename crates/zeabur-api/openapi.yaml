@@ -2589,8 +2589,8 @@ paths:
       tags:
       - projects
       summary: |-
-        A project's services and databases, the resources they use, and how they relate: the project
-        document.
+        A project's services, databases and object stores, the resources they use, and how they relate:
+        the project document.
       operationId: getProject
       parameters:
       - name: project
@@ -2604,7 +2604,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProjectWithDatabases"
+                $ref: "#/components/schemas/ProjectWithStores"
         "403":
           content:
             application/problem+json:
@@ -3603,47 +3603,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/databases/{engine}/{name}/readers":
-    get:
-      tags:
-      - projects
-      summary: The services that read a database, read as the person.
-      operationId: getDatabaseReaders
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: engine
-        in: path
-        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
-        required: true
-        schema:
-          type: string
-      - name: name
-        in: path
-        description: The database
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DatabaseReaders"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/restore/again/plan":
     post:
       tags:
@@ -4412,30 +4371,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/object-storage":
-    get:
-      tags:
-      - projects
-      summary: The object storage of a project, read as the person.
-      operationId: getProjectObjectStorage
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProjectObjectStorage"
-        "403":
           content:
             application/problem+json:
               schema:
@@ -16186,26 +16121,6 @@ components:
           description: |-
             Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
             restore or export them.
-    DatabaseReaders:
-      type: object
-      description: The services that read a database.
-      required:
-      - items
-      - errors
-      properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: "The kinds of workload that could not be read: `items` may miss some of them."
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/WorkloadRef"
-          description: |-
-            Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
-            host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
-            database's operator are left out.
     DatabaseRestoreCause:
       type: string
       description: A reason a restore failed that a person can act on.
@@ -16401,6 +16316,7 @@ components:
       - claims
       - connection
       - pods
+      - readers
       properties:
         apiGroup:
           type: string
@@ -16473,6 +16389,13 @@ components:
         provider:
           type: string
           description: The provider (module id).
+        readers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reader"
+          description: |-
+            The services that use it, whichever tool manages them. The project's `errors` name the
+            kinds of workload that could not be read, so some of them can be missing.
         ready:
           type: integer
           format: int64
@@ -24752,9 +24675,9 @@ components:
             - madeUnlisted
       - type: object
         description: |-
-          These workloads still use the deleted ConfigMap, Secret or claim: their pods that start
-          after it is gone fail to start, and a claim in use stays until no pod uses it
-          [k8s-in-use].
+          These workloads still use the deleted object. Without a ConfigMap or Secret, their pods that
+          start later fail to start. A claim in use stays until no pod uses it [k8s-in-use]. Without
+          an object store or one of its access keys, they lose access to their files at once.
 
           [k8s-in-use]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#storage-object-in-use-protection
         required:
@@ -24774,6 +24697,36 @@ components:
             items:
               $ref: "#/components/schemas/WorkloadRef"
             description: The workloads.
+      - type: object
+        description: |-
+          These could not be read, so the plan can miss services that use the deleted object store or
+          access key, and objects of the store that stay behind.
+        required:
+        - target
+        - resources
+        - type
+        properties:
+          projects:
+            type: array
+            items:
+              type: string
+            description: |-
+              The other projects that the operator writes a deleted key to. Their services are not in
+              the plan.
+          resources:
+            type: array
+            items:
+              type: string
+            description: |-
+              Each kind that could not be listed, as `<plural>.<group>`, and each object that could
+              not be read, as `<kind> <name>`.
+          target:
+            $ref: "#/components/schemas/ObjectName"
+            description: The deleted object.
+          type:
+            type: string
+            enum:
+            - usersUnread
       - type: object
         description: |-
           Deleting the NetworkPolicy opens traffic it held back: these services are no longer
@@ -27276,21 +27229,26 @@ components:
           items:
             $ref: "#/components/schemas/ClaimRestores"
           description: One answer per requested claim.
-    ProjectWithDatabases:
+    ProjectWithStores:
       allOf:
       - $ref: "#/components/schemas/ProjectDocument"
         description: The services, the resources they use and how they relate.
       - type: object
         required:
         - databases
+        - objectStorage
         properties:
           databases:
             $ref: "#/components/schemas/DatabaseList"
             description: The databases that operators run.
+          objectStorage:
+            $ref: "#/components/schemas/ProjectObjectStorage"
+            description: The object stores that an operator runs.
       description: |-
-        A project's document and its databases: the one answer that the pages which list both show.
+        A project's document with its databases and object stores: the one answer that the pages which
+        list them show.
 
-        Databases are a type of their own: a service is built on a workload, and what can be done with
+        They are types of their own: a service is built on a workload, and what can be done with
         one, such as deploying it again, does not apply to a database that an operator runs.
     ProjectWorkloads:
       type: object
@@ -27523,6 +27481,40 @@ components:
       enum:
       - base64url
       - hex
+    Reader:
+      type: object
+      description: A service that uses a database or an object store.
+      required:
+      - workload
+      - parts
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReaderPart"
+          description: |-
+            The variables it uses it with, by container. Empty when it loads a whole Secret, through
+            `envFrom` or a volume, and no variable of its own names the store.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The service.
+    ReaderPart:
+      type: object
+      description: >-
+        The variables of a container that belong to its connection to a database or an
+        object store.
+      required:
+      - container
+      - variables
+      properties:
+        container:
+          type: string
+          description: The container.
+        variables:
+          type: array
+          items:
+            type: string
+          description: The variables, in the order of the container.
     ReadinessReason:
       type: string
       description: |-
@@ -29547,10 +29539,17 @@ components:
           type:
           - string
           - "null"
-          description: The project's Secret that holds the key; absent when it is in another namespace.
+          description: |-
+            The project's Secret that holds the key; absent when it is in another namespace, or
+            when the operator could not make the key.
         secretField:
           type: string
           description: The Secret's key holding the secret access key.
+        secretNamespace:
+          type:
+          - string
+          - "null"
+          description: The project of the Secret, when it is another one.
         user:
           type: string
           description: The IAM user it belongs to.
@@ -29604,6 +29603,21 @@ components:
           - "null"
           format: int64
           description: The bytes stored, as last counted.
+    SeaweedGateway:
+      type: object
+      description: Where the S3 gateway of a store answers.
+      required:
+      - host
+      - port
+      properties:
+        host:
+          type: string
+          description: Its host name, which resolves in the cluster only.
+        port:
+          type: integer
+          format: int32
+          description: The port.
+          minimum: 0
     SeaweedKeyAccess:
       oneOf:
       - type: object
@@ -29705,12 +29719,14 @@ components:
       - members
       - ready
       - iam
+      - gateway
       - httpsOnly
       - keys
       - buckets
       - object
       - pods
       - claims
+      - readers
       properties:
         accessKey:
           oneOf:
@@ -29759,6 +29775,9 @@ components:
           description: |-
             The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
             only what needs it: the connection without a key it may be, a shown list without them.
+        gateway:
+          $ref: "#/components/schemas/SeaweedGateway"
+          description: Where its S3 gateway answers, inside the cluster.
         httpsOnly:
           type: boolean
           description: The gateway requires HTTPS.
@@ -29810,6 +29829,13 @@ components:
         provenance:
           $ref: "#/components/schemas/Provenance"
           description: Which tool manages the object, if any.
+        readers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reader"
+          description: |-
+            The services that use it, whichever tool manages them. The project's `errors` name the
+            kinds of workload that could not be read, so some of them can be missing.
         readiness:
           oneOf:
           - $ref: "#/components/schemas/ObjectReadiness"

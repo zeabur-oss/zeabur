@@ -1,14 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 
-import {
-  databaseBackupsQuery,
-  objectStorageQuery,
-  projectQuery,
-  pace,
-  refreshFollowers,
-  starting,
-} from "@/api/queries"
+import { databaseBackupsQuery, projectQuery, pace, refreshFollowers } from "@/api/queries"
 import { useProjectSummary } from "@/lib/project-name"
 import { usePageVisible } from "@/lib/page-visible"
 
@@ -25,38 +18,29 @@ function Updates({ project }: { project: string }) {
   // Its own page reads it again while a backup or restore runs. Here it only tells of a change: the
   // last answer stays after the person leaves that page.
   const databases = useQuery({ ...databaseBackupsQuery(project), enabled: false }).data
-  // Object stores start before the project has a workload of theirs.
-  const stores = useQuery({
-    ...objectStorageQuery(project),
-    refetchInterval: (query) =>
-      pace(project, query, starting(query.state.data?.items), query.state.data?.errors),
-  }).data
-  const started = starting(stores?.items)
   const document = useQuery({
     ...projectQuery(project),
     select: undefined,
     refetchOnWindowFocus: "always",
     refetchInterval: (query) =>
-      pace(project, query, started || query.state.data?.inProgress, [
+      pace(project, query, query.state.data?.inProgress, [
         ...(query.state.data?.errors ?? []),
         ...(query.state.data?.databases.errors ?? []),
+        ...(query.state.data?.objectStorage.errors ?? []),
       ]),
   }).data
   const visible = usePageVisible()
 
   // Each answer is the same object as long as every read says the same.
-  const last = useRef({ document, databases, stores, visible })
+  const last = useRef({ document, databases, visible })
   useEffect(() => {
     const before = last.current
-    last.current = { document, databases, stores, visible }
+    last.current = { document, databases, visible }
     const back = visible && !before.visible
     if (back || (before.document && before.document !== document))
       void refreshFollowers(project, false)
-    else if (
-      (before.databases && before.databases !== databases) ||
-      (before.stores && before.stores !== stores)
-    )
+    else if (before.databases && before.databases !== databases)
       void refreshFollowers(project, true)
-  }, [project, document, databases, stores, visible])
+  }, [project, document, databases, visible])
   return null
 }

@@ -972,6 +972,12 @@ type WorkloadsWarning = Extract<
   { type: "restartNeeded" | "reloaderRestarts" | "stillUsed" }
 >
 
+const stillUsedSentence: Partial<Record<string, "warn.claimStillMounted" | "warn.storeUsed">> = {
+  PersistentVolumeClaim: "warn.claimStillMounted",
+  Seaweed: "warn.storeUsed",
+  S3Credentials: "warn.storeUsed",
+}
+
 const workloadCodes = new Set<string>(["restartNeeded", "reloaderRestarts", "stillUsed"])
 
 function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
@@ -1126,19 +1132,12 @@ function warningSentence(
         `${kindName(t, warning.owner.kind)} ${warning.owner.name}`,
       )
     case "stillUsed":
-      return warning.target.kind === "PersistentVolumeClaim"
-        ? t(
-            "warn.claimStillMounted",
-            warning.target.name,
-            names(t, warning.workloads),
-            warning.workloads.length,
-          )
-        : t(
-            "warn.stillUsed",
-            warning.target.name,
-            names(t, warning.workloads),
-            warning.workloads.length,
-          )
+      return t(
+        stillUsedSentence[warning.target.kind] ?? "warn.stillUsed",
+        warning.target.name,
+        names(t, warning.workloads),
+        warning.workloads.length,
+      )
     case "networkPolicyRemoved":
       return networkPolicyRemovedSentence(t, warning)
     case "debugContainerStays":
@@ -1251,12 +1250,21 @@ function accessWarning(
         | "routeDeleted"
         | "domainMoved"
         | "madeUnlisted"
+        | "usersUnread"
     }
   >,
 ): string {
   switch (warning.type) {
     case "madeUnlisted":
       return t("warn.madeUnlisted", warning.resources.join(","), warning.label)
+    case "usersUnread":
+      return [
+        warning.resources.length > 0 &&
+          t("warn.usersUnread", warning.target.name, t("common.list", warning.resources)),
+        warning.projects?.length && t("warn.keyElsewhere", t("common.list", warning.projects)),
+      ]
+        .filter(Boolean)
+        .join(t("common.gap"))
     case "commandUnproven":
       return t(`warn.commandUnproven.${warning.reason}`, warning.workload.name)
     case "taskImageCopied":

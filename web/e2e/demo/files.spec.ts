@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { change } from "../api"
 import { expect, filesIdle, test } from "../fixtures"
 
 const web = "/projects/shop/services/Deployment/web"
@@ -741,17 +742,14 @@ test("an unread bucket list does not mean there are no buckets or that the reque
 }) => {
   let partial = false
   let kind = "Bucket"
-  await page.route("**/api/v1/projects/lab/object-storage", async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    const files = body.items.find((item: { name: string }) => item.name === "files")
+  await change(page, "getProject", ["lab"], (project) => {
+    const files = project.objectStorage.items.find(({ name }) => name === "files")
+    if (!files) throw new Error("lab has no store named files")
     files.errors = [
       { code: 422, reason: "Invalid", message: "Could not decode", details: { kind } },
     ]
-    files.buckets = partial
-      ? files.buckets.filter((b: { s3Name: string }) => b.s3Name === "uploads")
-      : []
-    await route.fulfill({ response, json: body })
+    files.buckets = partial ? files.buckets.filter((b) => b.s3Name === "uploads") : []
+    return project
   })
   const unread = "Couldn't read some buckets"
   await page.goto(store)
@@ -768,10 +766,9 @@ test("an unread bucket list does not mean there are no buckets or that the reque
 })
 
 test("a bucket can report its size and its objects independently", async ({ page }) => {
-  await page.route("**/api/v1/projects/lab/object-storage", async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    const files = body.items.find((item: { name: string }) => item.name === "files")
+  await change(page, "getProject", ["lab"], (project) => {
+    const files = project.objectStorage.items.find(({ name }) => name === "files")
+    if (!files) throw new Error("lab has no store named files")
     const bucket = files.buckets[0]
     files.buckets = [{ usedBytes: 1048576 }, { objects: 1 }, { usedBytes: 0, objects: 0 }, {}].map(
       (usage, i) => ({
@@ -783,7 +780,7 @@ test("a bucket can report its size and its objects independently", async ({ page
         ...usage,
       }),
     )
-    await route.fulfill({ response, json: body })
+    return project
   })
   await page.goto(store)
   const buckets = page.getByRole("region", { name: "Buckets", exact: true })

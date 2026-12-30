@@ -11,8 +11,12 @@ export type Target = Pick<Service, "kind" | "name" | "containers">
 /** What a service connects to: a database engine, or S3 object storage. */
 export type ConnectEngine = Engine | "s3"
 /** A database or object store as far as connecting to it goes; also one not created yet. */
-export type Connectable = Pick<DatabaseSummary, "name" | "connection" | "app"> & {
+export type Connectable = Pick<DatabaseSummary, "name" | "app"> & {
   engine: ConnectEngine
+  /** Where it answers. */
+  connection: Pick<Schemas.DatabaseConnection, "host" | "port" | "options" | "usernameKey">
+  /** Its keys could not be read, so there may be one to connect with. */
+  unread?: boolean
   /** S3 bucket names, for object storage. */
   buckets?: string[]
 }
@@ -322,79 +326,9 @@ export function disconnectChange(target: Target, container: string, names: strin
   }
 }
 
-/** What a service reads of one database or store, by the container that has the variables. */
-export interface Reader {
-  service: Service
-  parts: { container: string; names: string[] }[]
-}
-
-/** The Secrets that hold a password or key of a database or store. */
-const secretsOf = ({ app, connection }: Connectable) =>
-  new Set([app?.secretName, connection.secretName].filter(Boolean))
-
-/** Whether a value names the database's own Service, by any of its cluster names. */
-function pointsAt({ connection }: Connectable) {
-  const [service = "", namespace = ""] = connection.host.split(".")
-  const escaped = [service, namespace].map((s) => s.replace(/[^\w-]/g, "\\$&"))
-  const host = new RegExp(
-    `(^|//|[@,])${escaped[0]}(\\.${escaped[1]}(\\.svc(\\.[\\w.-]+)?)?)?:${connection.port}(?!\\d)`,
-  )
-  return (value: string | null | undefined) => service !== "" && host.test(value ?? "")
-}
-
-/** The variables of a container that read the database or store: its Secret, an address of it, a
- * value with either in it, and the region and bucket that go with an S3 key. A database restored
- * from another shares its Secret, so what the address of one of `others` needs is left out. */
-function readsOf(env: Env[], database: Connectable, others: Connectable[]): string[] {
-  const secrets = secretsOf(database)
-  const here = pointsAt(database)
-  const there = others.map(pointsAt)
-  const elsewhere = env.filter((e) => !here(e.value) && there.some((at) => at(e.value)))
-  const kept = new Set(elsewhere.flatMap((e) => [e.name, ...references(e)]))
-  const direct = new Set(
-    env
-      .filter((e) =>
-        e.source.kind === "Secret"
-          ? secrets.has(e.source.name ?? "") && !kept.has(e.name)
-          : here(e.value),
-      )
-      .map((e) => e.name),
-  )
-  const beside = new Set(
-    database.engine === "s3"
-      ? [...direct].flatMap((name) => {
-          const stem = /^(.*)S3_(ENDPOINT|ACCESS_KEY_ID|SECRET_ACCESS_KEY)$/.exec(name)?.[1]
-          return stem === undefined ? [] : [`${stem}S3_REGION`, `${stem}S3_BUCKET`]
-        })
-      : [],
-  )
-  return env
-    .filter(
-      (e) => direct.has(e.name) || beside.has(e.name) || references(e).some((r) => direct.has(r)),
-    )
-    .map((e) => e.name)
-}
-
-/** The services that read a database or store, not one of `others`. Its own workloads are left
- * out. */
-export const readersOf = (
-  services: Service[],
-  database: Connectable,
-  others: Connectable[] = [],
-): Reader[] =>
-  services
-    .filter((s) => !s.dataStore)
-    .map((service) => ({
-      service,
-      parts: service.containers
-        .map((c) => ({ container: c.name, names: readsOf(c.env, database, others) }))
-        .filter(({ names }) => names.length > 0),
-    }))
-    .filter(({ parts }) => parts.length > 0)
-
-/** The plan's changes for disconnecting a reader: its variables removed, the database left. */
-export const disconnectReader = ({ service, parts }: Reader): Change[] =>
-  parts.map(({ container, names }) => disconnectChange(service, container, names))
+/** The plan's changes for disconnecting a service: its variables removed, the database left. */
+export const disconnectReader = (service: Target, { parts }: Schemas.Reader): Change[] =>
+  parts.map(({ container, variables }) => disconnectChange(service, container, variables))
 
 /** What a database the drawer is about to create will be, for connecting services to it. */
 export function pendingDatabase(form: NewDatabase, project: string): Connectable {
@@ -408,8 +342,6 @@ export function pendingDatabase(form: NewDatabase, project: string): Connectable
         connection: {
           host: at(`${name}-rw`),
           port: 5432,
-          secretName: `${name}-app`,
-          passwordKey: "password",
         },
         app: {
           username: "app",
@@ -425,8 +357,6 @@ export function pendingDatabase(form: NewDatabase, project: string): Connectable
         connection: {
           host: at(`${name}-rs0`),
           port: 27017,
-          secretName: `${name}-secrets`,
-          passwordKey: "MONGODB_DATABASE_ADMIN_PASSWORD",
           options: "replicaSet=rs0",
         },
         app: {
@@ -444,9 +374,6 @@ export function pendingDatabase(form: NewDatabase, project: string): Connectable
         connection: {
           host: at(`moco-${name}-primary`),
           port: 3306,
-          username: "app",
-          database: "app",
-          ...user,
         },
         app: { username: "app", database: "app", ...user },
       }
@@ -459,9 +386,6 @@ export function pendingDatabase(form: NewDatabase, project: string): Connectable
         connection: {
           host: at(form.members > 1 ? `${name}-primary` : name),
           port: 3306,
-          username: "app",
-          database: "app",
-          ...user,
         },
         app: { username: "app", database: "app", ...user },
       }
@@ -471,7 +395,7 @@ export function pendingDatabase(form: NewDatabase, project: string): Connectable
       return {
         engine,
         name,
-        connection: { host: at(name), port: 6379, ...user },
+        connection: { host: at(name), port: 6379 },
         app: { username: "default", ...user },
       }
     }

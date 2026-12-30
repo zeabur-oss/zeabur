@@ -11,8 +11,9 @@ use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef, ResumedObject, left
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
 /// The objects `request` edits as YAML or deletes, those that the apply of `resume` was still to
-/// delete, and the project's `Build`s when `with_builds`. The separate `BuildRun` list is
-/// absent when it was not read. The flag distinguishes refusal from an absent Builder.
+/// delete, and the project's `Build`s when `with_builds`. One that is in `listed` is not read
+/// again. The separate `BuildRun` list is absent when it was not read. The flag distinguishes
+/// refusal from an absent Builder.
 ///
 /// A Secret is read with its values hidden ([`zeabur_kube::ResourceRef::is_secret`]): the plan
 /// takes the values from what the person revealed, and never needs them for its other fields.
@@ -24,6 +25,7 @@ pub(super) async fn edited_objects(
     request: &PlanRequest,
     resume: &[ResumedObject],
     with_builds: bool,
+    listed: &[Fetched],
 ) -> Result<(Vec<Fetched>, Option<Vec<Fetched>>, bool), ApiError> {
     let mut runs = None;
     let mut builds_refused = false;
@@ -38,6 +40,13 @@ pub(super) async fn edited_objects(
             .iter()
             .any(|f| f.resource == *resource && f.name == name)
         {
+            continue;
+        }
+        if let Some(found) = listed
+            .iter()
+            .find(|f| f.resource == *resource && f.name == name)
+        {
+            out.push(found.clone());
             continue;
         }
         let kind = if resource.group.is_empty() && resource.resource == "secrets" {

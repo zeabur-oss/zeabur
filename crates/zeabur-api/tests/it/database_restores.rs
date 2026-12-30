@@ -1447,14 +1447,17 @@ pub(crate) mod tests {
         .unwrap()
     }
 
-    async fn readers(cluster: &MemoryCluster) -> (StatusCode, Value) {
-        send(
-            &app(cluster),
-            "GET",
-            "/api/v1/projects/shop/databases/postgresql/pg/readers",
-            None,
+    /// The services that use the database `pg`, from the project's document, and its errors.
+    async fn readers(cluster: &MemoryCluster) -> (Vec<Value>, Value) {
+        let (status, found) = send(&app(cluster), "GET", "/api/v1/projects/shop", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let databases = found["databases"]["items"].as_array().unwrap();
+        let pg = databases.iter().find(|d| d["name"] == "pg").unwrap();
+        let readers = pg["readers"].as_array().unwrap().iter();
+        (
+            readers.map(|r| r["workload"]["name"].clone()).collect(),
+            found["errors"].clone(),
         )
-        .await
     }
 
     #[tokio::test]
@@ -1499,25 +1502,17 @@ pub(crate) mod tests {
                 &import,
             )];
         });
-        let (status, found) = readers(&cluster).await;
-        assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(
-            found,
-            json!({"items": [
-                {"kind": "Deployment", "name": "chart"},
-                {"kind": "Deployment", "name": "imports"},
-                {"kind": "Deployment", "name": "url"}
-            ], "errors": []})
-        );
+        let (found, _) = readers(&cluster).await;
+        assert_eq!(found, ["chart", "imports", "url"]);
 
         cluster.update(|s| {
             s.forbidden_resources.insert("deployments.apps".to_owned());
             s.forbidden_in_namespaces
                 .insert("deployments.apps".to_owned());
         });
-        let (status, refused) = readers(&cluster).await;
-        assert_eq!(status, StatusCode::OK, "{refused}");
-        assert_eq!(refused["items"], json!([]));
-        assert_eq!(refused["errors"][0]["reason"], "Forbidden", "{refused}");
+        let (none, errors) = readers(&cluster).await;
+        assert_eq!(none, Vec::<Value>::new());
+        let errors = errors.as_array().unwrap();
+        assert!(errors.iter().any(|e| e["details"]["kind"] == "deployments"));
     }
 }

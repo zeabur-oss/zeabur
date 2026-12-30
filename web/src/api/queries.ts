@@ -209,11 +209,15 @@ export const projectQuery = (project: string) =>
 export const databasesQuery = (project: string) =>
   queryOptions({ ...projectQuery(project), select: ({ databases }) => databases })
 
+/** A project's object stores, from the same answer. */
+export const objectStorageQuery = (project: string) =>
+  queryOptions({ ...projectQuery(project), select: ({ objectStorage }) => objectStorage })
+
 type Store = Pick<Schemas.Database, "status" | "pods"> &
   Partial<Pick<Schemas.Database, "backups" | "restored">>
 
-/** Whether one of a project's databases or object stores is on its way: it changes, a member that
- * should run is not up, or a backup of it runs. As the server says it of services (`inProgress`). */
+/** Whether one of a project's databases is on its way: it changes, a member that should run is not
+ * up, or a backup of it runs. As the server says it of services (`inProgress`). */
 export const starting = (stores: Store[] = []) =>
   stores.some(
     ({ status, pods, backups, restored }) =>
@@ -233,7 +237,6 @@ const followers = [
   "alerts",
   "backups",
   "builds",
-  "database-readers",
   "events",
   "problems",
   "rollout",
@@ -242,13 +245,12 @@ const followers = [
   "usage",
   "volume-restores",
 ]
-const stores = ["databases", "object-storage"]
 
-/** Reads again, of what a page shows, all that changes with the project's objects. Its databases and
- * object stores are left out when it is they that changed: an answer can differ from the one before
+/** Reads again, of what a page shows, all that changes with the project's objects. The backups of
+ * its databases are left out when it is they that changed: an answer can differ from the one before
  * by its time alone. */
-export const refreshFollowers = (project: string, storesChanged: boolean) => {
-  const names = new Set<unknown>(storesChanged ? followers : [...followers, ...stores])
+export const refreshFollowers = (project: string, databasesChanged: boolean) => {
+  const names = new Set<unknown>(databasesChanged ? followers : [...followers, "databases"])
   return queryClient.invalidateQueries(
     {
       queryKey: ["project", project],
@@ -1061,17 +1063,6 @@ export const databaseBackupsQuery = (project: string) =>
       pace(project, query, starting(query.state.data?.items), query.state.data?.errors),
   })
 
-/** The services that read one database. */
-export const databaseReadersQuery = (
-  project: string,
-  { engine, name }: Pick<Schemas.Database, "engine" | "name">,
-) =>
-  queryOptions({
-    queryKey: ["project", project, "database-readers", engine, name],
-    queryFn: async ({ signal }) =>
-      await zeabur.getDatabaseReaders(project, engine, name, { signal }),
-  })
-
 export const networkPresetsQuery = (project: string, service: string) =>
   queryOptions({
     queryKey: ["project", project, "network-presets", service],
@@ -1341,12 +1332,4 @@ export const terminalAccessQuery = (project: string) =>
     queryKey: ["project", project, "terminal-access"],
     queryFn: async ({ signal }) => await zeabur.getTerminalAccessRequest(project, { signal }),
     staleTime: Infinity,
-  })
-
-export const objectStorageQuery = (project: string) =>
-  queryOptions({
-    queryKey: ["project", project, "object-storage"],
-    queryFn: async ({ signal }) => await zeabur.getProjectObjectStorage(project, { signal }),
-    refetchInterval: (query) =>
-      soon(query, starting(query.state.data?.items), query.state.data?.errors),
   })

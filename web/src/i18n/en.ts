@@ -3195,6 +3195,12 @@ export const en = {
     `Couldn't read the reclaim policy of disk ${claim}. Its files are deleted too unless the policy is Retain. Copy out any files you want to keep.`,
   "warn.stillUsed": (name: string, names: string, count: number) =>
     `${names} still ${count === 1 ? "reads" : "read"} ${name}: new replicas won't start without it.`,
+  "warn.storeUsed": (name: string, names: string, count: number) =>
+    `${names} ${count === 1 ? "uses" : "use"} ${name} and will lose access to the files.`,
+  "warn.usersUnread": (name: string, resources: string) =>
+    `Couldn't read ${resources}, so more services may use ${name}, and some of its objects may stay after deletion. Ask someone who can read them to check first.`,
+  "warn.keyElsewhere": (projects: string) =>
+    `The key is also stored in ${projects}. Check the services there before you delete it.`,
   "warn.claimStillMounted": (name: string, names: string, count: number) =>
     `${names} still ${count === 1 ? "mounts" : "mount"} the disk (${name}): Kubernetes removes it once no replica uses it.`,
   "warn.ingressOpened": (names: string, count: number) =>
@@ -5069,6 +5075,7 @@ export const en = {
   "connect.used": "Services that use it",
   "connect.cannot": "Can't connect a service automatically",
   "connect.viewVariables": "View variables",
+  "connect.wholeSecret": "Gets every value of the connection Secret",
   "connect.s3Variables": (n: number) => plural(n, "S3 variable", "S3 variables"),
   "connection.from": "Connect from",
   "connection.fromCluster": "In the cluster",
@@ -6395,7 +6402,7 @@ export const en = {
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
   "sentence.problem.summary.ownedUnsupported": () =>
-    "Only workloads, databases and object stores support “owned”. Leave it out to delete this object.",
+    "Only workloads, databases, object stores and their access keys support “owned”. Leave it out to delete this object.",
   "sentence.problem.summary.refused": () => "This change wasn't sent to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,

@@ -2385,9 +2385,9 @@ pub enum Warning {
         /// The resources not listed, as `<plural>` or `<plural>.<group>`.
         resources: Vec<String>,
     },
-    /// These workloads still use the deleted ConfigMap, Secret or claim: their pods that start
-    /// after it is gone fail to start, and a claim in use stays until no pod uses it
-    /// [k8s-in-use].
+    /// These workloads still use the deleted object. Without a ConfigMap or Secret, their pods that
+    /// start later fail to start. A claim in use stays until no pod uses it [k8s-in-use]. Without
+    /// an object store or one of its access keys, they lose access to their files at once.
     ///
     /// [k8s-in-use]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#storage-object-in-use-protection
     #[serde(rename_all = "camelCase")]
@@ -2396,6 +2396,20 @@ pub enum Warning {
         target: ObjectName,
         /// The workloads.
         workloads: Vec<WorkloadRef>,
+    },
+    /// These could not be read, so the plan can miss services that use the deleted object store or
+    /// access key, and objects of the store that stay behind.
+    #[serde(rename_all = "camelCase")]
+    UsersUnread {
+        /// The deleted object.
+        target: ObjectName,
+        /// Each kind that could not be listed, as `<plural>.<group>`, and each object that could
+        /// not be read, as `<kind> <name>`.
+        resources: Vec<String>,
+        /// The other projects that the operator writes a deleted key to. Their services are not in
+        /// the plan.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        projects: Vec<String>,
     },
     /// Deleting the NetworkPolicy opens traffic it held back: these services are no longer
     /// isolated, and these connections the project shows become allowed.
