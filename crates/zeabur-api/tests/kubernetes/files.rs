@@ -9,10 +9,12 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::BodyExt as _;
 use kube::api::Api;
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt as _;
+use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt as _;
 use zeabur_api::access::SingleCluster;
 use zeabur_kube::Cluster as _;
@@ -22,6 +24,7 @@ use zeabur_test_support::sandbox::{Sandbox, create};
 use zeabur_test_support::wait::until;
 
 use crate::common::{apply_body, send};
+use crate::terminal::connect;
 use crate::waits::answered;
 
 /// Long enough for a node to pull an image and provision a volume.
@@ -138,15 +141,30 @@ async fn download(app: &Router, base: &str, pairs: &[(&str, &str)]) -> (StatusCo
     raw(app, request).await
 }
 
-async fn upload(app: &Router, base: &str, pairs: &[(&str, &str)], body: &[u8]) -> StatusCode {
-    let request = Request::put(format!("{base}/content?{}", query(pairs)))
-        .header("content-length", body.len())
-        .header("zeabur-request", "1")
-        .body(Body::from(body.to_vec()))
-        .unwrap();
-    let (status, answer) = raw(app, request).await;
-    assert!(status.is_success(), "{}", String::from_utf8_lossy(&answer));
-    status
+async fn upload(app: &Router, base: &str, pairs: &[(&str, &str)], body: &[u8]) {
+    let path = format!("{base}/upload?{}&size={}", query(pairs), body.len());
+    let mut socket = connect(app.clone(), &path).await;
+    for chunk in body.chunks(64 * 1024) {
+        let chunk = Message::binary(chunk.to_vec());
+        socket.send(chunk).await.unwrap();
+    }
+    let end = async {
+        while let Some(message) = socket.next().await {
+            let Message::Text(text) = message.unwrap() else {
+                continue;
+            };
+            let frame: Value = serde_json::from_str(&text).unwrap();
+            match frame["type"].as_str() {
+                Some("received") => {}
+                Some("done") => return,
+                _ => panic!("{frame}"),
+            }
+        }
+        panic!("the upload was cut off");
+    };
+    tokio::time::timeout(WAIT, end)
+        .await
+        .expect("the upload ended in time");
 }
 
 fn names(listing: &Value) -> Vec<String> {

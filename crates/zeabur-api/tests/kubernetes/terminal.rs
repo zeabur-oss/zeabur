@@ -137,7 +137,7 @@ async fn plan_and_apply(app: &Router, project: &str, change: Value) -> (Value, V
     (planned, applied)
 }
 
-type Socket =
+pub(crate) type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn serve(router: Router) -> SocketAddr {
@@ -147,7 +147,7 @@ async fn serve(router: Router) -> SocketAddr {
     address
 }
 
-async fn connect(router: Router, path: &str) -> Socket {
+pub(crate) async fn connect(router: Router, path: &str) -> Socket {
     let address = serve(router).await;
     let mut request = format!("ws://{address}{path}")
         .into_client_request()
