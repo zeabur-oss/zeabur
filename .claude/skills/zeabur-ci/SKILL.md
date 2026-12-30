@@ -43,6 +43,10 @@ write a `grep` script for it. `grep` is for the output of a tool, such as a rend
 
 ## Reading a failure
 
+- `dev-cluster up` ends with the profile, the node, the Helm releases and the image of every
+  pod with its digest: what the job really ran. It prints them after a failed `up` too.
+- `timeout: sending signal TERM` in a cluster job means its script reached the limit in the
+  workflow. The command under way ends, and the script's failure context follows.
 - A failed browser test prints each test's `error-context.md` (the page as Playwright saw it) and
   `kubectl get pods,events -A` in the step "Browser test failure context"; read that before
   guessing. Playwright's line reporter gives the file and line of the assertion.
