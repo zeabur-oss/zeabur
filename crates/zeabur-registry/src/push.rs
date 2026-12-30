@@ -28,24 +28,21 @@
 
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
-use axum::http::{self, HeaderMap, HeaderValue, Method, Request, StatusCode, header};
-use http_body_util::{BodyExt as _, Limited};
+use bytes::Bytes;
+use http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
+use http_body_util::{BodyExt as _, Full, Limited};
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde_json::json;
-use sha2::{Digest as _, Sha256};
 use zeabur_http::{Connector, Reach, Tls, connector, describe};
 
-use crate::settings::Settings;
-
 /// The largest compressed folder, as Zeabur Builder's download allows.
-pub(crate) const MAX_LAYER: u64 = 256 * 1024 * 1024;
+pub const MAX_LAYER: u64 = 256 * 1024 * 1024;
 /// The size of a chunk, unless the registry asks for larger ones.
 const CHUNK: usize = 5 * 1024 * 1024;
 /// The largest chunk, which Zeabur holds in memory.
-pub(crate) const MAX_CHUNK: usize = 16 * 1024 * 1024;
+pub const MAX_CHUNK: usize = 16 * 1024 * 1024;
 
 const ARTIFACT_TYPE: &str = "application/vnd.zeabur.source.v1+tar";
 const LAYER_TYPE: &str = "application/vnd.oci.image.layer.v1.tar+gzip";
@@ -59,10 +56,10 @@ const QUICK: Duration = Duration::from_secs(30);
 const TRANSFER: Duration = Duration::from_mins(5);
 const ANSWER_LIMIT: usize = 64 * 1024;
 
-/// The build registry, as the administrator set it. It has no other constructor, so nothing that a
-/// project holds decides where a push connects.
+/// The build registry, as the administrator set it. Its one constructor takes what the
+/// administrator set, so nothing that a project holds decides where a push connects.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct BuildRegistry {
+pub struct BuildRegistry {
     /// `builds.registry`.
     name: String,
     /// Scheme, host and port.
@@ -70,20 +67,24 @@ pub(crate) struct BuildRegistry {
 }
 
 impl BuildRegistry {
-    /// The registry of `builds.registry`, reached at `upload_address` when that is set. `None`:
-    /// no registry is set. A bare host is reached over HTTPS, except loopback where `reach` is
+    /// The registry `name` of `builds.registry`, reached at `upload_address` when that is set. A
+    /// bare host is reached over HTTPS, except loopback where `reach` is
     /// any address.
-    pub(crate) fn of(settings: &Settings, reach: &Reach) -> Option<Result<Self, String>> {
-        let name = settings.builds.registry.as_deref()?;
-        let address = settings.upload_address.as_deref().unwrap_or(name);
-        Some(origin(address, reach).map(|origin| Self {
+    ///
+    /// # Errors
+    ///
+    /// An address that is not the host and port of a registry.
+    pub fn of(name: &str, upload_address: Option<&str>, reach: &Reach) -> Result<Self, String> {
+        let origin = origin(upload_address.unwrap_or(name), reach)?;
+        Ok(Self {
             name: name.to_owned(),
             origin,
-        }))
+        })
     }
 
     /// `builds.registry`.
-    pub(crate) fn name(&self) -> &str {
+    #[must_use]
+    pub fn name(&self) -> &str {
         &self.name
     }
 }
@@ -108,14 +109,16 @@ fn origin(address: &str, reach: &Reach) -> Result<String, String> {
 }
 
 /// Where and how to push.
-pub(crate) struct Target {
-    pub(crate) registry: BuildRegistry,
+#[derive(Debug)]
+pub struct Target {
+    /// The build registry.
+    pub registry: BuildRegistry,
     /// `<namespace>/<build>/source`.
-    pub(crate) repository: String,
+    pub repository: String,
     /// The bearer token of the upload Secret.
-    pub(crate) token: SecretString,
+    pub token: SecretString,
     /// The PEM CA the build registry's catalog component publishes, trusted for this push only.
-    pub(crate) ca: Option<Vec<u8>>,
+    pub ca: Option<Vec<u8>>,
 }
 
 impl Target {
@@ -136,10 +139,12 @@ impl Target {
 /// registries add. The client holds it between two requests, so it names neither the registry nor
 /// the repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Session(String);
+pub struct Session(String);
 
 impl Session {
-    pub(crate) fn parse(text: &str) -> Option<Self> {
+    /// `text` as a `Session`, or `None` when it could name anything but an upload.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
         let (id, query) = text.split_once('?').unwrap_or((text, ""));
         let id_valid = !matches!(id, "" | "." | "..")
             && id
@@ -162,22 +167,25 @@ impl Session {
             })
     }
 
-    pub(crate) fn into_text(self) -> String {
+    /// The text the client holds.
+    #[must_use]
+    pub fn into_text(self) -> String {
         self.0
     }
 }
 
 /// An upload that was started.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Started {
-    pub(crate) session: Session,
+pub struct Started {
+    /// The upload.
+    pub session: Session,
     /// The size of each chunk but the last.
-    pub(crate) chunk: usize,
+    pub chunk: usize,
 }
 
 /// Why the push failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PushError {
+pub enum PushError {
     /// The registry refused the token.
     Refused,
     /// The registry does not have the upload, or not all of what came before.
@@ -191,7 +199,7 @@ pub(crate) enum PushError {
 /// The registry client of uploads.
 #[derive(Clone)]
 pub struct Pusher {
-    client: Result<Client<Connector, Body>, String>,
+    client: Result<Client<Connector, Full<Bytes>>, String>,
     reach: Reach,
     /// The server's own extra CAs, which a push with its own CA trusts too.
     trusted_ca: Option<Vec<u8>>,
@@ -241,7 +249,8 @@ struct Answer {
 impl Pusher {
     /// A client that connects where `reach` allows and trusts what `tls` trusts, which is the
     /// platform's roots and `trusted_ca`.
-    pub(crate) fn new(reach: Reach, tls: &Tls, trusted_ca: Option<Vec<u8>>) -> Self {
+    #[must_use]
+    pub fn new(reach: Reach, tls: &Tls, trusted_ca: Option<Vec<u8>>) -> Self {
         Self {
             client: client(reach.clone(), tls),
             reach,
@@ -263,7 +272,8 @@ impl Pusher {
     }
 
     /// Which addresses this pusher may connect to.
-    pub(crate) const fn reach(&self) -> &Reach {
+    #[must_use]
+    pub const fn reach(&self) -> &Reach {
         &self.reach
     }
 
@@ -305,7 +315,7 @@ impl Pusher {
             request = request.header(header::CONTENT_RANGE, range);
         }
         let request = request
-            .body(Body::from(body))
+            .body(Full::new(body))
             .map_err(|e| PushError::Unexpected(e.to_string()))?;
         let exchange = async {
             let response = client
@@ -330,7 +340,11 @@ impl Pusher {
     }
 
     /// Starts the upload of a folder.
-    pub(crate) async fn start(&self, target: &Target) -> Result<Started, PushError> {
+    ///
+    /// # Errors
+    ///
+    /// [`PushError`] says why.
+    pub async fn start(&self, target: &Target) -> Result<Started, PushError> {
         self.trusting(target).open(target).await
     }
 
@@ -359,7 +373,11 @@ impl Pusher {
     /// Sends the bytes of the folder from `start` on, and returns where the upload goes on.
     ///
     /// A chunk that the registry already has is no error: its answer was lost.
-    pub(crate) async fn chunk(
+    ///
+    /// # Errors
+    ///
+    /// [`PushError`] says why.
+    pub async fn chunk(
         &self,
         target: &Target,
         session: &Session,
@@ -395,7 +413,11 @@ impl Pusher {
 
     /// Ends the upload of the folder with the digest `layer` and `size` bytes, and names it in a
     /// Zeabur source artifact under `tag`. It can be sent again when its answer was lost.
-    pub(crate) async fn finish(
+    ///
+    /// # Errors
+    ///
+    /// [`PushError`] says why.
+    pub async fn finish(
         &self,
         target: &Target,
         session: &Session,
@@ -468,10 +490,10 @@ impl Pusher {
     }
 }
 
-/// The bytes the registry has of an upload, from the `Range` of its answer: `0-<last byte>`.
 /// The manifest of the folder whose archive is the blob `layer`, and its digest: the revision of
 /// the run that builds it.
-pub(crate) fn artifact(layer: &str, size: u64) -> (Bytes, String) {
+#[must_use]
+pub fn artifact(layer: &str, size: u64) -> (Bytes, String) {
     let manifest = json!({
         "schemaVersion": 2,
         "mediaType": MANIFEST_TYPE,
@@ -480,17 +502,18 @@ pub(crate) fn artifact(layer: &str, size: u64) -> (Bytes, String) {
         "layers": [{"mediaType": LAYER_TYPE, "digest": layer, "size": size}],
     })
     .to_string();
-    let digest = format!("sha256:{}", hex::encode(Sha256::digest(&manifest)));
+    let digest = crate::digest_of(manifest.as_bytes());
     (Bytes::from(manifest), digest)
 }
 
+/// The bytes the registry has of an upload, from the `Range` of its answer: `0-<last byte>`.
 fn received(answer: &Answer) -> Option<u64> {
     let range = answer.headers.get(header::RANGE)?.to_str().ok()?;
     let last = range.strip_prefix("0-")?.parse::<u64>().ok()?;
     last.checked_add(1)
 }
 
-fn client(reach: Reach, tls: &Tls) -> Result<Client<Connector, Body>, String> {
+fn client(reach: Reach, tls: &Tls) -> Result<Client<Connector, Full<Bytes>>, String> {
     tls.as_ref()
         .map(|tls| {
             Client::builder(TokioExecutor::new())

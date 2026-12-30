@@ -1,5 +1,5 @@
 //! `/projects/{p}/build-runs/{r}/source`: uploads a folder to the registry for the `BuildRun` that
-//! waits for it ([`super::oci_push`]), in chunks.
+//! waits for it ([`zeabur_registry::push`]), in chunks.
 //!
 //! No request carries more than one chunk, so none takes long and no proxy cuts it off. The client
 //! starts an upload, sends the chunks in order and ends it with the folder's digest. Zeabur keeps
@@ -23,8 +23,10 @@ use zeabur_model::ObjectReference;
 use zeabur_model::image::{Reference, registry_name};
 use zeabur_modules::zeabur_builder::BUILD_RUNS;
 use zeabur_modules::zeabur_builder::phases::BuildRun;
+use zeabur_registry::push::{
+    BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target, artifact,
+};
 
-use super::oci_push::{BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target, artifact};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -262,7 +264,11 @@ async fn issued_target(
     project: &str,
     run: &BuildRun,
 ) -> Result<(Target, String), ApiError> {
-    let registry = BuildRegistry::of(&state.settings, state.pusher.reach())
+    let name = state
+        .settings
+        .builds
+        .registry
+        .as_deref()
         .ok_or_else(|| {
             // Zeabur on the person's computer keeps no settings of its own.
             let detail = if state.settings.namespace.is_none() {
@@ -271,13 +277,14 @@ async fn issued_target(
                 "Zeabur has no registry to upload to. Ask an administrator to set builds.registry."
             };
             ApiError::from(Problem::new(Kind::Conflict, detail))
-        })?
-        .map_err(|error| {
-            ApiError::from(Problem::new(
-                Kind::Conflict,
-                format!("Zeabur cannot upload to the registry in builds.registry: {error}."),
-            ))
         })?;
+    let address = state.settings.upload_address.as_deref();
+    let registry = BuildRegistry::of(name, address, state.pusher.reach()).map_err(|error| {
+        ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!("Zeabur cannot upload to the registry in builds.registry: {error}."),
+        ))
+    })?;
     let now = (state.clock)();
     let upload = run
         .status

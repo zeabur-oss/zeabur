@@ -1,7 +1,7 @@
 # zeabur-registry
 
-Reading an image's configuration from its registry over the OCI distribution API
-[oci-distribution].
+Reading an image's configuration from its registry, and pushing an uploaded folder to the build
+registry, over the OCI distribution API [oci-distribution].
 
 The manifest, the platform's manifest when that is an index [oci-index], then the configuration
 blob [oci-config]. `zeabur_model::image` reads the image name. A registry that answers `401` names how to authenticate in
@@ -16,5 +16,7 @@ hand out without credentials for public images
 
 - `inspect` returns the platform, digest, exposed ports and user of an image, or why it could not
   be read (`Unreadable`).
+- `push::Pusher` pushes a folder as an OCI artifact in chunks, to the registry that an
+  administrator set and nowhere else.
 - `Transport` sends the `GET`s; the implementation for `zeabur_http::Https` is provided. The
   `fake` feature adds a registry in memory for tests.

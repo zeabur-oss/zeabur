@@ -4020,6 +4020,7 @@ dependencies = [
  "form_urlencoded",
  "http",
  "http-body-util",
+ "hyper-util",
  "secrecy",
  "serde",
  "serde_json",
