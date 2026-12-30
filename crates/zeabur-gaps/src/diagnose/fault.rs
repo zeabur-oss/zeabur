@@ -146,16 +146,9 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
     }
 }
 
-/// The registry an image reference names: its first segment when that is a host (it has a dot or
-/// a port, or is `localhost`), else Docker Hub, as the container runtimes resolve a short name
-/// [distribution-reference].
-///
-/// [distribution-reference]: https://github.com/distribution/reference/blob/main/normalize.go
+/// The registry an image reference names.
 fn registry(image: &str) -> String {
-    match image.split_once('/') {
-        Some((first, _)) if first.contains(['.', ':']) || first == "localhost" => first.to_owned(),
-        _ => "docker.io".to_owned(),
-    }
+    zeabur_model::image::split_domain(image).0.to_owned()
 }
 
 #[cfg(test)]

@@ -29,6 +29,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use zeabur_model::image::Reference;
 use zeabur_model::kernel::dns::{is_hostname, is_rfc1035_label};
 use zeabur_model::{PodSecurityLevel, StartCommand, starting};
 
@@ -187,13 +188,15 @@ pub(crate) fn refused(code: &str, detail: &str, field: &str) -> PlanError {
     refused
 }
 
-/// Whether `image` is a reference the form takes: [`IMAGE_PATTERN`].
+/// Whether `image` is a reference the form takes, [`IMAGE_PATTERN`], that a container runtime
+/// accepts.
 fn is_image(image: &str) -> bool {
     let mut bytes = image.bytes();
     bytes
         .next()
         .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         && bytes.all(|b| b.is_ascii_alphanumeric() || b"._/:@-".contains(&b))
+        && Reference::parse(image).is_some()
 }
 
 pub(crate) fn check_name(name: &str) -> Result<(), PlanError> {
@@ -830,19 +833,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_image_rule_is_the_described_pattern() {
+    fn the_form_takes_what_the_described_pattern_and_a_runtime_accept() {
         let pattern = regex::Regex::new(IMAGE_PATTERN).unwrap();
         for image in [
             "nginx",
             "ghcr.io/acme/web:1.4",
-            "nginx@sha256:abc",
-            "Nginx",
-            "-x",
-            "a b",
-            "",
             "registry.example.com:5000/a/b_c",
         ] {
-            assert_eq!(is_image(image), pattern.is_match(image), "{image}");
+            assert!(is_image(image) && pattern.is_match(image), "{image}");
+        }
+        for image in ["Nginx", "-x", "a b", ""] {
+            assert!(!is_image(image) && !pattern.is_match(image), "{image}");
+        }
+        for image in ["nginx@sha256:abc", "acme/web..api", "nginx:1:2"] {
+            assert!(!is_image(image), "{image}");
         }
     }
 }

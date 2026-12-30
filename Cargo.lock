@@ -3985,7 +3985,6 @@ dependencies = [
  "zeabur-kube",
  "zeabur-model",
  "zeabur-plan",
- "zeabur-registry",
  "zeabur-test-support",
 ]
 
@@ -4028,6 +4027,7 @@ dependencies = [
  "tokio",
  "zeabur-core",
  "zeabur-http",
+ "zeabur-model",
 ]
 
 [[package]]

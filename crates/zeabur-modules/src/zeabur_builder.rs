@@ -611,7 +611,7 @@ pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
     let Some(latest) = build.latest_image.as_deref() else {
         return false;
     };
-    let digest = |image: &str| image.split_once('@').map(|(_, digest)| digest.to_owned());
+    let digest = |image: &str| zeabur_model::image::split(image).2.map(str::to_owned);
     if let (Some(have), Some(want)) = (digest(image), digest(latest)) {
         return have == want;
     }

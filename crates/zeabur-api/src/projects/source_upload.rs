@@ -20,9 +20,9 @@ use utoipa::{IntoParams, ToSchema};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::ObjectReference;
+use zeabur_model::image::{Reference, registry_name};
 use zeabur_modules::zeabur_builder::BUILD_RUNS;
 use zeabur_modules::zeabur_builder::phases::BuildRun;
-use zeabur_registry::reference::{Reference, registry_name};
 
 use super::oci_push::{BuildRegistry, MAX_CHUNK, MAX_LAYER, PushError, Session, Target, artifact};
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -293,7 +293,7 @@ async fn issued_target(
         })?;
     let place = Reference::parse(&upload.image)
         .ok_or_else(|| bad("The BuildRun names no place to upload to."))?;
-    if place.registry != registry_name(registry.name()) {
+    if registry_name(&place.registry) != registry_name(registry.name()) {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
             format!(
@@ -321,13 +321,14 @@ async fn issued_target(
         .ok_or_else(|| bad("The upload Secret holds no token."))?;
     let ca = crate::images::published_ca(cluster, state, registry.name()).await;
 
+    let tag = place.manifest().to_owned();
     let target = Target {
         registry,
         repository: place.repository,
         token,
         ca,
     };
-    Ok((target, place.tag))
+    Ok((target, tag))
 }
 
 fn bad(detail: &str) -> ApiError {

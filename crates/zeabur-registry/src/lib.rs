@@ -8,7 +8,6 @@
     )
 )]
 
-pub mod reference;
 mod transport;
 
 use std::collections::BTreeSet;
@@ -22,11 +21,10 @@ use http::Uri;
 use secrecy::zeroize::Zeroizing;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
-use sha2::{Digest as _, Sha256};
+use sha2::{Digest as _, Sha256, Sha384, Sha512};
 use zeabur_core::secret;
 use zeabur_http::{Failed, named};
-
-use crate::reference::Reference;
+use zeabur_model::image::Reference;
 
 const INDEX_TYPES: [&str; 2] = [
     "application/vnd.oci.image.index.v1+json",
@@ -201,22 +199,20 @@ pub async fn inspect(
         authorization: None,
     };
     let accept = [INDEX_TYPES, MANIFEST_TYPES].concat().join(", ");
-    let pinned = reference.tag.starts_with("sha256:");
     let answer = session
         .fetch(
-            &manifest_path(reference, &reference.tag),
+            &manifest_path(reference, reference.manifest()),
             &accept,
             MANIFEST_LIMIT,
         )
         .await?;
-    if pinned {
-        verify(&answer.body, &reference.tag)?;
+    if let Some(pinned) = &reference.digest {
+        verify(&answer.body, pinned)?;
     }
-    let mut digest = if pinned {
-        reference.tag.clone()
-    } else {
-        digest_of(&answer.body)
-    };
+    let mut digest = reference
+        .digest
+        .clone()
+        .unwrap_or_else(|| digest_of(&answer.body));
     let mut manifest: Manifest = parse(&answer.body)?;
     let mut platform = None;
     if is_index(answer.content_type.as_deref(), &manifest) {
@@ -497,7 +493,12 @@ fn digest_of(body: &[u8]) -> String {
 }
 
 fn verify(body: &[u8], digest: &str) -> Result<(), Unreadable> {
-    if digest_of(body) == digest {
+    let computed = match digest.split_once(':') {
+        Some(("sha384", _)) => format!("sha384:{}", hex(&Sha384::digest(body))),
+        Some(("sha512", _)) => format!("sha512:{}", hex(&Sha512::digest(body))),
+        _ => digest_of(body),
+    };
+    if computed == digest {
         Ok(())
     } else {
         Err(Unreadable::Unexpected(format!(
