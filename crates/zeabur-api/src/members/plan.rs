@@ -543,17 +543,6 @@ async fn delete_token(
     let current = access::bindings_for(cluster, &holder).await?;
     let registry = registry_of(cluster, &holder, registry).await?;
     computed.bindings(&holder, &current, &[], registry.as_ref());
-    if let Some(held) = baseline_of(cluster, &holder).await? {
-        computed.delete(
-            WriteTarget::of(
-                &ResourceRef::of::<ClusterRoleBinding>(),
-                "",
-                &holder.binding_name(),
-            ),
-            held.metadata.uid.clone(),
-            Some(plain(held)),
-        );
-    }
     computed.delete(
         account_target(name),
         account.metadata.uid.clone(),
@@ -585,7 +574,7 @@ fn token_projects(
     wanted_projects(false, projects, true)
 }
 
-/// The token's bindings as wanted: the baseline and a role in each of `projects`.
+/// The token's bindings as wanted: a role in each of `projects`.
 async fn token_access(
     cluster: &dyn Cluster,
     registry: Option<&str>,
@@ -595,10 +584,8 @@ async fn token_access(
 ) -> Result<(), ApiError> {
     let holder = Holder::token(name);
     let current = access::bindings_for(cluster, &holder).await?;
-    let held = baseline_of(cluster, &holder).await?;
     let registry = registry_of(cluster, &holder, registry).await?;
     computed.bindings(&holder, &current, projects, registry.as_ref());
-    computed.baseline(&holder, held.as_ref());
     Ok(())
 }
 
@@ -794,6 +781,11 @@ async fn project_change(
     Ok(computed)
 }
 
+/// The role bindings go first, since they give access until they are gone. Then the `User`: Zeabur
+/// Identity refuses the sessions, passkeys and links of a `User` that is gone, and the garbage
+/// collector deletes them by their owner reference [k8s-gc].
+///
+/// [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#owners-dependents
 async fn remove(
     identity: &IdentitySettings,
     cluster: &dyn Cluster,
@@ -801,11 +793,9 @@ async fn remove(
     username: &str,
 ) -> Result<Computed, ApiError> {
     let namespace = identity.namespace.as_str();
-    let directory = directory(cluster, namespace).await?;
-    let Some(user) = directory.user(username) else {
+    let Some(user) = user_object(cluster, namespace, username).await? else {
         return Err(no_member(username));
     };
-    directory.all_read(namespace, username)?;
     let mut computed = Computed::default();
     let holder = Holder::member(username);
     let current = access::bindings_for(cluster, &holder).await?;
@@ -822,34 +812,10 @@ async fn remove(
             Some(plain(held)),
         );
     }
-    let invitations = directory
-        .invitations
-        .iter()
-        .filter(|i| i.spec.user == username)
-        .map(|i| (IdentityKind::Invitation, &i.metadata));
-    let credentials = directory
-        .credentials
-        .iter()
-        .filter(|c| c.spec.user == username)
-        .map(|c| (IdentityKind::Credential, &c.metadata));
-    let grants = directory
-        .grants
-        .iter()
-        .filter(|g| g.spec.user == username)
-        .map(|g| (IdentityKind::Grant, &g.metadata));
-    for (kind, metadata) in invitations.chain(credentials).chain(grants) {
-        let name = metadata.name.as_deref().unwrap_or_default();
-        computed.delete(
-            identity_target(kind, namespace, name),
-            metadata.uid.clone(),
-            None,
-        );
-    }
-    let before = user_object(cluster, namespace, username).await?.map(plain);
     computed.delete(
         identity_target(IdentityKind::User, namespace, user.name()),
         user.metadata.uid.clone(),
-        before,
+        Some(plain(&user)),
     );
     Ok(computed)
 }
@@ -958,17 +924,12 @@ fn out_of_scope(
                             | MemberChange::DisconnectApp { .. } => false,
                         }
                 }
-                "invitations" => {
-                    (deletes && (inviting || matches!(change, MemberChange::Remove { .. })))
-                        || (creates && inviting && invites(write, name))
-                }
-                "credentials" | "grants" => {
-                    deletes && matches!(change, MemberChange::Remove { .. })
-                }
+                "invitations" => inviting && (deletes || (creates && invites(write, name))),
                 _ => false,
             }
     } else if target.is(RBAC_GROUP, "clusterrolebindings") {
-        target.name == holder.binding_name()
+        matches!(holder, Holder::Member(_))
+            && target.name == holder.binding_name()
             && (deletes || binds_alone(write, &holder, &[access::BASELINE_ROLE]))
     } else if target.is(RBAC_GROUP, "rolebindings") {
         // A deletion may name a binding of any name: `present` reads whose it is.
@@ -1063,9 +1024,9 @@ fn tests_only(write: &ClusterWrite) -> bool {
         if operations.iter().all(|op| op["op"] == "test"))
 }
 
-/// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey,
-/// grant or role binding is refused when the object, read now as the person, belongs to another
-/// than `holder`.
+/// `writes` without the deletions of objects already gone. A deletion of an invitation or
+/// role binding is refused when the object, read now as the person, belongs to another than
+/// `holder`.
 ///
 /// A change of role replaces a project binding by one of another name. Where one is gone, the
 /// holder's bindings there now go instead, except the one `change` wants [`replacements`].
@@ -1126,12 +1087,7 @@ async fn present(
             }
             continue;
         };
-        let member_owned = target.group() == super::GROUP
-            && matches!(
-                target.plural.as_str(),
-                "invitations" | "credentials" | "grants"
-            );
-        let another = (member_owned
+        let another = (target.is(super::GROUP, "invitations")
             && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username))
             || (project_binding && Holder::of(&found.metadata) != holder);
         if another {

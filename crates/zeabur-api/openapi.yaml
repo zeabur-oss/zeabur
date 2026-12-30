@@ -21443,8 +21443,8 @@ components:
             description: The member, not an admin.
       - type: object
         description: |-
-          Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
-          accounts and sessions, then the member. Nobody removes themselves.
+          Remove a member: the role bindings Zeabur made for them, then the member, whose links,
+          passkeys, linked accounts and sessions end with them. Nobody removes themselves.
         required:
         - username
         - op

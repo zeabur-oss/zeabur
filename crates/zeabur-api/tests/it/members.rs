@@ -65,6 +65,13 @@ mod tests {
         )
     }
 
+    /// Makes `object` owned by the `User` named `name` with the UID `uid`.
+    fn own(object: &mut DynamicObject, name: &str, uid: &str) {
+        let user = json!({"apiVersion": "identity.zeabur.com/v1alpha1", "kind": "User",
+                          "name": name, "uid": uid});
+        object.metadata.owner_references = Some(vec![serde_json::from_value(user).unwrap()]);
+    }
+
     fn password(name: &str, owner: &str) -> DynamicObject {
         object(
             "Credential",
@@ -510,16 +517,12 @@ mod tests {
             .collect()
     }
 
-    /// Removes `bob`'s sign-ins both ways, with something of the members unread, and expects a
-    /// refusal that wrote nothing.
+    /// Resets `bob`'s sign-in with something of the members unread, and expects a refusal that
+    /// wrote nothing.
     async fn removes_nothing_of_bob(cluster: &MemoryCluster) {
         let link = "/api/v1/members/bob/setup-links";
         let reset = json!({"reset": true});
         let (status, problem) = call(cluster, "POST", link, Some(&reset)).await;
-        assert!(!status.is_success(), "{problem}");
-        assert_eq!(problem["summary"]["key"], "members.notAllRead", "{problem}");
-        let (status, problem, _) =
-            change(cluster, json!({"op": "remove", "username": "bob"})).await;
         assert!(!status.is_success(), "{problem}");
         assert_eq!(problem["summary"]["key"], "members.notAllRead", "{problem}");
         assert_eq!(writes(cluster), Vec::<String>::new());
@@ -848,7 +851,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removing_a_member_removes_everything_of_theirs_then_them_but_never_yourself() {
+    async fn removing_a_member_removes_their_bindings_then_them_but_never_yourself() {
         let cluster = signed_in("zeabur:ada");
         let (status, applied, plan) =
             change(&cluster, json!({"op": "remove", "username": "bob"})).await;
@@ -856,34 +859,128 @@ mod tests {
         assert_eq!(plan.get("link"), None);
         let made = writes(&cluster);
         assert_eq!(
-            made[..3],
+            made,
             [
                 "delete RoleBinding/zeabur-member-bob:developer",
                 "delete RoleBinding/zeabur-member-bob:viewer",
-                "delete ClusterRoleBinding/zeabur-member-bob"
+                "delete ClusterRoleBinding/zeabur-member-bob",
+                "delete User/bob"
             ]
         );
-        assert_eq!(made.last().unwrap(), "delete User/bob");
         assert_eq!(planned(&plan), made);
         assert_eq!(plan["writes"][0]["target"]["namespace"], "blog");
         assert_eq!(plan["writes"][2]["target"]["namespace"], "");
-        let credential = plan["writes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|w| w["target"]["kind"] == "Credential")
-            .unwrap();
-        assert_eq!(
-            credential.get("beforeYaml"),
-            None,
-            "a passkey's record is not shown"
-        );
+        assert_eq!(plan["writes"][3]["write"]["uid"], "uid-bob");
         assert_eq!(bindings(&cluster, "bob").len(), 0);
         let (status, body, _) = change(&cluster, json!({"op": "remove", "username": "ada"})).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body["summary"]["key"], "members.removeSelf");
         let (status, ..) = change(&cluster, json!({"op": "remove", "username": "nobody"})).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_member_whose_sign_ins_cannot_be_read_is_still_removed() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("grants.identity.zeabur.com".to_owned());
+            for object in &mut s.dynamic {
+                if object
+                    .types
+                    .as_ref()
+                    .is_some_and(|t| t.kind == "Credential")
+                {
+                    object.data["spec"] = json!({"user": "bob", "future": {}});
+                }
+            }
+        });
+        let (status, applied, _) =
+            change(&cluster, json!({"op": "remove", "username": "bob"})).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(writes(&cluster).last().unwrap(), "delete User/bob");
+    }
+
+    #[tokio::test]
+    async fn a_user_made_again_since_the_plan_is_not_removed() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let remove = json!({"op": "remove", "username": "bob"});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&remove)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        cluster.update(|s| {
+            let bob = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.name.as_deref() == Some("bob"))
+                .unwrap();
+            bob.metadata.uid = Some("uid-bob-again".to_owned());
+        });
+        let body = json!({"change": remove, "writes": plan["writes"]});
+        let (status, applied) = send(&app, "POST", "/api/v1/members/apply", Some(&body)).await;
+        assert!(!status.is_success(), "{applied}");
+        assert_eq!(
+            dynamic(&cluster, NS, "bob").metadata.uid.as_deref(),
+            Some("uid-bob-again")
+        );
+    }
+
+    /// The memory cluster has no garbage collector: what the removed member owned stays, as with a
+    /// slow one.
+    #[tokio::test]
+    async fn a_member_made_again_has_nothing_of_the_removed_one() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                if object.data["spec"]["user"] == "bob" {
+                    own(object, "bob", "uid-bob");
+                }
+            }
+        });
+        let (status, applied, _) =
+            change(&cluster, json!({"op": "remove", "username": "bob"})).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let (_, body) = call(&cluster, "GET", "/api/v1/members", None).await;
+        assert_eq!(body["invitations"]["items"], json!([]), "{body}");
+
+        let (status, applied, plan) =
+            change(&cluster, json!({"op": "invite", "username": "bob"})).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(plan["newMember"], true, "{plan}");
+        let again = dynamic(&cluster, NS, "bob").metadata.uid.unwrap();
+        assert_ne!(again, "uid-bob");
+        let name = plan["link"]["name"].as_str().unwrap();
+        assert_eq!(
+            zeabur_graph::OwnerGraph::references(&dynamic(&cluster, NS, name).metadata)[0].uid,
+            again
+        );
+        let (_, body) = call(&cluster, "GET", "/api/v1/members", None).await;
+        assert_eq!(body["invitations"]["items"][0]["name"], *name, "{body}");
+        assert!(body["invitations"]["items"].get(1).is_none(), "{body}");
+        let bob = &body["items"]["items"][1];
+        assert_eq!(bob["username"], "bob", "{body}");
+        assert_eq!(bob["passkeys"], json!([]), "{body}");
+        assert_eq!(bob["sessions"], 0, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_passkey_of_a_removed_user_of_the_same_name_is_not_another_of_yours() {
+        let cluster = signed_in("zeabur:ada");
+        let mut old = passkey("ada-old", "ada");
+        own(&mut old, "ada", "uid-ada-before");
+        cluster.update(|s| {
+            s.dynamic.push(old);
+            for object in &mut s.dynamic {
+                if object.metadata.name.as_deref() == Some("ada-1") {
+                    own(object, "ada", "uid-ada");
+                }
+            }
+        });
+        let only = "/api/v1/members/ada/credentials/ada-1";
+        let (status, body) = call(&cluster, "DELETE", only, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["summary"]["key"], "account.lastPasskey");
+        assert_eq!(writes(&cluster), Vec::<String>::new());
     }
 
     #[tokio::test]
