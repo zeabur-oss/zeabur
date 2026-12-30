@@ -2379,7 +2379,7 @@ mod tests {
                 tokio::task::yield_now().await;
             }
         };
-        let patience = std::time::Duration::from_secs(10);
+        let patience = Duration::from_secs(10);
         tokio::time::timeout(patience, written(1)).await.unwrap();
         request.abort();
         assert!(request.await.unwrap_err().is_cancelled());
@@ -2921,7 +2921,7 @@ mod tests {
             .with_service_account(&cluster)
             .with_catalog(Arc::<Asked>::clone(&asked))
             .router();
-        tokio::time::timeout(std::time::Duration::from_secs(5), asked.0.notified())
+        tokio::time::timeout(Duration::from_secs(5), asked.0.notified())
             .await
             .expect("the catalog is read at start");
     }

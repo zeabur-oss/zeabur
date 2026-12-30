@@ -33,7 +33,7 @@ use zeabur_kube::{
     ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
 };
 use zeabur_model::kernel::denied::Denied;
-use zeabur_model::status::{self, Status};
+use zeabur_model::status::Status;
 
 /// The object holding a release's settings, as read by the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -468,7 +468,9 @@ pub fn from_zeabur(error: zeabur_kube::ClusterError) -> ClusterError {
 #[must_use]
 pub fn to_zeabur(error: ClusterError) -> zeabur_kube::ClusterError {
     match error {
-        ClusterError::Status(status) => zeabur_kube::ClusterError::Status(zeabur_status(*status)),
+        ClusterError::Status(status) => {
+            zeabur_kube::ClusterError::Status(zeabur_kube::kube_status(&status))
+        }
         ClusterError::Transport(e) => zeabur_kube::ClusterError::Transport(e),
         ClusterError::Decode(e) => zeabur_kube::ClusterError::Decode(e),
         other => zeabur_kube::ClusterError::Decode(other.to_string()),
@@ -504,30 +506,6 @@ fn kube_status(status: Status) -> KubeStatus {
         details,
         metadata: None,
     }
-}
-
-/// Convert an engine probe failure to Zeabur's Kubernetes status.
-#[must_use]
-pub fn zeabur_status(status: KubeStatus) -> Status {
-    let mut zeabur = Status::new(status.code, status.reason, status.message);
-    zeabur.details = status.details.map(|d| {
-        Box::new(status::StatusDetails {
-            name: d.name,
-            group: d.group,
-            kind: d.kind,
-            causes: d
-                .causes
-                .into_iter()
-                .map(|c| status::StatusCause {
-                    reason: c.reason,
-                    message: c.message,
-                    field: c.field,
-                })
-                .collect(),
-            retry_after_seconds: (d.retry_after_seconds != 0).then_some(d.retry_after_seconds),
-        })
-    });
-    zeabur
 }
 
 /// Whether kube-apiserver refused a write because it could not call a webhook whose
