@@ -63,11 +63,30 @@ Before the replicas of a server move, Zeabur OSS no longer forecasts what happen
 - **MariaDB:** the list has only the latest 3 backups until you save the backup settings once. Open the database's **Backups**, select **Backup settings**, then **Change backups**, and apply. From then on, new backups stay in the list for the days you keep them, up to 100 backups.
 - **Disks:** you can restore over a disk only when a StatefulSet made it for itself. Restore any other disk into a new one, then switch the service to it.
 
+### Update Zeabur Builder
+
+Only for a cluster with Zeabur Builder. Update it to 0.5.0 right after you upgrade Zeabur OSS. Until then, **Build again** and folder uploads don't work. The update doesn't start any builds, and your services keep running their current images.
+
+1. If your Builds use a Git server or a webhook at a private address, list those addresses and add their hosts and ports to `allowedPrivateHosts` in Zeabur Builder's values. Keel from the Zeabur Catalog needs no entry. This prints every address your Builds use:
+
+   ```sh
+   kubectl get builds.builder.zeabur.com -A -o json |
+     jq -r '.items[].spec | .source.git.url, .notify[]?.url | values' | sort -u
+   ```
+
+2. If you set `--buildkitd-pending-grace` in `extraArgs`, remove it. Zeabur Builder no longer starts with it.
+3. Wait until no build is running. A build that runs during the update finishes without an image, and you have to build it again.
+4. Upgrade Zeabur OSS, then update Zeabur Builder. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
+
+Update scripts that start a build with the `builder.zeabur.com/rebuild` annotation or read a Build's `status.latestImage`: see [Do the same with kubectl](../deploy/git.mdx#do-the-same-with-kubectl). [Zeabur Builder's changelog](https://github.com/zeabur-oss/builder/blob/main/CHANGELOG.md) lists every renamed field.
+
+The switch **Plan again on every build** is gone. When you want AI to write a new Dockerfile, select **Build again without the cache** in **Deployments**.
+
 ### Save the projects of each GitHub account once
 
 Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step. `0006-github-projects.sh` lists the accounts that need both.
 
-1. Update Zeabur Builder to 0.4.0. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
+1. [Update Zeabur Builder](#update-zeabur-builder).
 2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.
 
 ## v0.3.0 → v0.3.2

@@ -6,11 +6,11 @@ import { answering, restore } from "@/test/uploads"
 
 afterEach(restore)
 
-const chunks = "/api/v1/projects/shop/builds/site/source/uploads/chunk"
+const chunks = "/api/v1/projects/shop/build-runs/site-1/source/uploads/chunk"
 const start = { upload: "s-0", chunkSize: 3 }
 const pushed = { digest: "sha256:1" }
 const send = (current?: () => boolean) =>
-  sendSource("shop", "site", "u1", new Blob(["sevenby"]), () => undefined, current)
+  sendSource("shop", "site-1", new Blob(["sevenby"]), () => undefined, current)
 
 test("each chunk goes where the answer before it says, then the digest ends the upload", async () => {
   const asked = answering([
@@ -35,7 +35,6 @@ test("each chunk goes where the answer before it says, then the digest ends the 
     ["s-2", "6", "y"],
   ])
   expect(JSON.parse(asked.at(-1)?.body ?? "")).toEqual({
-    request: "u1",
     upload: "s-3",
     // printf sevenby | sha256sum
     digest: "sha256:49faf589993e6f554d782cfdf74551a2d63f2de7b0e90d0d94533c61cfc51755",
@@ -61,4 +60,17 @@ test("a newer upload stops the older one at its next chunk", async () => {
   let left = 1
   await send(() => left-- > 0).catch(() => undefined)
   expect(asked.filter(({ url }) => url.pathname === chunks)).toHaveLength(1)
+})
+
+test("an upload that a newer one took over does not start its build", async () => {
+  const asked = answering([
+    { json: start },
+    { json: { upload: "s-1" } },
+    { json: { upload: "s-2" } },
+    { json: { upload: "s-3" } },
+    { json: pushed },
+  ])
+  let left = 3
+  await send(() => left-- > 0).catch(() => undefined)
+  expect(asked).toHaveLength(4)
 })

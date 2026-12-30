@@ -8,6 +8,4 @@ metadata:
 spec:
   source:
     type: archive
-    archive:
-      digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
   builderRef: railpack

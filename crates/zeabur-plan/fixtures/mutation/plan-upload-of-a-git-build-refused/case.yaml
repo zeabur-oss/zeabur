@@ -1,0 +1,6 @@
+description: "A Build that follows a Git ref takes no folder."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - {op: upload, build: web}

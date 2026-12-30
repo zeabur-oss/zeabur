@@ -1,4 +1,4 @@
-# zeabur-oss/builder v0.4.1 deploy/chart/crds/crds.yaml, copied by scripts/builder-crds.sh
+# zeabur-oss/builder ce792e531c390c42a94b826a39d5801a2cea4f66 deploy/chart/crds/crds.yaml, copied by scripts/builder-crds.sh
 ---
 {
   "apiVersion": "apiextensions.k8s.io/v1",
@@ -31,11 +31,6 @@
           {
             "jsonPath": ".spec.frontend.type",
             "name": "Frontend",
-            "type": "string"
-          },
-          {
-            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
-            "name": "Ready",
             "type": "string"
           },
           {
@@ -360,7 +355,7 @@
                         ]
                       },
                       "source": {
-                        "description": "The frontend image, such as `ghcr.io/railwayapp/railpack-frontend:v0.43.0` for\n`railpack`, whose version must match the planner's, or `docker/dockerfile:1`.",
+                        "description": "The frontend image, such as `ghcr.io/railwayapp/railpack-frontend:v0.46.2` for\n`railpack`, whose version must match the planner's, or `docker/dockerfile:1`.",
                         "maxLength": 512,
                         "minLength": 1,
                         "type": "string"
@@ -474,151 +469,6 @@
                     "rule": "has(self.agent) == (self.type == 'agent')"
                   }
                 ]
-              },
-              "status": {
-                "description": "The controller's settings for every build, whatever the builder. Each value is the\ncontroller's command-line setting; a Namespace annotation can change some of them for its\nbuilds.",
-                "nullable": true,
-                "properties": {
-                  "buildCeiling": {
-                    "description": "The most one build may get, whatever a Namespace annotation asks. A missing `cpu` or\n`memory` means no ceiling for it.",
-                    "nullable": true,
-                    "properties": {
-                      "cpu": {
-                        "description": "`--buildkitd-cpu-max`; missing: no ceiling.",
-                        "maxLength": 64,
-                        "nullable": true,
-                        "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
-                        "x-kubernetes-int-or-string": true
-                      },
-                      "memory": {
-                        "description": "`--buildkitd-memory-max`; missing: no ceiling.",
-                        "maxLength": 64,
-                        "nullable": true,
-                        "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
-                        "x-kubernetes-int-or-string": true
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "buildDefaults": {
-                    "description": "What one build gets on its namespace's buildkitd when the Namespace annotations\n`builder.zeabur.com/build-cpu` and `builder.zeabur.com/build-memory` do not say otherwise.",
-                    "nullable": true,
-                    "properties": {
-                      "limits": {
-                        "description": "`--buildkitd-cpu-limit` and `--buildkitd-memory-limit`.",
-                        "nullable": true,
-                        "properties": {
-                          "cpu": {
-                            "description": "CPU, such as `100m` or `1`.",
-                            "maxLength": 64,
-                            "nullable": true,
-                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
-                            "x-kubernetes-int-or-string": true
-                          },
-                          "memory": {
-                            "description": "Memory, such as `256Mi`.",
-                            "maxLength": 64,
-                            "nullable": true,
-                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
-                            "x-kubernetes-int-or-string": true
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "requests": {
-                        "description": "`--buildkitd-cpu-request` and `--buildkitd-memory-request`.",
-                        "nullable": true,
-                        "properties": {
-                          "cpu": {
-                            "description": "CPU, such as `100m` or `1`.",
-                            "maxLength": 64,
-                            "nullable": true,
-                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
-                            "x-kubernetes-int-or-string": true
-                          },
-                          "memory": {
-                            "description": "Memory, such as `256Mi`.",
-                            "maxLength": 64,
-                            "nullable": true,
-                            "pattern": "^(\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$",
-                            "x-kubernetes-int-or-string": true
-                          }
-                        },
-                        "type": "object"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "conditions": {
-                    "description": "`Ready` is `True` once the controller that holds the lease has written this status for the\ncurrent generation.",
-                    "items": {
-                      "description": "A status condition, as `metav1.Condition`.",
-                      "properties": {
-                        "lastTransitionTime": {
-                          "description": "When the status last changed (RFC 3339).",
-                          "format": "date-time",
-                          "type": "string"
-                        },
-                        "message": {
-                          "description": "A human-readable message.",
-                          "maxLength": 32768,
-                          "type": "string"
-                        },
-                        "observedGeneration": {
-                          "description": "The `metadata.generation` the condition was computed from.",
-                          "format": "int64",
-                          "minimum": 0.0,
-                          "nullable": true,
-                          "type": "integer"
-                        },
-                        "reason": {
-                          "description": "A `CamelCase` reason.",
-                          "maxLength": 1024,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "status": {
-                          "description": "`True`, `False` or `Unknown`.",
-                          "enum": [
-                            "True",
-                            "False",
-                            "Unknown"
-                          ],
-                          "type": "string"
-                        },
-                        "type": {
-                          "description": "The type.",
-                          "enum": [
-                            "Ready",
-                            "SourceReady",
-                            "BuilderReady",
-                            "Reconciling",
-                            "Stalled",
-                            "Unknown"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "lastTransitionTime",
-                        "reason",
-                        "status",
-                        "type"
-                      ],
-                      "type": "object"
-                    },
-                    "maxItems": 8,
-                    "type": "array"
-                  },
-                  "defaultConcurrentBuilds": {
-                    "description": "Builds a namespace runs at once when its annotation\n`builder.zeabur.com/max-concurrent-builds` does not say otherwise.",
-                    "format": "uint32",
-                    "minimum": 0.0,
-                    "nullable": true,
-                    "type": "integer"
-                  }
-                },
-                "type": "object"
               }
             },
             "required": [
@@ -629,10 +479,7 @@
           }
         },
         "served": true,
-        "storage": true,
-        "subresources": {
-          "status": {}
-        }
+        "storage": true
       }
     ]
   }
@@ -667,12 +514,12 @@
             "type": "string"
           },
           {
-            "jsonPath": ".status.sourceMode",
+            "jsonPath": ".spec.source.type",
             "name": "Source",
             "type": "string"
           },
           {
-            "jsonPath": ".status.latestRevision",
+            "jsonPath": ".status.lastSuccessfulRun.revision",
             "name": "Revision",
             "type": "string"
           },
@@ -682,7 +529,7 @@
             "type": "string"
           },
           {
-            "jsonPath": ".status.latestImage",
+            "jsonPath": ".status.lastSuccessfulRun.image",
             "name": "Image",
             "priority": 1,
             "type": "string"
@@ -709,7 +556,7 @@
                   },
                   "concurrency": {
                     "default": "Replace",
-                    "description": "What a new commit does to a running build.",
+                    "description": "What a new `BuildRun` does to an unfinished one.",
                     "enum": [
                       "Replace",
                       "Queue"
@@ -782,7 +629,7 @@
                     "type": "array"
                   },
                   "historyLimit": {
-                    "description": "Finished `BuildRun`s to keep. Default 10. Always keep the newest success, the run that\nanswered the last rebuild and the newest attempts overall and for the current generation.",
+                    "description": "Finished `BuildRun`s to keep. Default 10. Always keep the newest success\nand the newest attempts overall and for the current settings.",
                     "format": "int32",
                     "maximum": 100.0,
                     "minimum": 1.0,
@@ -883,19 +730,6 @@
                   "source": {
                     "description": "Where the source comes from.",
                     "properties": {
-                      "archive": {
-                        "description": "The archive's digest.",
-                        "properties": {
-                          "digest": {
-                            "description": "The artifact's manifest digest. Unset: the `Build` waits for an upload.",
-                            "maxLength": 71,
-                            "nullable": true,
-                            "pattern": "^sha256:[0-9a-f]{64}$",
-                            "type": "string"
-                          }
-                        },
-                        "type": "object"
-                      },
                       "contextDir": {
                         "description": "The build context inside the source, for monorepos.",
                         "maxLength": 1024,
@@ -933,6 +767,23 @@
                             "description": "Reach the repository through an installation of the cluster's GitHub App, which a cluster\nadmin has allowed for this namespace.",
                             "nullable": true,
                             "properties": {
+                              "commitStatus": {
+                                "description": "The commit statuses that report the runs to GitHub.",
+                                "nullable": true,
+                                "properties": {
+                                  "targetURL": {
+                                    "description": "The page the statuses link to as their details, such as a dashboard's page of this\n`Build`.",
+                                    "maxLength": 2048,
+                                    "minLength": 1,
+                                    "pattern": "^https?://[^/]",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "targetURL"
+                                ],
+                                "type": "object"
+                              },
                               "installationId": {
                                 "description": "The installation's id, from `https://github.com/settings/installations/<id>`.",
                                 "format": "int64",
@@ -979,7 +830,7 @@
                         ]
                       },
                       "type": {
-                        "description": "`git`: A Git repository.\n\n`archive`: An archive pushed as an OCI artifact to `<registry>/<namespace>/<name>/source`\n(`docs/builds/archive-source.mdx`).",
+                        "description": "`git`: A Git repository.\n\n`archive`: An archive pushed as an OCI artifact to `<registry>/<namespace>/<name>/source`\n(`docs/builds/archive-source.mdx`). A `BuildRun` without a revision takes the upload.",
                         "enum": [
                           "git",
                           "archive"
@@ -995,10 +846,6 @@
                       {
                         "message": "git is required for type git, and only for it",
                         "rule": "has(self.git) == (self.type == 'git')"
-                      },
-                      {
-                        "message": "archive is only for type archive",
-                        "rule": "!has(self.archive) || self.type == 'archive'"
                       }
                     ]
                   },
@@ -1069,17 +916,8 @@
                 "description": "What the controller knows about a `Build`.",
                 "nullable": true,
                 "properties": {
-                  "baseImages": {
-                    "description": "Base images of the newest successful build, `name@sha256:…`.",
-                    "items": {
-                      "maxLength": 1024,
-                      "type": "string"
-                    },
-                    "maxItems": 10,
-                    "type": "array"
-                  },
                   "conditions": {
-                    "description": "`Ready`, `Reconciling` and `Stalled` as kstatus reads them, with `SourceReady` and\n`BuilderReady` as the causes. For the current generation, `Ready` follows the newest\nattempt in the same order as `lastBuildRunRef`. It is `Unknown` while that attempt is\nunfinished or absent, `True` on success and `False` on failure or cancellation.\n`Reconciling` names the newest unfinished attempt of this generation while any remain.\nIt is `False` once all finish and absent before the first attempt.\nA `Build` with no `observedGeneration` is a\nnew one, and its first status write marks that the controller has cleared its repositories.",
+                    "description": "`Ready`, `Reconciling` and `Stalled` as kstatus reads them, with `SourceReady` and\n`BuilderReady` as the causes. For the current settings, `Ready` follows the newest\nattempt by creation, the run in `lastRun` when that one has these settings. It is `Unknown`\nwhile that attempt is unfinished or absent, `True` on success and `False` on failure or\ncancellation. `Reconciling` names the newest unfinished attempt of these settings while any\nremain. It is `False` once all finish and absent before the first attempt.\nA `Build` with no `observedGeneration` is a\nnew one, and its first status write marks that the controller has cleared its repositories.",
                     "items": {
                       "description": "A status condition, as `metav1.Condition`.",
                       "properties": {
@@ -1139,58 +977,76 @@
                     "maxItems": 8,
                     "type": "array"
                   },
-                  "exposedPorts": {
-                    "description": "Ports the newest successful build's image declares in its `ExposedPorts`, as the image\nconfig writes them (`3000/tcp`, `53/udp`), sorted. Empty when it declares none.",
-                    "items": {
-                      "maxLength": 32,
-                      "type": "string"
+                  "lastRun": {
+                    "description": "The newest `BuildRun`, whoever created it, finished or not. It stays here when that run is\ndeleted.",
+                    "nullable": true,
+                    "properties": {
+                      "name": {
+                        "description": "Its name.",
+                        "maxLength": 253,
+                        "type": "string"
+                      },
+                      "revision": {
+                        "description": "The commit or archive digest it builds, once it is known.",
+                        "maxLength": 71,
+                        "nullable": true,
+                        "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
+                        "type": "string"
+                      },
+                      "specHash": {
+                        "description": "The `specHash` of the last run that read the settings. Settings with another hash build\nthe revision again.",
+                        "maxLength": 64,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "time": {
+                        "description": "When it was created.",
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      }
                     },
-                    "maxItems": 32,
-                    "type": "array"
+                    "required": [
+                      "name"
+                    ],
+                    "type": "object"
                   },
-                  "lastBuildRunRef": {
-                    "description": "The newest `BuildRun` across all generations, including unfinished attempts. Compare\ncreation time, numeric run sequence, recorded Build generation and name in that order.\nMissing or invalid numbers sort before present values.",
-                    "maxLength": 253,
+                  "lastSuccessfulRun": {
+                    "description": "The newest successful `BuildRun` by creation, also after later failures. An older run that\nfinishes late does not replace it.",
                     "nullable": true,
-                    "type": "string"
-                  },
-                  "lastResolvedAt": {
-                    "description": "When the ref was last resolved.",
-                    "format": "date-time",
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "lastRunGeneration": {
-                    "description": "The `metadata.generation` the controller last created a `BuildRun` for. A different\ngeneration builds the revision again; deleting that run does not.",
-                    "format": "int64",
-                    "nullable": true,
-                    "type": "integer"
-                  },
-                  "lastRunRevision": {
-                    "description": "The revision the controller last created a `BuildRun` for. Deleting that run does not\nbuild the revision again.",
-                    "maxLength": 71,
-                    "nullable": true,
-                    "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
-                    "type": "string"
-                  },
-                  "lastWebhookAt": {
-                    "description": "When a webhook last woke this `Build`; written by the receiver only. Later than\n`lastResolvedAt`: the ref is asked again.",
-                    "format": "date-time",
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "latestImage": {
-                    "description": "Its image, `<repository>:<tag>@<digest>`.",
-                    "maxLength": 1024,
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "latestRevision": {
-                    "description": "The commit or archive digest of the newest successful attempt by creation order across\nall generations. Later failures leave this revision and its image available for\nnotification.",
-                    "maxLength": 71,
-                    "nullable": true,
-                    "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
-                    "type": "string"
+                    "properties": {
+                      "exposedPorts": {
+                        "description": "Ports the image declares in its `ExposedPorts`, as the image config writes them\n(`3000/tcp`, `53/udp`), sorted. Empty when it declares none.",
+                        "items": {
+                          "maxLength": 32,
+                          "type": "string"
+                        },
+                        "maxItems": 32,
+                        "type": "array"
+                      },
+                      "image": {
+                        "description": "Its image, `<repository>:<tag>@<digest>`.",
+                        "maxLength": 1024,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "name": {
+                        "description": "Its name.",
+                        "maxLength": 253,
+                        "type": "string"
+                      },
+                      "revision": {
+                        "description": "The commit or archive digest it built.",
+                        "maxLength": 71,
+                        "nullable": true,
+                        "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "type": "object"
                   },
                   "observedGeneration": {
                     "description": "The generation last acted on.",
@@ -1199,7 +1055,7 @@
                     "type": "integer"
                   },
                   "plan": {
-                    "description": "The plan of the newest successful run with a planner. A new run reuses it while the\n`Build` names the builder that made it, unless the `Build` has\n`builder.zeabur.com/plan: fresh`.",
+                    "description": "The plan of the newest successful run with a planner. A new run reuses it while the\n`Build` names the builder that made it, unless its `cachePolicy` is `Ignore`.",
                     "nullable": true,
                     "properties": {
                       "builder": {
@@ -1219,54 +1075,57 @@
                     ],
                     "type": "object"
                   },
-                  "remoteRevision": {
-                    "description": "The commit the ref points at, or the archive's digest.",
-                    "maxLength": 71,
-                    "nullable": true,
-                    "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
-                    "type": "string"
-                  },
-                  "resolvedRef": {
-                    "description": "The full name of the ref `remoteRevision` came from, such as `refs/heads/master` when\n`ref` is `HEAD`.",
-                    "maxLength": 1024,
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "sourceMode": {
-                    "description": "How the source is reached.",
-                    "enum": [
-                      "GitHubApp",
-                      "PlainGit",
-                      "Archive"
-                    ],
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "uploadToken": {
-                    "description": "The last upload token the controller issued, for the annotation\n`builder.zeabur.com/upload-token-request`.",
-                    "nullable": true,
+                  "source": {
+                    "description": "What the source holds now, and what was built from it.",
                     "properties": {
-                      "expiresAt": {
-                        "description": "When the token expires.",
+                      "lastAttempt": {
+                        "description": "The last build of what the source held. A `BuildRun` that names a revision itself does not\ncount.",
+                        "nullable": true,
+                        "properties": {
+                          "revision": {
+                            "description": "The commit or the archive's digest.",
+                            "maxLength": 71,
+                            "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
+                            "type": "string"
+                          },
+                          "time": {
+                            "description": "When its `BuildRun` was created.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "revision"
+                        ],
+                        "type": "object"
+                      },
+                      "ref": {
+                        "description": "The full name of the ref `revision` came from, such as `refs/heads/master` when the\n`Build` names `HEAD`.",
+                        "maxLength": 1024,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "resolvedTime": {
+                        "description": "When the ref was last resolved.",
                         "format": "date-time",
+                        "nullable": true,
                         "type": "string"
                       },
-                      "request": {
-                        "description": "The annotation value it answers.",
-                        "maxLength": 63,
+                      "revision": {
+                        "description": "The commit the ref points at, or the digest of the archive uploaded last.",
+                        "maxLength": 71,
+                        "nullable": true,
+                        "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
                         "type": "string"
                       },
-                      "secretName": {
-                        "description": "The `kubernetes.io/dockerconfigjson` Secret, in the `Build`'s namespace. Its key `token`\nholds the bare token. A registry with a CA of its own publishes the CA in the Secret\n`registry-ca` of the builder's namespace.",
-                        "maxLength": 253,
+                      "webhookTime": {
+                        "description": "When a webhook last woke this `Build`; written by the receiver only. Later than\n`resolvedTime`: the ref is asked again.",
+                        "format": "date-time",
+                        "nullable": true,
                         "type": "string"
                       }
                     },
-                    "required": [
-                      "expiresAt",
-                      "request",
-                      "secretName"
-                    ],
                     "type": "object"
                   }
                 },
@@ -1325,7 +1184,7 @@
             "type": "string"
           },
           {
-            "jsonPath": ".spec.revision",
+            "jsonPath": ".status.source.revision",
             "name": "Revision",
             "priority": 1,
             "type": "string"
@@ -1368,12 +1227,21 @@
             "description": "One build of one Git commit or uploaded archive by Zeabur Builder.",
             "properties": {
               "spec": {
-                "description": "One build of one commit or archive. The spec is immutable: to build again, create another.",
+                "description": "A request for one build, and its progress. The spec is immutable: to build again, create\nanother.",
                 "properties": {
                   "buildRef": {
                     "description": "The `Build`.",
                     "maxLength": 253,
                     "minLength": 1,
+                    "type": "string"
+                  },
+                  "cachePolicy": {
+                    "default": "Use",
+                    "description": "Whether the run may use the results of earlier builds.",
+                    "enum": [
+                      "Use",
+                      "Ignore"
+                    ],
                     "type": "string"
                   },
                   "ref": {
@@ -1383,8 +1251,9 @@
                     "type": "string"
                   },
                   "revision": {
-                    "description": "The full commit SHA of a Git source, or the manifest digest of an archive source.",
+                    "description": "The full commit SHA of a Git source, or the manifest digest of an archive source. Without\nit, the run builds the commit the `Build`'s ref points at, or waits for an archive to be\nuploaded (`status.upload`).",
                     "maxLength": 71,
+                    "nullable": true,
                     "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
                     "type": "string"
                   },
@@ -1400,8 +1269,7 @@
                   }
                 },
                 "required": [
-                  "buildRef",
-                  "revision"
+                  "buildRef"
                 ],
                 "type": "object",
                 "x-kubernetes-validations": [
@@ -1425,7 +1293,7 @@
                     "type": "array"
                   },
                   "builder": {
-                    "description": "The `ClusterBuilder` the Job built with, read from the Job when the run finishes.",
+                    "description": "The `ClusterBuilder` it builds with, set before the Job exists.",
                     "maxLength": 253,
                     "nullable": true,
                     "type": "string"
@@ -1588,8 +1456,30 @@
                     ],
                     "type": "object"
                   },
+                  "githubStatusPending": {
+                    "description": "Destination of a pending commit status until GitHub accepts the result.",
+                    "nullable": true,
+                    "properties": {
+                      "installationId": {
+                        "description": "The GitHub App installation.",
+                        "format": "int64",
+                        "minimum": 1.0,
+                        "type": "integer"
+                      },
+                      "repository": {
+                        "description": "The canonical repository key without credentials or query parameters.",
+                        "maxLength": 2048,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "installationId",
+                      "repository"
+                    ],
+                    "type": "object"
+                  },
                   "image": {
-                    "description": "The repository the Job pushed the image and the plan to, read from the Job when the run\nfinishes.",
+                    "description": "The repository it pushes the image and the plan to, set before the Job exists.",
                     "maxLength": 1024,
                     "nullable": true,
                     "type": "string"
@@ -1616,12 +1506,6 @@
                   "notifiedAt": {
                     "description": "When the `Build`'s notify targets were sent this run's image, whatever they answered.\nSet once; a run with it is not sent again.",
                     "format": "date-time",
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "observedRebuild": {
-                    "description": "The run's own `builder.zeabur.com/rebuild` annotation: the rebuild request it answers.\nNot set for a value longer than 1024 characters.",
-                    "maxLength": 1024,
                     "nullable": true,
                     "type": "string"
                   },
@@ -1772,6 +1656,7 @@
                     "description": "Why a `BuildRun` waits or failed, written as its name. The `Build`'s `Ready` condition\nrepeats it.",
                     "enum": [
                       "QuotaExceeded",
+                      "WaitingForUpload",
                       "PreviousRunRunning",
                       "InsufficientResources",
                       "BuildkitdStarting",
@@ -1791,9 +1676,31 @@
                     "nullable": true,
                     "type": "string"
                   },
-                  "slotReleasedAt": {
-                    "description": "When the run last gave its cluster slot back to a run that could start. The queue puts a\nrun that gave its slot back behind every run that did so earlier.",
-                    "format": "date-time",
+                  "source": {
+                    "description": "What it builds: `spec.revision`, else what the controller found when it looked at the run.",
+                    "nullable": true,
+                    "properties": {
+                      "ref": {
+                        "description": "The full name of the ref `revision` came from, such as `refs/heads/master`.",
+                        "maxLength": 1024,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "revision": {
+                        "description": "The full commit SHA or the archive's manifest digest.",
+                        "maxLength": 71,
+                        "pattern": "^([0-9a-f]{40}|sha256:[0-9a-f]{64})$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "revision"
+                    ],
+                    "type": "object"
+                  },
+                  "specHash": {
+                    "description": "A hash of the `Build`'s settings the run built with: `source`, `builderRef`, `output` and\n`env`. The run counts for the `Build`'s `Ready` condition while the `Build` has the same.",
+                    "maxLength": 64,
                     "nullable": true,
                     "type": "string"
                   },
@@ -1862,6 +1769,33 @@
                     },
                     "maxItems": 16,
                     "type": "array"
+                  },
+                  "upload": {
+                    "description": "Where to upload the archive, for a run of an archive source without `spec.revision`.",
+                    "nullable": true,
+                    "properties": {
+                      "expirationTime": {
+                        "description": "When the token expires. The run fails if there is no archive by then.",
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "image": {
+                        "description": "The tag to push the archive to. The run starts once the registry has it.",
+                        "maxLength": 1024,
+                        "type": "string"
+                      },
+                      "secretName": {
+                        "description": "The `kubernetes.io/dockerconfigjson` Secret, in the run's namespace. Its key `token` holds\nthe bare token. A registry with a CA of its own publishes the CA in the Secret\n`registry-ca` of the builder's namespace.",
+                        "maxLength": 253,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expirationTime",
+                      "image",
+                      "secretName"
+                    ],
+                    "type": "object"
                   }
                 },
                 "type": "object"

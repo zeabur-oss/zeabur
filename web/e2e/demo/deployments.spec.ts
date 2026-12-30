@@ -131,6 +131,21 @@ test("an empty archive offers upload and no rebuild of the selected source", asy
   await expect((await openMore(page)).getByRole("menuitem", { name: "Build again" })).toBeHidden()
 })
 
+test("a source can be built again without the cache", async ({ page }) => {
+  await geoip(page, (service) => {
+    if (!service.buildSources?.geoip) throw new Error("Missing source")
+    service.buildSources.geoip.build = "geoip-city"
+  })
+  await page.goto(url + "?tab=deployments")
+  await page.getByRole("button", { name: "More build actions" }).click()
+  const planned = page.waitForRequest("**/api/v1/projects/analytics/plan")
+  await page.getByRole("menuitem", { name: "Build again without the cache" }).click()
+  expect((await planned).postDataJSON().changes).toEqual([
+    { op: "rebuild", build: "geoip-city", cachePolicy: "Ignore" },
+  ])
+  await expect(page.getByRole("dialog")).toContainText("without the cache, so it takes longer")
+})
+
 test("a source can be chosen before the first run", async ({ page }) => {
   await geoip(page, (_, builds) => {
     builds.runs = { items: [] }
@@ -265,12 +280,8 @@ test("choose a source from Build again and switch it in Settings", async ({ page
   await use.click()
   await expect.poll(source).toBe("geoip-country")
   const builds = await (await page.request.get("/api/v1/projects/analytics/builds")).json()
-  expect(
-    builds.builds.find((b: { name: string }) => b.name === "geoip-country").rebuildRequested,
-  ).toBeTruthy()
-  expect(
-    builds.builds.find((b: { name: string }) => b.name === "geoip-city").rebuildRequested,
-  ).toBeFalsy()
+  const manual = builds.runs.items.filter((r: { name: string }) => r.name.includes("-manual-"))
+  expect(manual.map((r: { build: string }) => r.build)).toEqual(["geoip-country"])
   await page.goto(url + "?tab=settings")
   await page.getByRole("button", { name: "Choose another source" }).click()
   await dialog

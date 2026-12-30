@@ -348,35 +348,26 @@ pub enum Change {
         /// The container; may be left out when the workload has only one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
-        /// The image reference, such as a Zeabur Builder `Build`'s `status.latestImage`.
+        /// The image reference, such as a Zeabur Builder `Build`'s
+        /// `status.lastSuccessfulRun.image`.
         image: String,
     },
-    /// Build a Zeabur Builder `Build`'s current commit again (see the `builds` module).
+    /// Build a Zeabur Builder `Build` again: the newest commit of its ref, or the folder uploaded
+    /// last (see the `builds` module).
     #[serde(rename_all = "camelCase")]
     Rebuild {
         /// The `Build`.
         build: String,
+        /// Whether the build may use the results of earlier ones.
+        #[serde(default)]
+        cache_policy: CachePolicy,
     },
-    /// Ask a Zeabur Builder `Build` with an uploaded-folder source for a token that pushes the
-    /// folder (see the `builds` module).
+    /// Start a build of a Zeabur Builder `Build` with an uploaded-folder source, which waits for
+    /// the folder: the plan creates its `BuildRun` (see the `builds` module).
     #[serde(rename_all = "camelCase")]
-    UploadToken {
+    Upload {
         /// The `Build`.
         build: String,
-        /// A value the `Build` has not been asked with before; the controller answers it in
-        /// `status.uploadToken.request`.
-        request: String,
-    },
-    /// Build the folder at `digest` for a `Build` with an uploaded-folder source (see the
-    /// `builds` module).
-    #[serde(rename_all = "camelCase")]
-    ArchiveDigest {
-        /// The `Build`.
-        build: String,
-        /// The manifest digest of the pushed folder, `sha256:` and 64 hexadecimal digits.
-        digest: String,
-        /// The token request used to upload this folder.
-        request: String,
     },
     /// Set what a Zeabur Builder `Build` builds: its directory, its Dockerfile and its build
     /// variables (see the `builds` module).
@@ -879,8 +870,7 @@ impl Change {
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }
-            | Self::UploadToken { .. }
-            | Self::ArchiveDigest { .. }
+            | Self::Upload { .. }
             | Self::BuildOptions(_)
             | Self::AutoUpdate { .. }
             | Self::Group { .. }
@@ -1000,8 +990,7 @@ impl Change {
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }
-            | Self::UploadToken { .. }
-            | Self::ArchiveDigest { .. }
+            | Self::Upload { .. }
             | Self::BuildOptions(_)
             | Self::AutoUpdate { .. }
             | Self::Group { .. }
@@ -1157,14 +1146,20 @@ pub struct BuildOptionsChange {
     /// `secretName` and `key`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<EnvEdit>,
-    /// For the `agent` method: `true` has every run ask the model for a new Dockerfile
-    /// instead of building the one it saved (the `builder.zeabur.com/plan: fresh` annotation),
-    /// `false` goes back to the saved one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fresh_plan: Option<bool>,
     /// How it builds, `spec.builderRef`. The source and its credentials stay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<BuildMethod>,
+}
+
+/// Whether a build may use the results of earlier ones, a `BuildRun`'s `spec.cachePolicy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub enum CachePolicy {
+    /// Use the build cache and the saved plan.
+    #[default]
+    Use,
+    /// Plan and run every step again.
+    Ignore,
 }
 
 /// How Zeabur Builder builds a folder.

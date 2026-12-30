@@ -63,11 +63,30 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 - **MariaDB**：备份设置重新保存一次之前，列表只有最近 3 份备份。到数据库的**备份**点击**备份设置**，再点击**修改备份**并应用。之后的新备份会按保留天数留在列表里，最多 100 份。
 - **磁盘**：只有 StatefulSet 为自己创建的磁盘，才能直接还原到原来的磁盘。其他磁盘要还原到新的磁盘，再让服务改用新的磁盘。
 
+### 更新 Zeabur Builder
+
+只有安装了 Zeabur Builder 的集群要做。升级 Zeabur 开源版之后，立即把 Zeabur Builder 更新到 0.5.0，在此之前无法**重新构建**，也无法上传文件夹。更新本身不会开始任何构建，服务也会继续使用当前的镜像。
+
+1. 如果 Build 用到私有地址的 Git 服务器或 webhook，把这些主机和端口加到 Zeabur Builder 的 `allowedPrivateHosts`。Zeabur Catalog 中的 Keel 不用加。下面的命令会列出所有 Build 用到的地址：
+
+   ```sh
+   kubectl get builds.builder.zeabur.com -A -o json |
+     jq -r '.items[].spec | .source.git.url, .notify[]?.url | values' | sort -u
+   ```
+
+2. 如果在 `extraArgs` 中设置过 `--buildkitd-pending-grace`，请将它删除，否则 Zeabur Builder 会无法启动。
+3. 等所有构建结束。更新途中仍在进行的构建，完成后不会有镜像，需要重新构建一次。
+4. 升级 Zeabur 开源版，再更新 Zeabur Builder。如果是 Zeabur 开源版安装的，到**集群** → **组件**更新；如果是 Helm、Flux 或 Argo CD 安装的，用对应的工具更新。
+
+脚本如果使用 `builder.zeabur.com/rebuild` annotation 重新构建，或读取 Build 的 `status.latestImage`，就需要修改，请看[用 kubectl 完成相同操作](../deploy/git.mdx#用-kubectl-完成相同操作)。[Zeabur Builder 的变更记录](https://github.com/zeabur-oss/builder/blob/main/CHANGELOG.md)列出所有改名的字段。
+
+**每次构建都重新规划**这个开关已经移除。想让 AI 重写 Dockerfile 时，在**部署记录**中选择**不使用缓存重新构建**。
+
 ### 每个 GitHub 账号的项目列表都要保存一次
 
 只有用 GitHub App 部署私有仓库的集群要做。把 GitHub 仓库开放给项目时，现在认的是项目的 UID，不是名称。完成下面的步骤之前，私有仓库的构建会停下来。开放给所有项目的账号只要做第一步。`0006-github-projects.sh` 会列出两步都要做的账号。
 
-1. 把 Zeabur Builder 更新到 0.4.0。如果是 Zeabur 开源版安装的，到**集群** → **组件**更新；如果是 Helm、Flux 或 Argo CD 安装的，用那个工具更新。
+1. [更新 Zeabur Builder](#更新-zeabur-builder)。
 2. 打开**集群** → **设置** → **从 GitHub 部署**。账号显示“请确认列表并保存一次”时，点**选择项目**，确认列表，再点**检查变更**和**应用**。
 
 ## v0.3.0 → v0.3.2

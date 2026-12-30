@@ -1280,7 +1280,8 @@ mod tests {
                     "metadata": {"name": "web", "namespace": "shop"},
                     "spec": {"builderRef": "dockerfile",
                         "source": {"type": "git", "git": {"url": "https://example.com/acme/web", "ref": "main"}}},
-                    "status": {"latestImage": "zot:5000/shop/web:main-1-abc@sha256:00"}
+                    "status": {"lastSuccessfulRun": {"name": "web-x0",
+                        "image": "zot:5000/shop/web:main-1-abc@sha256:00"}}
                 }))
                 .unwrap(),
             );

@@ -3,13 +3,12 @@
 //!
 //! - **Deploying** sets one container's `image`, which replaces the workload's pods like any
 //!   template change.
-//! - **Building again** sets the `Build`'s `builder.zeabur.com/rebuild` annotation to the time of
-//!   the plan; the controller builds the ref's current commit when the value is new.
-//! - **Uploading a folder** to a `Build` with an `archive` source takes two plans. Asking for an
-//!   upload token sets the `builder.zeabur.com/upload-token-request` annotation to a value the
-//!   client chooses; the controller answers in `status.uploadToken` and writes the token to a
-//!   Secret. After the client has pushed the folder, naming its digest sets
-//!   `spec.source.archive.digest`, which builds it.
+//! - **Building again** creates a `BuildRun`. For a Git source it names no commit: the controller
+//!   builds the newest one of the ref. For an uploaded folder it names the digest of the last
+//!   upload.
+//! - **Uploading a folder** to a `Build` with an `archive` source creates a `BuildRun` without a
+//!   revision. The controller says in its `status.upload` where the folder goes and which Secret
+//!   has the token, and builds once the registry has the folder.
 //! - **Updating automatically** writes Keel's annotations on the workload's own metadata. For new
 //!   builds, `keel.sh/policy: force`, so Keel moves it to whatever tag it is told of, and a `keel`
 //!   target in the `Build`'s `spec.notify`, so the controller tells Keel of each image it pushes.
@@ -21,26 +20,25 @@
 //! - **Build options** set the `Build`'s builder, directory and Dockerfile, and edit `spec.env`.
 //!   Zeabur Builder passes each variable to the build as a `BuildKit` secret, never as a build
 //!   argument, so a value does not stay in the image. A value from a Secret names the Secret and
-//!   the key. For the `agent` builder, `builder.zeabur.com/plan: fresh` has every run ask the model
-//!   for a new Dockerfile; without it a run builds the one an earlier run saved.
+//!   the key.
 //!
 //! [builder]: https://github.com/zeabur-oss/builder
 //! [keel]: https://keel.sh/docs/#policies
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use zeabur_builder_api::annotations::{PLAN, PLAN_FRESH, REBUILD, UPLOAD_TOKEN_REQUEST};
 use zeabur_builder_api::build::{
-    ArchiveSource, Build, EnvVar, EnvVarSource, MAX_ENV, MAX_PATH, MAX_UPLOAD_REQUEST,
-    NotifyTarget, NotifyType, SourceKind,
+    Build, EnvVar, EnvVarSource, MAX_ENV, MAX_PATH, NotifyTarget, NotifyType, SourceKind,
 };
+use zeabur_builder_api::build_run::{self, BuildRun, BuildRunSpec, Trigger};
 use zeabur_builder_api::common::SecretKeyRef;
+use zeabur_builder_api::labels;
 use zeabur_model::{
     ImagePolicy, KEEL_ANNOTATIONS, KEEL_POLL, UpdateWindow, WorkloadKind, WorkloadRef,
 };
 pub use zeabur_model::{KEEL_FORCE, KEEL_POLICY};
 
-use crate::change::{BuildMethod, BuildOptionsChange, Target, Update};
+use crate::change::{BuildMethod, BuildOptionsChange, CachePolicy, Target, Update};
 use crate::checks::ResourceRef;
 use crate::json::{add, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
@@ -110,23 +108,6 @@ pub(crate) fn build_path(path: &str) -> bool {
         })
 }
 
-/// Refuses an upload token request that the `Build` does not take.
-pub(crate) fn check_upload_request(request: &str) -> Result<(), PlanError> {
-    if request.is_empty()
-        || request.len() > MAX_UPLOAD_REQUEST
-        || !request
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    {
-        return Err(error(
-            ErrorKind::BadRequest,
-            "invalid_request",
-            "The upload request must be 1 to 63 letters, digits, dots, dashes or underscores.",
-        ));
-    }
-    Ok(())
-}
-
 const fn path_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'@' | b'+' | b'-')
 }
@@ -139,6 +120,16 @@ pub fn builds() -> ResourceRef {
         version: BUILDER_VERSION.to_owned(),
         resource: "builds".to_owned(),
     }
+}
+
+/// `object` as Zeabur Builder's `Build`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan reads each object as the cluster has it"
+)]
+fn typed(object: &Value) -> Result<Build, PlanError> {
+    Build::deserialize(object)
+        .map_err(|e| error(ErrorKind::Invalid, "unreadable_build", e.to_string()))
 }
 
 #[expect(
@@ -184,23 +175,32 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
-    /// The working copy of `Build` `name`, read for the plan.
-    pub(crate) fn build(&mut self, name: &str) -> Result<usize, PlanError> {
+    /// The `Build` `name` as the cluster has it.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan reads each object as the cluster has it"
+    )]
+    fn served_build(&self, name: &str) -> Result<&Value, PlanError> {
         let resource = builds();
-        let Some(object) = self
-            .input
+        self.input
             .reads
             .objects
             .iter()
             .find(|f| f.resource == resource && f.name == name)
-            .map(|f| f.object.clone())
-        else {
-            return Err(error(
-                ErrorKind::NotFound,
-                "unknown_build",
-                format!("There is no Build named {name}."),
-            ));
-        };
+            .map(|f| &f.object)
+            .ok_or_else(|| {
+                error(
+                    ErrorKind::NotFound,
+                    "unknown_build",
+                    format!("There is no Build named {name}."),
+                )
+            })
+    }
+
+    /// The working copy of `Build` `name`, read for the plan.
+    pub(crate) fn build(&mut self, name: &str) -> Result<usize, PlanError> {
+        let resource = builds();
+        let object = self.served_build(name)?.clone();
         Ok(self.working(
             Target {
                 api_version: resource.api_version(),
@@ -212,112 +212,70 @@ impl Planner<'_> {
         ))
     }
 
-    pub(crate) fn rebuild(&mut self, name: &str) -> Result<(), PlanError> {
-        let index = self.build(name)?;
-        let build = self.typed_build(index)?;
-        if matches!(&build.spec.source.kind, SourceKind::Archive { archive } if archive.digest.is_none())
-        {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "upload_required",
-                format!("Upload a folder to {name} before building again."),
-            ));
-        }
-        let current = self.current(index);
-        let path = pointer(&["metadata", "annotations", REBUILD]);
-        let now = self.input.now;
-        let operations = annotation(&build, REBUILD).map_or_else(
-            || set_key(current, "annotations", REBUILD, now),
-            |before| vec![test(&path, json!(before)), replace(&path, json!(now))],
-        );
-        self.patch(index, operations)
+    pub(crate) fn rebuild(&mut self, name: &str, cache: CachePolicy) -> Result<(), PlanError> {
+        let build = typed(self.served_build(name)?)?;
+        let revision = match &build.spec.source.kind {
+            SourceKind::Git { .. } => None,
+            SourceKind::Archive => Some(uploaded(&build).ok_or_else(|| {
+                error(
+                    ErrorKind::BadRequest,
+                    "upload_required",
+                    format!("Upload a folder to {name} before building again."),
+                )
+            })?),
+        };
+        self.start_run(name, revision.map(str::to_owned), cache)
     }
 
-    /// The working copy of the `Build` at `index`, as Zeabur Builder's type.
-    fn typed_build(&self, index: usize) -> Result<Build, PlanError> {
-        Build::deserialize(self.current(index))
-            .map_err(|e| error(ErrorKind::Invalid, "unreadable_build", e.to_string()))
-    }
-
-    /// The `Build` named `name` and its archive; it must take its source from an uploaded
-    /// archive.
-    fn archive_build(&mut self, name: &str) -> Result<(usize, Build, ArchiveSource), PlanError> {
-        let index = self.build(name)?;
-        let build = self.typed_build(index)?;
-        let SourceKind::Archive { archive } = build.spec.source.kind.clone() else {
+    pub(crate) fn upload(&mut self, name: &str) -> Result<(), PlanError> {
+        if !matches!(
+            typed(self.served_build(name)?)?.spec.source.kind,
+            SourceKind::Archive
+        ) {
             return Err(error(
                 ErrorKind::BadRequest,
                 "not_an_upload",
                 format!("Build {name} does not build an uploaded folder."),
             ));
-        };
-        Ok((index, build, archive))
-    }
-
-    pub(crate) fn upload_token(&mut self, name: &str, request: &str) -> Result<(), PlanError> {
-        check_upload_request(request)?;
-        let (index, build, _) = self.archive_build(name)?;
-        let path = pointer(&["metadata", "annotations", UPLOAD_TOKEN_REQUEST]);
-        let current = self.current(index);
-        let before = annotation(&build, UPLOAD_TOKEN_REQUEST);
-        if before == Some(request) {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "unchanged",
-                format!("Build {name} was already asked for this upload."),
-            ));
         }
-        let operations = before.map_or_else(
-            || set_key(current, "annotations", UPLOAD_TOKEN_REQUEST, request),
-            |before| vec![test(&path, json!(before)), replace(&path, json!(request))],
-        );
-        self.patch(index, operations)
+        self.start_run(name, None, CachePolicy::Use)
     }
 
-    pub(crate) fn archive_digest(
+    /// Creates a `BuildRun` of the `Build` `name`.
+    pub(crate) fn start_run(
         &mut self,
         name: &str,
-        digest: &str,
-        request: &str,
+        revision: Option<String>,
+        cache: CachePolicy,
     ) -> Result<(), PlanError> {
-        if !archive_digest_valid(digest) {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "invalid_digest",
-                "The digest must be sha256: and 64 lower-case hexadecimal digits.",
-            ));
-        }
-        check_upload_request(request)?;
-        let (index, build, archive) = self.archive_build(name)?;
-        if annotation(&build, UPLOAD_TOKEN_REQUEST) != Some(request) {
-            return Err(error(
-                ErrorKind::Conflict,
-                "stale_upload",
-                format!("Build {name} no longer requests this upload."),
-            ));
-        }
-        // A new request can leave the Build's generation unchanged.
-        let mut operations = vec![test(
-            &pointer(&["metadata", "annotations", UPLOAD_TOKEN_REQUEST]),
-            json!(request),
-        )];
-        let path = pointer(&["spec", "source", "archive", "digest"]);
-        // `archive` is optional in the CRD: `{type: archive}` alone waits for an upload. It holds
-        // only `digest`, so an `add` of the whole of it sets the digest whether it is there or not.
-        match archive.digest {
-            Some(before) if before == digest => {
-                return Err(error(
-                    ErrorKind::BadRequest,
-                    "unchanged",
-                    format!("Build {name} already builds this upload."),
-                ));
-            }
-            Some(before) => {
-                operations.extend([test(&path, json!(before)), replace(&path, json!(digest))]);
-            }
-            None => operations.push(add("/spec/source/archive", json!({ "digest": digest }))),
-        }
-        self.patch(index, operations)
+        let run = self.run_name("BuildRun", name);
+        let mut body = BuildRun::new(
+            &run,
+            BuildRunSpec {
+                build_ref: name.to_owned(),
+                revision,
+                git_ref: None,
+                trigger: Some(Trigger::Manual),
+                cache_policy: match cache {
+                    CachePolicy::Use => build_run::CachePolicy::Use,
+                    CachePolicy::Ignore => build_run::CachePolicy::Ignore,
+                },
+            },
+        );
+        body.metadata.namespace = Some(self.input.snapshot.namespace.clone());
+        body.metadata.labels = Some([(labels::BUILD.to_owned(), name.to_owned())].into());
+        let target = Target {
+            api_version: builds().api_version(),
+            kind: "BuildRun".to_owned(),
+            plural: "buildruns".to_owned(),
+            name: run,
+        };
+        self.created(target, &body)
+    }
+
+    /// The working copy of the `Build` at `index`, as Zeabur Builder's type.
+    fn typed_build(&self, index: usize) -> Result<Build, PlanError> {
+        typed(self.current(index))
     }
 
     pub(crate) fn auto_update(
@@ -468,7 +426,6 @@ impl Planner<'_> {
         if change.context_dir.is_none()
             && change.dockerfile.is_none()
             && change.env.is_empty()
-            && change.fresh_plan.is_none()
             && change.method.is_none()
         {
             return Err(error(
@@ -520,9 +477,6 @@ impl Planner<'_> {
         for edit in &change.env {
             self.build_env(index, &change.build, edit)?;
         }
-        if let Some(fresh) = change.fresh_plan {
-            self.fresh_plan(index, fresh)?;
-        }
         if let Some(method) = change.method {
             self.build_method(index, method)?;
         }
@@ -541,24 +495,6 @@ impl Planner<'_> {
             ));
         }
         Ok(())
-    }
-
-    /// Sets [`PLAN`] to [`PLAN_FRESH`], which has every run of an `agent` `Build` ask the model
-    /// for a new Dockerfile, or removes it.
-    fn fresh_plan(&mut self, index: usize, fresh: bool) -> Result<(), PlanError> {
-        let path = pointer(&["metadata", "annotations", PLAN]);
-        let build = self.typed_build(index)?;
-        let current = self.current(index);
-        let operations = match (annotation(&build, PLAN), fresh) {
-            (Some(PLAN_FRESH), true) | (None, false) => return Ok(()),
-            (Some(before), true) => vec![
-                test(&path, json!(before)),
-                replace(&path, json!(PLAN_FRESH)),
-            ],
-            (None, true) => set_key(current, "annotations", PLAN, PLAN_FRESH),
-            (Some(before), false) => vec![test(&path, json!(before)), remove(&path)],
-        };
-        self.patch(index, operations)
     }
 
     fn build_method(&mut self, index: usize, method: BuildMethod) -> Result<(), PlanError> {
@@ -661,14 +597,11 @@ enum SourcePath {
     Dockerfile,
 }
 
-/// The annotation `key` of `build`.
-fn annotation<'a>(build: &'a Build, key: &str) -> Option<&'a str> {
-    build
-        .metadata
-        .annotations
-        .as_ref()?
-        .get(key)
-        .map(String::as_str)
+/// The digest of the folder uploaded last to `build`.
+fn uploaded(build: &Build) -> Option<&str> {
+    let revision = build.status.as_ref()?.source.revision.as_deref()?;
+    // The status can still name a commit of the Git source the Build had before.
+    archive_digest_valid(revision).then_some(revision)
 }
 
 #[cfg(test)]

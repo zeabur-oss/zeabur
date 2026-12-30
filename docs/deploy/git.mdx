@@ -165,7 +165,7 @@ For a new service, choose **Write a Dockerfile with AI** under **Build with**. W
 
 **Dockerfile and analysis** in a build's details shows whether AI wrote the Dockerfile, the language and port it found, the variables the app reads, and the model tokens it used. Zeabur OSS shows tokens, not cost; your provider's prices give the cost. When AI stops without a Dockerfile, the section says why and what to change, such as the root directory.
 
-To have every build write a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**, then review and apply. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
+To write a new Dockerfile, for example after the app's layout changed, open **More build actions** beside **Build again** in the **Deployments** tab and select **Build again without the cache**. That build uses tokens. Later builds reuse the new Dockerfile.
 
 ## Do the same with kubectl
 
@@ -314,10 +314,24 @@ Actions after a build also use standard kubectl commands:
 
 | Interface action | kubectl |
 | --- | --- |
-| **Build again** | `kubectl -n shop annotate build web --overwrite builder.zeabur.com/rebuild="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` |
 | Turn off **Auto-deploy new builds** | `kubectl -n shop annotate deployment web keel.sh/policy-` |
 | Turn on **Auto-deploy new builds** | `kubectl -n shop annotate deployment web keel.sh/policy=force` |
-| **Deploy latest image** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
+| **Deploy latest image** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.lastSuccessfulRun.image}')"` |
+
+**Build again** creates a BuildRun, which builds the newest commit of the branch:
+
+```sh
+kubectl -n shop create -f - <<'EOF'
+apiVersion: builder.zeabur.com/v1alpha1
+kind: BuildRun
+metadata:
+  generateName: web-
+spec:
+  buildRef: web
+EOF
+```
+
+To build without the cache, add `cachePolicy: Ignore` under `spec`. With **Write a Dockerfile with AI**, this also writes a new Dockerfile.
 
 Zeabur Builder and Keel keep building and deploying after you remove Zeabur OSS. They don't depend on Zeabur OSS.
 

@@ -92,6 +92,11 @@ export function runsLatest(image: string, build: Build): boolean | undefined {
   return tagOf(image) !== undefined && tagOf(image) === tagOf(latest)
 }
 
+/** The name of the run that `plan` creates. */
+export const createdRun = ({ objects }: Pick<Schemas.PlanResponse, "objects">) =>
+  objects.find(({ target, write }) => target.kind === "BuildRun" && write.type === "create")?.target
+    .name
+
 /** The Build's runs, newest first. */
 export const runsOf = (runs: readonly BuildRun[], build: Build) =>
   runs.filter((run) => run.build === build.name)

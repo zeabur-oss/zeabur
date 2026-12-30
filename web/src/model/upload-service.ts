@@ -1,7 +1,6 @@
 // A service from an uploaded folder: one change, which the server turns into Zeabur Builder's
-// Build with an archive source and the objects of the service that runs its image. The Build is
-// created with a token request, which Zeabur Builder answers; the folder goes up after that
-// (upload.ts).
+// Build with an archive source, the objects of the service that runs its image, and a BuildRun that
+// waits for the folder, which goes up after the apply (upload.ts).
 import type { Schemas } from "@/api/client"
 import type { Build } from "@/model/builds"
 import {
@@ -50,9 +49,9 @@ export function uploadProblems(
 }
 
 /** The change that makes the service; the server builds the Build and the objects that run it. */
-export const createUploadService = (form: UploadService, request: string): Change => ({
+export const createUploadService = (form: UploadService): Change => ({
   op: "createBuiltService",
-  ...builtServiceChange(form, { source: { type: "upload", request }, ...buildPaths(form) }),
+  ...builtServiceChange(form, { source: { type: "upload" }, ...buildPaths(form) }),
 })
 
 /** The method a folder builds with until the person picks one: the Build's, else Dockerfile when
@@ -72,12 +71,10 @@ export function uploadSourceChange(
   {
     workload,
     container,
-    request,
     method,
   }: {
     workload: Schemas.WorkloadRef
     container?: string
-    request: string
     method: BuildMethod
   },
 ): Change {
@@ -88,7 +85,7 @@ export function uploadSourceChange(
     workload,
     ...(container ? { container } : {}),
     build: {
-      source: { type: "upload", request },
+      source: { type: "upload" },
       ...buildPaths({ method, directory, dockerfile }),
     },
   }

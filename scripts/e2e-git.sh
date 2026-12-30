@@ -17,6 +17,7 @@ source "$root/scripts/wait.sh"
 project=$1
 person=$2
 service=git-push
+# The dev cluster allows Zeabur Builder this host (xtask/src/dev_cluster/full.rs).
 git_namespace=zeabur-e2e-git
 git_host="git.$git_namespace.svc.cluster.local"
 work=$(mktemp -d)
@@ -182,10 +183,10 @@ YAML
 # --- The page's steps, with the person's kubeconfig only -------------------------------------------
 # Waits for the `BuildRun` of commit $1 to end ("Wait for a build"); prints its name and phase.
 build_of() {
-  wait_for "$project" k wait "build/$service" --for=jsonpath='{.status.lastRunRevision}'="$1" --timeout=300s
+  wait_for "$project" k wait "build/$service" --for=jsonpath='{.status.lastRun.revision}'="$1" --timeout=300s
   local run
-  run=$(k get build "$service" -o jsonpath='{.status.lastBuildRunRef}')
-  [[ "$(k get buildrun "$run" -o jsonpath='{.spec.revision}')" == "$1" ]] ||
+  run=$(k get build "$service" -o jsonpath='{.status.lastRun.name}')
+  [[ "$(k get buildrun "$run" -o jsonpath='{.status.source.revision}')" == "$1" ]] ||
     { echo "error: buildrun/$run is not the run of $1" >&2; exit 1; }
   wait_for "$project" k wait "buildrun/$run" --for=jsonpath='{.status.completionTime}' --timeout=900s
   echo "$run $(k get buildrun "$run" -o jsonpath='{.status.phase}')"

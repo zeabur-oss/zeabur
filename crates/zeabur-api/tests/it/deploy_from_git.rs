@@ -377,8 +377,7 @@ mod tests {
         let mut build = build();
         build["metadata"] = json!({"name": name, "namespace": "shop", "resourceVersion": "4",
             "labels": labels});
-        build["status"] =
-            json!({"latestImage": format!("zot.zot.svc:5000/shop/site:{tag}@sha256:abc")});
+        build["status"] = json!({"lastSuccessfulRun": {"name": "r", "image": format!("zot.zot.svc:5000/shop/site:{tag}@sha256:abc")}});
         build
     }
 
@@ -726,19 +725,15 @@ mod tests {
         waiting_service_with(
             &cluster,
             None,
-            Some(
-                &json!({"uploadToken": {"request": "u1", "secretName": "site-upload",
-                    "expiresAt": "2026-10-23T08:15:00Z"},
-                "conditions": [
+            Some(&json!({"conditions": [
                     {"type": "SourceReady", "status": "False", "reason": "WaitingForUpload",
                         "lastTransitionTime": "2026-10-23T08:00:00Z"},
                     {"type": "Ready", "status": "False", "reason": "NotBuilt",
-                        "lastTransitionTime": "2026-10-23T08:00:00Z"}]}),
-            ),
+                        "lastTransitionTime": "2026-10-23T08:00:00Z"}]})),
         );
         cluster.update(|s| {
             let build = s.dynamic.last_mut().unwrap();
-            build.data["spec"]["source"] = json!({"type": "archive", "archive": {}});
+            build.data["spec"]["source"] = json!({"type": "archive"});
         });
         let service = site(&cluster).await;
         assert_eq!(service["status"]["word"], "waitingUpload", "{service}");
@@ -871,7 +866,7 @@ mod tests {
             objects.pods.push(pod);
             let mut build = build();
             build["metadata"]["namespace"] = json!("shop");
-            build["status"] = json!({"latestImage": BUILT, "conditions": conditions});
+            build["status"] = json!({"lastSuccessfulRun": {"name": "r", "image": BUILT}, "conditions": conditions});
             s.dynamic.push(serde_json::from_value(build).unwrap());
         });
         cluster
@@ -882,7 +877,7 @@ mod tests {
         fn attempt(
             build: &str,
             name: &str,
-            sequence: &str,
+            second: &str,
             failed: bool,
         ) -> zeabur_kube::DynamicObject {
             let status = if failed {
@@ -892,27 +887,21 @@ mod tests {
             };
             serde_json::from_value(json!({
                 "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
-                "metadata":{"name":name,"namespace":"shop","creationTimestamp":"2026-10-22T01:00:00Z",
-                    "annotations":{"builder.zeabur.com/build-generation":"1",
-                                   "builder.zeabur.com/run-sequence":sequence}},
+                "metadata":{"name":name,"namespace":"shop","creationTimestamp":format!("2026-10-22T01:00:{second}Z")},
                 "spec":{"buildRef":build,"revision":"1ce75d01b6978863647da42557a707a479da3a51"},
                 "status":status
             })).unwrap()
         }
         for failed in [true, false] {
             let mut runs = [
-                attempt("site", "site-z", "9", !failed),
-                attempt("site", "site-a", "10", failed),
-                attempt("other", "other-x", "99", false),
+                attempt("site", "site-z", "00", true),
+                attempt("site", "site-a", "01", !failed),
+                attempt("site", "site-b", "01", failed),
+                attempt("other", "other-x", "02", false),
             ];
-            let mut legacy = attempt("site", "site-zz", "11", true);
-            legacy.metadata.annotations = None;
             for _ in 0..2 {
                 let cluster = running(None);
-                cluster.update(|s| {
-                    s.dynamic.extend(runs.clone());
-                    s.dynamic.push(legacy.clone());
-                });
+                cluster.update(|s| s.dynamic.extend(runs.clone()));
                 let (status, doc) =
                     send(&app(&cluster), "GET", "/api/v1/projects/shop/builds", None).await;
                 assert_eq!(status, StatusCode::OK, "{doc}");
@@ -922,7 +911,7 @@ mod tests {
                     .iter()
                     .map(|r| r["name"].as_str().unwrap())
                     .collect::<Vec<_>>();
-                assert_eq!(names, ["other-x", "site-a", "site-z", "site-zz"]);
+                assert_eq!(names, ["other-x", "site-b", "site-a", "site-z"]);
                 assert_eq!(doc["builds"][0]["outOfMemory"], failed);
                 assert_eq!(doc["builds"][0]["latestImage"], BUILT);
                 let service = site(&cluster).await;
@@ -1064,7 +1053,7 @@ mod tests {
                 .unwrap()
                 .as_object_mut()
                 .unwrap()
-                .remove("latestImage");
+                .remove("lastSuccessfulRun");
         });
         let service = site(&cluster).await;
         assert_eq!(service.pointer("/status/health"), Some(&json!("warn")));
@@ -1085,7 +1074,7 @@ mod tests {
         cluster.update(|s| {
             let build = &mut s.dynamic[0].data;
             build.as_object_mut().unwrap().remove("status");
-            *build.pointer_mut("/spec/source").unwrap() = json!({"type":"archive","archive":{}});
+            *build.pointer_mut("/spec/source").unwrap() = json!({"type":"archive"});
         });
         assert_eq!(site(&cluster).await.get("status"), before.get("status"));
     }

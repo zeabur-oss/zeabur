@@ -175,15 +175,6 @@ pub(crate) struct Started {
     pub(crate) chunk: usize,
 }
 
-/// What was pushed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Pushed {
-    /// The manifest's digest: what the `Build` names.
-    pub(crate) digest: String,
-    /// The tag it was pushed under.
-    pub(crate) tag: String,
-}
-
 /// Why the push failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PushError {
@@ -411,7 +402,7 @@ impl Pusher {
         layer: &str,
         size: u64,
         tag: &str,
-    ) -> Result<Pushed, PushError> {
+    ) -> Result<(), PushError> {
         let pusher = self.trusting(target);
         let ended = pusher.end(target, session, layer, Bytes::new()).await?;
         // The upload is gone when an earlier request ended it. The registry refuses the manifest
@@ -429,15 +420,7 @@ impl Pusher {
             .await?;
         expect(&answer, &[StatusCode::CREATED])?;
 
-        let manifest = serde_json::to_vec(&json!({
-            "schemaVersion": 2,
-            "mediaType": MANIFEST_TYPE,
-            "artifactType": ARTIFACT_TYPE,
-            "config": {"mediaType": EMPTY_TYPE, "digest": EMPTY_DIGEST, "size": 2},
-            "layers": [{"mediaType": LAYER_TYPE, "digest": layer, "size": size}],
-        }))
-        .map_err(|e| PushError::Unexpected(e.to_string()))?;
-        let digest = format!("sha256:{}", hex::encode(Sha256::digest(&manifest)));
+        let (manifest, digest) = artifact(layer, size);
         let url = format!(
             "{}/v2/{}/manifests/{tag}",
             target.registry.origin, target.repository
@@ -447,7 +430,7 @@ impl Pusher {
                 target,
                 Call {
                     content_type: Some(MANIFEST_TYPE),
-                    body: Bytes::from(manifest),
+                    body: manifest,
                     ..Call::new(Method::PUT, &url)
                 },
             )
@@ -466,10 +449,7 @@ impl Pusher {
                 "the registry stored the manifest as {said}, not {digest}"
             )));
         }
-        Ok(Pushed {
-            digest,
-            tag: tag.to_owned(),
-        })
+        Ok(())
     }
 
     /// Ends the upload `session` with the last bytes `rest`, as the blob `digest`.
@@ -489,6 +469,21 @@ impl Pusher {
 }
 
 /// The bytes the registry has of an upload, from the `Range` of its answer: `0-<last byte>`.
+/// The manifest of the folder whose archive is the blob `layer`, and its digest: the revision of
+/// the run that builds it.
+pub(crate) fn artifact(layer: &str, size: u64) -> (Bytes, String) {
+    let manifest = json!({
+        "schemaVersion": 2,
+        "mediaType": MANIFEST_TYPE,
+        "artifactType": ARTIFACT_TYPE,
+        "config": {"mediaType": EMPTY_TYPE, "digest": EMPTY_DIGEST, "size": 2},
+        "layers": [{"mediaType": LAYER_TYPE, "digest": layer, "size": size}],
+    })
+    .to_string();
+    let digest = format!("sha256:{}", hex::encode(Sha256::digest(&manifest)));
+    (Bytes::from(manifest), digest)
+}
+
 fn received(answer: &Answer) -> Option<u64> {
     let range = answer.headers.get(header::RANGE)?.to_str().ok()?;
     let last = range.strip_prefix("0-")?.parse::<u64>().ok()?;

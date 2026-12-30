@@ -1,0 +1,7 @@
+description: "Building an uploaded folder again names the folder's digest, here without the cache."
+operation: mutation.plan
+params:
+  now: '2026-10-23T08:00:00Z'
+  request:
+    changes:
+      - {op: rebuild, build: site, cachePolicy: Ignore}

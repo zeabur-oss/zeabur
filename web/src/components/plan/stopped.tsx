@@ -3,7 +3,7 @@
 import WarningCircleIcon from "~icons/ph/warning-circle"
 
 import { toProblem, type Schemas } from "@/api/client"
-import { fallback, type After } from "@/components/plan/shell"
+import { fallback, type After, type OnApplied } from "@/components/plan/shell"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import { Problem } from "@/components/problem"
@@ -36,7 +36,7 @@ export interface Stopped {
   plan: Reviewed
   ending: Unfinished
   /** What the page that asked does once the rest is applied. */
-  onApplied?: () => void
+  onApplied?: OnApplied
   hooks?: PlanHooks
 }
 

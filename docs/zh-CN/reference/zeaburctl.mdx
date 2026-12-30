@@ -201,19 +201,19 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 
 上传依次分为三步：
 
-1. 向 Build 请求上传令牌。这是一份变更方案，会直接应用。
-2. 从这台计算机将压缩包推送到 registry。
-3. 将 digest 写入 Build，开始构建。这也是一份变更方案，会直接应用。
+1. 为服务创建一个 `BuildRun`。这是一份变更方案，会直接应用。如果是新服务，同一份方案也会创建服务。
+2. 最多等待 60 秒，直到 Zeabur Builder 准备好接收压缩包。
+3. 从这台计算机将压缩包推送到 registry，Zeabur Builder 随后开始构建。
 
-这些变更方案与网页使用的相同。运行命令即表示你确认应用，命令不会再次询问。如果需要创建新服务，创建服务的变更方案中已包含上传令牌请求。
+这份变更方案与网页使用的相同。运行命令即表示你确认应用，命令不会再次询问。
 
-接着命令最多等待 60 秒，找到构建这个 digest 的 BuildRun，并输出它的名称。如果同一个文件夹之前上传过，找到的就是之前那次 BuildRun。命令不会等待构建完成。添加 `--output json` 时，命令会在 stdout 输出一个 JSON 对象：
+命令不会等待构建完成。添加 `--output json` 时，命令会在 stdout 输出一个 JSON 对象：
 
 ```json
-{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
+{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-manual-1230130407", "namespace": "shop"}}
 ```
 
-60 秒内没有找到这样的 BuildRun 时，`buildRun` 为 `null`。使用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 跟踪构建。
+使用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 跟踪构建。
 
 ### 选项
 

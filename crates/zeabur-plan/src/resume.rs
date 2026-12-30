@@ -25,6 +25,7 @@ use crate::change::{Change, KeptReason, ObjectName, Plan, Target, Warning, Write
 use crate::checks::ResourceRef;
 use crate::json::meta_of;
 use crate::plan::{ErrorKind, PlanError, Planner};
+use crate::tasks::manual_name;
 
 /// An object of a plan whose apply stopped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +158,19 @@ impl Planner<'_> {
             Err(e) if e.kind == ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// The name of the run of `of`, a `kind`, that a person starts: the one the stopped apply's
+    /// plan gave it, so that what is left does not start a second run, else a new one.
+    pub(crate) fn run_name(&self, kind: &str, of: &str) -> String {
+        let new = manual_name(of, self.input.now);
+        let before_stamp = |name: &str| name.rsplit_once('-').map(|(base, _)| base.to_owned());
+        let base = before_stamp(&new);
+        self.resume
+            .iter()
+            .filter(|o| !o.deletes && o.target.kind == kind)
+            .find(|o| before_stamp(&o.target.name) == base)
+            .map_or(new, |o| o.target.name.clone())
     }
 
     /// The `uid` of the object `change` deletes, when the stopped apply's plan had it and it is

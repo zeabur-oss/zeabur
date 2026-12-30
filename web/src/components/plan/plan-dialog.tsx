@@ -233,7 +233,7 @@ function useConfirm(
     const reviewed = plan.data
     if (!reviewed) return
     if (finished) {
-      onApplied?.()
+      onApplied?.(reviewed)
       onClose()
       return
     }

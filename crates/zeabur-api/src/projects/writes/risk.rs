@@ -201,7 +201,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::SkipSuggestion { .. }
         | Change::ChooseBuild { .. }
         | Change::Rebuild { .. }
-        | Change::UploadToken { .. } => weight(RiskLevel::Low),
+        | Change::Upload { .. } => weight(RiskLevel::Low),
         Change::Data { changes, .. } if changes.iter().any(|edit| edit.op == "remove") => {
             high(RiskReason::DeletesKeys)
         }
@@ -248,7 +248,6 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::SetRootDisplayName { .. }
         | Change::ConfigReload { .. }
         | Change::Image { .. }
-        | Change::ArchiveDigest { .. }
         | Change::BuildOptions(_)
         | Change::AutoUpdate { .. }
         | Change::Group { .. }

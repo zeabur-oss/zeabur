@@ -1044,9 +1044,6 @@ export const zhTW: Messages = {
   "builds.agent.runtimeVariables": "執行時變數",
   "builds.agent.tokens": "模型 token",
   "builds.agent.tokenCount": (input, output) => `輸入 ${input}，輸出 ${output}`,
-  "builds.agent.fresh": "每次建置都重新規劃",
-  "builds.agent.freshHint":
-    "每次建置都會請 AI 重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新映像檔",
   "builds.denied": (resources) => `沒有權限讀取建置紀錄。請專案管理員授予 list ${resources} 權限。`,
   "builds.incomplete": "沒有讀完建置紀錄。到「部署紀錄」重新整理，查看最近一次建置的結果。",
@@ -1062,6 +1059,9 @@ export const zhTW: Messages = {
   "builds.alsoPushes": "推送到同一個映像檔倉庫",
   "confirm.chooseBuild": (container, build) => `用 ${build} 建置 ${container}。`,
   "builds.rebuild": "重新建置",
+  "builds.rebuildNoCache": "不使用快取重新建置",
+  "builds.moreActions": "更多建置操作",
+  "builds.newDockerfile": "AI 也會重新寫一份 Dockerfile，並消耗 token。",
   "builds.word.waitingUpload": "等待上傳",
   "builds.waitingUpload": (service) => `上傳資料夾或壓縮檔後，${service} 就會開始建置。`,
   "builds.sourceUpload": "上傳的資料夾",
@@ -1190,6 +1190,7 @@ export const zhTW: Messages = {
   "builds.hideRawLog": "收起原始日誌",
   "builds.reason.PlanFailed":
     "無法判斷這個專案的建置方式。上傳專案的原始程式碼，或在專案中加入 Dockerfile。",
+  "builds.reason.noFolder": "15 分鐘內沒有收到資料夾。重新上傳就會開始建置。",
   "builds.reason.SourceFailed": "無法取得原始程式碼。確認儲存庫位址、分支和存取權限，再重新建置。",
   "builds.reason.RegistryCredentialsMissing":
     "建置器無法登入映像檔倉庫。請叢集管理員補上倉庫的認證資訊。",
@@ -2950,10 +2951,11 @@ export const zhTW: Messages = {
     `Zeabur Builder 會用你上傳的資料夾建置 ${service}，每次建置完成就會上線。`,
   "confirm.removeBuild": (service) =>
     `Zeabur Builder 會停止建置 ${service}，並刪除這個服務的 Build。`,
-  "confirm.rebuild": (build) => `Zeabur Builder 會用分支最新的提交重新建置 ${build}。`,
+  "confirm.rebuild": (build) => `Zeabur Builder 會用最新的原始碼重新建置 ${build}。`,
+  "confirm.rebuildNoCache": (build) =>
+    `Zeabur Builder 會用最新的原始碼重新建置 ${build}。因為不使用快取，所以會花比較久。`,
   "confirm.buildOptions": (build) => `從下一次建置起，Zeabur Builder 用這些選項建置 ${build}。`,
-  "confirm.uploadToken": (build) => `Zeabur Builder 會讓你在 15 分鐘內上傳資料夾到 ${build}。`,
-  "confirm.archiveDigest": (build) => `Zeabur Builder 會用你上傳的資料夾建置 ${build}。`,
+  "confirm.upload": (build) => `Zeabur Builder 會建置你上傳到 ${build} 的資料夾。`,
   "confirm.autoUpdateOn": (service) => `${service} 每次建置完成就會立刻上線。`,
   "confirm.group": (service, group) => `${service} 會移到側邊欄的 ${group} 分組，不會重新啟動。`,
   "confirm.ungroup": (service) => `${service} 會移出原本的分組，不會重新啟動。`,
@@ -4467,12 +4469,10 @@ export const zhTW: Messages = {
   "upload.after":
     "套用後資料夾會立即上傳，上傳完成後開始第一次建置。上傳完成前保持頁面開啟。要建置新版本，或上傳中斷時，從服務頁面再上傳一次。",
   "upload.keepOpen": "上傳完成前保持頁面開啟。",
-  "upload.stage.token": "正在向 Zeabur Builder 取得上傳許可…",
+  "upload.stage.starting": "正在準備上傳…",
   "upload.stage.sending": (sent, total) => `正在上傳 ${sent}／${total}`,
-  "upload.stage.naming": "正在開始建置…",
-  "upload.failed.token": "無法取得上傳許可。",
+  "upload.failed.starting": "無法開始上傳。",
   "upload.failed.sending": "無法上傳資料夾。",
-  "upload.failed.naming": "資料夾已上傳，但無法開始建置。",
   "upload.retry": "再試一次",
   "upload.sent": (build) => `已上傳，${build} 正在建置。`,
   "upload.start": "上傳",

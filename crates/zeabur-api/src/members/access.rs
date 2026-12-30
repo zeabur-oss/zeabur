@@ -385,7 +385,11 @@ pub(crate) mod tests {
             );
             assert!(!allows(viewer, verb, "builds.builder.zeabur.com"), "{verb}");
         }
-        assert!(!allows(developer, "create", "buildruns.builder.zeabur.com"));
+        let runs = "buildruns.builder.zeabur.com";
+        assert!(allows(developer, "create", runs) && !allows(viewer, "create", runs));
+        for verb in ["patch", "delete"] {
+            assert!(!allows(developer, verb, runs), "{verb}");
+        }
     }
 
     #[test]

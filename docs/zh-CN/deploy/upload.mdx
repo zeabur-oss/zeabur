@@ -10,8 +10,8 @@ description: 将电脑上的文件夹或 .zip 文件交给 Zeabur Builder 构建
 ## 开始前
 
 - 条件与[从 Git 部署](./git.mdx)相同：已安装 Zeabur Builder 和 Keel，chart 已配置 `builds.registry`，你有在项目中创建服务和 Build 的权限。缺少组件时，**上传文件夹**下方会写出缺少哪些，点击后会在**集群** → **组件**打开第一个组件的安装对话框。
-- Zeabur Builder 必须配置 `registry.tokenKey`，上传时才能获取有时效的令牌。未配置时，会看到**无法获取上传许可**。
-- 你需要有读取项目中机密变量的权限。Zeabur Builder 将上传令牌写入 `<服务名称>-upload` 机密变量，Zeabur 开源版使用你的权限读取，不使用自身的权限。
+- Zeabur Builder 必须配置 `registry.tokenSecretRef`，上传时才能获取有时效的令牌。未配置时，会看到**无法开始上传**。
+- 你需要有读取项目中机密变量的权限。Zeabur Builder 将上传令牌写入名称以 `-upload` 结尾的机密变量，Zeabur 开源版使用你的权限读取，不使用自身的权限。
 
 ## 创建服务
 
@@ -50,7 +50,7 @@ description: 将电脑上的文件夹或 .zip 文件交给 Zeabur Builder 构建
 
 ### 部署
 
-点击**部署**。页面会跳转到服务，**部署记录**标签页会显示上传进度：获取许可、上传、开始构建。上传完成前，请保持页面打开。
+点击**部署**。页面会跳转到服务，**部署记录**标签页会显示上传进度。上传完成前，请保持页面打开。
 
 构建成功后，Keel 会将服务更新为新镜像，**新构建完成后自动部署**默认开启。如果有多个来源会构建同一个镜像，请参阅[选择构建来源与自动部署](./git.mdx#新提交与自动部署)。
 
@@ -93,13 +93,10 @@ metadata:
   name: site
   labels:
     app.kubernetes.io/name: site
-  annotations:
-    builder.zeabur.com/upload-token-request: u1
 spec:
   builderRef: railpack
   source:
     type: archive
-    archive: {}
   output:
     image: zot.zot.svc:5000/shop/site
   notify:
@@ -107,24 +104,33 @@ spec:
       url: http://keel.keel.svc.cluster.local:9300/v1/webhooks/native
 ```
 
-annotation `builder.zeabur.com/upload-token-request` 的值可以自行指定。每次改为新值，Zeabur Builder 都会签发一个新令牌，写入 `<服务名称>-upload` 机密变量，有效期为 15 分钟。接着用 [ORAS](https://oras.land) 将文件夹推送到 registry，再将 digest 写入 Build：
+接着创建一个 BuildRun。它会等你上传 15 分钟，`status.upload` 中写明要推送到哪里，以及令牌在哪个机密变量中。用 [ORAS](https://oras.land) 推送文件夹，几秒后就会开始构建：
 
 ```sh
-kubectl -n shop wait build/site --for=jsonpath='{.status.uploadToken.request}'=u1
+run=$(kubectl -n shop create -o name -f - <<'EOF'
+apiVersion: builder.zeabur.com/v1alpha1
+kind: BuildRun
+metadata:
+  generateName: site-
+spec:
+  buildRef: site
+EOF
+)
+kubectl -n shop wait "$run" --for=jsonpath='{.status.upload.image}' --timeout=1m
+image=$(kubectl -n shop get "$run" -o jsonpath='{.status.upload.image}')
+secret=$(kubectl -n shop get "$run" -o jsonpath='{.status.upload.secretName}')
 printf '{"auths":{"localhost:5000":{"registrytoken":"%s"}}}' \
-  "$(kubectl -n shop get secret site-upload -o jsonpath='{.data.token}' | base64 -d)" > auth.json
+  "$(kubectl -n shop get secret "$secret" -o jsonpath='{.data.token}' | base64 -d)" > auth.json
 kubectl -n builder-system get secret registry-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
 kubectl -n zot port-forward svc/zot 5000:5000 &
 tar -czf source.tar.gz -C ./site .
 oras push --registry-config auth.json --ca-file ca.crt --plain-http=false \
-  localhost:5000/shop/site/source:upload-1 \
+  "localhost:5000/${image#*/}" \
   --artifact-type application/vnd.zeabur.source.v1+tar \
   source.tar.gz:application/vnd.oci.image.layer.v1.tar+gzip
-kubectl -n shop patch build site --type=merge \
-  -p '{"spec":{"source":{"archive":{"digest":"sha256:<oras 输出的 digest>"}}}}'
 ```
 
-上传新版本时，更换 annotation 的值、推送新内容，再修改 `digest`。网页和 `zeaburctl up` 会应用 `.gitignore`、`.dockerignore` 和大小限制，自行打包时需要自行排除不需要的文件。推送格式和限制见 [Zeabur Builder 的说明](https://oss.zeabur.com/docs/builder/builds/archive-source)。
+上传新版本时，再创建一个 BuildRun，然后重新推送。网页和 `zeaburctl up` 会应用 `.gitignore`、`.dockerignore` 和大小限制，自行打包时需要自行排除不需要的文件。推送格式和限制见 [Zeabur Builder 的说明](https://oss.zeabur.com/docs/builder/builds/archive-source)。
 
 ## 上传卡住时
 
@@ -133,11 +139,17 @@ kubectl -n shop patch build site --type=merge \
 | 页面上的情况 | 下一步 |
 | --- | --- |
 | **等待上传** | 上传尚未开始，或上传途中关闭了页面。在**部署记录**中点击**上传文件夹**。 |
-| **无法获取上传许可。** | 确认 Zeabur Builder 已配置 `registry.tokenKey`。 |
-| **无法上传文件夹。** | 确认你能读取 `<服务名称>-upload` 机密变量，再点击**重试**。令牌在 15 分钟后失效，Zeabur 开源版会重新获取一个。 |
-| **文件夹已上传，但无法开始构建。** | 点击**重试**。如果仍然失败，在**部署记录**中查看 Build 的状况。 |
+| **无法开始上传。** | 查看下方列出的原因。如果是 Zeabur Builder 没有准备好接收文件夹，确认它已配置 `registry.tokenSecretRef`。 |
+| **无法上传文件夹。** | 确认你能读取项目中的机密变量，再点击**重试**。令牌在 15 分钟后失效，每次重试都会获得新的令牌。 |
+| **15 分钟内没有收到文件夹。** | 上传途中关闭了页面，或连接中断。重新上传文件夹。 |
 | 构建报告找不到来源 | 上传内容可能已由 registry 清理。registry 默认只保留每个服务最近 20 次上传的内容，重新上传即可。 |
 
 ## 删除服务
 
 删除服务时，由你决定要不要一起删除 Build；其他服务也在用的 Build 会保留。Build 删除后，Zeabur Builder 会清理 registry 中该服务的上传内容。
+
+如果 Zeabur Builder 或 registry 已经移除，就没有程序能删除镜像，Build 会停在删除中。运行下面的命令即可删除 Build，镜像会留在 registry 中：
+
+```sh
+kubectl -n shop patch build site --type=merge -p '{"metadata":{"finalizers":null}}'
+```

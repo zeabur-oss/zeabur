@@ -2817,6 +2817,189 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/build-runs/{run}/source":
+    post:
+      tags:
+      - projects
+      summary: |-
+        Ends the upload of a folder, which the `BuildRun` then builds. The registry checks the folder
+        against `digest`.
+      operationId: completeBuildSource
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: run
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SourceCompletion"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadedSource"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/build-runs/{run}/source/uploads":
+    post:
+      tags:
+      - projects
+      summary: Starts the upload of a folder, a gzip tar of at most 256 MiB.
+      description: |-
+        Send the folder in chunks of `chunkSize` bytes, one after the other (`uploadBuildSourceChunk`),
+        then end the upload (`completeBuildSource`). The `BuildRun` must have `takesUpload`. The upload
+        goes to the build registry that an administrator set (`builds.registry`), which must be the one
+        the token is for. The registry removes an upload that is not ended.
+      operationId: startBuildSource
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: run
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceUploadStart"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/build-runs/{run}/source/uploads/chunk":
+    put:
+      tags:
+      - projects
+      summary: >-
+        Sends the next chunk of a folder. A chunk whose answer was lost can be sent
+        again.
+      operationId: uploadBuildSourceChunk
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: run
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: upload
+        in: query
+        description: The `upload` of the answer before.
+        required: true
+        schema:
+          type: string
+      - name: start
+        in: query
+        description: Where the chunk begins in the packed folder, in bytes.
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              type: array
+              items:
+                type: integer
+                format: int32
+                minimum: 0
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceUpload"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/builds":
     get:
       tags:
@@ -2920,202 +3103,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Draft"
         "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/builds/{build}/source":
-    post:
-      tags:
-      - projects
-      summary: |-
-        Ends the upload of a folder and answers the digest to name in the `Build`. The registry checks
-        the folder against `digest`.
-      operationId: completeBuildSource
-      parameters:
-      - name: project
-        in: path
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: build
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SourceCompletion"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UploadedSource"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/builds/{build}/source/uploads":
-    post:
-      tags:
-      - projects
-      summary: Starts the upload of a folder, a gzip tar of at most 256 MiB.
-      description: |-
-        Send the folder in chunks of `chunkSize` bytes, one after the other (`uploadBuildSourceChunk`),
-        then end the upload (`completeBuildSource`). `request` is the value of the `uploadToken` change
-        the controller has answered. The upload goes to the build registry that an administrator set
-        (`builds.registry`), which must be the one the token is for. The registry removes an upload that
-        is not ended.
-      operationId: startBuildSource
-      parameters:
-      - name: project
-        in: path
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: build
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: request
-        in: query
-        description: The upload token request the Build has answered
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SourceUploadStart"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/builds/{build}/source/uploads/chunk":
-    put:
-      tags:
-      - projects
-      summary: >-
-        Sends the next chunk of a folder. A chunk whose answer was lost can be sent
-        again.
-      operationId: uploadBuildSourceChunk
-      parameters:
-      - name: project
-        in: path
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: build
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: request
-        in: query
-        description: The upload token request the Build has answered.
-        required: true
-        schema:
-          type: string
-      - name: upload
-        in: query
-        description: The `upload` of the answer before.
-        required: true
-        schema:
-          type: string
-      - name: start
-        in: query
-        description: Where the chunk begins in the packed folder, in bytes.
-        required: true
-        schema:
-          type: integer
-          format: int64
-          minimum: 0
-      requestBody:
-        content:
-          application/octet-stream:
-            schema:
-              type: array
-              items:
-                type: integer
-                format: int32
-                minimum: 0
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SourceUpload"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "503":
           content:
             application/problem+json:
               schema:
@@ -8864,25 +8851,13 @@ components:
           description: Restarts, summed over its pods.
     AgentBuilder:
       type: object
-      description: "The `agent` `ClusterBuilder`: whether it builds, and how its runs sign in to the model."
-      required:
-      - health
-      - readiness
-      - conditions
+      description: "The `agent` `ClusterBuilder`: its model, and how its runs sign in to it."
       properties:
-        conditions:
-          type: array
-          items:
-            $ref: "#/components/schemas/Condition"
-          description: Its `status.conditions`, as the controller writes them.
         credential:
           oneOf:
           - $ref: "#/components/schemas/AgentCredential"
             description: What each project whose services build with it needs, to sign in to the model.
           - type: "null"
-        health:
-          $ref: "#/components/schemas/Health"
-          description: What its status dot shows; the controller always writes `Ready`.
         model:
           type:
           - string
@@ -8893,9 +8868,6 @@ components:
           - string
           - "null"
           description: The model provider, such as `anthropic`.
-        readiness:
-          $ref: "#/components/schemas/ObjectReadiness"
-          description: Its kstatus readiness.
     AgentCredential:
       oneOf:
       - type: object
@@ -9060,7 +9032,7 @@ components:
         agent:
           oneOf:
           - $ref: "#/components/schemas/AgentBuilder"
-            description: The model, required credential reference and controller conditions.
+            description: The model and the credential it needs.
           - type: "null"
         baseUrl:
           type:
@@ -10886,14 +10858,6 @@ components:
           description: |-
             The build variables to set or remove, `spec.env`. A value from a Secret names only
             `secretName` and `key`.
-        freshPlan:
-          type:
-          - boolean
-          - "null"
-          description: |-
-            For the `agent` method: `true` has every run ask the model for a new Dockerfile
-            instead of building the one it saved (the `builder.zeabur.com/plan: fresh` annotation),
-            `false` goes back to the saved one.
         method:
           oneOf:
           - $ref: "#/components/schemas/BuildMethod"
@@ -11040,16 +11004,12 @@ components:
               The repository: `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
               `ssh://git@host/owner/repo.git`.
       - type: object
-        description: A folder the client uploads after the plan.
+        description: |-
+          A folder the client uploads after the plan, for the `BuildRun` the plan creates (see
+          [`crate::Change::Upload`]).
         required:
-        - request
         - type
         properties:
-          request:
-            type: string
-            description: |-
-              A value the `Build` has not been asked with before, for its upload token (see
-              [`crate::Change::UploadToken`]).
           type:
             type: string
             enum:
@@ -11188,6 +11148,14 @@ components:
           description: >-
             Variables of the app, kept in the Secret `<name>-env`. `PORT` is added from
             `port`.
+    CachePolicy:
+      type: string
+      description: >-
+        Whether a build may use the results of earlier ones, a `BuildRun`'s
+        `spec.cachePolicy`.
+      enum:
+      - Use
+      - Ignore
     CacheStats:
       type: object
       description: A finished run's build steps (`status.cacheStats`).
@@ -12131,7 +12099,9 @@ components:
             description: The container; may be left out when the workload has only one.
           image:
             type: string
-            description: The image reference, such as a Zeabur Builder `Build`'s `status.latestImage`.
+            description: |-
+              The image reference, such as a Zeabur Builder `Build`'s
+              `status.lastSuccessfulRun.image`.
           op:
             type: string
             enum:
@@ -12140,7 +12110,9 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
       - type: object
-        description: Build a Zeabur Builder `Build`'s current commit again (see the `builds` module).
+        description: |-
+          Build a Zeabur Builder `Build` again: the newest commit of its ref, or the folder uploaded
+          last (see the `builds` module).
         required:
         - build
         - op
@@ -12148,17 +12120,19 @@ components:
           build:
             type: string
             description: The `Build`.
+          cachePolicy:
+            $ref: "#/components/schemas/CachePolicy"
+            description: Whether the build may use the results of earlier ones.
           op:
             type: string
             enum:
             - rebuild
       - type: object
         description: |-
-          Ask a Zeabur Builder `Build` with an uploaded-folder source for a token that pushes the
-          folder (see the `builds` module).
+          Start a build of a Zeabur Builder `Build` with an uploaded-folder source, which waits for
+          the folder: the plan creates its `BuildRun` (see the `builds` module).
         required:
         - build
-        - request
         - op
         properties:
           build:
@@ -12167,35 +12141,7 @@ components:
           op:
             type: string
             enum:
-            - uploadToken
-          request:
-            type: string
-            description: |-
-              A value the `Build` has not been asked with before; the controller answers it in
-              `status.uploadToken.request`.
-      - type: object
-        description: |-
-          Build the folder at `digest` for a `Build` with an uploaded-folder source (see the
-          `builds` module).
-        required:
-        - build
-        - digest
-        - request
-        - op
-        properties:
-          build:
-            type: string
-            description: The `Build`.
-          digest:
-            type: string
-            description: The manifest digest of the pushed folder, `sha256:` and 64 hexadecimal digits.
-          op:
-            type: string
-            enum:
-            - archiveDigest
-          request:
-            type: string
-            description: The token request used to upload this folder.
+            - upload
       - allOf:
         - $ref: "#/components/schemas/BuildOptionsChange"
           description: |-
@@ -26283,8 +26229,7 @@ components:
           - $ref: "#/components/schemas/AgentBuilder"
             description: |-
               The `agent` builder, whose model writes a Dockerfile: none when the cluster does not have
-              it or the person cannot read `ClusterBuilder`s. A service can build with it only while it
-              is ready.
+              it or the person cannot read `ClusterBuilder`s.
           - type: "null"
         building:
           type: boolean
@@ -30990,7 +30935,6 @@ components:
       type: object
       description: A folder whose chunks are all sent.
       required:
-      - request
       - upload
       - digest
       - size
@@ -30998,9 +30942,6 @@ components:
         digest:
           type: string
           description: "The packed folder's digest: `sha256:` and 64 hexadecimal digits."
-        request:
-          type: string
-          description: The value of the `uploadToken` change the controller has answered.
         size:
           type: integer
           format: int64
@@ -32884,23 +32825,19 @@ components:
       required:
       - origin
       - digest
-      - tag
       - size
       properties:
         digest:
           type: string
-          description: The artifact's manifest digest, for the `archiveDigest` change.
+          description: The artifact's manifest digest, the revision of the `BuildRun`.
         origin:
           $ref: "#/components/schemas/ObjectReference"
-          description: The `Build`.
+          description: The `BuildRun` that builds it.
         size:
           type: integer
           format: int64
           description: The compressed size.
           minimum: 0
-        tag:
-          type: string
-          description: The tag it was pushed under.
     UptimeCheck:
       type: object
       description: The object that checks a URL.
@@ -34308,10 +34245,10 @@ components:
           type:
           - string
           - "null"
-          description: The uploaded folder's manifest digest, once it is named.
+          description: The digest of the folder uploaded last.
         awaitingUpload:
           type: boolean
-          description: "An uploaded folder not yet named: the `Build` waits for its upload."
+          description: It builds an uploaded folder, and nobody has uploaded one.
         builder:
           type:
           - string
@@ -34349,11 +34286,8 @@ components:
           items:
             type: string
           description: |-
-            The ports that image declares, `3000/tcp` each (`status.exposedPorts`); none when it
-            declares none.
-        freshPlan:
-          type: boolean
-          description: "`builder.zeabur.com/plan: fresh` is set: every run asks the model for a new Dockerfile."
+            The ports that image declares, `3000/tcp` each (`status.lastSuccessfulRun.exposedPorts`);
+            none when it declares none.
         gitRef:
           type:
           - string
@@ -34382,11 +34316,6 @@ components:
           - string
           - "null"
           description: The newest successful image, `repository:tag@sha256:…`.
-        latestRevision:
-          type:
-          - string
-          - "null"
-          description: The commit it was built from.
         name:
           type: string
           description: Its name.
@@ -34398,16 +34327,6 @@ components:
         readiness:
           $ref: "#/components/schemas/ObjectReadiness"
           description: Its kstatus readiness.
-        rebuildRequested:
-          type:
-          - string
-          - "null"
-          description: The value of the rebuild annotation, when set.
-        remoteRevision:
-          type:
-          - string
-          - "null"
-          description: The commit the ref points at.
         repository:
           type:
           - string
@@ -34425,19 +34344,6 @@ components:
         suspended:
           type: boolean
           description: Whether builds are paused.
-        uploadExpiresAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When that upload token expires.
-        uploadRequest:
-          type:
-          - string
-          - "null"
-          description: |-
-            The upload token request the controller last answered
-            (`status.uploadToken.request`).
     ZeaburBuilderEnv:
       type: object
       description: A build variable of a `Build`.
@@ -34499,6 +34405,7 @@ components:
       - name
       - build
       - tags
+      - takesUpload
       properties:
         build:
           type: string
@@ -34561,7 +34468,7 @@ components:
           type:
           - string
           - "null"
-          description: The commit.
+          description: The commit, or the digest of the uploaded folder, once the controller knows it.
         startedAt:
           type:
           - string
@@ -34573,6 +34480,9 @@ components:
           items:
             type: string
           description: The tags pushed.
+        takesUpload:
+          type: boolean
+          description: It waits for its folder, and can take it now.
         trigger:
           type:
           - string
