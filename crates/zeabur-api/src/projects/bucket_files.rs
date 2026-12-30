@@ -8,7 +8,7 @@
 //! key may do everything in the bucket, so the person's own right decides. No answer carries the
 //! key.
 //!
-//! What S3 does for each of them is in [`crate::cluster::s3::objects`]. A folder is a key prefix
+//! What S3 does for each of them is in `cluster::s3::objects`. A folder is a key prefix
 //! that ends in `/`. Folders are neither moved nor copied.
 //!
 //! An upload streams through the server, which keeps none of it. The client sends a large object in
