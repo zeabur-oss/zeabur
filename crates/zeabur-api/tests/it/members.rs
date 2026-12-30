@@ -65,6 +65,13 @@ mod tests {
         )
     }
 
+    /// Makes `object` owned by the `User` named `name` with the UID `uid`.
+    fn own(object: &mut DynamicObject, name: &str, uid: &str) {
+        let user = json!({"apiVersion": "identity.zeabur.com/v1alpha1", "kind": "User",
+                          "name": name, "uid": uid});
+        object.metadata.owner_references = Some(vec![serde_json::from_value(user).unwrap()]);
+    }
+
     fn password(name: &str, owner: &str) -> DynamicObject {
         object(
             "Credential",
@@ -926,13 +933,7 @@ mod tests {
         cluster.update(|s| {
             for object in &mut s.dynamic {
                 if object.data["spec"]["user"] == "bob" {
-                    object.metadata.owner_references = Some(vec![
-                        serde_json::from_value(json!({
-                            "apiVersion": "identity.zeabur.com/v1alpha1", "kind": "User",
-                            "name": "bob", "uid": "uid-bob"
-                        }))
-                        .unwrap(),
-                    ]);
+                    own(object, "bob", "uid-bob");
                 }
             }
         });
@@ -956,6 +957,30 @@ mod tests {
         let (_, body) = call(&cluster, "GET", "/api/v1/members", None).await;
         assert_eq!(body["invitations"]["items"][0]["name"], *name, "{body}");
         assert!(body["invitations"]["items"].get(1).is_none(), "{body}");
+        let bob = &body["items"]["items"][1];
+        assert_eq!(bob["username"], "bob", "{body}");
+        assert_eq!(bob["passkeys"], json!([]), "{body}");
+        assert_eq!(bob["sessions"], 0, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_passkey_of_a_removed_user_of_the_same_name_is_not_another_of_yours() {
+        let cluster = signed_in("zeabur:ada");
+        let mut old = passkey("ada-old", "ada");
+        own(&mut old, "ada", "uid-ada-before");
+        cluster.update(|s| {
+            s.dynamic.push(old);
+            for object in &mut s.dynamic {
+                if object.metadata.name.as_deref() == Some("ada-1") {
+                    own(object, "ada", "uid-ada");
+                }
+            }
+        });
+        let only = "/api/v1/members/ada/credentials/ada-1";
+        let (status, body) = call(&cluster, "DELETE", only, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["summary"]["key"], "account.lastPasskey");
+        assert_eq!(writes(&cluster), Vec::<String>::new());
     }
 
     #[tokio::test]
