@@ -17,6 +17,7 @@ mod tests {
     use axum::http::{HeaderMap, Method, Request, StatusCode};
     use axum::response::{IntoResponse as _, Response};
     use http_body_util::BodyExt as _;
+    use md5::{Digest as _, Md5};
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
     use zeabur_api::access::SingleCluster;
@@ -32,8 +33,8 @@ mod tests {
     struct Gateway {
         objects: BTreeMap<String, (Vec<u8>, String)>,
         uploads: BTreeMap<String, BTreeMap<u16, Vec<u8>>>,
-        /// The keys written from parts.
-        assembled: Vec<String>,
+        /// The tag of each file that was made from parts.
+        joined: BTreeMap<Vec<u8>, String>,
         unsigned: usize,
         /// Copies, then breaks off the answer to `CopyObject` halfway.
         broken_copy: bool,
@@ -41,8 +42,6 @@ mod tests {
         completions: std::collections::VecDeque<Reply>,
         /// The uploads completed. `SeaweedFS` answers a second completion as the first.
         completed: std::collections::BTreeSet<String>,
-        /// Answers this part with a 500.
-        refused_part: Option<u16>,
         copy_reply: Option<&'static str>,
         /// Answers `HeadObject` with a 503.
         broken_head: bool,
@@ -55,8 +54,15 @@ mod tests {
         /// Once a request of this method is answered, another client writes these bytes to this
         /// key.
         meanwhile: Option<(Method, &'static str, &'static [u8])>,
-        /// Wakes [`until`] after each request.
-        answered: Arc<tokio::sync::Notify>,
+    }
+
+    impl Gateway {
+        fn tag(&self, bytes: &[u8]) -> String {
+            self.joined
+                .get(bytes)
+                .cloned()
+                .unwrap_or_else(|| tag_of(bytes))
+        }
     }
 
     /// How the gateway answers a completion that goes wrong.
@@ -96,6 +102,15 @@ mod tests {
             .collect()
     }
 
+    /// The text of each `<ETag>` in `body`.
+    fn tags_in(body: &str) -> Vec<String> {
+        body.split("<ETag>")
+            .skip(1)
+            .filter_map(|part| part.split_once("</ETag>"))
+            .map(|(tag, _)| tag.replace("&quot;", "\""))
+            .collect()
+    }
+
     async fn gateway(
         Shared(held): Shared<Held>,
         method: Method,
@@ -123,35 +138,17 @@ mod tests {
         if let Some(host) = headers.get("host").and_then(|h| h.to_str().ok()) {
             held.lock().unwrap().hosts.insert(host.to_owned());
         }
-        let answered = Arc::clone(&held.lock().unwrap().answered);
-        answered.notify_waiters();
         response
     }
 
-    /// Waits until the gateway's state passes `done`.
-    async fn until(held: &Held, done: impl Fn(&Gateway) -> bool) {
-        let answered = Arc::clone(&held.lock().unwrap().answered);
-        let wait = async {
-            loop {
-                let next = answered.notified();
-                let mut next = std::pin::pin!(next);
-                next.as_mut().enable();
-                if done(&held.lock().unwrap()) {
-                    return;
-                }
-                next.await;
-            }
-        };
-        tokio::time::timeout(std::time::Duration::from_secs(30), wait)
-            .await
-            .expect("the gateway reached the state");
+    fn tag_of(bytes: &[u8]) -> String {
+        format!("\"{}\"", hex::encode(Md5::digest(bytes)))
     }
 
-    fn tag_of(bytes: &[u8]) -> String {
-        use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-        let mut hasher = DefaultHasher::new();
-        bytes.hash(&mut hasher);
-        format!("\"{:x}\"", hasher.finish())
+    /// The tag of an object made of `parts`.
+    fn joined_tag(parts: &BTreeMap<u16, Vec<u8>>) -> String {
+        let all: Vec<u8> = parts.values().flat_map(Md5::digest).collect();
+        format!("\"{}-{}\"", hex::encode(Md5::digest(all)), parts.len())
     }
 
     /// Whether `object`, at the key a request writes or deletes, passes the request's conditions.
@@ -262,7 +259,7 @@ mod tests {
             }
             (Method::GET | Method::HEAD, key) => match held.objects.get(key) {
                 Some((bytes, kind)) => (
-                    [("content-type", kind.clone()), ("etag", tag_of(bytes))],
+                    [("content-type", kind.clone()), ("etag", held.tag(bytes))],
                     bytes.clone(),
                 )
                     .into_response(),
@@ -345,7 +342,8 @@ mod tests {
         body: &[u8],
     ) -> Response {
         if query.contains_key("uploads") {
-            let id = format!("upload-{}", held.uploads.len() + 1);
+            let over = held.completed.len() + held.aborted.len();
+            let id = format!("upload-{}", held.uploads.len() + over + 1);
             held.uploads.insert(id.clone(), BTreeMap::new());
             return xml(format!(
                 "<InitiateMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Key>{key}</Key><UploadId>{id}</UploadId>\
@@ -354,34 +352,39 @@ mod tests {
         }
         let id = &query["uploadId"];
         if aborts {
-            held.uploads.remove(id);
+            if held.uploads.remove(id).is_none() {
+                return no_such_upload();
+            }
             held.aborted.push(id.clone());
             return StatusCode::NO_CONTENT.into_response();
         }
         if let Some(number) = query.get("partNumber") {
             let number: u16 = number.parse().unwrap();
-            if held.refused_part == Some(number) {
-                return error(StatusCode::INTERNAL_SERVER_ERROR, "InternalError");
-            }
             let Some(parts) = held.uploads.get_mut(id) else {
                 return no_such_upload();
             };
             parts.insert(number, body.to_vec());
-            return ([("etag", format!("\"etag-{number}\""))], "").into_response();
+            return ([("etag", tag_of(body))], "").into_response();
         }
         let reply = held.completions.pop_front();
         if let Some(Reply::Text(text)) = reply {
             return xml(text.to_owned());
         }
-        if let Some(parts) = held.uploads.remove(id) {
+        if let Some(parts) = held.uploads.get(id) {
             let text = String::from_utf8_lossy(body);
-            assert_eq!(text.matches("<Part>").count(), parts.len(), "{text}");
-            let bytes = parts.into_values().flatten().collect();
+            let wanted: Vec<_> = tags_in(&text);
+            let held_tags: Vec<_> = parts.values().map(|part| tag_of(part)).collect();
+            if wanted != held_tags || !parts.keys().map(|n| usize::from(*n)).eq(1..=parts.len()) {
+                return error(StatusCode::BAD_REQUEST, "InvalidPart");
+            }
+            let parts = held.uploads.remove(id).unwrap();
+            let tag = joined_tag(&parts);
+            let bytes: Vec<u8> = parts.into_values().flatten().collect();
+            held.joined.insert(bytes.clone(), tag);
             held.objects.insert(
                 key.to_owned(),
                 (bytes, "application/octet-stream".to_owned()),
             );
-            held.assembled.push(key.to_owned());
             held.completed.insert(id.clone());
         } else if !held.completed.contains(id) {
             return no_such_upload();
@@ -908,26 +911,55 @@ mod tests {
     /// Two people upload one name at the same time, and Zeabur saw it free for both.
     #[tokio::test]
     async fn of_two_uploads_of_one_new_name_the_first_stays() {
-        let part = zeabur_api::projects::bucket_files::PART;
-        for size in [5, part + 1] {
-            let (held, app) = filled().await;
-            held.lock().unwrap().meanwhile = Some((Method::HEAD, "notes.txt", b"first"));
-            let uri = format!("{BASE}/object?key=notes.txt");
-            for _ in 0..2 {
-                let (status, _, answer) =
-                    call(&app, "PUT", &uri, Body::from(vec![b'a'; size]), &[]).await;
-                let problem: Value = serde_json::from_slice(&answer).unwrap();
-                assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-                assert_eq!(problem["summary"]["key"], "files.exists");
-                assert_eq!(held.lock().unwrap().objects["notes.txt"].0, b"first");
-            }
-            assert!(held.lock().unwrap().uploads.is_empty(), "no parts are left");
-
-            let uri = format!("{uri}&replace=true");
-            let (status, ..) = call(&app, "PUT", &uri, Body::from("second"), &[]).await;
-            assert_eq!(status, StatusCode::NO_CONTENT);
-            assert_eq!(held.lock().unwrap().objects["notes.txt"].0, b"second");
+        let (held, app) = filled().await;
+        held.lock().unwrap().meanwhile = Some((Method::HEAD, "notes.txt", b"first"));
+        let uri = format!("{BASE}/object?key=notes.txt");
+        for _ in 0..2 {
+            let (status, _, answer) = call(&app, "PUT", &uri, Body::from("late"), &[]).await;
+            let problem: Value = serde_json::from_slice(&answer).unwrap();
+            assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+            assert_eq!(problem["summary"]["key"], "files.exists");
+            assert_eq!(held.lock().unwrap().objects["notes.txt"].0, b"first");
         }
+        let uri = format!("{uri}&replace=true");
+        let (status, ..) = call(&app, "PUT", &uri, Body::from("second"), &[]).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(held.lock().unwrap().objects["notes.txt"].0, b"second");
+    }
+
+    #[tokio::test]
+    async fn an_upload_in_parts_never_takes_the_place_of_an_object_written_meanwhile() {
+        let (held, app) = filled().await;
+        let (upload, etags) = sent(&app, "notes.txt", &[b"one", b"two"]).await;
+        let other = (b"first".to_vec(), "text/plain".to_owned());
+        held.lock()
+            .unwrap()
+            .objects
+            .insert("notes.txt".to_owned(), other);
+        let (status, problem) = complete(&app, "notes.txt", &upload, &etags, false).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "files.exists");
+        {
+            let store = held.lock().unwrap();
+            assert_eq!(store.objects["notes.txt"].0, b"first");
+            drop(store);
+        }
+        // The answer was lost and the upload is over: the file is still not the one sent.
+        let uri = format!("{BASE}/uploads?key=notes.txt&upload={upload}");
+        let (status, problem) = json_of(&app, "DELETE", &uri, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
+        let (status, problem) = complete(&app, "notes.txt", &upload, &etags, false).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "files.exists");
+
+        let (status, problem) = start(&app, "notes.txt", false).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "files.exists");
+
+        let (upload, etags) = sent(&app, "docs/readme.txt", &[b"one", b"two"]).await;
+        let (status, problem) = complete(&app, "docs/readme.txt", &upload, &etags, true).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
+        assert_eq!(held.lock().unwrap().objects["docs/readme.txt"].0, b"onetwo");
     }
 
     #[tokio::test]
@@ -980,153 +1012,293 @@ mod tests {
         assert_eq!(page["objects"].as_array().unwrap().len(), 1000);
     }
 
-    /// Replaces `docs/readme.txt` with a file of two parts. Returns the file and the answer.
-    async fn replace_in_parts(app: &Router) -> (Vec<u8>, StatusCode, Bytes) {
-        let bytes = vec![b'a'; zeabur_api::projects::bucket_files::PART + 1];
-        let uri = format!("{BASE}/object?key=docs/readme.txt&replace=true");
-        let (status, _, answer) = call(app, "PUT", &uri, Body::from(bytes.clone()), &[]).await;
-        (bytes, status, answer)
+    async fn start(app: &Router, key: &str, replace: bool) -> (StatusCode, Value) {
+        let body = json!({"key": key, "contentType": "video/mp4", "replace": replace});
+        json_of(app, "POST", &format!("{BASE}/uploads"), Some(body)).await
+    }
+
+    async fn part(
+        app: &Router,
+        key: &str,
+        upload: &str,
+        number: u16,
+        bytes: &'static [u8],
+    ) -> (StatusCode, Value) {
+        let uri = format!("{BASE}/uploads/part?key={key}&upload={upload}&part={number}");
+        let (status, _, answer) = call(app, "PUT", &uri, Body::from(bytes), &[]).await;
+        (status, serde_json::from_slice(&answer).unwrap())
+    }
+
+    async fn complete(
+        app: &Router,
+        key: &str,
+        upload: &str,
+        etags: &[String],
+        replace: bool,
+    ) -> (StatusCode, Value) {
+        let body = json!({"key": key, "upload": upload, "etags": etags, "replace": replace});
+        json_of(
+            app,
+            "POST",
+            &format!("{BASE}/uploads/completion"),
+            Some(body),
+        )
+        .await
+    }
+
+    /// Starts an upload that may replace `key` and sends `parts`. Returns its ID and their tags.
+    async fn sent(app: &Router, key: &str, parts: &[&'static [u8]]) -> (String, Vec<String>) {
+        let (status, started) = start(app, key, true).await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+        let upload = started["upload"].as_str().unwrap().to_owned();
+        let mut etags = Vec::new();
+        for (number, bytes) in (1..).zip(parts) {
+            let (status, answer) = part(app, key, &upload, number, bytes).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            etags.push(answer["etag"].as_str().unwrap().to_owned());
+        }
+        (upload, etags)
+    }
+
+    /// Uppy's `S3Uploader` tests: "a failed part" is sent again alone, under its own number.
+    #[tokio::test]
+    async fn the_parts_make_the_file_in_the_order_of_their_numbers() {
+        let (held, app) = filled().await;
+        let (_, started) = start(&app, "film.mp4", false).await;
+        let upload = started["upload"].as_str().unwrap();
+        let mut etags = [String::new(), String::new()];
+        for (number, bytes) in [(2, b"world"), (1, b"wrong"), (1, b"hello")] {
+            let (status, answer) = part(&app, "film.mp4", upload, number, bytes).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer["etag"]
+                .as_str()
+                .unwrap()
+                .clone_into(&mut etags[usize::from(number) - 1]);
+        }
+        let (status, problem) = complete(&app, "film.mp4", upload, &etags, false).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
+        let held = held.lock().unwrap();
+        assert_eq!(held.objects["film.mp4"].0, b"helloworld");
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn a_missing_or_wrong_part_makes_no_object() {
+        let (held, app) = filled().await;
+        let (upload, etags) = sent(&app, "docs/readme.txt", &[b"one", b"two"]).await;
+        let swapped = [etags[1].clone(), etags[0].clone()];
+        let foreign = [etags[0].clone(), "\"other\"".to_owned()];
+        for wrong in [&etags[..1], &swapped[..], &foreign[..]] {
+            let (status, problem) = complete(&app, "docs/readme.txt", &upload, wrong, true).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong:?} {problem}");
+            assert_eq!(problem["summary"]["key"], "files.uploadFailed");
+            assert_eq!(held.lock().unwrap().objects["docs/readme.txt"].0, b"hello");
+        }
+        let (status, _) = complete(&app, "docs/readme.txt", &upload, &[], true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let many = vec![etags[0].clone(); 10_001];
+        let (status, _) = complete(&app, "docs/readme.txt", &upload, &many, true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        for uri in [
+            "part?key=a.txt&upload=upload-1",
+            "part?key=a.txt&upload=upload-1&part=0",
+            "part?key=a.txt&upload=upload-1&part=10001",
+            "part?key=a.txt&part=1",
+            "part?upload=upload-1&part=1",
+        ] {
+            let uri = format!("{BASE}/uploads/{uri}");
+            let (status, ..) = call(&app, "PUT", &uri, Body::from("x"), &[]).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        }
+        let (status, problem) = part(&app, "a.txt", "gone", 1, b"x").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
     }
 
     /// After botocore's `test_s3_copy_object_with_incomplete_response` and its cases of an
     /// `<Error>` with 200 (`tests/functional/test_s3.py`).
     #[tokio::test]
-    async fn a_completion_without_a_result_is_sent_again() {
-        for replies in [
-            vec![Reply::Text(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n\n",
-            )],
-            vec![Reply::Text(SLOW_DOWN), Reply::Text("")],
-            vec![Reply::Lost],
-            vec![Reply::Lost, Reply::Lost],
-        ] {
-            let (held, app) = filled().await;
-            held.lock().unwrap().completions = replies.clone().into();
-            let (bytes, status, answer) = replace_in_parts(&app).await;
-            assert_eq!(status, StatusCode::NO_CONTENT, "{replies:?} {answer:?}");
-            let store = held.lock().unwrap();
-            assert!(store.objects["docs/readme.txt"].0 == bytes);
-            assert!(store.uploads.is_empty());
-            assert_eq!(store.aborted, [""; 0]);
-            drop(store);
-        }
-    }
-
-    #[tokio::test]
-    async fn an_upload_that_is_never_completed_is_aborted() {
-        for (reply, status) in [
-            ("", StatusCode::SERVICE_UNAVAILABLE),
-            (SLOW_DOWN, StatusCode::SERVICE_UNAVAILABLE),
+    async fn a_completion_without_a_result_fails_and_can_be_sent_again() {
+        for (reply, expected) in [
+            (Reply::Text(""), StatusCode::SERVICE_UNAVAILABLE),
             (
-                "<Error xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Code>InvalidPart</Code></Error>",
+                Reply::Text("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n\n"),
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (Reply::Text(SLOW_DOWN), StatusCode::SERVICE_UNAVAILABLE),
+            (
+                Reply::Text(
+                    "<Error xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Code>InvalidPart</Code></Error>",
+                ),
                 StatusCode::BAD_REQUEST,
             ),
             (
-                "<CompleteMultipartUploadResult><ETag>x</ETag>",
+                Reply::Text("<CompleteMultipartUploadResult><ETag>x</ETag>"),
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             (
-                "<CopyObjectResult><ETag>x</ETag></CopyObjectResult>",
+                Reply::Text("<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"),
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             (
-                "<CompleteMultipartUploadResult xmlns='urn:other'><ETag>x</ETag></CompleteMultipartUploadResult>",
+                Reply::Text(
+                    "<CompleteMultipartUploadResult xmlns='urn:other'><ETag>x</ETag></CompleteMultipartUploadResult>",
+                ),
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
+            (Reply::Lost, StatusCode::SERVICE_UNAVAILABLE),
         ] {
-            let (held, app) = filled().await;
-            held.lock().unwrap().completions = vec![Reply::Text(reply); 3].into();
-            let (_, answered, answer) = replace_in_parts(&app).await;
-            assert_eq!(answered, status, "{reply} {answer:?}");
-            let problem: Value = serde_json::from_slice(&answer).unwrap();
-            assert_eq!(problem["summary"]["key"], "files.uploadFailed");
-            let store = held.lock().unwrap();
-            assert!(store.completions.is_empty(), "sent three times: {reply}");
-            assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
-            assert!(store.uploads.is_empty());
-            assert_eq!(store.aborted, ["upload-1"]);
-            drop(store);
+            for replace in [true, false] {
+                let (held, app) = filled().await;
+                let (upload, etags) = sent(&app, "film.mp4", &[b"one", b"two"]).await;
+                held.lock().unwrap().completions = vec![reply].into();
+                let (status, problem) = complete(&app, "film.mp4", &upload, &etags, replace).await;
+                assert_eq!(status, expected, "{reply:?} {problem}");
+                assert_eq!(problem["summary"]["key"], "files.uploadFailed");
+
+                let (status, problem) = complete(&app, "film.mp4", &upload, &etags, replace).await;
+                assert_eq!(status, StatusCode::NO_CONTENT, "{reply:?} {problem}");
+                let store = held.lock().unwrap();
+                assert_eq!(store.objects["film.mp4"].0, b"onetwo");
+                assert!(store.uploads.is_empty() && store.aborted.is_empty());
+                drop(store);
+            }
         }
     }
 
     #[tokio::test]
-    async fn an_upload_whose_result_never_arrives_keeps_the_new_object() {
+    async fn an_aborted_upload_leaves_no_parts_and_no_other_upload_is_touched() {
         let (held, app) = filled().await;
-        held.lock().unwrap().completions = vec![Reply::Lost; 3].into();
-        let (bytes, status, answer) = replace_in_parts(&app).await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer:?}");
-        let store = held.lock().unwrap();
-        assert!(store.objects["docs/readme.txt"].0 == bytes);
-        drop(store);
-    }
-
-    /// After s3transfer's `test_upload_failure_invokes_abort`
-    /// (`tests/functional/test_upload.py`).
-    #[tokio::test]
-    async fn a_part_the_gateway_refuses_ends_the_upload() {
-        let (held, app) = filled().await;
-        held.lock().unwrap().refused_part = Some(2);
-        let (_, status, answer) = replace_in_parts(&app).await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer:?}");
-        let store = held.lock().unwrap();
-        assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
-        assert!(store.uploads.is_empty());
-        assert_eq!(store.aborted, ["upload-1"]);
-        drop(store);
+        let (upload, etags) = sent(&app, "docs/readme.txt", &[b"one"]).await;
+        let (other, _) = sent(&app, "docs/readme.txt", &[b"two"]).await;
+        let uri = format!("{BASE}/uploads?key=docs/readme.txt&upload={upload}");
+        for _ in 0..2 {
+            let (status, problem) = json_of(&app, "DELETE", &uri, None).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{problem}");
+        }
+        {
+            let store = held.lock().unwrap();
+            assert_eq!(store.uploads.keys().collect::<Vec<_>>(), [&other]);
+            assert_eq!(store.objects["docs/readme.txt"].0, b"hello");
+            drop(store);
+        }
+        let (status, problem) = complete(&app, "docs/readme.txt", &upload, &etags, true).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
     }
 
     #[tokio::test]
-    async fn a_large_file_goes_in_parts() {
+    async fn rights_lost_between_two_parts_stop_the_upload() {
         let held = Held::default();
-        let app = app(&store_at(&serve(Arc::clone(&held)).await));
-        let mut bytes = vec![b'a'; zeabur_api::projects::bucket_files::PART];
-        bytes.extend_from_slice(b"second");
-        let (status, _, answer) = call(
-            &app,
-            "PUT",
-            &format!("{BASE}/object?key=big.bin"),
-            Body::from(bytes.clone()),
-            &[],
-        )
-        .await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "{answer:?}");
-        let held = held.lock().unwrap();
-        assert_eq!(held.assembled, ["big.bin"]);
-        assert!(
-            held.objects["big.bin"].0 == bytes,
-            "the parts make the file"
-        );
-        assert!(held.uploads.is_empty(), "the upload is complete");
-        assert!(held.aborted.is_empty(), "a completed upload is not aborted");
-        drop(held);
-    }
-
-    #[tokio::test]
-    async fn an_upload_the_client_drops_leaves_no_parts() {
-        let held = Held::default();
-        let app = app(&store_at(&serve(Arc::clone(&held)).await));
-        let (chunks, received) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(1);
-        let body = futures_util::stream::unfold(received, |mut received| async move {
-            received.recv().await.map(|chunk| (chunk, received))
+        let cluster = store_at(&serve(Arc::clone(&held)).await);
+        let app = app(&cluster);
+        let (upload, etags) = sent(&app, "film.mp4", &[b"one"]).await;
+        cluster.update(|s| {
+            s.refused_rights.insert("update buckets".to_owned());
         });
-        let request = Request::put(format!("{BASE}/object?key=dropped.bin"))
-            .body(Body::from_stream(body))
-            .unwrap();
-        let upload = tokio::spawn(app.oneshot(request));
-        // Two parts' bytes: the gateway gets the first part while Zeabur holds the second.
-        let part = zeabur_api::projects::bucket_files::PART;
-        chunks
-            .send(Ok(Bytes::from(vec![b'a'; 2 * part + 1])))
-            .await
-            .unwrap();
-        until(&held, |g| g.uploads.values().any(|parts| !parts.is_empty())).await;
-        upload.abort();
-        until(&held, |g| !g.aborted.is_empty()).await;
+        let (status, problem) = part(&app, "film.mp4", &upload, 2, b"two").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        let (status, problem) = complete(&app, "film.mp4", &upload, &etags, true).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        let uri = format!("{BASE}/uploads?key=film.mp4&upload={upload}");
+        let (status, _) = json_of(&app, "DELETE", &uri, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = start(&app, "other.mp4", false).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
         let held = held.lock().unwrap();
-        assert!(held.uploads.is_empty(), "the gateway keeps no parts");
-        assert!(!held.objects.contains_key("dropped.bin"));
+        assert_eq!(held.uploads[&upload].len(), 1);
+        assert!(held.objects.is_empty());
         drop(held);
-        drop(chunks);
+    }
+
+    /// A body of `length` bytes that arrive as the test sends them.
+    struct Arriving {
+        chunks: tokio::sync::mpsc::Receiver<Result<Bytes, std::io::Error>>,
+        length: u64,
+    }
+
+    impl http_body::Body for Arriving {
+        type Data = Bytes;
+        type Error = std::io::Error;
+
+        fn poll_frame(
+            mut self: std::pin::Pin<&mut Self>,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, std::io::Error>>> {
+            self.chunks
+                .poll_recv(cx)
+                .map(|chunk| chunk.map(|bytes| bytes.map(http_body::Frame::data)))
+        }
+
+        fn size_hint(&self) -> http_body::SizeHint {
+            http_body::SizeHint::with_exact(self.length)
+        }
+    }
+
+    /// Zeabur holds no part: the gateway has the first bytes while the client still sends the rest.
+    /// A part that breaks off is no part.
+    #[tokio::test]
+    async fn an_upload_reaches_the_gateway_as_it_arrives() {
+        for path in [
+            "object?key=film.mp4",
+            "uploads/part?key=film.mp4&upload=u&part=1",
+        ] {
+            for breaks in [false, true] {
+                let (seen, mut arrived) = tokio::sync::mpsc::unbounded_channel();
+                let gateway = Router::new().fallback(move |request: Request<Body>| {
+                    let seen = seen.clone();
+                    async move {
+                        let mut body = request.into_body();
+                        while let Some(frame) = body.frame().await {
+                            let Ok(frame) = frame else {
+                                seen.send(None).unwrap();
+                                return StatusCode::BAD_REQUEST.into_response();
+                            };
+                            seen.send(frame.into_data().ok()).unwrap();
+                        }
+                        ([("etag", "\"x\"")], "").into_response()
+                    }
+                });
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let address = format!("http://{}", listener.local_addr().unwrap());
+                tokio::spawn(async move { axum::serve(listener, gateway).await });
+
+                let (chunks, received) = tokio::sync::mpsc::channel(1);
+                let body = Body::new(Arriving {
+                    chunks: received,
+                    length: 6,
+                });
+                let uri = format!("{BASE}/{path}&replace=true");
+                let request = Request::put(uri).body(body).unwrap();
+                let upload = tokio::spawn(app(&store_at(&address)).oneshot(request));
+                chunks.send(Ok(Bytes::from_static(b"one"))).await.unwrap();
+                let wait = std::time::Duration::from_secs(30);
+                let first = tokio::time::timeout(wait, arrived.recv()).await.unwrap();
+                assert_eq!(first, Some(Some(Bytes::from_static(b"one"))), "{path}");
+
+                let rest = if breaks {
+                    Err(std::io::Error::other("the client went away"))
+                } else {
+                    Ok(Bytes::from_static(b"two"))
+                };
+                chunks.send(rest).await.unwrap();
+                let status = upload.await.unwrap().unwrap().status();
+                assert_eq!(status.is_success(), !breaks, "{path} {status}");
+                let last = tokio::time::timeout(wait, arrived.recv()).await.unwrap();
+                assert_eq!(last.flatten().is_none(), breaks, "{path}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_without_a_length_is_refused() {
+        let (held, app) = filled().await;
+        for path in ["object?key=a.bin", "uploads/part?key=a.bin&upload=u&part=1"] {
+            let chunk = async { Ok::<_, std::io::Error>(Bytes::from_static(b"x")) };
+            let body = Body::from_stream(futures_util::stream::once(chunk));
+            let (status, ..) = call(&app, "PUT", &format!("{BASE}/{path}"), body, &[]).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+        }
+        assert!(!held.lock().unwrap().objects.contains_key("a.bin"));
     }
 
     #[tokio::test]

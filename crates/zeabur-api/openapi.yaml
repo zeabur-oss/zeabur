@@ -2928,14 +2928,70 @@ paths:
     post:
       tags:
       - projects
-      summary: >-
-        Pushes the request's body, a gzip tar of the folder, as the `Build`'s next
-        source.
+      summary: |-
+        Ends the upload of a folder and answers the digest to name in the `Build`. The registry checks
+        the folder against `digest`.
+      operationId: completeBuildSource
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: build
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SourceCompletion"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadedSource"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/builds/{build}/source/uploads":
+    post:
+      tags:
+      - projects
+      summary: Starts the upload of a folder, a gzip tar of at most 256 MiB.
       description: |-
-        `Content-Length` is the size, at most 256 MiB. `request` is the value of the `uploadToken`
-        change the controller has answered. The upload goes to the build registry that an administrator
-        set (`builds.registry`), which must be the one the token is for.
-      operationId: uploadBuildSource
+        Send the folder in chunks of `chunkSize` bytes, one after the other (`uploadBuildSourceChunk`),
+        then end the upload (`completeBuildSource`). `request` is the value of the `uploadToken` change
+        the controller has answered. The upload goes to the build registry that an administrator set
+        (`builds.registry`), which must be the one the token is for. The registry removes an upload that
+        is not ended.
+      operationId: startBuildSource
       parameters:
       - name: project
         in: path
@@ -2953,9 +3009,79 @@ paths:
         required: true
         schema:
           type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceUploadStart"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/builds/{build}/source/uploads/chunk":
+    put:
+      tags:
+      - projects
+      summary: >-
+        Sends the next chunk of a folder. A chunk whose answer was lost can be sent
+        again.
+      operationId: uploadBuildSourceChunk
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: build
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: request
+        in: query
+        description: The upload token request the Build has answered.
+        required: true
+        schema:
+          type: string
+      - name: upload
+        in: query
+        description: The `upload` of the answer before.
+        required: true
+        schema:
+          type: string
+      - name: start
+        in: query
+        description: Where the chunk begins in the packed folder, in bytes.
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
       requestBody:
         content:
-          application/gzip:
+          application/octet-stream:
             schema:
               type: array
               items:
@@ -2968,7 +3094,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UploadedSource"
+                $ref: "#/components/schemas/SourceUpload"
         "400":
           content:
             application/problem+json:
@@ -4642,6 +4768,20 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       responses:
         "200":
           description: The object's bytes
@@ -4666,9 +4806,11 @@ paths:
       tags:
       - projects
       summary: |-
-        Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
-        `replace=true`.
-      description: An object larger than [`PART`] bytes goes to the gateway in parts.
+        Uploads an object in one request. One that has its key is a `409` (`files.exists`), or is
+        replaced with `replace=true`.
+      description: |-
+        `Content-Length` is the size. A proxy can limit the time or the size of a request, so send a
+        large object in parts (`startBucketUpload`).
       operationId: uploadBucketObject
       parameters:
       - name: project
@@ -4716,6 +4858,20 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       requestBody:
         content:
           application/octet-stream:
@@ -4808,6 +4964,20 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       responses:
         "200":
           content:
@@ -4881,6 +5051,20 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       responses:
         "200":
           content:
@@ -4953,6 +5137,20 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       responses:
         "200":
           content:
@@ -5031,12 +5229,345 @@ paths:
         required: false
         schema:
           type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       responses:
         "200":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/BucketCount"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/uploads":
+    post:
+      tags:
+      - projects
+      summary: |-
+        Starts an upload in parts [s3-multipart]. An object that has the key is a `409`
+        (`files.exists`), unless the upload is to `replace` it.
+      description: |-
+        Send each part (`uploadBucketPart`), then complete the upload (`completeBucketUpload`). The
+        gateway keeps the parts until then, so abort an upload that you do not complete
+        (`abortBucketUpload`).
+      operationId: startBucketUpload
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BucketNewUpload"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BucketUpload"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    delete:
+      tags:
+      - projects
+      summary: |-
+        Ends an upload without an object. The gateway deletes its parts. An upload that is over already
+        is no error.
+      operationId: abortBucketUpload
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      responses:
+        "204":
+          description: Aborted
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/uploads/completion":
+    post:
+      tags:
+      - projects
+      summary: |-
+        Makes the object of an upload's parts. An object that has the key by now is a `409`
+        (`files.exists`), unless the upload is to `replace` it.
+      description: The same completion can be sent again when its answer was lost.
+      operationId: completeBucketUpload
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BucketCompletion"
+        required: true
+      responses:
+        "204":
+          description: Written
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/uploads/part":
+    put:
+      tags:
+      - projects
+      summary: >-
+        Sends one part of an upload. A part sent again replaces the one that has its
+        number.
+      description: "`Content-Length` is the size. Every part but the last needs at least 5 MiB [s3-multipart]."
+      operationId: uploadBucketPart
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        description: An object's key.
+        required: false
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        description: A prefix, empty or ending in `/`.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: A listing's `next`.
+        required: false
+        schema:
+          type: string
+      - name: inline
+        in: query
+        description: Shows an image in the page instead of downloading it.
+        required: false
+        schema:
+          type: boolean
+      - name: replace
+        in: query
+        description: An upload replaces the object that has the key.
+        required: false
+        schema:
+          type: boolean
+      - name: upload
+        in: query
+        description: The ID of an upload in parts.
+        required: false
+        schema:
+          type: string
+      - name: part
+        in: query
+        description: The number of a part, from 1 to 10,000.
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              type: array
+              items:
+                type: integer
+                format: int32
+                minimum: 0
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BucketPart"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "403":
           content:
             application/problem+json:
@@ -10033,6 +10564,28 @@ components:
         state:
           $ref: "#/components/schemas/ProtectionState"
           description: How it goes.
+    BucketCompletion:
+      type: object
+      description: An upload in parts to complete.
+      required:
+      - key
+      - upload
+      - etags
+      properties:
+        etags:
+          type: array
+          items:
+            type: string
+          description: The tag of each part, from part 1 on.
+        key:
+          type: string
+          description: The object's key.
+        replace:
+          type: boolean
+          description: Replace the object that has the key.
+        upload:
+          type: string
+          description: The upload's ID.
     BucketCount:
       type: object
       description: What is under a prefix.
@@ -10126,6 +10679,23 @@ components:
         prefix:
           type: string
           description: Its prefix, ending in `/`.
+    BucketNewUpload:
+      type: object
+      description: An upload in parts to start.
+      required:
+      - key
+      properties:
+        contentType:
+          type:
+          - string
+          - "null"
+          description: The object's `Content-Type`.
+        key:
+          type: string
+          description: The object's key.
+        replace:
+          type: boolean
+          description: Replace the object that has the key.
     BucketObject:
       type: object
       description: One object.
@@ -10146,6 +10716,15 @@ components:
           format: int64
           description: Its size in bytes.
           minimum: 0
+    BucketPart:
+      type: object
+      description: A part the gateway holds.
+      required:
+      - etag
+      properties:
+        etag:
+          type: string
+          description: Its tag, for the completion.
     BucketPreview:
       type: object
       description: An object's preview.
@@ -10195,6 +10774,15 @@ components:
         to:
           type: string
           description: Its new key.
+    BucketUpload:
+      type: object
+      description: An upload in parts that was started.
+      required:
+      - upload
+      properties:
+        upload:
+          type: string
+          description: Its ID, for the parts, the completion and the abort.
     BuildCredentials:
       type: object
       description: The Secret a `Build` reads its repository's credentials from.
@@ -30396,6 +30984,29 @@ components:
         secret:
           type: string
           description: Its name.
+    SourceCompletion:
+      type: object
+      description: A folder whose chunks are all sent.
+      required:
+      - request
+      - upload
+      - digest
+      - size
+      properties:
+        digest:
+          type: string
+          description: "The packed folder's digest: `sha256:` and 64 hexadecimal digits."
+        request:
+          type: string
+          description: The value of the `uploadToken` change the controller has answered.
+        size:
+          type: integer
+          format: int64
+          description: The packed folder's size in bytes.
+          minimum: 0
+        upload:
+          type: string
+          description: The `upload` of the last chunk's answer.
     SourceInspection:
       type: object
       description: What the folder of a repository says about building it.
@@ -30430,6 +31041,29 @@ components:
       - PodField
       - ResourceField
       - File
+    SourceUpload:
+      type: object
+      description: An upload of a folder under way.
+      required:
+      - upload
+      properties:
+        upload:
+          type: string
+          description: Pass it to the next request. Each answer gives a new one.
+    SourceUploadStart:
+      type: object
+      description: An upload of a folder that was started.
+      required:
+      - upload
+      - chunkSize
+      properties:
+        chunkSize:
+          type: integer
+          description: The size of each chunk but the last, in bytes.
+          minimum: 0
+        upload:
+          type: string
+          description: Pass it to the next request.
     SslipName:
       type: string
       description: An sslip.io or nip.io name, which needs no DNS record.

@@ -1,36 +1,33 @@
-// Sends a packed folder to the Build it is for. XMLHttpRequest, not fetch, for the upload's
-// progress.
-import { ApiError, localProblem, type Problem, type Schemas } from "@/api/client"
-import { getUploadBuildSourceUrl } from "@/api/zeabur"
-import { REQUEST_HEADERS } from "@/auth/session"
+// Sends a packed folder to the Build it is for.
+import type { Schemas } from "@/api/client"
+import { putPart, retrying, sendParts } from "@/api/upload"
+import * as zeabur from "@/api/zeabur"
 
-/** The folder as raw bytes; the browser sets `Content-Length`. */
-export function sendSource(
+async function sha256(blob: Blob): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))
+  return `sha256:${Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("")}`
+}
+
+/** Sends `blob` in chunks for the token `request`, while `current` says so. */
+export async function sendSource(
   project: string,
   build: string,
   request: string,
   blob: Blob,
   onProgress: (sent: number) => void,
-) {
-  return new Promise<Schemas.UploadedSource>((resolve, reject) => {
-    const http = new XMLHttpRequest()
-    http.open("POST", getUploadBuildSourceUrl(project, build, { request }))
-    http.setRequestHeader("content-type", "application/gzip")
-    for (const [name, value] of Object.entries(REQUEST_HEADERS)) http.setRequestHeader(name, value)
-    http.upload.onprogress = (event) => onProgress(event.loaded)
-    http.onload = () => {
-      let answer: unknown
-      try {
-        answer = JSON.parse(http.responseText)
-      } catch {
-        // A proxy's own page, also with a 200.
-        const problem = localProblem(http.status, `The server answered ${http.status}.`)
-        return reject(new ApiError(http.status, problem))
-      }
-      if (http.status >= 200 && http.status < 300) return resolve(answer as Schemas.UploadedSource)
-      reject(new ApiError(http.status, answer as Problem))
-    }
-    http.onerror = () => reject(new ApiError(0, localProblem(0, "The upload was cut off.")))
-    http.send(blob)
+  current: () => boolean = () => true,
+): Promise<Schemas.UploadedSource> {
+  const digest = await sha256(blob)
+  let { upload, chunkSize: size } = await zeabur.startBuildSource(project, build, { request })
+  await sendParts(blob, {
+    size,
+    onProgress,
+    send: async (chunk, start, onChunk) => {
+      if (!current()) throw new Error("A newer upload took over.")
+      const url = zeabur.getUploadBuildSourceChunkUrl(project, build, { request, upload, start })
+      upload = (await putPart<Schemas.SourceUpload>(url, chunk, onChunk)).upload
+    },
   })
+  const completion = { request, upload, digest, size: blob.size }
+  return retrying(() => zeabur.completeBuildSource(project, build, completion))
 }

@@ -88,18 +88,16 @@ impl InProcess {
         .await
     }
 
-    /// `POST` `bytes` to `path_and_query` as `content_type`.
-    pub(crate) async fn post_bytes<T: DeserializeOwned>(
+    /// `PUT` `bytes` to `path_and_query`.
+    pub(crate) async fn put_bytes<T: DeserializeOwned>(
         &self,
         path_and_query: &str,
-        content_type: &str,
         bytes: Vec<u8>,
     ) -> Result<T, Box<Problem>> {
-        let length = bytes.len();
         self.send(
-            Method::POST,
+            Method::PUT,
             path_and_query,
-            Some((content_type, length)),
+            Some(("application/octet-stream", bytes.len())),
             Body::from(bytes),
         )
         .await

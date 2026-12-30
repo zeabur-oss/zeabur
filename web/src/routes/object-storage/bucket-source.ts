@@ -8,12 +8,12 @@ import {
   refreshBucket,
   type BucketPlace,
 } from "@/api/bucket-files"
+import { writeObject } from "@/api/bucket-upload"
 import { ApiError } from "@/api/client"
 import { queryClient } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { PlainDocument } from "@/components/files/document"
 import type { FileAction, FileSource } from "@/components/files/source"
-import { putBytes } from "@/components/files/uploads"
 import { nameOf, parentOf } from "@/api/paths"
 
 const object: ReadonlySet<FileAction> = new Set(["move", "copy", "delete", "preview", "edit"])
@@ -46,15 +46,7 @@ export function bucketSource(place: BucketPlace, why: string | undefined): FileS
     note: () => undefined,
     download: (entry) => (entry.folder ? undefined : objectUrl(place, entry.path)),
     address: keyOf,
-    write: (path, file, { replace, onProgress }) =>
-      putBytes(
-        zeabur.getUploadBucketObjectUrl(project, store, bucket, {
-          key: keyOf(path),
-          ...(replace ? { replace } : {}),
-        }),
-        file,
-        onProgress,
-      ),
+    write: (path, file, how) => writeObject(place, keyOf(path), file, how),
     makeFolder: (path) =>
       zeabur.makeBucketFolder(project, store, bucket, { prefix: prefixOf(path) }),
     move: (from, to, replace) =>

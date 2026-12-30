@@ -53,7 +53,8 @@ pub const BUILDER_GROUP: &str = zeabur_builder_api::GROUP;
 pub const BUILDER_VERSION: &str = "v1alpha1";
 
 /// Whether `digest` is a SHA-256 digest in the form the `Build` takes.
-fn archive_digest_valid(digest: &str) -> bool {
+#[must_use]
+pub fn archive_digest_valid(digest: &str) -> bool {
     digest.strip_prefix("sha256:").is_some_and(|hex| {
         hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })

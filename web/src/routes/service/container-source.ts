@@ -11,7 +11,7 @@ import {
 } from "@/api/files"
 import * as zeabur from "@/api/zeabur"
 import type { FileSource } from "@/components/files/source"
-import { putBytes } from "@/components/files/uploads"
+import { putBytes } from "@/api/upload"
 import type { Translate } from "@/i18n"
 import { nameOf, parentOf, within } from "@/api/paths"
 import { ContainerDocument } from "@/routes/service/container-document"

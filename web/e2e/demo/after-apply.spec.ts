@@ -388,7 +388,8 @@ test("the folder goes up when its plan is confirmed after the person left the fo
     await route.fulfill({ response, json: { ...body, builds } })
   })
   const sent = page.waitForRequest(
-    (r) => r.method() === "POST" && new URL(r.url()).pathname.endsWith("/builds/left/source"),
+    (r) =>
+      r.method() === "POST" && new URL(r.url()).pathname.endsWith("/builds/left/source/uploads"),
   )
 
   await page.goto("/projects/shop/create/upload")
