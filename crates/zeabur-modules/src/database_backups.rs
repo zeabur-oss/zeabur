@@ -15,7 +15,7 @@ use zeabur_model::kernel::s3::is_bucket_name;
 use zeabur_plan::{Change, CopyS3KeysChange, DataEdit, DataKind};
 
 use crate::backups::Schedule;
-use crate::changes::{Changes, NoChange, created, write_object};
+use crate::changes::{Changes, Edit, NoChange, created, write_object};
 use crate::databases::{Database, Engine, labelled};
 use crate::{Read, percona_mongodb};
 
@@ -570,11 +570,7 @@ pub(crate) fn key_changes(database: &Database, target: &Target, keys: KeysSecret
 
 /// `after` created with the database's label, or, when the object exists as the form last wrote
 /// it, `before`, edited where the form changes it.
-pub(crate) fn write<K>(
-    database: &Database,
-    after: K,
-    before: Option<&K>,
-) -> Result<Option<Change>, NoChange>
+pub(crate) fn write<K>(database: &Database, after: K, before: Option<&K>) -> Edit
 where
     K: Resource<DynamicType = ()> + Serialize,
 {

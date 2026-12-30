@@ -24,9 +24,9 @@ use zeabur_modules::database_backups::{
     BackupChanges, KeysSecret, Names, Target, Time, check_target, current_target, own_backups,
     secret_keys,
 };
-use zeabur_modules::databases::{Database, DatabaseProvider, Engine, check_storage};
+use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Shape, check_storage};
 use zeabur_modules::merge_patch::Json as Value;
-use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb};
+use zeabur_modules::{mariadb_operator, moco, percona_mongodb};
 use zeabur_plan::{Change, Draft, ResourceRef};
 
 use super::backups::{BackupKeys, backup_name};
@@ -347,42 +347,16 @@ pub(crate) async fn shape(
         .map(serde_json::to_value)
         .transpose()
         .map_err(|e| unwritten("resources", &e))?;
-    let members = form.members;
-    let edit = match database.engine {
-        Engine::Postgresql => database.edit(|spec| {
-            cloudnative_pg::writes::reshape(spec, members, resources, storage);
-        }),
-        Engine::Mongodb => database.edit(|spec| {
-            percona_mongodb::writes::reshape(
-                spec,
-                members,
-                resources,
-                storage,
-                database.storage.as_deref(),
-            );
-        }),
-        Engine::Mysql => database.edit(|spec| {
-            moco::writes::reshape(spec, members, resources, storage);
-        }),
-        Engine::Mariadb => database.edit(|spec| {
-            mariadb_operator::writes::reshape(spec, members, resources, storage);
-        }),
-        Engine::Dragonfly => {
-            let limit = |key: &str| {
-                form.resources
-                    .as_ref()
-                    .and_then(|r| r.limits.get(key))
-                    .map(String::as_str)
-            };
-            database.edit(|spec| {
-                dragonfly::writes::reshape(
-                    spec,
-                    members,
-                    resources.map(|r| (r, limit("cpu"), limit("memory"))),
-                );
-            })
-        }
-    }?;
+    let resize = DatabaseProvider::managed(engine)
+        .and_then(|p| p.resize)
+        .ok_or_else(|| invalid(format!("Zeabur does not resize database {name}.")))?;
+    let shape = Shape {
+        members: form.members,
+        resources,
+        limits: form.resources.as_ref().map(|r| &r.limits),
+        storage,
+    };
+    let edit = resize(&database, shape)?;
     Ok(Json(Draft::of(edit.into_iter().collect())))
 }
 

@@ -9,6 +9,9 @@ use crate::merge_patch::{Object, diff, object};
 /// The changes that do what was asked, in the order a person reviews them.
 pub type Changes = Result<Vec<Change>, NoChange>;
 
+/// The edit of one object; none when it is already as asked.
+pub type Edit = Result<Option<Change>, NoChange>;
+
 /// Why there is no change.
 #[derive(Debug)]
 pub enum NoChange {
@@ -49,7 +52,7 @@ pub fn created(object: &impl Serialize, what: &str) -> Result<Change, NoChange> 
 /// # Errors
 ///
 /// When an object does not serialize.
-pub fn write_object<K>(after: &K, before: Option<&K>) -> Result<Option<Change>, NoChange>
+pub fn write_object<K>(after: &K, before: Option<&K>) -> Edit
 where
     K: Resource<DynamicType = ()> + Serialize,
 {
@@ -78,12 +81,7 @@ where
 }
 
 /// An edit that merges `spec` into the spec of the object `name`; none when `spec` is empty.
-pub(crate) fn edit_spec(
-    resource: ResourceRef,
-    kind: &str,
-    name: &str,
-    spec: Object,
-) -> Result<Option<Change>, NoChange> {
+pub(crate) fn edit_spec(resource: ResourceRef, kind: &str, name: &str, spec: Object) -> Edit {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Copy<'a> {

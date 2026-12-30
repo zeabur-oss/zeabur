@@ -37,12 +37,12 @@ use zeabur_model::kernel::names::LABEL_DATABASE;
 use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{self, Condition, Readiness, Reason};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
-use zeabur_plan::{Change, ResourceRef};
+use zeabur_plan::ResourceRef;
 
 use crate::backups::{
     Findings, Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, Unread,
 };
-use crate::changes::{NoChange, edit_spec};
+use crate::changes::{Edit, NoChange, edit_spec};
 use crate::database_backups::BackupChanges;
 use crate::database_restore::Restore;
 use crate::database_standing::{Abilities, Standing};
@@ -160,6 +160,24 @@ pub struct DatabaseProvider {
     pub backups: Option<BackupChanges>,
     /// Makes a new database from a backup of one of its databases, or from a time.
     pub restore: Option<Restore>,
+    /// Gives a database another shape.
+    pub resize: Option<Resize>,
+}
+
+/// The edit that gives a database a shape; none when it has it.
+pub type Resize = fn(&Database, Shape<'_>) -> Edit;
+
+/// What a database is resized to.
+#[derive(Debug)]
+pub struct Shape<'a> {
+    /// How many members it runs.
+    pub members: i64,
+    /// What each member asks for and may use, as a container's `resources`; none leaves it.
+    pub resources: Option<StoredJson>,
+    /// The limits in `resources`.
+    pub limits: Option<&'a BTreeMap<String, String>>,
+    /// Each member's storage.
+    pub storage: &'a str,
 }
 
 /// `v1` `Secret`, in the project's namespace.
@@ -228,6 +246,11 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             record: Some(crate::cloudnative_pg::BACKUPS),
         }),
         restore: Some(crate::cloudnative_pg::writes::restored),
+        resize: Some(|database, s| {
+            database.edit(|spec| {
+                crate::cloudnative_pg::writes::reshape(spec, s.members, s.resources, s.storage);
+            })
+        }),
     },
     DatabaseProvider {
         module: &crate::percona_mongodb::MODULE,
@@ -250,6 +273,17 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             record: None,
         }),
         restore: Some(crate::percona_mongodb::writes::restored),
+        resize: Some(|database, s| {
+            database.edit(|spec| {
+                crate::percona_mongodb::writes::reshape(
+                    spec,
+                    s.members,
+                    s.resources,
+                    s.storage,
+                    database.storage.as_deref(),
+                );
+            })
+        }),
     },
     DatabaseProvider {
         module: &crate::mongodb_kubernetes::MODULE,
@@ -261,6 +295,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         restart: false,
         backups: None,
         restore: None,
+        resize: None,
     },
     DatabaseProvider {
         module: &crate::moco::MODULE,
@@ -285,6 +320,10 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             record: None,
         }),
         restore: Some(crate::moco::writes::restored),
+        resize: Some(|database, s| {
+            database
+                .edit(|spec| crate::moco::writes::reshape(spec, s.members, s.resources, s.storage))
+        }),
     },
     DatabaseProvider {
         module: &crate::mariadb_operator::MODULE,
@@ -304,6 +343,11 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             record: None,
         }),
         restore: Some(crate::mariadb_operator::writes::restored),
+        resize: Some(|database, s| {
+            database.edit(|spec| {
+                crate::mariadb_operator::writes::reshape(spec, s.members, s.resources, s.storage);
+            })
+        }),
     },
     DatabaseProvider {
         module: &crate::dragonfly::MODULE,
@@ -315,6 +359,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         restart: false,
         backups: None,
         restore: None,
+        resize: Some(crate::dragonfly::writes::resized),
     },
 ];
 
@@ -815,7 +860,7 @@ impl Database {
     /// # Errors
     ///
     /// When the object does not read as `T`.
-    pub fn edit<T>(&self, change: impl FnOnce(&mut T)) -> Result<Option<Change>, NoChange>
+    pub fn edit<T>(&self, change: impl FnOnce(&mut T)) -> Edit
     where
         T: Serialize + DeserializeOwned + Default + Clone,
     {
@@ -830,10 +875,7 @@ impl Database {
     /// # Errors
     ///
     /// When `change` fails, or the object does not read as `T`.
-    pub fn try_edit<T>(
-        &self,
-        change: impl FnOnce(&mut T) -> Result<(), serde_json::Error>,
-    ) -> Result<Option<Change>, NoChange>
+    pub fn try_edit<T>(&self, change: impl FnOnce(&mut T) -> Result<(), serde_json::Error>) -> Edit
     where
         T: Serialize + DeserializeOwned + Default + Clone,
     {
