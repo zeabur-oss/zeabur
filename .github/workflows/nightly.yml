@@ -40,7 +40,7 @@ jobs:
         with:
           rust-cache: true
       - name: Exercise deployments
-        run: nix develop -c scripts/ci/e2e-full.sh
+        run: nix develop -c timeout --verbose --kill-after=5m 110m scripts/ci/e2e-full.sh
 
   canary:
     name: Project history
@@ -56,7 +56,7 @@ jobs:
         with:
           rust-cache: true
       - name: Check project separation with VictoriaMetrics and Prometheus
-        run: nix develop -c scripts/ci/canary.sh
+        run: nix develop -c timeout --verbose --kill-after=5m 110m scripts/ci/canary.sh
 
   # One issue for each failing nightly job, opened or updated while it fails, closed when it passes.
   nightly-issues:

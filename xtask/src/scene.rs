@@ -49,6 +49,26 @@ struct ServerVersion {
     git_version: String,
 }
 
+/// `scene.yaml`. `description` is written as a YAML string, whatever lines and signs it has.
+fn about(description: &str, kubernetes: &str, captured: Timestamp) -> Result<String, String> {
+    #[derive(Serialize)]
+    struct Description<'a> {
+        description: &'a str,
+    }
+    let description =
+        serde_saphyr::to_string(&Description { description }).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{}\n\
+         # kubectl get of the namespace, read by `cargo xtask capture-scene` on a VM.\n\
+         # kube-apiserver keeps Events about an hour (--event-ttl), so capture again soon\n\
+         # after the steps in make.sh, or the Events are gone.\n\
+         kubernetes: {kubernetes}\n\
+         captured: {}\n",
+        description.trim_end(),
+        captured.strftime("%Y-%m-%d"),
+    ))
+}
+
 /// Reads the namespace `name` from the current kubeconfig context and writes it as the scene of
 /// the same name. Times become offsets from now.
 pub(crate) fn capture(name: &str, description: &str) -> Result<(), String> {
@@ -89,16 +109,7 @@ pub(crate) fn capture(name: &str, description: &str) -> Result<(), String> {
     write(&dir.join("objects.yaml"), &yaml)?;
     write(
         &dir.join("scene.yaml"),
-        &format!(
-            "description: {description}\n\
-             # kubectl get of the namespace, read by `cargo xtask capture-scene` on a VM.\n\
-             # kube-apiserver keeps Events about an hour (--event-ttl), so capture again soon\n\
-             # after the steps in make.sh, or the Events are gone.\n\
-             kubernetes: {}\n\
-             captured: {}\n",
-            version.server_version.git_version,
-            captured.strftime("%Y-%m-%d"),
-        ),
+        &about(description, &version.server_version.git_version, captured)?,
     )?;
     say(&format!("{} objects in {}", documents.len(), dir.display()));
     Ok(())
@@ -163,6 +174,21 @@ fn offset(at: Timestamp, captured: Timestamp) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_description_reads_back_as_it_was_given() {
+        let captured: Timestamp = "2026-12-07T09:00:00Z".parse().unwrap();
+        for description in [
+            "One line.",
+            "Two lines:\nthe second # is not a comment.",
+            "A line, an empty one,\n\n  and an indented one.\n",
+        ] {
+            let yaml = about(description, "v1.37.4+k3s1", captured).unwrap();
+            let read: Value = serde_saphyr::from_str(&yaml).unwrap();
+            assert_eq!(read["description"], description, "{yaml}");
+            assert_eq!(read["kubernetes"], "v1.37.4+k3s1", "{yaml}");
+        }
+    }
 
     #[test]
     fn a_time_is_an_offset_from_the_capture() {

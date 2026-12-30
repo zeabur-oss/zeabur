@@ -16,6 +16,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use clap::ValueEnum as _;
+
 use crate::output;
 use crate::process::{Cmd, INSTALL, QUICK, on_path};
 
@@ -31,8 +33,8 @@ const ZOT_CA: &str = "/etc/rancher/k3s/zot-ca.crt";
 
 const TOOLS: &[&str] = &["docker", "k3d", "kubectl", "helm", "openssl", "git", "curl"];
 
-/// What `up` installs besides the cluster.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+/// What `up` installs besides the cluster, each with all of the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, clap::ValueEnum)]
 pub(crate) enum Profile {
     /// Only the cluster, for the cluster tests of `crates/*/tests` and zeaburctl in local mode.
     Bare,
@@ -51,6 +53,21 @@ impl Profile {
             Self::Default => "default",
             Self::Full => "full",
         }
+    }
+
+    /// Refuses to bring a cluster of the profile `installed`, as `up` recorded it, to a smaller
+    /// one: `up` removes nothing, so the tests would meet components that the profile leaves out.
+    fn covers(self, installed: &str) -> Result<(), String> {
+        let larger = Self::from_str(installed.trim(), false).is_ok_and(|profile| profile > self);
+        if larger {
+            return Err(format!(
+                "the cluster has the {} profile, and `up` removes nothing: \
+                 run `down` first for the {} profile",
+                installed.trim(),
+                self.name()
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -203,6 +220,21 @@ impl DevCluster {
         }
     }
 
+    /// Prints what the cluster really runs: the profile, k3s, the charts, and each pod's images by
+    /// digest.
+    fn report_versions(&self, profile: Profile) {
+        output::say(&format!("cluster profile: {}", profile.name()));
+        self.kubectl().args(["get", "nodes", "-o", "wide"]).report();
+        self.cmd("helm", QUICK).args(["list", "-A"]).report();
+        self.kubectl()
+            .args(["get", "pods", "-A", "-o"])
+            .arg(
+                "custom-columns=NAMESPACE:.metadata.namespace,POD:.metadata.name,\
+                 IMAGE:.spec.containers[*].image,DIGEST:.status.containerStatuses[*].imageID",
+            )
+            .report();
+    }
+
     /// Notes an image this cluster tagged, for `down` to remove.
     fn record_image(&self, image: &str) -> Result<(), String> {
         use std::io::Write as _;
@@ -257,6 +289,11 @@ pub(crate) fn up(options: &Up) -> Result<(), String> {
         return Err(format!("{tool} is not on PATH"));
     }
     fs::create_dir_all(&dev.state).map_err(|e| format!("creating {}: {e}", dev.state.display()))?;
+    if cluster::exists(&dev)
+        && let Ok(installed) = fs::read_to_string(dev.state.join("profile"))
+    {
+        options.profile.covers(&installed)?;
+    }
     // Every download comes before the cluster: its Traefik then holds this machine's port 443, and
     // a host connection that reaches it gets a certificate for another name.
     images::busybox(&dev)?;
@@ -267,35 +304,42 @@ pub(crate) fn up(options: &Up) -> Result<(), String> {
     };
 
     cluster::create(&dev)?;
+    // Before the components, so that it also holds for a cluster where one failed.
+    dev.write("profile", &format!("{}\n", options.profile.name()))?;
+    let installed = install(&dev, prepared.as_ref());
+    dev.report_versions(options.profile);
+    installed
+}
+
+/// Installs what `up` prepared, or only makes the bare cluster ready.
+fn install(dev: &DevCluster, prepared: Option<&Prepared>) -> Result<(), String> {
     let mut push = vec![images::BUSYBOX.to_owned()];
-    if let Some(prepared) = &prepared {
+    if let Some(prepared) = prepared {
         push.extend(prepared.built.push.iter().cloned());
     }
-    images::push(&dev, &push)?;
-    cluster::traefik(&dev)?;
+    images::push(dev, &push)?;
+    cluster::traefik(dev)?;
     let Some(prepared) = prepared else {
-        dev.write("profile", "bare\n")?;
         output::say(&format!(
             "kubectl: export KUBECONFIG={}",
             dev.kubeconfig().display()
         ));
         return Ok(());
     };
-    cluster::resolve_hosts(&dev)?;
+    cluster::resolve_hosts(dev)?;
     certificates::ensure(&dev.tls(), &[IDENTITY_HOST, ZEABUR_HOST])?;
 
     // cert-manager issues the certificate kube-apiserver checks on Zeabur Identity's internal
     // address, and the full profile's certificates.
-    catalog::install(&dev, &prepared.cert_manager)?;
+    catalog::install(dev, &prepared.cert_manager)?;
     // Before Zeabur, so that e2e's removal check counts them as the cluster's own.
     if let Some(full) = &prepared.full {
-        full::install(&dev, full)?;
+        full::install(dev, full)?;
     }
-    identity::install(&dev, &prepared.built.identity)?;
+    identity::install(dev, &prepared.built.identity)?;
     zeabur::install(
-        &dev,
+        dev,
         &zeabur::Install {
-            profile: options.profile,
             zeabur_image: &prepared.built.zeabur,
             chart: &prepared.chart,
         },
@@ -312,12 +356,13 @@ struct Prepared {
 }
 
 fn prepare(dev: &DevCluster, options: &Up) -> Result<Prepared, String> {
+    let chart = resolve_chart(dev, options.zeabur_chart.as_deref())?;
     let built = images::build(
         dev,
+        &chart,
         options.identity_src.as_deref(),
         options.zeabur_image.as_deref(),
     )?;
-    let chart = resolve_chart(dev, options.zeabur_chart.as_deref())?;
     zeabur::dependencies(dev, &chart)?;
     let cert_manager = catalog::prepare(
         dev,
@@ -460,6 +505,15 @@ mod tests {
         let up = parse(&[]).unwrap();
         assert_eq!(up.profile, Profile::Default);
         assert_eq!(up.zeabur_chart, None);
+    }
+
+    #[test]
+    fn a_cluster_is_not_brought_to_a_smaller_profile() {
+        let error = Profile::Bare.covers("full\n").unwrap_err();
+        assert!(error.contains("full profile"), "{error}");
+        assert!(Profile::Default.covers("full\n").is_err());
+        assert!(Profile::Full.covers("full\n").is_ok());
+        assert!(Profile::Full.covers("bare\n").is_ok());
     }
 
     #[test]

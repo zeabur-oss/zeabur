@@ -18,6 +18,8 @@ browser_failure_context() {
   kubectl get pods,events -A -o wide || true
 }
 
+# At the job's limit, `timeout` stops the browser tests; what they left is still printed.
+trap : TERM
 # Bun's downloads come before the cluster, whose Traefik then holds this machine's port 443.
 ./scripts/build-ui.sh
 if [[ -z "${ZEABUR_CI_KEEP:-}" ]]; then

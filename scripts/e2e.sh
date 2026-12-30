@@ -58,6 +58,7 @@ finish() {
   exit "$status"
 }
 trap finish EXIT
+trap 'exit 143' TERM
 
 "$root/scripts/dev-cluster.sh" up "$@"
 
@@ -69,7 +70,7 @@ if [[ -z "${ZEABUR_E2E_IMAGE:-}" ]]; then
   platform=$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.operatingSystem}/{.items[0].status.nodeInfo.architecture}')
   address=$(docker port zeabur-dev-registry 5000/tcp)
   address=${address%%$'\n'*}
-  crane copy --platform "$platform" "$ZEABUR_E2E_IMAGE" "127.0.0.1:${address##*:}/$ZEABUR_E2E_IMAGE"
+  timeout 5m crane copy --platform "$platform" "$ZEABUR_E2E_IMAGE" "127.0.0.1:${address##*:}/$ZEABUR_E2E_IMAGE"
 fi
 
 # The e2e users, made from scratch, and web/e2e/full.

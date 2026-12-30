@@ -9,7 +9,7 @@ source scripts/lib.sh
 install() {
   local work
   work=$(mktemp -d)
-  curl -fsSL -o "$work/component.json" "${ZEABUR_CATALOG_URL:-https://oss-catalog.zeabur.com/v4/}components/$1.json"
+  curl --max-time 60 -fsSL -o "$work/component.json" "${ZEABUR_CATALOG_URL:-https://oss-catalog.zeabur.com/v4/}components/$1.json"
   cargo run -q --locked -p zeabur-catalog --example install -- "$work/component.json" >"$work/install.sh"
   (cd "$work" && bash -euo pipefail install.sh)
   kubectl label namespace "$2" zeabur.com/platform=true --overwrite
@@ -42,6 +42,7 @@ finish() {
 
 export KUBECONFIG="$PWD/target/dev-cluster/kubeconfig"
 trap finish EXIT
+trap 'exit 143' TERM
 ./scripts/dev-cluster.sh up
 install victoria-metrics-operator observability
 install victoria-logs observability
@@ -53,4 +54,6 @@ kubectl -n observability wait vmsingle/vm-victoria-metrics-k8s-stack --for=jsonp
 for policy in zeabur-log-store zeabur-metrics-store; do
   cargo run -q --locked -p zeabur-model --example store-policy -- "$policy" zeabur | kubectl apply -f -
 done
+# The stores' charts, which came after what `up` printed.
+helm list -A
 ./scripts/e2e-history.sh

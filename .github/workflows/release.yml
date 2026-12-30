@@ -243,7 +243,7 @@ jobs:
           CI_ARTIFACTS: ${{ runner.temp }}/ci-artifacts
         run: |
           docker image load --input dist/image.tar
-          scripts/release-smoke.sh "dist/zeaburctl-$VERSION-linux-$ARCH.tar.gz" \
+          timeout --verbose --kill-after=3m 38m scripts/release-smoke.sh "dist/zeaburctl-$VERSION-linux-$ARCH.tar.gz" \
             deploy/chart/zeabur "zeabur:release-$ARCH"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

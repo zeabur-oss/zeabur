@@ -3546,6 +3546,7 @@ version = "0.3.15"
 dependencies = [
  "clap",
  "k8s-openapi",
+ "rustix",
  "serde",
  "serde-saphyr 3.1.0",
  "serde_json",
