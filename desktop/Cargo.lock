@@ -6626,7 +6626,6 @@ dependencies = [
  "zeabur-kube",
  "zeabur-model",
  "zeabur-plan",
- "zeabur-registry",
 ]
 
 [[package]]
@@ -6657,6 +6656,7 @@ dependencies = [
  "form_urlencoded",
  "http",
  "http-body-util",
+ "hyper-util",
  "secrecy",
  "serde",
  "serde_json",
@@ -6664,6 +6664,7 @@ dependencies = [
  "tokio",
  "zeabur-core",
  "zeabur-http",
+ "zeabur-model",
 ]
 
 [[package]]
