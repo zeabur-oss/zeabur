@@ -1,5 +1,6 @@
 //! How a workload is reached.
 
+use k8s_openapi::api::networking::v1::IngressTLS;
 use serde::{Deserialize, Serialize};
 
 use crate::provenance::Provenance;
@@ -187,8 +188,9 @@ pub struct Route {
     /// paths in order. Every rule of the Ingress is listed, also those for other workloads'
     /// Services, so a client filters by `service`.
     pub rules: Vec<RouteRule>,
-    /// The hosts its `spec.tls` serves over HTTPS, sorted, without duplicates. It says HTTPS is
-    /// configured, not that the certificate is valid.
+    /// The hosts its `spec.tls` serves over HTTPS, sorted, without duplicates: those it lists, and
+    /// those of the rules that a wildcard in it covers. It says HTTPS is configured, not that the
+    /// certificate is valid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tls_hosts: Vec<String>,
     /// The hosts that Traefik redirects to another host, with the middleware Zeabur makes,
@@ -228,6 +230,20 @@ pub struct Route {
     pub provenance: Provenance,
     /// The Ingress object.
     pub origin: ObjectReference,
+}
+
+/// The `spec.tls` entry of an Ingress that serves `host`, with its index: one that lists the host,
+/// else one whose wildcard covers it. A wildcard "matches only a single label" [k8s-ingressrule].
+///
+/// [k8s-ingressrule]: https://github.com/kubernetes/api/blob/v0.34.0/networking/v1/types.go
+#[must_use]
+pub fn tls_entry<'a>(tls: &'a [IngressTLS], host: &str) -> Option<(usize, &'a IngressTLS)> {
+    let listing = |name: &str| {
+        tls.iter()
+            .enumerate()
+            .find(|(_, entry)| entry.hosts.iter().flatten().any(|h| h == name))
+    };
+    listing(host).or_else(|| listing(&format!("*.{}", host.split_once('.')?.1)))
 }
 
 /// The Secret an Ingress names for one HTTPS host.

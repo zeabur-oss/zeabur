@@ -11,11 +11,11 @@
 //!    A CDN can hide both, so a mismatch is inconclusive.
 //! 3. **Controller.** The controller of the Ingress's class has a ready replica (see
 //!    [`crate::problems`]); an `ingressClassName` no IngressClass has fails.
-//! 4. **Certificate.** For a host listed under `spec.tls`: cert-manager's `Certificate` for its
-//!    `secretName` is `Ready` [cert-manager-certificate]; one still being issued is unknown, not
-//!    failed. Without such a `Certificate`, the Secret is not checked further, and a missing one is
-//!    unknown too: the controller then serves its default certificate, which may be a valid
-//!    wildcard Zeabur cannot read.
+//! 4. **Certificate.** For a host `spec.tls` lists or covers with a wildcard: cert-manager's
+//!    `Certificate` for its `secretName` is `Ready` [cert-manager-certificate]; one still being
+//!    issued is unknown, not failed. Without such a `Certificate`, the Secret is not checked
+//!    further, and a missing one is unknown too: the controller then serves its default
+//!    certificate, which may be a valid wildcard Zeabur cannot read.
 //! 5. **Route.** An Ingress is taken up once its controller writes an address into its status; an
 //!    `HTTPRoute` once a Gateway sets `Accepted` (and `ResolvedRefs` is not `False`) for its
 //!    present generation [gateway-route-status]. Ingress controllers that never write status leave
@@ -47,11 +47,11 @@ use k8s_openapi::jiff::Timestamp;
 use serde::Deserialize;
 use zeabur_graph::Snapshot;
 use zeabur_model::http_route::HttpRoute;
-use zeabur_model::readiness::{self, Condition, GenericStatus};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness};
 use zeabur_model::{
     AddressKind, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord,
     DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
-    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
+    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address, tls_entry,
 };
 
 use crate::diagnose::fault::{fault, remedy, variant};
@@ -231,15 +231,22 @@ fn ingress_routes<'a>(ingress: &'a Ingress, targets: &BTreeSet<&str>) -> Vec<Ing
         return Vec::new();
     };
     let mut out = Vec::new();
-    let mut seen = BTreeSet::new();
+    // By port too: each port of one Service can be wrong on its own.
+    let mut seen = Vec::new();
+    let mut new = |host: Option<&String>, backend: &'a IngressServiceBackend| {
+        let key = (host.cloned(), backend);
+        let new = !seen.contains(&key);
+        if new {
+            seen.push(key);
+        }
+        new
+    };
     for (index, rule) in spec.rules.iter().flatten().enumerate() {
         for (path, entry) in rule.http.iter().flat_map(|h| h.paths.iter().enumerate()) {
             let Some(backend) = entry.backend.service.as_ref() else {
                 continue;
             };
-            if targets.contains(backend.name.as_str())
-                && seen.insert((rule.host.clone(), backend.name.as_str()))
-            {
+            if targets.contains(backend.name.as_str()) && new(rule.host.as_ref(), backend) {
                 out.push(IngressRoute {
                     host: rule.host.clone(),
                     backend,
@@ -253,7 +260,7 @@ fn ingress_routes<'a>(ingress: &'a Ingress, targets: &BTreeSet<&str>) -> Vec<Ing
         .as_ref()
         .and_then(|b| b.service.as_ref())
         && targets.contains(backend.name.as_str())
-        && seen.insert((None, backend.name.as_str()))
+        && new(None, backend)
     {
         out.push(IngressRoute {
             host: None,
@@ -487,9 +494,9 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
         }
     }
     for route in input.http_routes {
-        let backends: BTreeSet<&str> = route
-            .local_services()
-            .filter(|s| targets.contains(s))
+        let backends: BTreeSet<(&str, Option<i32>)> = route
+            .local_service_ports()
+            .filter(|(service, _)| targets.contains(service))
             .collect();
         if backends.is_empty() {
             continue;
@@ -502,14 +509,15 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
             hostnames.iter().cloned().map(Some).collect()
         };
         for host in hosts {
-            for backend in &backends {
+            for &(backend, port) in &backends {
                 let mut hops = Vec::new();
                 if let Some(h) = host.as_deref() {
                     dns(input, h, &mut hops);
                 }
                 hops.push(accepted(route));
                 let origin = ObjectReference::field("HTTPRoute", &name, "spec.rules".to_owned());
-                backend_hops(input, service, backend, None, &origin, &mut hops);
+                let port = port.map(|port| port.to_string());
+                backend_hops(input, service, backend, port.as_deref(), &origin, &mut hops);
                 out.push(finish(
                     AddressKind::Domain,
                     host.clone().unwrap_or_else(|| "*".to_owned()),
@@ -729,6 +737,7 @@ pub struct Challenge {
 #[serde(default, rename_all = "camelCase")]
 struct ChallengeSpec {
     dns_name: String,
+    wildcard: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -745,12 +754,36 @@ impl Certificate {
         status(self.condition("Ready")) == "True"
     }
 
+    /// The condition `kind` about the certificate as it is now. One whose `observedGeneration` is
+    /// not `metadata.generation` "is out of date with respect to the current state of the
+    /// Certificate" [cert-manager-condition]; one without it is kept.
+    ///
+    /// [cert-manager-condition]: https://github.com/cert-manager/cert-manager/blob/v1.21.3/pkg/apis/certmanager/v1/types_certificate.go
     fn condition(&self, kind: &str) -> Option<&Condition> {
         self.status
             .generic
             .conditions
             .iter()
             .find(|c| c.type_ == kind)
+            .filter(|c| {
+                c.observed_generation.is_none() || c.observed_generation == self.metadata.generation
+            })
+    }
+
+    /// Its kstatus readiness. cert-manager writes the generation on each condition and not on the
+    /// status, so the one of `Ready` stands for it.
+    fn readiness(&self) -> Readiness {
+        let ready = self
+            .status
+            .generic
+            .conditions
+            .iter()
+            .find(|c| c.type_ == "Ready");
+        let status = GenericStatus {
+            observed_generation: ready.and_then(|c| c.observed_generation),
+            conditions: self.status.generic.conditions.clone(),
+        };
+        readiness::generic(&self.metadata, &status).readiness
     }
 }
 
@@ -767,15 +800,20 @@ fn reason_and_message(condition: Option<&Condition>) -> (String, String) {
     })
 }
 
-/// The ACME challenge cert-manager runs for `host`, if one is under way.
+/// The ACME challenge cert-manager runs for `host`, if one is under way. For a wildcard, `dnsName`
+/// is "the non-wildcard domain, e.g., for `*.example.com`, it must be `example.com`" and `wildcard`
+/// is set [cert-manager-challenge].
+///
+/// [cert-manager-challenge]: https://github.com/cert-manager/cert-manager/blob/v1.21.3/pkg/apis/acme/v1/types_challenge.go
 fn challenge<'a>(input: &TraceInput<'a>, host: &str) -> Option<&'a Challenge> {
-    input.challenges.iter().find(|c| {
-        let name = c.spec.dns_name.as_str();
-        name == host
-            || name
-                .strip_prefix("*.")
-                .is_some_and(|base| host.split_once('.').is_some_and(|(_, r)| r == base))
-    })
+    let parent = host.split_once('.').map(|(_, parent)| parent);
+    let of = |name: Option<&str>, wildcard: bool| {
+        input
+            .challenges
+            .iter()
+            .find(|c| c.spec.wildcard == wildcard && Some(c.spec.dns_name.as_str()) == name)
+    };
+    of(Some(host), false).or_else(|| of(parent, true))
 }
 
 /// The certificate hop of `host` and how its certificate stands, when `ingress` lists the host
@@ -797,14 +835,7 @@ fn certificate(
     host: &str,
 ) -> Option<(Hop, CertificateCheck)> {
     let name = ingress.metadata.name.as_deref().unwrap_or_default();
-    let (index, tls) = ingress
-        .spec
-        .as_ref()?
-        .tls
-        .iter()
-        .flatten()
-        .enumerate()
-        .find(|(_, tls)| tls.hosts.iter().flatten().any(|h| h == host))?;
+    let (index, tls) = tls_entry(ingress.spec.as_ref()?.tls.as_deref()?, host)?;
     let field = format!("spec.tls[{index}].secretName");
     let Some(secret) = tls.secret_name.as_deref() else {
         return Some((
@@ -845,8 +876,7 @@ fn certificate(
             .not_after
             .as_deref()
             .and_then(|t| t.parse().ok());
-        let readiness =
-            readiness::generic(&certificate.metadata, &certificate.status.generic).readiness;
+        let readiness = certificate.readiness();
         let check = |health, reason: String, message: String| CertificateCheck {
             health,
             name: Some(certificate_name.to_owned()),

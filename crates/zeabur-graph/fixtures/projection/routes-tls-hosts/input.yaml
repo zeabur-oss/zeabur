@@ -38,6 +38,8 @@ spec:
       secretName: web-tls
     - hosts: [example.test]
       secretName: web-tls-2
+    - hosts: ["*.apps.example.test"]
+      secretName: wildcard-tls
   rules:
     - host: example.test
       http:
@@ -50,6 +52,26 @@ spec:
                 port:
                   number: 80
     - host: plain.example.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+    - host: a.apps.example.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+    - host: a.b.apps.example.test
       http:
         paths:
           - path: /

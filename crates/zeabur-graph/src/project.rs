@@ -21,6 +21,7 @@ use zeabur_model::{
     OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
     Provenance, Resource, ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls,
     RunAs, Service, ServiceRole, StartCommand, TransportProtocol, WorkloadRef, WorkloadSelector,
+    tls_entry,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -364,39 +365,37 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         .collect();
     backends.sort();
     backends.dedup();
-    let mut tls_hosts: Vec<String> = object
-        .spec
-        .iter()
-        .flat_map(|spec| spec.tls.iter().flatten())
-        .flat_map(|tls| tls.hosts.iter().flatten().cloned())
-        .collect();
-    tls_hosts.sort();
-    tls_hosts.dedup();
-    let mut tls: Vec<RouteTls> = object
-        .spec
-        .iter()
-        .flat_map(|spec| spec.tls.iter().flatten())
-        .flat_map(|entry| {
-            entry.hosts.iter().flatten().map(|host| RouteTls {
-                host: host.clone(),
-                secret_name: entry.secret_name.clone(),
-            })
-        })
-        .collect();
-    tls.sort_by(|a, b| a.host.cmp(&b.host));
-    tls.dedup_by(|a, b| a.host == b.host);
-    let issuer = object.metadata.annotations.as_ref().and_then(|a| {
-        a.get("cert-manager.io/cluster-issuer")
-            .or_else(|| a.get("cert-manager.io/issuer"))
-            .cloned()
-    });
-    let middlewares = traefik::middlewares(&object.metadata);
     let hostnames: Vec<String> = object
         .spec
         .iter()
         .flat_map(|spec| spec.rules.iter().flatten())
         .filter_map(|rule| rule.host.clone())
         .collect();
+    let entries = object
+        .spec
+        .as_ref()
+        .and_then(|spec| spec.tls.as_deref())
+        .unwrap_or_default();
+    let tls_hosts: BTreeSet<&String> = entries
+        .iter()
+        .flat_map(|entry| entry.hosts.iter().flatten())
+        .chain(&hostnames)
+        .collect();
+    let tls: Vec<RouteTls> = tls_hosts
+        .into_iter()
+        .filter_map(|host| {
+            Some(RouteTls {
+                host: host.clone(),
+                secret_name: tls_entry(entries, host)?.1.secret_name.clone(),
+            })
+        })
+        .collect();
+    let issuer = object.metadata.annotations.as_ref().and_then(|a| {
+        a.get("cert-manager.io/cluster-issuer")
+            .or_else(|| a.get("cert-manager.io/issuer"))
+            .cloned()
+    });
+    let middlewares = traefik::middlewares(&object.metadata);
     let mut redirects: Vec<RouteMiddleware> = hostnames
         .iter()
         .filter_map(|host| {
@@ -440,7 +439,7 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         backends,
         class: ingress_class(object),
         rules: route_rules(object),
-        tls_hosts,
+        tls_hosts: tls.iter().map(|entry| entry.host.clone()).collect(),
         redirects,
         basic_auth,
         ip_allow,

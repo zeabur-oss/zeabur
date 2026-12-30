@@ -1,8 +1,8 @@
 [
   {
     "name": "web",
-    "hostnames": ["example.test", "plain.example.test"],
+    "hostnames": ["example.test", "plain.example.test", "a.apps.example.test", "a.b.apps.example.test"],
     "backends": ["web"],
-    "tlsHosts": ["example.test", "www.example.test"]
+    "tlsHosts": ["*.apps.example.test", "a.apps.example.test", "example.test", "www.example.test"]
   }
 ]
