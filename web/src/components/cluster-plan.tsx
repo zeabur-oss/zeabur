@@ -219,9 +219,7 @@ export function PlanDiffs({
             <WriteSection
               key={`${write.write.type}/${write.target.namespace}/${write.target.kind}/${write.target.name}`}
               label={`${write.target.kind}/${write.target.name}`}
-              meta={[write.target.namespace, write.waits && t("trace.hop.unknown")]
-                .filter(Boolean)
-                .join(t("common.sep"))}
+              meta={write.target.namespace ?? ""}
             >
               <YamlDiff before={write.beforeYaml ?? ""} after={write.afterYaml ?? ""} />
             </WriteSection>

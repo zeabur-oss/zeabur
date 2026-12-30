@@ -1885,8 +1885,9 @@ pub struct PlannedObject {
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub raw_before: Option<RawObject>,
-    /// The write needs an earlier one made first, so the plan could not dry-run it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// The write needs an earlier one made first, so the plan does not dry-run it; never sent.
+    #[serde(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub waits: bool,
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

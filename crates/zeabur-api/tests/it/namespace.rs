@@ -520,9 +520,9 @@ mod tests {
     }
 
     /// Given a cluster that refuses objects in a namespace that does not exist, when a new project
-    /// is planned, then only the Namespace is tried and the review says which writes wait for it.
+    /// is planned, then only the Namespace is tried.
     #[tokio::test]
-    async fn the_review_of_a_new_project_says_which_writes_wait_for_its_namespace() {
+    async fn the_review_of_a_new_project_tries_only_its_namespace() {
         let cluster = cluster();
         cluster.update(|s| s.namespace_lifecycle = true);
         let app = app(&cluster);
@@ -530,14 +530,12 @@ mod tests {
         let plan = "/api/v1/projects/my-app/plan";
         let (status, planned) = send(&app, "POST", plan, Some(&json!({"changes": changes}))).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let [namespace, rest @ ..] = planned["objects"].as_array().unwrap().as_slice() else {
-            panic!("{planned}");
-        };
-        assert!(namespace.get("waits").is_none(), "{namespace}");
         assert!(
-            !rest.is_empty() && rest.iter().all(|o| o["waits"] == true),
+            planned["objects"].as_array().unwrap().len() > 1,
             "{planned}"
         );
+        let tried = cluster.inspect(|s| s.tried.iter().map(|t| t.target.kind.clone()).collect());
+        assert_eq!(tried, Some(vec!["Namespace".to_owned()]));
         let (status, applied) = plan_and_apply(&app, "my-app", changes).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
     }

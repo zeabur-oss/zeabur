@@ -13901,11 +13901,6 @@ components:
         target:
           $ref: "#/components/schemas/WriteTarget"
           description: The object.
-        waits:
-          type: boolean
-          description: |-
-            The write needs an earlier one made first, so the plan could not try it: `afterYaml` is
-            what it sends. The apply ignores it.
         write:
           $ref: "#/components/schemas/PlannedWrite"
           description: The write.
@@ -25396,9 +25391,6 @@ components:
           description: |-
             The `uid` of the object the plan read, which tells an object from a later one of the same
             name; absent for a creation.
-        waits:
-          type: boolean
-          description: The write needs an earlier one made first, so the plan could not dry-run it.
         warnings:
           type: array
           items:

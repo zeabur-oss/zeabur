@@ -79,9 +79,6 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
           {object.write.type === "delete" ? (
             <span className="type-meta text-muted-foreground">{t("plan.delete")}</span>
           ) : null}
-          {object.waits ? (
-            <span className="type-meta text-muted-foreground">{t("trace.hop.unknown")}</span>
-          ) : null}
         </header>
       ) : null}
       {owned.length > 0 ? (

@@ -1160,8 +1160,7 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(bindings(&cluster, "bob"), ["/zeabur-member"]);
-        assert_eq!(writes(&cluster).last().unwrap(), "patch User/bob");
-        assert_eq!(planned(&plan).last().unwrap(), "patch User/bob");
+        assert_eq!(planned(&plan)[0], "patch User/bob");
         assert_eq!(
             dynamic(&cluster, NS, "bob").data["spec"]["accountType"],
             "Admin"
@@ -1222,7 +1221,10 @@ pub(crate) mod tests {
         let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&change)).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         let mut moved = plan["writes"].clone();
-        let user = moved.as_array_mut().unwrap().last_mut().unwrap();
+        let [user, bindings @ ..] = moved.as_array_mut().unwrap().as_mut_slice() else {
+            panic!("{plan}");
+        };
+        assert!(!bindings.is_empty(), "{plan}");
         assert_eq!(user["target"]["kind"], "User");
         user["target"]["namespace"] = json!("kube-system");
         let (status, body) = send(
@@ -1251,7 +1253,7 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body["failed"]["object"]["kind"], "User", "{body}");
-        assert!(!writes(&cluster).contains(&"patch User/bob".to_owned()));
+        assert_eq!(writes(&cluster), Vec::<String>::new());
     }
 
     #[tokio::test]

@@ -125,10 +125,6 @@ pub struct ClusterWrite {
     /// for a deletion. The apply ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_yaml: Option<String>,
-    /// The write needs an earlier one made first, so the plan could not try it: `afterYaml` is
-    /// what it sends. The apply ignores it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub waits: bool,
 }
 
 impl ClusterWrite {
@@ -141,7 +137,6 @@ impl ClusterWrite {
             fill: None,
             before_yaml: None,
             after_yaml: None,
-            waits: false,
         }
     }
 

@@ -184,7 +184,7 @@ mod tests {
         let writes = planned["writes"].as_array().unwrap();
         assert_eq!(sent.len(), writes.len(), "{case}");
         assert!(!sent.is_empty(), "{case}");
-        for (request, planned) in sent.iter().zip(writes) {
+        for (index, (request, planned)) in sent.iter().zip(writes).enumerate() {
             let what = format!("{case}: {} {}", request.target.kind, request.target.name);
             assert_eq!(planned["target"]["name"], request.target.name, "{what}");
             let write: Write = serde_json::from_value(planned["write"].clone()).unwrap();
@@ -193,7 +193,12 @@ mod tests {
             let was_tried = tried
                 .iter()
                 .any(|t| t.target == request.target && comparable(&t.body) == sends);
-            assert_eq!(was_tried, planned["waits"] != true, "{what}");
+            // kube-apiserver has no Namespace to try it in before an earlier write makes one.
+            let waits = sent.iter().take(index).any(|earlier| {
+                earlier.target.kind == "Namespace"
+                    && earlier.target.name == request.target.namespace
+            });
+            assert_eq!(was_tried, !waits, "{what}");
         }
     }
 

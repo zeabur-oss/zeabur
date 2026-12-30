@@ -691,10 +691,8 @@ async fn access_change(
         return Err(no_member(username));
     };
     let mut computed = Computed::default();
-    // What is taken away goes first, so a failure half-way never leaves more than was asked.
-    if !admin {
-        computed.patch_admin(namespace, &user, false);
-    }
+    // Refused when the `User` changed since the review, so it goes first: nothing is written then.
+    computed.patch_admin(namespace, &user, admin);
     if identity.project_roles {
         let holder = Holder::member(username);
         let current = access::bindings_for(cluster, &holder).await?;
@@ -702,9 +700,6 @@ async fn access_change(
         let registry = registry_of(cluster, &holder, registry).await?;
         computed.baseline(&holder, held.as_ref());
         computed.bindings(&holder, &current, projects, registry.as_ref());
-    }
-    if admin {
-        computed.patch_admin(namespace, &user, true);
     }
     Ok(computed)
 }

@@ -67,7 +67,6 @@ pub async fn review(
                 return Err(Box::new(problem(cluster, &steps, stopped).await));
             }
         };
-        write.waits = waits;
         write.before_yaml = before
             .filter(|_| !request.target.resource().is_secret())
             .and_then(|before| yaml(&before));
@@ -182,10 +181,8 @@ mod tests {
             shown.contains("key:") && !shown.contains("hunter2"),
             "{shown}"
         );
-        assert_eq!(
-            writes.each_ref().map(|w| w.waits),
-            [false, false, false, true]
-        );
+        let tried = cluster.inspect(|s| s.tried.iter().any(|t| t.target.name == "later"));
+        assert_eq!(tried, Some(false), "it waits for its Namespace");
         assert!(later.after_yaml.as_ref().unwrap().contains("name: later"));
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(1));
     }
