@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::api::core::v1::ServiceAccount;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 
@@ -10,9 +12,12 @@ use super::crd::{
     BackupPolicy, BackupPolicySpec, BucketConfig, ClaimResources, ClaimSpec, EnvFromSource,
     Ephemeral, EphemeralClaim, JobConfig, SecretRef, WorkVolume,
 };
-use crate::database_backups::{Names, Target, split_destination};
+use crate::changes::{Changes, created};
+use crate::database_backups::{
+    KeysSecret, Names, Target, key_changes, own_schedule, split_destination, write,
+};
 use crate::database_restore::StoredBackup;
-use crate::databases::Database;
+use crate::databases::{Database, labelled};
 use crate::merge_patch::{ClaimEdit, Json, Object, set};
 
 /// The claim template of the data volume.
@@ -269,6 +274,53 @@ pub fn reshape(spec: &mut ClusterEdit, members: i64, resources: Option<Json>, st
         template.spec.get_or_insert_default().ask_for(storage);
     }
     spec.volume_claim_templates = Some(templates);
+}
+
+/// The Jobs' account, the keys Secret, and the policy that the cluster then names.
+pub(crate) fn set_up_backups(
+    database: &Database,
+    target: &Target,
+    current: Option<&Target>,
+    keys: KeysSecret,
+) -> Changes {
+    let name = database.name.as_str();
+    let names = Names::of(name);
+    let mut changes = Vec::new();
+    if current.is_none() {
+        let account = ServiceAccount {
+            metadata: ObjectMeta {
+                name: Some(names.account),
+                ..ObjectMeta::default()
+            },
+            ..ServiceAccount::default()
+        };
+        changes.push(created(&labelled(account, name), "ServiceAccount")?);
+    }
+    changes.extend(key_changes(database, target, keys)?);
+    let policy = |target: &Target| {
+        policy(
+            name,
+            database.storage.as_deref(),
+            database.storage_class.as_deref(),
+            target,
+        )
+    };
+    let before = current.map(|c| {
+        let mut before = policy(c);
+        before.spec.time_zone = own_schedule(database).and_then(|s| s.time_zone.clone());
+        before
+    });
+    changes.extend(write(database, policy(target), before.as_ref())?);
+    changes.extend(database.edit(|spec: &mut ClusterEdit| {
+        spec.backup_policy_name = Some(names.store);
+    })?);
+    Ok(changes)
+}
+
+/// The cluster without its policy: MOCO then deletes the backup `CronJob`. The policy stays.
+pub(crate) fn stop_backups(database: &Database) -> Changes {
+    let edit = database.edit(|spec: &mut ClusterEdit| spec.backup_policy_name = None)?;
+    Ok(Vec::from_iter(edit))
 }
 
 #[cfg(test)]

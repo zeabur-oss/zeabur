@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
@@ -32,6 +32,30 @@ use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::databases;
+
+/// The keys of the bucket.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum BackupKeys {
+    /// Keys the person typed.
+    #[serde(rename_all = "camelCase")]
+    Typed {
+        /// The access key ID.
+        access_key: String,
+        /// The secret access key.
+        secret_key: String,
+    },
+    /// The keys of a saved S3 destination, which the apply copies.
+    Destination {
+        /// The destination's name.
+        name: String,
+    },
+}
+
+/// `<name>-<UTC time to the second>`.
+pub(super) fn backup_name(name: &str, now: Timestamp) -> String {
+    format!("{name}-{}", now.strftime("%Y%m%d-%H%M%S"))
+}
 
 /// One backup provider of this build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -507,4 +531,15 @@ pub(crate) async fn read_with_velero(
         keys_from,
         errors: unreadable,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_is_named_for_the_claim_and_the_utc_second() {
+        let now: Timestamp = "2026-12-08T09:05:03.250Z".parse().unwrap();
+        assert_eq!(backup_name("data", now), "data-20261208-090503");
+    }
 }

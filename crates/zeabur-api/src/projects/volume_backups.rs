@@ -24,7 +24,6 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
     SecurityContext,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject};
 use zeabur_modules::changes::{created, write_object};
 use zeabur_modules::database_backups::Time;
@@ -39,7 +38,7 @@ use zeabur_plan::{
     ResourceRef,
 };
 
-use super::backups::read_all;
+use super::backups::{BackupKeys, backup_name, read_all};
 use crate::error::{
     ApiError, Problems, get_read, invalid, missing, read_problem, unread, unwritten,
 };
@@ -86,25 +85,6 @@ pub struct VolumeBackupForm {
     /// Who the backup and prune pods run as.
     #[serde(rename = "as")]
     pub run_as: BackupUser,
-}
-
-/// The keys of the bucket.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum BackupKeys {
-    /// Keys the person typed.
-    #[serde(rename_all = "camelCase")]
-    Typed {
-        /// The access key ID.
-        access_key: String,
-        /// The secret access key.
-        secret_key: String,
-    },
-    /// The keys of a saved S3 destination, which the apply copies.
-    Destination {
-        /// The destination's name.
-        name: String,
-    },
 }
 
 /// Who K8up's backup and prune pods run as: the service's own user.
@@ -570,11 +550,6 @@ pub(crate) async fn stop(
     )])))
 }
 
-/// `<claim>-<UTC time to the second>`.
-pub(super) fn backup_name(claim: &str, now: Timestamp) -> String {
-    format!("{claim}-{}", now.strftime("%Y%m%d-%H%M%S"))
-}
-
 /// The change that backs `claim` up now, read as the person: a `Backup` that runs once the
 /// schedule that covers the claim, as the project's backups show it. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/now/plan", tag = "projects",
@@ -632,11 +607,5 @@ mod tests {
             minute: 3 * 60,
         };
         assert_eq!(daily.later(60).cron(false), "0 4 * * *");
-    }
-
-    #[test]
-    fn a_backup_is_named_for_the_claim_and_the_utc_second() {
-        let now: Timestamp = "2026-12-08T09:05:03.250Z".parse().unwrap();
-        assert_eq!(backup_name("data", now), "data-20261208-090503");
     }
 }

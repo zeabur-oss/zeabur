@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::digest::{hex, sha256};
+use zeabur_plan::Change;
 
 use super::crd::{
     Backup, BackupSpec, BackupStorage, Capabilities, MariaDbRef, PodMetadata, PodSecurityContext,
@@ -12,7 +13,9 @@ use super::crd::{
     SqlJobSpec, Tls,
 };
 use crate::backups::Location;
-use crate::database_backups::{Names, Target, split_destination};
+use crate::changes::{Changes, NoChange, created, write_object};
+use crate::database_backups::{KeysSecret, Names, Target, key_changes, split_destination, write};
+use crate::databases::{Database, labelled};
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The label of a catalogue template's Pods.
@@ -411,6 +414,72 @@ pub fn reshape(spec: &mut ClusterEdit, members: i64, resources: Option<Json>, st
         spec.resources = resources;
     }
     spec.storage.get_or_insert_default().size = Some(storage.to_owned());
+}
+
+/// The other schedules paused, the keys Secret, and the schedule at this place.
+pub(crate) fn set_up_backups(
+    database: &Database,
+    target: &Target,
+    _current: Option<&Target>,
+    keys: KeysSecret,
+) -> Changes {
+    let schedules = &database.backups.mariadb;
+    let backup = scheduled_backup(&database.name, &database.object, target, schedules);
+    let next = backup.metadata.name.as_deref().unwrap_or_default();
+    let before = schedules
+        .get(next)
+        .map(|spec| Backup::new(next, spec.clone()));
+    if before
+        .as_ref()
+        .is_some_and(|b| b.spec.storage != backup.spec.storage || b.spec.schedule.is_none())
+    {
+        return Err(NoChange::Refused(format!(
+            "Backup {next} already exists at a different location."
+        )));
+    }
+    let mut changes = pause(database, Some(next))?;
+    changes.extend(key_changes(database, target, keys)?);
+    changes.extend(write(database, backup, before.as_ref())?);
+    Ok(changes)
+}
+
+/// Every schedule paused.
+pub(crate) fn stop_backups(database: &Database) -> Changes {
+    pause(database, None)
+}
+
+/// A `Backup` named `name`, to where the backups of `database` go.
+pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoChange> {
+    let s3 = database.backups.mariadb_s3();
+    let backup = backup(&database.name, &database.object, s3, name);
+    created(&labelled(backup, &database.name), "Backup")
+}
+
+/// Pauses the other schedules before changing the shared keys or starting the next one.
+fn pause(database: &Database, keep: Option<&str>) -> Changes {
+    let names = Names::of(&database.name);
+    let mut changes = Vec::new();
+    for (name, spec) in &database.backups.mariadb {
+        let Some(schedule) = &spec.schedule else {
+            continue;
+        };
+        if keep == Some(name.as_str()) || schedule.suspend == Some(true) {
+            continue;
+        }
+        if !own_schedule(&names, name, spec) {
+            return Err(NoChange::Refused(format!(
+                "Database {} already has a backup schedule named {name} outside Zeabur.",
+                database.name
+            )));
+        }
+        let before = Backup::new(name, spec.clone());
+        let mut after = before.clone();
+        if let Some(schedule) = &mut after.spec.schedule {
+            schedule.suspend = Some(true);
+        }
+        changes.extend(write_object(&after, Some(&before))?);
+    }
+    Ok(changes)
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use zeabur_plan::Change;
 
 use super::crd::{
     Backup, BackupSpec, Compression, Configuration, LocalObjectReference, ObjectStore,
@@ -11,9 +12,13 @@ use super::crd::{
     ScheduledBackupSpec, SecretKeySelector, SidecarConfiguration,
 };
 use crate::backups::Location;
-use crate::database_backups::{Names, Target};
+use crate::changes::{Changes, NoChange, created, write_object};
+use crate::database_backups::{
+    KeysSecret, Names, Target, current_target, key_changes, own_schedule, paused, region_entry,
+    write,
+};
 use crate::database_restore::{Start, StoredBackup};
-use crate::databases::Database;
+use crate::databases::{Database, Store, labelled};
 use crate::merge_patch::{Json, Object, SizeEdit, set};
 
 /// The Barman Cloud plugin.
@@ -353,6 +358,65 @@ pub fn reshape(spec: &mut ClusterEdit, members: i64, resources: Option<Json>, st
         spec.resources = resources;
     }
     spec.storage.get_or_insert_default().size = Some(storage.to_owned());
+}
+
+/// The keys Secret, the store, the plugin that archives to it, and the schedule.
+pub(crate) fn set_up_backups(
+    database: &Database,
+    target: &Target,
+    current: Option<&Target>,
+    keys: KeysSecret,
+) -> Changes {
+    let name = database.name.as_str();
+    let mut changes = key_changes(database, target, keys)?;
+    // The ObjectStore names the region only when the Secret will hold it.
+    let region = keys.region_saved || region_entry(database, target, keys).is_some();
+    let store = current.map(|c| object_store(name, c, keys.region_saved));
+    changes.extend(write(
+        database,
+        object_store(name, target, region),
+        store.as_ref(),
+    )?);
+    changes.extend(database.edit(|spec| with_plugin(spec, Some(&Names::of(name).store)))?);
+    let scheduled = current
+        .filter(|_| own_schedule(database).is_some())
+        .map(|c| {
+            let mut now = scheduled_backup(name, c, paused(database));
+            // It may not say where its backups go, so every save writes the whole place.
+            now.spec.plugin_configuration = None;
+            now
+        });
+    changes.extend(write(
+        database,
+        scheduled_backup(name, target, false),
+        scheduled.as_ref(),
+    )?);
+    Ok(changes)
+}
+
+/// The plugin disabled and the schedule paused.
+pub(crate) fn stop_backups(database: &Database) -> Changes {
+    let mut changes = Vec::from_iter(database.edit(|spec| with_plugin(spec, None))?);
+    if own_schedule(database).is_some() {
+        let current = current_target(database);
+        let schedule = |suspend| scheduled_backup(&database.name, &current, suspend);
+        changes.extend(write_object(
+            &schedule(true),
+            Some(&schedule(paused(database))),
+        )?);
+    }
+    Ok(changes)
+}
+
+/// A `Backup` named `name`, to where the backups of `database` go.
+pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoChange> {
+    let store = database.backups.store.as_ref();
+    let backup = backup(
+        &database.name,
+        name,
+        store.and_then(Store::location).as_ref(),
+    );
+    created(&labelled(backup, &database.name), "Backup")
 }
 
 #[cfg(test)]

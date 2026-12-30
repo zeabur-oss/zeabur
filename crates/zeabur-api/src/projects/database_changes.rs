@@ -1,16 +1,3 @@
-//! The forms that change a running database, as the plan opens them:
-//!
-//! - `databaseBackups`: the keys Secret, where the backups go, the schedule, and the database
-//!   edited to use them. What Zeabur set up before is edited only where the form changes it.
-//! - `turnOffDatabaseBackups`: the schedule paused or the database's backups off; the keys Secret
-//!   and the backups stay.
-//! - `backUpDatabaseNow`: the operator's backup object, once.
-//! - `removeDatabaseBackup`: the delete of a CloudNativePG `Backup`.
-//! - `reshapeDatabase`: the members, their resources and their storage.
-//! - `addPerThreadCaches`: `GLIBC_TUNABLES` for a MongoDB 8 of the Percona Operator.
-//!
-//! Each reads the database as the person.
-
 //! The changes to a running database, each built from what the person asks for and read as the
 //! person. Nothing is written: the web plans the changes of the [`Draft`].
 //!
@@ -28,25 +15,22 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use kube::Resource;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
-use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_modules::changes::{NoChange, created, write_object};
 use zeabur_modules::database_backups::{
-    KeysSecret, Names, Target, Time, check_target, current_target, own_backups, own_schedule,
-    region_entry, region_in_secret, secret_keys,
+    BackupChanges, KeysSecret, Names, Target, Time, check_target, current_target, own_backups,
+    secret_keys,
 };
-use zeabur_modules::databases::{Database, Engine, Store, check_storage, labelled};
+use zeabur_modules::databases::{Database, DatabaseProvider, Engine, check_storage};
 use zeabur_modules::merge_patch::Json as Value;
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb};
-use zeabur_plan::{Change, CopyS3KeysChange, DataEdit, DataKind, Draft, ResourceRef};
+use zeabur_plan::{Change, Draft, ResourceRef};
 
+use super::backups::{BackupKeys, backup_name};
 use super::databases::read_found;
-use super::volume_backups::{BackupKeys, backup_name};
 use crate::error::{
     ApiError, Problems, get_read, invalid, missing, read_problem, unread, unwritten,
 };
@@ -156,13 +140,14 @@ async fn find(
     Ok(database)
 }
 
-/// The database, refused when its backups did not read or its engine has none.
+/// The database and the changes to its backups, refused when they did not read or Zeabur does not
+/// back it up.
 async fn find_backed_up(
     cluster: &dyn Cluster,
     project: &str,
     engine: Engine,
     name: &str,
-) -> Result<Database, ApiError> {
+) -> Result<(Database, &'static BackupChanges), ApiError> {
     let (database, error) = find_with_backups(cluster, project, engine, name).await?;
     if let Some(status) = error {
         return Err(unread(status));
@@ -172,24 +157,14 @@ async fn find_backed_up(
             "Zeabur could not read the backups of database {name}, so it does not change them."
         )));
     }
-    if database.engine == Engine::Dragonfly {
-        return Err(invalid(format!(
-            "Database {name} snapshots to its own volume; Zeabur does not back it up."
-        )));
-    }
-    Ok(database)
-}
-
-/// `after` created with the database's label, or, when the object exists as the form last wrote
-/// it, `before`, edited where the form changes it.
-fn write<K>(database: &Database, after: K, before: Option<&K>) -> Result<Option<Change>, NoChange>
-where
-    K: Resource<DynamicType = ()> + Serialize,
-{
-    if before.is_none() {
-        return write_object(&labelled(after, &database.name), None);
-    }
-    write_object(&after, before)
+    let backups = DatabaseProvider::managed(engine)
+        .and_then(|p| p.backups.as_ref())
+        .ok_or_else(|| {
+            invalid(format!(
+                "Database {name} snapshots to its own volume; Zeabur does not back it up."
+            ))
+        })?;
+    Ok((database, backups))
 }
 
 /// The keys Secret, read as the person. A Secret the person may not read is taken to exist and
@@ -250,200 +225,6 @@ fn target_of(form: &DatabaseBackupsForm) -> Target {
     }
 }
 
-/// The keys Secret's writes: none when it stays, else typed keys, or the keys of a destination.
-/// Where the Secret holds the region, an empty region keeps the one it has.
-fn key_writes(
-    database: &Database,
-    target: &Target,
-    keys: KeysSecret,
-) -> Result<Vec<Change>, ApiError> {
-    let Some(names) = secret_keys(database.engine) else {
-        return Ok(Vec::new());
-    };
-    let name = Names::of(&database.name).secret;
-    let more = region_entry(database, target, keys);
-    if !keys.exist || target.destination.is_some() {
-        let typed = match target.destination {
-            Some(_) => Vec::new(),
-            None => vec![
-                (
-                    names.access_key_id.to_owned(),
-                    target.access_key.trim().to_owned(),
-                ),
-                (
-                    names.secret_access_key.to_owned(),
-                    target.secret_key.trim().to_owned(),
-                ),
-            ],
-        };
-        let secret = labelled(
-            Secret {
-                metadata: ObjectMeta {
-                    name: Some(name),
-                    ..ObjectMeta::default()
-                },
-                type_: Some("Opaque".to_owned()),
-                string_data: Some(typed.into_iter().chain(more).collect()),
-                ..Secret::default()
-            },
-            &database.name,
-        );
-        return Ok(vec![match &target.destination {
-            None => created(&secret, "Secret")?,
-            Some(destination) => Change::CopyS3Keys(CopyS3KeysChange {
-                destination: destination.clone(),
-                object: serde_json::to_value(&secret).map_err(|e| unwritten("Secret", &e))?,
-                access_key_id: names.access_key_id.to_owned(),
-                secret_access_key: names.secret_access_key.to_owned(),
-                generate: BTreeMap::new(),
-            }),
-        }]);
-    }
-    let typed = if target.keeps_keys(keys.exist) {
-        Vec::new()
-    } else {
-        vec![
-            (
-                names.access_key_id.to_owned(),
-                target.access_key.trim().to_owned(),
-            ),
-            (
-                names.secret_access_key.to_owned(),
-                target.secret_key.trim().to_owned(),
-            ),
-        ]
-    };
-    let more = if region_in_secret(database.engine) {
-        more
-    } else {
-        Vec::new()
-    };
-    let changes: Vec<DataEdit> = typed
-        .into_iter()
-        .chain(more)
-        .map(|(key, value)| DataEdit {
-            op: "set".to_owned(),
-            key,
-            value: Some(value),
-        })
-        .collect();
-    Ok(if changes.is_empty() {
-        Vec::new()
-    } else {
-        vec![Change::Data {
-            resource_version: None,
-            kind: DataKind::Secret,
-            name,
-            changes,
-        }]
-    })
-}
-
-/// Pause the other schedules before changing the shared keys or starting the next one.
-fn pause_mariadb(database: &Database, keep: Option<&str>) -> Result<Vec<Change>, ApiError> {
-    use mariadb_operator::crd::Backup;
-    let names = Names::of(&database.name);
-    let mut changes = Vec::new();
-    for (name, spec) in &database.backups.mariadb {
-        let Some(schedule) = &spec.schedule else {
-            continue;
-        };
-        if keep == Some(name.as_str()) || schedule.suspend == Some(true) {
-            continue;
-        }
-        if !mariadb_operator::writes::own_schedule(&names, name, spec) {
-            return Err(invalid(format!(
-                "Database {} already has a backup schedule named {name} outside Zeabur.",
-                database.name
-            )));
-        }
-        let before = Backup::new(name, spec.clone());
-        let mut after = before.clone();
-        if let Some(schedule) = &mut after.spec.schedule {
-            schedule.suspend = Some(true);
-        }
-        changes.extend(write_object(&after, Some(&before))?);
-    }
-    Ok(changes)
-}
-
-fn mariadb_backups(
-    database: &Database,
-    target: &Target,
-    keys: KeysSecret,
-) -> Result<Vec<Change>, ApiError> {
-    let name = database.name.as_str();
-    let schedules = &database.backups.mariadb;
-    let backup =
-        mariadb_operator::writes::scheduled_backup(name, &database.object, target, schedules);
-    let next = backup.metadata.name.as_deref().unwrap_or_default();
-    let before = schedules
-        .get(next)
-        .map(|spec| mariadb_operator::crd::Backup::new(next, spec.clone()));
-    if before
-        .as_ref()
-        .is_some_and(|b| b.spec.storage != backup.spec.storage || b.spec.schedule.is_none())
-    {
-        return Err(invalid(format!(
-            "Backup {next} already exists at a different location."
-        )));
-    }
-    let mut changes = pause_mariadb(database, Some(next))?;
-    changes.extend(key_writes(database, target, keys)?);
-    changes.extend(write(database, backup, before.as_ref())?);
-    Ok(changes)
-}
-
-fn paused(database: &Database) -> bool {
-    own_schedule(database).is_some_and(|s| s.paused)
-}
-
-fn mysql_backups(
-    database: &Database,
-    target: &Target,
-    current: Option<&Target>,
-    keys: KeysSecret,
-) -> Result<Vec<Change>, ApiError> {
-    let name = database.name.as_str();
-    let names = Names::of(name);
-    let mut changes = Vec::new();
-    if current.is_none() {
-        let account = ServiceAccount {
-            metadata: ObjectMeta {
-                name: Some(names.account.clone()),
-                ..ObjectMeta::default()
-            },
-            ..ServiceAccount::default()
-        };
-        changes.push(created(&labelled(account, name), "ServiceAccount")?);
-    }
-    changes.extend(key_writes(database, target, keys)?);
-    let policy = |target: &Target| {
-        moco::writes::policy(
-            name,
-            database.storage.as_deref(),
-            database.storage_class.as_deref(),
-            target,
-        )
-    };
-    changes.extend(write(
-        database,
-        policy(target),
-        current
-            .map(|c| {
-                let mut before = policy(c);
-                before.spec.time_zone = own_schedule(database).and_then(|s| s.time_zone.clone());
-                before
-            })
-            .as_ref(),
-    )?);
-    changes.extend(database.edit(|spec: &mut moco::writes::ClusterEdit| {
-        spec.backup_policy_name = Some(names.store.clone());
-    })?);
-
-    Ok(changes)
-}
-
 /// The changes that back the database of `form` up as it says, read as the person: the keys
 /// Secret, where the backups go, the schedule, and the database edited to use them.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/backups/plan", tag = "projects",
@@ -460,56 +241,12 @@ pub(crate) async fn backups(
 ) -> Result<Json<Draft>, ApiError> {
     let cluster = cluster.as_ref();
     let project = project.as_str();
-    let database = find_backed_up(cluster, project, engine, &name).await?;
+    let (database, backups) = find_backed_up(cluster, project, engine, &name).await?;
     let keys = keys_of(cluster, project, &database).await?;
     let target = target_of(&form);
     check_target(&target, keys).map_err(invalid)?;
     let current = own_backups(&database).then(|| current_target(&database));
-    let name = database.name.as_str();
-    let names = Names::of(name);
-    let mut changes = Vec::new();
-    match database.engine {
-        Engine::Postgresql => {
-            changes.extend(key_writes(&database, &target, keys)?);
-            // The ObjectStore names the region only when the Secret will hold it.
-            let region = keys.region_saved || !region_entry(&database, &target, keys).is_empty();
-            changes.extend(write(
-                &database,
-                cloudnative_pg::writes::object_store(name, &target, region),
-                current
-                    .as_ref()
-                    .map(|c| cloudnative_pg::writes::object_store(name, c, keys.region_saved))
-                    .as_ref(),
-            )?);
-            changes.extend(database.edit(|spec| {
-                cloudnative_pg::writes::with_plugin(spec, Some(&names.store));
-            })?);
-            let scheduled = current
-                .as_ref()
-                .filter(|_| own_schedule(&database).is_some())
-                .map(|c| {
-                    let mut now =
-                        cloudnative_pg::writes::scheduled_backup(name, c, paused(&database));
-                    // It may not say where its backups go, so every save writes the whole place.
-                    now.spec.plugin_configuration = None;
-                    now
-                });
-            changes.extend(write(
-                &database,
-                cloudnative_pg::writes::scheduled_backup(name, &target, false),
-                scheduled.as_ref(),
-            )?);
-        }
-        Engine::Mongodb => {
-            changes.extend(key_writes(&database, &target, keys)?);
-            changes.extend(database.try_edit(|spec| {
-                percona_mongodb::writes::with_backups(spec, name, &target, current.as_ref())
-            })?);
-        }
-        Engine::Mysql => changes.extend(mysql_backups(&database, &target, current.as_ref(), keys)?),
-        Engine::Mariadb => changes.extend(mariadb_backups(&database, &target, keys)?),
-        Engine::Dragonfly => {}
-    }
+    let changes = (backups.set_up)(&database, &target, current.as_ref(), keys)?;
     Ok(Json(Draft::of(changes)))
 }
 
@@ -527,37 +264,8 @@ pub(crate) async fn stop(
     Person(cluster): Person,
     Path((project, engine, name)): Path<(String, Engine, String)>,
 ) -> Result<Json<Draft>, ApiError> {
-    let database = find_backed_up(cluster.as_ref(), &project, engine, &name).await?;
-    let name = name.as_str();
-    let current = current_target(&database);
-    let mut changes = Vec::new();
-    match database.engine {
-        Engine::Postgresql => {
-            changes.extend(database.edit(|spec| {
-                cloudnative_pg::writes::with_plugin(spec, None);
-            })?);
-            if own_schedule(&database).is_some() {
-                let schedule =
-                    |suspend| cloudnative_pg::writes::scheduled_backup(name, &current, suspend);
-                changes.extend(write(
-                    &database,
-                    schedule(true),
-                    Some(&schedule(paused(&database))),
-                )?);
-            }
-        }
-        Engine::Mongodb => changes.extend(database.edit(|spec| {
-            percona_mongodb::writes::without_backups(spec);
-        })?),
-        Engine::Mysql => {
-            changes.extend(database.edit(|spec: &mut moco::writes::ClusterEdit| {
-                spec.backup_policy_name = None;
-            })?);
-        }
-        Engine::Mariadb => changes.extend(pause_mariadb(&database, None)?),
-        Engine::Dragonfly => {}
-    }
-    Ok(Json(Draft::of(changes)))
+    let (database, backups) = find_backed_up(cluster.as_ref(), &project, engine, &name).await?;
+    Ok(Json(Draft::of((backups.stop)(&database)?)))
 }
 
 /// The change that backs the database up once now, to where its backups go, read as the person.
@@ -572,53 +280,11 @@ pub(crate) async fn now(
     Person(cluster): Person,
     Path((project, engine, name)): Path<(String, Engine, String)>,
 ) -> Result<Json<Draft>, ApiError> {
-    let database = find_backed_up(cluster.as_ref(), &project, engine, &name).await?;
-    let name = name.as_str();
-    let backup = backup_name(name, (state.clock)());
-    let store = database.backups.store.as_ref();
-    let change = match database.engine {
-        Engine::Postgresql => created(
-            &labelled(
-                cloudnative_pg::writes::backup(
-                    name,
-                    &backup,
-                    store.and_then(Store::location).as_ref(),
-                ),
-                name,
-            ),
-            "Backup",
-        ),
-        Engine::Mariadb => created(
-            &labelled(
-                mariadb_operator::writes::backup(
-                    name,
-                    &database.object,
-                    database.backups.mariadb_s3(),
-                    &backup,
-                ),
-                name,
-            ),
-            "Backup",
-        ),
-        Engine::Mongodb => {
-            if !database.backups.ready {
-                return Err(invalid(format!(
-                    "Wait for database {name} to restart with backups before backing it up."
-                )));
-            }
-            let storage = store.map_or("backups", |s| s.name.as_str());
-            created(
-                &labelled(
-                    percona_mongodb::writes::backup(name, storage, &backup),
-                    name,
-                ),
-                "PerconaServerMongoDBBackup",
-            )
-        }
-        Engine::Mysql | Engine::Dragonfly => Err(NoChange::Refused(format!(
-            "Database {name} backs up only on its schedule."
-        ))),
-    }?;
+    let (database, backups) = find_backed_up(cluster.as_ref(), &project, engine, &name).await?;
+    let now = backups
+        .now
+        .ok_or_else(|| invalid(format!("Database {name} backs up only on its schedule.")))?;
+    let change = now(&database, &backup_name(&name, (state.clock)()))?;
     Ok(Json(Draft::of(vec![change])))
 }
 
@@ -635,26 +301,24 @@ pub(crate) async fn remove(
     Person(cluster): Person,
     Path((project, engine, name, backup)): Path<(String, Engine, String, String)>,
 ) -> Result<Json<Draft>, ApiError> {
-    let database = find_backed_up(cluster.as_ref(), &project, engine, &name).await?;
-    if database.engine != Engine::Postgresql {
-        return Err(invalid(format!(
+    let (database, backups) = find_backed_up(cluster.as_ref(), &project, engine, &name).await?;
+    let record = backups.record.ok_or_else(|| {
+        invalid(format!(
             "Only a PostgreSQL backup record is removed this way; database {name} is not PostgreSQL."
-        )));
-    }
+        ))
+    })?;
     if !database.backups.runs.iter().any(|run| run.name == backup) {
         return Err(missing(
             &project,
             &format!("backup {backup} of database {name}"),
         ));
     }
-    Ok(Json(Draft::of(vec![Change::delete(
-        ResourceRef {
-            group: "postgresql.cnpg.io".to_owned(),
-            version: "v1".to_owned(),
-            resource: "backups".to_owned(),
-        },
-        backup,
-    )])))
+    let resource = ResourceRef {
+        group: record.group.to_owned(),
+        version: record.version.to_owned(),
+        resource: record.resource.to_owned(),
+    };
+    Ok(Json(Draft::of(vec![Change::delete(resource, backup)])))
 }
 
 /// The edit that gives the database of `form` its members, their resources and storage, read as

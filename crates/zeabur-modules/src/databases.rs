@@ -43,6 +43,7 @@ use crate::backups::{
     Findings, Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, Unread,
 };
 use crate::changes::{NoChange, edit_spec};
+use crate::database_backups::BackupChanges;
 use crate::database_standing::{Abilities, Standing};
 use crate::merge_patch::{diff, object, spec_of};
 use crate::{Module, Read};
@@ -154,6 +155,8 @@ pub struct DatabaseProvider {
     ///
     /// [cnpg-restart]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/internal/cmd/plugin/restart/restart.go
     pub restart: bool,
+    /// The changes to its databases' backups; none when Zeabur does not back them up.
+    pub backups: Option<BackupChanges>,
 }
 
 /// `v1` `Secret`, in the project's namespace.
@@ -215,6 +218,12 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: true,
+        backups: Some(BackupChanges {
+            set_up: crate::cloudnative_pg::writes::set_up_backups,
+            stop: crate::cloudnative_pg::writes::stop_backups,
+            now: Some(crate::cloudnative_pg::writes::back_up_now),
+            record: Some(crate::cloudnative_pg::BACKUPS),
+        }),
     },
     DatabaseProvider {
         module: &crate::percona_mongodb::MODULE,
@@ -230,6 +239,12 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: false,
+        backups: Some(BackupChanges {
+            set_up: crate::percona_mongodb::writes::set_up_backups,
+            stop: crate::percona_mongodb::writes::stop_backups,
+            now: Some(crate::percona_mongodb::writes::back_up_now),
+            record: None,
+        }),
     },
     DatabaseProvider {
         module: &crate::mongodb_kubernetes::MODULE,
@@ -239,6 +254,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
         unmanaged: true,
         restart: false,
+        backups: None,
     },
     DatabaseProvider {
         module: &crate::moco::MODULE,
@@ -256,6 +272,12 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: false,
+        backups: Some(BackupChanges {
+            set_up: crate::moco::writes::set_up_backups,
+            stop: crate::moco::writes::stop_backups,
+            now: None,
+            record: None,
+        }),
     },
     DatabaseProvider {
         module: &crate::mariadb_operator::MODULE,
@@ -268,6 +290,12 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         },
         unmanaged: false,
         restart: false,
+        backups: Some(BackupChanges {
+            set_up: crate::mariadb_operator::writes::set_up_backups,
+            stop: crate::mariadb_operator::writes::stop_backups,
+            now: Some(crate::mariadb_operator::writes::back_up_now),
+            record: None,
+        }),
     },
     DatabaseProvider {
         module: &crate::dragonfly::MODULE,
@@ -277,10 +305,19 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         database: |namespace, store, _| crate::dragonfly::database(namespace, store),
         unmanaged: false,
         restart: false,
+        backups: None,
     },
 ];
 
 impl DatabaseProvider {
+    /// The provider whose databases of `engine` Zeabur manages.
+    #[must_use]
+    pub fn managed(engine: Engine) -> Option<&'static Self> {
+        PROVIDERS
+            .iter()
+            .find(|p| p.engine == engine && !p.unmanaged)
+    }
+
     /// The provider whose database object is a `resource` of `group`.
     #[must_use]
     pub fn of_resource(group: &str, resource: &str) -> Option<&'static Self> {

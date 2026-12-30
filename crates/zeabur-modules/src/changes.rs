@@ -6,6 +6,9 @@ use zeabur_plan::{Change, ResourceRef};
 
 use crate::merge_patch::{Object, diff, object};
 
+/// The changes that do what was asked, in the order a person reviews them.
+pub type Changes = Result<Vec<Change>, NoChange>;
+
 /// Why there is no change.
 #[derive(Debug)]
 pub enum NoChange {

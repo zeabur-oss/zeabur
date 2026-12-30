@@ -2,12 +2,15 @@
 //! its shape, and per-thread caches for MongoDB 8.
 
 use serde::{Deserialize, Serialize};
+use zeabur_plan::Change;
 
 use super::crd::{
     BackupSource, BackupSpec, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, RestoreSpec,
     Retention, S3, Storage, Task,
 };
-use crate::database_backups::{Names, Target};
+use crate::changes::{Changes, NoChange, created};
+use crate::database_backups::{KeysSecret, Names, Target, key_changes};
+use crate::databases::{Database, labelled};
 use crate::merge_patch::{ClaimEdit, Json, Object, object, patched, spec_of};
 
 /// The image of the backup agents when the cluster names none.
@@ -546,6 +549,40 @@ pub fn per_thread_caches(spec: &mut ClusterEdit, version: Option<&str>) {
             })
             .collect(),
     );
+}
+
+/// The keys Secret, and the storage and task in the cluster's spec.
+pub(crate) fn set_up_backups(
+    database: &Database,
+    target: &Target,
+    current: Option<&Target>,
+    keys: KeysSecret,
+) -> Changes {
+    let mut changes = key_changes(database, target, keys)?;
+    changes.extend(database.try_edit(|spec| with_backups(spec, &database.name, target, current))?);
+    Ok(changes)
+}
+
+/// The backup agents off.
+pub(crate) fn stop_backups(database: &Database) -> Changes {
+    Ok(Vec::from_iter(database.edit(without_backups)?))
+}
+
+/// A `PerconaServerMongoDBBackup` named `name`, once the members run with the backup agents.
+pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoChange> {
+    if !database.backups.ready {
+        return Err(NoChange::Refused(format!(
+            "Wait for database {} to restart with backups before backing it up.",
+            database.name
+        )));
+    }
+    let store = database.backups.store.as_ref();
+    let storage = store.map_or(STORAGE, |s| s.name.as_str());
+    let backup = backup(&database.name, storage, name);
+    created(
+        &labelled(backup, &database.name),
+        "PerconaServerMongoDBBackup",
+    )
 }
 
 #[cfg(test)]
