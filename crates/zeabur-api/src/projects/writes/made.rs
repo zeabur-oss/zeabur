@@ -118,7 +118,7 @@ pub(super) fn refuse_taken_secret(
     project: &str,
 ) -> Result<(), ApiError> {
     for object in plan.objects.iter().filter(|o| o.target.kind == "Cluster") {
-        let Write::Create { body } = &object.write else {
+        let Write::Create { body, .. } = &object.write else {
             continue;
         };
         let Some(secret) = serde_json::from_value(body.clone())

@@ -385,6 +385,34 @@ mod tests {
         );
     }
 
+    /// Given a person who may not list keys or stores, when they revoke a key, then the plan is
+    /// refused: whether the store keeps the key is not known.
+    #[tokio::test]
+    async fn a_key_whose_store_cannot_be_read_is_not_revoked() {
+        for resource in ["s3credentials", "seaweeds"] {
+            let cluster = in_use().await;
+            let resource = format!("{resource}.{GROUP}");
+            cluster.update(|state| {
+                state.forbidden_in_namespaces.insert(resource.clone());
+            });
+            let (status, problem) = plan(&cluster, &planned("s3credentials", "files-cdn")).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_or_a_key_is_deleted_on_its_own() {
+        let cluster = in_use().await;
+        for (resource, name) in [("seaweeds", "files"), ("s3credentials", "files-cdn")] {
+            let mut changes = planned(resource, name);
+            let another = json!({"op": "delete", "name": "imports",
+                "resource": {"group": "apps", "version": "v1", "resource": "deployments"}});
+            changes.as_array_mut().unwrap().push(another);
+            let (status, problem) = plan(&cluster, &changes).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+        }
+    }
+
     #[tokio::test]
     async fn deleting_a_store_takes_all_its_objects_and_names_the_services_that_use_it() {
         let cluster = in_use().await;

@@ -737,7 +737,7 @@ pub(super) async fn check_restores(
         {
             continue;
         }
-        let Write::Create { body } = &write.write else {
+        let Write::Create { body, .. } = &write.write else {
             continue;
         };
         let restore: Restore = zeabur_plan::json::read(body)?;

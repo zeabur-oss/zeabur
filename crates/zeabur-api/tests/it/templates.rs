@@ -569,7 +569,7 @@ pub(crate) mod tests {
         let (status, problem) =
             send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert_eq!(problem["failed"]["dryRun"], true);
+        assert_eq!(problem["failed"]["step"], 0);
         assert_eq!(cluster.inspect(|s| s.writes.len()).unwrap(), before);
     }
 
@@ -1085,6 +1085,15 @@ pub(crate) mod tests {
                 .deployments
                 .push(serde_json::from_value(theirs).unwrap());
         });
+        let (status, again) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&miniflux()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{again}");
+        assert_eq!(again["kind"], "already-exists", "{again}");
         let (status, refused) = send(
             &app,
             "POST",
@@ -1094,7 +1103,13 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         assert_eq!(refused["kind"], "already-exists", "{refused}");
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+        assert_eq!(refused["failed"]["object"]["name"], "miniflux", "{refused}");
+        let uid = cluster
+            .find_object(&deployment("miniflux").resource(), Some("shop"), "miniflux")
+            .await
+            .unwrap()
+            .and_then(|object| object.metadata.uid);
+        assert_eq!(uid.as_deref(), Some("theirs"));
     }
 
     #[tokio::test]
@@ -1626,10 +1641,10 @@ pub(crate) mod tests {
         );
     }
 
-    /// A forced apply refuses a field another manager changed after the plan, which the person
-    /// did not see.
+    /// An upgrade that takes a field takes every field another manager has of the object, so it is
+    /// refused once the object changed after its plan.
     #[tokio::test]
-    async fn an_upgrade_refuses_a_field_changed_after_its_plan() {
+    async fn an_upgrade_that_takes_a_field_is_refused_once_the_object_changed() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
@@ -1668,10 +1683,7 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert!(
-            problem["detail"].as_str().unwrap().contains(documentation),
-            "{problem}"
-        );
+        assert_eq!(problem["failed"]["object"]["name"], "miniflux", "{problem}");
         assert_eq!(replicas(&cluster).await, json!(3));
     }
 

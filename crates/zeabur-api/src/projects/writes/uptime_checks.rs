@@ -15,19 +15,19 @@ use zeabur_modules::blackbox_exporter::{PROBES, is_ours, probe, targets};
 use zeabur_modules::changes::created;
 use zeabur_plan::{Change, Plan, PlanRequest, ResourceRef, ResumedObject, Write};
 
-use super::plan_problem;
+use super::{ProjectObjects, plan_problem};
 use crate::cluster::modules;
-use crate::error::{ApiError, project_read, read_problem, unread};
+use crate::error::{ApiError, unread};
 use crate::projects::uptime::target;
 
 /// The changes for the checks of the domains that `plan`, made from `request`, removes or
 /// renames; none when the cluster has no checks or the person may not change them.
 pub(super) async fn follow(
-    cluster: &dyn Cluster,
-    project: &str,
+    objects: &ProjectObjects<'_>,
     request: &PlanRequest,
     plan: &Plan,
 ) -> Result<Vec<Change>, ApiError> {
+    let (cluster, project) = (objects.cluster, objects.project);
     if plan
         .unrouted_hosts(&[], &[])
         .map_err(plan_problem)?
@@ -55,12 +55,9 @@ pub(super) async fn follow(
     if checks.is_empty() {
         return Ok(Vec::new());
     }
-    let routes = cluster
-        .namespace_objects(project)
-        .await
-        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
+    let read = objects.get().await?;
     let hosts = plan
-        .unrouted_hosts(&routes.ingresses, &routes.http_routes)
+        .unrouted_hosts(&read.snapshot.ingresses, &read.http_routes)
         .map_err(plan_problem)?;
     let may_create = may(cluster, "create", project).await;
     let mut out = Vec::new();

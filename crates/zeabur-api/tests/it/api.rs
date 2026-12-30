@@ -3209,7 +3209,7 @@ mod tests {
     /// `op`, as JSON Patch does.
     #[test]
     fn every_response_union_tags_by_type() {
-        const REQUESTS: [(&str, &str); 7] = [
+        const REQUESTS: [(&str, &str); 8] = [
             ("AiBuilderRequest", "the body of the AI builder plan"),
             ("Change", "the changes of a project plan request"),
             ("MemberChange", "the changes of a members plan request"),
@@ -3223,6 +3223,7 @@ mod tests {
                 "S3DestinationsPlanRequest",
                 "the body of the S3 destinations plan",
             ),
+            ("PatchOperation", "an operation of a JSON Patch"),
         ];
         let schemas = described_schemas();
         let mut unions = BTreeMap::new();

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zeabur_model::adapters::images;
-use zeabur_model::{BuildMatchReason, BuildSourceMatch};
+use zeabur_model::{BuildMatchReason, BuildSourceMatch, image};
 
 use crate::pods::WorkloadPods;
 use crate::{Snapshot, Workload};
@@ -28,30 +28,23 @@ pub fn choices(value: Option<&str>) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-/// The registry and path, including Docker Hub's defaults.
+/// The registry and path, including Docker Hub's defaults, in lower case and with one name for
+/// Docker Hub.
 #[must_use]
 pub fn repository(image: &str) -> String {
     let name = images::repository(image.trim()).to_ascii_lowercase();
-    let path = match name.split_once('/') {
-        Some((
-            "docker.io" | "index.docker.io" | "registry-1.docker.io" | "registry.hub.docker.com",
-            path,
-        )) => path,
-        Some((host, _)) if host.contains(['.', ':']) || host == "localhost" => return name,
-        _ => &name,
-    };
-    if path.contains('/') {
-        format!("docker.io/{path}")
+    let (registry, path) = image::split_domain(&name);
+    let registry = image::registry_name(registry);
+    // `registry-1.docker.io/nginx` is the Hub's `library/nginx` too.
+    if registry == image::DOCKER_HUB && !path.contains('/') {
+        format!("{registry}/library/{path}")
     } else {
-        format!("docker.io/library/{path}")
+        format!("{registry}/{path}")
     }
 }
 
 fn digest(image: &str) -> Option<&str> {
-    image
-        .split_once('@')
-        .map(|(_, d)| d)
-        .filter(|d| !d.is_empty())
+    image::split(image).2.filter(|d| !d.is_empty())
 }
 
 /// The project's image producers and their known digests.

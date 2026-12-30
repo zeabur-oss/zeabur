@@ -18,6 +18,7 @@
 mod tests {
     use std::path::Path;
 
+    use json_patch::PatchOperation;
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
     use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
@@ -368,7 +369,7 @@ mod tests {
             .iter()
             .find(|o| o.target.kind == kind)
             .map(|o| match &o.write {
-                Write::Create { body } => body.clone(),
+                Write::Create { body, .. } => body.clone(),
                 Write::Patch { .. }
                 | Write::MergePatch { .. }
                 | Write::Apply { .. }
@@ -664,7 +665,7 @@ mod tests {
             .iter()
             .find(|o| o.target.name == "site-git")
             .unwrap();
-        let Write::Create { body } = &secret.write else {
+        let Write::Create { body, .. } = &secret.write else {
             panic!("the Secret is created");
         };
         assert_eq!(body["type"], "kubernetes.io/basic-auth");
@@ -1048,13 +1049,17 @@ mod tests {
     /// The `stringData` a key edit of the Secret `name` writes.
     fn string_data<'a>(plan: &'a Plan, name: &str) -> &'a Value {
         match write(plan, "Secret", name).expect("the Secret is written") {
-            Write::Create { body } | Write::MergePatch { body, .. } | Write::Apply { body, .. } => {
-                &body["stringData"]
-            }
+            Write::Create { body, .. }
+            | Write::MergePatch { body, .. }
+            | Write::Apply { body, .. } => &body["stringData"],
             Write::Patch { operations, .. } => operations
                 .iter()
-                .find(|op| op["op"] == "add" && op["path"] == "/stringData")
-                .map(|op| &op["value"])
+                .find_map(|op| {
+                    let PatchOperation::Add(op) = op else {
+                        return None;
+                    };
+                    (op.path == *"/stringData").then_some(&op.value)
+                })
                 .expect("the Secret's keys are set"),
             other @ (Write::Delete { .. } | Write::EphemeralContainers { .. }) => {
                 panic!("{other:?}")

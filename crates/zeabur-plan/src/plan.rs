@@ -17,6 +17,8 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
+use json_patch::PatchOperation;
+use k8s_openapi::api::core::v1::ServiceAccount;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
@@ -30,11 +32,12 @@ use zeabur_model::{
 
 use crate::certificates::{CheckedCertificate, IssuerRead};
 use crate::change::{
-    Change, Fill, Plan, PlanClass, PlanRequest, PlannedObject, Target, Warning, Write,
+    Change, FieldManager, Fill, Plan, PlanClass, PlanRequest, PlannedObject, Target, Warning, Write,
 };
 use crate::checks::ResourceRef;
 use crate::create::ServedKind;
 use crate::json::{add, apply_patch, meta_of, pointer, remove, replace, test};
+use crate::project::DEFAULT_ACCOUNT;
 use crate::releases::Release;
 use crate::resume::ResumedObject;
 use crate::rules::{diff, managed_code};
@@ -373,7 +376,7 @@ pub(crate) struct Working {
     pub(crate) original: Option<Value>,
     /// The object after the edits so far.
     pub(crate) current: Value,
-    pub(crate) operations: Vec<Value>,
+    pub(crate) operations: Vec<PatchOperation>,
     /// The write deletes the object.
     pub(crate) deleted: bool,
 }
@@ -462,11 +465,7 @@ impl KeyChanges {
     /// no `stringData`, so the keys set go as one `add` of the whole `/stringData`.
     ///
     /// [rfc6902-add]: https://www.rfc-editor.org/rfc/rfc6902#section-4.1
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    fn operations(self) -> Vec<Value> {
+    fn operations(self) -> Vec<PatchOperation> {
         let mut operations = Vec::new();
         if !self.set.is_empty() {
             operations.push(add("/stringData", json!(self.set)));
@@ -1084,11 +1083,11 @@ impl<'a> Planner<'a> {
     }
 
     /// Applies `operations` to object `index` now, so later edits see their effect.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    pub(crate) fn patch(&mut self, index: usize, operations: Vec<Value>) -> Result<(), PlanError> {
+    pub(crate) fn patch(
+        &mut self,
+        index: usize,
+        operations: Vec<PatchOperation>,
+    ) -> Result<(), PlanError> {
         let Some(working) = self.objects.get_mut(index) else {
             return Ok(());
         };
@@ -1180,8 +1179,18 @@ impl<'a> Planner<'a> {
                 operations.splice(0..0, precondition(working.original.as_ref(), &[]));
                 Write::patch(uid.as_deref(), operations)
             } else if working.original.is_none() {
-                Write::Create {
-                    body: working.current.clone(),
+                if working.target == Target::of::<ServiceAccount>(DEFAULT_ACCOUNT)
+                    && objects.iter().any(|o| o.target.plural == "namespaces")
+                {
+                    // Kubernetes makes it in the new namespace too, before or after this write.
+                    Write::Apply {
+                        uid: None,
+                        body: working.current.clone(),
+                        field_manager: FieldManager::Zeabur,
+                        take: Vec::new(),
+                    }
+                } else {
+                    Write::create(working.current.clone())
                 }
             } else {
                 let mut operations = Vec::with_capacity(working.operations.len() + 1);
@@ -1212,6 +1221,7 @@ impl<'a> Planner<'a> {
                 conflicts: Vec::new(),
                 change,
                 warnings: Vec::new(),
+                waits: false,
                 raw_before: working.original,
                 after_from_dry_run,
             };
@@ -1269,14 +1279,15 @@ fn check_unique(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub(crate) fn precondition(original: Option<&Value>, operations: &[Value]) -> Option<Value> {
+pub(crate) fn precondition(
+    original: Option<&Value>,
+    operations: &[PatchOperation],
+) -> Option<PatchOperation> {
     let original = original?;
     // Generation can stay the same when metadata changes. JSON Patch can't test absence.
     let adds_metadata = operations.iter().any(|op| {
-        op.get("op").and_then(Value::as_str) == Some("add")
-            && op.get("path").and_then(Value::as_str).is_some_and(|path| {
-                path.starts_with("/metadata/") && original.pointer(path).is_none()
-            })
+        matches!(op, PatchOperation::Add(op) if op.path.as_str().starts_with("/metadata/")
+            && op.path.resolve(original).is_err())
     });
     let version = original
         .pointer("/metadata/resourceVersion")
@@ -1385,7 +1396,7 @@ pub(crate) fn http_route_target(name: &str) -> Target {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn restarted_at(object: &Value, metadata: &[&str], now: &str) -> Vec<Value> {
+fn restarted_at(object: &Value, metadata: &[&str], now: &str) -> Vec<PatchOperation> {
     let metadata_pointer = pointer(metadata);
     let mut annotation = metadata.to_vec();
     annotation.extend(["annotations", RESTARTED_AT]);

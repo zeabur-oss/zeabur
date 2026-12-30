@@ -321,6 +321,16 @@ mod tests {
             assert_eq!(probes(&cluster).await, ["mine"], "{change}");
         }
 
+        let cluster = checked_shop(vec![ingress("web", &hosts)]);
+        let recorded = zeabur_kube::recording::Recording::new(cluster);
+        let app = TestApi::new(&recorded).with_clock(now).router();
+        let path = "/api/v1/projects/shop/plan";
+        let request = json!({"changes": removed});
+        let (status, planned) = send(&app, "POST", path, Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(planned["objects"].as_array().unwrap().len(), 2, "{planned}");
+        assert_eq!(recorded.tally()["namespace_objects shop"], 1);
+
         // Another route still has the host.
         let cluster = checked_shop(vec![ingress("web", &hosts), ingress("api", &hosts)]);
         let app = TestApi::new(&cluster).with_clock(now).router();

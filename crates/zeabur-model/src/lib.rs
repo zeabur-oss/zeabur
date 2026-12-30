@@ -20,6 +20,7 @@ pub mod gateway;
 mod health;
 pub mod http_route;
 pub mod id;
+pub mod image;
 mod image_updates;
 /// Names, quantities, JSON Patch and the values every layer shares.
 pub mod kernel;

@@ -63,7 +63,6 @@ pub mod namespace_access;
 pub mod network_policy;
 pub mod object_storage;
 pub mod object_storage_changes;
-pub mod oci_push;
 mod owners;
 pub mod placement;
 pub mod private_address;

@@ -11,9 +11,11 @@ mod tests {
     use serde_json::{Value, json};
     use zeabur_api::Settings;
     use zeabur_api::settings::IdentitySettings;
+    use zeabur_core::problem::Denied;
+    use zeabur_kube::k8s_openapi::api::rbac::v1::PolicyRule;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::recording::Recording;
-    use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
+    use zeabur_kube::{Cluster as _, DynamicObject, Identity, ServedResource, WriteBody};
 
     use crate::common::send;
     use crate::support::TestApi;
@@ -21,6 +23,11 @@ mod tests {
     const TOKENS: &str = "zeabur-api-tokens";
     /// 2026-11-06T00:00:00Z.
     const NOW: i64 = 1_793_923_200;
+    const CHART_ROLES: [&str; 3] = [
+        "zeabur-member",
+        "zeabur-project-viewer",
+        "zeabur-project-developer",
+    ];
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -194,9 +201,10 @@ mod tests {
         let cluster = signed_in("zeabur:ada");
         let gate = Arc::new(tokio::sync::Semaphore::new(0));
         let recording =
-            Recording::new(cluster.clone()).holding_writes_of("zeabur-api-token-ci", &gate);
+            Recording::new(cluster.clone()).holding_writes_of("zeabur-api-token-ci:viewer", &gate);
         let app = TestApi::new(&recording).with_settings(settings()).router();
-        let change = create("ci", &json!([]), 86_400);
+        let projects = json!([{"project": "shop", "role": "viewer"}]);
+        let change = create("ci", &projects, 86_400);
         let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&change)).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         let body = json!({"change": change, "writes": plan["writes"]});
@@ -254,7 +262,6 @@ mod tests {
         assert_eq!(
             held(&cluster, "ci"),
             [
-                "ClusterRoleBinding//zeabur-api-token-ci zeabur-member",
                 "RoleBinding/blog/zeabur-api-token-ci:viewer zeabur-project-viewer",
                 "RoleBinding/shop/zeabur-api-token-ci:developer zeabur-project-developer",
                 "ServiceAccount/zeabur-api-tokens/ci ",
@@ -333,7 +340,6 @@ mod tests {
         assert_eq!(
             held(&cluster, "ci"),
             [
-                "ClusterRoleBinding//zeabur-api-token-ci zeabur-member",
                 "RoleBinding/blog/zeabur-api-token-ci:developer zeabur-project-developer",
                 "ServiceAccount/zeabur-api-tokens/ci ",
             ]
@@ -393,10 +399,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{applied}");
         let made = writes(&cluster);
         assert_eq!(
-            made[made.len() - 3..],
+            made[made.len() - 2..],
             [
                 "delete RoleBinding/shop/zeabur-api-token-ci:viewer",
-                "delete ClusterRoleBinding//zeabur-api-token-ci",
                 "delete ServiceAccount/zeabur-api-tokens/ci",
             ]
         );
@@ -466,14 +471,14 @@ mod tests {
         let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&access)).await;
         assert_ne!(status, StatusCode::OK, "{plan}");
         let binding = json!({
-            "target": {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
-                       "plural": "clusterrolebindings", "namespace": "",
-                       "name": "zeabur-api-token-default"},
+            "target": {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+                       "plural": "rolebindings", "namespace": "shop",
+                       "name": "zeabur-api-token-default:viewer"},
             "write": {"type": "create", "body": {
-                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
-                "metadata": {"name": "zeabur-api-token-default"},
+                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+                "metadata": {"name": "zeabur-api-token-default:viewer", "namespace": "shop"},
                 "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
-                            "name": "zeabur-member"},
+                            "name": "zeabur-project-viewer"},
                 "subjects": [{"kind": "ServiceAccount", "name": "default", "namespace": TOKENS}]}}
         });
         let (status, body) = send(
@@ -941,8 +946,85 @@ mod tests {
             "../../../../deploy/chart/zeabur/files/member-role-sets.yaml"
         ))
         .unwrap();
-        let gathered: Vec<&Value> = sets[name].iter().flat_map(|set| &rules[set]).collect();
+        let own = vec![name.to_owned()];
+        let gathered: Vec<&Value> = sets
+            .get(name)
+            .unwrap_or(&own)
+            .iter()
+            .flat_map(|set| &rules[set])
+            .collect();
         role(name, &json!(gathered))
+    }
+
+    /// The chart's binding of `zeabur-member` to every API token.
+    fn chart_binding() -> DynamicObject {
+        let group = json!({"apiGroup": "rbac.authorization.k8s.io", "kind": "Group",
+                           "name": "system:serviceaccounts:zeabur-api-tokens"});
+        binding("", "zeabur-api-tokens", "zeabur-member", &group)
+    }
+
+    /// What the token `ci` may do of everything the chart's roles allow: across the cluster, in two
+    /// projects and beside the tokens.
+    async fn allowed(cluster: &MemoryCluster) -> Vec<Denied> {
+        let who = Identity {
+            username: format!("system:serviceaccount:{TOKENS}:ci"),
+            groups: vec![
+                "system:serviceaccounts".to_owned(),
+                format!("system:serviceaccounts:{TOKENS}"),
+                "system:authenticated".to_owned(),
+            ],
+            ..Identity::default()
+        };
+        let rules: Vec<PolicyRule> = CHART_ROLES
+            .iter()
+            .flat_map(|name| {
+                let rules = chart_role(name).data["rules"].clone();
+                serde_json::from_value::<Vec<PolicyRule>>(rules).unwrap()
+            })
+            .collect();
+        let mut allowed = Vec::new();
+        for rule in &rules {
+            for group in rule.api_groups.iter().flatten() {
+                for resource in rule.resources.iter().flatten() {
+                    for verb in &rule.verbs {
+                        for namespace in [None, Some("blog"), Some("shop"), Some(TOKENS)] {
+                            let request = Denied::new(verb, group, resource, namespace, None);
+                            if cluster.review_access_of(&who, &request).await.unwrap() {
+                                allowed.push(request);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        allowed
+    }
+
+    #[tokio::test]
+    async fn the_charts_binding_gives_a_token_what_one_of_its_own_gave() {
+        for projects in [
+            json!([]),
+            json!([{"project": "blog", "role": "viewer"}]),
+            json!([{"project": "blog", "role": "viewer"}, {"project": "shop", "role": "developer"}]),
+        ] {
+            let cluster = signed_in("zeabur:ada");
+            cluster.update(|s| {
+                s.dynamic.extend(CHART_ROLES.map(chart_role));
+                s.dynamic.push(chart_binding());
+            });
+            let (status, applied, _) = change(&cluster, create("ci", &projects, 86_400)).await;
+            assert_eq!(status, StatusCode::OK, "{applied}");
+            let with_the_charts = allowed(&cluster).await;
+            let nodes = Denied::new("list", "", "nodes", None, None);
+            assert!(with_the_charts.contains(&nodes), "{with_the_charts:?}");
+            cluster.update(|s| {
+                s.dynamic
+                    .retain(|o| o.metadata.name.as_deref() != Some("zeabur-api-tokens"));
+                s.dynamic
+                    .push(binding("", "zeabur-api-token-ci", "zeabur-member", &ci()));
+            });
+            assert_eq!(with_the_charts, allowed(&cluster).await, "{projects}");
+        }
     }
 
     #[tokio::test]
@@ -952,6 +1034,10 @@ mod tests {
             s.dynamic.extend([
                 chart_role("zeabur-project-viewer"),
                 chart_role("zeabur-project-developer"),
+                chart_role("zeabur-member"),
+                chart_binding(),
+                // What an earlier version made for each token.
+                binding("", "zeabur-api-token-ci", "zeabur-member", &ci()),
             ]);
         });
         let projects = json!([{"project": "blog", "role": "viewer"},

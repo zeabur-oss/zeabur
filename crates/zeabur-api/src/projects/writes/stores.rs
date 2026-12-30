@@ -68,6 +68,24 @@ impl Expanded<'_> {
     }
 }
 
+/// Whether `change` deletes a store or revokes a key with what goes with it.
+fn takes_parts(change: &Change) -> bool {
+    matches!(change, Change::Delete { resource, owned: true, .. }
+        if [&seaweedfs::SEAWEEDS, &seaweedfs::CREDENTIALS].map(plan_resource).contains(resource))
+}
+
+/// Refuses (`400`) such a deletion next to other changes: what goes with it is planned before it,
+/// so the others would not keep the place by which a fill or a problem names them.
+pub(super) fn refuse_others(request: &PlanRequest) -> Result<(), ApiError> {
+    if request.changes.len() > 1 && request.changes.iter().any(takes_parts) {
+        return Err(ApiError::from(Problem::new(
+            Kind::BadRequest,
+            "Deleting object storage or revoking an access key is planned on its own.",
+        )));
+    }
+    Ok(())
+}
+
 /// `request` with each deletion of a store or of a key, with what goes with it, spelled out.
 pub(super) async fn with_parts<'a>(
     cluster: &dyn Cluster,
@@ -84,10 +102,7 @@ pub(super) async fn with_parts<'a>(
         request: Cow::Borrowed(request),
         warnings: Vec::new(),
     };
-    if !request.changes.iter().any(|change| {
-        matches!(change, Change::Delete { resource, owned: true, .. }
-            if [&seaweeds, &credentials].contains(&resource))
-    }) {
+    if !request.changes.iter().any(takes_parts) {
         return Ok(out);
     }
     let listed = object_storage::read(cluster, project)
@@ -99,7 +114,8 @@ pub(super) async fn with_parts<'a>(
     let roots: Vec<Root<'_>> = stores.iter().map(Root::from).collect();
     let readers = users.of_each(&roots);
     let mut unread: BTreeSet<String> = unread_users(unreadable).into_iter().collect();
-    unread.extend(listed.unlisted());
+    let unread_parts: Vec<String> = listed.unlisted().collect();
+    unread.extend(unread_parts.iter().cloned());
 
     let mut changes: Vec<Change> = Vec::new();
     for (at, change) in request.changes.iter().enumerate() {
@@ -130,12 +146,12 @@ pub(super) async fn with_parts<'a>(
             }
             let missing = missing.chain(unknown(store)).collect();
             out.warn(request, "Seaweed", name, users, missing, &store.keys);
-        } else if *resource == credentials && listed.has_key(name) {
+        } else if *resource == credentials && (listed.has_key(name) || !unread_parts.is_empty()) {
             let key = stores
                 .iter()
                 .flat_map(|store| &store.keys)
                 .find(|key| key.name == *name);
-            let objects = revoked(key).map_err(|why| refused(at, name, &why))?;
+            let objects = revoked(key, &unread_parts).map_err(|why| refused(at, name, &why))?;
             take(&mut changes, request, objects);
             let users: Vec<Reader> = key
                 .and_then(|key| key.secret.as_deref())
@@ -214,7 +230,10 @@ fn unknown(store: &ObjectStorage) -> impl Iterator<Item = String> {
 }
 
 /// The objects that go when `key` is revoked, or why it cannot be.
-fn revoked(key: Option<&AccessKey>) -> Result<&[ObjectReference], String> {
+fn revoked<'a>(
+    key: Option<&'a AccessKey>,
+    unread: &[String],
+) -> Result<&'a [ObjectReference], String> {
     match key.map(|key| &key.revocation) {
         Some(Revocation::Deletes { objects }) => Ok(objects),
         Some(Revocation::Retained) => {
@@ -224,6 +243,7 @@ fn revoked(key: Option<&AccessKey>) -> Result<&[ObjectReference], String> {
         Some(Revocation::Unread) => {
             Err("some objects of the store could not be read, and may use the same key".to_owned())
         }
+        None if !unread.is_empty() => Err(format!("could not list {}", unread.join(", "))),
         None => Err("its store is not in this project".to_owned()),
     }
 }

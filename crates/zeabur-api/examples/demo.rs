@@ -361,9 +361,6 @@ fn member_roles() -> Vec<DynamicObject> {
         Holder::member("bob"),
         Holder::member("carol"),
         Holder::member("dan"),
-        Holder::token("github-actions"),
-        Holder::token("grafana"),
-        Holder::token("backup-bot"),
     ];
     let mut objects: Vec<_> = roles
         .into_iter()
@@ -376,6 +373,13 @@ fn member_roles() -> Vec<DynamicObject> {
         from_typed(binding)
     }));
     objects.extend(chart_roles());
+    objects.push(from(json!({
+        "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
+        "metadata": {"name": "zeabur-api-tokens", "namespace": "", "resourceVersion": "1"},
+        "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "zeabur-member"},
+        "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group",
+                      "name": "system:serviceaccounts:zeabur-api-tokens"}],
+    })));
     // Made with kubectl: the token reads what its roles in Zeabur do not give.
     objects.push(from(json!({
         "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",

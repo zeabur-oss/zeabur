@@ -162,11 +162,7 @@ pub(crate) async fn record(
         at,
     ))?;
     let target = WriteTarget::of(&ResourceRef::of::<Event>(), EVENT_NAMESPACE, &prefix);
-    carry_out(
-        cluster,
-        &[ClusterWrite::create(target, body.clone(), &body)],
-    )
-    .await?;
+    carry_out(cluster, &[ClusterWrite::create(target, body)]).await?;
     Ok(())
 }
 

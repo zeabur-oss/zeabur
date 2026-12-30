@@ -212,14 +212,14 @@ async fn admitted(
         ..super::write_request(
             project,
             &target,
-            &Write::Create {
-                body: serde_json::to_value(pod(workload, &name, plan)).map_err(|error| {
+            &Write::create(
+                serde_json::to_value(pod(workload, &name, plan)).map_err(|error| {
                     ApiError::from(Problem::new(
                         Kind::Internal,
                         format!("The dry-run Pod does not serialize: {error}"),
                     ))
                 })?,
-            },
+            ),
         )
     };
     match cluster.write(&write).await {

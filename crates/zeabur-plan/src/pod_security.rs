@@ -20,6 +20,7 @@
 //!
 //! [k8s-pss]: https://kubernetes.io/docs/concepts/security/pod-security-standards/
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::core::v1::PodSpec;
 use serde_json::{Map, Value, json};
 use zeabur_graph::pod_security::{RESTRICTED_CAPABILITY, Violation, violations};
@@ -214,7 +215,7 @@ fn edits(spec: &Value, spec_pointer: &str, profile: PodSecurityLevel) -> Vec<Edi
 fn left(
     workload: &Value,
     spec_pointer: &str,
-    operations: &[Value],
+    operations: &[PatchOperation],
     profile: PodSecurityLevel,
 ) -> Result<Vec<Violation>, PlanError> {
     let changed = apply_patch(workload, operations)
