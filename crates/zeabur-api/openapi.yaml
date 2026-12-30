@@ -25145,8 +25145,9 @@ components:
             description: The `metadata.uid` of the object as read; the apply tests it first.
       - type: object
         description: |-
-          An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
-          it tests no value, so the last write to a key wins.
+          An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading its values.
+          The body of one for an object that was read names its `metadata.resourceVersion`, so an
+          object changed since the plan is refused with `409 Conflict`.
         required:
         - body
         - type
@@ -25154,8 +25155,8 @@ components:
           body:
             type: object
             description: |-
-              The patch: `stringData` for the keys the apply fills in, and the labels and
-              annotations it sets.
+              The patch: `stringData` for the keys the apply fills in, the labels and annotations
+              it sets, and the `resourceVersion` of the object as read.
           type:
             type: string
             enum:
@@ -25195,7 +25196,7 @@ components:
           A server-side apply of an object that exists, as `field_manager`. A field another manager
           owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
           `take` lists it: then the apply is forced, and the apply checks first that every conflict is
-          listed.
+          listed with the value the plan showed.
 
           [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
         required:
@@ -25211,8 +25212,8 @@ components:
           take:
             type: array
             items:
-              type: string
-            description: The fields this write takes over from other managers, as a conflict names them.
+              $ref: "#/components/schemas/FieldConflict"
+            description: The fields this write takes over from other managers, with the value each had.
           type:
             type: string
             enum:

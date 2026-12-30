@@ -134,6 +134,8 @@ pub struct State {
     pub writes: Vec<WriteRequest>,
     /// How many dry-run writes were made.
     pub dry_runs: usize,
+    /// Every dry run that passed, in order.
+    pub tried: Vec<WriteRequest>,
     /// Refuses a new object, dry run or not, in a namespace that is not in
     /// [`State::namespaces`], as kube-apiserver's `NamespaceLifecycle` admission does. Off by
     /// default: many fixtures hold objects in namespaces they do not list.
@@ -782,6 +784,7 @@ impl State {
         let key = format!("{}/{}", target.namespace, target.name);
         if request.dry_run {
             self.dry_runs += 1;
+            self.tried.push(request.clone());
             return Ok(());
         }
         if let Some(object) = self.dynamic.iter_mut().find(|o| is_target(o, target))
@@ -2168,6 +2171,7 @@ impl Cluster for MemoryCluster {
             }
             if request.dry_run {
                 state.dry_runs += 1;
+                state.tried.push(request.clone());
                 drop(state);
                 return Ok(Written {
                     resource_version: version,
