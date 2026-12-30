@@ -48,3 +48,15 @@ test("the menu opens what the page does not list", async ({ page }) => {
     page.getByRole("dialog", { name: "Activity" }).getByRole("listitem"),
   ).not.toHaveCount(0)
 })
+
+test("the databases do not wait for the services", async ({ page }) => {
+  await page.goto("/projects")
+  const reads: string[] = []
+  page.on("request", (request) => {
+    const read = /\/api\/v1\/projects\/shop(\/databases)?$/.exec(request.url())
+    if (read) reads.push(read[1] ? "databases" : "services")
+  })
+  await page.getByRole("main").getByRole("link", { name: "shop" }).first().click()
+  await expect(page.getByRole("region", { name: "Services" })).toBeVisible()
+  expect(reads.slice(0, 2)).toEqual(["databases", "services"])
+})
