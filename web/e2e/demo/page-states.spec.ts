@@ -224,6 +224,45 @@ test("a database restorable to any time does not keep an idle page reading", asy
   expect(reads.project).toBe(2)
 })
 
+test("a backup that ran on a page the person left does not keep the project reading", async ({
+  page,
+}) => {
+  await page.clock.install()
+  const reads = await countReads(page, "internal-tools", () => ({}))
+  const shop = (await (
+    await page.request.get("/api/v1/projects/shop/databases")
+  ).json()) as Schemas.ProjectDatabases
+  await page.route("**/api/v1/projects/internal-tools/databases", (route) =>
+    route.fulfill({
+      json: {
+        ...shop,
+        items: shop.items.slice(0, 1).map((database) => ({
+          ...database,
+          backups: {
+            ...database.backups,
+            runs: database.backups.runs
+              .slice(0, 1)
+              .map((run) => ({ ...run, outcome: "running" as const })),
+          },
+        })),
+      },
+    }),
+  )
+  await page.goto("/projects/internal-tools/data?tab=backups")
+  await expect(page.getByRole("main")).toContainText("orders")
+  await page.waitForLoadState("networkidle")
+  await page
+    .getByRole("navigation", { name: "Project sections" })
+    .getByRole("link", { name: "Overview" })
+    .click()
+  await expect(page).toHaveURL(/\/internal-tools$/)
+  await expect(page.getByRole("region", { name: "Needs attention" })).toBeVisible()
+  await page.waitForLoadState("networkidle")
+  const before = reads.project
+  await page.clock.runFor("02:00")
+  expect(reads.project).toBe(before)
+})
+
 test("a project's page where nothing moves reads again when the person comes back", async ({
   page,
 }) => {

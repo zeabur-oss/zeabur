@@ -22,7 +22,8 @@ export function ProjectUpdates({ project }: { project: string }) {
 }
 
 function Updates({ project }: { project: string }) {
-  // Read by the pages that show backups; what it says of them moves the rest too.
+  // Its own page reads it again while a backup or restore runs. Here it only tells of a change: the
+  // last answer stays after the person leaves that page.
   const databases = useQuery({ ...databaseBackupsQuery(project), enabled: false }).data
   // Object stores start before the project has a workload of theirs.
   const stores = useQuery({
@@ -30,7 +31,7 @@ function Updates({ project }: { project: string }) {
     refetchInterval: (query) =>
       pace(project, query, starting(query.state.data?.items), query.state.data?.errors),
   }).data
-  const started = starting(databases?.items) || starting(stores?.items)
+  const started = starting(stores?.items)
   const document = useQuery({
     ...projectQuery(project),
     select: undefined,
