@@ -1,7 +1,7 @@
 // Which files of a folder go up: `.gitignore` files at any depth, as Git reads them, and a
 // `.dockerignore` at the top, as Docker reads it. A path is left out when either says so. Never
 // `.git`. `zeaburctl up` follows the same rules (crates/zeaburctl/src/pack.rs); the cases in
-// fixtures/source-trees hold for both.
+// fixtures/source-trees.json hold for both.
 import ignore, { type Ignore } from "ignore"
 
 export interface IgnoreFile {
@@ -28,7 +28,7 @@ function dockerGlob(text: string): string {
   // Docker compares a pattern such as `**.env` with the end of the path.
   const ending = /^\*\*(?!\/)([^*?[\]\\]+)$/.exec(text)?.[1]
   if (ending !== undefined) return `.*${literal(ending)}`
-  return text.replace(/\\.|\*\*+\/?|\[(?:\\.|[^\\\]])+\]|./gsu, (token, at: number) => {
+  return text.replace(/\\.|\*\*\/?|\[(?:\\.|[^\\\]])+\]|./gsu, (token, at: number) => {
     switch (token[0]) {
       case "*":
         if (token === "*") return "[^/]*"
@@ -36,9 +36,9 @@ function dockerGlob(text: string): string {
       case "?":
         return "[^/]"
       case "[":
-        return `(?!/)${token}`
       case "\\":
-        return literal(token.slice(1))
+        if (token.length === 1) throw new SyntaxError(text)
+        return token[0] === "[" ? `(?!/)${token}` : literal(token.slice(1))
       default:
         return literal(token)
     }
@@ -49,15 +49,17 @@ function dockerGlob(text: string): string {
 function dockerRules(text: string): DockerRule[] {
   return text.split(/\r?\n/).flatMap((line) => {
     const [, not, body = ""] = /^(!?)(.*)$/s.exec(line.trim()) ?? []
+    if (line.startsWith("#")) return []
     const parts: string[] = []
     for (const part of body.trim().split("/")) {
-      if (part === "..") parts.pop()
-      else if (part !== "" && part !== ".") parts.push(part)
+      // A pattern that starts above the folder matches nothing in it.
+      if (part === ".." && parts.pop() === undefined) return []
+      if (!["", ".", ".."].includes(part)) parts.push(part)
     }
-    if (line.startsWith("#") || parts.length === 0) return []
+    if (parts.length === 0) return []
     try {
-      const pattern = new RegExp(`^${dockerGlob(parts.join("/"))}(?:/.*)?$`, "su")
-      return [{ pattern, negated: not === "!" }]
+      const glob = dockerGlob(parts.join("/").trim())
+      return [{ pattern: new RegExp(`^${glob}(?:/.*)?$`, "su"), negated: not === "!" }]
     } catch {
       // Not a pattern, such as `[` alone.
       return []

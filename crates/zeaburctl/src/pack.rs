@@ -1,8 +1,8 @@
 //! Packs a folder as the gzip tar Zeabur Builder builds (`docs/archive-source.md` in its
 //! repository): the files `.gitignore` and `.dockerignore` leave in, and no `.git`.
 //!
-//! The web interface packs with its own code (`web/src/lib/pack`). `fixtures/source-trees` holds
-//! the cases that both must pack the same way.
+//! The web interface packs with its own code (`web/src/lib/pack`). `fixtures/source-trees.json`
+//! holds the cases that both must pack the same way.
 //!
 //! A `.gitignore` applies to its own folder and below, as Git reads it [gitignore]: a pattern
 //! cannot bring back something below a folder that is left out. A `.dockerignore` counts only at
@@ -47,7 +47,7 @@ pub(crate) const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
 pub(crate) struct Packed {
     /// The gzip tar.
     pub(crate) bytes: Vec<u8>,
-    /// Files in it.
+    /// Files and links in it.
     pub(crate) files: usize,
     /// Entries left out because they were not regular files, folders or safe links.
     pub(crate) skipped: usize,
@@ -60,6 +60,8 @@ pub(crate) enum PackError {
     Read(String),
     /// The name of this entry is not UTF-8.
     Name(String),
+    /// The folder holds no file, or the ignore files leave all out.
+    Empty,
     /// The files together are past the unpacked limit; the largest top-level entries, to leave
     /// out.
     Unpacked(Vec<(String, u64)>),
@@ -75,6 +77,7 @@ impl std::fmt::Display for PackError {
                 f,
                 "can't pack {path}: its name isn't UTF-8; rename it or leave it out in .gitignore"
             ),
+            Self::Empty => write!(f, "there are no files to build"),
             Self::Unpacked(largest) => {
                 write!(
                     f,
@@ -175,14 +178,15 @@ fn docker_rule(line: &str) -> Option<Rule> {
     for part in text.trim().split('/') {
         match part {
             "" | "." => {}
-            ".." => drop(parts.pop()),
+            // A pattern that starts above the folder matches nothing in it.
+            ".." => drop(parts.pop()?),
             _ => parts.push(part),
         }
     }
     if parts.is_empty() {
         return None;
     }
-    let body = glob(&parts.join("/"), Syntax::Docker)?;
+    let body = glob(parts.join("/").trim(), Syntax::Docker)?;
     Some(Rule {
         pattern: Regex::new(&format!("(?s)^{body}(?:/.*)?$")).ok()?,
         negated,
@@ -230,7 +234,7 @@ fn glob(text: &str, syntax: Syntax) -> Option<String> {
         match c {
             '*' => {
                 let mut crosses = false;
-                while chars.next_if_eq(&'*').is_some() {
+                while !(docker && crosses) && chars.next_if_eq(&'*').is_some() {
                     crosses = true;
                 }
                 let next = chars.peek().copied();
@@ -377,6 +381,9 @@ pub(crate) fn pack(root: &Path) -> Result<Packed, PackError> {
         skipped,
         ..
     } = walk;
+    if entries.is_empty() {
+        return Err(PackError::Empty);
+    }
     if entries.iter().map(|(_, entry)| entry.size()).sum::<u64>() > MAX_UNPACKED {
         return Err(PackError::Unpacked(largest(&entries)));
     }
@@ -387,10 +394,7 @@ pub(crate) fn pack(root: &Path) -> Result<Packed, PackError> {
     }
     Ok(Packed {
         bytes,
-        files: entries
-            .iter()
-            .filter(|(_, entry)| matches!(entry, Entry::File { .. }))
-            .count(),
+        files: entries.len(),
         skipped,
     })
 }
@@ -447,6 +451,8 @@ fn archive(root: &Path, entries: &[(String, Entry)]) -> Result<Vec<u8>, PackErro
                 header.set_entry_type(tar::EntryType::Symlink);
                 header.set_size(0);
                 header.set_mode(0o777);
+                header.set_uid(0);
+                header.set_gid(0);
                 header.set_mtime(tar::DETERMINISTIC_TIMESTAMP);
                 out.append_link(&mut header, path, target)
             }
@@ -541,21 +547,101 @@ mod tests {
 
     use super::*;
 
+    /// A case of `fixtures/source-trees.json`.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Case {
+        about: String,
+        files: BTreeMap<String, String>,
+        #[serde(default)]
+        executable: Vec<String>,
+        #[serde(default)]
+        links: BTreeMap<String, String>,
+        archive: Vec<String>,
+        /// What the browser packs when it differs; only the web interface's test reads it.
+        #[serde(default, rename = "archiveOfPickedFolder")]
+        _picked: Option<Vec<String>>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Cases {
+        modified: u64,
+        cases: Vec<Case>,
+    }
+
+    /// The entries of the archive as `ls -F` marks them: `/` for a folder, `*` for a file that
+    /// can be run, and the target of a link.
+    fn listed(packed: &Packed, modified: u64, files: &BTreeMap<String, String>) -> Vec<String> {
+        let gz = flate2::read::GzDecoder::new(packed.bytes.as_slice());
+        tar::Archive::new(gz)
+            .entries()
+            .unwrap()
+            .map(|entry| {
+                let mut entry = entry.unwrap();
+                let path = entry.path().unwrap().to_str().unwrap().to_owned();
+                let header = entry.header();
+                assert_eq!(header.mtime().unwrap(), modified, "{path}");
+                assert_eq!(header.uid().unwrap(), 0, "{path}");
+                assert_eq!(header.gid().unwrap(), 0, "{path}");
+                match (header.entry_type(), header.mode().unwrap()) {
+                    (tar::EntryType::Directory, 0o755) => {
+                        format!("{}/", path.trim_end_matches('/'))
+                    }
+                    (tar::EntryType::Symlink, 0o777) => {
+                        let target = entry.link_name().unwrap().unwrap();
+                        format!("{path} -> {}", target.to_str().unwrap())
+                    }
+                    (tar::EntryType::Regular, mode) => {
+                        let mut text = String::new();
+                        entry.read_to_string(&mut text).unwrap();
+                        assert_eq!(text, files[&path], "{path}");
+                        match mode {
+                            0o755 => format!("{path}*"),
+                            0o644 => path,
+                            _ => panic!("{path}: mode {mode:o}"),
+                        }
+                    }
+                    other => panic!("{path}: {other:?}"),
+                }
+            })
+            .collect()
+    }
+
+    /// The web interface's `pack.test.ts` runs the same cases.
+    #[cfg(unix)]
+    #[test]
+    fn a_source_tree_packs_as_in_the_web_interface() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let Cases { modified, cases } =
+            serde_json::from_str(include_str!("../../../fixtures/source-trees.json")).unwrap();
+        for case in cases {
+            let files: Vec<(&str, &str)> = case
+                .files
+                .iter()
+                .map(|(path, text)| (path.as_str(), text.as_str()))
+                .collect();
+            let dir = folder(&files);
+            for path in &case.executable {
+                fs::set_permissions(dir.path().join(path), fs::Permissions::from_mode(0o700))
+                    .unwrap();
+            }
+            for (path, target) in &case.links {
+                symlink(target, dir.path().join(path)).unwrap();
+            }
+            let packed = pack(dir.path()).unwrap();
+            let found = listed(&packed, modified, &case.files);
+            assert_eq!(found, case.archive, "{}", case.about);
+        }
+    }
+
     fn names(packed: &Packed) -> BTreeSet<String> {
-        let mut text = Vec::new();
-        flate2::read::GzDecoder::new(packed.bytes.as_slice())
-            .read_to_end(&mut text)
-            .unwrap();
-        tar::Archive::new(text.as_slice())
+        tar::Archive::new(flate2::read::GzDecoder::new(packed.bytes.as_slice()))
             .entries()
             .unwrap()
             .map(|e| {
-                e.unwrap()
-                    .path()
-                    .unwrap()
-                    .to_string_lossy()
-                    .trim_end_matches('/')
-                    .to_owned()
+                let path = e.unwrap().path().unwrap().to_string_lossy().into_owned();
+                path.trim_end_matches('/').to_owned()
             })
             .collect()
     }
@@ -568,46 +654,6 @@ mod tests {
             fs::write(full, text).unwrap();
         }
         dir
-    }
-
-    #[test]
-    fn the_ignore_files_and_git_decide_what_is_packed() {
-        let dir = folder(&[
-            ("Dockerfile", "FROM scratch"),
-            ("src/main.rs", ""),
-            ("src/main.log", ""),
-            ("src/keep.log", ""),
-            ("src/.gitignore", "*.log\n!keep.log\n"),
-            (".gitignore", "node_modules/\n/dist\n*.tmp\n"),
-            (".dockerignore", "docs/**\n!docs/README.md\nsecret.txt\n"),
-            ("node_modules/a/index.js", ""),
-            ("dist", ""),
-            ("lib/dist", ""),
-            ("a.tmp", ""),
-            ("docs/guide.md", ""),
-            ("docs/README.md", ""),
-            ("secret.txt", ""),
-            ("lib/secret.txt", ""),
-            (".git/config", ""),
-        ]);
-        let found = names(&pack(dir.path()).unwrap());
-        let expected: BTreeSet<String> = [
-            ".dockerignore",
-            ".gitignore",
-            "Dockerfile",
-            "docs",
-            "docs/README.md",
-            "lib",
-            "lib/dist",
-            "lib/secret.txt",
-            "src",
-            "src/.gitignore",
-            "src/keep.log",
-            "src/main.rs",
-        ]
-        .map(str::to_owned)
-        .into();
-        assert_eq!(found, expected);
     }
 
     #[cfg(unix)]
@@ -641,29 +687,12 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_without_ignore_files_is_packed_whole() {
-        let dir = folder(&[("Dockerfile", "FROM scratch"), ("src/main.rs", "")]);
-        let expected: BTreeSet<String> = ["Dockerfile", "src", "src/main.rs"]
-            .map(str::to_owned)
-            .into();
-        assert_eq!(names(&pack(dir.path()).unwrap()), expected);
-    }
-
-    #[test]
     fn an_ignore_file_that_is_not_utf8_stops_the_packing() {
         for path in [".dockerignore", ".gitignore", "src/.gitignore"] {
             let dir = folder(&[("secret.txt", ""), ("src/main.rs", "")]);
             // UTF-16, as some Windows editors save it.
             fs::write(dir.path().join(path), b"\xff\xfes\0e\0c\0r\0e\0t\0").unwrap();
             assert_eq!(stopped_at(&dir), path);
-        }
-    }
-
-    #[test]
-    fn the_first_pattern_after_a_byte_order_mark_counts() {
-        for path in [".dockerignore", ".gitignore"] {
-            let dir = folder(&[(path, "\u{feff}secret.txt\n"), ("secret.txt", "")]);
-            assert!(!names(&pack(dir.path()).unwrap()).contains("secret.txt"));
         }
     }
 
@@ -719,25 +748,22 @@ mod tests {
     }
 
     #[test]
-    fn the_patterns_of_gitignore_mean_what_git_says() {
-        let sets = [rules(
-            "",
-            "/a\nb/c\n**/d\ne/**\nf?.txt\n[g-h]*.md\n\\#x\n!/a\n#c\n",
-            false,
-        )];
-        let skip = |path: &str, dir: bool| excluded(&sets, path, dir);
-        assert!(!skip("a", false), "negated later");
-        assert!(skip("b/c", false) && !skip("x/b/c", false));
-        assert!(skip("d", false) && skip("x/y/d", false));
-        assert!(skip("e/z", false) && !skip("e", true));
-        assert!(skip("fa.txt", false) && !skip("fab.txt", false));
-        assert!(skip("ga.md", false) && skip("h.md", false) && !skip("i.md", false));
-        assert!(skip("#x", false));
+    fn a_folder_past_the_limit_names_what_to_leave_out() {
+        let dir = folder(&[("src/main.rs", "x"), ("node_modules/big.bin", "")]);
+        let big = fs::File::create(dir.path().join("node_modules/big.bin")).unwrap();
+        // A sparse file: nothing is written.
+        big.set_len(MAX_UNPACKED + 1).unwrap();
+        let error = pack(dir.path()).unwrap_err();
+        assert_eq!(
+            error,
+            PackError::Unpacked(vec![("node_modules".to_owned(), MAX_UNPACKED + 1)])
+        );
+        assert!(error.to_string().contains("node_modules  1024 MiB"));
     }
 
     #[test]
-    fn a_folder_past_the_limit_names_what_to_leave_out() {
-        let packed_error = PackError::Packed(vec![("node_modules".to_owned(), 400 << 20)]);
-        assert!(packed_error.to_string().contains("node_modules  400 MiB"));
+    fn a_folder_with_no_file_to_build_is_refused() {
+        let dir = folder(&[(".gitignore", "*\n"), ("src/main.rs", "")]);
+        assert_eq!(pack(dir.path()).unwrap_err(), PackError::Empty);
     }
 }
