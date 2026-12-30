@@ -19,6 +19,7 @@ openapi = ["dep:utoipa"]
 [dependencies]
 # `schemars`: the JSON Schema of `LabelSelector` in a Gateway listener.
 k8s-openapi = { workspace = true, features = ["schemars"] }
+regex.workspace = true
 # `JsonSchema` of the Gateway API fields, which a test checks against the CRDs.
 schemars.workspace = true
 serde.workspace = true
@@ -27,5 +28,4 @@ sha2.workspace = true
 utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
-regex.workspace = true
 serde-saphyr.workspace = true

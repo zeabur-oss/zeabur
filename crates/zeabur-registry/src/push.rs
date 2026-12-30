@@ -67,19 +67,22 @@ pub struct BuildRegistry {
 }
 
 impl BuildRegistry {
-    /// The registry `name` of `builds.registry`, reached at `upload_address` when that is set. A
-    /// bare host is reached over HTTPS, except loopback where `reach` is
-    /// any address.
-    ///
-    /// # Errors
-    ///
-    /// An address that is not the host and port of a registry.
-    pub fn of(name: &str, upload_address: Option<&str>, reach: &Reach) -> Result<Self, String> {
-        let origin = origin(upload_address.unwrap_or(name), reach)?;
-        Ok(Self {
-            name: name.to_owned(),
-            origin,
-        })
+    /// The registry `name` of `builds.registry`, reached at `upload_address` when that is set.
+    /// `None`: no registry is set. A bare host is reached over HTTPS, except loopback where
+    /// `reach` is any address.
+    #[must_use]
+    pub fn of(
+        name: Option<&str>,
+        upload_address: Option<&str>,
+        reach: &Reach,
+    ) -> Option<Result<Self, String>> {
+        let name = name?;
+        Some(
+            origin(upload_address.unwrap_or(name), reach).map(|origin| Self {
+                name: name.to_owned(),
+                origin,
+            }),
+        )
     }
 
     /// `builds.registry`.
@@ -197,20 +200,12 @@ pub enum PushError {
 }
 
 /// The registry client of uploads.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Pusher {
     client: Result<Client<Connector, Full<Bytes>>, String>,
     reach: Reach,
     /// The server's own extra CAs, which a push with its own CA trusts too.
     trusted_ca: Option<Vec<u8>>,
-}
-
-impl std::fmt::Debug for Pusher {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Pusher")
-            .field("reach", &self.reach)
-            .finish_non_exhaustive()
-    }
 }
 
 /// One request to the registry.

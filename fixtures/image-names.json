@@ -1,5 +1,5 @@
 {
-  "source": "Expected answers: ParseNormalizedNamed and TagNameOnly of github.com/distribution/reference v0.6.0, the reading of Docker and containerd. Many names come from its tests, Apache License 2.0, Copyright the distribution authors. zeabur-oss/zeabur and zeabur-oss/catalog keep the same copy of this file.",
+  "source": "Expected answers: ParseNormalizedNamed and TagNameOnly of github.com/distribution/reference v0.6.0, the reading of Docker and containerd. Many names come from its tests, Apache License 2.0, Copyright the distribution authors.",
   "cases": [
     {"image": "nginx", "reads": {"registry": "docker.io", "repository": "library/nginx", "tag": "latest", "digest": null}},
     {"image": "nginx:1.29", "reads": {"registry": "docker.io", "repository": "library/nginx", "tag": "1.29", "digest": null}},

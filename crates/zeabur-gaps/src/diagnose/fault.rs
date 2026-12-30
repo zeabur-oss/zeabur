@@ -19,6 +19,7 @@
 //! The remedy names where the cause is removed, or the log or events that say more when Zeabur
 //! cannot tell.
 
+use zeabur_model::image::split_domain;
 use zeabur_model::{DiagnosisKind, Fault, FaultLayer, Fixer, Message, Remedy};
 
 /// The last part of a sentence key: `noLimit` of `diagnosis.outOfMemory.cause.noLimit`.
@@ -99,7 +100,8 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
             _ => Fault::new(Configuration, You),
         },
         DiagnosisKind::ImagePull => {
-            let registry = cause.params.get("image").map(|image| registry(image));
+            let image = cause.params.get("image");
+            let registry = image.map(|image| split_domain(image).0.to_owned());
             let upstream = |fixer| {
                 let fault = Fault::new(Upstream, fixer);
                 match &registry {
@@ -146,23 +148,9 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
     }
 }
 
-/// The registry an image reference names.
-fn registry(image: &str) -> String {
-    zeabur_model::image::split_domain(image).0.to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_image_names_its_registry() {
-        assert_eq!(registry("nginx:1.29"), "docker.io");
-        assert_eq!(registry("library/nginx"), "docker.io");
-        assert_eq!(registry("ghcr.io/example/blog:2.4.1"), "ghcr.io");
-        assert_eq!(registry("registry.local:5000/app"), "registry.local:5000");
-        assert_eq!(registry("localhost/app"), "localhost");
-    }
 
     #[test]
     fn every_sentence_has_a_fault_and_only_the_fallback_is_unknown() {

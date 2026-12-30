@@ -264,27 +264,24 @@ async fn issued_target(
     project: &str,
     run: &BuildRun,
 ) -> Result<(Target, String), ApiError> {
-    let name = state
-        .settings
-        .builds
-        .registry
-        .as_deref()
+    let settings = &state.settings;
+    let name = settings.builds.registry.as_deref();
+    let registry = BuildRegistry::of(name, settings.upload_address.as_deref(), state.pusher.reach())
         .ok_or_else(|| {
             // Zeabur on the person's computer keeps no settings of its own.
-            let detail = if state.settings.namespace.is_none() {
+            let detail = if settings.namespace.is_none() {
                 "Zeabur found no build registry in the ConfigMap zeabur-info in the namespace kube-public. Ask an administrator to set builds.registry, and check that you can read that ConfigMap."
             } else {
                 "Zeabur has no registry to upload to. Ask an administrator to set builds.registry."
             };
             ApiError::from(Problem::new(Kind::Conflict, detail))
+        })?
+        .map_err(|error| {
+            ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!("Zeabur cannot upload to the registry in builds.registry: {error}."),
+            ))
         })?;
-    let address = state.settings.upload_address.as_deref();
-    let registry = BuildRegistry::of(name, address, state.pusher.reach()).map_err(|error| {
-        ApiError::from(Problem::new(
-            Kind::Conflict,
-            format!("Zeabur cannot upload to the registry in builds.registry: {error}."),
-        ))
-    })?;
     let now = (state.clock)();
     let upload = run
         .status

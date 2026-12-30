@@ -6604,6 +6604,7 @@ name = "zeabur-model"
 version = "0.3.15"
 dependencies = [
  "k8s-openapi",
+ "regex",
  "schemars 1.2.3",
  "serde",
  "serde_json",

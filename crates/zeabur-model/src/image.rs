@@ -1,18 +1,35 @@
-//! An image reference as Docker and containerd read it [distribution-reference]. Every part of
-//! Zeabur OSS that needs a part of an image name reads it here.
+//! An image reference as Docker and containerd read it [distribution-reference].
 //!
 //! The first segment is the registry when it has a dot, a port or an upper-case letter, or is
 //! `localhost`, else the image is on Docker Hub, where a name of one segment is under `library/`.
-//! `fixtures/image-names.json` has the cases, the same as in Zeabur Catalog.
+//! With those defaults in place, a reference is the grammar's [grammar].
+//! `fixtures/image-names.json` has the cases.
 //!
 //! [distribution-reference]: https://github.com/distribution/reference/blob/v0.6.0/normalize.go
+//! [grammar]: https://github.com/distribution/reference/blob/v0.6.0/regexp.go
+
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 /// Docker Hub, as credentials name it.
 pub const DOCKER_HUB: &str = "docker.io";
 /// Where Docker Hub's registry API answers.
 const DOCKER_HUB_API: &str = "registry-1.docker.io";
-/// The longest repository a reference takes.
-const REPOSITORY_MAX: usize = 255;
+/// The anchored reference of the grammar with its registry, and with the digest algorithms that
+/// `go-digest` registers.
+static REFERENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        // Registry: a host name, an IPv4 address or a bracketed IPv6 address, and a port.
+        r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?",
+        r"(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(?::[0-9]+)?",
+        // Repository.
+        r"/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*",
+        r"(?::(?P<tag>[0-9A-Za-z_][0-9A-Za-z_.-]{0,127}))?",
+        r"(?:@(?P<digest>sha256:[a-f0-9]{64}|sha384:[a-f0-9]{96}|sha512:[a-f0-9]{128}))?$",
+    ))
+    .ok()
+});
 
 /// The name, tag and digest of `image` as it is written, checked or not.
 #[must_use]
@@ -69,25 +86,28 @@ impl Reference {
     pub fn parse(image: &str) -> Option<Self> {
         let image = image.trim();
         // A bare image ID names no repository.
-        if image.len() == 64 && is_lower_hex(image) {
-            return None;
-        }
-        let (name, tag, digest) = split(image);
-        let (registry, repository) = split_domain(name);
-        if !valid_host(registry)
-            || !valid_repository(&repository)
-            || tag.is_some_and(|t| !valid_tag(t))
-            || digest.is_some_and(|d| !valid_digest(d))
+        if image.len() == 64
+            && image
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         {
             return None;
         }
+        let name = split(image).0;
+        let (registry, repository) = split_domain(name);
+        let full = format!("{registry}/{repository}{}", image.get(name.len()..)?);
+        let found = REFERENCE.as_ref()?.captures(&full)?;
+        // The longest repository a reference takes.
+        if repository.len() > 255 {
+            return None;
+        }
+        let part = |group| found.name(group).map(|part| part.as_str().to_owned());
+        let (tag, digest) = (part("tag"), part("digest"));
         Some(Self {
             registry: registry.to_owned(),
             repository,
-            tag: tag
-                .or_else(|| digest.is_none().then_some("latest"))
-                .map(str::to_owned),
-            digest: digest.map(str::to_owned),
+            tag: tag.or_else(|| digest.is_none().then(|| "latest".to_owned())),
+            digest,
         })
     }
 
@@ -152,92 +172,6 @@ fn server_parts(server: &str) -> (String, &str) {
 #[must_use]
 pub fn registry_name(server: &str) -> String {
     server_parts(server).0
-}
-
-/// A host name, an IPv4 address or a bracketed IPv6 address, with an optional port.
-fn valid_host(host: &str) -> bool {
-    let (address, port) = match host.strip_prefix('[') {
-        Some(rest) => {
-            let Some((address, after)) = rest.split_once(']') else {
-                return false;
-            };
-            if address.is_empty() || !address.bytes().all(|b| b.is_ascii_hexdigit() || b == b':') {
-                return false;
-            }
-            match after.strip_prefix(':') {
-                Some(port) => (None, Some(port)),
-                None if after.is_empty() => (None, None),
-                None => return false,
-            }
-        }
-        None => match host.split_once(':') {
-            Some((address, port)) => (Some(address), Some(port)),
-            None => (Some(host), None),
-        },
-    };
-    address.is_none_or(|address| {
-        address.split('.').all(|label| {
-            !label.is_empty()
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-    }) && port.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn valid_repository(repository: &str) -> bool {
-    repository.len() <= REPOSITORY_MAX
-        && repository.split('/').all(|mut part| {
-            loop {
-                let rest =
-                    part.trim_start_matches(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
-                if rest == part {
-                    return false;
-                }
-                if rest.is_empty() {
-                    return true;
-                }
-                part = match rest.as_bytes() {
-                    [b'-', ..] => rest.trim_start_matches('-'),
-                    [b'_', b'_', ..] => rest.get(2..).unwrap_or_default(),
-                    [b'.' | b'_', ..] => rest.get(1..).unwrap_or_default(),
-                    _ => return false,
-                };
-            }
-        })
-}
-
-fn valid_tag(tag: &str) -> bool {
-    (1..=128).contains(&tag.len())
-        && tag
-            .bytes()
-            .next()
-            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && tag
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-/// The algorithms that `go-digest` registers [go-digest].
-///
-/// [go-digest]: https://github.com/opencontainers/go-digest/blob/v1.0.0/algorithm.go
-fn valid_digest(digest: &str) -> bool {
-    digest.split_once(':').is_some_and(|(algorithm, hex)| {
-        let length = match algorithm {
-            "sha256" => 64,
-            "sha384" => 96,
-            "sha512" => 128,
-            _ => return false,
-        };
-        hex.len() == length && is_lower_hex(hex)
-    })
-}
-
-fn is_lower_hex(text: &str) -> bool {
-    text.bytes()
-        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[cfg(test)]
