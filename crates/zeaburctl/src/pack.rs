@@ -288,7 +288,7 @@ fn class(chars: &mut Peekable<Chars<'_>>, syntax: Syntax) -> Option<String> {
                 if !CLASSES.contains(&name.as_str()) {
                     return None;
                 }
-                set.push_str(&format!("[:{name}:]"));
+                set.extend(["[:", &name, ":]"]);
                 low = None;
             }
             c => {
