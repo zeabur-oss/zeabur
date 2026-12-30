@@ -344,4 +344,51 @@ mod tests {
         .await;
         assert_eq!(preview["domains"], json!([]), "{preview}");
     }
+
+    /// A route that may not be read is not a route that is gone, and no page server helps it.
+    #[tokio::test]
+    async fn a_page_on_a_route_that_was_not_read_says_what_was_not_read() {
+        for (resource, op) in [
+            ("ingresses.networking.k8s.io", "maintenance"),
+            ("ingresses.networking.k8s.io", "errorPages"),
+            ("services", "errorPages"),
+        ] {
+            let cluster = cluster("0");
+            cluster.update(|s| {
+                s.served.push(ServedResource::readable(
+                    "traefik.io",
+                    "v1alpha1",
+                    "middlewares",
+                    "Middleware",
+                    true,
+                ));
+                s.forbidden_in_namespaces.insert(resource.to_owned());
+                s.forbidden_resources.insert(resource.to_owned());
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects.ingresses.push(
+                    serde_json::from_value(json!({
+                        "metadata": {"name": "web", "namespace": "shop", "uid": "u-1"},
+                        "spec": {"ingressClassName": "traefik",
+                            "rules": [{"host": "shop.example.com"}]}
+                    }))
+                    .unwrap(),
+                );
+            });
+            let mut change = json!({"op": op, "enabled": true,
+                "route": {"kind": "Ingress", "name": "web"}});
+            if op == "maintenance" {
+                change["hostname"] = json!("shop.example.com");
+            }
+            let (status, problem) = send(
+                &app(&cluster),
+                "POST",
+                "/api/v1/projects/shop/plan",
+                Some(&json!({"changes": [change]})),
+            )
+            .await;
+            assert_eq!(status.as_u16(), 503, "{resource}: {problem}");
+            assert_eq!(problem["code"], "unread", "{problem}");
+            assert!(problem.to_string().contains(resource), "{problem}");
+        }
+    }
 }

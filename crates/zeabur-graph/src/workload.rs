@@ -529,6 +529,7 @@ macro_rules! conditions_of {
                 reason: condition.reason.clone(),
                 message: condition.message.clone(),
                 last_transition_time: condition.last_transition_time.as_ref().map(|time| time.0),
+                observed_generation: None,
             })
             .collect()
     };

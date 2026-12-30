@@ -17,6 +17,8 @@ mod tests {
     const ATTACKS: &str = "crowdsec/crowdsec-lapi-1 timeout -s KILL 20 \
          cscli alerts list --since 7d --limit 100 -o json";
 
+    const BOUNCERS: &str = "crowdsec/crowdsec-lapi-1 cscli bouncers list -o json";
+
     fn now() -> Timestamp {
         "2026-12-26T08:00:00Z".parse().unwrap()
     }
@@ -37,6 +39,17 @@ mod tests {
     fn ban(simulated: bool) -> Value {
         json!([{"id": 1, "origin": "crowdsec", "type": "ban", "scope": "Ip", "value": "",
             "scenario": "", "duration": "-20h0m0s", "simulated": simulated}])
+    }
+
+    fn pulled(at: &Value) -> Vec<u8> {
+        json!([
+            {"name": "traefik", "type": "Crowdsec-Bouncer-Traefik-Plugin", "revoked": false,
+                "last_pull": at},
+            {"name": "firewall", "type": "crowdsec-firewall-bouncer", "revoked": false,
+                "last_pull": now().to_string()}
+        ])
+        .to_string()
+        .into_bytes()
     }
 
     fn cluster(blocks: bool, alerts: &Value) -> MemoryCluster {
@@ -87,7 +100,11 @@ mod tests {
                 served("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute"),
                 served("traefik.io", "v1alpha1", "middlewares", "Middleware"),
             ],
-            stream_output: [(ATTACKS.to_owned(), alerts.to_string().into_bytes())].into(),
+            stream_output: [
+                (ATTACKS.to_owned(), alerts.to_string().into_bytes()),
+                (BOUNCERS.to_owned(), pulled(&json!(now().to_string()))),
+            ]
+            .into(),
             ..State::default()
         })
     }
@@ -137,6 +154,36 @@ mod tests {
         // CrowdSec still decides while Traefik does not follow.
         let (_, off) = attacks(&cluster(false, &alerts)).await;
         assert_eq!(off["hosts"][1], shop(0, 3));
+    }
+
+    /// Traefik turns an address away only once it has asked CrowdSec whom to block.
+    #[tokio::test]
+    async fn an_address_is_blocked_only_once_traefik_asked_after_the_attack() {
+        let shop = ["shop.example.com"];
+        let alerts = json!([
+            alert("192.0.2.1", "2026-12-26T07:00:00Z", &shop, &ban(false)),
+            alert("192.0.2.2", "2026-12-26T05:00:00Z", &shop, &ban(false)),
+        ]);
+        let cluster = cluster(true, &alerts);
+        for (last_pull, blocked) in [
+            (json!(null), 0),
+            (json!("2026-12-26T04:00:00Z"), 0),
+            (json!("2026-12-26T06:00:00Z"), 1),
+            (json!("2026-12-26T07:01:00Z"), 2),
+        ] {
+            cluster.update(|s| {
+                s.stream_output
+                    .insert(BOUNCERS.to_owned(), pulled(&last_pull));
+            });
+            let (status, answer) = attacks(&cluster).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            let host = &answer["hosts"][0];
+            assert_eq!(
+                (&host["blocked"], &host["recorded"]),
+                (&json!(blocked), &json!(2 - blocked)),
+                "{last_pull}"
+            );
+        }
     }
 
     #[tokio::test]

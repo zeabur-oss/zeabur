@@ -1434,6 +1434,8 @@ export const en = {
   "numbers.notReached": "Couldn't reach it from the cluster",
   "numbers.fromCluster": (url: string) =>
     `Couldn't reach ${url} from the cluster, so there is no response time. Some clusters can't reach their own public address.`,
+  "numbers.unresolved": (host: string) =>
+    `The cluster couldn't find an IP address for ${host}, so there is no response time. Check the domain's DNS record and the cluster's DNS.`,
   "numbers.unread": "Couldn't read",
   "numbers.storeFailed": "The metrics store didn't respond",
   "numbers.usageFailed": "metrics-server didn't respond",

@@ -1313,6 +1313,8 @@ export const zhCN: Messages = {
   "numbers.notReached": "无法从集群访问",
   "numbers.fromCluster": (url) =>
     `无法从集群访问 ${url}，所以没有响应时间。有些集群无法访问自己的公开地址。`,
+  "numbers.unresolved": (host) =>
+    `集群查不到 ${host} 的 IP 地址，所以没有响应时间。请检查域名的 DNS 记录和集群的 DNS。`,
   "numbers.unread": "无法读取",
   "numbers.storeFailed": "指标存储服务没有响应",
   "numbers.usageFailed": "metrics-server 没有响应",
