@@ -700,7 +700,8 @@ impl Planner<'_> {
         }
         self.delete(resource, name, expected)?;
         self.offer_data_claims(resource, name, with)?;
-        if owned || has_data_claims(resource) {
+        // Any other database owns its claims, so they go with it.
+        if (owned && workload.is_some()) || has_data_claims(resource) {
             self.name_unlisted_claims(resource, name)?;
         }
         match workload {

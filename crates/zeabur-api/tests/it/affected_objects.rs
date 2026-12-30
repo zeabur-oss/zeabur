@@ -329,6 +329,36 @@ mod tests {
         assert!(warnings(&body, "claimsUnlisted").is_empty(), "{body}");
     }
 
+    /// Given a person who may not list claims, when they delete a MOCO MySQL, which owns its
+    /// claims, then the plan does not say that they stay.
+    #[tokio::test]
+    async fn the_claims_that_a_database_owns_are_not_said_to_stay() {
+        let cluster = cluster();
+        let api = "moco.cybozu.com/v1beta2";
+        serve(
+            &cluster,
+            "moco.cybozu.com",
+            "v1beta2",
+            "mysqlclusters",
+            "MySQLCluster",
+        );
+        add(
+            &cluster,
+            json!({"apiVersion": api, "kind": "MySQLCluster",
+                "metadata": {"name": "my", "namespace": "shop", "uid": "u-my",
+                    "resourceVersion": "9"}, "spec": {}}),
+        );
+        let owner = Some((api, "MySQLCluster", "my", "u-my"));
+        stateful_set(&cluster, "moco-my", owner, &["mysql-data"]);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("persistentvolumeclaims".to_owned());
+        });
+        let request = delete("moco.cybozu.com", "v1beta2", "mysqlclusters", "my");
+        let body = planned(&cluster, &request).await;
+        assert!(warnings(&body, "claimsUnlisted").is_empty(), "{body}");
+    }
+
     /// Given a StatefulSet with two claims for each replica, when one claim grows, then only it
     /// changes; when the StatefulSet is deleted with one claim, then the others stay and are named.
     #[tokio::test]
