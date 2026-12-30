@@ -189,13 +189,13 @@ function useDraft(
   }
   const value = useSuggestion(id, focus, edited === undefined)
   const saved = savedOf(id, install, base)
-  const draft = edited?.values ?? saved?.values ?? suggestedDraft(base, id, focus, value)
-  return { base, draft, setDraft, again: saved?.again }
+  const draft = edited?.values ?? saved.values ?? suggestedDraft(base, id, focus, value)
+  return { base, draft, setDraft, again: saved.again }
 }
 
 /** The answers of an install that another page started. This tab still has those of its own. */
 const savedOf = (id: string, install: Install | undefined, plan: Plan | undefined) =>
-  plan && !install ? savedAnswers(id, plan) : undefined
+  (plan && !install && savedAnswers(id, plan)) || { values: undefined, again: false }
 
 function useSuggestion(id: string, focus: string | undefined, enabled: boolean) {
   const gaps = useQuery({
