@@ -198,7 +198,7 @@ async fn serve(args: &Args, config: Config) -> Result<(), String> {
         }
     });
 
-    let (listener, address) = listen(args.listen).await?;
+    let (listener, address) = listen(args.listen)?;
     tracing::info!(event = "server.listening", %address, "listening");
     let (stopping, mut stopped) = tokio::sync::watch::channel(false);
     let server = axum::serve(listener, app).with_graceful_shutdown(async move {
@@ -237,22 +237,43 @@ async fn serve(args: &Args, config: Config) -> Result<(), String> {
 ///
 /// [k8s-dual-stack]: https://kubernetes.io/docs/concepts/services-networking/dual-stack/
 /// [linux-ipv6]: https://man7.org/linux/man-pages/man7/ipv6.7.html
-async fn listen(
+fn listen(
     address: std::net::SocketAddr,
 ) -> Result<(tokio::net::TcpListener, std::net::SocketAddr), String> {
     let refused = |address, e: &std::io::Error| format!("cannot listen on {address}: {e}");
-    match tokio::net::TcpListener::bind(address).await {
+    match bind(address) {
         Ok(listener) => Ok((listener, address)),
         Err(error) if address.ip() == std::net::Ipv6Addr::UNSPECIFIED => {
             let v4 = std::net::SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, address.port()));
-            let listener = tokio::net::TcpListener::bind(v4)
-                .await
+            let listener = bind(v4)
                 .map_err(|e| format!("{}; {}", refused(address, &error), refused(v4, &e)))?;
             tracing::warn!(event = "server.ipv4_only", %error, "no IPv6 here; listening on IPv4 only");
             Ok((listener, v4))
         }
         Err(error) => Err(refused(address, &error)),
     }
+}
+
+/// The bytes of one connection that wait in the kernel for Zeabur to read them. They count towards
+/// the pod's memory limit. Linux lets them grow to tens of megabytes when an upload arrives faster
+/// than the object storage takes it, so several uploads at once would end the pod.
+const RECEIVE_BUFFER: u32 = 512 * 1024;
+
+/// A listener on `address`, whose connections take over its receive buffer [linux-tcp].
+///
+/// [linux-tcp]: https://man7.org/linux/man-pages/man7/tcp.7.html
+fn bind(address: std::net::SocketAddr) -> std::io::Result<tokio::net::TcpListener> {
+    let socket = if address.is_ipv4() {
+        tokio::net::TcpSocket::new_v4()?
+    } else {
+        tokio::net::TcpSocket::new_v6()?
+    };
+    // As `TcpListener::bind` does, so that a restart can take the port again at once.
+    #[cfg(unix)]
+    socket.set_reuseaddr(true)?;
+    socket.set_recv_buffer_size(RECEIVE_BUFFER)?;
+    socket.bind(address)?;
+    socket.listen(1024)
 }
 
 /// Resolves on Ctrl-C or on SIGTERM, which the kubelet sends to stop a pod
@@ -315,7 +336,7 @@ mod tests {
     /// The default listener takes IPv4 connections too, wherever it ends up listening.
     #[tokio::test]
     async fn the_default_listener_answers_over_ipv4() {
-        let (listener, address) = listen("[::]:0".parse().unwrap()).await.unwrap();
+        let (listener, address) = listen("[::]:0".parse().unwrap()).unwrap();
         assert!(address.ip().is_unspecified(), "{address}");
         let port = listener.local_addr().unwrap().port();
         let accepted = tokio::spawn(async move { listener.accept().await.map(|_| ()) });

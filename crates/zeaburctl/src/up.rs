@@ -17,8 +17,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use sha2::{Digest as _, Sha256};
 use zeabur_api::projects::builds::{ProjectBuild, ProjectBuilds};
-use zeabur_api::projects::source_upload::UploadedSource;
+use zeabur_api::projects::source_upload::{
+    SourceCompletion, SourceUpload, SourceUploadStart, UploadedSource,
+};
 use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse, reviewed};
 use zeabur_api::views::{ProjectDocument, ProjectList};
 use zeabur_core::problem::Status;
@@ -257,14 +260,13 @@ impl Zeabur {
             .map_err(|problem| Failure::from_problem(&problem))
     }
 
-    async fn post_bytes<T: DeserializeOwned>(
+    async fn put_bytes<T: DeserializeOwned>(
         &self,
         path_and_query: &str,
-        content_type: &str,
         bytes: Vec<u8>,
     ) -> Result<T, Failure> {
         self.0
-            .post_bytes(path_and_query, content_type, bytes)
+            .put_bytes(path_and_query, bytes)
             .await
             .map_err(|problem| Failure::from_problem(&problem))
     }
@@ -548,13 +550,7 @@ async fn deploy(
     }
     wait_for_token(api, project, build_name, request, timing).await?;
     output::info("Uploading.");
-    let uploaded: UploadedSource = api
-        .post_bytes(
-            &format!("/api/v1/projects/{project}/builds/{build_name}/source?request={request}"),
-            "application/gzip",
-            folder,
-        )
-        .await?;
+    let uploaded = push_folder(api, project, build_name, request, &folder).await?;
     plan_and_apply(
         api,
         project,
@@ -572,6 +568,43 @@ async fn deploy(
         digest: uploaded.digest,
         build_run,
     })
+}
+
+/// Sends `folder` to the registry in chunks, as the web interface does.
+async fn push_folder(
+    api: &Zeabur,
+    project: &str,
+    build: &str,
+    request: &str,
+    folder: &[u8],
+) -> Result<UploadedSource, Failure> {
+    let source = format!("/api/v1/projects/{project}/builds/{build}/source");
+    let SourceUploadStart {
+        mut upload,
+        chunk_size,
+    } = api
+        .post(&format!("{source}/uploads?request={request}"), &())
+        .await?;
+    let mut start = 0;
+    for chunk in folder.chunks(chunk_size.max(1)) {
+        let query = form_urlencoded::Serializer::new(String::new())
+            .append_pair("request", request)
+            .append_pair("upload", &upload)
+            .append_pair("start", &start.to_string())
+            .finish();
+        let next: SourceUpload = api
+            .put_bytes(&format!("{source}/uploads/chunk?{query}"), chunk.to_vec())
+            .await?;
+        upload = next.upload;
+        start += chunk.len();
+    }
+    let completion = SourceCompletion {
+        request: request.to_owned(),
+        upload,
+        digest: format!("sha256:{}", hex::encode(Sha256::digest(folder))),
+        size: folder.len() as u64,
+    };
+    api.post(&source, &completion).await
 }
 
 /// The `BuildRun` of `service` whose revision is `digest`: the controller starts one for a new

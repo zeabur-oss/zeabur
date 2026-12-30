@@ -1,26 +1,35 @@
 //! Pushing an uploaded folder to the registry as an OCI artifact, the form Zeabur Builder
 //! downloads [archive-source].
 //!
-//! Zeabur streams the request's body to the registry and keeps none of it: the registry takes the
-//! empty config blob, the folder's gzip tar as the one layer, and a manifest that names both,
-//! written under a tag so that a registry which removes untagged manifests keeps it [oci-push].
+//! The registry takes the folder's gzip tar as the one layer, in chunks and in order, then the
+//! empty config blob and a manifest that names both. The manifest gets a tag, so that a registry
+//! which removes untagged manifests keeps it [oci-push]. The registry checks the layer's digest.
+//!
+//! Zeabur keeps nothing between two chunks: the client holds the `Session`. Zeabur reads a chunk
+//! whole before it sends it, because zot drops the upload when a chunk breaks off [zot-patch]. A
+//! chunk is small, so this memory is bounded.
+//!
+//! The specification has no request that cancels an upload, and the token does not allow a delete.
+//! The registry removes an upload that nobody ends: zot does so after its `gcDelay`.
+//!
 //! The token only ever goes to the registry it was issued for: a `Location` that names another
-//! origin is refused.
+//! origin or another repository is refused.
 //!
 //! # References
 //!
 //! - [archive-source] Zeabur Builder, "Archive sources," `docs/archive-source.md`.
 //! - [oci-push] Open Container Initiative, "Distribution Specification v1.1.1: Pushing blobs and
 //!   manifests." <https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#push>
+//! - [zot-patch] zot v2.1.24, `PatchBlobUpload` in `pkg/api/routes.go`.
 //!
 //! [archive-source]: https://github.com/zeabur-oss/builder/blob/main/docs/archive-source.md
 //! [oci-push]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#push
+//! [zot-patch]: https://github.com/project-zot/zot/blob/v2.1.24/pkg/api/routes.go
 
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::{self, HeaderMap, HeaderValue, Method, Request, StatusCode, header};
-use futures_util::StreamExt as _;
 use http_body_util::{BodyExt as _, Limited};
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
@@ -33,6 +42,10 @@ use crate::settings::Settings;
 
 /// The largest compressed folder, as Zeabur Builder's download allows.
 pub(crate) const MAX_LAYER: u64 = 256 * 1024 * 1024;
+/// The size of a chunk, unless the registry asks for larger ones.
+const CHUNK: usize = 5 * 1024 * 1024;
+/// The largest chunk, which Zeabur holds in memory.
+pub(crate) const MAX_CHUNK: usize = 16 * 1024 * 1024;
 
 const ARTIFACT_TYPE: &str = "application/vnd.zeabur.source.v1+tar";
 const LAYER_TYPE: &str = "application/vnd.oci.image.layer.v1.tar+gzip";
@@ -42,7 +55,8 @@ const MANIFEST_TYPE: &str = "application/vnd.oci.image.manifest.v1+json";
 const EMPTY_DIGEST: &str =
     "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
 const QUICK: Duration = Duration::from_secs(30);
-const TRANSFER: Duration = Duration::from_mins(15);
+/// How long one chunk may take, also through a port-forward over a slow line.
+const TRANSFER: Duration = Duration::from_mins(5);
 const ANSWER_LIMIT: usize = 64 * 1024;
 
 /// The build registry, as the administrator set it. It has no other constructor, so nothing that a
@@ -104,6 +118,63 @@ pub(crate) struct Target {
     pub(crate) ca: Option<Vec<u8>>,
 }
 
+impl Target {
+    /// Where the uploads of the repository are.
+    fn uploads(&self) -> String {
+        format!(
+            "{}/v2/{}/blobs/uploads/",
+            self.registry.origin, self.repository
+        )
+    }
+
+    fn session(&self, session: &Session) -> String {
+        format!("{}{}", self.uploads(), session.0)
+    }
+}
+
+/// An upload the registry has open, as the end of its URL: the ID, and the query that some
+/// registries add. The client holds it between two requests, so it names neither the registry nor
+/// the repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Session(String);
+
+impl Session {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        let (id, query) = text.split_once('?').unwrap_or((text, ""));
+        let id_valid = !matches!(id, "" | "." | "..")
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~=".contains(&b));
+        let query_valid = query
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~=&%+".contains(&b));
+        (id_valid && query_valid && text.len() <= 4096).then(|| Self(text.to_owned()))
+    }
+
+    /// The upload that the `Location` of `answer` names, which must be one of `target`.
+    fn of(answer: &Answer, target: &Target) -> Result<Self, PushError> {
+        let location = location(answer, &target.registry.origin)?;
+        location
+            .strip_prefix(&target.uploads())
+            .and_then(Self::parse)
+            .ok_or_else(|| {
+                PushError::Unexpected("the registry pointed the upload to another address".into())
+            })
+    }
+
+    pub(crate) fn into_text(self) -> String {
+        self.0
+    }
+}
+
+/// An upload that was started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Started {
+    pub(crate) session: Session,
+    /// The size of each chunk but the last.
+    pub(crate) chunk: usize,
+}
+
 /// What was pushed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pushed {
@@ -118,8 +189,8 @@ pub(crate) struct Pushed {
 pub(crate) enum PushError {
     /// The registry refused the token.
     Refused,
-    /// The body was not as long as `Content-Length` said, or longer.
-    Length,
+    /// The registry does not have the upload, or not all of what came before.
+    Lost,
     /// No answer, or none in time.
     Unreachable(String),
     /// An answer Zeabur cannot use.
@@ -148,27 +219,25 @@ struct Call<'a> {
     method: Method,
     url: &'a str,
     content_type: Option<&'a str>,
-    body: Body,
-    length: u64,
-    deadline: Duration,
+    /// `Content-Range`, as the specification writes it: the first and the last byte.
+    range: Option<String>,
+    body: Bytes,
 }
 
 impl<'a> Call<'a> {
-    fn new(method: Method, url: &'a str) -> Self {
+    const fn new(method: Method, url: &'a str) -> Self {
         Self {
             method,
             url,
             content_type: None,
-            body: Body::empty(),
-            length: 0,
-            deadline: QUICK,
+            range: None,
+            body: Bytes::new(),
         }
     }
 
-    fn blob(mut self, body: Body, length: u64) -> Self {
+    fn blob(mut self, body: Bytes) -> Self {
         self.content_type = Some("application/octet-stream");
         self.body = body;
-        self.length = length;
         self
     }
 }
@@ -189,8 +258,11 @@ impl Pusher {
         }
     }
 
-    /// This pusher, trusting the PEM `ca` as well.
-    fn trusting(&self, ca: &[u8]) -> Self {
+    /// This pusher, trusting the CA of `target` as well.
+    fn trusting(&self, target: &Target) -> Self {
+        let Some(ca) = target.ca.as_deref() else {
+            return self.clone();
+        };
         let bundle = [self.trusted_ca.as_deref().unwrap_or_default(), b"\n", ca].concat();
         Self {
             client: client(self.reach.clone(), &zeabur_http::tls(Some(&bundle))),
@@ -204,42 +276,45 @@ impl Pusher {
         &self.reach
     }
 
-    async fn call(
-        &self,
-        base: &str,
-        token: &SecretString,
-        call: Call<'_>,
-    ) -> Result<Answer, PushError> {
+    async fn call(&self, target: &Target, call: Call<'_>) -> Result<Answer, PushError> {
         let Call {
             method,
             url,
             content_type,
+            range,
             body,
-            length,
-            deadline,
         } = call;
         let client = self
             .client
             .as_ref()
             .map_err(|e| PushError::Unreachable(e.clone()))?;
-        let url = within(base, url)?;
+        let url = within(&target.registry.origin, url)?;
         let uri: http::Uri = url
             .parse()
             .map_err(|e: http::uri::InvalidUri| PushError::Unexpected(e.to_string()))?;
-        let mut authorization = HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
-            .map_err(|e| PushError::Unexpected(e.to_string()))?;
+        let mut authorization =
+            HeaderValue::from_str(&format!("Bearer {}", target.token.expose_secret()))
+                .map_err(|e| PushError::Unexpected(e.to_string()))?;
         authorization.set_sensitive(true);
+        let deadline = if method == Method::PATCH {
+            TRANSFER
+        } else {
+            QUICK
+        };
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
             .header(header::USER_AGENT, "zeabur")
             .header(header::AUTHORIZATION, authorization)
-            .header(header::CONTENT_LENGTH, length);
+            .header(header::CONTENT_LENGTH, body.len());
         if let Some(content_type) = content_type {
             request = request.header(header::CONTENT_TYPE, content_type);
         }
+        if let Some(range) = range {
+            request = request.header(header::CONTENT_RANGE, range);
+        }
         let request = request
-            .body(body)
+            .body(Body::from(body))
             .map_err(|e| PushError::Unexpected(e.to_string()))?;
         let exchange = async {
             let response = client
@@ -263,145 +338,123 @@ impl Pusher {
             })?
     }
 
-    /// Opens an upload session and returns where to continue it.
-    async fn start(&self, base: &str, target: &Target) -> Result<String, PushError> {
-        let url = format!("{base}/v2/{}/blobs/uploads/", target.repository);
+    /// Starts the upload of a folder.
+    pub(crate) async fn start(&self, target: &Target) -> Result<Started, PushError> {
+        self.trusting(target).open(target).await
+    }
+
+    async fn open(&self, target: &Target) -> Result<Started, PushError> {
         let answer = self
-            .call(base, &target.token, Call::new(Method::POST, &url))
+            .call(target, Call::new(Method::POST, &target.uploads()))
             .await?;
         expect(&answer, &[StatusCode::ACCEPTED])?;
-        location(&answer, base)
-    }
-
-    async fn finish(
-        &self,
-        base: &str,
-        target: &Target,
-        location: &str,
-        digest: &str,
-    ) -> Result<(), PushError> {
-        let sep = if location.contains('?') { '&' } else { '?' };
-        let url = format!("{location}{sep}digest={digest}");
-        let answer = self
-            .call(
-                base,
-                &target.token,
-                Call::new(Method::PUT, &url).blob(Body::empty(), 0),
-            )
-            .await?;
-        expect(&answer, &[StatusCode::CREATED])
-    }
-
-    /// Pushes `body`, `length` bytes of gzip tar, under `tag` as a Zeabur source artifact.
-    pub(crate) async fn push(
-        &self,
-        target: &Target,
-        tag: &str,
-        body: Body,
-        length: u64,
-    ) -> Result<Pushed, PushError> {
-        if let Some(ca) = &target.ca {
-            return self
-                .trusting(ca)
-                .push_trusted(target, tag, body, length)
-                .await;
+        let least = answer
+            .headers
+            .get("oci-chunk-min-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or_default();
+        if least > MAX_CHUNK {
+            return Err(PushError::Unexpected(format!(
+                "it takes only chunks of {least} bytes or more"
+            )));
         }
-        self.push_trusted(target, tag, body, length).await
+        Ok(Started {
+            session: Session::of(&answer, target)?,
+            chunk: least.max(CHUNK),
+        })
     }
 
-    async fn push_trusted(
+    /// Sends the bytes of the folder from `start` on, and returns where the upload goes on.
+    ///
+    /// A chunk that the registry already has is no error: its answer was lost.
+    pub(crate) async fn chunk(
         &self,
         target: &Target,
-        tag: &str,
-        body: Body,
-        length: u64,
-    ) -> Result<Pushed, PushError> {
-        let base = target.registry.origin.as_str();
-        let empty = self.start(base, target).await?;
-        let sep = if empty.contains('?') { '&' } else { '?' };
-        let url = format!("{empty}{sep}digest={EMPTY_DIGEST}");
-        let answer = self
+        session: &Session,
+        start: u64,
+        bytes: Bytes,
+    ) -> Result<Session, PushError> {
+        let pusher = self.trusting(target);
+        let url = target.session(session);
+        let end = start + bytes.len() as u64;
+        let answer = pusher
             .call(
-                base,
-                &target.token,
-                Call::new(Method::PUT, &url).blob(Body::from("{}"), 2),
-            )
-            .await?;
-        expect(&answer, &[StatusCode::CREATED])?;
-
-        let upload = self.start(base, target).await?;
-        let (send, mut result) = tokio::sync::oneshot::channel();
-        let mut input = body.into_data_stream();
-        let mut hash = Sha256::new();
-        let mut remaining = length;
-        let mut sender = Some(send);
-        let counted = futures_util::stream::poll_fn(move |cx| {
-            use std::task::{Poll, ready};
-            if remaining == 0 {
-                return Poll::Ready(None);
-            }
-            let next = ready!(input.poll_next_unpin(cx));
-            let Some(Ok(bytes)) =
-                next.filter(|part| part.as_ref().is_ok_and(|b| b.len() as u64 <= remaining))
-            else {
-                if let Some(send) = sender.take() {
-                    drop(send.send(Err(PushError::Length)));
-                }
-                return Poll::Ready(Some(Err(std::io::Error::other("wrong upload length"))));
-            };
-            hash.update(&bytes);
-            remaining -= bytes.len() as u64;
-            if remaining == 0
-                && let Some(send) = sender.take()
-            {
-                drop(send.send(Ok(format!(
-                    "sha256:{}",
-                    hex::encode(std::mem::take(&mut hash).finalize())
-                ))));
-            }
-            Poll::Ready(Some(Ok(bytes)))
-        });
-        let answer = self
-            .call(
-                base,
-                &target.token,
+                target,
                 Call {
-                    deadline: TRANSFER,
-                    ..Call::new(Method::PATCH, &upload).blob(Body::from_stream(counted), length)
+                    range: Some(format!("{start}-{}", end.saturating_sub(1))),
+                    ..Call::new(Method::PATCH, &url).blob(bytes)
                 },
             )
-            .await;
-        // A registry can close the connection before it asks for the next chunk.
-        let layer = result.try_recv().ok().transpose()?;
-        let answer = answer?;
-        expect(&answer, &[StatusCode::ACCEPTED, StatusCode::CREATED])?;
-        let layer = layer.ok_or_else(|| {
-            PushError::Unexpected("the registry stopped reading the folder".to_owned())
-        })?;
-        let next = location(&answer, base)?;
-        self.finish(base, target, &next, &layer).await?;
+            .await?;
+        if answer.status == StatusCode::NOT_FOUND {
+            return Err(PushError::Lost);
+        }
+        if answer.status == StatusCode::RANGE_NOT_SATISFIABLE {
+            let status = pusher.call(target, Call::new(Method::GET, &url)).await?;
+            return if status.status == StatusCode::NO_CONTENT && received(&status) == Some(end) {
+                Session::of(&status, target)
+            } else {
+                Err(PushError::Lost)
+            };
+        }
+        expect(&answer, &[StatusCode::ACCEPTED])?;
+        Session::of(&answer, target)
+    }
+
+    /// Ends the upload of the folder with the digest `layer` and `size` bytes, and names it in a
+    /// Zeabur source artifact under `tag`. It can be sent again when its answer was lost.
+    pub(crate) async fn finish(
+        &self,
+        target: &Target,
+        session: &Session,
+        layer: &str,
+        size: u64,
+        tag: &str,
+    ) -> Result<Pushed, PushError> {
+        let pusher = self.trusting(target);
+        let ended = pusher.end(target, session, layer, Bytes::new()).await?;
+        // The upload is gone when an earlier request ended it. The registry refuses the manifest
+        // below when it does not have the layer.
+        if ended.status == StatusCode::BAD_REQUEST
+            || ended.status == StatusCode::RANGE_NOT_SATISFIABLE
+        {
+            return Err(PushError::Lost);
+        }
+        expect(&ended, &[StatusCode::CREATED, StatusCode::NOT_FOUND])?;
+
+        let empty = pusher.open(target).await?.session;
+        let answer = pusher
+            .end(target, &empty, EMPTY_DIGEST, Bytes::from_static(b"{}"))
+            .await?;
+        expect(&answer, &[StatusCode::CREATED])?;
 
         let manifest = serde_json::to_vec(&json!({
             "schemaVersion": 2,
             "mediaType": MANIFEST_TYPE,
             "artifactType": ARTIFACT_TYPE,
             "config": {"mediaType": EMPTY_TYPE, "digest": EMPTY_DIGEST, "size": 2},
-            "layers": [{"mediaType": LAYER_TYPE, "digest": layer, "size": length}],
+            "layers": [{"mediaType": LAYER_TYPE, "digest": layer, "size": size}],
         }))
         .map_err(|e| PushError::Unexpected(e.to_string()))?;
         let digest = format!("sha256:{}", hex::encode(Sha256::digest(&manifest)));
-        let url = format!("{base}/v2/{}/manifests/{tag}", target.repository);
-        let size = manifest.len() as u64;
-        let answer = self
+        let url = format!(
+            "{}/v2/{}/manifests/{tag}",
+            target.registry.origin, target.repository
+        );
+        let answer = pusher
             .call(
-                base,
-                &target.token,
+                target,
                 Call {
                     content_type: Some(MANIFEST_TYPE),
-                    ..Call::new(Method::PUT, &url).blob(Body::from(manifest), size)
+                    body: Bytes::from(manifest),
+                    ..Call::new(Method::PUT, &url)
                 },
             )
             .await?;
+        if ended.status == StatusCode::NOT_FOUND && answer.status.is_client_error() {
+            return Err(PushError::Lost);
+        }
         expect(&answer, &[StatusCode::CREATED])?;
         if let Some(said) = answer
             .headers
@@ -418,6 +471,28 @@ impl Pusher {
             tag: tag.to_owned(),
         })
     }
+
+    /// Ends the upload `session` with the last bytes `rest`, as the blob `digest`.
+    async fn end(
+        &self,
+        target: &Target,
+        session: &Session,
+        digest: &str,
+        rest: Bytes,
+    ) -> Result<Answer, PushError> {
+        let url = target.session(session);
+        let sep = if url.contains('?') { '&' } else { '?' };
+        let url = format!("{url}{sep}digest={digest}");
+        self.call(target, Call::new(Method::PUT, &url).blob(rest))
+            .await
+    }
+}
+
+/// The bytes the registry has of an upload, from the `Range` of its answer: `0-<last byte>`.
+fn received(answer: &Answer) -> Option<u64> {
+    let range = answer.headers.get(header::RANGE)?.to_str().ok()?;
+    let last = range.strip_prefix("0-")?.parse::<u64>().ok()?;
+    last.checked_add(1)
 }
 
 fn client(reach: Reach, tls: &Tls) -> Result<Client<Connector, Body>, String> {
@@ -532,6 +607,41 @@ mod tests {
             "//evil.example/v2/a",
         ] {
             assert!(within(base, other).is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_session_from_the_client_stays_in_the_uploads_of_the_repository() {
+        for taken in [
+            "0b7e6a4e-9d0c-4d52-8f0c-5f6f7b6b2b7a",
+            "session_1?_state=eyJ-_A%3D%3D&more=1",
+        ] {
+            assert_eq!(
+                Session::parse(taken).map(Session::into_text).as_deref(),
+                Some(taken)
+            );
+        }
+        let long = "a".repeat(4097);
+        for refused in [
+            "",
+            ".",
+            "..",
+            "?_state=x",
+            "../../other/blobs/uploads/1",
+            "1/../../manifests/latest",
+            "%2e%2e%2f1",
+            "..%2f1",
+            "1\\..\\2",
+            "1#x",
+            "1?a=b#x",
+            "1?next=/v2/other",
+            "1\r\nauthorization: x",
+            "//evil.example/1",
+            "https://evil.example/1",
+            "@evil.example",
+            &long,
+        ] {
+            assert_eq!(Session::parse(refused), None, "{refused}");
         }
     }
 }

@@ -1,7 +1,6 @@
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
-import { ApiError, localProblem, type Problem as ProblemBody } from "@/api/client"
-import { REQUEST_HEADERS } from "@/auth/session"
+import type { Problem as ProblemBody } from "@/api/client"
 import { Problem } from "@/components/problem"
 import { useI18n, useT } from "@/i18n"
 import { formatSize } from "@/lib/format"
@@ -93,28 +92,4 @@ export function UploadProgress({
       </ul>
     </Card>
   )
-}
-
-/** PUTs `body` as raw bytes with progress, and resolves to the answer's text; the browser sets
- * `Content-Length`. */
-export function putBytes(url: string, body: Blob, onProgress?: (done: number) => void) {
-  return new Promise<string>((resolve, reject) => {
-    const request = new XMLHttpRequest()
-    request.open("PUT", url)
-    for (const [name, value] of Object.entries(REQUEST_HEADERS))
-      request.setRequestHeader(name, value)
-    request.upload.onprogress = (event) => onProgress?.(event.loaded)
-    request.onload = () => {
-      if (request.status >= 200 && request.status < 300) return resolve(request.responseText)
-      let problem: ProblemBody
-      try {
-        problem = JSON.parse(request.responseText) as ProblemBody
-      } catch {
-        problem = localProblem(request.status, `The server answered ${request.status}.`)
-      }
-      reject(new ApiError(request.status, problem))
-    }
-    request.onerror = () => reject(new ApiError(0, localProblem(0, "The upload was cut off.")))
-    request.send(body)
-  })
 }

@@ -53,7 +53,7 @@ function sending() {
       sent.push({
         request: this.request,
         answer: (digest) => {
-          this.responseText = JSON.stringify({ digest })
+          this.responseText = JSON.stringify({ upload: digest })
           this.onload?.()
         },
       })
@@ -63,24 +63,38 @@ function sending() {
   return sent
 }
 
+/** Answers what is no request for a folder's upload with `answer`. */
+const answersFetch = (answer: (init?: RequestInit) => Promise<Response>) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) =>
+        sourceAnswer(input, init) ?? answer(init),
+      { preconnect: fetch.preconnect },
+    ),
+  )
+
+/** Answers the start and the end of a folder's upload. The digest is what its chunk answered. */
+function sourceAnswer(input: string | URL | Request, init?: RequestInit) {
+  const url = input instanceof Request ? input.url : String(input)
+  if (url.includes("/source/uploads")) return Response.json({ upload: "s", chunkSize: 1_000 })
+  if (!url.endsWith("/source")) return undefined
+  const { upload } = JSON.parse(String(init?.body)) as Schemas.SourceCompletion
+  return Response.json({ digest: upload })
+}
+
 test("an upload that ends after a later one to the same Build does not replace it", async () => {
   const browser = globalThis.XMLHttpRequest
   let answered = "first"
   const planned: Schemas.Change[] = []
-  const fetched = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(
-      async (_input: string | URL | Request, init?: RequestInit) => {
-        if (init?.method !== "POST")
-          return Response.json(
-            projectBuilds({ builds: [projectBuild({ name: "site", uploadRequest: answered })] }),
-          )
-        const body = JSON.parse(String(init.body)) as Schemas.ApplyRequest
-        if (!body.writes) planned.push(...body.changes)
-        return Response.json(body.writes ? { applied: [] } : { objects: [] })
-      },
-      { preconnect: fetch.preconnect },
-    ),
-  )
+  const fetched = answersFetch(async (init?: RequestInit) => {
+    if (init?.method !== "POST")
+      return Response.json(
+        projectBuilds({ builds: [projectBuild({ name: "site", uploadRequest: answered })] }),
+      )
+    const body = JSON.parse(String(init.body)) as Schemas.ApplyRequest
+    if (!body.writes) planned.push(...body.changes)
+    return Response.json(body.writes ? { applied: [] } : { objects: [] })
+  })
   const sent = sending()
   const upload = (request: string) =>
     startUpload({ project: "shop", build: "site", blob: new Blob([request]), request, t: echoT })
@@ -113,30 +127,25 @@ for (const op of ["uploadToken", "archiveDigest"]) {
     const applied: Schemas.Change[] = []
     let uploadRequest = "first"
     let second: Promise<void> | undefined
-    const fetched = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (_input: string | URL | Request, init?: RequestInit) => {
-          if (init?.method !== "POST") {
-            return Response.json(
-              projectBuilds({ builds: [projectBuild({ name: "site", uploadRequest })] }),
-            )
-          }
-          const body = JSON.parse(String(init.body)) as Schemas.ApplyRequest
-          const change = body.changes[0]
-          if (body.writes) {
-            applied.push(...body.changes)
-            if (change?.op === "uploadToken") throw new Error("stale token request")
-            return Response.json({ applied: [] })
-          }
-          if (change?.op === op && !second) {
-            uploadRequest = "second"
-            second = upload("second")
-          }
-          return Response.json({ objects: [] })
-        },
-        { preconnect: fetch.preconnect },
-      ),
-    )
+    const fetched = answersFetch(async (init?: RequestInit) => {
+      if (init?.method !== "POST") {
+        return Response.json(
+          projectBuilds({ builds: [projectBuild({ name: "site", uploadRequest })] }),
+        )
+      }
+      const body = JSON.parse(String(init.body)) as Schemas.ApplyRequest
+      const change = body.changes[0]
+      if (body.writes) {
+        applied.push(...body.changes)
+        if (change?.op === "uploadToken") throw new Error("stale token request")
+        return Response.json({ applied: [] })
+      }
+      if (change?.op === op && !second) {
+        uploadRequest = "second"
+        second = upload("second")
+      }
+      return Response.json({ objects: [] })
+    })
     try {
       const first = upload(op === "uploadToken" ? undefined : "first")
       if (op === "archiveDigest") {

@@ -129,7 +129,7 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
       )
     stage = "sending"
     running()
-    const { digest } = await sendSource(project, build, request, blob, (sent) => running(sent))
+    const { digest } = await sendSource(project, build, request, blob, running, current)
     if (!current()) return
     stage = "naming"
     running(total)

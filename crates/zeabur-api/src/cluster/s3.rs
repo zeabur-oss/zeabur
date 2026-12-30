@@ -16,10 +16,9 @@
 //! [s3-presign]: https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
 //! [s3-paths]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html#path-style-access
 
-use std::convert::Infallible;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -39,12 +38,10 @@ use zeabur_kube::{Cluster, ClusterError};
 
 /// How long the gateway may take to start answering once the request is sent.
 pub(crate) const FIRST_BYTE: Duration = Duration::from_secs(30);
-/// How long the gateway may stop taking a request's bytes, or stop sending an answer's bytes.
+/// How long a request's bytes may stop, or the gateway may stop sending an answer's bytes.
 pub(crate) const QUIET: Duration = Duration::from_secs(30);
 /// How long a signature holds; the gateway checks it when a request starts.
 const SIGNED_FOR: Duration = Duration::from_mins(5);
-/// The most bytes of a request's body handed over at once, so a write that stalls shows soon.
-const FRAME: usize = 64 * 1024;
 /// The most bytes of an answer Zeabur reads, except an object's bytes.
 ///
 /// A full listing page holds 1000 keys of up to 1024 bytes, which escaping (`&` to `&amp;`) can
@@ -199,12 +196,13 @@ impl Gateway {
         })
     }
 
-    /// Sends `signed` with `body`. An answer with an error status is [`Failed::Refused`]; any other
+    /// Sends `signed` with `body` as it arrives. The length of `body` must be known: S3 takes no
+    /// other. An answer with an error status is [`Failed::Refused`]; any other
     /// answer's bytes stream.
     pub(crate) async fn send(
         &self,
         signed: Signed,
-        body: Vec<Bytes>,
+        body: Body,
     ) -> Result<Response<Answer<Incoming>>, Failed> {
         let uri: Uri = signed
             .url
@@ -215,7 +213,9 @@ impl Gateway {
         for (name, value) in signed.headers {
             request = request.header(name, value);
         }
-        let (body, sent) = Sending::new(body);
+        let (body, sent) = Sending::new(body).ok_or_else(|| {
+            Failed::Unreached("the length of the request is not known".to_owned())
+        })?;
         let request = request
             .body(Body::new(body))
             .map_err(|e| Failed::Unreached(e.to_string()))?;
@@ -240,7 +240,7 @@ impl Gateway {
     pub(crate) async fn read(
         &self,
         signed: Signed,
-        body: Vec<Bytes>,
+        body: Body,
     ) -> Result<(HeaderMap, Bytes), Failed> {
         let (parts, answer) = self.send(signed, body).await?.into_parts();
         Ok((parts.headers, answer.whole().await?))
@@ -250,7 +250,7 @@ impl Gateway {
     pub(crate) async fn parse<T, E: std::fmt::Display>(
         &self,
         signed: Signed,
-        body: Vec<Bytes>,
+        body: Body,
         parse: impl FnOnce(&str) -> Result<T, E>,
     ) -> Result<T, Failed> {
         let (_, bytes) = self.read(signed, body).await?;
@@ -386,13 +386,13 @@ impl std::fmt::Display for Said {
     }
 }
 
-/// Ends when the gateway stops taking the body that `sent` follows for [`QUIET`], or does not
-/// answer within `first_byte` of its last byte, and says which. The gateway answers an upload
-/// only after its last byte.
+/// Ends when the body that `sent` follows stops for [`QUIET`], or when the gateway does not answer
+/// within `first_byte` of its last byte, and says which. The gateway answers an upload only after
+/// its last byte.
 async fn late(mut sent: tokio::sync::watch::Receiver<bool>, first_byte: Duration) -> &'static str {
     while !*sent.borrow_and_update() {
         match tokio::time::timeout(QUIET, sent.changed()).await {
-            Err(_quiet) => return "the gateway stopped taking the request's bytes",
+            Err(_quiet) => return "the request's bytes stopped",
             Ok(Err(_dropped)) => break,
             Ok(Ok(())) => {}
         }
@@ -461,49 +461,41 @@ where
     }
 }
 
-/// A request's body in frames of up to [`FRAME`] bytes. It signals each frame handed over, with
-/// `true` once the last one is.
+/// A request's body of a known length. It signals each frame handed over, with `true` once the
+/// last one is.
 struct Sending {
-    chunks: std::vec::IntoIter<Bytes>,
-    frame: Bytes,
-    left: usize,
+    body: Body,
+    left: u64,
     sent: tokio::sync::watch::Sender<bool>,
 }
 
 impl Sending {
-    fn new(chunks: Vec<Bytes>) -> (Self, tokio::sync::watch::Receiver<bool>) {
-        let left = chunks.iter().map(Bytes::len).sum();
+    /// `None` when the length of `body` is not known.
+    fn new(body: Body) -> Option<(Self, tokio::sync::watch::Receiver<bool>)> {
+        let left = http_body::Body::size_hint(&body).exact()?;
         let (sent, progress) = tokio::sync::watch::channel(left == 0);
-        let body = Self {
-            chunks: chunks.into_iter(),
-            frame: Bytes::new(),
-            left,
-            sent,
-        };
-        (body, progress)
+        Some((Self { body, left, sent }, progress))
     }
 }
 
 impl http_body::Body for Sending {
     type Data = Bytes;
-    type Error = Infallible;
+    type Error = axum::Error;
 
     fn poll_frame(
         self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
         let this = self.get_mut();
-        while this.frame.is_empty() {
-            match this.chunks.next() {
-                Some(bytes) => this.frame = bytes,
-                None => break,
-            }
+        let frame = ready!(Pin::new(&mut this.body).poll_frame(cx));
+        if let Some(Ok(frame)) = &frame {
+            let len = frame.data_ref().map_or(0, Bytes::len);
+            this.left = this
+                .left
+                .saturating_sub(u64::try_from(len).unwrap_or(u64::MAX));
+            this.sent.send_replace(this.left == 0);
         }
-        let next =
-            (!this.frame.is_empty()).then(|| this.frame.split_to(this.frame.len().min(FRAME)));
-        this.left -= next.as_ref().map_or(0, Bytes::len);
-        this.sent.send_replace(this.left == 0);
-        Poll::Ready(next.map(|bytes| Ok(Frame::data(bytes))))
+        Poll::Ready(frame)
     }
 
     fn is_end_stream(&self) -> bool {
@@ -511,12 +503,14 @@ impl http_body::Body for Sending {
     }
 
     fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(u64::try_from(self.left).unwrap_or(u64::MAX))
+        SizeHint::with_exact(self.left)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::convert::Infallible;
+
     use super::*;
 
     #[test]
@@ -555,46 +549,58 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_body_signals_each_frame_and_its_end() {
-        let big = Bytes::from(vec![7_u8; FRAME + 1]);
-        let (mut body, sent) = Sending::new(vec![big, Bytes::from_static(b"c")]);
-        assert_eq!(
-            http_body::Body::size_hint(&body).exact(),
-            Some(FRAME as u64 + 2)
-        );
-        assert!(!*sent.borrow());
-        let frame = body.frame().await.unwrap().unwrap().into_data().unwrap();
-        assert_eq!(frame.len(), FRAME);
-        assert!(sent.has_changed().unwrap());
-        assert!(!*sent.borrow());
-        let rest = body.collect().await.unwrap().to_bytes();
-        assert_eq!(&rest[..], &[7, b'c']);
-        assert!(*sent.borrow());
-        let (_empty, sent) = Sending::new(Vec::new());
-        assert!(*sent.borrow());
+    /// A body of `length` bytes that arrive as they are sent to `chunks`.
+    struct Arriving {
+        chunks: tokio::sync::mpsc::Receiver<Bytes>,
+        length: u64,
+    }
+
+    impl http_body::Body for Arriving {
+        type Data = Bytes;
+        type Error = Infallible;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+            self.chunks
+                .poll_recv(cx)
+                .map(|chunk| chunk.map(|bytes| Ok(Frame::data(bytes))))
+        }
+
+        fn size_hint(&self) -> SizeHint {
+            SizeHint::with_exact(self.length)
+        }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_body_the_gateway_stops_taking_is_late() {
-        let (mut body, sent) = Sending::new(vec![Bytes::from(vec![7_u8; 2 * FRAME])]);
+    async fn a_body_that_stops_is_late() {
+        let (chunks, arriving) = tokio::sync::mpsc::channel(1);
+        let body = Body::new(Arriving {
+            chunks: arriving,
+            length: 3,
+        });
+        let (mut body, sent) = Sending::new(body).unwrap();
         let start = tokio::time::Instant::now();
         let waiting = tokio::spawn(late(sent, FIRST_BYTE));
         tokio::time::sleep(QUIET / 2).await;
-        let _first = body.frame().await;
-        assert_eq!(
-            waiting.await.unwrap(),
-            "the gateway stopped taking the request's bytes"
-        );
+        chunks.send(Bytes::from_static(b"ab")).await.unwrap();
+        let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert_eq!(first, Bytes::from_static(b"ab"));
+        assert_eq!(waiting.await.unwrap(), "the request's bytes stopped");
         assert_eq!(start.elapsed(), QUIET / 2 + QUIET);
+    }
 
-        let (_empty, sent) = Sending::new(Vec::new());
+    #[tokio::test(start_paused = true)]
+    async fn a_gateway_that_took_the_whole_body_has_its_own_time_to_answer() {
+        let (mut body, sent) = Sending::new(Body::from("abc")).unwrap();
+        body.frame().await.unwrap().unwrap();
         let start = tokio::time::Instant::now();
         assert_eq!(
-            late(sent, FIRST_BYTE).await,
+            late(sent, 2 * FIRST_BYTE).await,
             "the gateway did not answer in time"
         );
-        assert_eq!(start.elapsed(), FIRST_BYTE);
+        assert_eq!(start.elapsed(), 2 * FIRST_BYTE);
     }
 
     #[tokio::test(start_paused = true)]
