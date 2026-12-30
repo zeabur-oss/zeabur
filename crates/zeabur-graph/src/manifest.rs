@@ -225,9 +225,10 @@ pub fn to_yaml(object: &Value) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
-/// How to read the YAML of a Kubernetes object that a person wrote: as `kubectl` does, `yes` is a
-/// boolean and `0755` is octal (`sigs.k8s.io/yaml` v1.6.0). Only `08` differs: it stays text here
-/// and is a number there.
+/// How to read the YAML of a Kubernetes object that a person wrote.
+///
+/// As `kubectl` does, `yes` is a boolean and `0755` is octal (`sigs.k8s.io/yaml` v1.6.0). Only
+/// `08` differs: it stays text here and is a number there.
 #[must_use]
 pub fn read_options() -> serde_saphyr::Options {
     serde_saphyr::options! { legacy_octal_numbers: true }
