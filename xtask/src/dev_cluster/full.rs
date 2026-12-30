@@ -251,6 +251,8 @@ fn builder(dev: &DevCluster, builder: &Builder) -> Result<(), String> {
         "registry.caSecretRef.name=zot-tls".to_owned(),
         "registry.inCluster.namespace=zot".to_owned(),
         r"registry.inCluster.podLabels.app\.kubernetes\.io/name=zot".to_owned(),
+        // The Git server of scripts/e2e-git.sh.
+        "allowedPrivateHosts={git.zeabur-e2e-git.svc.cluster.local:22}".to_owned(),
     ] {
         helm = helm.arg("--set").arg(value);
     }

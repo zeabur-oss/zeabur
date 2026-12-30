@@ -1,7 +1,7 @@
-//! Uploading a folder for a `Build` in chunks: Zeabur pushes them to the registry as the artifact
-//! Zeabur Builder reads, with the token of the `Build`'s upload Secret and only to the registry
-//! an administrator set; nothing is pushed for a token the controller has not issued or for a
-//! person who may not read the `Build`; naming the digest is a plan like any other write.
+//! Uploading a folder for a `BuildRun` in chunks: Zeabur pushes them to the registry as the
+//! artifact Zeabur Builder reads, under the tag the run waits for, with the token of its upload
+//! Secret and only to the registry an administrator set; nothing is pushed for a run that does not
+//! wait for a folder or for a person who may not read it.
 
 #[cfg(test)]
 mod tests {
@@ -21,10 +21,11 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State as ClusterState};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource};
 
-    use crate::common::{app as plain_app, apply_body, plan_and_apply, send};
     use crate::support::{RegistryCatalog, TestApi};
 
     const TOKEN: &str = "registry-token-1";
+    /// The tag the run waits for.
+    const TAG: &str = "7e1c4a60-3f1b-4a52-9d0e-0a6d6f0c1b11";
 
     /// What a registry that takes pushes with one token keeps.
     #[derive(Clone, Default)]
@@ -181,7 +182,7 @@ mod tests {
         (address, registry)
     }
 
-    fn cluster(registry: &str, answered: &str) -> MemoryCluster {
+    fn cluster(registry: &str) -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
             "labels": {"zeabur.com/project": "true"}}}))
         .unwrap();
@@ -201,32 +202,29 @@ mod tests {
             )]),
             ..ClusterState::default()
         });
-        let config = json!({"auths": {registry: {"registrytoken": TOKEN}}}).to_string();
         cluster.update(|s| {
             s.served.push(ServedResource::readable(
                 "builder.zeabur.com",
                 "v1alpha1",
-                "builds",
-                "Build",
+                "buildruns",
+                "BuildRun",
                 true,
             ));
             s.dynamic.push(
                 serde_json::from_value(json!({
-                    "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
-                    "metadata": {"name": "site", "namespace": "shop", "resourceVersion": "7",
-                        "generation": 1, "annotations": {"builder.zeabur.com/upload-token-request": answered}},
-                    "spec": {"builderRef": "railpack", "source": {"type": "archive", "archive": {}}},
-                    "status": {"uploadToken": {"request": answered, "secretName": "site-upload",
-                        "expiresAt": "2099-01-01T00:00:00Z"}}
+                    "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
+                    "metadata": {"name": "site-1", "namespace": "shop", "resourceVersion": "7"},
+                    "spec": {"buildRef": "site"},
+                    "status": {"phase": "Pending", "reason": "WaitingForUpload", "upload": {
+                        "image": format!("{registry}/shop/site/source:{TAG}"),
+                        "secretName": "site-1-upload",
+                        "expirationTime": "2099-01-01T00:00:00Z"}}
                 }))
                 .unwrap(),
             );
             s.secret_values.insert(
-                "shop/site-upload".to_owned(),
-                BTreeMap::from([
-                    ("token".to_owned(), TOKEN.as_bytes().to_vec()),
-                    (".dockerconfigjson".to_owned(), config.into_bytes()),
-                ]),
+                "shop/site-1-upload".to_owned(),
+                BTreeMap::from([("token".to_owned(), TOKEN.as_bytes().to_vec())]),
             );
         });
         cluster
@@ -239,7 +237,7 @@ mod tests {
         TestApi::new(cluster).with_settings(settings).router()
     }
 
-    const SOURCE: &str = "/api/v1/projects/shop/builds/site/source";
+    const SOURCE: &str = "/api/v1/projects/shop/build-runs/site-1/source";
 
     async fn ask(
         app: &Router,
@@ -264,14 +262,13 @@ mod tests {
         )
     }
 
-    async fn start(app: &Router, request: &str) -> (StatusCode, Value) {
-        let uri = format!("{SOURCE}/uploads?request={request}");
+    async fn start(app: &Router) -> (StatusCode, Value) {
+        let uri = format!("{SOURCE}/uploads");
         ask(app, "POST", &uri, "application/json", Vec::new()).await
     }
 
     async fn chunk(app: &Router, upload: &str, start: usize, bytes: &[u8]) -> (StatusCode, Value) {
         let query = form_urlencoded::Serializer::new(String::new())
-            .append_pair("request", "u1")
             .append_pair("upload", upload)
             .append_pair("start", &start.to_string())
             .finish();
@@ -280,7 +277,7 @@ mod tests {
     }
 
     async fn complete(app: &Router, upload: &str, folder: &[u8]) -> (StatusCode, Value) {
-        let body = json!({"request": "u1", "upload": upload, "digest": digest(folder),
+        let body = json!({"upload": upload, "digest": digest(folder),
                           "size": folder.len()});
         ask(
             app,
@@ -298,7 +295,7 @@ mod tests {
 
     /// Uploads `folder` as a client does. Returns the last answer, or the first that is no 200.
     async fn upload(app: &Router, folder: &[u8]) -> (StatusCode, Value) {
-        let (status, answer) = start(app, "u1").await;
+        let (status, answer) = start(app).await;
         if status != StatusCode::OK {
             return (status, answer);
         }
@@ -319,8 +316,8 @@ mod tests {
     #[tokio::test]
     async fn a_chunk_sent_again_is_there_once() {
         let (address, registry) = serve_registry().await;
-        let app = app(&cluster(&address, "u1"), &address);
-        let (_, started) = start(&app, "u1").await;
+        let app = app(&cluster(&address), &address);
+        let (_, started) = start(&app).await;
         let first = upload_of(&started);
         registry.lock().unwrap().loses_an_answer = true;
         let (status, answer) = chunk(&app, &first, 0, b"one").await;
@@ -340,11 +337,35 @@ mod tests {
         );
     }
 
+    /// The controller can find the folder before the client asks again for a lost answer.
+    #[tokio::test]
+    async fn a_run_that_has_its_folder_answers_its_end_again() {
+        let (address, _registry) = serve_registry().await;
+        let cluster = cluster(&address);
+        let app = app(&cluster, &address);
+        let (_, started) = start(&app).await;
+        let (_, sent) = chunk(&app, &upload_of(&started), 0, b"one").await;
+        let last = upload_of(&sent);
+        let (_, first) = complete(&app, &last, b"one").await;
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                if object.metadata.name.as_deref() == Some("site-1") {
+                    object.data["status"] =
+                        json!({"phase": "Building", "source": {"revision": first["digest"]}});
+                }
+            }
+        });
+        let (status, again) = complete(&app, &last, b"one").await;
+        assert_eq!((status, again), (StatusCode::OK, first));
+        let (status, answer) = complete(&app, &last, b"another").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    }
+
     #[tokio::test]
     async fn a_missing_or_wrong_chunk_makes_no_artifact() {
         let (address, registry) = serve_registry().await;
-        let app = app(&cluster(&address, "u1"), &address);
-        let (_, started) = start(&app, "u1").await;
+        let app = app(&cluster(&address), &address);
+        let (_, started) = start(&app).await;
         let (status, answer) = chunk(&app, &upload_of(&started), 0, b"one").await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         let at = upload_of(&answer);
@@ -365,7 +386,7 @@ mod tests {
     async fn an_upload_that_zeabur_did_not_answer_reaches_no_registry() {
         let (address, registry) = serve_registry().await;
         let (elsewhere, other) = serve_registry().await;
-        let app = app(&cluster(&address, "u1"), &address);
+        let app = app(&cluster(&address), &address);
         for hostile in [
             String::new(),
             "..".to_owned(),
@@ -391,9 +412,9 @@ mod tests {
     #[tokio::test]
     async fn rights_lost_between_two_chunks_stop_the_upload() {
         let (address, registry) = serve_registry().await;
-        let cluster = cluster(&address, "u1");
+        let cluster = cluster(&address);
         let app = app(&cluster, &address);
-        let (_, started) = start(&app, "u1").await;
+        let (_, started) = start(&app).await;
         let (_, answer) = chunk(&app, &upload_of(&started), 0, b"one").await;
         let at = upload_of(&answer);
         let before = heard(&registry);
@@ -418,7 +439,7 @@ mod tests {
         ] {
             let (address, registry) = serve_registry().await;
             registry.lock().unwrap().least = least;
-            let (status, answer) = start(&app(&cluster(&address, "u1"), &address), "u1").await;
+            let (status, answer) = start(&app(&cluster(&address), &address)).await;
             match expected {
                 Some(size) => assert_eq!(answer["chunkSize"], size, "{answer}"),
                 None => assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}"),
@@ -432,14 +453,13 @@ mod tests {
     #[tokio::test]
     async fn a_folder_is_pushed_as_the_artifact_builder_reads() {
         let (address, registry) = serve_registry().await;
-        let app = app(&cluster(&address, "u1"), &address);
+        let app = app(&cluster(&address), &address);
         let folder: Vec<u8> = (0..1_500_000_u32).flat_map(u32::to_le_bytes).collect();
         let (status, answer) = upload(&app, &folder).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
 
         let registry = registry.lock().unwrap().clone();
-        let tag = answer["tag"].as_str().unwrap();
-        let manifest = registry.manifests.get(tag).expect("pushed under the tag");
+        let manifest = registry.manifests.get(TAG).expect("pushed under the tag");
         assert_eq!(answer["digest"], digest(manifest));
         let manifest: Value = serde_json::from_slice(manifest).unwrap();
         assert_eq!(
@@ -475,41 +495,51 @@ mod tests {
         assert!(!answer.to_string().contains(TOKEN));
     }
 
-    /// A token the controller has not issued for this request, a body over the limit and a
-    /// Build that follows Git push nothing.
+    /// A body over the limit pushes nothing, and neither does a run that is not ready for its
+    /// folder, has it already or waits no longer.
     #[tokio::test]
-    async fn nothing_is_pushed_without_an_issued_token_or_within_limits() {
+    async fn nothing_is_pushed_over_the_limits_or_for_a_run_that_does_not_wait() {
         let (address, registry) = serve_registry().await;
-        let cluster = cluster(&address, "u1");
+        let cluster = cluster(&address);
         let app = app(&cluster, &address);
-        let (status, _) = start(&app, "u2").await;
-        assert_eq!(status, StatusCode::CONFLICT);
         let most = 256 * 1024 * 1024;
         let (status, _) = chunk(&app, "session-1", most - 1, b"ab").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let (status, _) = chunk(&app, "session-1", 0, &vec![1; 16 * 1024 * 1024 + 1]).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         for (digest, size) in [(digest(b"a"), most + 1), ("latest".to_owned(), 1)] {
-            let body = json!({"request": "u1", "upload": "session-1", "digest": digest,
+            let body = json!({"upload": "session-1", "digest": digest,
                               "size": size});
             let body = body.to_string().into_bytes();
             let (status, _) = ask(&app, "POST", SOURCE, "application/json", body).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
         }
-        cluster.update(|s| {
-            s.dynamic[0].data["spec"]["source"] =
-                json!({"git": {"url": "https://example.com/a/b"}});
-        });
-        let (status, _) = upload(&app, &[1; 10]).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let waits = cluster.inspect(|s| s.dynamic[0].data["status"].clone());
+        let waits = waits.unwrap();
+        for (field, value) in [
+            ("upload", Value::Null),
+            ("source", json!({"revision": digest(b"a")})),
+            ("upload", {
+                let mut late = waits["upload"].clone();
+                late["expirationTime"] = json!("2020-01-01T00:00:00Z");
+                late
+            }),
+        ] {
+            cluster.update(|s| {
+                s.dynamic[0].data["status"] = waits.clone();
+                s.dynamic[0].data["status"][field] = value.clone();
+            });
+            let (status, answer) = upload(&app, &[1; 10]).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{field} {answer}");
+        }
         assert_eq!(heard(&registry), Vec::<String>::new());
     }
 
     /// A person who may not read the project cannot push to it, and the registry hears nothing.
     #[tokio::test]
-    async fn a_person_who_may_not_read_the_build_pushes_nothing() {
+    async fn a_person_who_may_not_read_the_run_pushes_nothing() {
         let (address, registry) = serve_registry().await;
-        let cluster = cluster(&address, "u1");
+        let cluster = cluster(&address);
         cluster.update(|s| {
             s.forbidden_namespaces.insert("shop".to_owned());
         });
@@ -538,7 +568,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         tokio::spawn(async move { axum::serve(listener, redirecting).await });
-        let (status, _) = upload(&app(&cluster(&address, "u1"), &address), &[1; 10]).await;
+        let (status, _) = upload(&app(&cluster(&address), &address), &[1; 10]).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(heard(&other), Vec::<String>::new());
     }
@@ -562,7 +592,7 @@ mod tests {
         })
         .await;
         let registry = format!("https://{address}");
-        let cluster = cluster(&registry, "u1");
+        let cluster = cluster(&address.to_string());
         let mut settings = zeabur_api::Settings::default();
         settings.builds.registry = Some(registry.clone());
         let app = TestApi::new(&cluster)
@@ -593,33 +623,22 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
-    /// The registry is the administrator's setting. A Secret that names another one, or one with a
-    /// path and a query, gets a refusal that names both, and neither registry hears anything.
+    /// The registry is the administrator's setting. A run that names another one gets a refusal
+    /// that names both, and neither registry hears anything.
     #[tokio::test]
     async fn an_upload_goes_only_to_the_registry_that_is_set() {
         let (address, registry) = serve_registry().await;
         let (elsewhere, other) = serve_registry().await;
-        for named in [
-            elsewhere.clone(),
-            format!("http://{elsewhere}"),
-            format!("http://{elsewhere}/v2/other?query=up"),
-        ] {
-            let app = app(&cluster(&named, "u1"), &address);
-            let (status, answer) = upload(&app, &[1; 10]).await;
-            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-            let detail = answer["detail"].as_str().unwrap();
-            assert!(
-                detail.contains(&named) && detail.contains(&address),
-                "{detail}"
-            );
-        }
+        let app = app(&cluster(&elsewhere), &address);
+        let (status, answer) = upload(&app, &[1; 10]).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        let detail = answer["detail"].as_str().unwrap();
+        assert!(
+            detail.contains(&elsewhere) && detail.contains(&address),
+            "{detail}"
+        );
         assert_eq!(heard(&other), Vec::<String>::new());
         assert_eq!(heard(&registry), Vec::<String>::new());
-
-        let named = cluster(&format!("http://{address}/v2/other?query=up"), "u1");
-        let (status, answer) = upload(&app(&named, &address), &[1; 10]).await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
-        assert_ne!(heard(&registry), Vec::<String>::new());
     }
 
     /// In the cluster the setting is missing. On the person's computer Zeabur reads it from
@@ -632,7 +651,7 @@ mod tests {
                 namespace: namespace.map(str::to_owned),
                 ..zeabur_api::Settings::default()
             };
-            let app = TestApi::new(&cluster(&address, "u1"))
+            let app = TestApi::new(&cluster(&address))
                 .with_settings(settings)
                 .router();
             let (status, answer) = upload(&app, &[1; 10]).await;
@@ -654,66 +673,11 @@ mod tests {
             ..zeabur_api::Settings::default()
         };
         settings.builds.registry = Some("zot.zot.svc:5000".to_owned());
-        let app = TestApi::new(&cluster("zot.zot.svc:5000", "u1"))
+        let app = TestApi::new(&cluster("zot.zot.svc:5000"))
             .with_settings(settings)
             .router();
         let (status, answer) = upload(&app, &[1; 10]).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert!(heard(&registry).iter().any(|a| a.contains(TOKEN)));
-    }
-
-    #[tokio::test]
-    async fn a_newer_request_stops_the_old_upload_even_before_builder_answers() {
-        let cluster = cluster("zot.zot.svc:5000", "u1");
-        let app = plain_app(&cluster);
-        let changes = json!([{"op": "archiveDigest", "build": "site", "request": "u1",
-                              "digest": digest(b"first")}]);
-        let request = json!({"changes": changes});
-        let path = "/api/v1/projects/shop/plan";
-        let (status, planned) = send(&app, "POST", path, Some(&request)).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, answer) = plan_and_apply(
-            &app,
-            "shop",
-            json!([{"op": "uploadToken", "build": "site", "request": "u2"}]),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
-        let (status, answer) = send(&app, "POST", path, Some(&request)).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-        let body = apply_body(&changes, &planned);
-        let (status, answer) = send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-    }
-
-    /// Naming the pushed digest is a plan: the Build's `archive.digest` is patched, and a digest
-    /// of another form is refused.
-    #[tokio::test]
-    async fn the_digest_is_named_by_a_plan() {
-        let (address, _) = serve_registry().await;
-        let cluster = cluster(&address, "u1");
-        let app = app(&cluster, &address);
-        let digest = format!("sha256:{}", "a".repeat(64));
-        let (status, applied) = plan_and_apply(
-            &app,
-            "shop",
-            json!([{"op": "archiveDigest", "build": "site", "request": "u1", "digest": digest}]),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        assert!(
-            writes
-                .iter()
-                .any(|w| format!("{:?}", w.body).contains(&digest)),
-            "{writes:?}"
-        );
-        let (status, _) = plan_and_apply(
-            &app,
-            "shop",
-            json!([{"op": "archiveDigest", "build": "site", "request": "u1", "digest": "latest"}]),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }

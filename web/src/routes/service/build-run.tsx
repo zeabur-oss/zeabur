@@ -84,7 +84,7 @@ export function RunRecord({
   return (
     <>
       {run.phase === "Failed" || run.reason === "ModelKeyMissing" ? (
-        <FailedRun project={project} run={run} latest={newest ? build : undefined} />
+        <FailedRun project={project} run={run} build={build} newest={newest} />
       ) : null}
       <RunPhases project={project} run={run} build={build} newest={newest}>
         <Said run={run} />
@@ -122,14 +122,16 @@ function OutOfMemory() {
 function FailedRun({
   project,
   run,
-  latest,
+  build,
+  newest,
 }: {
   project: string
   run: BuildRun
-  /** Its build, while no newer run has been made. */
-  latest?: Build
+  build: Build
+  newest: boolean
 }) {
   const t = useT()
+  const latest = newest ? build : undefined
   const refused = refusedBy(run.plan)
   if (latest && refused) return <RefusedByProvider project={project} what={refused} />
   if (latest?.builder === "railpack" && run.reason === "PlanFailed")
@@ -141,12 +143,15 @@ function FailedRun({
       </div>
     )
   if (run.reason === "OutOfMemory") return <OutOfMemory />
+  return <p className="text-sm text-fail-strong">{t(failureKey(run, build))}</p>
+}
+
+/** The sentence for a failure that has no way out of its own. */
+function failureKey(run: BuildRun, build: Build) {
+  if (build.archive && run.reason === "SourceFailed" && !run.revision)
+    return "builds.reason.noFolder"
   const stop = planStop(run.plan)
-  return (
-    <p className="text-sm text-fail-strong">
-      {t(stop ? `builds.reason.stopped.${stop}` : reasonKey(run.reason))}
-    </p>
-  )
+  return stop ? (`builds.reason.stopped.${stop}` as const) : reasonKey(run.reason)
 }
 
 /** The builder's own words, when no step below shows them. */

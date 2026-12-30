@@ -5,7 +5,14 @@ import { toast } from "sonner"
 
 import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
-import { afterOf, fallback, next, type After, type Open } from "@/components/plan/shell"
+import {
+  afterOf,
+  fallback,
+  next,
+  type After,
+  type OnApplied,
+  type Open,
+} from "@/components/plan/shell"
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
 import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
@@ -95,7 +102,7 @@ function useOpenPlan(project: string, after: After) {
 /** Inside a service's Configure page, an edit waits in its draft instead; `direct` plans at once. */
 export function usePlanner(
   project: string,
-  onApplied?: () => void,
+  onApplied?: OnApplied,
   direct = false,
   hooks: PlanHooks = {},
 ) {
@@ -134,7 +141,7 @@ export const toastRefusal = (t: Translate, locale: Locale) => (error: unknown) =
 }
 
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */
-export function useDraftPlanner(project: string, onApplied?: () => void) {
+export function useDraftPlanner(project: string, onApplied?: OnApplied) {
   const t = useT()
   const { locale } = useI18n()
   const planner = usePlanner(project, onApplied)
@@ -151,7 +158,7 @@ export function useDraftPlanner(project: string, onApplied?: () => void) {
 export function usePlanStep(
   project: string,
   onDone: () => void,
-  onApplied?: () => void,
+  onApplied?: OnApplied,
   onFailed?: () => void,
 ) {
   const { open, setOpen, refusal, setRefusal, show, again } = useOpenPlan(project, {

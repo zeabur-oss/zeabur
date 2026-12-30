@@ -56,9 +56,9 @@ pub use built_service::{
 };
 pub use certificates::{CheckedCertificate, IssuerRead, own_secret_name};
 pub use change::{
-    AddDomainChange, BasicAuthUser, BuildMethod, BuildOptionsChange, CertificateChange,
-    CertificateSource, Change, ChangeReads, CommandUnprovenReason, ConnectionRef,
-    ContainerCapabilities, CopyS3KeysChange, DataEdit, DataKind, EgressLimitChange,
+    AddDomainChange, BasicAuthUser, BuildMethod, BuildOptionsChange, CachePolicy,
+    CertificateChange, CertificateSource, Change, ChangeReads, CommandUnprovenReason,
+    ConnectionRef, ContainerCapabilities, CopyS3KeysChange, DataEdit, DataKind, EgressLimitChange,
     EnvImportChange, ErrorPageHtml, FILLED_AT_APPLY, FieldConflict, FieldManager, FieldOwners,
     FileContent, Fill, GatewayParent, HttpOnlyReason, IpAllowChange, KeptReason, LabelVolumeChange,
     NameValue, NewObjectStorage, ObjectName, Plan, PlanClass, PlanRequest, PlannedObject,

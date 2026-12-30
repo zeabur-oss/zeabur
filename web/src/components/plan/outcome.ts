@@ -8,7 +8,7 @@ import * as zeabur from "@/api/zeabur"
 import { projectChanged, refreshProjects } from "@/api/queries"
 import { failureOf } from "@/components/plan/failure"
 import { markCreated } from "@/lib/created"
-import { fallback } from "@/components/plan/shell"
+import { fallback, type OnApplied } from "@/components/plan/shell"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import type { Locale, Translate } from "@/i18n"
@@ -28,7 +28,7 @@ interface Applying {
   /** Opens the plan dialog for the same change again; with `reviewed`, after the apply was
    * refused because the project moved on. */
   reopen: (ask: PlanAsk, reviewed?: Reviewed) => void
-  onApplied?: () => void
+  onApplied?: OnApplied
   hooks?: PlanHooks
 }
 
@@ -57,7 +57,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
   const undo = confirmed.undo?.(ending.applied)
   markCreated(ask.changes)
   readAgain(project, ask.changes)
-  confirmed.onApplied?.()
+  confirmed.onApplied?.(plan)
   if (ask.quiet) {
     if (id !== undefined) toast.dismiss(id)
     return

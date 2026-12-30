@@ -829,13 +829,11 @@ impl<'a> Planner<'a> {
                 container,
                 image,
             } => self.image(workload, container.as_deref(), image),
-            Change::Rebuild { build } => self.rebuild(build),
-            Change::UploadToken { build, request } => self.upload_token(build, request),
-            Change::ArchiveDigest {
+            Change::Rebuild {
                 build,
-                digest,
-                request,
-            } => self.archive_digest(build, digest, request),
+                cache_policy,
+            } => self.rebuild(build, *cache_policy),
+            Change::Upload { build } => self.upload(build),
             Change::BuildOptions(change) => self.build_options(change),
             Change::AutoUpdate { workload, update } => self.auto_update(workload, update),
             Change::SetServiceDisplayName {

@@ -87,6 +87,15 @@ impl RouteKind {
 }
 
 impl Plan {
+    /// The name of the `BuildRun` it creates.
+    #[must_use]
+    pub fn build_run(&self) -> Option<&str> {
+        self.objects
+            .iter()
+            .find(|o| o.target.kind == "BuildRun" && o.before.is_none())
+            .map(|o| o.target.name.as_str())
+    }
+
     /// The hostnames that no route of the project has any more after the plan. `ingresses` and
     /// `http_routes` are the project's, as they are before it.
     ///

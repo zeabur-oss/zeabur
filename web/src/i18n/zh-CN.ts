@@ -1049,9 +1049,6 @@ export const zhCN: Messages = {
   "builds.agent.runtimeVariables": "运行时变量",
   "builds.agent.tokens": "模型 token",
   "builds.agent.tokenCount": (input, output) => `输入 ${input}，输出 ${output}`,
-  "builds.agent.fresh": "每次构建都重新规划",
-  "builds.agent.freshHint":
-    "每次构建都会请 AI 重写 Dockerfile，并消耗 token。关闭时沿用已保存的 Dockerfile。",
   "builds.deploy": "部署最新镜像",
   "builds.denied": (resources) => `无权读取构建记录。请项目管理员授予 list ${resources} 权限。`,
   "builds.incomplete": "构建记录没有读全。打开“部署记录”并刷新，查看最近一次构建的结果。",
@@ -1067,6 +1064,9 @@ export const zhCN: Messages = {
   "builds.alsoPushes": "推送到同一个镜像仓库",
   "confirm.chooseBuild": (container, build) => `使用 ${build} 构建 ${container}。`,
   "builds.rebuild": "重新构建",
+  "builds.rebuildNoCache": "不使用缓存重新构建",
+  "builds.moreActions": "更多构建操作",
+  "builds.newDockerfile": "AI 也会重新写一份 Dockerfile，并消耗 token。",
   "builds.word.waitingUpload": "等待上传",
   "builds.waitingUpload": (service) => `上传文件夹或压缩包后，${service} 就会开始构建。`,
   "builds.sourceUpload": "上传的文件夹",
@@ -1194,6 +1194,7 @@ export const zhCN: Messages = {
   "builds.hideRawLog": "收起原始日志",
   "builds.reason.PlanFailed":
     "无法判断这个项目的构建方式。上传项目的源代码，或在项目中添加 Dockerfile。",
+  "builds.reason.noFolder": "15 分钟内没有收到文件夹。重新上传就会开始构建。",
   "builds.reason.SourceFailed": "无法获取源代码。确认仓库地址、分支和访问权限，然后重新构建。",
   "builds.reason.RegistryCredentialsMissing":
     "构建器无法登录镜像仓库。请集群管理员补上仓库的凭证。",
@@ -2948,10 +2949,11 @@ export const zhCN: Messages = {
     `Zeabur Builder 会用你上传的文件夹构建 ${service}，每次构建完成就会上线。`,
   "confirm.removeBuild": (service) =>
     `Zeabur Builder 会停止构建 ${service}，并删除这个服务的 Build。`,
-  "confirm.rebuild": (build) => `Zeabur Builder 会用分支最新的提交重新构建 ${build}。`,
+  "confirm.rebuild": (build) => `Zeabur Builder 会用最新的源代码重新构建 ${build}。`,
+  "confirm.rebuildNoCache": (build) =>
+    `Zeabur Builder 会用最新的源代码重新构建 ${build}。因为不使用缓存，所以会花更长时间。`,
   "confirm.buildOptions": (build) => `从下一次构建起，Zeabur Builder 用这些选项构建 ${build}。`,
-  "confirm.uploadToken": (build) => `Zeabur Builder 会让你在 15 分钟内上传文件夹到 ${build}。`,
-  "confirm.archiveDigest": (build) => `Zeabur Builder 会用你上传的文件夹构建 ${build}。`,
+  "confirm.upload": (build) => `Zeabur Builder 会构建你上传到 ${build} 的文件夹。`,
   "confirm.autoUpdateOn": (service) => `${service} 每次构建完成就会立即上线。`,
   "confirm.group": (service, group) => `${service} 会移到侧边栏的 ${group} 分组，不会重启。`,
   "confirm.ungroup": (service) => `${service} 会移出原来的分组，不会重启。`,
@@ -4461,12 +4463,10 @@ export const zhCN: Messages = {
   "upload.after":
     "应用后文件夹会立即上传，上传完成后开始第一次构建。上传完成前保持页面打开。要构建新版本，或上传中断时，从服务页面再上传一次。",
   "upload.keepOpen": "上传完成前保持页面打开。",
-  "upload.stage.token": "正在向 Zeabur Builder 获取上传许可…",
+  "upload.stage.starting": "正在准备上传…",
   "upload.stage.sending": (sent, total) => `正在上传 ${sent}／${total}`,
-  "upload.stage.naming": "正在开始构建…",
-  "upload.failed.token": "无法获取上传许可。",
+  "upload.failed.starting": "无法开始上传。",
   "upload.failed.sending": "无法上传文件夹。",
-  "upload.failed.naming": "文件夹已上传，但无法开始构建。",
   "upload.retry": "重试",
   "upload.sent": (build) => `已上传，${build} 正在构建。`,
   "upload.start": "上传",

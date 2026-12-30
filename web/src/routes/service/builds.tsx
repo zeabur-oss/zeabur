@@ -2,6 +2,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
+import DotsThreeIcon from "~icons/ph/dots-three"
 import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
@@ -13,7 +14,7 @@ import { useGitRepository } from "@/components/add/git-repository"
 import { CopyButton } from "@/components/bits"
 import { BuildsNotAllowed } from "@/components/builds-not-allowed"
 import { FormField } from "@/components/form-field"
-import { GateTip, useHereGate } from "@/components/gate"
+import { GatedMenuItem, GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { incompleteBuilds } from "@/components/refused"
 import { Entry } from "@/components/section"
@@ -39,6 +40,7 @@ import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/al
 import { buildMethods } from "@/model/git-service"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
+import { Menu, MenuContent, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
@@ -86,8 +88,12 @@ export function SourceSection({
   const { plan, dialog } = usePlanner(project, undefined, true)
   const { build, container } = built
   const waiting = build.awaitingUpload && !uploadBlocked(build)
-  const rebuild = () =>
-    plan({ title: t("title.rebuild", build.name), changes: [{ op: "rebuild", build: build.name }] })
+  const rebuild = (cachePolicy?: "Ignore") =>
+    void plan({
+      title: t("title.rebuild", build.name),
+      changes: [{ op: "rebuild", build: build.name, cachePolicy }],
+      notes: cachePolicy && build.builder === "agent" ? [t("builds.newDockerfile")] : undefined,
+    })
   const { branch, title, digest } = sourceOf(t, build)
   return (
     <section aria-label={several ? `${t("part.build")} ${container}` : t("part.build")}>
@@ -116,11 +122,31 @@ export function SourceSection({
                 <UploadAction project={project} build={build.name} primary={waiting} />
               ) : null}
               {waiting ? null : (
-                <GateTip gate={gate}>
-                  <Button variant="secondary" size="sm" onClick={rebuild}>
-                    {t("builds.rebuild")}
-                  </Button>
-                </GateTip>
+                <>
+                  <GateTip gate={gate}>
+                    <Button variant="secondary" size="sm" onClick={() => rebuild()}>
+                      {t("builds.rebuild")}
+                    </Button>
+                  </GateTip>
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t("builds.moreActions")}
+                        />
+                      }
+                    >
+                      <DotsThreeIcon aria-hidden="true" />
+                    </MenuTrigger>
+                    <MenuContent align="end">
+                      <GatedMenuItem gate={gate} onClick={() => rebuild("Ignore")}>
+                        {t("builds.rebuildNoCache")}
+                      </GatedMenuItem>
+                    </MenuContent>
+                  </Menu>
+                </>
               )}
             </span>
           }

@@ -9,8 +9,7 @@ import { Alert, AlertAction, AlertDescription } from "@zeabur-oss/design-system/
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 
-/** Where an upload to the Build is: asking for permission, sending, starting the build, or why
- * it stopped. */
+/** Where an upload to the Build is: waiting for a place, sending, or why it stopped. */
 export function UploadProgress({ project, build }: { project: string; build: string }) {
   const t = useT()
   const { locale } = useI18n()
@@ -38,15 +37,13 @@ export function UploadProgress({ project, build }: { project: string; build: str
   return (
     <div role="status" className="mt-2 flex max-w-prose flex-col gap-1.5">
       <p className="text-sm text-secondary">
-        {state.stage === "token"
-          ? t("upload.stage.token")
-          : state.stage === "sending"
-            ? t(
-                "upload.stage.sending",
-                formatSize(state.sent, locale),
-                formatSize(state.total, locale),
-              )
-            : t("upload.stage.naming")}
+        {state.stage === "starting"
+          ? t("upload.stage.starting")
+          : t(
+              "upload.stage.sending",
+              formatSize(state.sent, locale),
+              formatSize(state.total, locale),
+            )}
       </p>
       <Meter value={share} tone="ok" size="sm" />
       <p className="type-meta text-muted-foreground">{t("upload.keepOpen")}</p>

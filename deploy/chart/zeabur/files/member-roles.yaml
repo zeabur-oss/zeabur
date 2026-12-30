@@ -279,12 +279,15 @@ zeabur-project-builds-read:
     resources: [builds, buildruns]
     verbs: [get, list, watch]
 
-# Zeabur Builder: deploy a service from Git (create the Build), build again and tell Keel of new
-# images (both patch it), and remove it with its service.
+# Zeabur Builder: deploy a service from Git (create the Build), tell Keel of new images (patch it)
+# and remove it with its service. Build again or upload a folder (create a BuildRun).
 zeabur-project-builds-write:
   - apiGroups: [builder.zeabur.com]
     resources: [builds]
     verbs: [create, patch, delete]
+  - apiGroups: [builder.zeabur.com]
+    resources: [buildruns]
+    verbs: [create]
 
 # The build registry, for zeaburctl up from a Developer's computer: a port-forward to a registry
 # pod, as kubectl port-forward does. Zeabur binds it only in the registry's namespace, for a holder

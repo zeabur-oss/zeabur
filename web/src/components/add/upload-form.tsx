@@ -1,5 +1,4 @@
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useState } from "react"
 
 import {
   BuiltAsked,
@@ -22,7 +21,8 @@ import {
   uploadProblems,
   type UploadService,
 } from "@/model/upload-service"
-import { newRequest, startUpload } from "@/model/upload"
+import { createdRun } from "@/model/builds"
+import { startUpload } from "@/model/upload"
 
 /** "Upload a folder": Zeabur Builder's Build and the service that runs what it builds; the folder
  * goes up once they are applied (model/upload.ts). */
@@ -31,7 +31,6 @@ export function UploadForm({ project }: { project: string }) {
   const navigate = useNavigate()
   const router = useRouter()
   const folder = useFolder()
-  const [request] = useState(newRequest)
   const ready = folder.state.phase === "ready" ? folder.state : undefined
   const fields = useBuiltFields<UploadService>(project, newUploadService)
   const built = builtForm(fields, ready?.name.toLowerCase() ?? "", {
@@ -49,13 +48,15 @@ export function UploadForm({ project }: { project: string }) {
   const deployment = useDeploy(
     project,
     () => void navigate(place(name)),
-    () => {
-      if (ready) void startUpload({ project, build: name, blob: ready.packed.blob, request, t })
+    (plan) => {
+      if (!ready) return
+      const run = createdRun(plan)
+      void startUpload({ project, build: name, blob: ready.packed.blob, run, t })
     },
   )
   const ask = () => ({
     title: t("add.planUpload", name),
-    changes: [createUploadService(built.resolved, request)],
+    changes: [createUploadService(built.resolved)],
     view: router.buildLocation(place(name)).href,
   })
 

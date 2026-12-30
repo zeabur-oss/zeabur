@@ -217,8 +217,7 @@ mod tests {
         | Change::RestartRoot { .. }
         | Change::Rollback { .. }
         | Change::Rebuild { .. }
-        | Change::UploadToken { .. }
-        | Change::ArchiveDigest { .. }
+        | Change::Upload { .. }
         | Change::Edit { .. }
         | Change::Create { .. }
         | Change::CreateBuiltService(_)

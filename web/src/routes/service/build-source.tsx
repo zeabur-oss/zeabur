@@ -21,7 +21,7 @@ import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { usePlanStep } from "@/components/plan/planner"
 import { SettingRow } from "@/components/setting-rows"
 import { useT } from "@/i18n"
-import { branchOf, sourceContainer, type Build } from "@/model/builds"
+import { branchOf, createdRun, sourceContainer, type Build } from "@/model/builds"
 import {
   gitSourceChange,
   gitSourceOf,
@@ -31,7 +31,7 @@ import {
   type GitSource,
 } from "@/model/git-service"
 import type { Service } from "@/model/service"
-import { newRequest, startUpload } from "@/model/upload"
+import { startUpload } from "@/model/upload"
 import { folderMethod, uploadSourceChange } from "@/model/upload-service"
 import { RepositoryName, UploadAction } from "@/routes/service/builds"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -325,15 +325,15 @@ function UploadSource({
 }) {
   const t = useT()
   const folder = useFolder()
-  const [request] = useState(newRequest)
   const [tried, setTried] = useState(false)
   const ready = folder.state.phase === "ready" ? folder.state : undefined
   const [chosen, setChosen] = useState<BuildMethod>()
   const method = chosen ?? folderMethod(build, (path) => ready?.dockerfiles?.has(path) ?? false)
   const aiMissing = useAiMissing(project, method).blocked
-  const planner = usePlanStep(project, onClose, () => {
-    if (ready)
-      void startUpload({ project, build: service.name, blob: ready.packed.blob, request, t })
+  const planner = usePlanStep(project, onClose, (plan) => {
+    if (!ready) return
+    const run = createdRun(plan)
+    void startUpload({ project, build: service.name, blob: ready.packed.blob, run, t })
   })
   const review = () => {
     setTried(true)
@@ -344,7 +344,6 @@ function UploadSource({
         uploadSourceChange(build, {
           workload: { kind: service.kind, name: service.name },
           container: sourceContainer(service, build),
-          request,
           method,
         }),
       ],

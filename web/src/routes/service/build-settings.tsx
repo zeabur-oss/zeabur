@@ -17,7 +17,7 @@ import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
 import { ChooseSource, SourceRow } from "@/routes/service/choose-source"
-import { BuildSwitches } from "@/routes/service/build-switches"
+import { AutoDeploy } from "@/routes/service/auto-deploy"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
@@ -75,7 +75,7 @@ export function BuildRows({
         {builds.map((build) => (
           <Fragment key={build.name}>
             <BuildOptionsRow project={project} build={build} name={name(build)} />
-            <BuildSwitches
+            <AutoDeploy
               service={service}
               build={build}
               name={name(build)}
