@@ -21,8 +21,8 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::status::FIELD_VALUE_INVALID;
 use zeabur_model::{Status, StatusCause};
+use zeabur_plan::Write;
 use zeabur_plan::members::{AppKind, MemberChange};
-use zeabur_plan::{FILLED_AT_APPLY, Write};
 
 use super::directory::{IdentityKind, Named, Read, read, read_error, setup_links};
 use super::handlers::not_installed;
@@ -40,6 +40,11 @@ const KUBECTL: &str = "kubectl";
 const CLUSTER: &str = "kubernetes";
 const KIND: IdentityKind = IdentityKind::OAuthClient;
 const SECRET_HASH: &str = "/spec/secretHash";
+
+/// The hash a plan writes until the apply makes the secret. The CRD of `OAuthClient` accepts only a
+/// hash, and the plan's dry run sends this one. No known secret has it.
+const HASH_AT_APPLY: &str =
+    "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 /// The random bytes at the end of a client ID.
 const ID_BYTES: usize = 4;
 
@@ -251,7 +256,7 @@ pub(crate) async fn compute(
                 .ok_or_else(|| bad("The change connects no app."))?;
             let body = to_json(&client)?;
             let target = identity_target(KIND, namespace, &client_id);
-            Some(ClusterWrite::create(target, body.clone(), &body))
+            Some(ClusterWrite::create(target, body))
         }
         MemberChange::EditApp { client_id, .. } => {
             edit(&existing(cluster, namespace, client_id).await?, change)?
@@ -261,18 +266,13 @@ pub(crate) async fn compute(
             if client.spec.kind == ClientType::Public {
                 return Err(bad(format!("The app {client_id} has no secret.")));
             }
-            let mut after = client.clone();
-            after.spec.secret_hash = Some(FILLED_AT_APPLY.to_owned());
-            let replace = json!({"op": "add", "path": SECRET_HASH, "value": FILLED_AT_APPLY});
-            Some(patch(&client, vec![replace], &after))
+            let replace = json!({"op": "add", "path": SECRET_HASH, "value": HASH_AT_APPLY});
+            Some(patch(&client, vec![replace]))
         }
         MemberChange::DisconnectApp { client_id } => {
             let client = existing(cluster, namespace, client_id).await?;
             let target = identity_target(KIND, namespace, client_id);
-            Some(ClusterWrite {
-                before_yaml: crate::writes::yaml(&plain(hidden(&client))),
-                ..ClusterWrite::delete(target, client.metadata.uid.clone(), None)
-            })
+            Some(ClusterWrite::delete(target, client.metadata.uid, None))
         }
         MemberChange::Invite { .. }
         | MemberChange::Access { .. }
@@ -301,25 +301,12 @@ async fn existing(
         })
 }
 
-/// `client` as a plan shows it, without the hash of its secret.
-fn hidden(client: &OAuthClient) -> OAuthClient {
-    let mut shown = client.clone();
-    if let Some(hash) = &mut shown.spec.secret_hash {
-        zeabur_graph::manifest::HIDDEN.clone_into(hash);
-    }
-    shown
-}
-
-/// A patch of `client` as read, shown as it was and as `after`.
+/// A patch of `client` as read.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn patch(
-    client: &OAuthClient,
-    operations: Vec<serde_json::Value>,
-    after: &OAuthClient,
-) -> ClusterWrite {
+fn patch(client: &OAuthClient, operations: Vec<serde_json::Value>) -> ClusterWrite {
     let meta = &client.metadata;
     let read =
         json!({"op": "test", "path": "/metadata/resourceVersion", "value": meta.resource_version});
@@ -330,8 +317,6 @@ fn patch(
             meta.uid.as_deref(),
             std::iter::once(read).chain(operations).collect(),
         ),
-        Some(&plain(hidden(client))),
-        Some(&plain(after)),
     )
 }
 
@@ -348,7 +333,6 @@ fn edit(client: &OAuthClient, change: &MemberChange) -> Result<Option<ClusterWri
         return Ok(None);
     };
     let held = &client.spec;
-    let mut after = hidden(client);
     let mut operations = Vec::new();
     let mut set = |field: &str, value: Option<_>| {
         let path = format!("/spec/{field}");
@@ -362,7 +346,6 @@ fn edit(client: &OAuthClient, change: &MemberChange) -> Result<Option<ClusterWri
     let shown = held.display_name.as_deref();
     if name != shown.unwrap_or_else(|| client.name()) {
         check_name(name)?;
-        after.spec.display_name = Some(name.to_owned());
         set("displayName", Some(plain(name)));
     }
     if *addresses != held.redirect_uris {
@@ -371,14 +354,12 @@ fn edit(client: &OAuthClient, change: &MemberChange) -> Result<Option<ClusterWri
             return Err(bad("This app signs in with a code and uses no address."));
         }
         check_addresses(addresses, &held.redirect_uris)?;
-        after.spec.redirect_uris.clone_from(addresses);
         set("redirectUris", Some(plain(addresses)));
     }
     let home_url = home_url.as_deref();
     if home_url != held.home_url.as_deref() {
         check_home_url(home_url)?;
-        after.spec.home_url = home_url.map(as_a_browser_writes);
-        set("homeUrl", after.spec.home_url.as_ref().map(plain));
+        set("homeUrl", home_url.map(as_a_browser_writes).map(plain));
     }
     if *cluster_access != held.audiences.iter().any(|a| a == CLUSTER) {
         if held.audiences.iter().any(|a| a != CLUSTER) {
@@ -389,10 +370,9 @@ fn edit(client: &OAuthClient, change: &MemberChange) -> Result<Option<ClusterWri
                 "apps.otherAudiences",
             ));
         }
-        after.spec.audiences = audiences(*cluster_access);
-        set("audiences", Some(plain(&after.spec.audiences)));
+        set("audiences", Some(plain(audiences(*cluster_access))));
     }
-    Ok((!operations.is_empty()).then(|| patch(client, operations, &after)))
+    Ok((!operations.is_empty()).then(|| patch(client, operations)))
 }
 
 fn audiences(cluster_access: bool) -> Vec<String> {
@@ -430,7 +410,7 @@ fn new_client(namespace: &str, client_id: &str, change: &MemberChange) -> Option
             grant_types: None,
             redirect_uris: addresses.clone(),
             audiences: audiences(*cluster_access),
-            secret_hash: (*kind == AppKind::Server).then(|| FILLED_AT_APPLY.to_owned()),
+            secret_hash: (*kind == AppKind::Server).then(|| HASH_AT_APPLY.to_owned()),
             id_token_signing_alg: None,
             home_url: home_url.as_deref().map(as_a_browser_writes),
         },
@@ -566,7 +546,7 @@ pub(crate) fn makes(namespace: &str, change: &MemberChange, write: &ClusterWrite
         return false;
     }
     match (change, &write.write) {
-        (MemberChange::ConnectApp { name, .. }, Write::Create { body }) => {
+        (MemberChange::ConnectApp { name, .. }, Write::Create { body, .. }) => {
             is_id_of(&target.name, name)
                 && new_client(namespace, &target.name, change)
                     .is_some_and(|client| plain(client) == *body)
@@ -638,7 +618,7 @@ pub(crate) fn fill(
     let secret = random::<SECRET_BYTES>()?;
     let hash = token_hash(secret.as_bytes());
     match &mut write.write {
-        Write::Create { body } => {
+        Write::Create { body, .. } => {
             let mut client = OAuthClient::deserialize(&*body)
                 .map_err(|e| bad(format!("The app does not read: {e}.")))?;
             client.spec.secret_hash = Some(hash);

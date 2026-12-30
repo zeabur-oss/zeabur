@@ -7,7 +7,7 @@
 //! moved past, a domain another project serves.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -80,7 +80,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn velero(dynamic: Vec<DynamicObject>) -> MemoryCluster {
+    pub(crate) fn velero(dynamic: Vec<DynamicObject>) -> MemoryCluster {
         velero_in("velero", dynamic)
     }
 
@@ -141,7 +141,7 @@ mod tests {
             .flatten()
     }
 
-    fn location() -> DynamicObject {
+    pub(crate) fn location() -> DynamicObject {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "BackupStorageLocation",
             "metadata": {"name": "default", "namespace": "velero", "resourceVersion": "3"},
@@ -152,7 +152,7 @@ mod tests {
         }))
     }
 
-    fn schedule() -> DynamicObject {
+    pub(crate) fn schedule() -> DynamicObject {
         object(json!({
             "apiVersion": "velero.io/v1", "kind": "Schedule",
             "metadata": {"name": "zeabur", "namespace": "velero", "resourceVersion": "8",
@@ -648,8 +648,7 @@ mod tests {
         });
         let app = app(&cluster);
         let pause = json!({"op": "pause", "paused": true});
-        let (_, planned) = plan(&app, &pause).await;
-        let (status, problem) = apply(&app, &pause, &planned).await;
+        let (status, problem) = plan(&app, &pause).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],

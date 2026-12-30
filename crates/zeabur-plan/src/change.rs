@@ -1733,19 +1733,23 @@ impl FieldManager {
 /// How a planned write changes its object: a new object is created whole, an existing one is
 /// patched or deleted.
 ///
-/// Creations and patches go as the field manager `zeabur`, unless a create or
-/// an apply names another.
+/// Creations and patches go as the field manager `zeabur`, unless a create or an apply names
+/// another. The review tries this write and the apply sends it, unchanged but for its [`Fill`]s.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", schema(as = PlannedWrite))]
 pub enum Write {
-    /// A new object, created with `POST`; it fails if one of that name exists by then.
+    /// A new object; it fails if one of that name exists by then.
     #[serde(rename_all = "camelCase")]
     Create {
         /// The object, `apiVersion`, `kind` and `metadata` included.
         #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
         body: RawObject,
+        /// The manager that applies the object again later, and so owns its fields from the
+        /// start; `zeabur` creates every other one with a `POST`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        field_manager: Option<FieldManager>,
     },
     /// An RFC 6902 JSON Patch of the object with this `uid`, made with [`Write::patch`]. Its
     /// first operation tests `metadata.generation` (or, for an object without one,
@@ -1787,14 +1791,15 @@ pub enum Write {
     },
     /// A server-side apply of an object that exists, as `field_manager`. A field another manager
     /// owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
-    /// `take` lists it: then the apply is forced, and the apply checks first that every conflict is
-    /// listed with the value the plan showed.
+    /// `take` lists it: then the apply is forced, and its body names the `resourceVersion` of the
+    /// object as read, so it takes nothing the plan did not show.
     ///
     /// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
     #[serde(rename_all = "camelCase")]
     Apply {
         /// The `metadata.uid` of the object as read; absent when an earlier write of the plan
-        /// makes the object.
+        /// makes the object, or for the ServiceAccount [`crate::DEFAULT_ACCOUNT`], which
+        /// Kubernetes makes in each new namespace.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uid: Option<String>,
         /// The object, `apiVersion`, `kind` and `metadata` included.
@@ -1881,6 +1886,9 @@ pub struct PlannedObject {
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub raw_before: Option<RawObject>,
+    /// The write needs an earlier one made first, so the plan could not dry-run it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<Fill>,
@@ -2085,6 +2093,23 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
+    /// A creation of `body`. A template's object is created as `zeabur-catalog`, whose applies
+    /// upgrade it.
+    #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    pub fn create(body: Value) -> Self {
+        let field_manager = crate::json::meta_of(&body)
+            .is_ok_and(|meta| crate::owned::of_template(&meta))
+            .then_some(FieldManager::Catalog);
+        Self::Create {
+            body,
+            field_manager,
+        }
+    }
+
     /// A JSON Patch of the object that was read with `uid`. An object read without one gets an
     /// empty `uid`, which no object has, so the patch is refused.
     #[must_use]
@@ -2109,7 +2134,9 @@ impl Write {
         const MAPS: [&str; 2] = ["stringData", "data"];
         let mut keys = BTreeSet::new();
         match self {
-            Self::Create { body } | Self::MergePatch { body, .. } | Self::Apply { body, .. } => {
+            Self::Create { body, .. }
+            | Self::MergePatch { body, .. }
+            | Self::Apply { body, .. } => {
                 for map in MAPS.iter().filter_map(|m| body.get(*m)?.as_object()) {
                     keys.extend(map.keys().cloned());
                 }
@@ -2158,9 +2185,9 @@ impl Write {
         values: impl IntoIterator<Item = (String, String)>,
     ) -> Option<()> {
         let map = match self {
-            Self::Create { body } | Self::MergePatch { body, .. } | Self::Apply { body, .. } => {
-                body.get_mut("stringData")?.as_object_mut()?
-            }
+            Self::Create { body, .. }
+            | Self::MergePatch { body, .. }
+            | Self::Apply { body, .. } => body.get_mut("stringData")?.as_object_mut()?,
             Self::Patch { operations, .. } => operations
                 .iter_mut()
                 .find(|op| op["op"] == "add" && op["path"] == "/stringData")?

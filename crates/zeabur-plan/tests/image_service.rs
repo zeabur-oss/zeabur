@@ -103,7 +103,7 @@ mod tests {
             .iter()
             .find(|o| o.target.kind == kind)
             .map(|o| match &o.write {
-                Write::Create { body } => body.clone(),
+                Write::Create { body, .. } => body.clone(),
                 Write::Patch { .. }
                 | Write::MergePatch { .. }
                 | Write::Apply { .. }

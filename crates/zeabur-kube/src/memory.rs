@@ -1055,6 +1055,11 @@ impl MemoryCluster {
         };
         let count = {
             let mut state = self.lock()?;
+            // The right to create is checked before the name is made.
+            let what = format!("{}/{prefix}", request.target.kind);
+            if state.forbidden_writes.contains(&what) {
+                return Err(forbidden(&what));
+            }
             state.generated_names = state.generated_names.saturating_add(1);
             state.generated_names
         };

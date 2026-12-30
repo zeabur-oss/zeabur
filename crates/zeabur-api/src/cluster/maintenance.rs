@@ -433,7 +433,7 @@ pub(crate) async fn plan(
         NodeAction::Uncordon => (Vec::new(), Vec::new()),
     };
     let target = node_target(&name);
-    let writes = match request.action {
+    let mut writes = match request.action {
         NodeAction::Remove => vec![ClusterWrite::delete(
             target,
             node.metadata.uid.clone(),
@@ -443,12 +443,13 @@ pub(crate) async fn plan(
             unschedulable_patch(&node, request.action == NodeAction::Cordon)
                 .map(|operations| {
                     let write = Write::patch(node.metadata.uid.as_deref(), operations);
-                    ClusterWrite::new(target, write, None, None)
+                    ClusterWrite::new(target, write)
                 })
                 .into_iter()
                 .collect()
         }
     };
+    writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(MaintenancePlan {
         writes,
         cordoned: is_cordoned(&node),

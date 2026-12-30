@@ -1,7 +1,7 @@
 //! Members, kept in Zeabur Identity's custom resources.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use axum::Router;
@@ -74,7 +74,7 @@ mod tests {
         )
     }
 
-    fn signed_in(username: &str) -> MemoryCluster {
+    pub(crate) fn signed_in(username: &str) -> MemoryCluster {
         let served = [
             "users:User",
             "credentials:Credential",
@@ -149,7 +149,7 @@ mod tests {
         })
     }
 
-    fn settings() -> Settings {
+    pub(crate) fn settings() -> Settings {
         Settings {
             identity: IdentitySettings {
                 issuer: Some("https://id.example.com/".to_owned()),
@@ -1250,7 +1250,8 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert_eq!(writes(&cluster).len(), 0);
+        assert_eq!(body["failed"]["object"]["kind"], "User", "{body}");
+        assert!(!writes(&cluster).contains(&"patch User/bob".to_owned()));
     }
 
     #[tokio::test]

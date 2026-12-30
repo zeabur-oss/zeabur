@@ -15,7 +15,6 @@ use zeabur_core::isolation::{STORE_FENCES, StoreFence, store_policy};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
-use zeabur_plan::Write;
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -61,7 +60,7 @@ fn planned(state: &AppState, name: &str) -> Result<(StoreFence, ClusterWrite), A
         fence.namespace,
         fence.policy,
     );
-    Ok((fence, ClusterWrite::create(target, body.clone(), &body)))
+    Ok((fence, ClusterWrite::create(target, body)))
 }
 
 /// Works out the policy that admits to a store only its own components and Zeabur, for a person
@@ -74,13 +73,13 @@ fn planned(state: &AppState, name: &str) -> Result<(StoreFence, ClusterWrite), A
               Problems<404>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
-    Person(_): Person,
+    Person(cluster): Person,
     Path(name): Path<String>,
 ) -> Result<Json<StoreFencePlan>, ApiError> {
     let (_, write) = planned(&state, &name)?;
-    Ok(Json(StoreFencePlan {
-        writes: vec![write],
-    }))
+    let mut writes = vec![write];
+    writes::review(cluster.as_ref(), &mut writes).await?;
+    Ok(Json(StoreFencePlan { writes }))
 }
 
 /// Creates the policy a plan returned, as you.
@@ -107,9 +106,7 @@ pub(crate) async fn apply(
         {
             return Some("the write targets another object");
         }
-        (!matches!((&write.write, &expected.write),
-            (Write::Create { body }, Write::Create { body: wanted }) if body == wanted))
-        .then_some("the policy is not the one Zeabur plans")
+        (write.write != expected.write).then_some("the policy is not the one Zeabur plans")
     })?;
     writes::apply(&state, &cluster, apply.writes).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)

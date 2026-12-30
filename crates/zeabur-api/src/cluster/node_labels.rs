@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::dns::is_dns_subdomain;
 use zeabur_plan::Write;
-use zeabur_plan::json::{apply_patch, pointer};
+use zeabur_plan::json::pointer;
 
 use super::maintenance::{find_node, node_target};
 use crate::error::{ApiError, Problems};
@@ -178,16 +178,12 @@ pub(crate) async fn plan(
     if operations.is_empty() {
         return Ok(Json(NodeLabelsPlan { writes: Vec::new() }));
     }
-    let before = json!(node);
-    let after = apply_patch(&before, &operations).ok();
-    Ok(Json(NodeLabelsPlan {
-        writes: vec![ClusterWrite::new(
-            node_target(&name),
-            Write::patch(node.metadata.uid.as_deref(), operations),
-            Some(&before),
-            after.as_ref(),
-        )],
-    }))
+    let mut writes = vec![ClusterWrite::new(
+        node_target(&name),
+        Write::patch(node.metadata.uid.as_deref(), operations),
+    )];
+    writes::review(cluster.as_ref(), &mut writes).await?;
+    Ok(Json(NodeLabelsPlan { writes }))
 }
 
 /// Sends the write of a plan.
@@ -262,7 +258,9 @@ mod tests {
             Some(&node),
             &change(&[("disk", "ssd"), ("a.io/b", "")], &["old", "gone"]),
         );
-        let after = apply_patch(&json!({"metadata": {"labels": node}}), &operations).unwrap();
+        let after =
+            zeabur_plan::json::apply_patch(&json!({"metadata": {"labels": node}}), &operations)
+                .unwrap();
         assert_eq!(
             after["metadata"]["labels"],
             json!({"kubernetes.io/hostname": "vps-1", "disk": "ssd", "a.io/b": "", "rack": "7"})

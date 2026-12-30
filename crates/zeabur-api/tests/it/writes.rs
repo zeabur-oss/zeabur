@@ -444,8 +444,7 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(applied["applied"][0]["resourceVersion"], "42");
-        let (writes, dry_runs) = cluster.inspect(|s| (s.writes.clone(), s.dry_runs)).unwrap();
-        assert_eq!(dry_runs, 2, "the plan and the apply each dry-run the write");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         assert_eq!(writes.len(), 1);
         let WriteBody::JsonPatch(operations) = &writes[0].body else {
             panic!("an env change is a JSON Patch");
@@ -1557,11 +1556,7 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        let (writes, dry_runs) = cluster.inspect(|s| (s.writes.clone(), s.dry_runs)).unwrap();
-        assert_eq!(
-            dry_runs, 4,
-            "the creation and the deletion are each dry-run at their plan and their apply"
-        );
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let WriteBody::Delete(preconditions) = &writes[1].body else {
             panic!("an undo of a creation is a deletion: {writes:?}");
         };

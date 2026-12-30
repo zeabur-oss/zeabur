@@ -1226,7 +1226,7 @@ mod tests {
             .objects
             .into_iter()
             .map(|o| {
-                let zeabur_plan::Write::Create { body } = o.write else {
+                let zeabur_plan::Write::Create { body, .. } = o.write else {
                     panic!("not a create: {:?}", o.target);
                 };
                 (key(&body), body)

@@ -146,13 +146,8 @@ function Expiry({ left }: { left: number | undefined }) {
 }
 
 /** What `write` does to its object, as a plan line says it. */
-export function writeAction({
-  write,
-  beforeYaml,
-}: Schemas.ClusterWrite): "create" | "patch" | "delete" {
-  if (write.type === "delete") return "delete"
-  if (write.type === "create" || (write.type === "apply" && !beforeYaml)) return "create"
-  return "patch"
+export function writeAction({ write }: Schemas.ClusterWrite): "create" | "patch" | "delete" {
+  return write.type === "create" || write.type === "delete" ? write.type : "patch"
 }
 
 /** `writes` without a change to an object the plan itself adds: to a reader the two are one. */
@@ -224,7 +219,9 @@ export function PlanDiffs({
             <WriteSection
               key={`${write.write.type}/${write.target.namespace}/${write.target.kind}/${write.target.name}`}
               label={`${write.target.kind}/${write.target.name}`}
-              meta={write.target.namespace ?? ""}
+              meta={[write.target.namespace, write.waits && t("trace.hop.unknown")]
+                .filter(Boolean)
+                .join(t("common.sep"))}
             >
               <YamlDiff before={write.beforeYaml ?? ""} after={write.afterYaml ?? ""} />
             </WriteSection>

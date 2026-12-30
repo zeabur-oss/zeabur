@@ -34,7 +34,7 @@ export function plannedObjects(writes: Schemas.PlannedObject[]) {
         o.beforeYaml === o.afterYaml &&
         writes.some(
           (first) =>
-            first.write.type === "apply" &&
+            (first.write.type === "apply" || first.write.type === "create") &&
             first.write.fieldManager === "zeabur-catalog" &&
             first.target.apiVersion === o.target.apiVersion &&
             first.target.kind === o.target.kind &&
@@ -78,6 +78,9 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
           )}
           {object.write.type === "delete" ? (
             <span className="type-meta text-muted-foreground">{t("plan.delete")}</span>
+          ) : null}
+          {object.waits ? (
+            <span className="type-meta text-muted-foreground">{t("trace.hop.unknown")}</span>
           ) : null}
         </header>
       ) : null}

@@ -123,7 +123,7 @@ pub(super) fn fill(
         return Err(invalid());
     }
     let slot = match write {
-        Write::Create { body } => body.pointer_mut("/data/file"),
+        Write::Create { body, .. } => body.pointer_mut("/data/file"),
         Write::Patch { operations, .. } => operations
             .iter_mut()
             .find(|op| op["op"] == "add" && op["path"] == "/data/file")

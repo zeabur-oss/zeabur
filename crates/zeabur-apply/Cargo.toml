@@ -13,7 +13,6 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-zeabur-catalog.workspace = true
 zeabur-core.workspace = true
 zeabur-graph.workspace = true
 zeabur-kube.workspace = true

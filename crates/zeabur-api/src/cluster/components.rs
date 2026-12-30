@@ -1394,8 +1394,8 @@ pub(super) async fn component_settings(
         .ok_or_else(unknown)?;
     let place = write.place.as_ref().ok_or_else(unknown)?;
     let at = target(&place.resource, place.namespace.as_deref(), &place.name);
-    let before = read(cluster, &at).await?.map(|object| json!(object));
-    let after = json!(write.object);
+    let body = json!(write.object);
+    let field_manager = zeabur_plan::FieldManager::Settings;
     Ok(Some(ClusterWrite::new(
         WriteTarget {
             api_version: at.api_version,
@@ -1404,14 +1404,19 @@ pub(super) async fn component_settings(
             namespace: at.namespace,
             name: at.name,
         },
-        zeabur_plan::Write::Apply {
-            uid: write.object.metadata.uid.clone(),
-            body: after.clone(),
-            field_manager: zeabur_plan::FieldManager::Settings,
-            take: Vec::new(),
+        match write.object.metadata.uid.clone() {
+            // Settings someone made since the plan are not overwritten.
+            None => zeabur_plan::Write::Create {
+                body,
+                field_manager: Some(field_manager),
+            },
+            uid => zeabur_plan::Write::Apply {
+                uid,
+                body,
+                field_manager,
+                take: Vec::new(),
+            },
         },
-        before.as_ref(),
-        Some(&after),
     )))
 }
 
@@ -2245,11 +2250,6 @@ async fn apply_step(
         })
         .collect::<Vec<_>>();
     let at = stopped.written.len();
-    let Some(sent) = steps.get(at).map(|step| step.request.body.clone()) else {
-        return Err(ApiError::from(
-            to_zeabur(stopped.error).into_problem("a write"),
-        ));
-    };
     let mut problem = zeabur_apply::problem(
         cluster,
         &steps,
@@ -2257,7 +2257,6 @@ async fn apply_step(
             applied: written(writes, &stopped.written),
             step: at,
             dry_run: stopped.dry_run,
-            sent,
             error: to_zeabur(stopped.error),
         },
     )

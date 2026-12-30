@@ -38,7 +38,7 @@ use crate::error::{ApiError, Problems, list_read, read_problem, review_refusal};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::page::Lang;
-use crate::writes::{ClusterWrite, WriteTarget};
+use crate::writes::{ClusterWrite, WriteTarget, yaml};
 
 const PREFIX: &str = "zeabur-ai-builder-";
 const REVISION: &str = "zeabur.com/ai-builder-revision";
@@ -977,16 +977,18 @@ fn builder_write(
         } else {
             json!({"op":"add","path":zeabur_plan::json::pointer(&["metadata","annotations",REVISION]),"value":revision})
         });
-        Some(ClusterWrite::new(
-            target,
-            patch(&builder.metadata, ops),
-            Some(&shown(before)),
-            Some(&shown(desired)),
-        ))
+        Some(ClusterWrite {
+            before_yaml: yaml(&shown(before)),
+            after_yaml: yaml(&shown(desired)),
+            ..ClusterWrite::new(target, patch(&builder.metadata, ops))
+        })
     } else {
         let body = json!({"apiVersion":target.api_version,"kind":target.kind,"metadata":{"name":AGENT,"annotations":{REVISION:revision}},
             "spec":{"type":AGENT,"frontend":{"type":"dockerfile.v0"},"agent":{"model":desired}}});
-        Some(ClusterWrite::create(target, body.clone(), &body))
+        Some(ClusterWrite {
+            after_yaml: yaml(&body),
+            ..ClusterWrite::create(target, body)
+        })
     }
 }
 
@@ -1010,7 +1012,10 @@ fn stage(project: &str, name: &str) -> ClusterWrite {
     let target = WriteTarget::of(&ResourceRef::of::<Secret>(), project, name);
     let body = json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":name,"namespace":project,
         "labels":{LABEL:"true"}},"immutable":true,"stringData":{"api-key":FILLED_AT_APPLY}});
-    ClusterWrite::create(target, body.clone(), &body)
+    ClusterWrite {
+        after_yaml: yaml(&body),
+        ..ClusterWrite::create(target, body)
+    }
 }
 
 async fn affected(

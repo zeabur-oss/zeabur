@@ -277,8 +277,12 @@ pub fn made_for(meta: &ObjectMeta, uid: Option<&str>, label: Option<(&str, &str)
 
 /// Whether Zeabur made the object of `meta` for service `name`, or a template's install made it.
 fn labelled(meta: &ObjectMeta, name: &str) -> bool {
-    made_for(meta, None, Some((LABEL_SERVICE, name)))
-        || label(meta.labels.as_ref(), TEMPLATE_LABEL).is_some()
+    made_for(meta, None, Some((LABEL_SERVICE, name))) || of_template(meta)
+}
+
+/// Whether the object of `meta` is one of a Zeabur Catalog template.
+pub(crate) fn of_template(meta: &ObjectMeta) -> bool {
+    label(meta.labels.as_ref(), TEMPLATE_LABEL).is_some()
 }
 
 /// The objects `snapshot` (and `http_routes`) offers to delete with `workload`.

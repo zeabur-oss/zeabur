@@ -82,7 +82,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn destination() -> Value {
+    pub(crate) fn destination() -> Value {
         json!({"op": "save", "name": "r2", "endpoint": "https://r2.example.com/",
             "bucket": "backups", "region": "auto", "prefix": "/prod/",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY})

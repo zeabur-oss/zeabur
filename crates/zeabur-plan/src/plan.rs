@@ -17,6 +17,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
+use k8s_openapi::api::core::v1::ServiceAccount;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
@@ -30,11 +31,12 @@ use zeabur_model::{
 
 use crate::certificates::{CheckedCertificate, IssuerRead};
 use crate::change::{
-    Change, Fill, Plan, PlanClass, PlanRequest, PlannedObject, Target, Warning, Write,
+    Change, FieldManager, Fill, Plan, PlanClass, PlanRequest, PlannedObject, Target, Warning, Write,
 };
 use crate::checks::ResourceRef;
 use crate::create::ServedKind;
 use crate::json::{add, apply_patch, meta_of, pointer, remove, replace, test};
+use crate::project::DEFAULT_ACCOUNT;
 use crate::releases::Release;
 use crate::resume::ResumedObject;
 use crate::rules::{diff, managed_code};
@@ -1180,8 +1182,18 @@ impl<'a> Planner<'a> {
                 operations.splice(0..0, precondition(working.original.as_ref(), &[]));
                 Write::patch(uid.as_deref(), operations)
             } else if working.original.is_none() {
-                Write::Create {
-                    body: working.current.clone(),
+                if working.target == Target::of::<ServiceAccount>(DEFAULT_ACCOUNT)
+                    && objects.iter().any(|o| o.target.plural == "namespaces")
+                {
+                    // Kubernetes makes it in the new namespace too, before or after this write.
+                    Write::Apply {
+                        uid: None,
+                        body: working.current.clone(),
+                        field_manager: FieldManager::Zeabur,
+                        take: Vec::new(),
+                    }
+                } else {
+                    Write::create(working.current.clone())
                 }
             } else {
                 let mut operations = Vec::with_capacity(working.operations.len() + 1);
@@ -1212,6 +1224,7 @@ impl<'a> Planner<'a> {
                 conflicts: Vec::new(),
                 change,
                 warnings: Vec::new(),
+                waits: false,
                 raw_before: working.original,
                 after_from_dry_run,
             };
