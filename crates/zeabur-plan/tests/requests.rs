@@ -147,7 +147,7 @@ mod tests {
         }
     }
 
-    /// The panel sends a kept draft again, so a change is written as it is read.
+    /// The answer for a Compose file holds changes that the panel sends back as they are.
     #[test]
     fn a_change_is_written_as_it_is_read() {
         for change in [
