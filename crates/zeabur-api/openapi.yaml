@@ -17695,7 +17695,9 @@ components:
           description: The value before, absent when the field is new.
         path:
           type: string
-          description: The field, dotted; keyed list entries as `[name=app]`, others by position.
+          description: |-
+            The field, dotted; keyed list entries as `[name=app]` or `[containerPort=53,protocol=UDP]`,
+            others by position.
     FieldConflict:
       type: object
       description: |-
