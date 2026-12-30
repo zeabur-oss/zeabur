@@ -1410,6 +1410,7 @@ mod tests {
                 let object = (b"ab".to_vec(), "text/plain".to_owned());
                 held.objects.insert(format!("many/{i:05}"), object);
             }
+            drop(held);
         }
         let count = format!("{BASE}/objects/count?prefix=many/");
         let (_, counted) = json_of(&app, "GET", &count, None).await;
@@ -1436,6 +1437,7 @@ mod tests {
         drop(held);
     }
 
+    #[expect(clippy::too_many_lines, reason = "one table of cases")]
     #[tokio::test]
     async fn a_refusal_of_the_gateway_names_what_it_refused() {
         const BUSY: &str = "<Error><Code>InternalError</Code><Message>busy</Message></Error>";

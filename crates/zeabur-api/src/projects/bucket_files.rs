@@ -32,7 +32,9 @@ use zeabur_kube::Cluster;
 use zeabur_kube::forward::{NoPod, ready_pod};
 use zeabur_modules::seaweedfs;
 
-use crate::cluster::s3::objects::{Count, Head, MAX_KEYS, MAX_PARTS, Stopped, content_type};
+use crate::cluster::s3::objects::{
+    Count, Head, MAX_KEYS, MAX_PARTS, Objects, Stopped, content_type,
+};
 use crate::cluster::s3::{Failed, Forward, Gateway, Keys, MAX_ANSWER};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -324,7 +326,7 @@ async fn open(
     person: &Arc<dyn Cluster>,
     (project, store, bucket): (&str, &str, &str),
     change: bool,
-) -> Result<Gateway, ApiError> {
+) -> Result<Objects, ApiError> {
     let cluster = person.as_ref();
     let failed = |e: zeabur_kube::ClusterError| {
         ApiError::from(e.into_problem(&format!("object storage of {project}")))
@@ -392,12 +394,14 @@ async fn open(
     }
     let keys = read_keys(cluster, project, store, &connection).await?;
     let forward = forward_to(person, &connection).await?;
-    Gateway::new(&connection.host, connection.port, bucket, keys, forward).map_err(|e| {
-        ApiError::from(Problem::new(
-            Kind::Unavailable,
-            format!("The store's S3 gateway could not be reached: {e}"),
-        ))
-    })
+    Gateway::new(&connection.host, connection.port, bucket, keys, forward)
+        .map(Objects)
+        .map_err(|e| {
+            ApiError::from(Problem::new(
+                Kind::Unavailable,
+                format!("The store's S3 gateway could not be reached: {e}"),
+            ))
+        })
 }
 
 /// A port-forward, as the person, to a ready pod of the gateway Service `connection` names.
@@ -652,8 +656,8 @@ pub(crate) async fn list(
 ) -> Result<Json<BucketListing>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = query.prefix()?;
-    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
-    let page = gateway
+    let objects = open(&cluster, (&project, &store, &bucket), false).await?;
+    let page = objects
         .list(prefix, query.after.as_deref())
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -699,12 +703,12 @@ pub(crate) async fn count(
 ) -> Result<Json<BucketCount>, ApiError> {
     let query = Query::parse(query.as_deref());
     let prefix = folder_prefix(&query)?;
-    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
+    let objects = open(&cluster, (&project, &store, &bucket), false).await?;
     let Count {
         objects,
         bytes,
         more,
-    } = gateway
+    } = objects
         .count(prefix, MAX_COUNT)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -740,8 +744,8 @@ pub(crate) async fn download(
 ) -> Result<Response, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
-    let object = gateway.get(key).await.map_err(|e| stopped(&bucket, &e))?;
+    let objects = open(&cluster, (&project, &store, &bucket), false).await?;
+    let object = objects.get(key).await.map_err(|e| stopped(&bucket, &e))?;
     let mut response = Body::from_stream(object.bytes).into_response();
     let headers = response.headers_mut();
     if let Some(image) = image_of(object.content_type.as_deref()).filter(|_| query.inline) {
@@ -781,10 +785,10 @@ pub(crate) async fn preview(
 ) -> Result<Json<BucketPreview>, ApiError> {
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
-    let gateway = open(&cluster, (&project, &store, &bucket), false).await?;
+    let objects = open(&cluster, (&project, &store, &bucket), false).await?;
     let Head {
         size, content_type, ..
-    } = gateway.head(key).await.map_err(|e| stopped(&bucket, &e))?;
+    } = objects.head(key).await.map_err(|e| stopped(&bucket, &e))?;
     let too_large = size > MAX_PREVIEW;
     let image = !too_large && image_of(content_type.as_deref()).is_some();
     let text = if too_large || image {
@@ -792,7 +796,7 @@ pub(crate) async fn preview(
     } else {
         // The object can grow between the `HEAD` and the `GET`.
         let limit = usize::try_from(MAX_PREVIEW).unwrap_or(usize::MAX);
-        gateway
+        objects
             .get_small(key, limit)
             .await
             .map_err(|e| stopped(&bucket, &e))?
@@ -831,8 +835,8 @@ pub(crate) async fn upload(
     let query = Query::parse(query.as_deref());
     let key = query.key()?;
     sized(&body)?;
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    objects
         .put(key, content_type(&headers), query.replace, body)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -873,8 +877,8 @@ pub(crate) async fn start_upload(
     {
         return Err(bad("`contentType` is not a content type."));
     }
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    let upload = gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    let upload = objects
         .start_upload(key, kind, request.replace)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -900,8 +904,8 @@ pub(crate) async fn upload_part(
     let query = Query::parse(query.as_deref());
     let (key, id, number) = (query.key()?, query.upload()?, query.part()?);
     sized(&body)?;
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    let etag = gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    let etag = objects
         .put_part(key, id, number, body)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -928,8 +932,8 @@ pub(crate) async fn complete_upload(
     if request.etags.is_empty() || request.etags.len() > usize::from(MAX_PARTS) {
         return Err(bad("`etags` must have the tags of 1 to 10,000 parts."));
     }
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    objects
         .complete_upload(key, &request.upload, &request.etags, request.replace)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -951,8 +955,8 @@ pub(crate) async fn abort_upload(
 ) -> Result<StatusCode, ApiError> {
     let query = Query::parse(query.as_deref());
     let (key, id) = (query.key()?, query.upload()?);
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    objects
         .abort_upload(key, id)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -975,8 +979,8 @@ pub(crate) async fn make_folder(
     if request.prefix.is_empty() || !prefix_valid(&request.prefix) {
         return Err(bad("`prefix` must name a folder and end in `/`."));
     }
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    objects
         .make_folder(&request.prefix)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -1001,8 +1005,8 @@ pub(crate) async fn move_object(
     Json(request): Json<BucketTransfer>,
 ) -> Result<StatusCode, ApiError> {
     transfer_valid(&request)?;
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    objects
         .rename(&request.from, &request.to, request.replace)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -1024,8 +1028,8 @@ pub(crate) async fn copy_object(
     Json(request): Json<BucketTransfer>,
 ) -> Result<StatusCode, ApiError> {
     transfer_valid(&request)?;
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    objects
         .copy(&request.from, &request.to, request.replace)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
@@ -1057,20 +1061,20 @@ pub(crate) async fn delete(
     let query = Query::parse(query.as_deref());
     if query.key.is_some() {
         let key = query.key()?;
-        let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-        gateway
+        let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+        objects
             .delete(key)
             .await
             .map_err(|e| stopped(&bucket, &e))?;
         return Ok(Json(BucketDeleted { objects: 1 }));
     }
     let prefix = folder_prefix(&query)?;
-    let gateway = open(&cluster, (&project, &store, &bucket), true).await?;
-    let objects = gateway
+    let objects = open(&cluster, (&project, &store, &bucket), true).await?;
+    let deleted = objects
         .delete_folder(prefix)
         .await
         .map_err(|e| stopped(&bucket, &e))?;
-    Ok(Json(BucketDeleted { objects }))
+    Ok(Json(BucketDeleted { objects: deleted }))
 }
 
 #[cfg(test)]

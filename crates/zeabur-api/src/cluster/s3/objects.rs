@@ -113,7 +113,10 @@ pub(crate) struct Count {
     pub(crate) more: bool,
 }
 
-impl Gateway {
+/// The objects of one bucket at its gateway.
+pub(crate) struct Objects(pub(crate) Gateway);
+
+impl Objects {
     /// One level of the bucket: the keys and folders under `prefix`, after the token `after`.
     pub(crate) async fn list(
         &self,
@@ -131,7 +134,7 @@ impl Gateway {
         token: Option<&str>,
         folders: bool,
     ) -> Result<ListObjectsV2Response, Stopped> {
-        let mut list = ListObjectsV2::new(&self.bucket, Some(&self.keys));
+        let mut list = ListObjectsV2::new(&self.0.bucket, Some(&self.0.keys));
         list.with_prefix(prefix);
         list.with_max_keys(MAX_KEYS);
         if folders {
@@ -140,13 +143,14 @@ impl Gateway {
         if let Some(token) = token {
             list.with_continuation_token(token);
         }
-        self.parse(
-            Signed::new(list),
-            Body::empty(),
-            ListObjectsV2::parse_response,
-        )
-        .await
-        .map_err(Stopped::at("the listing"))
+        self.0
+            .parse(
+                Signed::new(list),
+                Body::empty(),
+                ListObjectsV2::parse_response,
+            )
+            .await
+            .map_err(Stopped::at("the listing"))
     }
 
     /// Counts the objects under `prefix`, up to `most`.
@@ -171,8 +175,9 @@ impl Gateway {
     }
 
     pub(crate) async fn head(&self, key: &str) -> Result<Head, Stopped> {
-        let head = HeadObject::new(&self.bucket, Some(&self.keys), key);
-        self.read(Signed::new(head), Body::empty())
+        let head = HeadObject::new(&self.0.bucket, Some(&self.0.keys), key);
+        self.0
+            .read(Signed::new(head), Body::empty())
             .await
             .and_then(|(headers, _)| {
                 Ok(Head {
@@ -215,8 +220,9 @@ impl Gateway {
 
     /// Reads an object as it arrives.
     pub(crate) async fn get(&self, key: &str) -> Result<Object, Stopped> {
-        let get = GetObject::new(&self.bucket, Some(&self.keys), key);
+        let get = GetObject::new(&self.0.bucket, Some(&self.0.keys), key);
         let (parts, bytes) = self
+            .0
             .send(Signed::new(get), Body::empty())
             .await
             .map_err(Stopped::at(format!("object {key}")))?
@@ -258,12 +264,13 @@ impl Gateway {
         body: Body,
     ) -> Result<(), Stopped> {
         self.free(key, replace).await?;
-        let mut put = PutObject::new(&self.bucket, Some(&self.keys), key);
+        let mut put = PutObject::new(&self.0.bucket, Some(&self.0.keys), key);
         if let Some(kind) = content_type {
             put.headers_mut().insert("content-type", kind);
         }
         only_new(&mut put, replace);
-        self.read(Signed::new(put), body)
+        self.0
+            .read(Signed::new(put), body)
             .await
             .map(drop)
             .map_err(Stopped::writing(key, format!("the upload of {key}")))
@@ -277,18 +284,19 @@ impl Gateway {
         replace: bool,
     ) -> Result<String, Stopped> {
         self.free(key, replace).await?;
-        let mut create = CreateMultipartUpload::new(&self.bucket, Some(&self.keys), key);
+        let mut create = CreateMultipartUpload::new(&self.0.bucket, Some(&self.0.keys), key);
         if let Some(kind) = content_type {
             create.headers_mut().insert("content-type", kind);
         }
-        self.parse(
-            Signed::new(create),
-            Body::empty(),
-            CreateMultipartUpload::parse_response,
-        )
-        .await
-        .map(|created| created.upload_id().to_owned())
-        .map_err(Stopped::at(format!("the upload of {key}")))
+        self.0
+            .parse(
+                Signed::new(create),
+                Body::empty(),
+                CreateMultipartUpload::parse_response,
+            )
+            .await
+            .map(|created| created.upload_id().to_owned())
+            .map_err(Stopped::at(format!("the upload of {key}")))
     }
 
     /// Sends part `number` of the upload `id` as it arrives and returns its tag. The length of
@@ -300,8 +308,9 @@ impl Gateway {
         number: u16,
         body: Body,
     ) -> Result<String, Stopped> {
-        let part = UploadPart::new(&self.bucket, Some(&self.keys), key, number, id);
-        self.read(Signed::new(part), body)
+        let part = UploadPart::new(&self.0.bucket, Some(&self.0.keys), key, number, id);
+        self.0
+            .read(Signed::new(part), body)
             .await
             .and_then(|(headers, _)| {
                 etag(&headers)
@@ -321,7 +330,7 @@ impl Gateway {
     ) -> Result<(), Stopped> {
         let tags = etags.iter().map(String::as_str);
         let mut complete =
-            CompleteMultipartUpload::new(&self.bucket, Some(&self.keys), key, id, tags);
+            CompleteMultipartUpload::new(&self.0.bucket, Some(&self.0.keys), key, id, tags);
         only_new(&mut complete, replace);
         let signed = Signed::new(complete.clone());
         let body = Body::from(complete.body());
@@ -348,8 +357,8 @@ impl Gateway {
 
     /// Ends the upload `id` without an object. One that is over already is no error.
     pub(crate) async fn abort_upload(&self, key: &str, id: &str) -> Result<(), Stopped> {
-        let abort = AbortMultipartUpload::new(&self.bucket, Some(&self.keys), key, id);
-        match self.read(Signed::new(abort), Body::empty()).await {
+        let abort = AbortMultipartUpload::new(&self.0.bucket, Some(&self.0.keys), key, id);
+        match self.0.read(Signed::new(abort), Body::empty()).await {
             Err(why) if !no_upload(&why) => Err(Stopped::at(format!("the upload of {key}"))(why)),
             _ => Ok(()),
         }
@@ -357,8 +366,9 @@ impl Gateway {
 
     /// Makes a folder: the empty object `prefix`, which ends in `/`.
     pub(crate) async fn make_folder(&self, prefix: &str) -> Result<(), Stopped> {
-        let put = PutObject::new(&self.bucket, Some(&self.keys), prefix);
-        self.read(Signed::new(put), Body::empty())
+        let put = PutObject::new(&self.0.bucket, Some(&self.0.keys), prefix);
+        self.0
+            .read(Signed::new(put), Body::empty())
             .await
             .map(drop)
             .map_err(Stopped::at(format!("folder {prefix}")))
@@ -369,8 +379,8 @@ impl Gateway {
         self.free(to, replace).await?;
         // `x-amz-copy-source` is `/<bucket>/<key>`, URL-encoded [s3-copy]: the path of the source's
         // path-style address.
-        let source = self.bucket.object_url(from);
-        let mut copy = PutObject::new(&self.bucket, Some(&self.keys), to);
+        let source = self.0.bucket.object_url(from);
+        let mut copy = PutObject::new(&self.0.bucket, Some(&self.0.keys), to);
         copy.headers_mut()
             .insert("x-amz-copy-source", source.path().to_owned());
         only_new(&mut copy, replace);
@@ -402,9 +412,9 @@ impl Gateway {
             Stopped::at(&what)(Failed::Garbled("the answer has no ETag".to_owned()))
         })?;
         self.copy(from, to, replace).await?;
-        let mut delete = DeleteObject::new(&self.bucket, Some(&self.keys), from);
+        let mut delete = DeleteObject::new(&self.0.bucket, Some(&self.0.keys), from);
         delete.headers_mut().insert("if-match", version);
-        match self.read(Signed::new(delete), Body::empty()).await {
+        match self.0.read(Signed::new(delete), Body::empty()).await {
             Ok(_) => Ok(()),
             Err(why) if unmet(&why) => Err(Stopped::Changed {
                 from: from.to_owned(),
@@ -415,8 +425,9 @@ impl Gateway {
     }
 
     pub(crate) async fn delete(&self, key: &str) -> Result<(), Stopped> {
-        let delete = DeleteObject::new(&self.bucket, Some(&self.keys), key);
-        self.read(Signed::new(delete), Body::empty())
+        let delete = DeleteObject::new(&self.0.bucket, Some(&self.0.keys), key);
+        self.0
+            .read(Signed::new(delete), Body::empty())
             .await
             .map(drop)
             .map_err(Stopped::at(format!("object {key}")))
@@ -449,11 +460,12 @@ impl Gateway {
     /// Deletes up to [`MAX_KEYS`] `keys` in one `DeleteObjects`, which needs the body's
     /// `Content-MD5`.
     async fn delete_keys(&self, keys: &[ObjectIdentifier]) -> Result<(), Failed> {
-        let mut delete = DeleteObjects::new(&self.bucket, Some(&self.keys), keys.iter());
+        let mut delete = DeleteObjects::new(&self.0.bucket, Some(&self.0.keys), keys.iter());
         delete.set_quiet(true);
         let signed = Signed::new(delete.clone());
         let (body, md5) = delete.body_with_md5();
         let deleted = self
+            .0
             .parse(
                 signed.header("content-md5", md5),
                 Body::from(body),
@@ -482,7 +494,7 @@ impl Gateway {
         wanted: &WriteResult,
         name: &str,
     ) -> Result<(), Failed> {
-        let (_, answer) = self.read(signed, body).await?;
+        let (_, answer) = self.0.read(signed, body).await?;
         match WriteResult::read(&answer) {
             Some(result) if result == *wanted => Ok(()),
             Some(WriteResult::Error(said)) => Err(Failed::Refused {
@@ -556,20 +568,264 @@ fn length_of(headers: &HeaderMap) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    use axum::Router;
+    use axum::body::Bytes;
+    use axum::http::Request;
+    use axum::response::{IntoResponse as _, Response};
+    use http_body_util::BodyExt as _;
+    use zeabur_kube::forward::PodPort;
+    use zeabur_kube::memory::{MemoryCluster, State};
+
+    use super::super::{Forward, Keys};
     use super::*;
+
+    const ONE: &str = "\"f97c5d29941bfb1b2fdab0874906ab82\"";
+    const TWO: &str = "\"b8a9f715dbb64fd5c56e7783c6820a61\"";
+    /// The tag of the object made of the parts [`ONE`] and [`TWO`].
+    const JOINED: &str = "\"1397b7ee3222e3980d0d20f23a871b02-2\"";
+
+    /// The requests a gateway got, each as its method, address and conditions.
+    type Got = Arc<Mutex<Vec<String>>>;
+
+    /// The bucket `uploads`, reached through a port-forward, at a gateway that gives `answers` in
+    /// turn.
+    async fn bucket(answers: impl IntoIterator<Item = Response>) -> (Objects, Got) {
+        let got = Got::default();
+        let answers = Arc::new(Mutex::new(answers.into_iter().collect::<VecDeque<_>>()));
+        let app = Router::new().fallback({
+            let got = Arc::clone(&got);
+            move |request: Request<Body>| {
+                let (got, answers) = (Arc::clone(&got), Arc::clone(&answers));
+                async move {
+                    let (parts, body) = request.into_parts();
+                    let mut line = vec![parts.method.to_string(), parts.uri.path().to_owned()];
+                    line.extend(
+                        form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
+                            .filter(|(name, _)| !name.starts_with("X-Amz-"))
+                            .map(|(name, value)| format!("{name}={value}")),
+                    );
+                    line.extend(["if-match", "if-none-match"].iter().filter_map(|name| {
+                        let value = parts.headers.get(*name)?.to_str().unwrap();
+                        Some(format!("{name}: {value}"))
+                    }));
+                    body.collect().await.unwrap();
+                    got.lock().unwrap().push(line.join(" "));
+                    answers.lock().unwrap().pop_front().unwrap()
+                }
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let forward = Forward {
+            cluster: Arc::new(MemoryCluster::new(State {
+                forwards: [("lab/files-s3-0:8333".to_owned(), address)].into(),
+                ..State::default()
+            })),
+            target: PodPort {
+                namespace: "lab".to_owned(),
+                pod: "files-s3-0".to_owned(),
+                port: 8333,
+            },
+        };
+        let keys = Keys {
+            id: "id".to_owned(),
+            secret: "secret".to_owned(),
+        };
+        let gateway = Gateway::new("files-s3.lab.svc", 8333, "uploads", keys, forward).unwrap();
+        (Objects(gateway), got)
+    }
+
+    fn tagged(tag: &'static str) -> Response {
+        ([("etag", tag)], "").into_response()
+    }
+
+    fn refused(status: StatusCode, code: &str) -> Response {
+        let body = format!("<Error><Code>{code}</Code></Error>");
+        (status, body).into_response()
+    }
+
+    fn not_found() -> Response {
+        StatusCode::NOT_FOUND.into_response()
+    }
+
+    fn unmet_condition() -> Response {
+        refused(StatusCode::PRECONDITION_FAILED, "PreconditionFailed")
+    }
+
+    /// An answer that ends before its first byte.
+    fn lost() -> Response {
+        let lost = async { Err::<Bytes, _>(std::io::Error::other("lost")) };
+        Body::from_stream(futures_util::stream::once(lost)).into_response()
+    }
+
+    #[tokio::test]
+    async fn a_write_that_is_not_to_replace_an_object_never_does() {
+        // The object was there before, or another client wrote it meanwhile.
+        for answers in [vec![tagged(ONE)], vec![not_found(), unmet_condition()]] {
+            let writes = answers.len() - 1;
+            let (bucket, got) = bucket(answers).await;
+            let put = bucket.put("a.txt", None, false, Body::from("a")).await;
+            assert!(matches!(put, Err(Stopped::Exists { key }) if key == "a.txt"));
+            let expected = ["HEAD /uploads/a.txt", "PUT /uploads/a.txt if-none-match: *"];
+            assert_eq!(*got.lock().unwrap(), expected[..=writes]);
+        }
+        let (bucket, got) = bucket([tagged(ONE)]).await;
+        bucket
+            .put("a.txt", None, true, Body::from("a"))
+            .await
+            .unwrap();
+        assert_eq!(*got.lock().unwrap(), ["PUT /uploads/a.txt"]);
+    }
+
+    #[tokio::test]
+    async fn an_unsure_answer_never_counts_as_a_free_name() {
+        let (bucket, got) = bucket([StatusCode::SERVICE_UNAVAILABLE.into_response()]).await;
+        let put = bucket.put("a.txt", None, false, Body::from("a")).await;
+        assert!(matches!(put, Err(Stopped::Failed { what, .. }) if what == "object a.txt"));
+        assert_eq!(*got.lock().unwrap(), ["HEAD /uploads/a.txt"]);
+    }
+
+    #[tokio::test]
+    async fn an_upload_in_parts_starts_sends_and_completes() {
+        let (bucket, got) = bucket([
+            not_found(),
+            "<InitiateMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">\
+             <UploadId>u1</UploadId></InitiateMultipartUploadResult>"
+                .into_response(),
+            tagged(ONE),
+            tagged(TWO),
+            "<CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>"
+                .into_response(),
+        ])
+        .await;
+        let id = bucket.start_upload("a.txt", None, false).await.unwrap();
+        let mut tags = Vec::new();
+        for (number, bytes) in [(1, "one"), (2, "two")] {
+            let tag = bucket
+                .put_part("a.txt", &id, number, Body::from(bytes))
+                .await;
+            tags.push(tag.unwrap());
+        }
+        assert_eq!(tags, [ONE, TWO]);
+        bucket
+            .complete_upload("a.txt", &id, &tags, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            *got.lock().unwrap(),
+            [
+                "HEAD /uploads/a.txt",
+                "POST /uploads/a.txt uploads=1",
+                "PUT /uploads/a.txt partNumber=1 uploadId=u1",
+                "PUT /uploads/a.txt partNumber=2 uploadId=u1",
+                "POST /uploads/a.txt uploadId=u1 if-none-match: *",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lost_completion_is_unclear_and_the_next_one_tells() {
+        let tags = [ONE, TWO].map(str::to_owned);
+        let gone = || refused(StatusCode::NOT_FOUND, "NoSuchUpload");
+        let (bucket, _) = bucket([
+            lost(),
+            gone(),
+            tagged(JOINED),
+            unmet_condition(),
+            tagged(JOINED),
+            gone(),
+            tagged("\"other\""),
+            unmet_condition(),
+            tagged("\"other\""),
+        ])
+        .await;
+        let complete = async || bucket.complete_upload("a.txt", "u1", &tags, false).await;
+        assert!(matches!(
+            complete().await,
+            Err(Stopped::NotCompleted {
+                why: Failed::Unreached(_) | Failed::BrokeOff(_),
+                ..
+            })
+        ));
+        // The object is the one of these parts.
+        complete().await.unwrap();
+        complete().await.unwrap();
+        // The object is another one.
+        assert!(matches!(
+            complete().await,
+            Err(Stopped::NotCompleted {
+                why: Failed::Refused { .. },
+                ..
+            })
+        ));
+        assert!(matches!(complete().await, Err(Stopped::Exists { .. })));
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_is_over_can_be_aborted_again() {
+        let (bucket, got) = bucket([
+            StatusCode::NO_CONTENT.into_response(),
+            refused(StatusCode::NOT_FOUND, "NoSuchUpload"),
+            refused(StatusCode::INTERNAL_SERVER_ERROR, "InternalError"),
+        ])
+        .await;
+        bucket.abort_upload("a.txt", "u1").await.unwrap();
+        bucket.abort_upload("a.txt", "u1").await.unwrap();
+        assert!(bucket.abort_upload("a.txt", "u1").await.is_err());
+        assert_eq!(got.lock().unwrap()[0], "DELETE /uploads/a.txt uploadId=u1");
+    }
+
+    #[tokio::test]
+    async fn a_move_deletes_the_source_only_after_a_sure_copy() {
+        let copied = || "<CopyObjectResult><ETag>x</ETag></CopyObjectResult>".into_response();
+        let deletes = "DELETE /uploads/a.txt if-match: ";
+        let moved = async |answers: Vec<Response>| {
+            let (bucket, got) = bucket([tagged(ONE), not_found()].into_iter().chain(answers)).await;
+            let result = bucket.rename("a.txt", "b.txt", false).await;
+            let last = got.lock().unwrap().last().unwrap().clone();
+            (result, last)
+        };
+        for unsure in [lost(), "".into_response()] {
+            let (result, last) = moved(vec![unsure]).await;
+            assert!(matches!(result, Err(Stopped::CopyUnknown { .. })));
+            assert_eq!(last, "PUT /uploads/b.txt if-none-match: *");
+        }
+        let (result, last) = moved(vec![refused(StatusCode::OK, "InternalError")]).await;
+        assert!(matches!(result, Err(Stopped::CopyRefused { .. })));
+        assert_eq!(last, "PUT /uploads/b.txt if-none-match: *");
+        let (result, last) = moved(vec![copied(), unmet_condition()]).await;
+        assert!(matches!(result, Err(Stopped::Changed { .. })));
+        assert_eq!(last, format!("{deletes}{ONE}"));
+        let (result, last) = moved(vec![copied(), StatusCode::NO_CONTENT.into_response()]).await;
+        assert!(result.is_ok());
+        assert_eq!(last, format!("{deletes}{ONE}"));
+    }
+
+    #[tokio::test]
+    async fn a_small_read_stops_at_its_limit() {
+        // An object without an end.
+        let endless = futures_util::stream::repeat_with(|| {
+            Ok::<_, std::io::Error>(Bytes::from_static(&[b'a'; 1024]))
+        });
+        let (bucket, _) = bucket([
+            Body::from_stream(endless).into_response(),
+            "four".into_response(),
+        ])
+        .await;
+        assert_eq!(bucket.get_small("a.log", 10_000).await.unwrap(), None);
+        let whole = bucket.get_small("a.txt", 4).await.unwrap();
+        assert_eq!(whole.as_deref(), Some(&b"four"[..]));
+    }
 
     #[test]
     fn parts_give_the_tag_of_their_object() {
         // The MD5s of `one` and `two`, and the MD5 of the two together.
-        let parts = [
-            "\"f97c5d29941bfb1b2fdab0874906ab82\"",
-            "b8a9f715dbb64fd5c56e7783c6820a61",
-        ];
-        let parts = parts.map(str::to_owned);
-        assert_eq!(
-            joined_etag(&parts).as_deref(),
-            Some("\"1397b7ee3222e3980d0d20f23a871b02-2\"")
-        );
+        let parts = [ONE, TWO.trim_matches('"')].map(str::to_owned);
+        assert_eq!(joined_etag(&parts).as_deref(), Some(JOINED));
         assert_eq!(joined_etag(&["\"x\"".to_owned()]), None);
     }
 }
