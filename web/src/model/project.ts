@@ -10,12 +10,10 @@ import { healthRank, serviceTitle, type Health, type Service } from "@/model/ser
 export type ProjectIconName = Schemas.ProjectIcon
 
 /** In the picker's order (zeabur-model `ProjectIcon::ALL`). */
-export const projectOrders = ["changed", "memory", "cpu", "name"] as const
-
 /** The search of the projects list. */
 export interface ProjectsSearch {
   q?: string
-  sort?: (typeof projectOrders)[number]
+  sort?: "changed" | "memory" | "cpu" | "name"
 }
 
 export const projectIcons: readonly ProjectIconName[] = [

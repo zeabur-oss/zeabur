@@ -8,7 +8,6 @@ import {
   type DatabaseTab,
   type ObjectStorageTab,
 } from "@/lib/page-places"
-import { projectOrders } from "@/model/project"
 
 import type { RowSort, RowType } from "@/model/service-rows"
 import { requestClasses, slowerThan, type RequestSearch } from "@/model/request-log"
@@ -262,6 +261,8 @@ export const componentsSearch = z.object({
   component: text,
   input: text,
 })
+
+const projectOrders = ["changed", "memory", "cpu", "name"] as const
 
 /** The projects list. */
 export const projectsSearch = z.object({
