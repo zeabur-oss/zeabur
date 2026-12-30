@@ -6275,10 +6275,10 @@ mod tests {
     }
 
     /// The path of each element in `xml`.
-    fn elements(xml: &str) -> std::collections::BTreeSet<String> {
+    fn elements(xml: &str) -> BTreeSet<String> {
         use xmlparser::{ElementEnd, Token, Tokenizer};
         let mut open: Vec<&str> = Vec::new();
-        let mut paths = std::collections::BTreeSet::new();
+        let mut paths = BTreeSet::new();
         for token in Tokenizer::from(xml) {
             let token = token.unwrap();
             if let Token::ElementStart { local, .. } = token {
