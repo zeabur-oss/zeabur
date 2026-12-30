@@ -10,7 +10,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, SecretSummary, ServedResource};
 
-    use crate::common::{app, apply_body, send};
+    use crate::common::{app, send};
     use crate::support::{TestApi, planned_and_applied};
 
     const API: &str = "seaweed.seaweedfs.com/v1";
@@ -408,25 +408,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_bucket_added_since_the_review_stops_the_deletion() {
-        let cluster = in_use().await;
-        let changes = planned("seaweeds", "files");
-        let (_, reviewed) = plan(&cluster, &changes).await;
-        cluster.update(|state| state.dynamic.push(bucket("new")));
-        let apply = |plan: Value| {
-            let (app, body) = (app(&cluster), apply_body(&changes, &plan));
-            async move { send(&app, "POST", "/api/v1/projects/lab/apply", Some(&body)).await }
-        };
-        let (status, problem) = apply(reviewed).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert!(problem["detail"].as_str().unwrap().contains("files-new"));
-        let (_, again) = plan(&cluster, &changes).await;
-        let (status, applied) = apply(again).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(cluster.inspect(|s| s.dynamic.len()), Some(0));
-    }
-
-    #[tokio::test]
     async fn a_deletion_says_what_it_could_not_read() {
         let cluster = in_use().await;
         cluster.update(|state| {
@@ -449,15 +430,27 @@ mod tests {
         );
     }
 
-    /// The operator does not write a key into a Secret that is not its own and holds no key.
     #[tokio::test]
-    async fn a_key_whose_secret_is_taken_is_refused_before_it_is_created() {
-        let owned_by = |api: &str, kind: &str, name: &str| {
+    async fn a_database_does_not_take_the_secret_of_a_key_for_its_password() {
+        let changes = json!([{"op": "create", "object": {
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "files"},
+            "spec": {"instances": 1, "storage": {"size": "1Gi"},
+                     "bootstrap": {"initdb": {"database": "app", "owner": "app"}}}
+        }}]);
+        let secret_of = |api: &str, kind: &str, name: &str| {
             let cluster = store();
-            let secret = json!({"metadata": {"name": "files-cdn", "namespace": "lab",
+            let secret = json!({"metadata": {"name": "files-app", "namespace": "lab",
                 "ownerReferences": [{"apiVersion": api, "kind": kind, "name": name, "uid": "u",
                     "controller": true}]}});
             cluster.update(|state| {
+                state.served.push(ServedResource::readable(
+                    "postgresql.cnpg.io",
+                    "v1",
+                    "clusters",
+                    "Cluster",
+                    true,
+                ));
                 state.objects.insert(
                     "lab".to_owned(),
                     NamespaceObjects {
@@ -472,15 +465,15 @@ mod tests {
             });
             cluster
         };
-        let database = owned_by("postgresql.cnpg.io/v1", "Cluster", "files");
-        let (status, problem) = plan(&database, &reader()).await;
+        let key = secret_of(API, "S3Credentials", "files-app");
+        let (status, problem) = plan(&key, &changes).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         let detail = problem["detail"].as_str().unwrap();
-        assert!(detail.contains("Secret files-cdn"), "{problem}");
+        assert!(detail.contains("Secret files-app"), "{problem}");
 
         // As after an apply that stopped once the operator had made the Secret.
-        let own = owned_by(API, "S3Credentials", "files-cdn");
-        let (status, answer) = plan(&own, &reader()).await;
+        let own = secret_of("postgresql.cnpg.io/v1", "Cluster", "files");
+        let (status, answer) = plan(&own, &changes).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
@@ -530,10 +523,15 @@ mod tests {
 
     #[tokio::test]
     async fn the_parts_of_a_store_are_read_once_and_only_when_there_is_one() {
-        let reads = async |cluster: &MemoryCluster, method: &str, path: &str, body| {
+        let reads = async |cluster: &MemoryCluster| {
             let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
-            let (status, answer) =
-                send(&TestApi::new(&recorded).router(), method, path, body).await;
+            let (status, answer) = send(
+                &TestApi::new(&recorded).router(),
+                "GET",
+                "/api/v1/projects/lab",
+                None,
+            )
+            .await;
             assert_eq!(status, StatusCode::OK, "{answer}");
             let calls = recorded.tally();
             calls
@@ -542,27 +540,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let cluster = in_use().await;
-        let document = reads(&cluster, "GET", "/api/v1/projects/lab", None).await;
+        let document = reads(&cluster).await;
         assert!(document.iter().any(|(call, _)| call.contains("s3policies")));
-        let deletion = json!({"changes": planned("seaweeds", "files")});
-        let plan = reads(
-            &cluster,
-            "POST",
-            "/api/v1/projects/lab/plan",
-            Some(&deletion),
-        )
-        .await;
         for (call, times) in &document {
             assert_eq!(*times, 1, "{call}");
         }
-        assert!(
-            plan.iter()
-                .all(|(call, _)| call.starts_with("list_objects")),
-            "each part is not read again on its own: {plan:?}"
-        );
-
         cluster.update(|state| state.dynamic.clear());
-        let document = reads(&cluster, "GET", "/api/v1/projects/lab", None).await;
+        let document = reads(&cluster).await;
         assert!(
             document.iter().all(|(call, _)| call.contains("seaweeds.")),
             "{document:?}"

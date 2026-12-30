@@ -103,7 +103,7 @@ pub const BINDINGS: Read = Read {
 };
 
 /// The `apiVersion` of the operator's objects.
-pub const API_VERSION: &str = "seaweed.seaweedfs.com/v1";
+const API_VERSION: &str = "seaweed.seaweedfs.com/v1";
 
 /// `seaweed.seaweedfs.com/v1` `Seaweed`, in the project's namespace.
 pub const SEAWEEDS: Read = Read {
@@ -763,17 +763,6 @@ fn secret_of(name: &str, namespace: &str, spec: &crd::CredentialsSpec) -> Option
             .and_then(|r| filled(r.name.as_ref()))
             .unwrap_or_else(|| name.to_owned())
     })
-}
-
-/// The Secret that the operator makes for the `S3Credentials` `object`, to create in `namespace`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-#[must_use]
-pub fn made_secret(namespace: &str, object: &DynamicObject) -> Option<String> {
-    let credentials = try_parsed::<crd::S3Credentials>(object).ok()?;
-    secret_of(&name_of(object), namespace, &credentials.spec)
 }
 
 impl ObjectStorage {

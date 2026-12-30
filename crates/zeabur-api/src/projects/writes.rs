@@ -310,15 +310,8 @@ async fn compute_changes(
     };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let (mut objects, runs, builds_refused) = edited_objects(
-        cluster,
-        project,
-        request,
-        resume,
-        wanted.builds,
-        &expanded.objects,
-    )
-    .await?;
+    let (mut objects, runs, builds_refused) =
+        edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
     let reclaim_policies =
@@ -366,9 +359,9 @@ async fn compute_changes(
         request,
         resume,
     )
-    .map_err(|error| expanded.at_asked(plan_problem(error)))?;
-    stores::refuse_taken_secrets(&plan, &snapshot, project)?;
-    plan.warnings.extend(expanded.warnings.iter().cloned());
+    .map_err(plan_problem)?;
+    made::refuse_taken_secret(&plan, &snapshot, project)?;
+    plan.warnings.extend(expanded.warnings);
     let policies: Vec<&str> = deleted(request)
         .filter(|(resource, _)| {
             resource.group == "networking.k8s.io" && resource.resource == "networkpolicies"
@@ -709,9 +702,7 @@ async fn apply_writes(
             &request.resume,
         ))
         .await?;
-        let fresh = reviewed(&fresh.plan);
-        still_deleted(&request.writes, &fresh)?;
-        stores::refuse_added_parts(&request.writes, &fresh)?;
+        still_deleted(&request.writes, &reviewed(&fresh.plan))?;
     }
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;

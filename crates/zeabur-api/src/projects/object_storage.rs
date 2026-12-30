@@ -61,23 +61,12 @@ pub(crate) struct Listed {
 }
 
 impl Listed {
-    /// Each object with its kind.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a module reads any kind through the generic list path"
-    )]
-    pub(crate) fn objects(&self) -> impl Iterator<Item = (&'static Read, &DynamicObject)> {
-        let stores = self.stores.iter().flatten();
-        let parts = PARTS.into_iter().zip(&self.parts);
-        stores
-            .map(|store| (&seaweedfs::SEAWEEDS, store))
-            .chain(parts.flat_map(|(read, objects)| objects.iter().map(move |o| (read, o))))
-    }
-
-    /// Whether the project has the object `name` of `read`.
-    pub(crate) fn has(&self, read: &Read, name: &str) -> bool {
-        self.objects()
-            .any(|(of, object)| of == read && object.metadata.name.as_deref() == Some(name))
+    /// Whether the project has the `S3Credentials` `name`.
+    pub(crate) fn has_key(&self, name: &str) -> bool {
+        let [_, credentials, ..] = &self.parts;
+        credentials
+            .iter()
+            .any(|key| key.metadata.name.as_deref() == Some(name))
     }
 
     /// The lists that were refused, as `<plural>.<group>`.
