@@ -13,6 +13,7 @@ mod contract;
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use futures_util::StreamExt as _;
@@ -20,7 +21,7 @@ mod tests {
     use zeabur_kube::files::{self, Failure, FileError, FilePath, Target, Transfer};
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, MemoryFiles, State};
-    use zeabur_kube::{Cluster as _, NamespaceObjects, ObjectTarget, WriteBody, WriteRequest};
+    use zeabur_kube::{Cluster, NamespaceObjects, ObjectTarget, WriteBody, WriteRequest};
 
     use super::contract;
 
@@ -427,7 +428,17 @@ mod tests {
     ) -> Result<(), FileError> {
         let body = Box::pin(futures_util::stream::iter(chunks));
         let file = path("/data/b.bin");
-        soon(files::upload(web(cluster), &file, size as u64, body, false)).await
+        let later: Arc<dyn Cluster> = Arc::new(cluster.clone());
+        let later = std::future::ready(later);
+        soon(files::upload(
+            web(cluster),
+            &file,
+            size as u64,
+            body,
+            false,
+            later,
+        ))
+        .await
     }
 
     #[tokio::test]

@@ -5,13 +5,14 @@
 //! reads the request, calls them and writes the response. `via` names Zeabur's debug container
 //! that reads a container without `tar`, `find` or `stat`.
 
+pub mod upload;
+
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::RawQuery;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
-use futures_util::StreamExt as _;
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use zeabur_core::message::Message;
@@ -51,8 +52,6 @@ pub(crate) struct FileParams {
     path: Option<String>,
     /// Only names that contain this, ignoring case (a listing; a search needs it).
     filter: Option<String>,
-    /// Replace a file of the same name (an upload).
-    replace: Option<bool>,
 }
 
 /// A folder to make.
@@ -94,6 +93,7 @@ struct Query {
     via: Option<String>,
     path: Option<String>,
     filter: Option<String>,
+    size: Option<u64>,
     replace: bool,
 }
 
@@ -107,6 +107,7 @@ impl Query {
                 "via" => parsed.via = value,
                 "path" => parsed.path = value,
                 "filter" => parsed.filter = value,
+                "size" => parsed.size = value.and_then(|v| v.parse().ok()),
                 "replace" => parsed.replace = value.as_deref() == Some("true"),
                 _ => {}
             }
@@ -739,89 +740,6 @@ async fn finish(
             format!("The file operation stopped: {e}"),
         ))
     })?
-}
-
-/// Writes the request's body as the file `path`, up to [`MAX_TRANSFER`] bytes.
-///
-/// The body is the file's bytes and `Content-Length` its size. A file of that name is replaced
-/// only with `replace=true`; otherwise it is a `409` (`files.exists`).
-#[utoipa::path(put, path = "/api/v1/projects/{project}/pods/{pod}/files/content", tag = "pods",
-    operation_id = "uploadFile",
-    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
-    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
-    responses((status = 204, description = "Written"),
-              Problems<400>,
-              Problems<403>,
-              Problems<404>,
-              Problems<409>))]
-pub(crate) async fn upload(
-    Person(cluster): Person,
-    Path((project, pod)): Path<(String, String)>,
-    RawQuery(query): RawQuery,
-    headers: HeaderMap,
-    body: Body,
-) -> Result<StatusCode, ApiError> {
-    let query = Query::parse(query.as_deref());
-    let size = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::BadRequest,
-                "An upload needs `Content-Length`.",
-            ))
-        })?;
-    if size > MAX_TRANSFER {
-        return Err(refuse(
-            Kind::BadRequest,
-            &format!(
-                "The file is {size} bytes, more than the {MAX_TRANSFER} Zeabur moves at once."
-            ),
-            "tooLarge",
-            &[
-                ("size", &size.to_string()),
-                ("limit", &MAX_TRANSFER.to_string()),
-            ],
-        ));
-    }
-    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
-    let path = place.path(query.path.as_deref())?;
-    if path.name().is_none_or(|n| !files::valid_name(n)) {
-        return Err(Problem::new(Kind::BadRequest, "`path` must name a file.").into());
-    }
-    place.writable(&path)?;
-    place.movable(&path)?;
-    let [real] = real_places(&mut place, Follow::Write, [&path]).await?;
-    place.writable(&real)?;
-    place.movable(&real)?;
-    match files::stat(place.target(), &real)
-        .await
-        .map_err(|e| place.problem(e, &path))?
-    {
-        Some(stat) if stat.kind == EntryKind::File && query.replace => {}
-        Some(stat) if stat.kind == EntryKind::File => {
-            return Err(place.problem(
-                FileError::Failed {
-                    failure: Failure::Exists,
-                    message: "File exists".to_owned(),
-                },
-                &path,
-            ));
-        }
-        Some(stat) => return Err(place.problem(FileError::NotAFile(stat.kind), &path)),
-        None => {}
-    }
-    let stream = body
-        .into_data_stream()
-        .map(|chunk| chunk.map(|b| b.to_vec()));
-    finish(async move {
-        files::upload(place.target(), &real, size, Box::pin(stream), query.replace)
-            .await
-            .map_err(|e| place.problem(e, &path))
-    })
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Makes a folder.

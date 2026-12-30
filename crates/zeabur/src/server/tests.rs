@@ -77,6 +77,7 @@ fn cluster(user: &str) -> MemoryCluster {
 }
 
 struct Rig {
+    sessions: Arc<Sessions<Connection>>,
     issuer: FakeIssuer,
     app: Router,
     connections: Arc<AtomicI64>,
@@ -141,13 +142,14 @@ impl Rig {
             session_max_age,
             public,
             oauth,
-            sessions,
+            sessions: Arc::clone(&sessions),
             connect,
             flow_key: FlowKey::random().unwrap(),
             clock,
             telemetry: Arc::new(telemetry),
         });
         Self {
+            sessions,
             issuer,
             connections,
             app: app(
@@ -848,8 +850,8 @@ async fn a_terminal_opens_only_from_the_public_origin() {
 }
 
 /// Every request goes with the session's token, and a terminal gets that token and its expiry.
-#[test]
-fn every_request_goes_with_the_session_token() {
+#[tokio::test]
+async fn every_request_goes_with_the_session_token() {
     use zeabur_api::access::ClusterAccess as _;
     use zeabur_auth::session::{Bound, Credentials};
 
@@ -861,6 +863,7 @@ fn every_request_goes_with_the_session_token() {
     });
     let access = SessionAccess {
         origin: PUBLIC.to_owned(),
+        sessions: Arc::clone(&Rig::new().await.sessions),
     };
     let mut parts = Request::builder().body(()).unwrap().into_parts().0;
     assert!(access.for_request(&parts).is_err());
@@ -881,6 +884,32 @@ fn every_request_goes_with_the_session_token() {
     let handoff = access.handoff(&parts).unwrap();
     assert_eq!(handoff.token.secret().expose_secret(), "alice:1");
     assert_eq!(handoff.expires_at.as_second(), NOW + 600);
+}
+
+/// An upload can outlast the token it began with. It goes on with the session's new one, until the
+/// person signs out.
+#[tokio::test]
+async fn work_that_outlasts_the_token_goes_on_until_the_person_signs_out() {
+    use zeabur_api::access::ClusterAccess as _;
+
+    let rig = Rig::new().await;
+    let cookie = rig.sign_in("alice").await;
+    let access = super::SessionAccess {
+        origin: PUBLIC.to_owned(),
+        sessions: Arc::clone(&rig.sessions),
+    };
+    let request = Request::builder().header("cookie", &cookie).body(());
+    let parts = request.unwrap().into_parts().0;
+    rig.now.fetch_add(700, Ordering::SeqCst);
+    assert!(access.renewed(&parts).await.is_ok());
+
+    let mut out = vec![HOST, ("cookie", cookie.as_str())];
+    out.extend(SAME_ORIGIN);
+    rig.send(Method::POST, "/auth/logout", &out).await;
+    let Err(problem) = access.renewed(&parts).await else {
+        panic!("the session goes on after the sign-out");
+    };
+    assert_eq!(problem.kind, super::Kind::SignedOut);
 }
 
 #[tokio::test]

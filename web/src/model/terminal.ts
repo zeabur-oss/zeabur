@@ -2,6 +2,7 @@
 import * as z from "zod/mini"
 
 import { isStatus, type Problem, type Schemas } from "@/api/client"
+import { socketUrl } from "@/api/socket"
 import { getOpenClusterToolsTerminalUrl, getOpenToolsTerminalUrl } from "@/api/zeabur"
 
 const offForAdmin = { title: "tools.offAdmin", text: "tools.turnOn" } as const
@@ -88,11 +89,11 @@ export function terminalUrl(
   container: string | undefined,
   command: string[] = [],
 ): string {
-  const scheme = location.protocol === "https:" ? "wss:" : "ws:"
   const params = new URLSearchParams(container ? { container } : {})
   for (const arg of command) params.append("command", arg)
   const query = params.size > 0 ? `?${params}` : ""
-  return `${scheme}//${location.host}/api/v1/projects/${encodeURIComponent(project)}/pods/${encodeURIComponent(pod)}/exec${query}`
+  const path = `/api/v1/projects/${encodeURIComponent(project)}/pods/${encodeURIComponent(pod)}/exec`
+  return socketUrl(location, path + query)
 }
 
 /** A tools pod's terminal: the project's, or the whole cluster's without a project. */
@@ -103,10 +104,9 @@ export function toolsTerminalUrl(
   /** Opens this server's own shell instead of the pod's. */
   server?: string,
 ): string {
-  const scheme = location.protocol === "https:" ? "wss:" : "ws:"
   const path =
     project === undefined
       ? getOpenClusterToolsTerminalUrl(name, { node: server })
       : getOpenToolsTerminalUrl(project, name)
-  return `${scheme}//${location.host}${path}`
+  return socketUrl(location, path)
 }
