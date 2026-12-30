@@ -38,6 +38,9 @@ import { asRegarding } from "@/model/service"
 import { joinWords } from "@/lib/shell-words"
 import { unreadAsWhole } from "@/lib/status"
 
+/** A database as the project's document has it. */
+export type DatabaseSummary = Schemas.DatabaseSummary
+/** A database with its backups, its restore and its settings. */
 export type Database = Schemas.Database
 export type Engine = Schemas.DatabaseEngine
 type Change = Schemas.Change
@@ -60,6 +63,12 @@ const MCK = "mongodb-kubernetes"
 /** The operator's name where the engine's alone would be ambiguous. */
 export const operatorName = (operator: Pick<Schemas.DatabaseOperator, "module" | "engine">) =>
   operator.module === MCK ? "MongoDB Controllers for Kubernetes" : engineName(operator.engine)
+
+/** The operators that gave no answer, so their databases may be missing. A refusal is an answer. */
+export const unanswered = (
+  read: Pick<Schemas.DatabaseList, "operators"> | undefined,
+): Schemas.DatabaseOperator[] =>
+  read?.operators.filter(({ error }) => error && error.code >= 500) ?? []
 
 /** The server's licence, when it is not an open-source one. */
 export const engineLicence: Partial<Record<Engine, string>> = {
@@ -687,7 +696,7 @@ export function databaseAddress(database: Database): ObjectAddress {
   }
 }
 
-export const databaseRef = ({ apiGroup, kind, name }: Database): Ref => ({
+export const databaseRef = ({ apiGroup, kind, name }: DatabaseSummary): Ref => ({
   group: apiGroup,
   kind,
   name,

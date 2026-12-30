@@ -2588,7 +2588,9 @@ paths:
     get:
       tags:
       - projects
-      summary: "A project's services, the resources they use, and how they relate: the project document."
+      summary: |-
+        A project's services and databases, the resources they use, and how they relate: the project
+        document.
       operationId: getProject
       parameters:
       - name: project
@@ -2602,7 +2604,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProjectDocument"
+                $ref: "#/components/schemas/ProjectWithDatabases"
         "403":
           content:
             application/problem+json:
@@ -3226,9 +3228,9 @@ paths:
       tags:
       - projects
       summary: |-
-        The databases of a project, read as the person, from every database operator this build
-        knows (CloudNativePG, the Percona Operator for MongoDB, MongoDB Controllers for Kubernetes,
-        MOCO, mariadb-operator, the Dragonfly Operator).
+        The databases of a project with their backups and restores, read as the person, from every
+        database operator this build knows (CloudNativePG, the Percona Operator for MongoDB, MongoDB
+        Controllers for Kubernetes, MOCO, mariadb-operator, the Dragonfly Operator).
       operationId: getProjectDatabases
       parameters:
       - name: project
@@ -9742,9 +9744,21 @@ components:
           items:
             type: string
           description: The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
+        standing:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseBackupStanding"
+            description: |-
+              How a database's backups stand, as `backups.standing` of
+              `GET /projects/{project}/databases`. Absent for a claim and the namespace.
+          - type: "null"
         state:
           $ref: "#/components/schemas/BackupState"
           description: How its backups stand.
+        store:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseBackupStore"
+            description: Where a database's backups go, as `backups.store` there.
+          - type: "null"
         target:
           $ref: "#/components/schemas/BackupTarget"
           description: The target.
@@ -16103,6 +16117,29 @@ components:
       - mysql
       - mariadb
       - dragonfly
+    DatabaseList:
+      type: object
+      description: The databases in a project document.
+      required:
+      - operators
+      - items
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DatabaseSummary"
+          description: The databases, by engine, then name.
+        operators:
+          type: array
+          items:
+            $ref: "#/components/schemas/DatabaseOperator"
+          description: "One per operator this build knows. `backupsError` says nothing here: no backup is read."
     DatabaseName:
       type: string
       description: A database's name, as the label zeabur.com/database of its objects carries it.
@@ -16340,6 +16377,139 @@ components:
         name:
           type: string
           description: The object's name.
+    DatabaseSummary:
+      type: object
+      description: |-
+        A database in the project document.
+
+        It has what the pages that list it, connect a service to it or open a terminal in it need.
+        `GET /projects/{project}/databases` adds its backups, its restore and its settings.
+      required:
+      - origin
+      - engine
+      - provider
+      - apiVersion
+      - apiGroup
+      - apiGroupVersion
+      - kind
+      - resource
+      - name
+      - provenance
+      - status
+      - members
+      - ready
+      - claims
+      - connection
+      - pods
+      properties:
+        apiGroup:
+          type: string
+          description: The API group of `apiVersion`.
+        apiGroupVersion:
+          type: string
+          description: The version of `apiVersion`, without its group.
+        apiVersion:
+          type: string
+          description: The object's `apiVersion`.
+        app:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseAppUser"
+            description: The user a service connects as; absent when the database has none.
+          - type: "null"
+        claims:
+          type: array
+          items:
+            type: string
+          description: The PersistentVolumeClaims it owns, by name; empty when they cannot be read.
+        connection:
+          $ref: "#/components/schemas/DatabaseConnection"
+          description: Where and as whom to connect.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
+        engine:
+          $ref: "#/components/schemas/DatabaseEngine"
+          description: The engine.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: >-
+            The fields that do not read, or, naming no field, why the object does not read
+            at all.
+        group:
+          type:
+          - string
+          - "null"
+          description: The group it is listed in, from its labels.
+        kind:
+          type: string
+          description: The object's kind.
+        members:
+          type: integer
+          format: int64
+          description: Members asked for.
+        name:
+          type: string
+          description: Its name.
+        origin:
+          $ref: "#/components/schemas/ObjectReference"
+          description: The object it is read from.
+        pods:
+          type: array
+          items:
+            $ref: "#/components/schemas/PodSummary"
+          description: The pods it owns, by name; empty when they cannot be read.
+        primary:
+          type:
+          - string
+          - "null"
+          description: The member taking writes.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
+        provider:
+          type: string
+          description: The provider (module id).
+        ready:
+          type: integer
+          format: int64
+          description: Members ready.
+        resource:
+          type: string
+          description: The object's plural resource name.
+        shell:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseShell"
+            description: Where a terminal opens in it, and what runs there.
+          - type: "null"
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+          description: How it is, for its status dot and word.
+        storage:
+          type:
+          - string
+          - "null"
+          description: The size of each member's volume, as asked for.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: >-
+            The `StorageClass` of each member's volume, as asked for; absent for the
+            cluster's default.
+        unmanaged:
+          type: boolean
+          description: |-
+            Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
+            export it.
+        version:
+          type:
+          - string
+          - "null"
+          description: The server version, as reported, else from the image tag.
     DatabaseUpdateForm:
       type: object
       description: The version the person saw in settings.
@@ -26283,7 +26453,7 @@ components:
           description: What it is.
     ProjectDatabases:
       type: object
-      description: A project's databases.
+      description: A project's databases, with their backups and restores.
       required:
       - operators
       - items
@@ -27105,6 +27275,22 @@ components:
           items:
             $ref: "#/components/schemas/ClaimRestores"
           description: One answer per requested claim.
+    ProjectWithDatabases:
+      allOf:
+      - $ref: "#/components/schemas/ProjectDocument"
+        description: The services, the resources they use and how they relate.
+      - type: object
+        required:
+        - databases
+        properties:
+          databases:
+            $ref: "#/components/schemas/DatabaseList"
+            description: The databases that operators run.
+      description: |-
+        A project's document and its databases: the one answer that the pages which list both show.
+
+        Databases are a type of their own: a service is built on a workload, and what can be done with
+        one, such as deploying it again, does not apply to a database that an operator runs.
     ProjectWorkloads:
       type: object
       description: What a project in the list holds.

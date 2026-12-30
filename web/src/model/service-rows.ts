@@ -1,6 +1,6 @@
 // The overview's services: the project's workloads and the databases operators run, counted
 // together as the projects list and the sidebar count them.
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import { reachableOutside } from "@/model/port-addresses"
 import {
   domainsOf,
@@ -18,9 +18,14 @@ import {
 import { storeTitle } from "@/model/rename"
 import { measured, sumUsage, type Amount, type ProjectUsage } from "@/model/usage"
 
-export type Row = { service: Service; database?: never } | { database: Database; service?: never }
+export type Row =
+  | { service: Service; database?: never }
+  | { database: DatabaseSummary; service?: never }
 
-export const rowsOf = (services: readonly Service[], databases: readonly Database[]): Row[] => [
+export const rowsOf = (
+  services: readonly Service[],
+  databases: readonly DatabaseSummary[],
+): Row[] => [
   ...services.map((service) => ({ service })),
   ...databases.map((database) => ({ database })),
 ]

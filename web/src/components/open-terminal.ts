@@ -12,7 +12,7 @@ import { failureOf } from "@/components/plan/failure"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { openDatabaseShell, openServerShell, openShell, openShellIn } from "@/lib/dock"
 import { openingKey, openingTerminals, terminalCommand } from "@/lib/terminal-command"
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import { podRuns, type Service } from "@/model/service"
 import { toolsLauncher } from "@/model/terminal"
 
@@ -50,7 +50,7 @@ export function useOpenTerminal() {
       if (own !== "app") return openShellIn(project, service, place, folder)
       outside(service.name, { op: "container", project, ...place, folder })
     },
-    database: (project: string, database: Database, pod?: string) => {
+    database: (project: string, database: DatabaseSummary, pod?: string) => {
       if (own !== "app") return openDatabaseShell(project, database, pod)
       const { provider, name } = database
       outside(name, { op: "database", project, provider, name, pod })

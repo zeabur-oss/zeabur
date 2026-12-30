@@ -4,7 +4,7 @@ import type { Schemas } from "@/api/client"
 import { covers, useDraft, useHold } from "@/components/plan/draft"
 import { useT, type Translate } from "@/i18n"
 import { disconnection } from "@/model/connect"
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import {
   changesOf,
   fromDotenv,
@@ -26,7 +26,7 @@ import type { Service } from "@/model/service"
 const placeOf = (container: string, name: string) => `${container}/${name}`
 
 /** The names a database or Kubernetes sets, by container. */
-const takenNames = (service: Service, databases: Database[]) =>
+const takenNames = (service: Service, databases: DatabaseSummary[]) =>
   new Map(
     service.containers.map((c) => [
       c.name,
@@ -38,7 +38,7 @@ const takenNames = (service: Service, databases: Database[]) =>
 const disconnectsOf = (
   service: Service,
   edits: ReturnType<typeof changesOf>,
-  databases: Database[],
+  databases: DatabaseSummary[],
 ) =>
   edits.flatMap(({ container, changes }) => {
     const env = service.containers.find((c) => c.name === container)?.env ?? []
@@ -110,11 +110,11 @@ export function useEnvEditor({
   disconnectNote,
 }: {
   service: Service
-  databases: Database[]
+  databases: DatabaseSummary[]
   /** Whether a Secret or ConfigMap of the project exists. */
   exists: (kind: KeyRef["kind"], name: string) => boolean
   valueOf: (ref: KeyRef) => string | undefined
-  disconnectNote: (database: Database) => string
+  disconnectNote: (database: DatabaseSummary) => string
 }) {
   const t = useT()
   const draft = useDraft()

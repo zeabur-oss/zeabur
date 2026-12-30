@@ -20,7 +20,7 @@ import { databaseLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { isNotInstalled, unreadError } from "@/lib/status"
 import { cn } from "@/lib/utils"
-import { dbWord, type Database } from "@/model/databases"
+import { dbWord, type DatabaseSummary } from "@/model/databases"
 import { engineVersion } from "@/model/database-parts"
 import { serviceTitle, domainsOf, statusOf, type Project, type Service } from "@/model/service"
 import {
@@ -68,7 +68,7 @@ const numberLabels = {
 interface TableProps {
   project: string
   data: Project
-  databases: readonly Database[]
+  databases: readonly DatabaseSummary[]
   typed: string
 }
 
@@ -594,7 +594,7 @@ function DatabaseLine({
   children,
 }: {
   project: string
-  database: Database
+  database: DatabaseSummary
   children: ReactNode
 }) {
   return (

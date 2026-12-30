@@ -1,7 +1,7 @@
 import type { Health, Pod, Project } from "@/model/service"
 import { isTask, podRuns, serviceId, serviceTitle, type Service } from "@/model/service"
 import { withoutDatabases } from "@/model/database-parts"
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import { databaseKind } from "@/lib/place"
 
 /** A service or a database of the project, whose replicas a terminal can open in. */
@@ -11,15 +11,19 @@ export type TerminalPlace = {
   title: string
   health: Health
   pods: Pod[]
-} & ({ service: Service; database?: undefined } | { database: Database; service?: undefined })
+} & (
+  | { service: Service; database?: undefined }
+  | { database: DatabaseSummary; service?: undefined }
+)
 
-const databasePlace = (database: Pick<Database, "engine" | "provider" | "unmanaged" | "name">) =>
-  `database:${databaseKind(database)}/${database.name}`
+const databasePlace = (
+  database: Pick<DatabaseSummary, "engine" | "provider" | "unmanaged" | "name">,
+) => `database:${databaseKind(database)}/${database.name}`
 
 /** By name. A Job or CronJob is left out: its replicas end by themselves. */
 export function terminalPlaces(
   project: Project | undefined,
-  databases: Database[],
+  databases: DatabaseSummary[],
 ): TerminalPlace[] {
   const services = project ? withoutDatabases(project).services : []
   return [

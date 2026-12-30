@@ -1,4 +1,7 @@
+import { change, noAnswer, unreadDatabases } from "../api"
 import { expect, test } from "../fixtures"
+
+const silent = "PostgreSQL databases may be missing here. CloudNativePG isn't answering."
 
 test("a failure, the failing backups and the suggestions share Needs attention", async ({
   page,
@@ -49,14 +52,70 @@ test("the menu opens what the page does not list", async ({ page }) => {
   ).not.toHaveCount(0)
 })
 
-test("the databases do not wait for the services", async ({ page }) => {
+test("the services and the databases show together, from one read", async ({ page }) => {
   await page.goto("/projects")
   const reads: string[] = []
   page.on("request", (request) => {
     const read = /\/api\/v1\/projects\/shop(\/databases)?$/.exec(request.url())
-    if (read) reads.push(read[1] ? "databases" : "services")
+    if (read) reads.push(read[1] ? "databases" : "project")
   })
   await page.getByRole("main").getByRole("link", { name: "shop" }).first().click()
-  await expect(page.getByRole("region", { name: "Services" })).toBeVisible()
-  expect(reads.slice(0, 2)).toEqual(["databases", "services"])
+  const services = page.getByRole("region", { name: "Services" })
+  await expect(services).toContainText("web")
+  await expect(services).toContainText("orders", { timeout: 1 })
+  // Its backups fail, and still the page needs no other read of the databases.
+  await expect(page.getByRole("region", { name: "Needs attention" })).toContainText(
+    "backups are failing",
+  )
+  await page.waitForLoadState("networkidle")
+  expect(reads).toEqual(["project"])
+})
+
+test("the databases of an operator that does not answer are named, and the rest shows", async ({
+  page,
+}) => {
+  await unreadDatabases(page, "shop", noAnswer)
+  await page.goto("/projects/shop?view=list")
+  const services = page.getByRole("region", { name: "Services" })
+  await expect(services).toContainText("web")
+  await expect(services).toContainText(silent)
+  await expect(services).not.toContainText("the read took too long")
+  await services.getByRole("button", { name: "Details" }).click()
+  await expect(services).toContainText("the read took too long")
+})
+
+test("Needs attention does not repeat that an operator does not answer", async ({ page }) => {
+  await change(page, "getProject", ["shop"], (body) => ({
+    ...body,
+    databases: {
+      items: body.databases.items,
+      errors: [noAnswer],
+      operators: body.databases.operators.map((operator) =>
+        operator.engine === "postgresql" ? { ...operator, error: noAnswer } : operator,
+      ),
+    },
+  }))
+  await page.goto("/projects/shop?view=list")
+  const main = page.getByRole("main")
+  await expect(main.getByText(silent)).toHaveCount(1)
+  await expect(main.getByText("Some checks failed to load")).toHaveCount(0)
+})
+
+test("a person who may read only the databases sees them and what is refused", async ({ page }) => {
+  await change(page, "getProject", ["shop"], (body) => ({
+    ...body,
+    services: [],
+    connections: [],
+    claims: [],
+    errors: ["deployments", "statefulsets", "pods"].map((kind) => ({
+      code: 403,
+      reason: "Forbidden",
+      message: `${kind} is forbidden`,
+      details: { kind, group: kind === "pods" ? "" : "apps" },
+    })),
+  }))
+  await page.goto("/projects/shop?view=list")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("link", { name: "orders" }).first()).toBeVisible()
+  await expect(main).toContainText("needs more permissions")
 })

@@ -13,9 +13,11 @@ import {
 } from "@/api/queries"
 import { useOpenAdd } from "@/components/add/open-add"
 import { GateTip, useGate, useGates } from "@/components/gate"
+import { Problem } from "@/components/problem"
+import { UnansweredDatabases } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import type { AddWhat } from "@/lib/adding"
-import { creatable, engineName, engines, type Engine } from "@/model/databases"
+import { creatable, engineName, engines, unanswered, type Engine } from "@/model/databases"
 import { gitNeeds } from "@/model/git-service"
 import type { Gate } from "@/components/gate"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -42,7 +44,7 @@ export interface AddChoices {
   /** Whether databases and object storage are still read, so either may be offered yet. */
   reading: boolean
   /** Why it is not known whether databases or object storage can be offered. */
-  unread?: Error
+  unread?: UnreadChoices
   /** Nothing to offer: the person may only look. */
   none: boolean
   /** Why a service, or a database, cannot be added. */
@@ -50,6 +52,12 @@ export interface AddChoices {
 }
 
 type Component = Schemas.ComponentRef
+
+export interface UnreadChoices {
+  error?: Error
+  /** The database operators that gave no answer. */
+  operators: Schemas.DatabaseOperator[]
+}
 
 const known = (error: Schemas.Status | null | undefined) => !error || isNotInstalled(error)
 
@@ -96,6 +104,7 @@ function useDatabaseChoices(project: string | undefined) {
     choices: gate.open && read.state === "known" ? knownEngines(read.data.operators) : [],
     loading: read.state === "loading",
     unread: gate.open ? errorIn(read) : undefined,
+    operators: gate.open && read.state === "known" ? unanswered(read.data) : [],
   }
 }
 
@@ -124,6 +133,11 @@ function gitChoice(gate: Gate, needs: ReturnType<typeof gitNeeds>): AddChoices["
   return { open: false, gate, ...needs }
 }
 
+const unreadChoices = (
+  error: Error | undefined,
+  operators: UnreadChoices["operators"],
+): UnreadChoices | undefined => (error || operators.length > 0 ? { error, operators } : undefined)
+
 /** What the person can deploy in the project: a kind the person's role cannot add is closed, one unknown
  * is offered and the plan's dry run decides. */
 export function useAddChoices(project: string | undefined): AddChoices | undefined {
@@ -135,7 +149,7 @@ export function useAddChoices(project: string | undefined): AddChoices | undefin
   const open = useOpenAdd()
   if (!project || creatable.state === "loading") return undefined
   const yaml = creatable.state === "failed" || creatable.data.items.some((k) => !k.access.denied)
-  const unread = databases.unread ?? store.unread
+  const unread = unreadChoices(databases.unread ?? store.unread, databases.operators)
   const nothingElse = databases.choices.length === 0 && !store.choice && !unread && !yaml
   return {
     open,
@@ -149,6 +163,17 @@ export function useAddChoices(project: string | undefined): AddChoices | undefin
     none: !imageGate.open && nothingElse,
     gates: { image: imageGate, database: databases.gate },
   }
+}
+
+/** Why some of the choices are missing. */
+export function ChoicesUnread({ unread }: { unread?: UnreadChoices }) {
+  if (!unread) return null
+  return (
+    <>
+      {unread.error ? <Problem error={unread.error} /> : null}
+      <UnansweredDatabases operators={unread.operators} />
+    </>
+  )
 }
 
 /** One way to deploy, shared by "Create service" and the empty project. */

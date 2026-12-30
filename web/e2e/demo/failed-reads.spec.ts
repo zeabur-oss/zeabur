@@ -102,10 +102,9 @@ for (const { page: at, path, kept, none } of reads) {
   })
 }
 
-/** Fails every read of the project `name` and its databases, and waits until the page counts it. */
+/** Fails every read of the project `name`, and waits until the page counts it. */
 async function failProject(page: Page, name: string) {
   await fail(page, `projects/${name}`)
-  await fail(page, `projects/${name}/databases`)
   await page.clock.fastForward("03:00")
   await comeBack(page)
   await untilCounted(page, () => expect(notice(page)).toBeVisible({ timeout: 500 }))
@@ -392,7 +391,9 @@ test("a failed project read keeps the project name, Data tabs and the reason Pau
   await expect(main.getByRole("tabpanel", { name: "Backups" })).toContainText("HTTP 500")
   await sidebar.getByRole("link", { name: "Settings", exact: true }).click()
   await untilCounted(page, () =>
-    expect(main).toContainText("Couldn't read services, so the services can't be paused now."),
+    expect(main).toContainText(
+      "Couldn't read services and databases, so the services can't be paused now.",
+    ),
   )
   await expect(main.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
 })

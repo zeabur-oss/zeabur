@@ -1,6 +1,5 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
 import {
-  databasesQuery,
   eventsQuery,
   projectAlertsQuery,
   projectGapsQuery,
@@ -15,10 +14,9 @@ export const route = createRoute({
   path: "/projects/$project",
   validateSearch: projectSearch,
   // Problems and suggestions are slow to read, so the loader starts them and waits only for the
-  // project. Asked for together, they share one read of the project; Needs attention adds its rows
-  // when they arrive. The databases can take longer too, and join the page the same way.
+  // project, which has its databases. Asked for together, they share one read of the project; Needs
+  // attention adds its rows when they arrive.
   loader: ({ params }) => {
-    ensure(databasesQuery(params.project)).catch(() => undefined)
     ensure(projectProblemsQuery(params.project)).catch(() => undefined)
     ensure(projectGapsQuery(params.project)).catch(() => undefined)
     ensure(projectAlertsQuery(params.project)).catch(() => undefined)
