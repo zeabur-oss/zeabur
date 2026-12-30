@@ -1,0 +1,19 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "BuildRun",
+        "name": "web-manual-1023080000"
+      },
+      "write": {
+        "type": "create"
+      },
+      "after": {
+        "spec": {
+          "buildRef": "web",
+          "trigger": "manual"
+        }
+      }
+    }
+  ]
+}

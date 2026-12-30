@@ -337,6 +337,8 @@ export const serverEn = {
     `HTTPRoute ${p.route ?? ""} names no Gateway, so it receives no traffic.`,
   "sentence.gap.danglingRoute.notAccepted": (p: P) =>
     `No Gateway has accepted HTTPRoute ${p.route ?? ""}${!p.reason || p.reason === "none" ? `` : ` (${p.reason ?? ""})`}, so it receives no traffic.`,
+  "sentence.gap.buildNotDeleted": (p: P) =>
+    `Build ${p.build ?? ""} is still waiting for Zeabur Builder to delete its images.`,
   "sentence.gap.blockedConnection": (p: P) =>
     `${p.at === "egress" ? `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but ${p.from ?? ""}'s own NetworkPolicy blocks the outgoing connection.` : p.at === "both" ? `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but NetworkPolicy blocks the connection at both ends.` : `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but ${p.to ?? ""}'s NetworkPolicy doesn't let ${p.from ?? ""} in.`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>

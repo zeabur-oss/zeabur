@@ -857,13 +857,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn imported_addresses_and_old_status_are_hidden() {
+    async fn imported_addresses_hide_their_credentials() {
         let cluster = with_auth(
             &json!({"type":"apiKey","apiKey":{"name":"zeabur-ai-builder-example","key":"api-key"}}),
         );
         cluster.update(|s| {
             let builder = s.dynamic.first_mut().unwrap();
-            builder.metadata.generation = Some(5);
             builder
                 .data
                 .pointer_mut("/spec/agent/model")
@@ -876,22 +875,10 @@ mod tests {
                         "https://user:{KEY}@proxy.example/v1?key={KEY}#{KEY}"
                     )),
                 );
-            builder
-                .data
-                .pointer_mut("/status/conditions/0")
-                .unwrap()
-                .as_object_mut()
-                .unwrap()
-                .insert("observedGeneration".into(), json!(4));
         });
         let api = app(&cluster);
         let read = get(&api, PATH).await;
         assert_eq!(read.get("baseUrl").unwrap(), "https://proxy.example/v1");
-        assert_eq!(
-            read.pointer("/agent/readiness/reason").unwrap(),
-            "latestGenerationNotObserved"
-        );
-        assert_eq!(read.pointer("/agent/conditions").unwrap(), &json!([]));
         let mut request = rotation();
         request
             .as_object_mut()
@@ -948,8 +935,7 @@ mod tests {
             "apiVersion":"builder.zeabur.com/v1alpha1","kind":"ClusterBuilder",
             "metadata":{"name":"agent","namespace":"","resourceVersion":"1"},
             "spec":{"type":"agent","agent":{"model":{"provider":"anthropic","model":"a","auth":auth}},
-                "frontend":{"type":"dockerfile.v0"}},
-            "status":{"conditions":[{"type":"Ready","status":"True","reason":"Ready","lastTransitionTime":"2026-10-23T08:00:00Z"}]}
+                "frontend":{"type":"dockerfile.v0"}}
         })).unwrap()));
         cluster
     }

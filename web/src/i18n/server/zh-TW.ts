@@ -316,6 +316,8 @@ export const serverZhTw = {
     `HTTPRoute ${p.route ?? ""} 沒有指定 Gateway，所以收不到任何流量。`,
   "sentence.gap.danglingRoute.notAccepted": (p: P) =>
     `沒有任何 Gateway 接受 HTTPRoute ${p.route ?? ""}${!p.reason || p.reason === "none" ? `` : `（${p.reason ?? ""}）`}，所以收不到任何流量。`,
+  "sentence.gap.buildNotDeleted": (p: P) =>
+    `Build ${p.build ?? ""} 還在等 Zeabur Builder 刪除映像檔。`,
   "sentence.gap.blockedConnection": (p: P) =>
     `${p.at === "egress" ? `${p.from ?? ""} 的環境變數指向 ${p.to ?? ""}，但 ${p.from ?? ""} 的 NetworkPolicy 不允許連出。` : p.at === "both" ? `${p.from ?? ""} 的環境變數指向 ${p.to ?? ""}，但兩端的 NetworkPolicy 都封鎖了這條連線。` : `${p.from ?? ""} 的環境變數指向 ${p.to ?? ""}，但 ${p.to ?? ""} 的 NetworkPolicy 不允許 ${p.from ?? ""} 連入。`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>

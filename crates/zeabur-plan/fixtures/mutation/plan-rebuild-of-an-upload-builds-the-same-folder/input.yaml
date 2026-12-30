@@ -6,5 +6,7 @@ metadata:
   resourceVersion: "7"
   generation: 1
 spec:
-  source: {type: archive, archive: {}}
+  source: {type: archive}
   builderRef: railpack
+status:
+  source: {revision: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}

@@ -596,6 +596,9 @@ impl Planner<'_> {
                  with `owned`.",
             ));
         }
+        if self.finish_build_deletion(resource, name)? {
+            return Ok(());
+        }
         self.delete(resource, name, expected)?;
         self.offer_data_claims(resource, name, with)?;
         match workload {

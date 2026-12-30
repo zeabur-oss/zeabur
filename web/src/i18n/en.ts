@@ -1131,9 +1131,6 @@ export const en = {
   "builds.agent.runtimeVariables": "Runtime variables",
   "builds.agent.tokens": "Model tokens",
   "builds.agent.tokenCount": (input: string, output: string) => `${input} in, ${output} out`,
-  "builds.agent.fresh": "Plan again on every build",
-  "builds.agent.freshHint":
-    "Each build has AI write a new Dockerfile and uses tokens. When off, builds reuse the saved one.",
   "builds.deploy": "Deploy latest image",
   "builds.denied": (resources: string) =>
     `Build history is unavailable. Ask a project administrator for permission to list ${resources}.`,
@@ -1152,6 +1149,9 @@ export const en = {
   "confirm.chooseBuild": (container: string, build: string) =>
     `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",
+  "builds.rebuildNoCache": "Build again without the cache",
+  "builds.moreActions": "More build actions",
+  "builds.newDockerfile": "AI also writes a new Dockerfile, which uses tokens.",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
     `Upload a folder or an archive to start building ${service}.`,
@@ -1293,6 +1293,7 @@ export const en = {
   "builds.hideRawLog": "Hide raw log",
   "builds.reason.PlanFailed":
     "Couldn't tell how to build this project. Upload the project's source, or add a Dockerfile to it.",
+  "builds.reason.noFolder": "No folder arrived within 15 minutes. Upload it again to build.",
   "builds.reason.SourceFailed":
     "Couldn't get the source. Check the repository address, the branch, and the access permissions, then build again.",
   "builds.reason.RegistryCredentialsMissing":
@@ -3259,13 +3260,12 @@ export const en = {
   "confirm.removeBuild": (service: string) =>
     `Zeabur Builder stops building ${service}, and its Build is deleted.`,
   "confirm.rebuild": (build: string) =>
-    `Zeabur Builder builds ${build} again from the newest commit of its branch.`,
+    `Zeabur Builder builds ${build} again from its newest source.`,
+  "confirm.rebuildNoCache": (build: string) =>
+    `Zeabur Builder builds ${build} again from its newest source without the cache, so it takes longer.`,
   "confirm.buildOptions": (build: string) =>
     `Zeabur Builder builds ${build} with these options from the next build.`,
-  "confirm.uploadToken": (build: string) =>
-    `Zeabur Builder lets you upload a folder to ${build} for 15 minutes.`,
-  "confirm.archiveDigest": (build: string) =>
-    `Zeabur Builder builds ${build} from the folder you uploaded.`,
+  "confirm.upload": (build: string) => `Zeabur Builder builds the folder you upload to ${build}.`,
   "confirm.autoUpdateOn": (service: string) =>
     `Each new build of ${service} will go live as soon as it finishes.`,
   "confirm.group": (service: string, group: string) =>
@@ -3729,6 +3729,7 @@ export const en = {
   "gap.limitConnections": "Limit connections",
   "gap.turnOn": "Turn on",
   "gap.look": "View",
+  "gap.finishDeletion": "Finish deletion",
   "gap.editYaml": "Edit YAML",
   "gap.actionsFor": (title: string) => `More actions for “${title}”`,
   "gap.skip": "Skip",
@@ -3743,6 +3744,10 @@ export const en = {
   "suggestions.all": "Show the whole project",
   "gap.title.blocked-connection": (who: string, _n: number) => `The connection ${who} is blocked`,
   "gap.why.blocked-connection": "A connection rule doesn't allow it, so requests fail",
+  "gap.title.build-not-deleted": (who: string, n: number) =>
+    n === 1 ? `Build ${who} is still being deleted` : `${n} Builds are still being deleted`,
+  "gap.why.build-not-deleted":
+    "Zeabur Builder couldn't delete the images. If you finish the deletion, they stay in the registry",
   "gap.title.claim-lost": (who: string, n: number) =>
     `${who} lost ${n === 1 ? "its" : "their"} disk`,
   "gap.why.claim-lost": "Check the backups before you replace it",
@@ -4939,12 +4944,10 @@ export const en = {
   "upload.after":
     "The folder goes up as soon as you apply, and the first build starts once it is there. Keep this page open until the upload finishes. To build a new version, or if the upload stops, upload the folder again from the service.",
   "upload.keepOpen": "Keep this page open until the upload finishes.",
-  "upload.stage.token": "Asking Zeabur Builder for permission to upload…",
+  "upload.stage.starting": "Getting ready to upload…",
   "upload.stage.sending": (sent: string, total: string) => `Uploading ${sent} of ${total}`,
-  "upload.stage.naming": "Starting the build…",
-  "upload.failed.token": "Couldn't get permission to upload.",
+  "upload.failed.starting": "Couldn't start the upload.",
   "upload.failed.sending": "Couldn't upload the folder.",
-  "upload.failed.naming": "The folder is uploaded, but the build didn't start.",
   "upload.retry": "Try again",
   "upload.sent": (build: string) => `Uploaded. ${build} is building.`,
   "upload.start": "Upload",

@@ -44,6 +44,8 @@ pub enum GapGroup {
 pub enum GapRule {
     /// A `NetworkPolicy` that blocks a connection between two services.
     BlockedConnection,
+    /// A `Build` whose deletion waits for Zeabur Builder.
+    BuildNotDeleted,
     /// Projects without a grant to Zeabur Builder.
     BuildsPermission,
     /// A claim whose volume is gone.
@@ -94,6 +96,7 @@ impl GapRule {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::BlockedConnection => "blocked-connection",
+            Self::BuildNotDeleted => "build-not-deleted",
             Self::BuildsPermission => "builds-permission",
             Self::ClaimLost => "claim-lost",
             Self::DanglingRoute => "dangling-route",
@@ -142,6 +145,7 @@ impl GapRule {
             | Self::FaultedVolume
             | Self::PausedRollout
             | Self::DnsEgress
+            | Self::BuildNotDeleted
             | Self::BlockedConnection => GapGroup::Broken,
         }
     }
@@ -233,6 +237,11 @@ pub enum Fix {
         kind: String,
         /// The route's name.
         route: String,
+    },
+    /// Finish the deletion of a `Build` without Zeabur Builder. Its images stay.
+    FinishBuildDeletion {
+        /// The `Build`.
+        build: String,
     },
     /// Give the cluster a network plugin that enforces NetworkPolicies.
     EnforceNetworkPolicies,
@@ -343,6 +352,7 @@ mod tests {
             GapRule::FaultedVolume,
             GapRule::PausedRollout,
             GapRule::DnsEgress,
+            GapRule::BuildNotDeleted,
             GapRule::BlockedConnection,
         ];
         let suggestions = [

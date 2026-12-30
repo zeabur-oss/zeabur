@@ -555,6 +555,7 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
         | Fix::BackUpCluster
         | Fix::SeeVolumeHealth { .. }
         | Fix::EditRoute { .. }
+        | Fix::FinishBuildDeletion { .. }
         | Fix::Manual => "see the suggestion in `zeaburctl ui`".to_owned(),
     };
     match gap.citations.first() {

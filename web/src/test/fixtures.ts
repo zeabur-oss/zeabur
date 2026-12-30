@@ -165,6 +165,7 @@ export const buildRun = (over: Partial<Schemas.ProjectBuildRun> = {}): Schemas.P
   name: "run",
   phases: [],
   tags: [],
+  takesUpload: false,
   ...over,
 })
 

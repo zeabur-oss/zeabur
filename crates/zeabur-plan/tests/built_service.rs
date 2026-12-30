@@ -23,9 +23,10 @@ mod tests {
     use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
     use zeabur_plan::builds::builds;
     use zeabur_plan::{
-        BuildInput, BuildMethod, BuildOptionsChange, BuildSource, BuiltServiceChange, Change,
-        ClusterInputs, FILLED_AT_APPLY, Fetched, Fill, GitAccess, Input, NameValue, Plan,
-        PlanError, PlanRequest, PlanSettings, Reads, ServedKind, SetBuildChange, Write, plan,
+        BuildInput, BuildMethod, BuildOptionsChange, BuildSource, BuiltServiceChange, CachePolicy,
+        Change, ClusterInputs, FILLED_AT_APPLY, Fetched, Fill, GitAccess, Input, NameValue, Plan,
+        PlanError, PlanRequest, PlanSettings, Reads, ServedKind, SetBuildChange, Warning, Write,
+        plan,
     };
 
     /// The CRDs of the pinned Zeabur Builder, with the release they come from on the first line.
@@ -185,19 +186,18 @@ mod tests {
     }
 
     /// Zeabur reads and writes Zeabur Builder's objects with `zeabur-builder-api` at the pinned
-    /// release, the one the cluster tests install.
+    /// release or commit, the one the cluster tests install.
     #[test]
     fn builder_api_matches_the_pin() {
         let lock = include_str!("../../../Cargo.lock");
-        let tag = lock
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("source = \"git+https://github.com/zeabur-oss/builder?tag=")
-            })
-            .and_then(|rest| rest.split_once('#'))
-            .map(|(tag, _)| tag);
+        let commit = lock.lines().find_map(|line| {
+            let rest =
+                line.strip_prefix("source = \"git+https://github.com/zeabur-oss/builder?")?;
+            let (named, _) = rest.split_once('#')?;
+            Some(named.split_once('=')?.1)
+        });
         assert_eq!(
-            tag,
+            commit,
             Some(PIN.trim()),
             "move zeabur-builder-api in Cargo.toml and xtask/pins/zeabur-builder together"
         );
@@ -251,11 +251,9 @@ mod tests {
         }
     }
 
-    fn upload(request: &str) -> BuildInput {
+    fn upload() -> BuildInput {
         BuildInput {
-            source: BuildSource::Upload {
-                request: request.to_owned(),
-            },
+            source: BuildSource::Upload,
             method: BuildMethod::Railpack,
             directory: None,
             dockerfile: None,
@@ -270,7 +268,7 @@ mod tests {
                 branch: None,
                 access,
             },
-            ..upload("unused")
+            ..upload()
         }
     }
 
@@ -302,7 +300,7 @@ mod tests {
             variables: Vec::new(),
             security: None,
             start_command: None,
-            build: upload("up-1"),
+            build: upload(),
         }
     }
 
@@ -379,6 +377,17 @@ mod tests {
             })
     }
 
+    /// The plan makes one `BuildRun` of `site` without a revision, which waits for its folder.
+    fn assert_run_of_a_folder(plan: &Plan) {
+        let run = created(plan, "BuildRun").unwrap();
+        assert_eq!(
+            run["spec"],
+            json!({"buildRef": "site", "trigger": "manual"})
+        );
+        assert_eq!(plan.build_run(), run["metadata"]["name"].as_str());
+        assert_eq!(plan.objects.last().unwrap().target.kind, "BuildRun");
+    }
+
     fn kinds_of(plan: &Plan) -> Vec<&str> {
         plan.objects
             .iter()
@@ -386,21 +395,15 @@ mod tests {
             .collect()
     }
 
-    /// The Build asks for its token as it is made and builds an uploaded folder into the
-    /// registry; the Deployment runs that repository, and the Build comes last.
+    /// The Build of an uploaded folder comes with the run that waits for the folder; the
+    /// Deployment runs its repository.
     #[test]
-    fn the_build_asks_for_its_token_and_the_deployment_runs_its_image() {
+    fn a_folder_gets_a_build_and_the_run_that_waits_for_it() {
         let plan = planned(service(), Some("zot.zot.svc:5000/"), None).unwrap();
         let build = created(&plan, "Build").unwrap();
-        assert_eq!(
-            build["metadata"]["annotations"]["builder.zeabur.com/upload-token-request"],
-            "up-1"
-        );
+        assert_run_of_a_folder(&plan);
         assert_eq!(build["metadata"]["namespace"], "shop");
-        assert_eq!(
-            build["spec"]["source"],
-            json!({"type": "archive", "archive": {}})
-        );
+        assert_eq!(build["spec"]["source"], json!({"type": "archive"}));
         fits_the_crd(&build);
         assert_eq!(
             build["spec"]["output"]["image"],
@@ -416,7 +419,8 @@ mod tests {
             deployment["metadata"]["annotations"]["keel.sh/policy"],
             "force"
         );
-        assert_eq!(kinds_of(&plan).last(), Some(&"Build"));
+        let kinds = kinds_of(&plan);
+        assert_eq!(kinds[kinds.len() - 2..], ["Build", "BuildRun"]);
     }
 
     /// Without a port the service is a worker: no Service, no variables Secret.
@@ -520,7 +524,7 @@ mod tests {
         let build = created(&planned(docker, Some("zot:5000"), None).unwrap(), "Build").unwrap();
         assert_eq!(
             build["spec"]["source"],
-            json!({"type": "archive", "archive": {},
+            json!({"type": "archive",
                    "contextDir": "apps/web", "dockerfile": "docker/Dockerfile.prod"})
         );
         assert_eq!(build["spec"]["builderRef"], "dockerfile");
@@ -541,7 +545,6 @@ mod tests {
             code(change, Some("zot:5000"))
         };
         assert_eq!(with(&|c| c.name = "Site".to_owned()), "invalid_name");
-        assert_eq!(with(&|c| c.build = upload("")), "invalid_request");
         assert_eq!(
             with(&|c| c.build.directory = Some("../x".to_owned())),
             "invalid_path"
@@ -749,7 +752,6 @@ mod tests {
                     context_dir: Some("apps/web".to_owned()),
                     dockerfile: Some("Dockerfile.prod".to_owned()),
                     env: Vec::new(),
-                    fresh_plan: None,
                     method: None,
                 },
             );
@@ -763,7 +765,6 @@ mod tests {
                     context_dir: Some(String::new()),
                     dockerfile: Some(String::new()),
                     env: Vec::new(),
-                    fresh_plan: None,
                     method: None,
                 },
             );
@@ -771,35 +772,16 @@ mod tests {
             fits_the_crd(&cleared);
         }
     }
-    /// A service built by the agent names the `agent` `ClusterBuilder`; build options turn a
-    /// fresh plan on and off.
+
+    /// A service built by the agent names the `agent` `ClusterBuilder`.
     #[test]
-    fn the_agent_builder_and_a_fresh_plan() {
+    fn the_agent_builder_takes_no_dockerfile() {
         let mut agent = git();
         agent.build.method = BuildMethod::Agent;
         let build = created(&git_plan(agent).unwrap(), "Build").unwrap();
         assert_eq!(build["spec"]["builderRef"], "agent");
         assert_eq!(build["spec"]["source"].get("dockerfile"), None);
         fits_the_crd(&build);
-        let options = |fresh_plan| BuildOptionsChange {
-            build: "site".to_owned(),
-            context_dir: None,
-            dockerfile: None,
-            env: Vec::new(),
-            fresh_plan,
-            method: None,
-        };
-        let fresh = with_options(&build, options(Some(true)));
-        assert_eq!(
-            fresh["metadata"]["annotations"]["builder.zeabur.com/plan"],
-            "fresh"
-        );
-        let saved = with_options(&fresh, options(Some(false)));
-        assert_eq!(
-            saved["metadata"]["annotations"].get("builder.zeabur.com/plan"),
-            None
-        );
-        fits_the_crd(&saved);
     }
 
     /// A private repository keeps its credentials when only the method changes.
@@ -818,7 +800,6 @@ mod tests {
                 context_dir: None,
                 dockerfile: None,
                 env: Vec::new(),
-                fresh_plan: None,
                 method: Some(BuildMethod::Agent),
             },
         );
@@ -896,7 +877,7 @@ mod tests {
         build["metadata"]["generation"] = json!(1);
         build["metadata"]["resourceVersion"] = json!("7");
         if let Some(latest) = latest {
-            build["status"] = json!({"latestImage": latest});
+            build["status"] = json!({"lastSuccessfulRun": {"name": "site-1", "image": latest}});
         }
         build
     }
@@ -984,6 +965,69 @@ mod tests {
     }
 
     #[test]
+    fn a_build_that_waits_for_its_finalizer_is_deleted_without_zeabur_builder() {
+        let deleted = |deleting: bool| {
+            let mut build = json!({
+                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
+                "metadata": {"name": "web", "namespace": "shop", "uid": "u1",
+                    "resourceVersion": "7", "generation": 2,
+                    "finalizers": ["builder.zeabur.com/images"]},
+                "spec": {"source": {"type": "archive"}, "builderRef": "railpack"},
+            });
+            if deleting {
+                build["metadata"]["deletionTimestamp"] = json!("2026-10-26T00:00:00Z");
+            }
+            let objects = [Fetched {
+                resource: builds(),
+                name: "web".to_owned(),
+                object: build,
+            }];
+            let request = PlanRequest {
+                changes: vec![Change::Delete {
+                    resource: builds(),
+                    name: "web".to_owned(),
+                    resource_version: None,
+                    uid: None,
+                    owned: false,
+                    with: None,
+                }],
+            };
+            let reads = Reads {
+                objects: &objects,
+                ..Reads::default()
+            };
+            let snapshot = Snapshot {
+                namespace: "shop".to_owned(),
+                ..Snapshot::default()
+            };
+            let input = Input {
+                reads: &reads,
+                ..Input::new(&snapshot, "2026-10-26T01:00:00Z")
+            };
+            plan(input, &request).unwrap()
+        };
+        assert!(matches!(
+            deleted(false).objects[0].write,
+            Write::Delete { .. }
+        ));
+        let finished = deleted(true);
+        assert_eq!(
+            finished.objects[0].write,
+            Write::Patch {
+                uid: "u1".to_owned(),
+                operations: vec![
+                    json!({"op": "test", "path": "/metadata/generation", "value": 2}),
+                    json!({"op": "test", "path": "/metadata/finalizers",
+                        "value": ["builder.zeabur.com/images"]}),
+                    json!({"op": "replace", "path": "/metadata/finalizers", "value": []}),
+                ],
+            }
+        );
+        assert!(matches!(&finished.warnings[..],
+            [Warning::RemovesFinalizers { objects }] if objects[0].name == "web"));
+    }
+
+    #[test]
     fn only_deleting_with_owned_objects_warns_about_unread_builds() {
         let object = running("example.com/site:v1", false);
         let snapshot = Snapshot {
@@ -1031,12 +1075,7 @@ mod tests {
                 write(&planned, "Deployment", "site"),
                 Some(Write::Delete { .. })
             ));
-            assert_eq!(
-                planned
-                    .warnings
-                    .contains(&zeabur_plan::Warning::BuildsUnknown),
-                owned
-            );
+            assert_eq!(planned.warnings.contains(&Warning::BuildsUnknown), owned);
         }
     }
 
@@ -1127,7 +1166,7 @@ mod tests {
         workload["metadata"]["annotations"] = json!({
             "keel.sh/policy": "force", "keel.sh/match-tag": "true",
             "keel.sh/trigger": "poll", "keel.sh/pollSchedule": "@hourly"});
-        let plan = on_cluster(set_build(upload("up-1")), workload, Vec::new(), &[]).unwrap();
+        let plan = on_cluster(set_build(upload()), workload, Vec::new(), &[]).unwrap();
         let deployment = after(&plan, "Deployment", "site").unwrap();
         assert_eq!(
             deployment["metadata"]["annotations"],
@@ -1135,29 +1174,27 @@ mod tests {
         );
     }
 
-    /// An image service can be given an uploaded folder too: its `Build` asks for an upload token.
+    /// An image service can be given an uploaded folder too: its run waits for the folder.
     #[test]
     fn an_image_service_gets_a_build_of_an_uploaded_folder() {
         let plan = on_cluster(
-            set_build(upload("up-1")),
+            set_build(upload()),
             running("nginx:1.27", false),
             Vec::new(),
             &[],
         )
         .unwrap();
         let build = created(&plan, "Build").unwrap();
-        assert_eq!(
-            build["metadata"]["annotations"]["builder.zeabur.com/upload-token-request"],
-            "up-1"
-        );
+        assert_run_of_a_folder(&plan);
         fits_the_crd(&build);
     }
 
     #[test]
     fn a_rebuild_needs_an_uploaded_folder() {
-        let site = served(build_of(upload("up-1")), "site", None);
+        let site = served(build_of(upload()), "site", None);
         let request = Change::Rebuild {
             build: "site".to_owned(),
+            cache_policy: CachePolicy::Use,
         };
         let result = on_cluster(request, running(LATEST, true), vec![site], &[]);
         assert_eq!(result.unwrap_err().code, "upload_required");
@@ -1165,7 +1202,7 @@ mod tests {
 
     #[test]
     fn a_source_edit_keeps_the_existing_keel_webhook() {
-        let mut site = served(build_of(upload("up-1")), "site", Some(LATEST));
+        let mut site = served(build_of(upload()), "site", Some(LATEST));
         let target = json!([{"type":"keel","url":"https://keel.example.org/native"}]);
         site["spec"]["notify"] = target.clone();
         let input = repository("https://github.com/acme/site", GitAccess::Public);
@@ -1178,7 +1215,7 @@ mod tests {
 
     #[test]
     fn changing_source_with_keel_already_on_links_the_build() {
-        let mut site = served(build_of(upload("up-1")), "site", Some(LATEST));
+        let mut site = served(build_of(upload()), "site", Some(LATEST));
         site["spec"]["notify"] = json!([]);
         let input = repository("https://github.com/acme/site", GitAccess::Public);
         let plan = on_cluster(set_build(input), running(LATEST, true), vec![site], &[]).unwrap();
@@ -1196,7 +1233,7 @@ mod tests {
     /// given; the service already runs what that `Build` pushes, so it is left as it is.
     #[test]
     fn an_upload_service_builds_the_repository_instead() {
-        let mut old = upload("up-1");
+        let mut old = upload();
         old.directory = Some("old".to_owned());
         let build = served(build_of(old), "site", None);
         let mut input = repository("https://github.com/acme/site", token("ghp_1"));
@@ -1228,7 +1265,7 @@ mod tests {
         );
     }
 
-    /// A repository's `Build` builds an uploaded folder instead: it asks for an upload token, and
+    /// A repository's `Build` builds an uploaded folder instead: a run waits for it, and
     /// the credentials Secret goes unless another `Build` reads it.
     #[test]
     fn a_repository_build_builds_an_uploaded_folder_instead() {
@@ -1239,21 +1276,15 @@ mod tests {
         );
         let credentials = [secret("site-git", "kubernetes.io/basic-auth")];
         let plan = on_cluster(
-            set_build(upload("up-2")),
+            set_build(upload()),
             running(LATEST, true),
             vec![site.clone()],
             &credentials,
         )
         .unwrap();
         let build = after(&plan, "Build", "site").unwrap();
-        assert_eq!(
-            build["spec"]["source"],
-            json!({"type": "archive", "archive": {}})
-        );
-        assert_eq!(
-            build["metadata"]["annotations"]["builder.zeabur.com/upload-token-request"],
-            "up-2"
-        );
+        assert_eq!(build["spec"]["source"], json!({"type": "archive"}));
+        assert_run_of_a_folder(&plan);
         fits_the_crd(build);
         assert!(matches!(
             write(&plan, "Secret", "site-git"),
@@ -1266,7 +1297,7 @@ mod tests {
             None,
         );
         let plan = on_cluster(
-            set_build(upload("up-2")),
+            set_build(upload()),
             running(LATEST, true),
             vec![site, api],
             &credentials,
@@ -1283,7 +1314,7 @@ mod tests {
                 "site",
                 Some(LATEST),
             );
-            let mut worker = served(build_of(upload("up-1")), "worker", None);
+            let mut worker = served(build_of(upload()), "worker", None);
             let build = if reader == "site" {
                 &mut site
             } else {
@@ -1294,7 +1325,7 @@ mod tests {
                 "valueFrom": {"secretKeyRef": {"name": "site-git", "key": "password"}}
             }]);
             let plan = on_cluster(
-                set_build(upload("up-2")),
+                set_build(upload()),
                 running(LATEST, true),
                 vec![site, worker],
                 &[secret("site-git", "kubernetes.io/basic-auth")],
@@ -1350,41 +1381,21 @@ mod tests {
         assert_eq!(refused.code, "credentials_kind_changed");
     }
 
-    /// A folder uploaded again asks for a new token and keeps building the folder it has until
-    /// the new one is uploaded; the same request again changes nothing.
+    /// A folder uploaded again is a new run: the `Build` stays as it is.
     #[test]
-    fn a_folder_uploaded_again_keeps_the_last_until_the_new_one() {
-        let digest = format!("sha256:{}", "b".repeat(64));
-        let mut site = served(build_of(upload("up-1")), "site", Some(LATEST));
-        site["spec"]["source"]["archive"]["digest"] = json!(digest);
-        let plan = on_cluster(
-            set_build(upload("up-2")),
-            running(LATEST, true),
-            vec![site.clone()],
-            &[],
-        )
-        .unwrap();
-        let build = after(&plan, "Build", "site").unwrap();
-        assert_eq!(build["spec"]["source"]["archive"]["digest"], json!(digest));
-        assert_eq!(
-            build["metadata"]["annotations"]["builder.zeabur.com/upload-token-request"],
-            "up-2"
-        );
-        let again = on_cluster(
-            set_build(upload("up-1")),
-            running(LATEST, true),
-            vec![site],
-            &[],
-        )
-        .unwrap_err();
-        assert_eq!(again.code, "unchanged");
+    fn a_folder_uploaded_again_is_a_run_of_the_same_build() {
+        let site = served(build_of(upload()), "site", Some(LATEST));
+        let plan = on_cluster(set_build(upload()), running(LATEST, true), vec![site], &[]).unwrap();
+        assert_run_of_a_folder(&plan);
+        let build = plan.objects.iter().find(|o| o.target.kind == "Build");
+        assert!(build.is_none_or(|b| b.changes.is_empty()));
     }
 
     /// A `<name>-git` Secret the `Build` does not read is someone else's: connecting a public
     /// repository leaves it alone, and credentials that would go in it are refused.
     #[test]
     fn a_secret_the_build_does_not_read_is_left_alone() {
-        let site = served(build_of(upload("up-1")), "site", Some(LATEST));
+        let site = served(build_of(upload()), "site", Some(LATEST));
         let theirs = [secret("site-git", "Opaque")];
         let public = repository("https://github.com/acme/site", GitAccess::Public);
         let plan = on_cluster(
@@ -1521,7 +1532,7 @@ mod tests {
         let change = Change::SetBuild(SetBuildChange {
             workload: cron_ref(),
             container: None,
-            build: upload("up-1"),
+            build: upload(),
         });
         let refused = on_cluster(change, cron_job(), Vec::new(), &[]).unwrap_err();
         assert_eq!(refused.code, "not_updatable");
@@ -1651,92 +1662,54 @@ mod tests {
     const DEPLOYMENTS_TAB: &str =
         "https://zeabur.example.com/projects/shop/services/Deployment/site?tab=deployments";
 
-    /// With a public URL, a new service's `Build` links its commit statuses to the service's
-    /// Deployments tab, beside the annotation that asks for an upload token.
-    #[test]
-    fn a_new_build_links_to_the_deployments_tab() {
-        let plan = planned_at(git(), Some("zot:5000"), None, Some(PUBLIC_URL)).unwrap();
-        let build = created(&plan, "Build").unwrap();
-        assert_eq!(
-            build["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB})
-        );
-        let plan = planned_at(service(), Some("zot:5000"), None, Some(PUBLIC_URL)).unwrap();
-        let build = created(&plan, "Build").unwrap();
-        assert_eq!(
-            build["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB,
-                   "builder.zeabur.com/upload-token-request": "up-1"})
-        );
+    fn github_app(url: &str) -> BuildInput {
+        repository(
+            url,
+            GitAccess::GithubApp {
+                installation_id: 42,
+            },
+        )
     }
 
-    /// Without a public URL, a new service's `Build` has no link: a Git `Build` has no
-    /// annotations at all.
-    #[test]
-    fn without_a_public_url_a_new_build_has_no_link() {
-        let build = created(&git_plan(git()).unwrap(), "Build").unwrap();
-        assert!(build["metadata"].get("annotations").is_none());
-        let build = created(
-            &planned(service(), Some("zot:5000"), None).unwrap(),
-            "Build",
-        )
-        .unwrap();
-        assert_eq!(
-            build["metadata"]["annotations"],
-            json!({"builder.zeabur.com/upload-token-request": "up-1"})
-        );
+    fn link_of(build: &Value) -> &Value {
+        &build["spec"]["source"]["git"]["githubApp"]["commitStatus"]
     }
 
-    /// A running service given a `Build` gets the link, and so does a `Build` made before
-    /// Zeabur set it, the next time its source is set; once linked, setting the same source
-    /// again changes nothing.
+    /// With a public URL, a `Build` that reads with the GitHub App links its commit statuses to
+    /// the service's Deployments tab: a new one, and one that has no link the next time its source
+    /// is set. The same source again changes nothing.
     #[test]
-    fn setting_a_build_links_it_to_the_deployments_tab() {
-        let input = repository("https://github.com/acme/site", GitAccess::Public);
-        let plan = on_cluster_at(
-            set_build(input.clone()),
-            running("nginx:1.27", false),
-            Vec::new(),
-            &[],
-            Some(PUBLIC_URL),
-        )
-        .unwrap();
-        assert_eq!(
-            created(&plan, "Build").unwrap()["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB})
-        );
+    fn a_build_with_the_github_app_links_to_the_deployments_tab() {
+        let input = github_app("https://github.com/acme/site");
+        let link = json!({"targetURL": DEPLOYMENTS_TAB});
+        let set = |builds: Vec<Value>| {
+            on_cluster_at(
+                set_build(input.clone()),
+                running(LATEST, true),
+                builds,
+                &[],
+                Some(PUBLIC_URL),
+            )
+        };
+        let plan = set(Vec::new()).unwrap();
+        let build = created(&plan, "Build").unwrap();
+        assert_eq!(link_of(&build), &link);
+        fits_the_crd(&build);
+
         let unlinked = served(build_of(input.clone()), "site", None);
-        let plan = on_cluster_at(
-            set_build(input.clone()),
-            running(LATEST, true),
-            vec![unlinked.clone()],
-            &[],
-            Some(PUBLIC_URL),
-        )
-        .unwrap();
+        assert_eq!(link_of(&unlinked), &Value::Null);
+        let plan = set(vec![unlinked]).unwrap();
         let build = after(&plan, "Build", "site").unwrap();
-        assert_eq!(
-            build["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB})
-        );
-        let mut linked = unlinked;
-        linked["metadata"]["annotations"] =
-            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB});
-        let again = on_cluster_at(
-            set_build(input),
-            running(LATEST, true),
-            vec![linked],
-            &[],
-            Some(PUBLIC_URL),
-        )
-        .unwrap_err();
-        assert_eq!(again.code, "unchanged");
+        assert_eq!(link_of(build), &link);
+
+        let linked = served(build.clone(), "site", None);
+        assert_eq!(set(vec![linked]).unwrap_err().code, "unchanged");
     }
 
     /// Without a public URL, setting the source of a `Build` that exists writes no link.
     #[test]
     fn without_a_public_url_setting_a_build_writes_no_link() {
-        let input = repository("https://github.com/acme/site", GitAccess::Public);
+        let input = github_app("https://github.com/acme/site");
         let build = served(build_of(input.clone()), "site", None);
         let refused =
             on_cluster(set_build(input), running(LATEST, true), vec![build], &[]).unwrap_err();
@@ -1760,10 +1733,9 @@ mod tests {
             json!({
                 "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
                 "metadata": {"name": "site", "namespace": "shop",
-                    "labels": {"app.kubernetes.io/name": "site", "zeabur.com/service": "site"},
-                    "annotations": {"builder.zeabur.com/upload-token-request": "up-1"}},
+                    "labels": {"app.kubernetes.io/name": "site", "zeabur.com/service": "site"}},
                 "spec": {"builderRef": "dockerfile",
-                    "source": {"type": "archive", "archive": {}, "contextDir": "apps/web",
+                    "source": {"type": "archive", "contextDir": "apps/web",
                         "dockerfile": "Dockerfile.prod"},
                     "output": {"image": "zot:5000/shop/site"},
                     "env": [{"name": "NPM_TOKEN", "valueFrom": {"secretKeyRef":

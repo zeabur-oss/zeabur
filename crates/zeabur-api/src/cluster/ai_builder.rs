@@ -56,7 +56,7 @@ pub struct AiBuilderSettings {
     pub error: Option<Status>,
     /// Whether agent exists, absent when unreadable.
     pub exists: Option<bool>,
-    /// The model, required credential reference and controller conditions.
+    /// The model and the credential it needs.
     pub agent: Option<AgentBuilder>,
     /// The optional model API address.
     pub base_url: Option<String>,
@@ -1039,7 +1039,7 @@ async fn affected(
         }
         for image in [
             build.data.pointer("/spec/output/image"),
-            build.data.pointer("/status/latestImage"),
+            build.data.pointer("/status/lastSuccessfulRun/image"),
         ]
         .into_iter()
         .flatten()

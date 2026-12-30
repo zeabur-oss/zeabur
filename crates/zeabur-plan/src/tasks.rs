@@ -205,7 +205,7 @@ impl<'a> Planner<'a> {
             "cronjob.kubernetes.io/instantiate".to_owned(),
             "manual".to_owned(),
         );
-        let job = manual_job_name(name, self.input.now);
+        let job = manual_name(name, self.input.now);
         let body = Job {
             metadata: ObjectMeta {
                 name: Some(job.clone()),
@@ -457,12 +457,12 @@ pub(crate) fn finished(job: &Job) -> bool {
         })
 }
 
-/// `<cron job>-manual-<MMDDhhmmss of now>`, kept within the 63 characters of a Job's
-/// `job-name` label.
-fn manual_job_name(cron_job: &str, now: &str) -> String {
+/// `<of>-manual-<MMDDhhmmss of now>`, the name of a run of `of` that a person starts, kept within
+/// the 63 characters of a label.
+pub(crate) fn manual_name(of: &str, now: &str) -> String {
     let digits: String = now.chars().filter(char::is_ascii_digit).collect();
     let stamp = digits.get(4..14).unwrap_or(&digits);
-    let mut base = cron_job.to_owned();
+    let mut base = of.to_owned();
     base.truncate(63 - "-manual-".len() - stamp.len());
     format!("{}-manual-{stamp}", base.trim_end_matches('-'))
 }
@@ -480,11 +480,11 @@ mod tests {
     #[test]
     fn a_manual_run_fits_a_label() {
         assert_eq!(
-            manual_job_name("backup", "2026-10-23T10:15:30Z"),
+            manual_name("backup", "2026-10-23T10:15:30Z"),
             "backup-manual-1023101530"
         );
         let long = "a".repeat(52);
-        assert!(manual_job_name(&long, "2026-10-23T10:15:30Z").len() <= 63);
+        assert!(manual_name(&long, "2026-10-23T10:15:30Z").len() <= 63);
     }
 
     #[test]

@@ -120,7 +120,7 @@
     reason = "the example data is long, literal and read top to bottom"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -965,9 +965,7 @@ fn agent_builder() -> DynamicObject {
         "spec": {"type": "agent", "agent": {
             "model": {"provider": "anthropic", "model": "claude-sonnet-5-6",
             "auth": {"type": "apiKey", "apiKey": {"name": AI_SECRET, "key": "api-key"}}}},
-            "frontend": {"type": "dockerfile.v0"}},
-        "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready",
-            "lastTransitionTime": "2026-10-23T08:00:00Z"}]}
+            "frontend": {"type": "dockerfile.v0"}}
     }))
     .expect("a ClusterBuilder")
 }
@@ -984,7 +982,8 @@ fn geoip_builds() -> impl Iterator<Item = DynamicObject> {
                 "spec":{"builderRef":"dockerfile","source":{"type":"git","contextDir":format!("services/{dir}"),
                     "git":{"url":"https://github.com/example/geoip.git","ref":"main"}},
                     "output":{"image":"ghcr.io/example/analytics-geoip"}},
-                "status":{"latestImage": format!("ghcr.io/example/analytics-geoip:{dir}")}
+                "status":{"lastSuccessfulRun":{"name":format!("{name}-1"),
+                    "image": format!("ghcr.io/example/analytics-geoip:{dir}")}}
             })),
             from(json!({
                 "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
@@ -1005,8 +1004,9 @@ fn storefront_build() -> DynamicObject {
         "spec": {"builderRef": "dockerfile",
             "source": {"type": "git", "git": {"url": "https://github.com/example/storefront.git", "ref": "main"}},
             "output": {"image": "zot.zot.svc:5000/lab/storefront"}},
-        "status": {"latestImage": "zot.zot.svc:5000/lab/storefront:main-12-c81e4a0",
-            "exposedPorts": ["3000/tcp"],
+        "status": {"lastSuccessfulRun": {"name": "storefront-12",
+                "image": "zot.zot.svc:5000/lab/storefront:main-12-c81e4a0",
+                "exposedPorts": ["3000/tcp"]},
             "conditions": [{"type": "SourceReady", "status": "True", "reason": "Resolved",
                     "lastTransitionTime": "2026-10-23T08:00:00Z"},
                 {"type": "Ready", "status": "True", "reason": "Succeeded",
@@ -1069,8 +1069,9 @@ fn checkout_build() -> Vec<DynamicObject> {
             "spec": {"builderRef": "dockerfile",
                 "source": {"type": "git", "git": {"url": "https://github.com/example/checkout.git", "ref": "main"}},
                 "output": {"image": "zot.zot.svc:5000/lab/checkout"}},
-            "status": {"latestImage": "zot.zot.svc:5000/lab/checkout:main-1-5d41402",
-                "exposedPorts": ports,
+            "status": {"lastSuccessfulRun": {"name": "checkout-1",
+                    "image": "zot.zot.svc:5000/lab/checkout:main-1-5d41402",
+                    "exposedPorts": ports},
                 "conditions": [{"type": "SourceReady", "status": "True", "reason": "Resolved",
                         "lastTransitionTime": "2026-10-23T08:00:00Z"},
                     {"type": "Ready", "status": "True", "reason": "Succeeded",
@@ -5003,19 +5004,28 @@ fn longhorn_volume(name: &str) -> Vec<DynamicObject> {
         .collect()
 }
 
-/// A registry that takes a folder pushed as an OCI artifact and keeps none of it.
-async fn fake_registry() -> std::io::Result<String> {
+/// The digest under each tag that [`fake_registry`] took.
+type Pushed = Arc<std::sync::Mutex<BTreeMap<String, String>>>;
+
+/// A registry that takes a folder pushed as an OCI artifact and keeps only its digest.
+async fn fake_registry(pushed: Pushed) -> std::io::Result<String> {
     use axum::body::Body;
     use axum::extract::Request;
     use axum::http::{StatusCode, header};
     use axum::response::{IntoResponse as _, Response};
 
-    let router = axum::Router::new().fallback(async |request: Request| {
+    let router = axum::Router::new().fallback(async move |request: Request| {
         let (parts, body) = request.into_parts();
         let bytes = axum::body::to_bytes(body, usize::MAX)
             .await
             .unwrap_or_default();
+        let digest = format!("sha256:{}", hex::encode(Sha256::digest(&bytes)));
         let path = parts.uri.path();
+        if let Some((_, tag)) = path.split_once("/manifests/")
+            && let Ok(mut pushed) = pushed.lock()
+        {
+            pushed.insert(tag.to_owned(), digest.clone());
+        }
         match parts.method.as_str() {
             "POST" | "PATCH" => Response::builder()
                 .status(StatusCode::ACCEPTED)
@@ -5030,10 +5040,7 @@ async fn fake_registry() -> std::io::Result<String> {
                 .unwrap_or_default(),
             "PUT" => Response::builder()
                 .status(StatusCode::CREATED)
-                .header(
-                    "docker-content-digest",
-                    format!("sha256:{}", hex::encode(Sha256::digest(&bytes))),
-                )
+                .header("docker-content-digest", digest)
                 .body(Body::empty())
                 .unwrap_or_default(),
             _ => StatusCode::NOT_FOUND.into_response(),
@@ -5048,12 +5055,10 @@ async fn fake_registry() -> std::io::Result<String> {
 /// The build registry, which [`fake_registry`] plays.
 const REGISTRY: &str = "zot.zot.svc:5000";
 
-const UPLOAD_TOKEN_REQUEST: &str = "builder.zeabur.com/upload-token-request";
-
-/// Zeabur Builder's controller as far as uploaded folders go: it answers a token request with the
-/// upload Secret, then runs a build for the digest the `Build` names.
-fn upload_controller(cluster: MemoryCluster) {
-    controller(cluster, 400, answer_uploads);
+/// Zeabur Builder's controller: starts the `BuildRun`s that people make. One of an uploaded folder
+/// waits until the registry has the folder.
+fn build_controller(cluster: MemoryCluster, pushed: Pushed) {
+    controller(cluster, 400, move |s| start_builds(s, &pushed));
 }
 
 /// Runs `pass` before it returns, so that the first page already shows what it does, then every
@@ -5085,82 +5090,63 @@ fn short_digest(digest: &str, len: usize) -> &str {
     digest.get(7..7 + len).unwrap_or_default()
 }
 
-fn answer_uploads(s: &mut State) {
+/// The text at `path` of an object.
+fn text<'a>(object: &'a DynamicObject, path: &str) -> Option<&'a str> {
+    object.data.pointer(path).and_then(Value::as_str)
+}
+
+fn is_kind(object: &DynamicObject, kind: &str) -> bool {
+    object.types.as_ref().is_some_and(|t| t.kind == kind)
+}
+
+fn start_builds(s: &mut State, pushed: &Pushed) {
     let now = Timestamp::now();
-    let mut secrets = Vec::new();
-    let mut runs = Vec::new();
-    for build in s
+    let archives: BTreeSet<_> = s
         .dynamic
-        .iter_mut()
-        .filter(|o| o.types.as_ref().is_some_and(|t| t.kind == "Build"))
-    {
-        if build
-            .data
-            .pointer("/spec/source/type")
-            .and_then(Value::as_str)
-            != Some("archive")
-        {
+        .iter()
+        .filter(|o| is_kind(o, "Build") && text(o, "/spec/source/type") == Some("archive"))
+        .map(|o| (o.metadata.namespace.clone(), o.metadata.name.clone()))
+        .collect();
+    for run in s.dynamic.iter_mut().filter(|o| is_kind(o, "BuildRun")) {
+        let name = run.metadata.name.clone().unwrap_or_default();
+        let namespace = run.metadata.namespace.clone().unwrap_or_default();
+        let build = text(run, "/spec/buildRef").unwrap_or_default().to_owned();
+        let phase = text(run, "/status/phase");
+        let waits = text(run, "/spec/revision").is_none()
+            && archives.contains(&(run.metadata.namespace.clone(), Some(build.clone())));
+        if phase.is_some_and(|p| p != "Pending") || (phase.is_some() && !waits) {
             continue;
         }
-        let name = build.metadata.name.clone().unwrap_or_default();
-        let namespace = build.metadata.namespace.clone().unwrap_or_default();
-        let asked = build
-            .metadata
-            .annotations
-            .as_ref()
-            .and_then(|a| a.get(UPLOAD_TOKEN_REQUEST))
-            .cloned();
-        let answered = build
-            .data
-            .pointer("/status/uploadToken/request")
-            .and_then(Value::as_str);
-        if let Some(request) = asked.filter(|r| Some(r.as_str()) != answered) {
+        if waits && phase.is_none() {
             let expires = now
                 .checked_add(SignedDuration::from_mins(15))
                 .unwrap_or(now)
                 .to_string();
+            set_status(run, "phase", json!("Pending"));
+            set_status(run, "reason", json!("WaitingForUpload"));
             set_status(
-                build,
-                "uploadToken",
-                json!({"request": request, "secretName": format!("{name}-upload"),
-                    "expiresAt": expires}),
+                run,
+                "upload",
+                json!({"image": format!("{REGISTRY}/{namespace}/{build}/source:{name}"),
+                    "secretName": format!("{name}-upload"), "expirationTime": expires}),
             );
-            let config = json!({"auths": {REGISTRY: {"registrytoken": "demo-token"}}});
-            secrets.push((
+            s.secret_values.insert(
                 format!("{namespace}/{name}-upload"),
-                BTreeMap::from([
-                    ("token".to_owned(), b"demo-token".to_vec()),
-                    (
-                        ".dockerconfigjson".to_owned(),
-                        config.to_string().into_bytes(),
-                    ),
-                ]),
-            ));
+                BTreeMap::from([("token".to_owned(), b"demo-token".to_vec())]),
+            );
+            continue;
         }
-        let digest = build
-            .data
-            .pointer("/spec/source/archive/digest")
-            .and_then(Value::as_str);
-        if let Some(digest) = digest.filter(|d| {
-            build
-                .data
-                .pointer("/status/latestRevision")
-                .and_then(Value::as_str)
-                != Some(*d)
-        }) {
-            let digest = digest.to_owned();
-            set_status(build, "latestRevision", json!(digest));
-            runs.push(from::<DynamicObject>(json!({
-                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
-                "metadata": {"name": format!("{name}-{}", short_digest(&digest, 5)), "namespace": namespace,
-                    "creationTimestamp": now.to_string()},
-                "spec": {"buildRef": name, "revision": digest, "trigger": "manual"},
-                "status": {"phase": "Building", "startTime": now.to_string()}
-            })));
+        if waits {
+            let Some(digest) = pushed.lock().ok().and_then(|p| p.get(&name).cloned()) else {
+                continue;
+            };
+            set_status(run, "source", json!({"revision": digest}));
+            set_status(run, "upload", Value::Null);
+            set_status(run, "reason", Value::Null);
         }
+        set_status(run, "phase", json!("Building"));
+        set_status(run, "startTime", json!(now.to_string()));
     }
-    s.secret_values.extend(secrets);
-    s.dynamic.extend(runs);
     finish_builds(s, now);
 }
 
@@ -5168,31 +5154,14 @@ fn answer_uploads(s: &mut State) {
 /// has an image. Runs of a Git commit keep building.
 fn finish_builds(s: &mut State, now: Timestamp) {
     let mut images = Vec::new();
-    for run in s
-        .dynamic
-        .iter_mut()
-        .filter(|o| o.types.as_ref().is_some_and(|t| t.kind == "BuildRun"))
-    {
-        let started = run
-            .data
-            .pointer("/status/startTime")
-            .and_then(Value::as_str)
-            .and_then(|t| t.parse::<Timestamp>().ok());
-        let building = run.data.pointer("/status/phase").and_then(Value::as_str)
-            == Some("Building")
-            && run
-                .data
-                .pointer("/spec/revision")
-                .and_then(Value::as_str)
-                .is_some_and(|r| r.starts_with("sha256:"));
+    for run in s.dynamic.iter_mut().filter(|o| is_kind(o, "BuildRun")) {
+        let started = text(run, "/status/startTime").and_then(|t| t.parse::<Timestamp>().ok());
+        let digest = text(run, "/status/source/revision")
+            .or_else(|| text(run, "/spec/revision"))
+            .filter(|r| r.starts_with("sha256:") && text(run, "/status/phase") == Some("Building"))
+            .map(str::to_owned);
         let late = started.is_some_and(|t| now.duration_since(t) >= SignedDuration::from_secs(8));
-        if building && late {
-            let digest = run
-                .data
-                .pointer("/spec/revision")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+        if let Some(digest) = digest.filter(|_| late) {
             set_status(run, "phase", json!("Succeeded"));
             // A run from the fixtures started days ago and took a few minutes.
             let finished = started
@@ -5201,30 +5170,25 @@ fn finish_builds(s: &mut State, now: Timestamp) {
             set_status(run, "completionTime", json!(finished.to_string()));
             set_status(run, "imageDigest", json!(digest));
             images.push((
-                run.metadata.namespace.clone().unwrap_or_default(),
-                run.data
-                    .pointer("/spec/buildRef")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
+                run.metadata.namespace.clone(),
+                text(run, "/spec/buildRef").map(str::to_owned),
+                run.metadata.name.clone(),
                 digest,
             ));
         }
     }
-    for (namespace, name, digest) in images {
+    for (namespace, build, run, digest) in images {
         for build in s.dynamic.iter_mut().filter(|o| {
-            o.types.as_ref().is_some_and(|t| t.kind == "Build")
-                && o.metadata.name.as_deref() == Some(&name)
-                && o.metadata.namespace.as_deref() == Some(&namespace)
+            is_kind(o, "Build") && o.metadata.name == build && o.metadata.namespace == namespace
         }) {
-            let repository = build
-                .data
-                .pointer("/spec/output/image")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let image = format!("{repository}:archive-{}@{digest}", short_digest(&digest, 7));
-            set_status(build, "latestImage", json!(image));
+            let repository = text(build, "/spec/output/image").unwrap_or_default();
+            let image = format!("{repository}:{}@{digest}", short_digest(&digest, 7));
+            set_status(build, "source", json!({"revision": digest}));
+            set_status(
+                build,
+                "lastSuccessfulRun",
+                json!({"name": run, "revision": digest, "image": image}),
+            );
             set_status(
                 build,
                 "conditions",
@@ -5775,7 +5739,8 @@ async fn main() -> std::io::Result<()> {
         }
     });
     kubelet(cluster.clone());
-    upload_controller(cluster.clone());
+    let pushed = Pushed::default();
+    build_controller(cluster.clone(), Arc::clone(&pushed));
     if !matches!(velero_mode().as_str(), "none" | "location") {
         backup_store(cluster.clone()).await?;
     }
@@ -5802,7 +5767,7 @@ async fn main() -> std::io::Result<()> {
         builds: zeabur_api::settings::BuildSettings {
             registry: Some(REGISTRY.to_owned()),
         },
-        upload_address: Some(format!("http://{}", fake_registry().await?)),
+        upload_address: Some(format!("http://{}", fake_registry(pushed).await?)),
         github,
         ..zeabur_api::Settings::default()
     };
@@ -5927,7 +5892,7 @@ async fn fake_s3() -> std::io::Result<std::net::SocketAddr> {
         let mut more = false;
         let grouped = query.contains_key("delimiter");
         let mut contents = String::new();
-        let mut folders = std::collections::BTreeSet::new();
+        let mut folders = BTreeSet::new();
         for (path, (bytes, _, modified)) in objects.range(format!("{below}{prefix}")..) {
             let Some((key, rest)) = path
                 .strip_prefix(&below)
@@ -6143,7 +6108,7 @@ mod tests {
         let builders =
             zeabur_modules::try_parsed_all(&[agent_builder()]).expect("a ClusterBuilder");
         let agent = zeabur_modules::zeabur_builder::agent_builder(&builders).expect("the agent");
-        assert_eq!(agent.health, zeabur_model::Health::Ok);
+        assert_eq!(agent.provider.as_deref(), Some("anthropic"));
     }
 
     #[test]

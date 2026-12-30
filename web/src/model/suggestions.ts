@@ -82,6 +82,8 @@ export type Step =
   | { as: "install"; component: string }
   /** The check of the services' permissions, which has no form: it is only on or off. */
   | { as: "warn" }
+  /** The deletion that waits for a component that is gone. */
+  | { as: "finish"; build: string }
   /** Only a cluster administrator can act. */
   | { as: "none" }
   /** A person decides: what was found, with the ways to change it. */
@@ -102,6 +104,7 @@ export function stepOf({ gaps }: SuggestionRow, project: string): Step {
   if (gaps.length > 1)
     return { as: gaps.every((gap) => backupTypes.includes(gap.fix.type)) ? "backups" : "look" }
   if (first.fix.type === "enforceNetworkPolicies") return { as: "none" }
+  if (first.fix.type === "finishBuildDeletion") return { as: "finish", build: first.fix.build }
   if (first.fix.type === "warnRestricted") return { as: "warn" }
   const form = fixForm(first, project)
   return form ? { as: "open", form } : { as: "look" }

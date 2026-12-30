@@ -225,17 +225,24 @@ curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X PATCH \
 
 ### 重新构建
 
-和 Zeabur 开源版的**重新构建**一样，在 Build 上设置 `builder.zeabur.com/rebuild` annotation，Zeabur Builder 会使用分支最新的提交构建。
+和 Zeabur 开源版的**重新构建**一样，创建一个 BuildRun，Zeabur Builder 会使用分支最新的提交构建。
 
 ```sh
-kubectl annotate build web --overwrite builder.zeabur.com/rebuild="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+kubectl create -f - <<'EOF'
+apiVersion: builder.zeabur.com/v1alpha1
+kind: BuildRun
+metadata:
+  generateName: web-
+spec:
+  buildRef: web
+EOF
 ```
 
 ```sh
-curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X PATCH \
-  -H "Content-Type: application/merge-patch+json" \
-  -d "{\"metadata\":{\"annotations\":{\"builder.zeabur.com/rebuild\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}}" \
-  "$APISERVER/apis/builder.zeabur.com/v1alpha1/namespaces/shop/builds/web"
+curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun","metadata":{"generateName":"web-"},"spec":{"buildRef":"web"}}' \
+  "$APISERVER/apis/builder.zeabur.com/v1alpha1/namespaces/shop/buildruns"
 ```
 
 ### 调整副本数

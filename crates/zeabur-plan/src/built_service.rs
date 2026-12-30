@@ -18,12 +18,11 @@
 //!   the image it runs, pinned to its digest, and Keel stops when no other `Build` makes the
 //!   service's images.
 //!
-//! An uploaded folder's `Build` carries the annotation that asks Zeabur Builder for an upload
-//! token; the client uploads the folder after the plan.
+//! With an uploaded folder's `Build` the plan creates a `BuildRun` that waits for the folder. The
+//! client uploads it after the plan.
 //!
-//! When Zeabur has a public URL, the `Build` that [`crate::Change::CreateBuiltService`] or
-//! [`crate::Change::SetBuild`] writes carries [`annotations::DETAILS_URL`]: the service's Builds
-//! tab, which Zeabur Builder links its commit statuses to.
+//! When Zeabur has a public URL, a `Build` that reads GitHub through an App names the service's
+//! Builds tab in `commitStatus.targetURL`: Zeabur Builder links its commit statuses to it.
 
 use std::collections::BTreeMap;
 
@@ -32,18 +31,21 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeabur_builder_api::build::{
-    ArchiveSource, Build, BuildSpec, Concurrency, EnvVar, EnvVarSource, GitHubAppSource, GitSource,
-    NotifyTarget, NotifyType, OutputSpec, SourceKind, SourceSpec, TriggerSpec,
+    Build, BuildSpec, BuildStatus, CommitStatus, Concurrency, EnvVar, EnvVarSource,
+    GitHubAppSource, GitSource, NotifyTarget, NotifyType, OutputSpec, SourceKind, SourceSpec,
+    TriggerSpec,
 };
 use zeabur_builder_api::common::{SecretKeyRef, SecretRef};
-use zeabur_builder_api::{annotations, labels};
+use zeabur_builder_api::labels;
 use zeabur_graph::Workload;
 use zeabur_graph::builds::{CHOICES, PENDING_TAG, repository};
 use zeabur_model::adapters::{images, label};
 use zeabur_model::{PodSecurityLevel, StartCommand, WorkloadKind, WorkloadRef};
 
-use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds, check_upload_request};
-use crate::change::{BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update};
+use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds};
+use crate::change::{
+    BuildMethod, CachePolicy, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update,
+};
 use crate::checks::ResourceRef;
 use crate::image_service::{
     ImageServiceChange, check_host, check_name, check_variable_names, image_objects, labels_of,
@@ -52,7 +54,6 @@ use crate::image_service::{
 use crate::json::{add, pointer, replace, test};
 use crate::owned::Owned;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
-use crate::project::set_key;
 use crate::rules::{EnvEdit, EnvValueFrom, LABEL_SERVICE};
 
 /// The webhook Keel is told of a new image at.
@@ -121,13 +122,9 @@ pub enum BuildSource {
         /// How Zeabur Builder reads the repository.
         access: GitAccess,
     },
-    /// A folder the client uploads after the plan.
-    #[serde(rename_all = "camelCase")]
-    Upload {
-        /// A value the `Build` has not been asked with before, for its upload token (see
-        /// [`crate::Change::UploadToken`]).
-        request: String,
-    },
+    /// A folder the client uploads after the plan, for the `BuildRun` the plan creates (see
+    /// [`crate::Change::Upload`]).
+    Upload,
 }
 
 /// A [`crate::Change::CreateBuiltService`].
@@ -377,7 +374,7 @@ impl BuildRead {
             self.0
                 .status
                 .as_ref()
-                .and_then(|s| s.latest_image.as_deref())
+                .and_then(newest_image)
                 .map(images::repository)
         })
     }
@@ -411,14 +408,6 @@ impl BuildRead {
             })
     }
 
-    /// Its uploaded folder, when it builds one.
-    const fn archive(&self) -> Option<&ArchiveSource> {
-        match &self.0.spec.source.kind {
-            SourceKind::Archive { archive } => Some(archive),
-            SourceKind::Git { .. } => None,
-        }
-    }
-
     /// Whether a container of `spec`, init containers too, runs what it pushes.
     fn feeds(&self, spec: Option<&k8s_openapi::api::core::v1::PodSpec>) -> bool {
         let Some(repository) = self.repository() else {
@@ -430,8 +419,13 @@ impl BuildRead {
     }
 
     fn latest(&self) -> Option<&str> {
-        self.0.status.as_ref()?.latest_image.as_deref()
+        newest_image(self.0.status.as_ref()?)
     }
+}
+
+/// The image of the newest successful run.
+fn newest_image(status: &BuildStatus) -> Option<&str> {
+    status.last_successful_run.as_ref()?.image.as_deref()
 }
 
 /// Resolve from the same evidence as the service page.
@@ -479,7 +473,8 @@ fn secrets() -> ResourceRef {
 
 /// The credentials Secret `<name>-git` for `access`, if it needs one, and the Git source that
 /// reads `repository` with them. A deploy key's Secret trusts the host's lines in `known_hosts`
-/// and holds [`FILLED_AT_APPLY`] for its private key.
+/// and holds [`FILLED_AT_APPLY`] for its private key. The commit statuses of a GitHub App link to
+/// `details`.
 fn credentials(
     name: &str,
     url: &str,
@@ -487,6 +482,7 @@ fn credentials(
     access: &GitAccess,
     known_hosts: &BTreeMap<String, String>,
     repository: &Repository,
+    details: Option<String>,
 ) -> Result<(Option<Secret>, GitSource), PlanError> {
     let secret_name = credentials_name(name);
     let mut labels = labels_of(name);
@@ -513,6 +509,7 @@ fn credentials(
             None,
             https,
             Some(GitHubAppSource {
+                commit_status: details.map(|target_url| CommitStatus { target_url }),
                 installation_id: i64::try_from(*installation_id).map_err(|_too_large| {
                     refused(
                         "invalid_installation",
@@ -600,12 +597,7 @@ impl BuildInput {
             "build.buildVariables",
         )?;
         match &self.source {
-            BuildSource::Upload { request } => {
-                check_upload_request(request).map_err(|refused| PlanError {
-                    field: Some("build.source.request".to_owned()),
-                    ..refused
-                })
-            }
+            BuildSource::Upload => Ok(()),
             BuildSource::Git {
                 url,
                 branch,
@@ -620,19 +612,15 @@ impl BuildInput {
     }
 
     /// `spec.source` of the `Build` `name`, and the credentials Secret it reads, if any, with the
-    /// checked host keys of a deploy key.
+    /// checked host keys of a deploy key. GitHub's commit statuses link to `details`.
     fn source(
         &self,
         name: &str,
         known_hosts: &BTreeMap<String, String>,
+        details: Option<String>,
     ) -> Result<(SourceSpec, Option<Secret>), PlanError> {
         let (kind, secret) = match &self.source {
-            BuildSource::Upload { .. } => (
-                SourceKind::Archive {
-                    archive: ArchiveSource::default(),
-                },
-                None,
-            ),
+            BuildSource::Upload => (SourceKind::Archive, None),
             BuildSource::Git {
                 url,
                 branch,
@@ -646,6 +634,7 @@ impl BuildInput {
                     access,
                     known_hosts,
                     &repository,
+                    details,
                 )?;
                 (SourceKind::Git { git }, secret)
             }
@@ -661,14 +650,8 @@ impl BuildInput {
     }
 
     /// The new `Build` `name` that builds `source` and pushes to `repository`, its variables read
-    /// from `<name>-build-env`, linked to `details` (see [`annotations::DETAILS_URL`]).
-    fn build(
-        &self,
-        name: &str,
-        repository: String,
-        source: SourceSpec,
-        details: Option<String>,
-    ) -> Build {
+    /// from `<name>-build-env`.
+    fn build(&self, name: &str, repository: String, source: SourceSpec) -> Build {
         let secret = variables_name(name);
         let env = self
             .build_variables
@@ -684,16 +667,6 @@ impl BuildInput {
                 }),
             })
             .collect();
-        let notes: BTreeMap<String, String> = match &self.source {
-            BuildSource::Upload { request } => Some((
-                annotations::UPLOAD_TOKEN_REQUEST.to_owned(),
-                request.clone(),
-            )),
-            BuildSource::Git { .. } => None,
-        }
-        .into_iter()
-        .chain(details.map(|url| (annotations::DETAILS_URL.to_owned(), url)))
-        .collect();
         let mut build = Build::new(
             name,
             BuildSpec {
@@ -716,7 +689,6 @@ impl BuildInput {
             },
         );
         build.metadata.labels = Some(labels_of(name));
-        build.metadata.annotations = (!notes.is_empty()).then_some(notes);
         build
     }
 }
@@ -755,24 +727,12 @@ impl<'a> Planner<'a> {
         })
     }
 
-    /// Sets [`annotations::DETAILS_URL`] of the `Build` at `at` to `url`, unless it has that value.
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    fn link_build(&mut self, at: usize, url: &str) -> Result<(), PlanError> {
-        let current = self.current(at);
-        let path = pointer(&["metadata", "annotations", annotations::DETAILS_URL]);
-        let before = current.pointer(&path).cloned();
-        if before.as_ref().and_then(Value::as_str) == Some(url) {
-            return Ok(());
+    /// Starts the build that waits for the folder, when `build` takes one.
+    fn await_upload(&mut self, name: &str, build: &BuildInput) -> Result<(), PlanError> {
+        if build.source == BuildSource::Upload {
+            self.start_run(name, None, CachePolicy::Use)?;
         }
-        let operations = before.map_or_else(
-            || set_key(current, "annotations", annotations::DETAILS_URL, url),
-            |before| vec![test(&path, before), replace(&path, json!(url))],
-        );
-        self.patch(at, operations)
+        Ok(())
     }
 
     pub(crate) fn create_built_service(
@@ -785,7 +745,11 @@ impl<'a> Planner<'a> {
         check_host(change.host.as_deref(), change.port)?;
         change.build.check()?;
         let repository = self.repository(name)?;
-        let (source, credentials) = change.build.source(name, self.input.reads.known_hosts)?;
+        let details = self.deployments_tab(WorkloadKind::Deployment, name);
+        let (source, credentials) =
+            change
+                .build
+                .source(name, self.input.reads.known_hosts, details)?;
         if let Some(secret) = credentials {
             self.create_credentials(&secret, index)?;
         }
@@ -831,9 +795,9 @@ impl<'a> Planner<'a> {
         for object in image_objects(&service, self.input.settings.cluster_issuer, Some(keel))? {
             self.create_object(&object, index)?;
         }
-        let details = self.deployments_tab(WorkloadKind::Deployment, name);
-        let build = change.build.build(name, repository, source, details);
-        self.create_object(&to_json(&build)?, index)
+        let build = change.build.build(name, repository, source);
+        self.create_object(&to_json(&build)?, index)?;
+        self.await_upload(name, &change.build)
     }
 
     pub(crate) fn choose_build(
@@ -891,29 +855,25 @@ impl<'a> Planner<'a> {
         change.build.check()?;
         let found = self.built_workload(reference)?;
         let container = self.container(found, reference, change.container.as_deref())?;
-        let (source, credentials) = change.build.source(name, self.input.reads.known_hosts)?;
+        let details = self.deployments_tab(reference.kind, name);
+        let (source, credentials) =
+            change
+                .build
+                .source(name, self.input.reads.known_hosts, details)?;
         let all = self.builds_read()?;
         let current = all.iter().find_map(|(n, read)| (n == name).then_some(read));
         let existing = current.is_some();
         // The image it made last, which the container runs until the next build.
         let latest = current.and_then(BuildRead::latest).map(str::to_owned);
-        let details = self.deployments_tab(reference.kind, name);
         let (pushes_to, build_changed) = if existing {
-            self.update_build(
-                name,
-                &change.build,
-                source,
-                credentials,
-                details.as_deref(),
-                index,
-            )?
+            self.update_build(name, &change.build, &source, credentials, index)?
         } else {
             let pushes_to = self.repository(name)?;
             if let Some(secret) = credentials {
                 self.create_credentials(&secret, index)?;
             }
             self.build_variables(name, &change.build.build_variables, false, index)?;
-            let build = change.build.build(name, pushes_to.clone(), source, details);
+            let build = change.build.build(name, pushes_to.clone(), source);
             self.create_object(&to_json(&build)?, index)?;
             (pushes_to, true)
         };
@@ -939,7 +899,9 @@ impl<'a> Planner<'a> {
                 .iter()
                 .any(|target| target.kind == NotifyType::Keel)
         }) && self.notify_keel(name, KEEL_WEBHOOK)?;
-        if !build_changed && !moves && !policy_changed && !notify_changed {
+        self.await_upload(name, &change.build)?;
+        let uploads = change.build.source == BuildSource::Upload;
+        if !build_changed && !moves && !policy_changed && !notify_changed && !uploads {
             return Err(error(
                 ErrorKind::BadRequest,
                 "unchanged",
@@ -950,8 +912,7 @@ impl<'a> Planner<'a> {
     }
 
     /// Gives the `Build` `name` that exists `build`'s source, method and paths, writing the
-    /// credentials it reads, and links it to `details`; returns the repository it pushes to and
-    /// whether it changes anything.
+    /// credentials it reads; returns the repository it pushes to and whether it changes anything.
     #[expect(
         clippy::disallowed_methods,
         reason = "a plan's working object is a Value edited by JSON Patch"
@@ -960,9 +921,8 @@ impl<'a> Planner<'a> {
         &mut self,
         name: &str,
         build: &BuildInput,
-        mut source: SourceSpec,
+        source: &SourceSpec,
         credentials: Option<Secret>,
-        details: Option<&str>,
         index: usize,
     ) -> Result<(String, bool), PlanError> {
         let at = self.build(name)?;
@@ -977,15 +937,9 @@ impl<'a> Planner<'a> {
                 format!("Build {name} names no image to push."),
             ));
         };
-        // A folder uploaded again keeps building the one it has until the new one is named.
-        if let SourceKind::Archive { archive } = &mut source.kind
-            && let Some(uploaded) = read.archive()
-        {
-            archive.digest.clone_from(&uploaded.digest);
-        }
         let mut operations = Vec::new();
         for (field, value) in [
-            ("source", to_json(&source)?),
+            ("source", to_json(source)?),
             ("builderRef", json!(build.builder_ref())),
         ] {
             let path = format!("/spec/{field}");
@@ -999,12 +953,6 @@ impl<'a> Planner<'a> {
             }
         }
         self.patch(at, operations)?;
-        if let Some(url) = details {
-            self.link_build(at, url)?;
-        }
-        if let BuildSource::Upload { request } = &build.source {
-            self.upload_token(name, request)?;
-        }
         if !build.build_variables.is_empty() {
             let secret = variables_name(name);
             self.build_variables(name, &build.build_variables, read.reads(&secret), index)?;
@@ -1282,11 +1230,7 @@ impl<'a> Planner<'a> {
         );
         self.delete_build(name)?;
         let spec = self.pod_spec(found)?;
-        let latest = build
-            .0
-            .status
-            .as_ref()
-            .and_then(|s| s.latest_image.as_deref());
+        let latest = build.latest();
         for container in &spec.containers {
             let Some(image) = container.image.as_deref() else {
                 continue;
