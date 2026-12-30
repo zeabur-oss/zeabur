@@ -66,6 +66,18 @@ test("a service whose data is on one server stays there", async ({ page }) => {
   await expect(drawer.getByRole("button", { name: "Add to changes" })).toHaveCount(0)
 })
 
+test("a service whose data is on a server that is gone matches no server", async ({ page }) => {
+  await page.route("**/servers/statefulsets.apps/db", async (route) => {
+    const response = await route.fetch()
+    const now = (await response.json()) as Schemas.ServiceServers
+    const servers = now.servers.filter(({ name }) => name !== now.dataOn)
+    await route.fulfill({ response, json: { ...now, servers } })
+  })
+  const drawer = await openDrawer(page, "/projects/shop/services/StatefulSet/db?tab=settings")
+  await expect(drawer.getByText("No server matches now")).toBeVisible()
+  await expect(drawer.getByText("Its data is only on vps-3's disk")).toBeVisible()
+})
+
 test("a person who cannot view servers reads why there is no choice", async ({ page }) => {
   await page.route("**/servers/deployments.apps/web", (route) =>
     route.fulfill({ status: 403, json: { type: "/problems/forbidden", status: 403 } }),

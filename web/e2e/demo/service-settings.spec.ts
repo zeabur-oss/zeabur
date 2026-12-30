@@ -50,6 +50,25 @@ test("edits wait in the bar by name, and leaving asks before they are lost", asy
   await expect(replicas).toHaveValue(after)
 })
 
+test("a suggestion above the maximum says what to raise, and fills in once it fits", async ({
+  page,
+}) => {
+  const settings = await open(page)
+  const maximum = settings.getByRole("textbox", { name: "Maximum memory" })
+  await maximum.fill("150Mi")
+  const edit = settings.getByRole("button", { name: "Edit Reserved resources" })
+  await edit.click()
+  const drawer = page.getByRole("dialog")
+  await expect(drawer.getByText("To use it, raise Maximum memory first.")).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Use suggestion" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await maximum.fill("256Mi")
+  await edit.click()
+  await drawer.getByRole("button", { name: "Use suggestion" }).click()
+  await expect(drawer.getByRole("textbox", { name: "Reserved memory" })).toHaveValue(/^175/)
+  await expect(drawer.getByText("The reserved amount can't be more")).toHaveCount(0)
+})
+
 test("a health check is set in a drawer and dropped with Discard", async ({ page }) => {
   const settings = await open(page)
   await settings.getByRole("button", { name: "Edit Restart check" }).click()

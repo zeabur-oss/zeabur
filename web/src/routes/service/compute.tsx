@@ -453,17 +453,12 @@ function UsageAdvice({
   onUse: (next: Partial<TypedAmounts>) => void
 }) {
   const t = useT()
-  const { amount } = useQuantityFormat()
   const above = useAboveRequest(project, service, amounts)
   const answer = useQuery(recommendationsQuery(project)).data
   const same = (w: Schemas.WorkloadRef) => w.kind === service.kind && w.name === service.name
   const known = answer && !answer.error ? answer : undefined
   const measured = known?.measured.find((m) => same(m.workload))
   const unmeasured = known?.unmeasured.find((u) => same(u.workload))
-  const suggested = suggestionFor(
-    measured?.containers.find((c) => c.container === amounts.name),
-    amounts,
-  )
   return (
     <>
       {above.map((line) => (
@@ -471,19 +466,12 @@ function UsageAdvice({
           <AlertDescription>{line}</AlertDescription>
         </Alert>
       ))}
-      {suggested ? (
-        <Advice
-          text={t(
-            "form.suggestion",
-            suggested.cpu && amount(suggested.cpu, "cpu"),
-            suggested.memory && amount(suggested.memory, "bytes"),
-          )}
-        >
-          <Button type="button" size="sm" variant="outline" onClick={() => onUse(suggested.next)}>
-            {t("form.useSuggestion")}
-          </Button>
-        </Advice>
-      ) : null}
+      <Suggestion
+        project={project}
+        suggested={measured?.containers.find((c) => c.container === amounts.name)}
+        amounts={amounts}
+        onUse={onUse}
+      />
       {measured?.containers.length === 0 ? (
         <p className="type-meta text-muted-foreground">{t("form.measuring")}</p>
       ) : null}
@@ -500,10 +488,55 @@ function UsageAdvice({
   )
 }
 
-function Advice({ text, children }: { text: string; children: ReactNode }) {
+/** What to reserve, with a button that fills it in, or with the maximum that does not allow it. */
+function Suggestion({
+  project,
+  suggested,
+  amounts,
+  onUse,
+}: {
+  project: string
+  suggested?: Schemas.SuggestedRequests
+  amounts: Container
+  onUse: (next: Partial<TypedAmounts>) => void
+}) {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const maximum = useQuery(usageQuery(project)).data?.maxMemoryLimitBytes ?? undefined
+  const suggestion = suggestionFor(suggested, amounts, maximum)
+  if (!suggestion) return null
+  const { cpu, memory, next, raise, exceeds } = suggestion
+  const limits = raise.map((limit) => t(`form.${limit}`))
+  const text = t("form.suggestion", cpu && amount(cpu, "cpu"), memory && amount(memory, "bytes"))
+  if (exceeds !== undefined)
+    return <Advice text={text} blocked={t("form.memoryMaximum", exactBytes(exceeds).join(" "))} />
+  if (limits.length > 0)
+    return <Advice text={text} blocked={t("form.suggestionAbove", t("common.list", limits))} />
+  return (
+    <Advice text={text}>
+      <Button type="button" size="sm" variant="outline" onClick={() => onUse(next)}>
+        {t("form.useSuggestion")}
+      </Button>
+    </Advice>
+  )
+}
+
+function Advice({
+  text,
+  blocked,
+  children,
+}: {
+  text: string
+  /** What has to change before the advice can be followed. */
+  blocked?: string
+  children?: ReactNode
+}) {
   return (
     <div className="flex flex-col items-start gap-2 rounded-lg bg-muted p-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="type-meta text-muted-foreground">{text}</p>
+      <p className="type-meta text-muted-foreground">
+        {text}
+        {blocked ? <span className="block">{blocked}</span> : null}
+      </p>
       {children}
     </div>
   )
