@@ -5,6 +5,12 @@
 //! deletes every key under the prefix, a thousand at a time [s3-delete]. S3 cannot move either; a
 //! move of one object copies it and deletes the old key [s3-copy].
 //!
+//! `SeaweedFS` keeps a directory for each folder, and lists it also when it is empty. Deleting the
+//! key `<prefix>/` removes the directory if nothing is left in it. `SeaweedFS` itself removes a
+//! directory whose last file was deleted or moved, but only after about two minutes
+//! [seaweed-cleaner]. Zeabur does not do it sooner: the same request would delete a folder that
+//! somebody made.
+//!
 //! A write that is not to replace an object carries `If-None-Match: *`, and the delete that ends a
 //! move carries `If-Match` with the version that was there before the copy [s3-conditional], so
 //! neither takes what another client writes meanwhile. `SeaweedFS` checks an upload's condition
@@ -18,10 +24,12 @@
 //!
 //! [s3-folders]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-folders.html
 //! [s3-delete]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
+//! [seaweed-cleaner]: https://github.com/seaweedfs/seaweedfs/blob/4.57/weed/filer/empty_folder_cleanup/empty_folder_cleaner.go
 //! [s3-copy]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html
 //! [s3-conditional]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-requests.html
 //! [s3-multipart]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -433,22 +441,19 @@ impl Objects {
             .map_err(Stopped::at(format!("object {key}")))
     }
 
-    /// Deletes every object under `prefix` and returns how many they were.
+    /// Deletes the folder `prefix` and everything in it, and returns how many objects it had.
     pub(crate) async fn delete_folder(&self, prefix: &str) -> Result<u64, Stopped> {
         let mut objects = 0;
         let mut token = None;
         loop {
             let page = self.page(prefix, token.as_deref(), false).await?;
-            let keys: Vec<ObjectIdentifier> = page
-                .contents
-                .into_iter()
-                .map(|o| ObjectIdentifier::new(o.key))
-                .collect();
-            if !keys.is_empty() {
-                self.delete_keys(&keys)
+            let mut keys: Vec<String> = page.contents.into_iter().map(|o| o.key).collect();
+            objects += keys.len() as u64;
+            keys.extend(folders_of(prefix, &keys));
+            for keys in keys.chunks(MAX_KEYS) {
+                self.delete_keys(keys)
                     .await
                     .map_err(Stopped::at("the delete"))?;
-                objects += keys.len() as u64;
             }
             token = page.next_continuation_token;
             if token.is_none() {
@@ -459,7 +464,8 @@ impl Objects {
 
     /// Deletes up to [`MAX_KEYS`] `keys` in one `DeleteObjects`, which needs the body's
     /// `Content-MD5`.
-    async fn delete_keys(&self, keys: &[ObjectIdentifier]) -> Result<(), Failed> {
+    async fn delete_keys(&self, keys: &[String]) -> Result<(), Failed> {
+        let keys: Vec<_> = keys.iter().cloned().map(ObjectIdentifier::new).collect();
         let mut delete = DeleteObjects::new(&self.0.bucket, Some(&self.0.keys), keys.iter());
         delete.set_quiet(true);
         let signed = Signed::new(delete.clone());
@@ -506,6 +512,20 @@ impl Objects {
             }
         }
     }
+}
+
+/// The folder `prefix` and the folders in it that hold `keys`, each before the one it is in, as a
+/// directory is only removed when it is empty.
+fn folders_of(prefix: &str, keys: &[String]) -> Vec<String> {
+    let mut folders = BTreeSet::from([prefix]);
+    for key in keys {
+        let ends = key.match_indices('/').map(|(slash, _)| slash + 1);
+        folders.extend(
+            ends.filter(|end| *end > prefix.len())
+                .filter_map(|end| key.get(..end)),
+        );
+    }
+    folders.into_iter().rev().map(str::to_owned).collect()
 }
 
 /// Lets `action` write only a key that has no object, unless it is to `replace` one.

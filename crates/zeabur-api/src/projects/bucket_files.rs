@@ -604,12 +604,17 @@ fn s3_problem(error: &Failed, bucket: &str, what: &str) -> Problem {
         ),
         Failed::Refused { status, said } => {
             let code = said.code.as_str();
-            if *status == StatusCode::NOT_FOUND
-                || matches!(code, "NoSuchKey" | "NoSuchBucket" | "NoSuchUpload")
+            if code == "NoSuchBucket" {
+                (
+                    Kind::NotFound,
+                    format!("The store has no bucket {bucket}: {said}"),
+                )
+            } else if *status == StatusCode::NOT_FOUND
+                || matches!(code, "NoSuchKey" | "NoSuchUpload")
             {
                 (
                     Kind::NotFound,
-                    format!("Bucket {bucket} has no {what}: {said}"),
+                    format!("The S3 gateway did not find {what} in bucket {bucket}: {said}"),
                 )
             } else if *status == StatusCode::FORBIDDEN || code == "AccessDenied" {
                 (

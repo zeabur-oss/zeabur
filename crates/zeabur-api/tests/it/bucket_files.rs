@@ -58,9 +58,27 @@ mod tests {
         refuses: Option<(Method, StatusCode, &'static str)>,
         /// The most keys a listing answers at once.
         page: Option<usize>,
+        /// The folders whose files were deleted. As `SeaweedFS`, the gateway lists one until its
+        /// own key is deleted while nothing is in it.
+        emptied: std::collections::BTreeSet<String>,
     }
 
     impl Gateway {
+        fn delete(&mut self, key: &str) {
+            self.objects.remove(key);
+            if key.ends_with('/') {
+                let within = |k: &String| k != key && k.starts_with(key);
+                if !self.objects.keys().any(within) && !self.emptied.iter().any(within) {
+                    self.emptied.remove(key);
+                }
+                return;
+            }
+            let folders = key
+                .match_indices('/')
+                .map(|(i, _)| key.split_at(i + 1).0.to_owned());
+            self.emptied.extend(folders);
+        }
+
         fn tag(&self, bytes: &[u8]) -> String {
             self.joined
                 .get(bytes)
@@ -211,7 +229,7 @@ mod tests {
             (Method::POST, "") if query.contains_key("delete") => {
                 assert!(headers.contains_key("content-md5"));
                 for key in keys_in(&String::from_utf8_lossy(body)) {
-                    held.objects.remove(&key);
+                    held.delete(&key);
                 }
                 xml("<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"></DeleteResult>".to_owned())
             }
@@ -273,7 +291,7 @@ mod tests {
                 None => error(StatusCode::NOT_FOUND, "NoSuchKey"),
             },
             (Method::DELETE, key) => {
-                held.objects.remove(key);
+                held.delete(key);
                 StatusCode::NO_CONTENT.into_response()
             }
             _ => StatusCode::NOT_IMPLEMENTED.into_response(),
@@ -334,6 +352,14 @@ mod tests {
                     );
                 }
             }
+        }
+        if delimiter {
+            let emptied = held.emptied.iter().filter_map(|f| f.strip_prefix(&prefix));
+            folders.extend(
+                emptied
+                    .filter_map(|rest| rest.split_once('/'))
+                    .map(|(folder, _)| format!("{prefix}{folder}/")),
+            );
         }
         let folders = folders.iter().fold(String::new(), |mut out, f| {
             let _ignored = write!(
@@ -1401,6 +1427,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_deleted_folder_is_no_longer_listed() {
+        let (held, app) = filled().await;
+        {
+            let mut held = held.lock().unwrap();
+            // Each page ends inside a folder.
+            held.page = Some(2);
+            for key in [
+                "docs/a/b/1",
+                "docs/a/b/2",
+                "docs/a/b/3",
+                "docs/a/c",
+                "docs/z/1",
+            ] {
+                let object = (b"ab".to_vec(), "text/plain".to_owned());
+                held.objects.insert(key.to_owned(), object);
+            }
+        }
+        for (folder, objects) in [("docs/", 7), ("docs/", 0), ("empty/", 1)] {
+            let uri = format!("{BASE}/objects?prefix={folder}");
+            let (status, deleted) = json_of(&app, "DELETE", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{deleted}");
+            assert_eq!(deleted, json!({"objects": objects}), "{folder}");
+            let (_, top) = json_of(&app, "GET", &format!("{BASE}/objects"), None).await;
+            let folders = top["folders"].as_array().unwrap();
+            assert!(!folders.contains(&json!(folder)), "{top}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_folder_of_several_pages_is_counted_and_deleted_whole() {
         let (held, app) = filled().await;
         {
@@ -1445,6 +1500,11 @@ mod tests {
         const LARGE: &str = "<Error><Code>EntityTooLarge</Code></Error>";
         const KEPT: &str = "<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Error>\
             <Key>docs/readme.txt</Key><Code>InternalError</Code><Message>busy</Message></Error></DeleteResult>";
+        const NO_BUCKET: &str = "<Error><Code>NoSuchBucket</Code></Error>";
+        const NO_KEY: &str = "<Error><Code>NoSuchKey</Code></Error>";
+        let missing = StatusCode::NOT_FOUND;
+        let ended = json!({"key": "b.txt", "upload": "gone", "etags": ["x"], "replace": true});
+        let folder = json!({"prefix": "new/"});
         let busy = StatusCode::INTERNAL_SERVER_ERROR;
         let transfer = json!({"from": "docs/readme.txt", "to": "b.txt"});
         let replaces = json!({"from": "docs/readme.txt", "to": "b.txt", "replace": true});
@@ -1476,7 +1536,49 @@ mod tests {
                 None,
                 (Method::PATCH, busy, BUSY),
                 404,
-                "Bucket uploads has no object gone: NoSuchKey",
+                "The S3 gateway did not find object gone in bucket uploads: NoSuchKey",
+            ),
+            (
+                "GET objects",
+                None,
+                (Method::GET, missing, NO_BUCKET),
+                404,
+                "The store has no bucket uploads: NoSuchBucket",
+            ),
+            (
+                "DELETE objects?prefix=docs/",
+                None,
+                (Method::POST, missing, NO_BUCKET),
+                404,
+                "The store has no bucket uploads: NoSuchBucket",
+            ),
+            (
+                "POST folders",
+                Some(&folder),
+                (Method::PUT, missing, ""),
+                404,
+                "The S3 gateway did not find folder new/ in bucket uploads",
+            ),
+            (
+                "POST copies",
+                Some(&transfer),
+                (Method::PUT, missing, NO_KEY),
+                404,
+                "The S3 gateway did not find object docs/readme.txt in bucket uploads: NoSuchKey",
+            ),
+            (
+                "PUT uploads/part?key=b.txt&upload=gone&part=1",
+                None,
+                (Method::PATCH, busy, BUSY),
+                404,
+                "The S3 gateway did not find part 1 of the upload of b.txt in bucket uploads: NoSuchUpload",
+            ),
+            (
+                "POST uploads/completion",
+                Some(&ended),
+                (Method::PATCH, busy, BUSY),
+                404,
+                "The S3 gateway did not find the upload of b.txt in bucket uploads: NoSuchUpload",
             ),
             (
                 "GET object/preview?key=docs/readme.txt",
@@ -1529,7 +1631,7 @@ mod tests {
             ),
             (
                 "POST folders",
-                Some(&json!({"prefix": "new/"})),
+                Some(&folder),
                 (Method::PUT, busy, BUSY),
                 503,
                 "The S3 gateway refused folder new/: InternalError busy",
