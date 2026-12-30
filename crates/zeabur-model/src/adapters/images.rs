@@ -4,6 +4,7 @@
 //! PostgreSQL by name only. Zeabur uses the name for hints, never for a decision a person cannot
 //! see and correct.
 
+use crate::image::split;
 pub use crate::kernel::data_store::DataStore;
 
 /// Repository names (the last path segment, without tag or digest) of widely used images for
@@ -77,8 +78,8 @@ const DATA_STORES: &[(&str, DataStore)] = &[
 /// `ghcr.io/acme/shop-api:2.1` is `shop-api`.
 #[must_use]
 pub fn repository_name(image: &str) -> &str {
-    let last = image.rsplit('/').next().unwrap_or(image);
-    last.split(['@', ':']).next().unwrap_or(last)
+    let name = repository(image);
+    name.rsplit('/').next().unwrap_or(name)
 }
 
 /// The repository of `image`: the reference without its tag and digest, so
@@ -92,15 +93,6 @@ pub fn repository(image: &str) -> &str {
 #[must_use]
 pub fn tag(image: &str) -> Option<&str> {
     split(image).1
-}
-
-/// The repository and the tag of `image`. A colon with a `/` after it is a registry's port.
-fn split(image: &str) -> (&str, Option<&str>) {
-    let name = image.split_once('@').map_or(image, |(name, _)| name);
-    match name.rsplit_once(':') {
-        Some((repository, tag)) if !tag.contains('/') => (repository, Some(tag)),
-        _ => (name, None),
-    }
 }
 
 /// The kind of data store `image` is named like, if it is named like a well-known one.
