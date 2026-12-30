@@ -2096,6 +2096,7 @@ export const zhCN: Messages = {
   "components.helmNext": "更新和移除时，也请使用原来的安装方式。",
   "components.howToChange": "修改方式",
   "components.other": "其他设置和 YAML",
+  "components.enterAgain": "关闭页面后，机密数据和对 YAML 的修改不会保留，请重新填写。",
   "components.otherRefused": "“其他设置和 YAML”里有不能使用的值，修正后才能继续。",
   "components.installSteps": "安装步骤",
   "components.removalSteps": "移除步骤",

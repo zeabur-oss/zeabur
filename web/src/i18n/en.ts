@@ -2305,6 +2305,8 @@ export const en = {
   "components.helmNext": "Update and remove it the way it was installed.",
   "components.howToChange": "How to change it",
   "components.other": "Other settings and YAML",
+  "components.enterAgain":
+    "Secrets and changes to the YAML aren't kept when the page closes. Enter them again.",
   "components.otherRefused":
     "A value in Other settings and YAML can't be used. Correct it to continue.",
   "components.installSteps": "Install steps",
