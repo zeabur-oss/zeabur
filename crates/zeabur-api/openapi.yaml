@@ -8783,6 +8783,20 @@ components:
       enum:
       - domain
       - private
+    AddressState:
+      type: string
+      description: "How an address stands, said once: the first of these that holds."
+      enum:
+      - waitsForService
+      - stopped
+      - noReplica
+      - noRecord
+      - certificateFailed
+      - elsewhere
+      - issuing
+      - reachable
+      - unreachable
+      - unknown
     AdminSignIn:
       type: string
       description: The ways an admin account may sign in, from the weakest to the strictest.
@@ -16842,6 +16856,13 @@ components:
       - fault
       - remedy
       properties:
+        browserCheck:
+          type:
+          - string
+          - "null"
+          description: |-
+            The domain it is about, when people may reach that domain all the same: a CDN or a proxy is
+            in front, or only their own network knows the name. Their browser can tell, over HTTPS.
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
@@ -28817,6 +28838,14 @@ components:
       - start
       - stop
       - pendingRestart
+    RolloutNews:
+      type: string
+      description: What a page says of a release, beside what is wrong with the service.
+      enum:
+      - underWay
+      - waits
+      - stuck
+      - notReady
     RolloutProgress:
       type: object
       description: How far a service's rollout has come.
@@ -28857,6 +28886,13 @@ components:
         message:
           $ref: "#/components/schemas/Message"
           description: "`rollout.<progressing|done|paused|waitsForDeletion>` or `rollout.stuck.<reason>`."
+        news:
+          oneOf:
+          - $ref: "#/components/schemas/RolloutNews"
+            description: |-
+              What to say of it; absent when it is done, no replica is wanted, or a problem of the
+              service is not about a release under way.
+          - type: "null"
         old:
           type: integer
           format: int32
@@ -29120,6 +29156,8 @@ components:
       - via
       - hops
       - status
+      - state
+      - health
       properties:
         address:
           type: string
@@ -29133,6 +29171,9 @@ components:
               For a domain with a host: where its DNS should point, where it points, and its
               certificate.
           - type: "null"
+        health:
+          $ref: "#/components/schemas/Health"
+          description: How `state` shows.
         hops:
           type: array
           items:
@@ -29141,6 +29182,14 @@ components:
         kind:
           $ref: "#/components/schemas/AddressKind"
           description: A domain or the private address.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/Diagnosis"
+            description: What keeps it from working. Absent while it waits for the service.
+          - type: "null"
+        state:
+          $ref: "#/components/schemas/AddressState"
+          description: How it stands.
         status:
           $ref: "#/components/schemas/HopStatus"
           description: "`failed` when a hop failed, `unknown` when none failed and one is unknown, else `ok`."
@@ -30755,7 +30804,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Diagnosis"
-          description: The first failed hop of each address, as a diagnosis, once per cause.
+          description: |-
+            What keeps its private addresses from working, once per cause. A domain has its own in
+            `routes`, and what the service's diagnoses tell is left out.
         errors:
           type: array
           items:

@@ -1355,7 +1355,6 @@ export const zhCN: Messages = {
   "uptime.on": "定时检查中",
   "uptime.failing": "定时检查失败",
   "uptime.turnOff": "停止检查",
-  "domain.valid": "配置正确",
   "domain.pending": "正在签发证书",
   "domain.elsewhere": "指向别处",
   "domain.unknown": "尚未确认",

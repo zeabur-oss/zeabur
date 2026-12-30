@@ -446,6 +446,7 @@ impl Found {
                 last_seen_at: gathered.last,
                 caused_by: None,
                 port_fix: None,
+                browser_check: None,
             })
             .collect()
     }
@@ -1526,6 +1527,7 @@ fn unexplained<'e, 's>(
         last_seen_at: last_seen,
         caused_by: None,
         port_fix: None,
+        browser_check: None,
     }
 }
 

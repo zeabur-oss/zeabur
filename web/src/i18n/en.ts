@@ -1481,7 +1481,6 @@ export const en = {
   "uptime.on": "Uptime checked",
   "uptime.failing": "Uptime check failing",
   "uptime.turnOff": "Stop checking",
-  "domain.valid": "Valid configuration",
   "domain.pending": "Issuing certificate",
   "domain.elsewhere": "Points elsewhere",
   "domain.unknown": "Not confirmed",

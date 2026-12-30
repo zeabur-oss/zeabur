@@ -1355,7 +1355,6 @@ export const zhTW: Messages = {
   "uptime.on": "定時檢查中",
   "uptime.failing": "定時檢查失敗",
   "uptime.turnOff": "停止檢查",
-  "domain.valid": "設定正確",
   "domain.pending": "正在簽發憑證",
   "domain.elsewhere": "指向別處",
   "domain.unknown": "尚未確認",

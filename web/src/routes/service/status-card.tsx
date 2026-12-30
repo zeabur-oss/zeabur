@@ -14,7 +14,6 @@ import { quiet, type ButtonLook } from "@/components/wrong-port"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { formatAgo, formatDuration, formatTime } from "@/lib/format"
 import { buildChoices } from "@/model/builds"
-import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
 import { replicaCounts, statusOf, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
@@ -186,21 +185,19 @@ const heldLabels = {
 export function HeldRelease({
   project,
   service,
-  said,
   rollout,
 }: {
   project: string
   service: Service
-  said: Overview
   rollout?: RolloutProgress
 }) {
   const t = useT()
-  if (said.rollout.as !== "line" || !rollout) return null
+  if (!rollout?.news || rollout.news === "underWay") return null
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <p className="min-w-0 flex-1 basis-60">
         <span className="font-medium">
-          {t(heldLabels[said.rollout.label])}
+          {t(heldLabels[rollout.news])}
           {t("common.colon")}
         </span>
         <span className="tabular-nums">

@@ -494,6 +494,7 @@ fn of_cluster(
         last_seen_at: None,
         caused_by: None,
         port_fix: None,
+        browser_check: None,
         cause_unknown: false,
     }
 }
@@ -927,6 +928,7 @@ mod tests {
             last_seen_at: None,
             caused_by: None,
             port_fix: None,
+            browser_check: None,
             cause_unknown: false,
         }
     }
