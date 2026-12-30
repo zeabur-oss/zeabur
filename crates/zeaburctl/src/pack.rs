@@ -14,8 +14,9 @@
 //! folder, as the unpack rule requires; any other, and any file that is neither regular nor a
 //! folder, is left out and counted.
 //!
-//! Nothing is packed when an ignore file is there but cannot be read as UTF-8 text, or when an
-//! entry that is not left out cannot be read or has a name that is not UTF-8.
+//! Nothing is packed when an ignore file cannot be read as UTF-8 text and a file in its folder
+//! would stay, or when an entry that is not left out cannot be read or has a name that is not
+//! UTF-8.
 //!
 //! # References
 //!
@@ -476,27 +477,23 @@ impl Walk<'_> {
     /// leaves `out` is searched for what a rule brings back, as far as it can be read.
     fn folder(&mut self, relative: &str, out: bool) -> Result<(), PackError> {
         let here = self.root.join(relative);
-        let read = fs::read_dir(&here)
-            .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect())
-            .map_err(unreadable(relative))
-            .and_then(|names: Vec<OsString>| {
-                Ok((
-                    names,
-                    ignore_file(self.root, &joined(relative, ".gitignore"))?,
-                ))
-            });
-        let (names, own) = match read {
+        let read: io::Result<Vec<OsString>> = fs::read_dir(&here)
+            .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect());
+        let names = match read {
             Err(_) if out => return Ok(()),
-            read => read?,
+            read => read.map_err(unreadable(relative))?,
         };
+        let own = ignore_file(self.root, &joined(relative, ".gitignore"));
+        let text = own.as_ref().ok().and_then(Option::as_deref);
         self.git.push(GitRules {
             base: relative.to_owned(),
-            list: own
+            list: text
                 .unwrap_or_default()
                 .lines()
                 .filter_map(git_rule)
                 .collect(),
         });
+        let before = self.entries.len();
         for name in names {
             if name == ".git" {
                 continue;
@@ -532,6 +529,10 @@ impl Walk<'_> {
             }
         }
         self.git.pop();
+        // An ignore file that cannot be read matters only to a folder that something stays in.
+        if self.entries.len() > before {
+            own?;
+        }
         Ok(())
     }
 }
@@ -745,10 +746,17 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_the_dockerignore_leaves_out_does_not_stop_the_packing_when_it_cannot_be_read() {
-        let dir = folder(&[(".dockerignore", "data\n"), ("data/a", ""), ("app.js", "")]);
-        fs::write(dir.path().join("data/.gitignore"), b"\xff").unwrap();
-        assert!(!names(&pack(dir.path()).unwrap()).contains("data"));
+    fn an_ignore_file_that_is_not_utf8_counts_only_when_something_stays_in_its_folder() {
+        for (exception, stops) in [("!README.md", false), ("!data/a", true)] {
+            let rules = format!("data\n{exception}\n");
+            let dir = folder(&[(".dockerignore", &rules), ("data/a", ""), ("app.js", "")]);
+            fs::write(dir.path().join("data/.gitignore"), b"\xff").unwrap();
+            if stops {
+                assert_eq!(stopped_at(&dir), "data/.gitignore");
+            } else {
+                assert!(!names(&pack(dir.path()).unwrap()).contains("data"));
+            }
+        }
     }
 
     // The file systems of a Mac refuse such a name.

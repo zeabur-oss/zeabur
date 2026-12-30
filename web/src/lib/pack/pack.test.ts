@@ -93,6 +93,17 @@ describe("pack", () => {
     expect(packed.paths).toEqual([".gitignore", "docs/.dockerignore", "index.js"])
   })
 
+  test("an ignore file that can't be read counts only when a file in its folder stays", async () => {
+    const folder = (exception: string) => [
+      file(".dockerignore", `data\n${exception}\n`),
+      { path: "data/.gitignore", data: new Blob([UTF16]) },
+      file("data/a"),
+      file("index.js"),
+    ]
+    expect((await pack(folder("!README.md"))).paths).toEqual([".dockerignore", "index.js"])
+    await expect(pack(folder("!data/a"))).rejects.toMatchObject({ path: "data/.gitignore" })
+  })
+
   test("a file that can't be read stops the packing and is named", async () => {
     await expect(pack([{ path: "src/a.ts", data: unreadable() }])).rejects.toMatchObject({
       path: "src/a.ts",
