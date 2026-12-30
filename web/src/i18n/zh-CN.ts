@@ -223,6 +223,10 @@ export const zhCN: Messages = {
   "refused.terminal": "打开终端",
   "refused.reveal": "显示机密变量的值",
   "refused.listThese": "列出这些对象",
+  "refused.unanswered": (engines, names) => {
+    const who = names.length ? `${listZh("zh-CN", names)} 暂时没有响应，` : ""
+    return `这里可能缺少 ${listZh("zh-CN", engines)} 数据库。${who}页面会自动重试。`
+  },
   "unusable.line": "无法读取部分对象，因此没有显示。",
   "status.ready": "运行中",
   "status.rollingOut": "部署中",
@@ -1309,6 +1313,8 @@ export const zhCN: Messages = {
   "numbers.notReached": "无法从集群访问",
   "numbers.fromCluster": (url) =>
     `无法从集群访问 ${url}，所以没有响应时间。有些集群无法访问自己的公开地址。`,
+  "numbers.unresolved": (host) =>
+    `集群查不到 ${host} 的 IP 地址，所以没有响应时间。请检查域名的 DNS 记录和集群的 DNS。`,
   "numbers.unread": "无法读取",
   "numbers.storeFailed": "指标存储服务没有响应",
   "numbers.usageFailed": "metrics-server 没有响应",

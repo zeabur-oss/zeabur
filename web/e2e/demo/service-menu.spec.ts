@@ -188,29 +188,14 @@ test("renaming follows service groups and leaves databases in place", async ({ p
       if (s.name === "web" || s.name === "worker") s.ownerReferences = [ref]
       s.group = s.name === "web" ? "front" : "jobs"
     }
+    for (const db of body.databases.items) if (db.name === "orders") db.group = "front"
     return body
-  })
-  await change(page, "getProjectDatabases", ["shop"], (body) => {
-    for (const db of body.items) if (db.name === "orders") db.group = "front"
-    return body
-  })
-  // The menu opens before the databases are read.
-  let answer = () => {}
-  const opened = new Promise<void>((resolve) => (answer = resolve))
-  await page.route("**/api/v1/projects/shop/databases", async (route) => {
-    await opened
-    await route.fallback()
   })
   await page.goto(shop)
   const sidebar = page.getByRole("navigation", { name: "Project sections" })
   await sidebar.getByRole("button", { name: "More actions for front", exact: true }).click()
   await item(page, "Rename group").click()
   const dialog = page.getByRole("dialog")
-  await expect
-    .soft(dialog.getByRole("button", { name: "Rename group" }))
-    .toBeDisabled({ timeout: 1500 })
-  await expect.soft(dialog).not.toContainText("worker", { timeout: 1500 })
-  answer()
   await expect(dialog).toContainText("orders will stay in the group front")
   await dialog.getByRole("textbox").fill("store")
   const applied = page.waitForResponse("**/projects/shop/apply")

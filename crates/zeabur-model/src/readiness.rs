@@ -194,6 +194,9 @@ pub struct Condition {
     /// When `status` last changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_transition_time: Option<Timestamp>,
+    /// The `metadata.generation` the condition is about, when the controller says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
 }
 
 /// The fields of `status` that [`generic`] reads; a custom resource's view embeds it with

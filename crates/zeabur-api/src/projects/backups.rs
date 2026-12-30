@@ -8,7 +8,7 @@
 //! reason. The other targets stand.
 //!
 //! This is its own route, not part of the project document, so that pages which do not show
-//! backups do not pay for up to eight more LISTs on every refresh.
+//! backups do not pay for its LISTs on every refresh.
 
 use std::collections::BTreeMap;
 
@@ -23,6 +23,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target, Unread};
+use zeabur_modules::databases::Database;
 use zeabur_modules::{Module, Reading};
 
 use crate::cluster::backups::Velero;
@@ -194,7 +195,7 @@ pub(crate) fn provider(
 struct Gathered {
     findings: Vec<Findings>,
     providers: Vec<BackupProvider>,
-    databases: Vec<Target>,
+    databases: Vec<Database>,
     unreadable: Vec<Status>,
 }
 
@@ -292,6 +293,7 @@ async fn gather(
     claims: &[ObjectMeta],
     names: &[String],
     velero: &VeleroLists,
+    now: Timestamp,
 ) -> Result<Gathered, ClusterError> {
     let mut g = Gathered::default();
     let unreadable = &mut g.unreadable;
@@ -328,46 +330,6 @@ async fn gather(
         g.providers.push(provider(catalogue, &k8up::MODULE, state));
     }
     add_velero(&mut g, catalogue, project, names, velero);
-    {
-        use zeabur_modules::cloudnative_pg;
-        let state = match read_all(
-            cluster,
-            [
-                &cloudnative_pg::CLUSTERS,
-                &cloudnative_pg::SCHEDULED_BACKUPS,
-                &cloudnative_pg::BACKUPS,
-            ],
-            Some(project),
-            &mut g.unreadable,
-        )
-        .await?
-        {
-            Ok([clusters, scheduled, runs]) => {
-                g.databases = cloudnative_pg::databases(&clusters);
-                g.findings
-                    .push(cloudnative_pg::findings(project, &scheduled, &runs));
-                None
-            }
-            Err(error) => Some(error),
-        };
-        g.providers
-            .push(provider(catalogue, &cloudnative_pg::MODULE, state));
-    }
-    let other = databases::read_found(cluster, catalogue, project, |p| {
-        p.backups.is_some() && p.module.id != zeabur_modules::cloudnative_pg::MODULE.id
-    })
-    .await?;
-    g.unreadable.extend(other.errors);
-    for database in &other.items {
-        let refused = other
-            .operators
-            .iter()
-            .filter(|o| o.module == database.provider)
-            .find_map(|o| o.backups_error.as_ref().filter(|e| e.is_refusal()));
-        g.databases.push(database.backup_target());
-        g.findings.push(database.backup_findings(refused));
-    }
-    g.databases.sort();
     let refused = g.providers.iter().filter_map(|p| {
         let error = p.error.as_ref().filter(|e| e.is_refusal())?;
         Some(Findings {
@@ -376,6 +338,26 @@ async fn gather(
         })
     });
     g.findings.extend(refused);
+    let found = databases::read_found(cluster, catalogue, project, |p| p.backups.is_some()).await?;
+    g.unreadable.extend(found.errors);
+    g.databases = found.items;
+    databases::add_standings(&mut g.databases, &found.operators, now);
+    for operator in found.operators {
+        let refused = operator.backups_error.filter(Status::is_refusal);
+        g.findings.extend(
+            g.databases
+                .iter()
+                .filter(|d| d.provider == operator.module)
+                .map(|d| d.backup_findings(refused.as_ref())),
+        );
+        if operator.module == zeabur_modules::cloudnative_pg::MODULE.id {
+            g.providers.push(BackupProvider {
+                module: operator.module,
+                error: operator.error.or(refused),
+                component: operator.component,
+            });
+        }
+    }
 
     Ok(g)
 }
@@ -492,21 +474,32 @@ pub(crate) async fn read_with_velero(
         providers,
         databases,
         mut unreadable,
-    } = gather(cluster, catalogue, &project, &claims, &names, velero)
+    } = gather(cluster, catalogue, &project, &claims, &names, velero, now)
         .await
         .map_err(failed)?;
     let volumes = volumes(cluster, &project, &claims, &mut unreadable)
         .await
         .map_err(failed)?;
 
-    let targets = backups::targets(&project, &volumes, &databases);
-    let coverage = backups::coverage(now, &targets, &findings);
+    let mut targets: Vec<Target> = databases.iter().map(Database::backup_target).collect();
+    targets.sort();
+    let targets = backups::targets(&project, &volumes, &targets);
+    let mut coverage = backups::coverage(now, &targets, &findings);
+    for database in databases {
+        let target = database.backup_target();
+        if let Some(row) = coverage.iter_mut().find(|c| c.target == target) {
+            row.standing = Some(database.backups.standing);
+            row.store = database.backups.store;
+        }
+    }
     let unscheduled = backups::unscheduled(&coverage)
         .into_iter()
         .map(|c| c.target.clone())
         .collect();
     let mut schedules: Vec<Schedule> = findings.iter().flat_map(|f| f.schedules.clone()).collect();
     schedules.sort_by(|a, b| (&a.provider, &a.name).cmp(&(&b.provider, &b.name)));
+    // A schedule that names no database is read once for each.
+    schedules.dedup();
     let keys_from = cluster
         .list_metadata(
             &ResourceRef::new("", "v1", "secrets", "Secret"),

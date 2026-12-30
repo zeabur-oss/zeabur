@@ -18,7 +18,7 @@ idle_memory() {
   node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
   sleep 60
   for _ in 1 2 3 4 5 6 7; do
-    read -r reading working_set < <(kubectl get --raw "/api/v1/nodes/$node/proxy/stats/summary" |
+    read -r reading working_set < <(kubectl --request-timeout=20s get --raw "/api/v1/nodes/$node/proxy/stats/summary" |
       jq -r --arg ns "$namespace" --arg pod "$pod" \
         '.pods[] | select(.podRef.namespace == $ns and .podRef.name == $pod) | .memory
           | "\(.rssBytes) \(.workingSetBytes)"')

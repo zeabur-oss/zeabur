@@ -50,9 +50,9 @@ test("a database's form opened by its address waits until the databases are read
   page,
 }) => {
   const { until, release } = gate()
-  await hold(page, "getProjectDatabases", ["shop"], until)
+  await hold(page, "getProject", ["shop"], until)
   const [asked] = await Promise.all([
-    page.waitForRequest(/\/projects\/shop\/databases$/),
+    page.waitForRequest(/\/projects\/shop$/),
     page.goto(`${create}/postgresql`),
   ])
   expect(asked.method()).toBe("GET")

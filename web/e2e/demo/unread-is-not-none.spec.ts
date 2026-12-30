@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { answer, noAnswer, unreadDatabases } from "../api"
 import { expect, test } from "../fixtures"
 
 /** Fails every read of these paths of the API. */
@@ -23,17 +24,18 @@ async function open(page: Page, at: string, seen: (main: Locator) => Promise<voi
   }).toPass()
 }
 
+const missing = (within: Locator | Page) => within.getByText("databases may be missing here")
 const failed = (within: Locator | Page) => within.getByRole("alert")
 
 test("a project is not called empty while its databases are unread", async ({ page }) => {
-  await fail(page, "projects/default/databases")
-  await open(page, "/projects/default", (main) => expect(failed(main).first()).toBeVisible())
+  await unreadDatabases(page, "default", noAnswer)
+  await open(page, "/projects/default", (main) => expect(missing(main)).toBeVisible())
   await expect(page.getByText("No services yet")).toHaveCount(0)
   await expect(page.getByText("These services aren't in Zeabur OSS yet")).toHaveCount(0)
   await expect(page.getByText("Couldn't read this project's services.").first()).toBeVisible()
 })
 
-for (const path of ["backups", "databases", "gaps"])
+for (const path of ["backups", "gaps"])
   test(`a project says that a problem may be missing when its ${path} are unread`, async ({
     page,
   }) => {
@@ -44,9 +46,9 @@ for (const path of ["backups", "databases", "gaps"])
   })
 
 test("creating says which choices are missing because of a failed read", async ({ page }) => {
-  await fail(page, "projects/shop/databases")
+  await unreadDatabases(page, "shop", noAnswer)
   await open(page, "/projects/shop/create", (main) =>
-    expect(failed(main.getByRole("region", { name: "Databases and storage" }))).toBeVisible(),
+    expect(missing(main.getByRole("region", { name: "Databases and storage" }))).toBeVisible(),
   )
   await expect(page.getByText("Object storage", { exact: true })).toBeVisible()
 })
@@ -54,16 +56,18 @@ test("creating says which choices are missing because of a failed read", async (
 test("the form of a database says that the read failed, not that there is none", async ({
   page,
 }) => {
-  await fail(page, "projects/shop/databases")
-  await open(page, "/projects/shop/create/postgresql", (main) => expect(failed(main)).toBeVisible())
+  await unreadDatabases(page, "shop", noAnswer)
+  await open(page, "/projects/shop/create/postgresql", (main) =>
+    expect(missing(main)).toBeVisible(),
+  )
   await expect(page.getByText("Zeabur OSS has no form called")).toHaveCount(0)
 })
 
-test("a new database says that the services it can be connected to are unread", async ({
+test("new object storage says that the services it can be connected to are unread", async ({
   page,
 }) => {
   await fail(page, "projects/shop")
-  await open(page, "/projects/shop/create/postgresql", (main) =>
+  await open(page, "/projects/shop/create/objectStorage", (main) =>
     expect(main.getByText("Couldn't read this project's services.")).toBeVisible(),
   )
   await expect(page.getByText("No service in this project that you may change.")).toHaveCount(0)
@@ -82,7 +86,7 @@ test("an app is not offered as new while it is unknown whether the project has i
 test("services can't be paused while it is unknown which databases keep running", async ({
   page,
 }) => {
-  await fail(page, "projects/shop/databases")
+  await unreadDatabases(page, "shop", noAnswer)
   await open(page, "/projects/shop/settings", (main) =>
     expect(main.getByText(/so the services can't be paused now/)).toBeVisible(),
   )
@@ -122,13 +126,13 @@ test("the health checks are not shown as unset while the deployments are unread"
 })
 
 test("a database can be connected only once the databases are read", async ({ page }) => {
-  await fail(page, "projects/shop/databases")
+  await unreadDatabases(page, "shop", noAnswer)
   await open(page, "/projects/shop/services/Deployment/web?tab=variables", (main) =>
     expect(main.getByRole("button", { name: "Connect a database" })).toBeVisible(),
   )
   await page.getByRole("button", { name: "Connect a database" }).click()
   const drawer = page.getByRole("dialog")
-  await expect(failed(drawer)).toBeVisible()
+  await expect(missing(drawer)).toBeVisible()
   await expect(drawer.getByText("No database in this project can be connected.")).toHaveCount(0)
 })
 
@@ -273,15 +277,7 @@ const postgres = denied("clusters", "postgresql.cnpg.io")
 test("a refused database list keeps the project and sidebar from claiming emptiness", async ({
   page,
 }) => {
-  await page.route("**/api/v1/projects/default/databases", (route) =>
-    route.fulfill({
-      json: {
-        items: [],
-        errors: [postgres],
-        operators: [{ engine: "postgresql", module: "cloudnative-pg", error: postgres }],
-      },
-    }),
-  )
+  await unreadDatabases(page, "default", postgres)
   await page.goto("/projects/default")
   await expect(page.getByRole("main")).toContainText("Viewing databases needs more permissions.")
   await expect(page.getByText("Couldn't read this project's services.")).toBeVisible()
@@ -319,13 +315,14 @@ test("Activity distinguishes unread events from an empty fallback", async ({ pag
 async function partialProject(page: Page, error: Schemas.Status) {
   await page.route("**/api/v1/projects/shop", async (route) => {
     const response = await route.fetch()
-    const project: Schemas.ProjectDocument = await response.json()
+    const project: Schemas.ProjectWithDatabases = await response.json()
     project.errors.push(error)
     if (error.details?.kind === "cronjobs")
       project.services = project.services.filter((s) => s.kind !== "CronJob")
     if (error.details?.kind === "statefulsets")
       project.services = project.services.filter((s) => s.kind !== "StatefulSet")
-    if (error.details?.kind === "pods") for (const service of project.services) service.pods = []
+    if (error.details?.kind === "pods")
+      for (const part of [...project.services, ...project.databases.items]) part.pods = []
     await route.fulfill({ response, json: project })
   })
 }
@@ -376,34 +373,31 @@ test("Restart all and Pause name the missing workload kind", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
 })
 
-for (const path of ["databases", "object-storage"])
-  test(`Pause names a refused provider in ${path} but skips absent providers`, async ({ page }) => {
-    const error = path === "databases" ? postgres : denied("seaweeds", "seaweed.seaweedfs.com")
-    const provider = (failure: Schemas.Status) => {
-      const errors = failure.code === 404 ? [] : [failure]
-      return path === "databases"
-        ? {
-            items: [],
-            errors,
-            operators: [{ engine: "postgresql", module: "cloudnative-pg", error: failure }],
-          }
-        : { items: [], errors, module: "seaweedfs-operator", error: failure }
-    }
-    await page.route(`**/api/v1/projects/shop/${path}`, (route) =>
-      route.fulfill({ json: provider(error) }),
-    )
+const refusedDatabases = (page: Page, why: Schemas.Status) => unreadDatabases(page, "shop", why)
+const refusedStores = (page: Page, why: Schemas.Status) =>
+  answer(page, "getProjectObjectStorage", ["shop"], {
+    items: [],
+    errors: why.code === 404 ? [] : [why],
+    module: "seaweedfs-operator",
+    error: why,
+  })
+
+for (const { what, refuse, error } of [
+  { what: "databases", refuse: refusedDatabases, error: postgres },
+  {
+    what: "object storage",
+    refuse: refusedStores,
+    error: denied("seaweeds", "seaweed.seaweedfs.com"),
+  },
+])
+  test(`Pause names a refused provider of ${what} but skips absent providers`, async ({ page }) => {
+    await refuse(page, error)
     await page.goto("/projects/shop/settings")
     const pause = page.getByRole("button", { name: "Pause", exact: true })
-    await expect(page.getByRole("main")).toContainText(
-      path === "databases" ? "Couldn't read databases" : "Couldn't read object storage",
-    )
+    await expect(page.getByRole("main")).toContainText(`Couldn't read ${what}`)
     await expect(pause).toBeDisabled()
     await page.unrouteAll()
-    await partialProject(page, denied("pods"))
-    await page.route(`**/api/v1/projects/shop/${path}`, (route) => {
-      const absent = { ...error, code: 404, reason: "NotFound" }
-      return route.fulfill({ json: provider(absent) })
-    })
+    await refuse(page, { ...error, code: 404, reason: "NotFound" })
     await page.reload()
     await expect(pause).toBeEnabled()
   })

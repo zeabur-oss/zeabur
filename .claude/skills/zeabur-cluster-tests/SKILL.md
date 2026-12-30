@@ -27,7 +27,8 @@ anonymously to zot. The node pulls `zot.zot.svc:5000` through a mirror to
 zot's fixed ClusterIP 10.43.0.50, checked against zot's CA.
 `--profile bare` is the cluster alone: run `binary(kubernetes)` and `e2e-ui.sh` there (the
 `cluster` and `cluster-ui` jobs do), since Zeabur's ValidatingAdmissionPolicy `zeabur-project-namespace` stops
-their non-admin people from changing namespace labels. To run a whole
+their non-admin people from changing namespace labels. A cluster only grows: `up` refuses a smaller
+profile than the cluster has, so run `down` first. To run a whole
 job as CI does, use `scripts/ci-local.sh cluster` (see `zeabur-ci`).
 
 ## Run

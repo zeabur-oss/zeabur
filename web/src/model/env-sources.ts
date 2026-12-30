@@ -2,7 +2,7 @@
 // references. A value moves into a Secret key and back without changing its place in `env`.
 import type { Schemas } from "@/api/client"
 import { databaseOfEnv } from "@/model/connect"
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import { sameRef, type EnvRow, type KeyRef } from "@/model/env-edit"
 
 /** The key an `env` entry references, when it is a Secret's or ConfigMap's. */
@@ -17,7 +17,7 @@ function keyRefOf(env: Schemas.EnvVar): KeyRef | undefined {
 export function isEditable(
   container: Schemas.Service["containers"][number],
   env: Schemas.EnvVar,
-  databases: Database[],
+  databases: DatabaseSummary[],
 ) {
   // The plan sets variables only in the containers that keep running.
   if (container.init) return false

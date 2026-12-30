@@ -1,5 +1,5 @@
 import type { Schemas } from "@/api/client"
-import type { Database, Engine, NewDatabase } from "@/model/databases"
+import type { DatabaseSummary, Engine, NewDatabase } from "@/model/databases"
 import { importedKeys } from "@/model/imported-keys"
 import type { Service } from "@/model/service"
 
@@ -11,7 +11,7 @@ export type Target = Pick<Service, "kind" | "name" | "containers">
 /** What a service connects to: a database engine, or S3 object storage. */
 export type ConnectEngine = Engine | "s3"
 /** A database or object store as far as connecting to it goes; also one not created yet. */
-export type Connectable = Pick<Database, "name" | "connection" | "app"> & {
+export type Connectable = Pick<DatabaseSummary, "name" | "connection" | "app"> & {
   engine: ConnectEngine
   /** S3 bucket names, for object storage. */
   buckets?: string[]
@@ -55,7 +55,7 @@ const PG_EXTRAS = [
 export const pgExtras = PG_EXTRAS.map(([name]) => name)
 
 /** `<NAME>_` from the database's name. */
-const prefixOf = (database: Pick<Database, "name">) =>
+const prefixOf = (database: Pick<DatabaseSummary, "name">) =>
   `${database.name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_`
 
 export function connectionImports(target: Target) {
@@ -260,7 +260,7 @@ function readAfter(env: Env[], edits: EnvEdit[], going: Set<string>) {
 
 /** The database a Secret-backed variable reads: its app user's Secret, or the one its connection
  * names. */
-const bySecret = (env: Env, databases: Database[]) =>
+const bySecret = (env: Env, databases: DatabaseSummary[]) =>
   env.source.kind === "Secret"
     ? databases.find(
         (d) => d.app?.secretName === env.source.name || d.connection.secretName === env.source.name,
@@ -272,8 +272,8 @@ const bySecret = (env: Env, databases: Database[]) =>
 export function databaseOfEnv(
   env: Env,
   siblings: Env[],
-  databases: Database[],
-): Database | undefined {
+  databases: DatabaseSummary[],
+): DatabaseSummary | undefined {
   const direct = bySecret(env, databases)
   if (direct || env.source.kind !== "Literal") return direct
   for (const name of references(env)) {
@@ -289,9 +289,9 @@ export function databaseOfEnv(
 export function disconnection(
   variable: string,
   env: Env[],
-  databases: Database[],
+  databases: DatabaseSummary[],
   edits: EnvEdit[] = [],
-): { database: Database; names: string[] } | undefined {
+): { database: DatabaseSummary; names: string[] } | undefined {
   const own = env.find((e) => e.name === variable)
   const database = own ? databaseOfEnv(own, env, databases) : undefined
   if (!own || !database) return undefined

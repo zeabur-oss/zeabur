@@ -1,7 +1,7 @@
 //! Releases, storage and Secret edits through plan and apply, against an in-memory cluster.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use axum::http::StatusCode;
@@ -17,7 +17,7 @@ mod tests {
         json!([{"apiVersion": "apps/v1", "kind": kind, "name": name, "uid": "u", "controller": true}])
     }
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         let namespace: Namespace = from_value(json!({"metadata": {"name": "shop",
             "labels": {"zeabur.com/project": "true"}}}))
         .unwrap();

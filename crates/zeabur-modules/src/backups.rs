@@ -20,7 +20,8 @@ use zeabur_model::{
     Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
-use crate::database_standing::{Timing, timing};
+use crate::database_standing::{Standing, Timing, timing};
+use crate::databases::Store;
 use crate::merge_patch::Json;
 
 /// What a backup covers.
@@ -328,6 +329,13 @@ pub struct Coverage {
     pub target: Target,
     /// How its backups stand.
     pub state: CoverageState,
+    /// How a database's backups stand, as `backups.standing` of
+    /// `GET /projects/{project}/databases`. Absent for a claim and the namespace.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standing: Option<Standing>,
+    /// Where a database's backups go, as `backups.store` there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub store: Option<Store>,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
     /// The newest time it can be restored to on its own: for a claim, when its newest K8up
@@ -517,7 +525,13 @@ pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Ve
                         .map(|u| u.error.clone());
                     schedules.chain(runs).chain(unread).chain(unclear)
                 })
-                .collect::<Vec<_>>();
+                // An object that names no database is read once for each.
+                .fold(Vec::new(), |mut errors, error| {
+                    if !errors.contains(&error) {
+                        errors.push(error);
+                    }
+                    errors
+                });
             let state = state(
                 !scheduled_by.is_empty(),
                 &points,
@@ -532,6 +546,8 @@ pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Ve
             Coverage {
                 target: target.clone(),
                 state,
+                standing: None,
+                store: None,
                 scheduled_by,
                 restorable_to,
                 points,
@@ -1092,6 +1108,8 @@ mod tests {
                 engine: None,
             },
             state: CoverageState::Unscheduled,
+            standing: None,
+            store: None,
             scheduled_by: Vec::new(),
             restorable_to: None,
             points: Vec::new(),

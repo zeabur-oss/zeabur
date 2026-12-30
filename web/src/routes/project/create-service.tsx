@@ -7,7 +7,14 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { shownData, unreadWhy } from "@/api/client"
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
-import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
+import {
+  addEntries,
+  ChoicesUnread,
+  entryTestid,
+  useAddChoices,
+  type AddEntry,
+  type UnreadChoices,
+} from "@/components/add/menu"
 import { Viewer } from "@/components/add/viewer"
 import { GateNote } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
@@ -71,7 +78,7 @@ function Ways({
 }: {
   project: string
   entries: AddEntry[]
-  unread?: Error
+  unread?: UnreadChoices
   mayDeploy: boolean
 }) {
   const t = useT()
@@ -145,7 +152,7 @@ function Found({
   project: string
   entries: AddEntry[]
   /** Why databases or object storage may be missing among the entries. */
-  unread?: Error
+  unread?: UnreadChoices
   mayDeploy: boolean
   query: string
 }) {
@@ -220,7 +227,7 @@ function DataGroup({
 }: {
   project: string
   entries: AddEntry[]
-  unread?: Error
+  unread?: UnreadChoices
 }) {
   const t = useT()
   const choose = useChoose(project)
@@ -228,7 +235,7 @@ function DataGroup({
   return (
     <Group id="create-data" title={t("add.group.data")}>
       <ClosedNote entries={entries} />
-      {unread ? <Problem error={unread} /> : null}
+      <ChoicesUnread unread={unread} />
       <Cards>
         {entries.map((entry) => (
           <ChoiceCard

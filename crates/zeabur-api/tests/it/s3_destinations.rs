@@ -4,7 +4,7 @@
 //! location takes them too, and new keys reach every copy the person may change.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use axum::Router;
@@ -22,7 +22,7 @@ mod tests {
     const BASE: &str = "/api/v1/cluster/s3-destinations";
     const NAMESPACE: &str = "zeabur-s3-destinations";
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
             "labels": {"zeabur.com/project": "true"}}}))
         .unwrap();
@@ -88,7 +88,7 @@ mod tests {
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY})
     }
 
-    async fn register(app: &Router) {
+    pub(crate) async fn register(app: &Router) {
         let request = destination();
         let (planned, done) = applied(app, BASE, &request).await;
         assert!(!shown(&planned).contains(SECRET_KEY), "{planned}");
@@ -102,7 +102,7 @@ mod tests {
         );
     }
 
-    fn copy(name: &str) -> Value {
+    pub(crate) fn copy(name: &str) -> Value {
         json!({"changes": [{"op": "copyS3Keys", "destination": "r2",
             "object": {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name},
                        "type": "Opaque", "stringData": {"RESTIC_PASSWORD": "pw"}},
@@ -314,8 +314,10 @@ mod tests {
         assert!(!planned.to_string().contains(SECRET_KEY), "{planned}");
         let patch = last_merge_patch(&cluster);
         let mut patch = patch;
-        let uid = patch["metadata"].as_object_mut().unwrap().remove("uid");
-        assert!(uid.is_some_and(|uid| uid.is_string()));
+        for pinned in ["uid", "resourceVersion"] {
+            let value = patch["metadata"].as_object_mut().unwrap().remove(pinned);
+            assert!(value.is_some_and(|value| value.is_string()), "{pinned}");
+        }
         assert_eq!(
             patch,
             json!({"stringData": {"ACCESS_KEY_ID": "AKIA1", "ACCESS_SECRET_KEY": SECRET_KEY,

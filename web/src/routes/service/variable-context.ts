@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react"
 
 import type { Gate } from "@/components/gate"
-import type { Database } from "@/model/databases"
+import type { DatabaseSummary } from "@/model/databases"
 import type { KeyRef } from "@/model/env-edit"
 import type { Service } from "@/model/service"
 import type { EnvEditor } from "@/routes/service/use-env-editor"
@@ -16,7 +16,7 @@ export interface Variables {
   editor: EnvEditor
   secrets: SecretValues
   configMaps: ReadonlyMap<string, Record<string, string>>
-  databases: Database[]
+  databases: DatabaseSummary[]
   /** The databases could not be read, so whether one can be connected is not known. */
   databasesUnread: boolean
   /** The value of a key, when known: a Secret's once it is shown. */

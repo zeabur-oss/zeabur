@@ -2,7 +2,7 @@
 //! here, or refused.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use axum::http::StatusCode;
@@ -108,7 +108,7 @@ mod tests {
         })
     }
 
-    async fn draft(
+    pub(crate) async fn draft(
         cluster: &MemoryCluster,
         database: &str,
         from: Value,
@@ -191,12 +191,12 @@ mod tests {
             .unwrap_or_else(|| panic!("no Secret {name} in {bodies:?}"))
     }
 
-    fn backup(name: &str) -> Value {
+    pub(crate) fn backup(name: &str) -> Value {
         json!({"type": "backup", "name": name})
     }
 
     /// `pg` archives as `pg-2025`; `enabled` says whether its backups are on.
-    fn postgresql(enabled: bool) -> MemoryCluster {
+    pub(crate) fn postgresql(enabled: bool) -> MemoryCluster {
         postgresql_promoted_at(enabled, "2026-10-18T23:00:00.000000Z")
     }
 

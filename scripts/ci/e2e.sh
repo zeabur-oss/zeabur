@@ -18,6 +18,8 @@ report() {
   } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
+# At the job's limit, `timeout` stops the command under way: wait for e2e.sh to print its context.
+trap : TERM
 status=0
 ZEABUR_E2E_KEEP="${ZEABUR_CI_KEEP:-}" ./scripts/e2e.sh "$@" || status=$?
 report
