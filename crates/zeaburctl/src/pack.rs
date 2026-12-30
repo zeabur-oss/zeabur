@@ -1,12 +1,16 @@
 //! Packs a folder as the gzip tar Zeabur Builder builds (`docs/archive-source.md` in its
-//! repository): the files `.gitignore` and `.dockerignore` leave in, and no `.git` folder.
+//! repository): the files `.gitignore` and `.dockerignore` leave in, and no `.git`.
 //!
-//! A `.gitignore` applies to its own folder and below, as Git reads it [gitignore]; a
-//! `.dockerignore` only at the top, in the same pattern syntax. A path is left out when either
-//! says so. A folder that is left out is not entered, so a pattern cannot bring back something
-//! below it. A symbolic link stays when it points to a relative path inside the folder, as the
-//! unpack rule requires; any other, and any file that is neither regular nor a folder, is left
-//! out and counted.
+//! The web interface packs with its own code (`web/src/lib/pack`). `fixtures/source-trees` holds
+//! the cases that both must pack the same way.
+//!
+//! A `.gitignore` applies to its own folder and below, as Git reads it [gitignore]: a pattern
+//! cannot bring back something below a folder that is left out. A `.dockerignore` counts only at
+//! the top, as Docker reads it [patternmatcher]: every pattern starts at the top, also covers
+//! what is below a folder it matches, and an exception can bring that back. A path is left out
+//! when either says so. A folder without a file in it is left out, as Git keeps none. A symbolic
+//! link stays when it points to a relative path inside the folder, as the unpack rule requires;
+//! any other, and any file that is neither regular nor a folder, is left out and counted.
 //!
 //! Nothing is packed when an ignore file is there but cannot be read as UTF-8 text, or when an
 //! entry that is not left out cannot be read or has a name that is not UTF-8.
@@ -15,11 +19,18 @@
 //!
 //! - [gitignore] The Git Project, "gitignore: Specifies intentionally untracked files to
 //!   ignore," pattern format. <https://git-scm.com/docs/gitignore#_pattern_format>
+//! - [patternmatcher] Moby, `patternmatcher` v0.6.1, `patternmatcher.go` and
+//!   `ignorefile/ignorefile.go`. <https://github.com/moby/patternmatcher/tree/v0.6.1>
 //!
 //! [gitignore]: https://git-scm.com/docs/gitignore#_pattern_format
+//! [patternmatcher]: https://github.com/moby/patternmatcher/tree/v0.6.1
 
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::path::{Component, Path};
+use std::iter::Peekable;
+use std::path::{Component, Path, PathBuf};
+use std::str::Chars;
 use std::{fs, io};
 
 use flate2::Compression;
@@ -49,9 +60,10 @@ pub(crate) enum PackError {
     Read(String),
     /// The name of this entry is not UTF-8.
     Name(String),
-    /// The files together are past the unpacked limit.
-    Unpacked,
-    /// The packed folder is past the limit; the largest top-level entries, to leave out.
+    /// The files together are past the unpacked limit; the largest top-level entries, to leave
+    /// out.
+    Unpacked(Vec<(String, u64)>),
+    /// The packed folder is past the limit; the largest top-level entries.
     Packed(Vec<(String, u64)>),
 }
 
@@ -63,24 +75,30 @@ impl std::fmt::Display for PackError {
                 f,
                 "can't pack {path}: its name isn't UTF-8; rename it or leave it out in .gitignore"
             ),
-            Self::Unpacked => write!(
-                f,
-                "the files add up to more than {} GiB; leave the large ones out in .gitignore",
-                MAX_UNPACKED >> 30
-            ),
+            Self::Unpacked(largest) => {
+                write!(
+                    f,
+                    "the files add up to more than {} GiB; leave the large ones out in .gitignore",
+                    MAX_UNPACKED >> 30
+                )?;
+                list(f, largest)
+            }
             Self::Packed(largest) => {
                 write!(
                     f,
                     "the folder packs to more than {} MiB; leave the large ones out in .gitignore",
                     MAX_PACKED >> 20
                 )?;
-                for (name, size) in largest {
-                    write!(f, "\n  {name}  {} MiB", size >> 20)?;
-                }
-                Ok(())
+                list(f, largest)
             }
         }
     }
+}
+
+fn list(f: &mut std::fmt::Formatter<'_>, largest: &[(String, u64)]) -> std::fmt::Result {
+    largest
+        .iter()
+        .try_for_each(|(name, size)| write!(f, "\n  {name}  {} MiB", size >> 20))
 }
 
 /// The error for `path`, relative to the root, that cannot be read.
@@ -123,146 +141,197 @@ struct Rule {
     directories_only: bool,
 }
 
-/// The rules of one ignore file and the folder it sits in, relative to the root.
-struct Rules {
+/// The rules of one `.gitignore` and the folder it sits in, relative to the root.
+struct GitRules {
     base: String,
     list: Vec<Rule>,
 }
 
-fn rules(base: &str, text: &str, docker: bool) -> Rules {
-    Rules {
-        base: base.to_owned(),
-        list: text.lines().filter_map(|line| rule(line, docker)).collect(),
-    }
-}
-
-fn rule(line: &str, docker: bool) -> Option<Rule> {
-    let line = line.strip_suffix('\r').unwrap_or(line);
-    let mut text = line.trim_end_matches(' ');
-    if text.is_empty() || text.starts_with('#') {
+fn git_rule(line: &str) -> Option<Rule> {
+    if line.starts_with('#') {
         return None;
     }
-    let negated = text.starts_with('!');
-    if let Some(rest) = text.strip_prefix('!') {
-        text = rest;
-    }
-    let directories_only = text.ends_with('/');
-    let text = text.trim_end_matches('/');
-    if text.is_empty() {
-        return None;
-    }
-    let anchored = docker || text.contains('/');
-    let body = translate(text.strip_prefix('/').unwrap_or(text));
-    let source = if anchored {
-        format!("^{body}$")
-    } else {
-        format!("^(?:(?s:.)*/)?{body}$")
-    };
+    let line = without_trailing_spaces(line);
+    let (negated, text) = negation(line);
+    let (directories_only, text) = text
+        .strip_suffix('/')
+        .map_or((false, text), |rest| (true, rest));
+    let above = if text.contains('/') { "" } else { "(?:.*/)?" };
+    let body = glob(text.strip_prefix('/').unwrap_or(text), Syntax::Git)?;
     Some(Rule {
-        pattern: Regex::new(&source).ok()?,
+        pattern: Regex::new(&format!("(?s)^{above}{body}$")).ok()?,
         negated,
         directories_only,
     })
 }
 
-/// The regular expression for a gitignore glob: `*` and `?` stay inside a name, `**` crosses
-/// folders.
-fn translate(glob: &str) -> String {
-    let chars: Vec<char> = glob.chars().collect();
+/// A pattern of a `.dockerignore`, which also matches everything below what it names.
+fn docker_rule(line: &str) -> Option<Rule> {
+    if line.starts_with('#') {
+        return None;
+    }
+    let (negated, text) = negation(line.trim());
+    let mut parts: Vec<&str> = Vec::new();
+    for part in text.trim().split('/') {
+        match part {
+            "" | "." => {}
+            ".." => drop(parts.pop()),
+            _ => parts.push(part),
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let body = glob(&parts.join("/"), Syntax::Docker)?;
+    Some(Rule {
+        pattern: Regex::new(&format!("(?s)^{body}(?:/.*)?$")).ok()?,
+        negated,
+        directories_only: false,
+    })
+}
+
+fn negation(text: &str) -> (bool, &str) {
+    text.strip_prefix('!')
+        .map_or((false, text), |rest| (true, rest))
+}
+
+/// `line` without the spaces at its end, up to one that a backslash keeps.
+fn without_trailing_spaces(line: &str) -> &str {
+    let text = line.trim_end_matches(' ');
+    let backslashes = text.len() - text.trim_end_matches('\\').len();
+    let kept = usize::from(backslashes % 2 == 1 && text.len() < line.len());
+    line.get(..text.len() + kept).unwrap_or(line)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Syntax {
+    Git,
+    Docker,
+}
+
+/// The regular expression for a glob; none when nothing can match it. `*` and `?` stay inside a
+/// name. `**` crosses folders: for Git only as a whole name, for Docker anywhere.
+fn glob(text: &str, syntax: Syntax) -> Option<String> {
+    let docker = syntax == Syntax::Docker;
+    let mut chars = text.chars().peekable();
     let mut out = String::new();
-    let mut at = 0;
-    while let Some(&c) = chars.get(at) {
-        let before_slash = at == 0 || chars.get(at - 1) == Some(&'/');
+    // Docker compares a pattern such as `**.env` with the end of the path.
+    if docker
+        && let Some(end) = text.strip_prefix("**")
+        && !end.is_empty()
+        && !end.starts_with('/')
+        && !end.contains(['*', '?', '[', ']', '\\'])
+    {
+        return Some(format!(".*{}", regex::escape(end)));
+    }
+    let mut starts_name = true;
+    while let Some(c) = chars.next() {
+        let whole = std::mem::replace(&mut starts_name, c == '/');
         match c {
-            '*' if chars.get(at + 1) == Some(&'*') && before_slash => match chars.get(at + 2) {
-                Some('/') => {
-                    out.push_str("(?:(?s:.)*/)?");
-                    at += 3;
-                }
-                None => {
-                    out.push_str("(?s:.)*");
-                    at += 2;
-                }
-                Some(_) => {
-                    out.push_str("[^/]*");
-                    at += 2;
-                }
-            },
             '*' => {
-                out.push_str("[^/]*");
-                at += 1;
-                while chars.get(at) == Some(&'*') {
-                    at += 1;
+                let mut crosses = false;
+                while chars.next_if_eq(&'*').is_some() {
+                    crosses = true;
                 }
+                let next = chars.peek().copied();
+                crosses &= docker || (whole && matches!(next, None | Some('/')));
+                out.push_str(match next {
+                    None if crosses => ".*",
+                    Some(_) if crosses => {
+                        starts_name = chars.next_if_eq(&'/').is_some();
+                        "(?:.*/)?"
+                    }
+                    _ => "[^/]*",
+                });
             }
-            '?' => {
-                out.push_str("[^/]");
-                at += 1;
-            }
-            '\\' => {
-                if let Some(next) = chars.get(at + 1) {
-                    out.push_str(&regex::escape(&next.to_string()));
-                    at += 2;
-                } else {
-                    at += 1;
-                }
-            }
-            '[' => {
-                if let Some((text, end)) = class(&chars, at) {
-                    out.push_str(&text);
-                    at = end;
-                } else {
-                    out.push_str("\\[");
-                    at += 1;
-                }
-            }
-            _ => {
-                out.push_str(&regex::escape(&c.to_string()));
-                at += 1;
-            }
+            '?' => out.push_str("[^/]"),
+            '[' => out.push_str(&class(&mut chars, syntax)?),
+            '\\' => out.push_str(&literal(chars.next()?)),
+            _ => out.push_str(&literal(c)),
         }
     }
-    out
+    Some(out)
 }
 
-/// A bracket expression starting at `start`, and where it ends; none when it is not closed.
-fn class(chars: &[char], start: usize) -> Option<(String, usize)> {
-    let mut at = start + 1;
-    let mut out = String::from("[");
-    if matches!(chars.get(at), Some('!' | '^')) {
-        out.push('^');
-        at += 1;
-    }
-    let first = at;
-    while let Some(&c) = chars.get(at) {
-        if c == ']' && at > first {
-            out.push(']');
-            return Some((out, at + 1));
-        }
-        if matches!(c, '\\' | '[' | '^' | '&' | '~') {
-            out.push('\\');
-        }
-        out.push(c);
-        at += 1;
-    }
-    None
+fn literal(c: char) -> String {
+    regex::escape(c.encode_utf8(&mut [0; 4]))
 }
 
-/// What the rules of `sets`, shallowest first, decide for `path` (relative to the root): left
-/// out or not. The last rule that matches wins.
-fn excluded(sets: &[Rules], path: &str, is_dir: bool) -> bool {
-    let mut excluded = false;
-    for set in sets {
-        let Some(relative) = relative_to(path, &set.base) else {
-            continue;
-        };
-        for rule in &set.list {
-            if (!rule.directories_only || is_dir) && rule.pattern.is_match(relative) {
-                excluded = !rule.negated;
+/// The bracket expression after its `[`; none when it is not closed or names an unknown class.
+fn class(chars: &mut Peekable<Chars<'_>>, syntax: Syntax) -> Option<String> {
+    let negated = chars
+        .next_if(|&c| c == '^' || (c == '!' && syntax == Syntax::Git))
+        .is_some();
+    let mut set = String::new();
+    // The character that a `-` makes a range of.
+    let mut low = None;
+    loop {
+        match chars.next()? {
+            ']' if !set.is_empty() => break,
+            ']' if syntax == Syntax::Docker => return None,
+            '-' if low.is_some() && chars.peek().is_some_and(|&c| c != ']') => {
+                let high = match chars.next()? {
+                    '\\' => chars.next()?,
+                    c => c,
+                };
+                // A range that runs backwards holds only its first character.
+                if low.take() <= Some(high) {
+                    set.push('-');
+                    set.push_str(&literal(high));
+                }
+            }
+            '[' if let Some(name) = named_class(chars) => {
+                if !CLASSES.contains(&name.as_str()) {
+                    return None;
+                }
+                set.push_str(&format!("[:{name}:]"));
+                low = None;
+            }
+            c => {
+                let c = if c == '\\' { chars.next()? } else { c };
+                set.push_str(&literal(c));
+                low = Some(c);
             }
         }
     }
-    excluded
+    let not = if negated { "^" } else { "" };
+    Some(format!("[[{not}{set}]&&[^/]]"))
+}
+
+const CLASSES: [&str; 12] = [
+    "alnum", "alpha", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space",
+    "upper", "xdigit",
+];
+
+/// The name in `[:name:]` after its first `[`; nothing is taken when it is not one.
+fn named_class(chars: &mut Peekable<Chars<'_>>) -> Option<String> {
+    let mut ahead = chars.clone();
+    ahead.next_if_eq(&':')?;
+    let name: String = ahead.by_ref().take_while(|&c| c != ']').collect();
+    let name = name.strip_suffix(':')?.to_owned();
+    *chars = ahead;
+    Some(name)
+}
+
+/// What the last of `rules` that matches `path` decides: left out or not.
+fn decided<'a>(
+    rules: impl IntoIterator<Item = &'a Rule>,
+    path: &str,
+    is_dir: bool,
+) -> Option<bool> {
+    rules
+        .into_iter()
+        .filter(|rule| (!rule.directories_only || is_dir) && rule.pattern.is_match(path))
+        .last()
+        .map(|rule| !rule.negated)
+}
+
+/// Whether `sets`, shallowest first, leave out `path`, which is relative to the root.
+fn ignored_by_git(sets: &[GitRules], path: &str, is_dir: bool) -> bool {
+    sets.iter()
+        .rev()
+        .find_map(|set| decided(&set.list, relative_to(path, &set.base)?, is_dir))
+        .unwrap_or_default()
 }
 
 fn relative_to<'a>(path: &'a str, base: &str) -> Option<&'a str> {
@@ -273,14 +342,18 @@ fn relative_to<'a>(path: &'a str, base: &str) -> Option<&'a str> {
     }
 }
 
+enum Entry {
+    File { size: u64 },
+    Link { target: PathBuf },
+}
+
+/// What goes in the archive, by path relative to the root.
 struct Walk<'a> {
     root: &'a Path,
-    docker: Rules,
-    out: tar::Builder<GzEncoder<Vec<u8>>>,
-    files: usize,
+    docker: Vec<Rule>,
+    git: Vec<GitRules>,
+    entries: Vec<(String, Entry)>,
     skipped: usize,
-    unpacked: u64,
-    sizes: Vec<(String, u64)>,
 }
 
 /// Packs the folder `root`.
@@ -293,106 +366,149 @@ pub(crate) fn pack(root: &Path) -> Result<Packed, PackError> {
     let docker = ignore_file(root, ".dockerignore")?.unwrap_or_default();
     let mut walk = Walk {
         root,
-        docker: rules("", &docker, true),
-        out: tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default())),
-        files: 0,
+        docker: docker.lines().filter_map(docker_rule).collect(),
+        git: Vec::new(),
+        entries: Vec::new(),
         skipped: 0,
-        unpacked: 0,
-        sizes: Vec::new(),
     };
-    walk.out.mode(tar::HeaderMode::Deterministic);
-    walk.folder("", &mut Vec::new())?;
-    let encoder = walk.out.into_inner().map_err(unreadable(""))?;
-    let bytes = encoder.finish().map_err(unreadable(""))?;
+    walk.folder("")?;
+    let Walk {
+        mut entries,
+        skipped,
+        ..
+    } = walk;
+    if entries.iter().map(|(_, entry)| entry.size()).sum::<u64>() > MAX_UNPACKED {
+        return Err(PackError::Unpacked(largest(&entries)));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let bytes = archive(root, &entries)?;
     if bytes.len() as u64 > MAX_PACKED {
-        let mut largest = walk.sizes;
-        largest.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        largest.truncate(3);
-        return Err(PackError::Packed(largest));
+        return Err(PackError::Packed(largest(&entries)));
     }
     Ok(Packed {
         bytes,
-        files: walk.files,
-        skipped: walk.skipped,
+        files: entries
+            .iter()
+            .filter(|(_, entry)| matches!(entry, Entry::File { .. }))
+            .count(),
+        skipped,
     })
 }
 
+impl Entry {
+    const fn size(&self) -> u64 {
+        match self {
+            Self::File { size } => *size,
+            Self::Link { .. } => 0,
+        }
+    }
+}
+
+/// The largest entries at the top: at most three, and only the first when the others are small.
+fn largest(entries: &[(String, Entry)]) -> Vec<(String, u64)> {
+    let mut sizes = BTreeMap::<&str, u64>::new();
+    for (path, entry) in entries {
+        let top = path.split('/').next().unwrap_or(path);
+        *sizes.entry(top).or_default() += entry.size();
+    }
+    let total: u64 = sizes.values().sum();
+    let mut largest: Vec<(String, u64)> = sizes
+        .into_iter()
+        .map(|(name, size)| (name.to_owned(), size))
+        .collect();
+    largest.sort_by_key(|(_, size)| Reverse(*size));
+    let kept = largest
+        .iter()
+        .take(3)
+        .take_while(|(_, size)| *size >= total / 10)
+        .count();
+    largest.truncate(kept.max(1));
+    largest
+}
+
+/// The gzip tar of `entries`, with the folders they sit in.
+fn archive(root: &Path, entries: &[(String, Entry)]) -> Result<Vec<u8>, PackError> {
+    let mut out = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+    out.mode(tar::HeaderMode::Deterministic);
+    let mut folders = BTreeSet::new();
+    for (path, entry) in entries {
+        for (end, _) in path.match_indices('/') {
+            let folder = path.get(..end).unwrap_or_default();
+            if folders.insert(folder) {
+                out.append_dir(folder, root.join(folder))
+                    .map_err(unreadable(folder))?;
+            }
+        }
+        match entry {
+            Entry::File { .. } => fs::File::open(root.join(path))
+                .and_then(|mut file| out.append_file(path, &mut file)),
+            Entry::Link { target } => {
+                let mut header = tar::Header::new_gnu();
+                header.set_entry_type(tar::EntryType::Symlink);
+                header.set_size(0);
+                header.set_mode(0o777);
+                header.set_mtime(tar::DETERMINISTIC_TIMESTAMP);
+                out.append_link(&mut header, path, target)
+            }
+        }
+        .map_err(unreadable(path))?;
+    }
+    out.into_inner()
+        .and_then(GzEncoder::finish)
+        .map_err(unreadable(""))
+}
+
 impl Walk<'_> {
-    fn folder(&mut self, relative: &str, git: &mut Vec<Rules>) -> Result<(), PackError> {
+    fn folder(&mut self, relative: &str) -> Result<(), PackError> {
         let here = self.root.join(relative);
-        let mut names: Vec<OsString> = fs::read_dir(&here)
+        let names: Vec<OsString> = fs::read_dir(&here)
             .and_then(|entries| entries.map(|entry| Ok(entry?.file_name())).collect())
             .map_err(unreadable(relative))?;
-        names.sort();
         let own = ignore_file(self.root, &joined(relative, ".gitignore"))?;
-        let pushed = own.is_some();
-        if let Some(text) = own {
-            git.push(rules(relative, &text, false));
-        }
+        self.git.push(GitRules {
+            base: relative.to_owned(),
+            list: own
+                .unwrap_or_default()
+                .lines()
+                .filter_map(git_rule)
+                .collect(),
+        });
         for name in names {
             if name == ".git" {
                 continue;
             }
             let path = joined(relative, &name.to_string_lossy());
             let meta = fs::symlink_metadata(here.join(&name)).map_err(unreadable(&path))?;
-            let is_dir = meta.is_dir();
-            if excluded(git, &path, is_dir)
-                || excluded(std::slice::from_ref(&self.docker), &path, is_dir)
-            {
+            if self.leaves_out(&path, meta.is_dir()) {
                 continue;
             }
             if name.to_str().is_none() {
                 return Err(PackError::Name(path));
             }
-            let before = self.unpacked;
-            if is_dir {
-                self.out
-                    .append_dir(&path, self.root.join(&path))
-                    .map_err(unreadable(&path))?;
-                self.folder(&path, git)?;
+            if meta.is_dir() {
+                self.folder(&path)?;
             } else if meta.is_file() {
-                self.file(&path, meta.len())?;
+                self.entries.push((path, Entry::File { size: meta.len() }));
             } else if meta.is_symlink() {
-                self.link(&path)?;
+                let target = fs::read_link(self.root.join(&path)).map_err(unreadable(&path))?;
+                if stays_inside(&path, &target) {
+                    self.entries.push((path, Entry::Link { target }));
+                } else {
+                    self.skipped += 1;
+                }
             } else {
                 self.skipped += 1;
             }
-            if relative.is_empty() {
-                self.sizes.push((path, self.unpacked - before));
-            }
         }
-        if pushed {
-            git.pop();
-        }
+        self.git.pop();
         Ok(())
     }
 
-    fn file(&mut self, path: &str, size: u64) -> Result<(), PackError> {
-        self.unpacked += size;
-        if self.unpacked > MAX_UNPACKED {
-            return Err(PackError::Unpacked);
-        }
-        let mut file = fs::File::open(self.root.join(path)).map_err(unreadable(path))?;
-        self.out
-            .append_file(path, &mut file)
-            .map_err(unreadable(path))?;
-        self.files += 1;
-        Ok(())
-    }
-
-    fn link(&mut self, path: &str) -> Result<(), PackError> {
-        let target = fs::read_link(self.root.join(path)).map_err(unreadable(path))?;
-        if !stays_inside(path, &target) {
-            self.skipped += 1;
-            return Ok(());
-        }
-        let mut header = tar::Header::new_gnu();
-        header.set_entry_type(tar::EntryType::Symlink);
-        header.set_size(0);
-        header.set_mode(0o777);
-        self.out
-            .append_link(&mut header, path, &target)
-            .map_err(unreadable(path))
+    fn leaves_out(&self, path: &str, is_dir: bool) -> bool {
+        // An exception can bring back something below a folder.
+        let enter = is_dir && self.docker.iter().any(|rule| rule.negated);
+        ignored_by_git(&self.git, path, is_dir)
+            || (!enter && decided(&self.docker, path, is_dir).unwrap_or_default())
     }
 }
 
