@@ -16,10 +16,14 @@
 //! what the plan removes, so when the plan removes pods, this sum decides in place of its refusal
 //! by a quota that the sum covers.
 //!
+//! That sum needs what the refused Pod takes, with the amounts that its template leaves to the
+//! `LimitRange`. They are read from a running pod of the workload; without one, the refusal stands.
+//!
 //! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node) and quotas
 //! with scopes. When the person may not create Pods, or the quotas cannot be read, nothing is
 //! known and the plan goes on: the rollout shows the reason after apply.
 //!
+//! [k8s-pod-defaults]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/v1/defaults.go
 //! [k8s-quota]: https://kubernetes.io/docs/concepts/policy/resource-quotas/
 //! [k8s-limitrange]: https://kubernetes.io/docs/concepts/policy/limit-range/
 //! [k8s-store]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go
@@ -41,7 +45,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
     ResourceRequirements, Volume,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, WriteRequest};
+use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ContainerResources, WriteRequest};
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, Target, Write};
 
 use super::creations::secret_values;
@@ -107,13 +111,17 @@ impl Need {
     }
 
     /// The amount of a quota's `resource`; `None` for one that a plan's pods do not change.
-    fn amount(&self, resource: &str) -> Option<u64> {
+    fn amount(mut self, resource: &str) -> Option<u64> {
+        self.amount_mut(resource).copied()
+    }
+
+    fn amount_mut(&mut self, resource: &str) -> Option<&mut u64> {
         Some(match resource {
-            "pods" | "count/pods" => self.pods,
-            "cpu" | "requests.cpu" => self.requests.cpu,
-            "memory" | "requests.memory" => self.requests.memory,
-            "limits.cpu" => self.limits.cpu,
-            "limits.memory" => self.limits.memory,
+            "pods" | "count/pods" => &mut self.pods,
+            "cpu" | "requests.cpu" => &mut self.requests.cpu,
+            "memory" | "requests.memory" => &mut self.requests.memory,
+            "limits.cpu" => &mut self.limits.cpu,
+            "limits.memory" => &mut self.limits.memory,
             _ => return None,
         })
     }
@@ -328,17 +336,13 @@ pub(super) async fn dry_run(
                 }
                 need
             }
-            Tried::NoRoom { problem, .. } if !removes || !judged(&problem, &quotas) => {
-                return Err(ApiError::from(*problem));
+            Tried::NoRoom { problem, sent } => {
+                let running = pods.iter().flatten().next();
+                match effective(&sent, running, &quotas) {
+                    Some(need) if removes && judged(&problem, &quotas) => need,
+                    _ => return Err(ApiError::from(*problem)),
+                }
             }
-            // A pod that runs has the `LimitRange`'s defaults, which the one sent has not.
-            Tried::NoRoom { sent, .. } => pods
-                .iter()
-                .flatten()
-                .next()
-                .filter(|_| starts.same_resources)
-                .copied()
-                .unwrap_or(sent),
         };
         steps.push(Step {
             workload,
@@ -389,8 +393,8 @@ enum Tried {
     NoRoom {
         /// The refusal.
         problem: Box<Problem>,
-        /// What the Pod takes, as it was sent.
-        sent: Need,
+        /// The Pod as it was sent, without a `LimitRange`'s defaults.
+        sent: Box<ClusterPod>,
     },
     /// It did not say, as when the person may not create Pods.
     Unknown,
@@ -441,10 +445,10 @@ async fn admitted(
     let mut problem = refused(cluster, &what, &write, error, &secret_values(plan)).await;
     problem.at = at(workload);
     if problem.kind == Kind::QuotaExceeded {
-        let pod = ClusterPod::from_object(body).map_err(unreadable)?;
+        let sent = ClusterPod::from_object(body).map_err(unreadable)?;
         return Ok(Tried::NoRoom {
             problem: Box::new(problem),
-            sent: Need::of(&pod),
+            sent: Box::new(sent),
         });
     }
     if matches!(problem.kind, Kind::PolicyDenied | Kind::Invalid) {
@@ -559,6 +563,55 @@ fn over(
     );
     problem.at = self::at(workload);
     Some(problem)
+}
+
+/// What a Pod that a quota refused takes once it is admitted. An amount that `sent` leaves out
+/// comes from the `LimitRange`, so it is what the `running` pod of the workload has. `None` when a
+/// quota limits an amount that neither states.
+fn effective(sent: &ClusterPod, running: Option<&Need>, quotas: &[ResourceQuota]) -> Option<Need> {
+    let mut sent = sent.clone();
+    // As `SetDefaults_Pod` does [k8s-pod-defaults].
+    for container in sent.containers.iter_mut().chain(&mut sent.init_containers) {
+        for (resource, limit) in &container.limits {
+            let request = container.requests.entry(resource.clone());
+            request.or_insert_with(|| limit.clone());
+        }
+    }
+    let mut need = Need::of(&sent);
+    let limited = quotas
+        .iter()
+        .filter_map(|quota| quota.status.as_ref()?.hard.as_ref())
+        .flat_map(|hard| hard.keys());
+    for resource in limited.filter(|resource| leaves_out(&sent, resource)) {
+        let known = running.and_then(|running| running.amount(resource));
+        let known = known.filter(|amount| *amount > 0)?;
+        if let Some(amount) = need.amount_mut(resource) {
+            *amount = known.max(*amount);
+        }
+    }
+    Some(need)
+}
+
+/// Whether a container of `pod` does not state its part of a quota's `resource`.
+fn leaves_out(pod: &ClusterPod, resource: &str) -> bool {
+    let (list, name) = resource.split_once('.').unwrap_or(("requests", resource));
+    if !matches!(name, "cpu" | "memory") {
+        return false;
+    }
+    let states = |of: &ContainerResources| {
+        let amounts = if list == "limits" {
+            &of.limits
+        } else {
+            &of.requests
+        };
+        amounts.contains_key(name)
+    };
+    !pod.pod_resources.as_ref().is_some_and(states)
+        && pod
+            .containers
+            .iter()
+            .chain(&pod.init_containers)
+            .any(|container| !states(container))
 }
 
 /// Whether [`over`] can decide about the quota and the resource that `refusal` names.

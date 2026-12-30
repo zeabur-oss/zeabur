@@ -230,6 +230,87 @@ mod tests {
         }
     }
 
+    /// `web` and `api` have one pod each, with 200m that a `LimitRange` gave it, and the quota
+    /// `compute` is full with the two. The template of `web` has `containers` more, and `web`
+    /// `replicas`.
+    fn defaulted(web: &Value, replicas: i32) -> MemoryCluster {
+        let cluster = cluster("400m");
+        let asks = json!({"cpu": "200m", "memory": "128Mi"});
+        let running = usize::try_from(replicas).unwrap();
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            let mut api = shop.deployments[0].clone();
+            api.metadata.name = Some("api".to_owned());
+            let template = |d: &mut Deployment, resources: &Value| {
+                let spec = d.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+                spec.containers[0].resources = serde_json::from_value(resources.clone()).unwrap();
+            };
+            template(&mut api, &json!({"requests": {"memory": "128Mi"}}));
+            template(&mut shop.deployments[0], web);
+            shop.deployments[0].spec.as_mut().unwrap().replicas = Some(replicas);
+            shop.deployments.push(api);
+            shop.pods = [pods("web", running, &asks), pods("api", 1, &asks)].concat();
+            let quota = json!({"metadata": {"name": "compute", "namespace": "shop"},
+                "status": {"hard": {"requests.cpu": "400m"}, "used": {"requests.cpu": "400m"}}});
+            s.resource_quotas.insert(
+                "shop".to_owned(),
+                vec![serde_json::from_value(quota).unwrap()],
+            );
+        });
+        for name in ["web", "api"] {
+            let message = NO_ROOM.replace("800m", "400m");
+            refuses_pod(&cluster, name, 403, "Forbidden", &message);
+        }
+        cluster
+    }
+
+    fn requests(name: &str, requests: &Value) -> Value {
+        json!({"op": "resources", "workload": {"kind": "Deployment", "name": name},
+               "requests": requests})
+    }
+
+    /// The new pods of `web` get the CPU of the `LimitRange` again, so they free none.
+    #[tokio::test]
+    async fn an_amount_that_the_template_leaves_out_makes_no_room() {
+        let cluster = defaulted(&json!({"requests": {"memory": "128Mi"}}), 1);
+        let changes = json!([
+            requests("web", &json!({"memory": "64Mi"})),
+            scaled("api", 2)
+        ]);
+        let problem = refused(&cluster, changes).await;
+        assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
+        assert_eq!(problem["at"]["change"], 1, "{problem}");
+    }
+
+    /// A limit without a request is the request too.
+    #[tokio::test]
+    async fn an_amount_that_the_template_states_makes_room() {
+        let api = requests("api", &json!({"cpu": "300m"}));
+        let cluster = defaulted(&json!({"requests": {"memory": "128Mi"}}), 1);
+        let web = requests("web", &json!({"cpu": "100m"}));
+        preview(&cluster, json!([web, api])).await;
+
+        let cluster = defaulted(&json!({"limits": {"cpu": "200m"}}), 1);
+        let web = json!({"op": "resources", "workload": {"kind": "Deployment", "name": "web"},
+                         "limits": {"cpu": "100m"}});
+        preview(&cluster, json!([web, api])).await;
+        let more = requests("api", &json!({"cpu": "350m"}));
+        assert_eq!(
+            refused(&cluster, json!([web, more])).await["at"]["change"],
+            1
+        );
+    }
+
+    /// No pod of `web` runs, so nothing tells what the `LimitRange` gives a new one.
+    #[tokio::test]
+    async fn a_refusal_stands_when_no_pod_tells_what_the_template_leaves_out() {
+        let cluster = defaulted(&json!({}), 0);
+        let api = requests("api", &json!({"cpu": "150m"}));
+        let problem = refused(&cluster, json!([api, scaled("web", 1)])).await;
+        assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
+        assert_eq!(problem["at"]["change"], 1, "{problem}");
+    }
+
     /// What the plan removes is not known to make room in a quota for some pods only, nor for a
     /// resource other than CPU, memory and pods, so kube-apiserver's answer stands.
     #[tokio::test]
