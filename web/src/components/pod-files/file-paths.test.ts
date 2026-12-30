@@ -10,7 +10,7 @@ import {
   startFolder,
   type Files,
   type Mount,
-} from "@/routes/service/file-paths"
+} from "@/components/pod-files/file-paths"
 
 const mount = (path: string, more: Partial<Mount> = {}): Mount => ({
   path,

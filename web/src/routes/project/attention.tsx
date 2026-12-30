@@ -24,7 +24,7 @@ import { isBroken, open, rowsOf, suggestionsOf, type SuggestionRow } from "@/mod
 import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { SuspectRow, useSuspects } from "@/routes/project/suspects"
-import { useProjectDisks } from "@/routes/project/use-project-disks"
+import { useProjectDisks } from "@/components/disks/use-project-disks"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 

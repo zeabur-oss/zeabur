@@ -1,9 +1,9 @@
 // The disks of a project: what is full, what no Pod uses, and one action on each.
-import { useState, type ReactNode } from "react"
-import HardDriveIcon from "~icons/ph/hard-drive"
+import { FilterField } from "@/components/filter-field"
+import { DiskResults } from "@/components/disks/results"
+import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -12,11 +12,10 @@ import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
 import { diskName, sharedServer, type ListedDisk, type ProjectDisk } from "@/model/project-disks"
 import { serviceTitle, type Project } from "@/model/service"
-import { DiskList } from "@/routes/project/disk-list"
-import { OpenedDisk } from "@/routes/project/disk-opened"
+import { DiskList } from "@/components/disks/list"
+import { OpenedDisk } from "@/components/disks/opened"
 import { DiskSummary } from "@/routes/project/disk-summary"
-import { FilterBox } from "@/routes/project/filter-box"
-import { useProjectDisks } from "@/routes/project/use-project-disks"
+import { useProjectDisks } from "@/components/disks/use-project-disks"
 
 /** From this many disks on there is a filter. */
 const FILTERED = 8
@@ -99,7 +98,7 @@ function useFilter(disks: readonly ProjectDisk[], nameOf: (shown: ProjectDisk) =
     found: disks.filter((shown) => !needle || searched(shown, nameOf).includes(needle)),
     filter:
       disks.length >= FILTERED || query ? (
-        <FilterBox value={query} onChange={setQuery} label={t("data.filter")} slash />
+        <FilterField wide value={query} onChange={setQuery} label={t("data.filter")} slash />
       ) : null,
   }
 }
@@ -123,31 +122,4 @@ function Unread({ read }: { read: ReturnType<typeof useProjectDisks> }) {
       {read.complete ? null : <p className="type-body text-secondary">{t("data.unread")}</p>}
     </>
   )
-}
-
-/** The list, or why there is none: no disk at all, or none that matches. */
-export function DiskResults({
-  total,
-  found,
-  complete,
-  none,
-  query,
-  onClear,
-  children,
-}: {
-  total: number
-  found: number
-  /** A list that misses some is not said to be empty. */
-  complete: boolean
-  /** What to say where there is no disk at all. */
-  none: { title: string; text?: string }
-  /** What was searched for. */
-  query?: string
-  onClear: () => void
-  children: ReactNode
-}) {
-  const t = useT()
-  if (total === 0) return complete ? <EmptyPage icon={HardDriveIcon} {...none} /> : null
-  if (found === 0) return <NothingFound title={t("data.noMatch")} query={query} onClear={onClear} />
-  return children
 }

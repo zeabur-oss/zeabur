@@ -15,7 +15,7 @@ import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { failedRunOf } from "@/model/recent"
 import type { Service } from "@/model/service"
-import { parseLine } from "@/routes/service/log-lines"
+import { parseLine } from "@/components/logs/lines"
 
 const LINES = 6
 

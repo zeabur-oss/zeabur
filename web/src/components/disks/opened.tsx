@@ -15,9 +15,9 @@ import type { Service } from "@/model/service"
 import type { ProjectStorage } from "@/model/storage"
 import { changesOf, rowOf, rowState, type VolumeRow } from "@/model/volume-edit"
 import { claimMounts, type MissingReason } from "@/model/volume-use"
-import { DiskView, Kept } from "@/routes/service/disk-drawer"
-import { Advanced } from "@/routes/service/disk-fields"
-import { ChangeDisk, diskProblem, rightsOver } from "@/routes/service/storage"
+import { DiskView, Kept } from "@/components/disks/drawer"
+import { Advanced } from "@/components/disks/fields"
+import { ChangeDisk, diskProblem, rightsOver } from "@/components/disks/change"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 interface OpenedProps {

@@ -11,16 +11,16 @@ import { ownedDisk } from "@/model/project-disks"
 import { statefulSetOf } from "@/model/recent"
 import type { Pod, Service } from "@/model/service"
 import type { Amount } from "@/model/usage"
-import { AmountChart, useAmounts, useAmountWords } from "@/routes/service/amounts"
-import { NoticeRow, NumbersBlock, type Figure } from "@/routes/service/numbers"
+import { AmountChart, useAmounts, useAmountWords } from "@/components/numbers/amounts"
+import { NoticeRow, NumbersBlock, type Figure } from "@/components/numbers/numbers"
 import {
   diskState,
   useFills,
   useReadyFigure,
   useSettled,
   useStorageFigure,
-} from "@/routes/service/service-numbers"
-import { useOwnedDisk } from "@/routes/store/settings"
+} from "@/components/numbers/figures"
+import { useOwnedDisk } from "@/components/store/settings"
 
 export interface Store {
   claims: string[]

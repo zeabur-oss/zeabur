@@ -2,7 +2,7 @@ import type { Schemas } from "@/api/client"
 import { useOpenTerminal } from "@/components/open-terminal"
 import { UnreadKinds } from "@/components/refused"
 import { shortPodName, type Service } from "@/model/service"
-import { PodFiles, type FilePlace } from "@/routes/service/pod-files"
+import { PodFiles, type FilePlace } from "@/components/pod-files/pod-files"
 
 export type { FilePlace }
 

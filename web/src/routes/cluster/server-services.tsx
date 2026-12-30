@@ -18,9 +18,9 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { providerState, resourceOf } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { serverRows, sortedRows, type ServerColumn, type ServerRow } from "@/model/node-services"
-import { Forbidden } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/components/cluster-forbidden"
 import { Section } from "@/routes/cluster/section"
-import { NotMeasured } from "@/routes/cluster/server-parts"
+import { NotMeasured } from "@/components/server-parts"
 
 function scanNote(t: Translate, scan: Schemas.NodeServices["podScan"]) {
   if (scan === "unreadable") return t("server.services.ownProjects")

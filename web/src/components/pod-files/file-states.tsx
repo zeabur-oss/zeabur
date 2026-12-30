@@ -11,7 +11,7 @@ import { Problem } from "@/components/problem"
 import { permission, Refused } from "@/components/refused"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
-import { sourceOf, type Files, type Mount, type Source } from "@/routes/service/file-paths"
+import { sourceOf, type Files, type Mount, type Source } from "@/components/pod-files/file-paths"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 export function RefusedFiles({ project, problem }: { project: string; problem: ProblemBody }) {

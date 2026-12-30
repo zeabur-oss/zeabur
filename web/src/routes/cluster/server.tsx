@@ -18,18 +18,11 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import { memoryPressure, nodeFill, nodeReserved, systemName, unreserved } from "@/model/node-health"
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
-import { NotListed } from "@/routes/cluster/forbidden"
+import { NotListed } from "@/components/cluster-forbidden"
 import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
-import {
-  CopyAddress,
-  fullTone,
-  managesCluster,
-  NotMeasured,
-  ROOMS,
-  ServerActions,
-  useFillText,
-} from "@/routes/cluster/server-parts"
+import { CopyAddress, fullTone, managesCluster, ServerActions } from "@/routes/cluster/server-parts"
+import { NotMeasured, ROOMS, useFillText } from "@/components/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
 import { isMaintenance, Maintenance, MaintenanceUnread } from "@/routes/cluster/server-leftovers"
 import { ServerSettings } from "@/routes/cluster/server-settings"

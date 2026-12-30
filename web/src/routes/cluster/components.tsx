@@ -28,7 +28,7 @@ import {
   progressTitle,
   notHere,
 } from "@/model/component-list"
-import { Forbidden } from "@/routes/cluster/forbidden"
+import { Forbidden } from "@/components/cluster-forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"

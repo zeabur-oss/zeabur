@@ -34,14 +34,15 @@ import {
   type Network,
   type Service,
 } from "@/model/service"
-import { refusedPlaces } from "@/routes/project/data"
-import type { ServicePlace } from "@/routes/search"
+import { refusedPlaces } from "@/model/refused-places"
+import type { ServicePlace } from "@/lib/page-places"
 import { ReplicasMenu, useReplicasList } from "@/routes/service/replicas-menu"
 import { useGoBack } from "@/routes/service/standing"
-import { Since, useNewVersion, useRollBack } from "@/routes/service/status-card"
+import { Since } from "@/components/since"
+import { useNewVersion, useRollBack } from "@/routes/service/status-card"
 import { useTaskActions, zoned } from "@/routes/service/task-runs"
-import { BarAddress, BarAside, BarButton, PhoneItems } from "@/routes/store/bar"
-import { YamlItem } from "@/routes/store/shell"
+import { BarAddress, BarAside, BarButton, PhoneItems } from "@/components/store/bar"
+import { YamlItem } from "@/components/store/shell"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,
