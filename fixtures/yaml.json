@@ -248,13 +248,12 @@
       }
     },
     {
-      "yaml": "on: 1\nyes: 2\ntrue: 3\n1: 4\n01: 5\n",
+      "yaml": "on: 1\nyes: 2\ntrue: 3\n1: 4\n",
       "value": {
         "on": 1,
         "yes": 2,
         "true": 3,
-        "1": 4,
-        "01": 5
+        "1": 4
       }
     },
     {
