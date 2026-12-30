@@ -19,6 +19,7 @@
 mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
+    use std::time::Duration;
 
     use axum::Router;
     use axum::http::StatusCode;
@@ -2230,6 +2231,48 @@ mod tests {
             assert_eq!(error["failed"]["object"]["name"], "cert-manager");
             assert_eq!(error["failed"]["dryRun"], dry_run);
             assert_eq!(error.get("unknown"), None);
+        }
+    }
+
+    /// cert-manager is ready before its webhook listens, and kube-apiserver calls the webhook for
+    /// the issuer of the second step.
+    #[tokio::test(start_paused = true)]
+    async fn a_step_waits_for_the_webhook_of_the_step_before() {
+        let refused = Status::new(
+            500,
+            "InternalError",
+            "Internal error occurred: failed calling webhook \"webhook.cert-manager.io\": failed to \
+             call webhook: Post \"https://cert-manager-webhook.cert-manager.svc:443/validate?timeout=30s\": \
+             dial tcp 10.43.7.12:443: connect: connection refused",
+        );
+        for (listens_after, expected) in [
+            (10, StatusCode::OK),
+            (600, StatusCode::INTERNAL_SERVER_ERROR),
+        ] {
+            let cluster = cluster();
+            let app = app(&cluster, false);
+            call(&app, "apply", "install", &catalog_version()).await;
+            chart_installed(&cluster);
+            cluster.update(|s| {
+                s.admission_refusals.insert(
+                    "ClusterIssuer/letsencrypt-staging".to_owned(),
+                    refused.clone(),
+                );
+            });
+            let version = catalog_version();
+            let listens = async {
+                tokio::time::sleep(Duration::from_secs(listens_after)).await;
+                cluster.update(|s| s.admission_refusals.clear());
+            };
+
+            let ((status, answer), ()) =
+                tokio::join!(call(&app, "apply", "install", &version), listens);
+
+            assert_eq!(status, expected, "{answer}");
+            if expected != StatusCode::OK {
+                assert_eq!(answer["type"], "clusterError", "{answer}");
+                assert_eq!(answer["kubernetes"]["message"], refused.message);
+            }
         }
     }
 
