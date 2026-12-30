@@ -6017,12 +6017,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -6088,12 +6082,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           description: The archive's bytes
@@ -6160,99 +6148,11 @@ paths:
         required: false
         schema:
           type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           description: The file's bytes
           content:
             application/octet-stream: {}
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-    put:
-      tags:
-      - pods
-      summary: Writes the request's body as the file `path`, up to [`MAX_TRANSFER`] bytes.
-      description: |-
-        The body is the file's bytes and `Content-Length` its size. A file of that name is replaced
-        only with `replace=true`; otherwise it is a `409` (`files.exists`).
-      operationId: uploadFile
-      parameters:
-      - name: project
-        in: path
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: pod
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: container
-        in: query
-        description: The container; by default the pod's default container.
-        required: false
-        schema:
-          type: string
-      - name: via
-        in: query
-        description: Zeabur's debug container to read through (`reader.via`).
-        required: false
-        schema:
-          type: string
-      - name: path
-        in: query
-        description: The absolute path.
-        required: false
-        schema:
-          type: string
-      - name: filter
-        in: query
-        description: Only names that contain this, ignoring case (a listing; a search needs it).
-        required: false
-        schema:
-          type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
-      requestBody:
-        content:
-          application/octet-stream:
-            schema:
-              type: array
-              items:
-                type: integer
-                format: int32
-                minimum: 0
-        required: true
-      responses:
-        "204":
-          description: Written
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
         "403":
           content:
             application/problem+json:
@@ -6364,12 +6264,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -6433,12 +6327,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
       responses:
         "204":
           description: Deleted
@@ -6542,12 +6430,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -6666,12 +6548,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: replace
-        in: query
-        description: Replace a file of the same name (an upload).
-        required: false
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -6689,6 +6565,75 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/pods/{pod}/files/upload":
+    get:
+      tags:
+      - pods
+      summary: Writes a file of up to 100 MB (`limits.transfer`), over a WebSocket.
+      description: |-
+        The server sends `UploadFrame`s as JSON text messages. After the first `received`, the browser
+        sends the file's `size` bytes as binary messages of up to 64 KiB. `done` says that the file is
+        in its place. A file of that name is replaced only with `replace=true`.
+
+        The handshake answers `101 Switching Protocols`. Every later failure arrives as an `error`
+        frame, for example `files.exists`. A handshake from another origin is refused with `403`.
+      operationId: uploadFile
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: pod
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: container
+        in: query
+        description: The container; by default the pod's default container.
+        required: false
+        schema:
+          type: string
+      - name: via
+        in: query
+        description: Zeabur's debug container to write through (`reader.via`).
+        required: false
+        schema:
+          type: string
+      - name: path
+        in: query
+        description: The file's absolute path.
+        required: true
+        schema:
+          type: string
+      - name: size
+        in: query
+        description: The file's size in bytes.
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+      - name: replace
+        in: query
+        description: Replace a file of the same name.
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "101":
+          description: Switched to the upload's WebSocket
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -32891,6 +32836,46 @@ components:
           items:
             type: string
           description: Nodes system-upgrade-controller is upgrading now.
+    UploadFrame:
+      oneOf:
+      - type: object
+        description: The container took this much of the file.
+        required:
+        - bytes
+        - type
+        properties:
+          bytes:
+            type: integer
+            format: int64
+            description: Bytes from the start of the file.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - received
+      - type: object
+        description: The file is in its place.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - done
+      - type: object
+        description: Nothing was written.
+        required:
+        - problem
+        - type
+        properties:
+          problem:
+            $ref: "#/components/schemas/Problem"
+            description: What went wrong.
+          type:
+            type: string
+            enum:
+            - error
+      description: A message to the browser during an upload.
     UploadedSource:
       type: object
       description: The folder as pushed.

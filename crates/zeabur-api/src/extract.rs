@@ -3,20 +3,45 @@
 //!
 //! A refusal says where the request is wrong, not what serde expected there, which would list
 //! every variant of the type.
+//!
+//! # Origin of a WebSocket
+//!
+//! A WebSocket handshake is a `GET`, which the browser sends with the person's cookies from any
+//! page, and the same-origin policy does not cover a WebSocket: the server must check the `Origin`
+//! header itself [rfc6455] (§10.2). [`WebSocketUpgrade`] refuses the handshake unless `Origin`
+//! names this server and, when the browser sends it, `Sec-Fetch-Site` is `same-origin`
+//! [fetch-metadata]. "This server" is the configured public origin
+//! ([`ClusterAccess::public_origin`](crate::access::ClusterAccess::public_origin)) in the
+//! in-cluster server; locally, where no public URL is configured, it is scheme `http` or `https`
+//! with the authority equal to `Host`. A request without `Origin` is refused: browsers always send
+//! it on a WebSocket handshake [rfc6455] (§4.1).
+//!
+//! # References
+//!
+//! - [rfc6455] I. Fette and A. Melnikov, "The WebSocket Protocol," RFC 6455, IETF, Dec. 2011. <https://www.rfc-editor.org/rfc/rfc6455>
+//! - [fetch-metadata] W3C, "Fetch Metadata Request Headers," Working Draft. <https://www.w3.org/TR/fetch-metadata/>
+//!
+//! [rfc6455]: https://www.rfc-editor.org/rfc/rfc6455
+//! [fetch-metadata]: https://www.w3.org/TR/fetch-metadata/
 
 use std::error::Error as _;
 
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::extract::{FromRequest, FromRequestParts, Request};
-use axum::http::StatusCode;
+use axum::extract::{FromRef, FromRequest, FromRequestParts, Request};
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use zeabur_core::guard::{self, Origins};
 use zeabur_core::problem::{Kind, Problem};
 
 use crate::ApiError;
+use crate::handlers::AppState;
+
+/// The largest message the browser may send over a WebSocket; more than this comes in several.
+const MAX_MESSAGE: usize = 64 * 1024;
 
 /// A request body as JSON, or a JSON answer.
 #[derive(Debug, Clone, Copy, Default)]
@@ -26,7 +51,8 @@ pub struct Json<T>(pub T);
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Path<T>(pub T);
 
-/// A request to open a WebSocket; `.0` is axum's, to answer it.
+/// A request from a page of this server to open a WebSocket; `.0` is axum's, to answer it. A
+/// handler takes it first, so that another page is refused before anything else.
 #[derive(Debug)]
 pub struct WebSocketUpgrade(pub axum::extract::ws::WebSocketUpgrade);
 
@@ -117,12 +143,40 @@ where
     }
 }
 
-impl<S: Send + Sync> FromRequestParts<S> for WebSocketUpgrade {
+/// Whether the handshake comes from a page of this server, `public` when one is configured (see
+/// the module documentation), with [`guard::websocket_allowed`].
+fn same_origin(headers: &HeaderMap, public: Option<&str>) -> bool {
+    let origins = public.map_or_else(
+        || {
+            headers
+                .get(header::HOST)
+                .and_then(|host| host.to_str().ok())
+                .map(|host| Origins::new([format!("http://{host}"), format!("https://{host}")]))
+        },
+        |public| Some(Origins::new([public.to_owned()])),
+    );
+    origins.is_some_and(|origins| guard::websocket_allowed(&origins, headers))
+}
+
+impl<S> FromRequestParts<S> for WebSocketUpgrade
+where
+    S: Send + Sync,
+    AppState: FromRef<S>,
+{
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        if !same_origin(
+            &parts.headers,
+            AppState::from_ref(state).access.public_origin(),
+        ) {
+            return Err(ApiError::from(Problem::new(
+                Kind::Forbidden,
+                "Only the Zeabur page itself can open a WebSocket.",
+            )));
+        }
         match axum::extract::ws::WebSocketUpgrade::from_request_parts(parts, state).await {
-            Ok(upgrade) => Ok(Self(upgrade)),
+            Ok(upgrade) => Ok(Self(upgrade.max_message_size(MAX_MESSAGE))),
             Err(rejection) => Err(bad_request(format!(
                 "Open this address as a WebSocket: {}.",
                 WebSocketUpgradeRejection::body_text(&rejection)
@@ -134,6 +188,7 @@ impl<S: Send + Sync> FromRequestParts<S> for WebSocketUpgrade {
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
+    use axum::http::HeaderValue;
     use axum::http::header::CONTENT_TYPE;
     use serde::Deserialize;
     use serde_json::json;
@@ -200,21 +255,104 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_plain_request_to_a_websocket_is_refused_as_a_problem() {
-        let request = Request::builder().uri("/").body(Body::empty()).unwrap();
-        let (mut parts, _) = request.into_parts();
-        let problem = *WebSocketUpgrade::from_request_parts(&mut parts, &())
-            .await
-            .unwrap_err()
-            .0;
-        assert_eq!(problem.kind, Kind::BadRequest);
-        assert!(
-            problem
-                .detail
-                .starts_with("Open this address as a WebSocket"),
-            "{}",
-            problem.detail
-        );
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        pairs
+            .iter()
+            .map(|(name, value)| {
+                (
+                    header::HeaderName::from_static(name),
+                    HeaderValue::from_static(value),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_a_page_of_this_server_may_open_a_websocket() {
+        let host = ("host", "zeabur.example:8443");
+        for (origin, site, allowed) in [
+            ("https://zeabur.example:8443", None, true),
+            ("http://zeabur.example:8443", Some("same-origin"), true),
+            ("https://ZEABUR.example:8443", None, true),
+            ("https://zeabur.example:8443", Some("same-site"), false),
+            ("https://zeabur.example:8443", Some("cross-site"), false),
+            ("https://attacker.example", None, false),
+            ("https://zeabur.example", None, false),
+            ("https://zeabur.example:8443.attacker.example", None, false),
+            ("null", None, false),
+            ("ws://zeabur.example:8443", None, false),
+        ] {
+            let mut pairs = vec![host, ("origin", origin)];
+            pairs.extend(site.map(|s| ("sec-fetch-site", s)));
+            assert_eq!(
+                same_origin(&headers(&pairs), None),
+                allowed,
+                "{origin} {site:?}"
+            );
+        }
+        assert!(!same_origin(&headers(&[host]), None));
+        assert!(!same_origin(
+            &headers(&[("origin", "https://zeabur.example:8443")]),
+            None
+        ));
+    }
+
+    /// With a public URL, `Origin` must be exactly its origin, whatever `Host` says: a proxy may
+    /// rewrite `Host`, and a plain `http` page of the same host is another origin.
+    #[test]
+    fn with_a_public_url_only_its_pages_may_open_a_websocket() {
+        let public = Some("https://zeabur.example.com");
+        for (origin, host, site, allowed) in [
+            (
+                "https://zeabur.example.com",
+                "zeabur.example.com",
+                None,
+                true,
+            ),
+            (
+                "https://zeabur.example.com",
+                "zeabur.zeabur.svc",
+                Some("same-origin"),
+                true,
+            ),
+            (
+                "https://ZEABUR.example.com",
+                "zeabur.example.com",
+                None,
+                true,
+            ),
+            (
+                "http://zeabur.example.com",
+                "zeabur.example.com",
+                None,
+                false,
+            ),
+            (
+                "https://zeabur.example.com:8443",
+                "zeabur.example.com:8443",
+                None,
+                false,
+            ),
+            ("https://attacker.example", "attacker.example", None, false),
+            (
+                "https://zeabur.example.com",
+                "zeabur.example.com",
+                Some("same-site"),
+                false,
+            ),
+            ("null", "zeabur.example.com", None, false),
+        ] {
+            let mut pairs = vec![("host", host), ("origin", origin)];
+            pairs.extend(site.map(|s| ("sec-fetch-site", s)));
+            assert_eq!(
+                same_origin(&headers(&pairs), public),
+                allowed,
+                "{origin} {host} {site:?}"
+            );
+        }
+        assert!(!same_origin(
+            &headers(&[("host", "zeabur.example.com")]),
+            public
+        ));
     }
 }

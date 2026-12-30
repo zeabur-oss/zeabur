@@ -23,6 +23,7 @@
 pub mod browse;
 
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt as _};
@@ -1458,6 +1459,9 @@ pub async fn read(target: Target<'_>, path: &FilePath, limit: u64) -> Result<Vec
 /// A write that breaks off, or a full volume, leaves `path` as it was, and a program that reads it
 /// never sees half of it. A user who may not give the file to its owner becomes the owner.
 ///
+/// `later` gives the connection for what follows the last byte of `body`, which can come long after
+/// the first.
+///
 /// # Errors
 ///
 /// When `body` is not `size` bytes or fails, something is at `path` that is not to be replaced, or
@@ -1468,10 +1472,17 @@ pub async fn upload<E: std::fmt::Display + Send>(
     size: u64,
     body: Pin<Box<dyn Stream<Item = Result<Vec<u8>, E>> + Send + '_>>,
     replace: bool,
+    later: impl Future<Output = Arc<dyn Cluster>> + Send,
 ) -> Result<(), FileError> {
     let staged = Staged::beside(target, path).await?;
+    let unpacked = unpack(target, &staged, size, body).await;
+    let cluster = later.await;
+    let target = Target {
+        cluster: cluster.as_ref(),
+        ..target
+    };
     let written = async {
-        unpack(target, &staged, size, body).await?;
+        unpacked?;
         if replace && stat(target, path).await?.is_some() {
             let rights = rights(target, path).await?;
             let owner = format!("{}:{}", rights.owner, rights.group);

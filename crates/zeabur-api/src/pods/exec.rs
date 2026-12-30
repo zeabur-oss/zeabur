@@ -37,18 +37,6 @@
 //!
 //! Codes 4000–4999 are for private use [rfc6455] (§7.4.2).
 //!
-//! # Origin
-//!
-//! A WebSocket handshake is a `GET`, which the browser sends with the person's cookies from any
-//! page, and the same-origin policy does not cover a WebSocket: the server must check the `Origin`
-//! header itself [rfc6455] (§10.2). The upgrade is refused unless `Origin` names this server and,
-//! when the browser sends it, `Sec-Fetch-Site` is `same-origin` [fetch-metadata]. "This server" is
-//! the configured public origin
-//! ([`ClusterAccess::public_origin`](crate::access::ClusterAccess::public_origin)) in the
-//! in-cluster server; locally, where no public URL is configured, it is scheme `http` or `https`
-//! with the authority equal to `Host`. A request without `Origin` is refused: browsers always send
-//! it on a WebSocket handshake [rfc6455] (§4.1).
-//!
 //! # Privacy
 //!
 //! Nothing a terminal carries is logged or kept: bytes are copied from one side to the other.
@@ -60,7 +48,6 @@
 //!   Documentation. <https://kubernetes.io/docs/tasks/debug/debug-application/get-shell-running-container/>
 //! - [distroless] Google, "Distroless container images." <https://github.com/GoogleContainerTools/distroless>
 //! - [kubelet] The Kubernetes Authors, "kubelet," Kubernetes Documentation. <https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/>
-//! - [fetch-metadata] W3C, "Fetch Metadata Request Headers," Working Draft. <https://www.w3.org/TR/fetch-metadata/>
 //!
 //! [rfc6455]: https://www.rfc-editor.org/rfc/rfc6455
 //! [k8s-exec]: https://kubernetes.io/docs/tasks/debug/debug-application/get-shell-running-container/
@@ -68,7 +55,6 @@
 //! [kep-4006]: https://github.com/kubernetes/enhancements/tree/master/keps/sig-api-machinery/4006-transition-spdy-to-websockets
 //! [distroless]: https://github.com/GoogleContainerTools/distroless
 //! [kubelet]: https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/
-//! [fetch-metadata]: https://www.w3.org/TR/fetch-metadata/
 
 use std::future::Future;
 use std::sync::Arc;
@@ -78,12 +64,10 @@ use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use axum::extract::{FromRef, FromRequestParts, RawQuery};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use utoipa::ToSchema;
-use zeabur_core::guard::{self, Origins};
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::{
@@ -100,9 +84,6 @@ pub const IDLE: Duration = Duration::from_mins(15);
 /// The command run when the request names none.
 const DEFAULT_COMMAND: &str = "/bin/sh";
 
-/// The largest message the browser may send; a paste larger than this arrives in pieces.
-pub(crate) const MAX_MESSAGE: usize = 64 * 1024;
-
 /// Standard input waiting for the process: once this much is pending, the server stops reading
 /// from the browser until the process takes it.
 const MAX_PENDING_INPUT: usize = 256 * 1024;
@@ -110,7 +91,7 @@ const MAX_PENDING_INPUT: usize = 256 * 1024;
 /// How long the output may take to end after the process has exited.
 const DRAIN: Duration = Duration::from_secs(2);
 
-/// The close code after [`IDLE`].
+/// The close code after [`IDLE`], and of an upload whose browser sends nothing more.
 pub const CLOSE_IDLE: u16 = 4001;
 
 /// The close code when the person's session ends.
@@ -206,23 +187,7 @@ impl ExecQuery {
     }
 }
 
-/// Whether the handshake comes from a page of this server, `public` when one is configured (see
-/// the module documentation), with [`guard::websocket_allowed`].
-fn same_origin(headers: &HeaderMap, public: Option<&str>) -> bool {
-    let origins = public.map_or_else(
-        || {
-            headers
-                .get(header::HOST)
-                .and_then(|host| host.to_str().ok())
-                .map(|host| Origins::new([format!("http://{host}"), format!("https://{host}")]))
-        },
-        |public| Some(Origins::new([public.to_owned()])),
-    );
-    origins.is_some_and(|origins| guard::websocket_allowed(&origins, headers))
-}
-
-/// The person opening a terminal: their cluster and how long a terminal may idle. Refuses a
-/// handshake from another origin before anything else.
+/// The person opening a terminal: their cluster and how long a terminal may idle.
 pub(crate) struct Terminal {
     pub(crate) cluster: Arc<dyn Cluster>,
     pub(crate) idle: Duration,
@@ -246,24 +211,17 @@ where
         state: &S,
     ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
         let state = AppState::from_ref(state);
-        let terminal = if same_origin(&parts.headers, state.access.public_origin()) {
-            state
-                .access
-                .for_request(parts)
-                .map_err(ApiError)
-                .map(|cluster| Self {
-                    cluster,
-                    idle: state.terminal_idle,
-                    handoff: state.access.handoff(parts),
-                    signed_out: state.access.signed_out(parts),
-                    used: state.used.clone(),
-                })
-        } else {
-            Err(ApiError::from(Problem::new(
-                Kind::Forbidden,
-                "Only the Zeabur page itself can open a terminal.",
-            )))
-        };
+        let terminal = state
+            .access
+            .for_request(parts)
+            .map_err(ApiError)
+            .map(|cluster| Self {
+                cluster,
+                idle: state.terminal_idle,
+                handoff: state.access.handoff(parts),
+                signed_out: state.access.signed_out(parts),
+                used: state.used.clone(),
+            });
         std::future::ready(terminal)
     }
 }
@@ -286,15 +244,14 @@ where
               Problems<401>,
               Problems<403>))]
 pub(crate) async fn exec(
+    upgrade: WebSocketUpgrade,
     terminal: Terminal,
     Path((project, pod)): Path<(String, String)>,
     RawQuery(query): RawQuery,
-    upgrade: WebSocketUpgrade,
 ) -> Response {
     let query = ExecQuery::parse(query.as_deref());
     upgrade
         .0
-        .max_message_size(MAX_MESSAGE)
         .on_upgrade(move |socket| run(socket, terminal, project, pod, query))
 }
 
@@ -343,13 +300,8 @@ async fn open(
         .try_parse()
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
     let container = pick_container(&object, pod, query.container)?;
-    let right = exec_right(project, pod);
-    if matches!(cluster.review_access(&right).await, Ok(false)) {
-        return Err(exec_refusal(review_refusal(
-            &format!("a terminal in pod {pod}"),
-            right,
-        )));
-    }
+    let what = format!("a terminal in pod {pod}");
+    review_exec(cluster, project, pod, &what).await?;
     let request = ExecRequest {
         container: container.clone(),
         command: query.command,
@@ -357,8 +309,23 @@ async fn open(
     let session = cluster
         .exec(project, pod, &request)
         .await
-        .map_err(|e| exec_refusal(read_problem(e, &format!("a terminal in pod {pod}"), right)))?;
+        .map_err(|e| exec_refusal(read_problem(e, &what, exec_right(project, pod))))?;
     Ok((container, session))
+}
+
+/// Refuses `what` to a person who may not `create` on `pods/exec`, which kube-apiserver does not
+/// ask of every WebSocket (see the module documentation).
+pub(crate) async fn review_exec(
+    cluster: &dyn Cluster,
+    project: &str,
+    pod: &str,
+    what: &str,
+) -> Result<(), ApiError> {
+    let right = exec_right(project, pod);
+    if matches!(cluster.review_access(&right).await, Ok(false)) {
+        return Err(exec_refusal(review_refusal(what, right)));
+    }
+    Ok(())
 }
 
 /// `create` on `pods/exec`, which a terminal takes.
@@ -574,7 +541,7 @@ async fn drain(
 }
 
 /// Sends a control frame; `false` when the browser is gone.
-pub(crate) async fn send_frame(socket: &mut WebSocket, frame: &ServerFrame) -> bool {
+pub(crate) async fn send_frame(socket: &mut WebSocket, frame: &(impl Serialize + Sync)) -> bool {
     let Ok(text) = serde_json::to_string(frame) else {
         return false;
     };
@@ -592,110 +559,7 @@ pub(crate) async fn close(socket: &mut WebSocket, code: u16, reason: &'static st
 
 #[cfg(test)]
 mod tests {
-    use axum::http::HeaderValue;
-
     use super::*;
-
-    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
-        pairs
-            .iter()
-            .map(|(name, value)| {
-                (
-                    header::HeaderName::from_static(name),
-                    HeaderValue::from_static(value),
-                )
-            })
-            .collect()
-    }
-
-    #[test]
-    fn only_a_page_of_this_server_may_open_a_terminal() {
-        let host = ("host", "zeabur.example:8443");
-        for (origin, site, allowed) in [
-            ("https://zeabur.example:8443", None, true),
-            ("http://zeabur.example:8443", Some("same-origin"), true),
-            ("https://ZEABUR.example:8443", None, true),
-            ("https://zeabur.example:8443", Some("same-site"), false),
-            ("https://zeabur.example:8443", Some("cross-site"), false),
-            ("https://attacker.example", None, false),
-            ("https://zeabur.example", None, false),
-            ("https://zeabur.example:8443.attacker.example", None, false),
-            ("null", None, false),
-            ("ws://zeabur.example:8443", None, false),
-        ] {
-            let mut pairs = vec![host, ("origin", origin)];
-            pairs.extend(site.map(|s| ("sec-fetch-site", s)));
-            assert_eq!(
-                same_origin(&headers(&pairs), None),
-                allowed,
-                "{origin} {site:?}"
-            );
-        }
-        assert!(!same_origin(&headers(&[host]), None));
-        assert!(!same_origin(
-            &headers(&[("origin", "https://zeabur.example:8443")]),
-            None
-        ));
-    }
-
-    /// With a public URL, `Origin` must be exactly its origin, whatever `Host` says: a proxy may
-    /// rewrite `Host`, and a plain `http` page of the same host is another origin.
-    #[test]
-    fn with_a_public_url_only_its_pages_may_open_a_terminal() {
-        let public = Some("https://zeabur.example.com");
-        for (origin, host, site, allowed) in [
-            (
-                "https://zeabur.example.com",
-                "zeabur.example.com",
-                None,
-                true,
-            ),
-            (
-                "https://zeabur.example.com",
-                "zeabur.zeabur.svc",
-                Some("same-origin"),
-                true,
-            ),
-            (
-                "https://ZEABUR.example.com",
-                "zeabur.example.com",
-                None,
-                true,
-            ),
-            (
-                "http://zeabur.example.com",
-                "zeabur.example.com",
-                None,
-                false,
-            ),
-            (
-                "https://zeabur.example.com:8443",
-                "zeabur.example.com:8443",
-                None,
-                false,
-            ),
-            ("https://attacker.example", "attacker.example", None, false),
-            (
-                "https://zeabur.example.com",
-                "zeabur.example.com",
-                Some("same-site"),
-                false,
-            ),
-            ("null", "zeabur.example.com", None, false),
-        ] {
-            let mut pairs = vec![("host", host), ("origin", origin)];
-            pairs.extend(site.map(|s| ("sec-fetch-site", s)));
-            assert_eq!(
-                same_origin(&headers(&pairs), public),
-                allowed,
-                "{origin} {host} {site:?}"
-            );
-        }
-        assert!(!same_origin(
-            &headers(&[("host", "zeabur.example.com")]),
-            public
-        ));
-    }
 
     #[test]
     fn the_command_defaults_to_a_shell_and_keeps_its_arguments_in_order() {

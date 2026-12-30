@@ -9,14 +9,17 @@ mod tests {
     use axum::Router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use futures_util::SinkExt as _;
     use http_body_util::BodyExt as _;
     use serde_json::{Value, json};
+    use tokio_tungstenite::tungstenite::Message;
     use tower::ServiceExt as _;
     use zeabur_kube::NamespaceObjects;
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, MemoryFiles, MemoryNode, State};
 
     use crate::common::{app, send};
+    use crate::socket::{Socket, connect, frame};
 
     const BASE: &str = "/api/v1/projects/shop/pods/web-1/files";
 
@@ -118,17 +121,32 @@ mod tests {
         raw(app, request).await
     }
 
+    fn upload_at(path: &str, extra: &str, size: usize) -> String {
+        format!("{BASE}/upload?{}&size={size}{extra}", query(path))
+    }
+
+    /// How an upload ended, as the answers of the other changes say it.
+    async fn ended(socket: &mut Socket) -> (StatusCode, Value) {
+        loop {
+            let mut frame = frame(socket).await;
+            match frame["type"].as_str() {
+                Some("done") => return (StatusCode::NO_CONTENT, Value::Null),
+                Some("error") => {
+                    let problem = frame["problem"].take();
+                    let status = u16::try_from(problem["status"].as_u64().unwrap()).unwrap();
+                    return (StatusCode::from_u16(status).unwrap(), problem);
+                }
+                _ => {}
+            }
+        }
+    }
+
     async fn upload(app: &Router, path: &str, extra: &str, body: Vec<u8>) -> (StatusCode, Value) {
-        let request = Request::put(format!("{BASE}/content?{}{extra}", query(path)))
-            .header("content-length", body.len())
-            .header("zeabur-request", "1")
-            .body(Body::from(body))
-            .unwrap();
-        let (status, bytes, _) = raw(app, request).await;
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        let mut socket = connect(app.clone(), &upload_at(path, extra, body.len())).await;
+        for chunk in body.chunks(64 * 1024) {
+            socket.send(Message::binary(chunk.to_vec())).await.unwrap();
+        }
+        ended(&mut socket).await
     }
 
     fn names(listing: &Value) -> Vec<&str> {
@@ -522,16 +540,6 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(problem["summary"]["key"], "files.configMapReadOnly");
         assert_eq!(problem["summary"]["params"]["object"], "web-config");
-
-        let request = Request::put(format!("{BASE}/content?{}", query("/data/huge")))
-            .header("content-length", "100000001")
-            .header("zeabur-request", "1")
-            .body(Body::empty())
-            .unwrap();
-        let (status, body, _) = raw(&app, request).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        let problem: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(problem["summary"]["key"], "files.tooLarge");
     }
 
     /// A database refuses to read its configuration once another user owns it, so a file that is
@@ -730,19 +738,17 @@ mod tests {
 
         let cluster = cluster();
         let app = app(&cluster);
-        let (path, writer) = ("/data/new", cluster.clone());
-        let body = Body::from_stream(futures_util::stream::once(async move {
-            writer.update(|s| {
-                s.files.get_mut("shop/web-1").unwrap().file(path, "later");
-            });
-            Ok::<_, std::io::Error>("incoming")
-        }));
-        let request = Request::put(format!("{BASE}/content?{}", query(path)))
-            .header("content-length", 8)
-            .header("zeabur-request", "1")
-            .body(body)
+        let path = "/data/new";
+        let mut socket = connect(app, &upload_at(path, "", 8)).await;
+        assert_eq!(frame(&mut socket).await["bytes"], 0);
+        cluster.update(|s| {
+            s.files.get_mut("shop/web-1").unwrap().file(path, "later");
+        });
+        socket
+            .send(Message::binary(b"incoming".to_vec()))
+            .await
             .unwrap();
-        assert_eq!(raw(&app, request).await.0, StatusCode::CONFLICT);
+        assert_eq!(ended(&mut socket).await.0, StatusCode::CONFLICT);
         assert_eq!(file_of(&cluster, path).unwrap(), b"later");
         assert!(!staged(&cluster));
     }

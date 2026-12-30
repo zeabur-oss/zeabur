@@ -7,6 +7,7 @@
 //! There is one way to the cluster for a request, [`ClusterAccess::for_request`]. An admin
 //! account acts with its full rights directly.
 
+use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::http::request::Parts;
@@ -31,6 +32,10 @@ impl std::fmt::Debug for Handoff {
     }
 }
 
+/// The answer of [`ClusterAccess::renewed`].
+pub type Renewed<'a> =
+    Pin<Box<dyn Future<Output = Result<Arc<dyn Cluster>, Box<Problem>>> + Send + 'a>>;
+
 /// Gives each request the cluster connection of the person who made it.
 pub trait ClusterAccess: Send + Sync + 'static {
     /// The connection for this request, or the problem that prevents one (not signed in, …).
@@ -41,6 +46,12 @@ pub trait ClusterAccess: Send + Sync + 'static {
     /// When the request carries no usable identity.
     fn for_request(&self, parts: &Parts) -> Result<Arc<dyn Cluster>, Box<Problem>>;
 
+    /// The person's connection now, for work that outlasts the token of
+    /// [`ClusterAccess::for_request`].
+    fn renewed<'a>(&'a self, parts: &'a Parts) -> Renewed<'a> {
+        Box::pin(std::future::ready(self.for_request(parts)))
+    }
+
     /// The token of [`ClusterAccess::for_request`], to hand to a tools pod (see the `tools`
     /// module). Local mode and tests have no token to hand over.
     fn handoff(&self, _parts: &Parts) -> Option<Handoff> {
@@ -48,7 +59,7 @@ pub trait ClusterAccess: Send + Sync + 'static {
     }
 
     /// Turns `true` or closes when the session of the person of [`ClusterAccess::for_request`]
-    /// ends; their open terminals close then. `None` where nobody signs in.
+    /// ends; their open terminals and uploads close then. `None` where nobody signs in.
     fn signed_out(&self, _parts: &Parts) -> Option<tokio::sync::watch::Receiver<bool>> {
         None
     }

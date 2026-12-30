@@ -71,6 +71,7 @@ mod s3_destinations;
 mod scenes;
 mod schemas;
 mod service_servers;
+mod socket;
 mod source_upload;
 mod storage;
 mod store_fences;
@@ -81,6 +82,7 @@ mod templates;
 mod terminal;
 mod timeline;
 mod trace;
+mod uploads;
 mod uptime;
 mod usage;
 #[cfg(test)]

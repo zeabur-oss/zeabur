@@ -866,10 +866,10 @@ fn after_close(
               Problems<401>,
               Problems<403>))]
 pub(crate) async fn terminal(
+    upgrade: WebSocketUpgrade,
     State(state): State<AppState>,
     terminal: Terminal,
     Path((project, name)): Path<(String, String)>,
-    upgrade: WebSocketUpgrade,
 ) -> Response {
     upgrade_in(state, terminal, Scope::Project(project), name, upgrade)
 }
@@ -884,7 +884,6 @@ pub(crate) fn upgrade_in(
 ) -> Response {
     upgrade
         .0
-        .max_message_size(exec::MAX_MESSAGE)
         .on_upgrade(move |socket| run(socket, state, terminal, scope, name))
 }
 

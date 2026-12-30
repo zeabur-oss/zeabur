@@ -247,11 +247,11 @@ pub(crate) async fn delete(
               Problems<401>,
               Problems<403>))]
 pub(crate) async fn terminal(
+    upgrade: WebSocketUpgrade,
     State(state): State<AppState>,
     terminal: Terminal,
     Path(name): Path<String>,
     RawQuery(query): RawQuery,
-    upgrade: WebSocketUpgrade,
 ) -> Response {
     let node = form_urlencoded::parse(query.unwrap_or_default().as_bytes())
         .find(|(key, _)| key == "node")

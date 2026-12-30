@@ -33,7 +33,7 @@ use axum::routing::{get, post};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{Predicate, SizeAbove};
 use zeabur_api::ApiError;
-use zeabur_api::access::{ClusterAccess, Handoff};
+use zeabur_api::access::{ClusterAccess, Handoff, Renewed};
 use zeabur_api::account::SignInPage;
 use zeabur_api::sealing::PlanKey;
 use zeabur_auth::client::{AuthError, OAuthClient};
@@ -114,6 +114,7 @@ pub(crate) fn app(
 ) -> Router {
     let access = Arc::new(SessionAccess {
         origin: auth.public.origin(),
+        sessions: Arc::clone(&auth.sessions),
     });
     #[cfg(feature = "ui")]
     let interface = zeabur_ui::router_with_form_page(
@@ -269,23 +270,31 @@ fn navigation(headers: &HeaderMap) -> bool {
     }
 }
 
+/// The session that the request's cookie names, with its token renewed when due.
+async fn signed(
+    sessions: &Arc<Sessions<Connection>>,
+    headers: &HeaderMap,
+    activity: Activity,
+) -> Option<Signed> {
+    match sessions
+        .current(cookie::get(headers, cookie::SESSION)?, activity)
+        .await
+    {
+        Lookup::Active(credentials) => Some(Signed::In(credentials)),
+        Lookup::IssuerUnavailable => Some(Signed::IssuerDown),
+        Lookup::SignedOut => None,
+    }
+}
+
 /// Finds the session of an API request (renewing its token when due) and hands it to
 /// [`SessionAccess`] through the request's extensions.
 async fn session(State(auth): State<Arc<Auth>>, mut request: Request, next: Next) -> Response {
-    let signed = if let Some(id) = cookie::get(request.headers(), cookie::SESSION) {
-        let activity = if request.headers().contains_key(BACKGROUND) {
-            Activity::Background
-        } else {
-            Activity::Person
-        };
-        match auth.sessions.current(id, activity).await {
-            Lookup::Active(credentials) => Some(Signed::In(credentials)),
-            Lookup::IssuerUnavailable => Some(Signed::IssuerDown),
-            Lookup::SignedOut => None,
-        }
+    let activity = if request.headers().contains_key(BACKGROUND) {
+        Activity::Background
     } else {
-        None
+        Activity::Person
     };
+    let signed = signed(&auth.sessions, request.headers(), activity).await;
     // Held until the response starts, so requests of the session at the same time share its client,
     // and `zeabur_api` reads a project once for them.
     let _held = signed.clone();
@@ -298,8 +307,9 @@ async fn session(State(auth): State<Arc<Auth>>, mut request: Request, next: Next
 /// The API's view of sessions: every request with the session's token.
 #[derive(Debug)]
 struct SessionAccess {
-    /// The public URL's origin, which a terminal's handshake must come from.
+    /// The public URL's origin, which a WebSocket's handshake must come from.
     origin: String,
+    sessions: Arc<Sessions<Connection>>,
 }
 
 fn signed_out() -> Box<Problem> {
@@ -309,8 +319,8 @@ fn signed_out() -> Box<Problem> {
     ))
 }
 
-fn connection(parts: &Parts) -> Result<&Connection, Box<Problem>> {
-    match parts.extensions.get::<Signed>() {
+fn connection(signed: Option<&Signed>) -> Result<&Connection, Box<Problem>> {
+    match signed {
         Some(Signed::In(credentials)) => Ok(&credentials.base.value),
         Some(Signed::IssuerDown) => {
             let mut problem = Problem::new(
@@ -337,7 +347,14 @@ fn credentials(parts: &Parts) -> Option<&Credentials<Connection>> {
 
 impl ClusterAccess for SessionAccess {
     fn for_request(&self, parts: &Parts) -> Result<Arc<dyn Cluster>, Box<Problem>> {
-        Ok(Arc::clone(&connection(parts)?.cluster))
+        Ok(Arc::clone(&connection(parts.extensions.get())?.cluster))
+    }
+
+    fn renewed<'a>(&'a self, parts: &'a Parts) -> Renewed<'a> {
+        Box::pin(async {
+            let signed = signed(&self.sessions, &parts.headers, Activity::Background).await;
+            Ok(Arc::clone(&connection(signed.as_ref())?.cluster))
+        })
     }
 
     fn handoff(&self, parts: &Parts) -> Option<Handoff> {
