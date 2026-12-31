@@ -9664,7 +9664,7 @@ components:
           - type: "null"
         state:
           $ref: "#/components/schemas/BackupState"
-          description: How its backups stand.
+          description: How its backups stand. A database's is the state in `standing`.
         store:
           oneOf:
           - $ref: "#/components/schemas/DatabaseBackupStore"
@@ -10024,14 +10024,17 @@ components:
           description: What it covers in the project.
     BackupState:
       type: string
-      description: >-
-        How a target's backups stand, worked out once so every screen shows the same
-        answer.
+      description: |-
+        Whether a database, a volume or a project is still being backed up. Only a database is
+        `stalled`, `off` or `notInstalled`.
       enum:
       - ok
       - failing
+      - stalled
       - waiting
       - unscheduled
+      - "off"
+      - notInstalled
       - unknown
     BackupTarget:
       type: object
@@ -13316,55 +13319,6 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
-    ClusterCoverage:
-      oneOf:
-      - type: object
-        description: Velero is not installed.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - noVelero
-      - type: object
-        description: No active Velero schedule covers the project.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - notCovered
-      - type: object
-        description: A schedule covers it, and no backup of it has run yet.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - waiting
-      - type: object
-        description: The newest Velero backup of the project.
-        required:
-        - outcome
-        - type
-        properties:
-          at:
-            type:
-            - string
-            - "null"
-            format: date-time
-            description: When it finished, else when it started.
-          outcome:
-            $ref: "#/components/schemas/BackupOutcome"
-            description: How it went.
-          type:
-            type: string
-            enum:
-            - last
-      description: What the cluster's Velero backups do for one project.
     ClusterDisk:
       type: object
       description: One disk.
@@ -15892,20 +15846,8 @@ components:
             type: string
           description: The names of its backups that have stalled.
         state:
-          $ref: "#/components/schemas/DatabaseBackupState"
+          $ref: "#/components/schemas/BackupState"
           description: Whether it is still being backed up.
-    DatabaseBackupState:
-      type: string
-      description: Whether a database is still being backed up.
-      enum:
-      - ok
-      - failing
-      - stalled
-      - waiting
-      - unscheduled
-      - "off"
-      - notInstalled
-      - unknown
     DatabaseBackupStore:
       type: object
       description: "Where backups go: an S3-compatible bucket."
@@ -26598,19 +26540,11 @@ components:
       description: A project's backups across providers.
       required:
       - coverage
-      - unscheduled
       - schedules
       - providers
       - keysFrom
       - errors
       properties:
-        cluster:
-          oneOf:
-          - $ref: "#/components/schemas/ClusterCoverage"
-            description: |-
-              What the cluster's Velero backups do for the project; absent when Velero could not be
-              read, or its backups do not say whether they hold the project.
-          - type: "null"
         coverage:
           type: array
           items:
@@ -26642,11 +26576,6 @@ components:
           items:
             $ref: "#/components/schemas/BackupSchedule"
           description: Every schedule that covers something of the project.
-        unscheduled:
-          type: array
-          items:
-            $ref: "#/components/schemas/BackupTarget"
-          description: Volumes and databases without a known active schedule.
     ProjectBuild:
       allOf:
       - $ref: "#/components/schemas/ZeaburBuilderBuild"

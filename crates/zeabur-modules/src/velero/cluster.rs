@@ -85,8 +85,8 @@ use super::crd::{
     StorageLocationPhase,
 };
 use super::holds::Holds;
-use crate::backups::{CoverageState, Outcome};
-use crate::database_standing::missed;
+use crate::backups::Outcome;
+use crate::database_standing::{BackupState, missed};
 use crate::{Read, filled, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
@@ -203,7 +203,7 @@ pub struct Location {
     #[schema(value_type = Option<String>)]
     pub phase: LocationPhase,
     /// How it stands: not reachable, or the newest finished backup that wrote to it.
-    pub state: CoverageState,
+    pub state: BackupState,
     /// When Velero last checked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_validated_at: Option<Timestamp>,
@@ -527,7 +527,7 @@ impl Location {
             credential: None,
             ca_cert_ref: None,
             phase: LocationPhase::Unknown,
-            state: CoverageState::Unknown,
+            state: BackupState::Unknown,
             last_validated_at: None,
             problem: None,
             error: Some(error),
@@ -649,7 +649,7 @@ pub fn location(object: &BackupStorageLocation) -> Location {
         credential: filled(spec.credential.map(|c| c.name).as_ref()),
         ca_cert_ref: filled(storage.ca_cert_ref.map(|r| r.name).as_ref()),
         phase,
-        state: CoverageState::Unknown,
+        state: BackupState::Unknown,
         last_validated_at: status.last_validation_time.map(|t| t.0),
         problem: (phase == LocationPhase::Unavailable)
             .then(|| problem(status.message.as_deref().unwrap_or_default())),
@@ -831,22 +831,22 @@ fn location_state(
     name: &str,
     backups: &[BackupView],
     backups_unread: bool,
-) -> CoverageState {
+) -> BackupState {
     if phase == LocationPhase::Unavailable {
-        return CoverageState::Failing;
+        return BackupState::Failing;
     }
     if backups_unread || phase == LocationPhase::Unknown {
-        return CoverageState::Unknown;
+        return BackupState::Unknown;
     }
     let newest = backups
         .iter()
         .filter(|b| b.location.as_deref() == Some(name) && b.outcome != Outcome::Running)
         .max_by(|a, b| a.time().cmp(&b.time()).then_with(|| b.name.cmp(&a.name)));
     match newest.map(|b| b.outcome) {
-        Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
-        Some(Outcome::Succeeded) => CoverageState::Ok,
-        Some(Outcome::Unknown) => CoverageState::Unknown,
-        Some(Outcome::Running) | None => CoverageState::Waiting,
+        Some(Outcome::Failed | Outcome::PartiallyFailed) => BackupState::Failing,
+        Some(Outcome::Succeeded) => BackupState::Ok,
+        Some(Outcome::Unknown) => BackupState::Unknown,
+        Some(Outcome::Running) | None => BackupState::Waiting,
     }
 }
 
@@ -2278,14 +2278,14 @@ mod tests {
         ];
         let state =
             |name: &str, unread| location_state(LocationPhase::Available, name, &backups, unread);
-        assert_eq!(state("main", false), CoverageState::Failing);
-        assert_eq!(state("other", false), CoverageState::Ok);
-        assert_eq!(state("empty", false), CoverageState::Waiting);
-        assert_eq!(state("other", true), CoverageState::Unknown);
+        assert_eq!(state("main", false), BackupState::Failing);
+        assert_eq!(state("other", false), BackupState::Ok);
+        assert_eq!(state("empty", false), BackupState::Waiting);
+        assert_eq!(state("other", true), BackupState::Unknown);
         let unreachable = location_state(LocationPhase::Unavailable, "other", &backups, false);
-        assert_eq!(unreachable, CoverageState::Failing);
+        assert_eq!(unreachable, BackupState::Failing);
         let unchecked = location_state(LocationPhase::Unknown, "other", &backups, false);
-        assert_eq!(unchecked, CoverageState::Unknown);
+        assert_eq!(unchecked, BackupState::Unknown);
     }
 
     #[test]

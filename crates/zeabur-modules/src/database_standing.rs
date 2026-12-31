@@ -20,10 +20,10 @@ const STALLED_AFTER: SignedDuration = SignedDuration::from_hours(1);
 /// A scheduled backup may start this long after its time.
 const LATE_AFTER: SignedDuration = SignedDuration::from_hours(1);
 
-/// Whether a database is still being backed up.
+/// Whether a database, a volume or a project is still being backed up. Only a database is
+/// `stalled`, `off` or `notInstalled`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[schema(as = DatabaseBackupState)]
 pub enum BackupState {
     /// A schedule backs it up, and the newest finished backup succeeded.
     Ok,
@@ -230,13 +230,13 @@ pub fn missed(
 
 /// A known missed run takes precedence over an uncertain schedule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Timing<'a> {
+enum Timing<'a> {
     Missed(Timestamp, &'a str),
     Unknown,
     Current,
 }
 
-pub(crate) fn timing(schedule: &Schedule, now: Timestamp) -> Timing<'_> {
+fn timing(schedule: &Schedule, now: Timestamp) -> Timing<'_> {
     let Some(time) = Time::of_cron(&schedule.cron) else {
         return Timing::Unknown;
     };
@@ -359,6 +359,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backups::Coverage;
     use crate::databases::{ArchiveFailure, Backups, DatabaseProvider, Store};
 
     fn at(time: &str) -> Timestamp {
@@ -589,5 +590,33 @@ mod tests {
         db.backups.schedules[0].paused = true;
         assert_eq!(of(&db).state, BackupState::Unscheduled);
         assert_eq!(of(&db).next_at, None);
+    }
+
+    #[test]
+    fn a_good_backup_older_than_the_points_listed_still_counts_in_the_row() {
+        let failed = (2..=26).rev().map(|day| {
+            run(
+                "no",
+                Outcome::Failed,
+                &format!("2026-10-{day:02}T03:00:00Z"),
+            )
+        });
+        let mut db = database(MYSQL, failed.collect());
+        let row = |mut db: Database| {
+            db.backups.standing = of(&db);
+            Coverage::from(db)
+        };
+        assert!(!row(db.clone()).backed_up);
+        db.backups
+            .runs
+            .push(run("ok", Outcome::Succeeded, "2026-10-01T03:00:00Z"));
+        let found = row(db);
+        assert!(found.backed_up);
+        assert_eq!(found.state, BackupState::Failing);
+        assert!(found.points.iter().all(|r| r.name == "no"));
+        assert_eq!(
+            found.standing.unwrap().restorable_to,
+            Some(at("2026-10-01T03:00:00Z"))
+        );
     }
 }

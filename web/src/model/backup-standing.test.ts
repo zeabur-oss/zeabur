@@ -89,6 +89,19 @@ describe("the trouble with the last backup", () => {
     expect(backupStanding(t, db, (at) => at).outlook).toBe("dbBackups.missedSince(daily, sunday)")
   })
 
+  test("a recent success does not hide the log archive that fails", () => {
+    const db = database({
+      backups: {
+        ready: true,
+        schedules: [],
+        runs: [run({})],
+        archiveFailure: { since: "sunday" },
+        standing: { state: "failing", health: "warn", failingSince: "sunday" },
+      },
+    })
+    expect(backupTrouble(db)).toEqual({ as: "archive", since: "sunday" })
+  })
+
   test("a good backup alone cannot confirm that schedules still run", () => {
     const db = database({
       backups: {

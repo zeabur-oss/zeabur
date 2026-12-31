@@ -3599,6 +3599,7 @@ export const zhCN: Messages = {
   "backups.namespace": "项目内的所有对象",
   "backups.unscheduled": "没有定时备份",
   "backups.none": "没有备份",
+  "backups.off": "备份已关闭",
   "backups.unreadable": (names) => `无法读取${latinStart(names)}${names}。打开对象查看详情。`,
   "backups.noRun": "尚未备份",
   "backups.seeComponents": "打开组件",
@@ -4690,7 +4691,8 @@ export const zhCN: Messages = {
   "dbBackups.records": "备份记录",
   "dbBackups.showAll": (n) => `显示全部 ${n} 条`,
   "dbBackups.restoreFrom": (at) => `还原${latinStart(at)}${at} 的备份`,
-  "dbBackups.logFailedSince": (at) => `从 ${at} 起，数据库的变更没有送到存放位置`,
+  "dbBackups.logFailedSince": (at) =>
+    `从${latinStart(at)}${at}${latinEnd(at)}起，数据库的变更没有送到存放位置`,
   "dbBackups.logFailed": "数据库的变更没有送到存放位置",
   "dbBackups.runUnread": "读取这条备份记录失败。刷新页面重试。",
   "dbBackups.earlier": "这份备份在之前的存放位置。",

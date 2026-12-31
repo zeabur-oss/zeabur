@@ -49,7 +49,6 @@ const data = (coverage: Partial<Schemas.BackupCoverage>[] = []): Schemas.Project
     errors: [],
     ...c,
   })),
-  unscheduled: [],
   schedules: [],
   providers: [{ module: "k8up", component: null }],
   keysFrom: { "orders-s3": "r2", "users-s3": "r2" },
@@ -150,13 +149,13 @@ test("what fails is named once: a database by its standing, a disk by its own sc
   const source = data([
     {
       target: { kind: "database", name: "orders", engine: "postgresql" },
-      state: "ok",
+      state: "failing",
       standing,
       store: { name: "s", secretName: "orders-s3", inUse: true },
     },
     {
       target: { kind: "database", name: "users", engine: "postgresql" },
-      state: "failing",
+      state: "off",
       standing: { state: "off", health: "warn" },
     },
     { target: { kind: "volume", name: "files" }, state: "failing" },

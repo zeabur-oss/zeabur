@@ -2,6 +2,7 @@
 // of backups and restores. The server concludes; this joins it.
 import type { Schemas } from "@/api/client"
 import { listItems } from "@/lib/status"
+import { fails } from "@/model/backup-state"
 import { covers, mainSchedule, scheduleSetup, takenAt } from "@/model/cluster-backups"
 import type { Health } from "@/model/service"
 
@@ -18,7 +19,7 @@ export interface ProjectRow {
   points: Point[]
   /** Its volumes and databases no finished backup holds. */
   missing: string[]
-  /** Those whose newest backup failed. */
+  /** Those whose backups fail. */
   failing: string[]
   /** The last backup of the whole project failed. */
   failed: boolean
@@ -38,9 +39,7 @@ function liveRow(p: Schemas.BackupProject): ProjectRow {
       p.data.filter((d) => !d.backedUp && d.state !== "unknown").map((d) => d.target.name),
     ),
     failing: uniq(
-      p.targets
-        .filter((c) => c.state === "failing" && c.target.kind !== "namespace")
-        .map((c) => c.target.name),
+      p.targets.filter((c) => fails(c) && c.target.kind !== "namespace").map((c) => c.target.name),
     ),
     failed: p.targets.some((c) => c.state === "failing" && c.target.kind === "namespace"),
     unread:
