@@ -142,14 +142,12 @@ mod tests {
         body
     }
 
-    /// The builder and the Secrets, without what differs from one run to the next.
-    fn result(
-        cluster: &MemoryCluster,
-    ) -> (Vec<Value>, BTreeMap<String, BTreeMap<String, Vec<u8>>>) {
+    /// The builder's spec and the Secrets.
+    fn result(cluster: &MemoryCluster) -> (Vec<Value>, String) {
         cluster
             .inspect(|s| {
                 let builders = s.dynamic.iter().map(|o| o.data.clone()).collect();
-                (builders, s.secret_values.clone())
+                (builders, format!("{:?}", s.secret_values))
             })
             .unwrap()
     }

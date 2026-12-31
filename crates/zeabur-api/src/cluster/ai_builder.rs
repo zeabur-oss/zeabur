@@ -459,7 +459,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<AiBuilderSetting
             }
             // A build made before the key can have asked with the one it replaced.
             let refused_at = credential.external.and_then(|key| {
-                let since = last_changed(&key).or(key.creation_timestamp.map(|at| at.0));
+                let since = last_changed(&key).or_else(|| key.creation_timestamp.map(|at| at.0));
                 let asked = asked.get(&project).filter(|asked| asked.plan.key_refused)?;
                 since
                     .is_none_or(|since| since <= asked.created_at)
