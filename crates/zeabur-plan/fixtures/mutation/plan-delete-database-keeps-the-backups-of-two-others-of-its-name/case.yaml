@@ -1,4 +1,4 @@
-description: "Three engines can each have a database of one name. Deleting the MariaDB keeps the BackupPolicy of the MySQL cluster and the keys that the policy names, also when a PostgreSQL cluster has the name too."
+description: "Three engines can each have a database of one name. Deleting the MariaDB with its backups keeps the BackupPolicy of the MySQL cluster and the keys that both use, also when a PostgreSQL cluster has the name too."
 operation: mutation.plan
 params:
   request:
