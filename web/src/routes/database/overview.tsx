@@ -176,14 +176,19 @@ function BackupNotice({ database, onTab }: Shown) {
   const trouble = backupTrouble(database)
   if (!trouble) return null
   const words = { unfinished: "db.backup.unfinished", failed: "db.backup.failedAgo" } as const
+  const day = (iso: string) => formatDayTime(iso, locale)
   return (
     <NoticeRow
       dot={<StatusDot health="warn" />}
       action={<More onClick={() => onTab("backups")}>{t("db.seeBackups")}</More>}
     >
       {trouble.as === "standing"
-        ? backupStanding(t, database, (iso) => formatDayTime(iso, locale)).outlook
-        : t(words[trouble.as], formatAgo(trouble.at, locale))}
+        ? backupStanding(t, database, day).outlook
+        : trouble.as === "archive"
+          ? trouble.since
+            ? t("dbBackups.logFailedSince", day(trouble.since))
+            : t("dbBackups.logFailed")
+          : t(words[trouble.as], formatAgo(trouble.at, locale))}
     </NoticeRow>
   )
 }

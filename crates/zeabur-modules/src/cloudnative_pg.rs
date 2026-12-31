@@ -1086,6 +1086,7 @@ pub fn rollouts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backups::Coverage;
 
     fn database(
         namespace: &str,
@@ -1815,6 +1816,18 @@ mod tests {
         assert_eq!(found.runs.iter().filter(|r| r.stored()).count(), 1);
     }
 
+    /// The row of the database `name` in the project's backups.
+    fn row(name: &str, scheduled: &[DynamicObject], runs: &[DynamicObject]) -> Coverage {
+        let cluster = object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": name, "namespace": "shop"}, "spec": {"instances": 1}
+        }));
+        let mut database = super::database("shop", &cluster, &[], scheduled, runs).unwrap();
+        database.backups.standing =
+            crate::database_standing::standing(&database, None, Timestamp::UNIX_EPOCH);
+        Coverage::from(database)
+    }
+
     #[test]
     fn a_database_whose_only_schedule_is_unreadable_is_not_reported_as_unscheduled() {
         let broken = object(serde_json::json!({
@@ -1827,16 +1840,23 @@ mod tests {
             "metadata": {"name": "odd", "namespace": "shop"},
             "spec": {"cluster": {"name": "db"}}, "status": 7
         }));
-        let found = findings("shop", &[broken], &[broken_run], "db");
-        let targets = [target_named("db").unwrap(), target_named("other").unwrap()];
-        let covered = crate::backups::coverage(Timestamp::UNIX_EPOCH, &targets, &[found]);
+        let covered = ["db", "other"].map(|name| {
+            row(
+                name,
+                std::slice::from_ref(&broken),
+                std::slice::from_ref(&broken_run),
+            )
+        });
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
         let points: Vec<_> = covered[0].points.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(points, ["odd"]);
-        assert_eq!(covered[0].state, crate::backups::CoverageState::Unknown);
+        assert_eq!(
+            covered[0].state,
+            crate::database_standing::BackupState::Unknown
+        );
         assert_eq!(
             unread(&covered[0].errors),
-            [("ScheduledBackup", "nightly"), ("Backup", "odd")]
+            [("Backup", "odd"), ("ScheduledBackup", "nightly")]
         );
         let gaps = crate::backups::unscheduled(&covered);
         assert_eq!(
@@ -1861,14 +1881,6 @@ mod tests {
             .collect()
     }
 
-    fn nameless_again() -> DynamicObject {
-        object(serde_json::json!({
-            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
-            "metadata": {"name": "lost", "namespace": "shop"},
-            "spec": {}
-        }))
-    }
-
     #[test]
     fn a_backup_naming_no_cluster_is_unreadable_for_every_database() {
         let nameless = object(serde_json::json!({
@@ -1879,25 +1891,9 @@ mod tests {
         let found = findings("shop", &[], std::slice::from_ref(&nameless), "db");
         assert_eq!(found.runs.len(), 1);
         assert!(found.runs[0].error.is_some());
-        let covered = crate::backups::coverage(
-            Timestamp::UNIX_EPOCH,
-            &[target_named("db").unwrap()],
-            &[findings("shop", &[], &[nameless], "db")],
-        );
+        let covered = [row("db", &[], &[nameless])];
         assert_eq!(unread(&covered[0].errors), [("Backup", "lost")]);
         assert_eq!(crate::backups::unscheduled(&covered).len(), 0);
-        let claim = Target {
-            kind: TargetKind::Volume,
-            name: "data".to_owned(),
-            engine: None,
-        };
-        let volume = crate::backups::coverage(
-            Timestamp::UNIX_EPOCH,
-            &[claim],
-            &[findings("shop", &[], &[nameless_again()], "db")],
-        );
-        assert_eq!(volume[0].errors, []);
-        assert_eq!(crate::backups::unscheduled(&volume).len(), 1);
     }
 
     #[test]

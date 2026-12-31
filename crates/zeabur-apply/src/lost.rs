@@ -10,9 +10,7 @@ use serde_json::Value;
 use zeabur_core::problem::{AppliedObject, FailedWrite, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest, Written};
 
-use crate::{Step, effect, tests, tests_hold, uid_in};
-
-const VERSION: &str = "/metadata/resourceVersion";
+use crate::{Step, VERSION, effect, tests, tests_hold, uid_in, version_in};
 
 /// What the object of a write says about it.
 enum Found {
@@ -74,10 +72,12 @@ async fn found(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Found, C
     let target = &request.target;
     // The same server-side apply again takes no more fields, and the same merge patch sets the same
     // values. One for a version of the object is refused once it is made.
-    if let WriteBody::Apply(body)
-    | WriteBody::ApplyAs { object: body, .. }
-    | WriteBody::MergePatch(body) = &request.body
-        && body.pointer(VERSION).is_none()
+    let version = version_in(&request.body);
+    if version.is_none()
+        && matches!(
+            request.body,
+            WriteBody::Apply(_) | WriteBody::ApplyAs { .. } | WriteBody::MergePatch(_)
+        )
     {
         return Ok(Found::NotMade);
     }
@@ -118,10 +118,7 @@ async fn found(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Found, C
                 Found::Unclear(written.uid)
             }
         }
-        WriteBody::MergePatch(body)
-        | WriteBody::Apply(body)
-        | WriteBody::ApplyAs { object: body, .. } => {
-            let version = body.pointer(VERSION).and_then(Value::as_str);
+        WriteBody::MergePatch(_) | WriteBody::Apply(_) | WriteBody::ApplyAs { .. } => {
             let uid = uid_in(&request.body);
             if version == meta.resource_version.as_deref()
                 && (uid.is_none() || uid == meta.uid.as_deref())

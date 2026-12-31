@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::PersistentVolume;
+use k8s_openapi::jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, from_value, json, to_value};
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
@@ -10,6 +11,7 @@ use zeabur_kube::DynamicObject;
 use zeabur_modules::changes::NoChange;
 use zeabur_modules::database_backups::{KeysSecret, Target, Time, current_target};
 use zeabur_modules::database_restore::{Point, Start, StoredBackup, copy};
+use zeabur_modules::database_standing::standing;
 use zeabur_modules::databases::{Database, DatabaseProvider, Objects, PROVIDERS, Shape};
 use zeabur_modules::{backups, cloudnative_pg, k8up, longhorn, network_policy, velero};
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
@@ -163,8 +165,10 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
         .map(|cluster| cloudnative_pg::database(namespace, cluster, &[], &scheduled, &runs))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.error)?;
-    databases.sort_by(|a, b| a.name.cmp(&b.name));
-    let mut findings = vec![
+    for database in &mut databases {
+        database.backups.standing = standing(database, None, Timestamp::UNIX_EPOCH);
+    }
+    let findings = [
         k8up::findings(
             namespace,
             &objects(input, "Schedule", "k8up.io")?,
@@ -178,14 +182,10 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
             &names,
         ),
     ];
-    findings.extend(databases.iter().map(|d| d.backup_findings(None)));
-    let databases: Vec<_> = databases.iter().map(Database::backup_target).collect();
-    let targets = backups::targets(namespace, &volumes(input)?, &databases);
-    Ok(backups::coverage(
-        k8s_openapi::jiff::Timestamp::UNIX_EPOCH,
-        &targets,
-        &findings,
-    ))
+    let mut coverage = backups::coverage(&backups::targets(namespace, &volumes(input)?), &findings);
+    coverage.extend(databases.into_iter().map(backups::Coverage::from));
+    coverage.sort_by(|a, b| a.target.cmp(&b.target));
+    Ok(coverage)
 }
 
 #[derive(Deserialize)]

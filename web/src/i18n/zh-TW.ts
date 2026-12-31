@@ -3596,6 +3596,7 @@ export const zhTW: Messages = {
   "backups.namespace": "專案內的所有物件",
   "backups.unscheduled": "沒有排程",
   "backups.none": "沒有備份",
+  "backups.off": "備份已關閉",
   "backups.unreadable": (names) => `讀不到${latinStart(names)}${names}。開啟物件查看詳細資訊。`,
   "backups.noRun": "尚未備份",
   "backups.seeComponents": "開啟元件",
@@ -4691,7 +4692,8 @@ export const zhTW: Messages = {
   "dbBackups.records": "備份紀錄",
   "dbBackups.showAll": (n) => `顯示全部 ${n} 筆`,
   "dbBackups.restoreFrom": (at) => `還原${latinStart(at)}${at} 的備份`,
-  "dbBackups.logFailedSince": (at) => `從 ${at} 起，資料庫的變更沒有送到存放位置`,
+  "dbBackups.logFailedSince": (at) =>
+    `從${latinStart(at)}${at}${latinEnd(at)}起，資料庫的變更沒有送到存放位置`,
   "dbBackups.logFailed": "資料庫的變更沒有送到存放位置",
   "dbBackups.runUnread": "讀不到這筆備份紀錄。重新整理頁面再試。",
   "dbBackups.earlier": "這份備份在之前的存放位置。",

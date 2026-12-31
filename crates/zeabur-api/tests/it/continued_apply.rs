@@ -342,6 +342,14 @@ mod tests {
         json!({"op": "scale", "workload": {"kind": "Deployment", "name": name}, "replicas": 3})
     }
 
+    fn then_last(change: &Value) -> Value {
+        json!([change, config_maps(&["last"])[0]])
+    }
+
+    fn web(s: &mut State) -> &mut Deployment {
+        &mut s.objects.get_mut("shop").unwrap().deployments[0]
+    }
+
     fn variables(service: &mut Deployment) -> &mut Vec<EnvVar> {
         let template = &mut service.spec.as_mut().unwrap().template;
         let container = &mut template.spec.as_mut().unwrap().containers[0];
@@ -358,43 +366,37 @@ mod tests {
             SendsAgain,
             Asks,
         }
-        let delete_flags = json!([
+        let delete_flags = then_last(&json!(
             {"op": "delete", "name": "flags",
-                "resource": {"group": "", "version": "v1", "resource": "configmaps"}},
-            config_maps(&["last"])[0]]);
-        let edit = json!([scale("web"), config_maps(&["last"])[0]]);
-        let add = json!([
+                "resource": {"group": "", "version": "v1", "resource": "configmaps"}}));
+        let edit = then_last(&scale("web"));
+        let add = then_last(&json!(
             {"op": "env", "workload": {"kind": "Deployment", "name": "web"},
-                "changes": [{"op": "set", "name": "MODE", "value": "maintenance"}]},
-            config_maps(&["last"])[0]]);
-        let removal = json!([
+                "changes": [{"op": "set", "name": "MODE", "value": "maintenance"}]}));
+        let removal = then_last(&json!(
             {"op": "env", "workload": {"kind": "Deployment", "name": "web"},
-                "changes": [{"op": "remove", "name": "OLD"}]},
-            config_maps(&["last"])[0]]);
+                "changes": [{"op": "remove", "name": "OLD"}]}));
         let create = config_maps(&["first", "last"]);
         let changed: fn(&mut State) = |s| {
-            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let web = web(s);
             web.spec.as_mut().unwrap().replicas = Some(7);
             web.metadata.generation = Some(9);
             web.metadata.resource_version = Some("99".to_owned());
         };
         let nothing: fn(&mut State) = |_| {};
         let first_variable_gone: fn(&mut State) = |s| {
-            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let web = web(s);
             variables(web).remove(0);
             web.metadata.generation = Some(9);
             web.metadata.resource_version = Some("99".to_owned());
         };
-        let command = json!([
+        let command = then_last(&json!(
             {"op": "startCommand", "workload": {"kind": "Deployment", "name": "web"},
-                "set": {"type": "shell", "line": "exec web"}},
-            config_maps(&["last"])[0]]);
-        let another_object: fn(&mut State) = |s| {
-            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
-            web.metadata.uid = Some("u-web-again".to_owned());
-        };
+                "set": {"type": "shell", "line": "exec web"}}));
+        let another_object: fn(&mut State) =
+            |s| web(s).metadata.uid = Some("u-web-again".to_owned());
         let another_container: fn(&mut State) = |s| {
-            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let web = web(s);
             let template = &mut web.spec.as_mut().unwrap().template;
             template.spec.as_mut().unwrap().containers[0].name = "sidecar".to_owned();
         };
@@ -418,7 +420,7 @@ mod tests {
             let what = format!("{name}, arrived: {arrived}, {then:?}");
             let cluster = with_flags();
             cluster.update(|s| {
-                let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+                let web = web(s);
                 *variables(web) = ["KEPT", "OLD"]
                     .map(|name| EnvVar {
                         name: name.to_owned(),

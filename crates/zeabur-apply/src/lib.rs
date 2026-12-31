@@ -181,6 +181,7 @@ pub fn yaml(object: &Value) -> Option<String> {
 
 /// Where an object has its uid.
 const UID: &str = "/metadata/uid";
+const VERSION: &str = "/metadata/resourceVersion";
 
 /// `body`, sent to the object with `uid` only. kube-apiserver takes the uid of an object as
 /// immutable, and creates none for an apply that names one [k8s-validate-meta] [k8s-apply-uid].
@@ -218,6 +219,22 @@ pub(crate) fn uid_in(body: &WriteBody) -> Option<&str> {
         WriteBody::Delete(preconditions) => preconditions.uid.as_deref(),
         WriteBody::Create(_) | WriteBody::CreateAs { .. } => None,
     }
+}
+
+/// The `resourceVersion` that a merge patch or an apply is for.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a plan write carries the raw object of any kind"
+)]
+pub(crate) fn version_in(body: &WriteBody) -> Option<&str> {
+    let (WriteBody::MergePatch(body)
+    | WriteBody::Apply(body)
+    | WriteBody::ApplyAs { object: body, .. }) = body
+    else {
+        return None;
+    };
+    body.pointer(VERSION).and_then(Value::as_str)
 }
 
 /// What `write` sends, in the dry run and in the apply. Every write of a plan maps to one request.
