@@ -104,7 +104,7 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 | `createImageService` | `{"pullSecret": "team"}` | `{"pull": {"type": "secret", "name": "team"}}` |
 | `createImageService` | `{"registry": {"server": …}}` | `{"pull": {"type": "login", "server": …}}` |
 
-`createImageService` 和 `buildOptions` 的变量也改用同样的 `valueFrom`，但只能读取 Secret。其他类型的 `probe` 使用 `tcpSocket`、`grpc` 或 `exec`。通过 `/api/v1/projects/<project>/images/inspect` 读取镜像时，也改填 `pull`。
+`createImageService` 和 `buildOptions` 的变量也改用同样的 `valueFrom`，但只能读取 Secret。`buildOptions` 的 `value` 现在会存入构建读取的 Secret `<build>-build-env`。其他类型的 `probe` 使用 `tcpSocket`、`grpc` 或 `exec`。通过 `/api/v1/projects/<project>/images/inspect` 读取镜像时，也改填 `pull`。
 
 每个变量都要填写 `value` 或 `valueFrom` 其中一个。需要空变量时，填写 `"value": ""`。这些变更中有填错或无法识别的字段时，会收到 `400`，`detail` 会写明是哪个字段。
 

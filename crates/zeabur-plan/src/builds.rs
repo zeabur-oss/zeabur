@@ -19,8 +19,9 @@
 //!   still use it.
 //! - **Build options** set the `Build`'s builder, directory and Dockerfile, and edit `spec.env`.
 //!   Zeabur Builder passes each variable to the build as a `BuildKit` secret, never as a build
-//!   argument, so a value does not stay in the image. A value from a Secret names the Secret and
-//!   the key.
+//!   argument, so a value does not stay in the image. The values are in a Secret,
+//!   `<build>-build-env`. A key goes when no `Build` reads it any more, and the Secret when no
+//!   `Build` reads it.
 //!
 //! [builder]: https://github.com/zeabur-oss/builder
 //! [keel]: https://keel.sh/docs/#policies
@@ -182,7 +183,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan reads each object as the cluster has it"
     )]
-    fn served_build(&self, name: &str) -> Result<&Value, PlanError> {
+    pub(crate) fn served_build(&self, name: &str) -> Result<&Value, PlanError> {
         let resource = builds();
         self.input
             .reads
@@ -424,7 +425,11 @@ impl Planner<'_> {
         Ok(true)
     }
 
-    pub(crate) fn build_options(&mut self, change: &BuildOptionsChange) -> Result<(), PlanError> {
+    pub(crate) fn build_options(
+        &mut self,
+        change: &BuildOptionsChange,
+        order: usize,
+    ) -> Result<(), PlanError> {
         if change.context_dir.is_none()
             && change.dockerfile.is_none()
             && change.env.is_empty()
@@ -463,9 +468,7 @@ impl Planner<'_> {
                 self.build_path_field(index, field, value.trim())?;
             }
         }
-        for edit in &change.env {
-            self.build_env(index, &change.build, edit)?;
-        }
+        let wrote_secret = self.edit_build_env(index, &change.build, &change.env, order)?;
         if let Some(method) = change.method {
             self.build_method(index, method)?;
         }
@@ -476,7 +479,7 @@ impl Planner<'_> {
                 format!("A Build takes at most {MAX_ENV} build variables."),
             ));
         }
-        if *self.current(index) == before {
+        if !wrote_secret && *self.current(index) == before {
             return Err(error(
                 ErrorKind::Unchanged,
                 "unchanged",
@@ -535,6 +538,9 @@ impl Planner<'_> {
         let named = |entry: &str| test(&format!("{entry}/name"), json!(edit.name()));
         let operations = match (edit, existing) {
             (EnvEdit::Set(set), Some(at)) => {
+                if env.get(at) == Some(&build_variable(set)) {
+                    return Ok(());
+                }
                 let entry = format!("/spec/env/{at}");
                 vec![
                     named(&entry),

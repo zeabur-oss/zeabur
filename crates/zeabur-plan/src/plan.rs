@@ -401,6 +401,8 @@ pub(crate) struct Planner<'a> {
     /// Working routes whose only edits so far remove hostnames.
     pub(crate) host_removals: BTreeSet<usize>,
     pub(crate) restarts: BTreeSet<WorkloadRef>,
+    /// The variables that changed, by `Build`.
+    pub(crate) build_env: BTreeMap<String, crate::built_service::BuildEnv>,
     pub(crate) impact: BTreeSet<WorkloadRef>,
     pub(crate) warnings: Vec<Warning>,
     /// The objects `create` changes make and `edit` changes write, with the index of their change.
@@ -661,7 +663,10 @@ fn plan_of(
                 })?;
         }
     }
-    planner.finish()
+    planner.write_build_env()?;
+    let mut plan = planner.finish()?;
+    crate::built_service::secrets_beside_builds(&mut plan.objects);
+    Ok(plan)
 }
 
 impl<'a> Planner<'a> {
@@ -675,6 +680,7 @@ impl<'a> Planner<'a> {
             objects: Vec::new(),
             host_removals: BTreeSet::new(),
             restarts: BTreeSet::new(),
+            build_env: BTreeMap::new(),
             impact: BTreeSet::new(),
             warnings: Vec::new(),
             made_by: Vec::new(),
@@ -811,7 +817,7 @@ impl<'a> Planner<'a> {
                 cache_policy,
             } => self.rebuild(build, *cache_policy),
             Change::Upload { build } => self.upload(build),
-            Change::BuildOptions(change) => self.build_options(change),
+            Change::BuildOptions(change) => self.build_options(change, index),
             Change::AutoUpdate { workload, update } => self.auto_update(workload, update),
             Change::SetServiceDisplayName {
                 workload,
