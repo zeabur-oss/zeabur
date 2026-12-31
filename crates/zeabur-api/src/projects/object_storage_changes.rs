@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::kernel::s3::is_bucket_name;
-use zeabur_modules::changes::created;
+use zeabur_modules::changes::{created, edit_spec};
 use zeabur_modules::databases::check_storage;
 use zeabur_modules::merge_patch::{diff, object, spec_of};
 use zeabur_modules::seaweedfs::{self, writes};
@@ -222,21 +222,6 @@ async fn edit_store(
         &object(&after).map_err(|e| unwritten(read.kind, &e))?,
         &object(&before).map_err(|e| unwritten(read.kind, &e))?,
     );
-    if patch.is_empty() {
-        return Ok(Json(Draft::of(Vec::new())));
-    }
-    let yaml = serde_json::to_string(&serde_json::json!({
-        "apiVersion": format!("{}/{}", read.group, read.version),
-        "kind": read.kind,
-        "metadata": {"name": store},
-        "spec": patch,
-    }))
-    .map_err(|e| unwritten(read.kind, &e))?;
-    Ok(Json(Draft::of(vec![Change::Edit {
-        resource: resource(read.resource),
-        name: store.to_owned(),
-        yaml,
-        base: None,
-        spec_only: true,
-    }])))
+    let edit = edit_spec(resource(read.resource), read.kind, store, patch)?;
+    Ok(Json(Draft::of(edit.into_iter().collect())))
 }

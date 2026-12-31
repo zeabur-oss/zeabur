@@ -433,8 +433,7 @@ async fn compute_any(
     request: &PlanRequest,
     now: &str,
     settings: &Settings,
-    catalog: &zeabur_catalog::Catalog,
-    candidate: Option<&release_store::Candidate>,
+    upgrade: Option<templates::Render>,
 ) -> Result<Plan, ApiError> {
     let (cluster, project) = (objects.cluster, objects.project);
     made::refuse_unknown_roots(request)?;
@@ -461,15 +460,7 @@ async fn compute_any(
             compute_namespace(cluster, project, request, now, creating).await
         }
         PlanClass::UpgradeTemplate => {
-            template_upgrade::compute(
-                cluster,
-                catalog,
-                settings.domains.cluster_issuer.as_deref(),
-                project,
-                request,
-                candidate,
-            )
-            .await
+            template_upgrade::compute(cluster, project, request, upgrade).await
         }
         PlanClass::Objects => compute(objects, request, now, settings).await,
     }?;
@@ -502,19 +493,22 @@ pub(crate) async fn plan(
     Ok(Json(response))
 }
 
-/// `request` with its imports opened, once what its forms name is known to exist.
+/// `request` with its imports opened and the renders of its templates, once what its forms name is
+/// known to exist.
 async fn checked(
     state: &AppState,
     cluster: &dyn Cluster,
     catalog: &zeabur_catalog::Catalog,
     project: &str,
     request: PlanRequest,
-) -> Result<PlanRequest, ApiError> {
+) -> Result<(PlanRequest, templates::Renders), ApiError> {
     let wait_image = &state.settings.terminal.debug_image;
-    let request = super::compose::open(cluster, catalog, project, wait_image, request).await?;
-    templates::check_forms(catalog, &request)?;
+    let (request, renders) =
+        super::compose::open(cluster, catalog, project, wait_image, request).await?;
     s3_destinations::check_copies(cluster, &request).await?;
-    Ok(request)
+    let issuer = state.settings.domains.cluster_issuer.as_deref();
+    let renders = templates::render_all(catalog, project, issuer, &request, renders)?;
+    Ok((request, renders))
 }
 
 async fn build_plan(
@@ -537,26 +531,15 @@ async fn build_plan(
         zeabur: &state.own,
     };
     let catalog = crate::cluster::catalog::current(state).await.templates;
-    let request = checked(state, cluster.as_ref(), &catalog, project, request).await?;
-    let candidate = release_store::prepare(
-        cluster.as_ref(),
-        &catalog,
-        project,
-        state.settings.domains.cluster_issuer.as_deref(),
-        &request,
-    )
-    .await?;
+    let (request, mut renders) =
+        checked(state, cluster.as_ref(), &catalog, project, request).await?;
+    let record = release_store::prepare(cluster.as_ref(), project, &request, &mut renders).await?;
     let templates::Opened {
         request: opened,
         mut ownership,
         placements,
-    } = templates::open_release(
-        &catalog,
-        project,
-        state.settings.domains.cluster_issuer.as_deref(),
-        request.clone(),
-        candidate.as_ref(),
-    )?;
+        upgrade,
+    } = templates::open(project, request.clone(), renders)?;
     let opened = with_plurals(cluster.as_ref(), opened).await?;
     let placed = if placements.is_empty() {
         Vec::new()
@@ -570,8 +553,7 @@ async fn build_plan(
         &opened,
         &made_at,
         &state.settings,
-        &catalog,
-        candidate.as_ref(),
+        upgrade,
     )
     .await?;
     // The other plans, such as a project's deletion, name the rights the person misses and show the
@@ -604,14 +586,12 @@ async fn build_plan(
     let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
     plan.warnings.extend(unproven);
     let risk = risk::weigh_plan(&opened.changes, &plan.objects, &preview);
-    let gaps = if creations::from_yaml(&opened) {
+    let gaps = if creations::may_lose_data(&request) {
         creations::gaps(project, &plan)
     } else {
         Vec::new()
     };
-    if let Some(candidate) = candidate {
-        plan.objects.splice(0..0, candidate.record);
-    }
+    plan.objects.splice(0..0, record);
     secrets::hide_edits(&mut plan, &request)?;
     Ok(PlanResponse {
         plan,

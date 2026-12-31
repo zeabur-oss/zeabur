@@ -211,7 +211,6 @@ mod tests {
     use zeabur_catalog::Catalog;
     use zeabur_plan::{Change, PlanRequest, TemplateChange};
 
-    use super::super::open;
     use super::*;
     use crate::error::ApiError;
 
@@ -220,13 +219,17 @@ mod tests {
     }
 
     fn opened(inputs: &[(&str, &str)]) -> Result<Vec<Change>, ApiError> {
+        let catalog = catalog();
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
                 record_release: false,
                 display_name: None,
                 edits: BTreeMap::new(),
                 template: "seaweedfs".to_owned(),
-                revision: String::new(),
+                revision: catalog
+                    .template(TEMPLATE)
+                    .map_err(|e| problem(&e, 0, TEMPLATE))?
+                    .revision,
                 domain: None,
                 inputs: inputs
                     .iter()
@@ -234,7 +237,7 @@ mod tests {
                     .collect(),
             })],
         };
-        open(&catalog(), "shop", None, request).map(|o| o.request.changes)
+        super::super::tests::opened(&catalog, request).map(|o| o.request.changes)
     }
 
     #[test]
@@ -248,15 +251,11 @@ mod tests {
         let mut names = Vec::new();
         for change in changes {
             let Change::Create {
-                object,
-                yaml,
-                generate,
-                ..
+                object, generate, ..
             } = change
             else {
                 panic!()
             };
-            let object: Value = yaml.map_or(object, |yaml| serde_saphyr::from_str(&yaml).unwrap());
             let meta = &object["metadata"];
             assert_eq!(meta["labels"][LABEL_OBJECT_STORAGE], "media");
             assert_eq!(meta["labels"][INSTANCE_LABEL], "media");

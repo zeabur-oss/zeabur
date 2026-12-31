@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::Deserialize as _;
 use zeabur_catalog::templates::{InputScalar, InputValue, TemplateInput};
 use zeabur_catalog::{Catalog, Template};
 use zeabur_core::problem::{Kind, Problem};
@@ -20,7 +21,7 @@ use zeabur_plan::compose::{
 use zeabur_plan::{Change, HostPort, NewObjectStorage, ServiceVariable};
 
 use crate::error::ApiError;
-use crate::projects::templates::{self, template_change};
+use crate::projects::templates::{self, Render, template_change};
 
 /// The value of a template's input `updates` that keeps the operator from updating the database.
 const NO_UPDATES: &str = "disabled";
@@ -37,6 +38,8 @@ pub(super) struct Maker<'a> {
 pub(super) struct Made {
     /// The change that creates it.
     pub(super) change: Change,
+    /// What its template renders.
+    pub(super) render: Render,
     /// What it is, for the form.
     pub(super) summary: ManagedService,
     /// Where services reach it.
@@ -113,7 +116,7 @@ impl Maker<'_> {
         if input(&template, "updates").is_some() {
             inputs.insert("updates".to_owned(), NO_UPDATES.to_owned());
         }
-        let (rendered, _) = templates::render(
+        let render = templates::render(
             self.catalog,
             &template,
             self.project,
@@ -122,9 +125,10 @@ impl Maker<'_> {
             &inputs,
             0,
         )?;
-        let database = rendered
+        let database = render
+            .rendered
             .objects
-            .into_iter()
+            .iter()
             .find_map(|object| {
                 let object = dynamic(object)?;
                 let types = object.types.as_ref()?;
@@ -141,6 +145,7 @@ impl Maker<'_> {
                 version: (!own).then_some(version),
             },
             change: template_change(&template, inputs),
+            render,
             target: Target {
                 counterpart,
                 connection: database.connection,
@@ -162,7 +167,7 @@ impl Maker<'_> {
             storage_class: None,
             buckets: buckets(conversion, service),
         };
-        let (rendered, _) = templates::render(
+        let render = templates::render(
             self.catalog,
             &template,
             self.project,
@@ -174,10 +179,11 @@ impl Maker<'_> {
         let user = writes::store_user(&form.name);
         let credentials = serde_json::to_value(&user.credentials)
             .ok()
-            .and_then(dynamic);
-        let connection = rendered
+            .and_then(|credentials| dynamic(&credentials));
+        let connection = render
+            .rendered
             .objects
-            .into_iter()
+            .iter()
             .filter_map(dynamic)
             .find(|o| {
                 o.types
@@ -205,6 +211,7 @@ impl Maker<'_> {
                 version: (!own).then_some(version),
             },
             change: Change::CreateObjectStorage(form),
+            render,
             target: Target {
                 counterpart: Counterpart::ObjectStorage,
                 app: AppUser {
@@ -223,8 +230,8 @@ impl Maker<'_> {
     clippy::disallowed_types,
     reason = "reads a rendered object as its operator's module does"
 )]
-fn dynamic(object: serde_json::Value) -> Option<zeabur_kube::DynamicObject> {
-    serde_json::from_value(object).ok()
+fn dynamic(object: &serde_json::Value) -> Option<zeabur_kube::DynamicObject> {
+    zeabur_kube::DynamicObject::deserialize(object).ok()
 }
 
 fn unusable(template: &Template) -> ApiError {

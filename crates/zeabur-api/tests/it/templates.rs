@@ -104,6 +104,30 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_recorded_deploy_that_does_not_render_names_its_own_change() {
+        let app = TestApi::new(&cluster()).with_settings(settings()).router();
+        let mut deploy = recording().pointer("/changes/0").unwrap().clone();
+        deploy["domain"] = Value::Null;
+        let request = json!({"changes": [
+            {"op": "create", "yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: login}"},
+            deploy
+        ]});
+        let (_, problem) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(problem["at"], json!({"change": 1, "field": "domain"}));
+    }
+
+    #[tokio::test]
+    async fn a_template_that_keeps_no_data_says_so_before_it_is_deployed() {
+        let app = TestApi::new(&cluster()).with_settings(settings()).router();
+        let request = json!({"changes": [{"op": "template", "template": "rabbitmq",
+            "revision": revision("rabbitmq"), "domain": "mq.example.com"}]});
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(planned["gaps"][0]["subject"]["name"], "rabbitmq");
+    }
+
+    #[tokio::test]
     async fn release_install_upgrade_and_rollback_keep_patches_and_generated_credentials() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);

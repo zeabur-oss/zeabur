@@ -37,12 +37,15 @@ pub(super) fn creates(request: &PlanRequest) -> bool {
     })
 }
 
-/// Whether `request` creates an object from a person's YAML.
-pub(super) fn from_yaml(request: &PlanRequest) -> bool {
-    request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::Create { yaml: Some(_), .. }))
+/// Whether `request` creates objects from a template or a person's YAML, either of which may make
+/// a database without a disk.
+pub(super) fn may_lose_data(request: &PlanRequest) -> bool {
+    request.changes.iter().any(|c| {
+        matches!(
+            c,
+            Change::Create { yaml: Some(_), .. } | Change::Template(_) | Change::PageServer(_)
+        )
+    })
 }
 
 /// Maintenance on an Ingress needs Traefik, though it reads no middleware first.

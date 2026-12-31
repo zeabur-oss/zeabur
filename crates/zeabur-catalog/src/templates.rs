@@ -726,14 +726,34 @@ impl Catalog {
         self.find(id)?.read(id)
     }
 
-    /// What the template `id` renders for `options`.
+    /// What `template` renders for `options`.
     ///
     /// # Errors
     ///
     /// When the catalogue does not have the template, when `options` fail the catalogue's
     /// checks, or when the template does not read.
-    pub fn render(&self, id: &str, options: &RenderOptions<'_>) -> Result<Rendered, RenderError> {
-        render_source(id, self.find(id)?, options)
+    pub fn render(
+        &self,
+        template: &Template,
+        options: &RenderOptions<'_>,
+    ) -> Result<Rendered, RenderError> {
+        let source = self.find(&template.id)?;
+        let file = &source
+            .file
+            .as_ref()
+            .map_err(|detail| RenderError::Broken {
+                template: template.id.clone(),
+                detail: detail.clone(),
+            })?
+            .template;
+        let values = values(&file.inputs, options.inputs)?;
+        render_values(
+            template,
+            file,
+            &source.manifests,
+            options.namespace,
+            &values,
+        )
     }
 
     /// What deploying `id` writes, as the web interface sends it: a Secret with fresh random
@@ -749,8 +769,8 @@ impl Catalog {
         reason = "templates render objects of any kind"
     )]
     pub fn export(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
-        let rendered = self.render(id, options)?;
         let template = self.template(id)?;
+        let rendered = self.render(&template, options)?;
         let mut secrets = generated_secrets(id, &rendered, options.namespace)?;
         secrets.extend(rendered.objects);
         let annotations = template.annotations(options.inputs);
@@ -1066,31 +1086,6 @@ fn generated_secrets(
         .collect()
 }
 
-/// What the template `id` read from `source` renders for `options`.
-fn render_source(
-    id: &str,
-    source: &Source,
-    options: &RenderOptions<'_>,
-) -> Result<Rendered, RenderError> {
-    let template = source.read(id)?;
-    let file = &source
-        .file
-        .as_ref()
-        .map_err(|detail| RenderError::Broken {
-            template: id.to_owned(),
-            detail: detail.clone(),
-        })?
-        .template;
-    let values = values(&file.inputs, options.inputs)?;
-    render_values(
-        &template,
-        file,
-        &source.manifests,
-        options.namespace,
-        &values,
-    )
-}
-
 /// The given values that are not empty, each read by its input's schema.
 fn values(
     inputs: &[Input],
@@ -1197,7 +1192,10 @@ mod tests {
     }
 
     fn render(id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
-        catalog().render(id, options).map(|r| r.objects)
+        let catalog = catalog();
+        catalog
+            .render(&catalog.template(id)?, options)
+            .map(|r| r.objects)
     }
 
     #[test]
@@ -1668,14 +1666,14 @@ mod tests {
             namespace: "shop",
             inputs: &inputs,
         };
-        assert_eq!(
-            render_source("miniflux", &fetched, &options)
-                .unwrap()
-                .objects,
-            render_source("miniflux", &written, &options)
-                .unwrap()
-                .objects
-        );
+        let [fetched, written] = [fetched, written].map(|source| {
+            let catalog = Catalog {
+                sources: BTreeMap::from([("miniflux".to_owned(), source)]),
+            };
+            let template = catalog.template("miniflux").unwrap();
+            catalog.render(&template, &options).unwrap().objects
+        });
+        assert_eq!(fetched, written);
     }
 
     #[test]
@@ -1830,7 +1828,9 @@ mod tests {
                 namespace: "shop",
                 inputs: &inputs,
             };
-            catalog().render("dragonfly", &options).unwrap()
+            let catalog = catalog();
+            let template = catalog.template("dragonfly").unwrap();
+            catalog.render(&template, &options).unwrap()
         };
         let named = render(&[("name", "cache")]);
         assert_eq!(named.secrets.keys().collect::<Vec<_>>(), ["cache-auth"]);
