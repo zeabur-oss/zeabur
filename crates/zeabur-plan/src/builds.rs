@@ -182,7 +182,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan reads each object as the cluster has it"
     )]
-    fn served_build(&self, name: &str) -> Result<&Value, PlanError> {
+    pub(crate) fn served_build(&self, name: &str) -> Result<&Value, PlanError> {
         let resource = builds();
         self.input
             .reads

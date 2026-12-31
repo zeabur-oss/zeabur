@@ -7,6 +7,7 @@
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::slice;
 
     use axum::Router;
     use axum::http::StatusCode;
@@ -557,10 +558,19 @@ mod tests {
     }
 
     async fn plan_options(cluster: &MemoryCluster, options: &Value) -> (StatusCode, Value) {
-        let mut change = json!({"op": "buildOptions", "build": "site"});
-        let fields = change.as_object_mut().unwrap();
-        fields.extend(options.as_object().unwrap().clone());
-        let request = json!({"changes": [change]});
+        plan_all_options(cluster, slice::from_ref(options)).await
+    }
+
+    /// Plans one `buildOptions` change of the Build `site` for each of `options`.
+    async fn plan_all_options(cluster: &MemoryCluster, options: &[Value]) -> (StatusCode, Value) {
+        let change = |options: &Value| {
+            let mut change = json!({"op": "buildOptions", "build": "site"});
+            let fields = change.as_object_mut().unwrap();
+            fields.extend(options.as_object().unwrap().clone());
+            change
+        };
+        let changes: Vec<Value> = options.iter().map(change).collect();
+        let request = json!({"changes": changes});
         let path = "/api/v1/projects/shop/plan";
         send(&git_app(cluster), "POST", path, Some(&request)).await
     }
@@ -671,6 +681,108 @@ mod tests {
             assert_eq!(planned["risk"]["reasons"], reasons, "{case}");
             assert!(!planned.to_string().contains("0ld-value"), "{case}");
         }
+    }
+
+    /// Several changes of one Build write what one change with all their edits writes.
+    #[tokio::test]
+    async fn several_build_options_write_each_object_once() {
+        let env = |edits: Value| json!({"env": edits});
+        let new = "patch Secret/site-build-env add /stringData";
+        let cases = [
+            (
+                "two variables, no Secret yet",
+                false,
+                json!([]),
+                [json!([set("C")]), json!([set("D")])],
+                vec![
+                    "patch Build/site add /spec/env, add /spec/env/-",
+                    "create Secret/site-build-env C, D",
+                ],
+                json!({"C": "n3w", "D": "n3w"}),
+            ),
+            (
+                "one set and removed, no Secret yet",
+                false,
+                json!([]),
+                [json!([set("C")]), json!([remove("C")])],
+                vec!["patch Build/site add /spec/env, remove /spec/env/0"],
+                Value::Null,
+            ),
+            (
+                "two variables",
+                true,
+                own(&["A"]),
+                [json!([set("C")]), json!([set("D")])],
+                vec!["patch Build/site add /spec/env/-, add /spec/env/-", new],
+                json!({"C": "n3w", "D": "n3w"}),
+            ),
+            (
+                "one set and removed",
+                true,
+                own(&["A"]),
+                [json!([set("C")]), json!([remove("C")])],
+                vec!["patch Build/site add /spec/env/-, remove /spec/env/1"],
+                Value::Null,
+            ),
+            (
+                "one set, then all removed",
+                true,
+                own(&["A"]),
+                [json!([set("C")]), json!([remove("A"), remove("C")])],
+                vec![
+                    "patch Build/site add /spec/env/-, remove /spec/env/0, remove /spec/env/0",
+                    "delete Secret/site-build-env",
+                ],
+                Value::Null,
+            ),
+            (
+                "the last one removed, then another set",
+                true,
+                own(&["A"]),
+                [json!([remove("A")]), json!([set("C")])],
+                vec![
+                    "patch Build/site remove /spec/env/0, add /spec/env",
+                    "patch Secret/site-build-env add /stringData, remove /data/A",
+                ],
+                json!({"C": "n3w"}),
+            ),
+        ];
+        for (case, exists, variables, edits, writes, values) in cases {
+            let cluster = with_variables(variables, json!([]), "site");
+            if !exists {
+                cluster.update(|s| {
+                    s.objects.get_mut("shop").unwrap().secrets.clear();
+                    s.secret_values.remove("shop/site-build-env");
+                });
+            }
+            let (status, planned) = plan_all_options(&cluster, &edits.map(env)).await;
+            assert_eq!(status, StatusCode::OK, "{case}: {planned}");
+            assert_eq!(outline(&planned), writes, "{case}");
+            let secret = &planned["objects"][1]["write"];
+            let operations = secret["operations"].as_array().into_iter().flatten();
+            let patched = operations
+                .filter(|o| o["path"] == "/stringData")
+                .map(|o| &o["value"]);
+            let created = Some(&secret["body"]["stringData"]);
+            let written = patched.chain(created).next().unwrap();
+            assert_eq!(*written, values, "{case}");
+        }
+    }
+
+    /// A build that starts in the same plan finds its variables in the Secret.
+    #[tokio::test]
+    async fn the_secret_of_a_build_is_written_before_a_build_starts() {
+        let cluster = with_variables(json!([]), json!([]), "site");
+        let request = json!({"changes": [
+            {"op": "buildOptions", "build": "site", "env": [set("C")]},
+            {"op": "rebuild", "build": "site"},
+        ]});
+        let path = "/api/v1/projects/shop/plan";
+        let (status, planned) = send(&git_app(&cluster), "POST", path, Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let objects = planned["objects"].as_array().unwrap().iter();
+        let kinds: Vec<&Value> = objects.map(|o| &o["target"]["kind"]).collect();
+        assert_eq!(kinds, ["Build", "Secret", "BuildRun"]);
     }
 
     /// Without the right to list Secrets, what does not touch the Build's Secret still plans, and

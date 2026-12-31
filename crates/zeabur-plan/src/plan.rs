@@ -404,6 +404,8 @@ pub(crate) struct Planner<'a> {
     /// Working routes whose only edits so far remove hostnames.
     pub(crate) host_removals: BTreeSet<usize>,
     pub(crate) restarts: BTreeSet<WorkloadRef>,
+    /// The variables that changed, by `Build`.
+    pub(crate) build_env: BTreeMap<String, crate::built_service::BuildEnv>,
     pub(crate) impact: BTreeSet<WorkloadRef>,
     pub(crate) warnings: Vec<Warning>,
     /// The objects `create` changes make and `edit` changes write, with the index of their change.
@@ -663,6 +665,7 @@ fn plan_of(
         objects: Vec::new(),
         host_removals: BTreeSet::new(),
         restarts: BTreeSet::new(),
+        build_env: BTreeMap::new(),
         impact: BTreeSet::new(),
         warnings: Vec::new(),
         made_by: Vec::new(),
@@ -707,10 +710,12 @@ fn plan_of(
                 })?;
         }
     }
+    planner.write_build_env()?;
     if !gone.is_empty() || !made.is_empty() {
         planner.delete_left(&gone)?;
     }
     let mut plan = planner.finish()?;
+    crate::built_service::secrets_beside_builds(&mut plan.objects);
     crate::resume::leave_out_deleted(&mut plan, resume);
     Ok(plan)
 }

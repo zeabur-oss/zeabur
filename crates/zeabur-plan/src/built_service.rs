@@ -44,7 +44,8 @@ use zeabur_model::{PodSecurityLevel, StartCommand, WorkloadKind, WorkloadRef};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds};
 use crate::change::{
-    BuildMethod, CachePolicy, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update,
+    BuildMethod, CachePolicy, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, PlannedObject,
+    Update,
 };
 use crate::checks::ResourceRef;
 use crate::image_service::{
@@ -436,6 +437,25 @@ fn build_read(object: &Value) -> Result<BuildRead, PlanError> {
         .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
 }
 
+/// Puts the Secret of a `Build`'s variables right after the `Build`, before a build starts.
+pub(crate) fn secrets_beside_builds(objects: &mut Vec<PlannedObject>) {
+    let builds = objects.iter().filter(|o| o.target.kind == "Build");
+    let names: Vec<String> = builds.map(|o| o.target.name.clone()).collect();
+    for name in names {
+        let secret = variables_name(&name);
+        let at = |kind: &str, name: &str| {
+            let mut targets = objects.iter().map(|o| &o.target);
+            targets.position(|t| t.kind == kind && t.name == name)
+        };
+        if let (Some(build), Some(from)) = (at("Build", &name), at("Secret", &secret))
+            && from > build
+        {
+            let secret = objects.remove(from);
+            objects.insert(build.saturating_add(1), secret);
+        }
+    }
+}
+
 /// The image of the newest successful run.
 fn newest_image(status: &BuildStatus) -> Option<&str> {
     status.last_successful_run.as_ref()?.image.as_deref()
@@ -463,6 +483,14 @@ fn sources(
         }),
     )
     .resolve(workload)
+}
+
+/// The values the changes so far set for the variables of a `Build`, by key, and the last of these
+/// changes.
+#[derive(Default)]
+pub(crate) struct BuildEnv {
+    change: usize,
+    values: BTreeMap<String, String>,
 }
 
 /// The code of a plan that needs the project's Secrets, which could not be listed.
@@ -1067,8 +1095,7 @@ impl<'a> Planner<'a> {
     }
 
     /// Edits `spec.env` of the `Build` `name`, whose working copy is at `at`. Values go in its
-    /// Secret. A key the `Build` read goes when no `Build` reads it any more, and the Secret when
-    /// no `Build` reads it. Returns whether it sets a value.
+    /// Secret, which [`Self::write_build_env`] plans once. Returns whether it sets a value.
     pub(crate) fn edit_build_env(
         &mut self,
         at: usize,
@@ -1080,8 +1107,7 @@ impl<'a> Planner<'a> {
             return Ok(false);
         }
         let secret = variables_name(name);
-        let before = build_read(self.current(at))?;
-        let mut values = Vec::new();
+        let mut values = BTreeMap::new();
         for edit in edits {
             if let EnvEdit::Set(EnvSet {
                 name: key,
@@ -1090,14 +1116,45 @@ impl<'a> Planner<'a> {
             {
                 let from = EnvSource::ValueFrom(SecretValueFrom::new(&secret, key));
                 self.build_env(at, name, &EnvEdit::set(key, from))?;
-                values.push(NameValue {
-                    name: key.clone(),
-                    value: value.clone(),
-                });
+                values.insert(key.clone(), value.clone());
             } else {
                 self.build_env(at, name, edit)?;
             }
         }
+        let sets = !values.is_empty();
+        let planned = self.build_env.entry(name.to_owned()).or_default();
+        planned.change = index;
+        planned.values.extend(values);
+        Ok(sets)
+    }
+
+    /// Plans the Secret of each `Build` whose variables changed, after all changes. A key the
+    /// `Build` read goes when no `Build` reads it any more, and the Secret when no `Build` reads
+    /// it.
+    pub(crate) fn write_build_env(&mut self) -> Result<(), PlanError> {
+        for (name, planned) in std::mem::take(&mut self.build_env) {
+            let index = planned.change;
+            self.write_build_secret(&name, planned)
+                .map_err(|e| PlanError {
+                    change: Some(index),
+                    ..e
+                })?;
+        }
+        Ok(())
+    }
+
+    fn write_build_secret(&mut self, name: &str, planned: BuildEnv) -> Result<(), PlanError> {
+        let secret = variables_name(name);
+        let before = build_read(self.served_build(name)?)?;
+        let at = self.build(name)?;
+        let after = build_read(self.current(at))?;
+        let kept: BTreeSet<_> = after.variable_keys(&secret).collect();
+        let values: Vec<NameValue> = planned
+            .values
+            .into_iter()
+            .filter(|(key, _)| kept.contains(key))
+            .map(|(name, value)| NameValue { name, value })
+            .collect();
         let builds = self.builds_read()?;
         let read: BTreeSet<_> = builds
             .iter()
@@ -1109,11 +1166,11 @@ impl<'a> Planner<'a> {
             .collect();
         let reads = before.reads(&secret);
         if builds.iter().any(|(_, b)| b.reads(&secret)) {
-            self.build_variables(name, &values, &unread, reads, index)?;
+            self.build_variables(name, &values, &unread, reads, planned.change)?;
         } else if !unread.is_empty() && self.has_variables(name, reads)? {
             self.delete(&secrets(), &secret, None)?;
         }
-        Ok(!values.is_empty())
+        Ok(())
     }
 
     /// Whether the Secret of the variables of the `Build` `name` exists. One the `Build` does not
