@@ -19,6 +19,7 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::api::apps::v1::StatefulSetOrdinals;
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::{DynamicObject, ListParams};
@@ -180,6 +181,8 @@ struct RawWorkloadSpec {
     replicas: Option<u64>,
     #[serde(default)]
     volume_claim_templates: Vec<RawClaimTemplate>,
+    #[serde(default)]
+    ordinals: Option<StatefulSetOrdinals>,
 }
 
 #[derive(Deserialize)]
@@ -386,6 +389,10 @@ pub(crate) fn cluster_workload(
             .into_iter()
             .filter_map(|claim| claim.metadata.name)
             .collect(),
+        first_ordinal: spec
+            .ordinals
+            .and_then(|o| o.start?.try_into().ok())
+            .unwrap_or_default(),
         replicas: spec.replicas.unwrap_or_default(),
     }
 }

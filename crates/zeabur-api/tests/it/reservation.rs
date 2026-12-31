@@ -438,12 +438,13 @@ mod tests {
 
     /// A stopped service and a task between its runs have no pod on the node, and start again only
     /// where their disk is. The third replica of `cache` is gone, so its disk holds nothing back.
+    /// The replicas of `queue` start at 5, so it does not use a disk numbered 0.
     #[tokio::test]
     async fn a_service_left_out_that_does_not_run_now_is_named_too() {
-        let set = |name: &str, replicas: u32| {
+        let set = |name: &str, first: u32, replicas: u32| {
             read(json!({
                 "metadata": {"name": name, "namespace": "shop"},
-                "spec": {"replicas": replicas, "serviceName": name,
+                "spec": {"replicas": replicas, "serviceName": name, "ordinals": {"start": first},
                          "selector": {"matchLabels": {"app": name}},
                          "template": {"spec": {"containers": []}},
                          "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}
@@ -451,7 +452,7 @@ mod tests {
         };
         let cluster = cluster_with(|shop| {
             shop.stateful_sets
-                .extend([set("files", 0), set("cache", 1)]);
+                .extend([set("files", 5, 0), set("cache", 0, 1), set("queue", 5, 1)]);
             shop.cron_jobs.push(read(json!({
                 "metadata": {"name": "nightly", "namespace": "shop", "uid": "c"},
                 "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template": {"spec": {
@@ -461,7 +462,7 @@ mod tests {
             })));
         });
         let here = json!({"key": "kubernetes.io/hostname", "operator": "In", "values": ["vps-3"]});
-        for claim in ["data-files-0", "data-cache-2", "dumps"] {
+        for claim in ["data-files-5", "data-cache-2", "data-queue-0", "dumps"] {
             add_disk(&cluster, claim, &here);
         }
         let app = app(&cluster);

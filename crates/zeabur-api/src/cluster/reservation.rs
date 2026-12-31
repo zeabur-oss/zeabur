@@ -19,6 +19,7 @@
 //! Everything is read and written as the person.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::slice;
 
 use axum::extract::State;
@@ -261,19 +262,21 @@ struct Disks {
     claims: Vec<String>,
     /// A StatefulSet's claim templates.
     templates: Vec<String>,
-    replicas: u64,
+    /// The numbers of its replicas.
+    ordinals: Range<u64>,
 }
 
 impl Disks {
     fn of(service: NodeWorkload, workload: &mut ClusterWorkload) -> Option<Self> {
         let claims = std::mem::take(&mut workload.claims);
         let templates = std::mem::take(&mut workload.claim_templates);
+        let first = workload.first_ordinal;
         (!claims.is_empty() || !templates.is_empty()).then(|| Self {
             service,
             workload: workload.name.clone(),
             claims,
             templates,
-            replicas: workload.replicas,
+            ordinals: first..first.saturating_add(workload.replicas.max(1)),
         })
     }
 
@@ -282,7 +285,7 @@ impl Disks {
     fn has(&self, claim: &str) -> bool {
         let replica = || claim.rsplit_once('-')?.1.parse::<u64>().ok();
         self.claims.iter().any(|name| name == claim)
-            || (replica().is_some_and(|ordinal| ordinal < self.replicas.max(1))
+            || (replica().is_some_and(|ordinal| self.ordinals.contains(&ordinal))
                 && self
                     .templates
                     .iter()
