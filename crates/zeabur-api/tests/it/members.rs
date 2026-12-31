@@ -1275,6 +1275,8 @@ pub(crate) mod tests {
                 serde_json::from_value(body["applied"].clone()).unwrap();
             assert_eq!(applied.len(), made.len(), "{body}");
             assert!(made.iter().all(|w| planned.contains(w)), "{made:?}");
+            // The role needs the baseline.
+            assert!(bindings(&cluster, "bob").contains(&"/zeabur-member".to_owned()));
             let (_, body) = call(&cluster, "GET", "/api/v1/members", None).await;
             let bob = &body["items"]["items"][1];
             assert_eq!(bob["username"], "bob", "{body}");
@@ -1332,7 +1334,6 @@ pub(crate) mod tests {
         let settings = || Settings {
             builds: BuildSettings {
                 registry: Some("zot.zot.svc:5000".to_owned()),
-                ..BuildSettings::default()
             },
             ..settings()
         };

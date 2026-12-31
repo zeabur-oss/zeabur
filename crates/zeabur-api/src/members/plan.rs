@@ -1037,9 +1037,9 @@ async fn present(
     Ok(kept)
 }
 
-/// Sends `writes`. The account that `change` removes goes last, and only once it has no role in a
-/// project: a role that someone gave since the review stays, and so does the account, so that
-/// Members still shows both.
+/// Sends `writes`. The account that `change` removes and its baseline go last, and only once it has
+/// no role in a project: a role that someone gave since the review stays and keeps working, and
+/// Members still shows it.
 async fn carry_out(
     cluster: &dyn Cluster,
     change: &MemberChange,
@@ -1054,7 +1054,7 @@ async fn carry_out(
     };
     let bindings = writes
         .iter()
-        .take_while(|w| w.target.group() == RBAC_GROUP)
+        .take_while(|w| w.target.is(RBAC_GROUP, "rolebindings"))
         .count();
     let (bindings, account) = writes.split_at(bindings);
     let mut applied = zeabur_apply::run(cluster, &zeabur_apply::steps(bindings)).await?;
