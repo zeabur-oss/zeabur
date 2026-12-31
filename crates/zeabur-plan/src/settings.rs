@@ -1064,12 +1064,7 @@ impl<'a> Planner<'a> {
         if keys == Some(DataKind::Secret) {
             self.with_secret_values(name, &mut object)?;
         }
-        let target = Target {
-            api_version: resource.api_version(),
-            kind,
-            plural: resource.resource.clone(),
-            name: name.to_owned(),
-        };
+        let target = resource.target(&kind, name);
         let index = self.working(target.clone(), object);
         if keys == Some(DataKind::Secret)
             && self

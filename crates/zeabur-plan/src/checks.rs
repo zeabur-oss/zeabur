@@ -11,6 +11,7 @@ use serde_json::Value;
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::quantity;
 
+use crate::change::Target;
 use crate::json::meta_of;
 use crate::rules::{Refusal, at_most_one};
 
@@ -481,6 +482,16 @@ pub struct ResourceRef {
 }
 
 impl ResourceRef {
+    /// The object `name` of this resource, whose kind is `kind`.
+    pub(crate) fn target(&self, kind: &str, name: &str) -> Target {
+        Target {
+            api_version: self.api_version(),
+            kind: kind.to_owned(),
+            plural: self.resource.clone(),
+            name: name.to_owned(),
+        }
+    }
+
     /// `group/version`, or `version` for the core group.
     #[must_use]
     pub fn api_version(&self) -> String {
@@ -488,6 +499,16 @@ impl ResourceRef {
             self.version.clone()
         } else {
             format!("{}/{}", self.group, self.version)
+        }
+    }
+}
+
+impl From<zeabur_model::kernel::object::ResourceRef> for ResourceRef {
+    fn from(resource: zeabur_model::kernel::object::ResourceRef) -> Self {
+        Self {
+            group: resource.group,
+            version: resource.version,
+            resource: resource.resource,
         }
     }
 }

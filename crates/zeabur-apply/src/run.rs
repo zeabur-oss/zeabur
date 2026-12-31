@@ -41,7 +41,6 @@ use zeabur_kube::{
     Written,
 };
 use zeabur_model::PodSecurityLevel;
-use zeabur_model::id::ObjectKey;
 
 use super::redact::SecretValues;
 use super::refusals::{self, refused};
@@ -160,8 +159,8 @@ pub async fn run_after(
 /// Refuses `done` that is not of the first of `steps`.
 pub(crate) fn refuse_others(steps: &[Step], done: &[AppliedObject]) -> Result<(), Box<Problem>> {
     let of = |made: &AppliedObject, target: &ObjectTarget| {
-        made.api_version == target.api_version
-            && made.kind == target.kind
+        made.api_version == target.resource.api_version()
+            && made.kind == target.resource.kind
             && made.name == target.name
     };
     let first = steps.iter().map(|step| &step.request.target);
@@ -187,7 +186,7 @@ async fn refuse_another_namespace(
     done: &[AppliedObject],
 ) -> Result<(), Box<Problem>> {
     let made = steps.iter().zip(done).find(|(step, _)| {
-        step.request.target.kind == "Namespace"
+        step.request.target.resource.kind == "Namespace"
             && !matches!(step.request.body, WriteBody::Delete(_))
     });
     let Some((step, made)) = made else {
@@ -195,7 +194,7 @@ async fn refuse_another_namespace(
     };
     let target = &step.request.target;
     let now = cluster
-        .find_object(&target.resource(), None, &target.name)
+        .find_object(&target.resource, None, &target.name)
         .await
         .map_err(|error| Box::new(error.into_problem(&step.shown)))?;
     if now.is_some_and(|now| now.metadata.uid == made.uid) {
@@ -250,7 +249,7 @@ async fn send(
     if let Some(uid) = made(applied, &request.target) {
         name_uid(&mut request.body, uid);
     }
-    if request.target.kind == "PerconaServerMongoDBRestore" {
+    if request.target.resource.kind == "PerconaServerMongoDBRestore" {
         wait_for_mongodb(cluster, &request, applied).await?;
     }
     let written = match cluster.write(&request).await {
@@ -267,8 +266,8 @@ fn made<'a>(applied: &'a [AppliedObject], target: &ObjectTarget) -> Option<&'a s
         .iter()
         .rev()
         .find(|made| {
-            made.api_version == target.api_version
-                && made.kind == target.kind
+            made.api_version == target.resource.api_version()
+                && made.kind == target.resource.kind
                 && made.namespace.as_deref() == target.namespace()
                 && made.name == target.name
         })?
@@ -299,8 +298,8 @@ fn all_name_uids(steps: &[Step]) -> Result<(), Box<Problem>> {
         ) || crate::uid_in(&step.request.body).is_some();
         let target = &step.request.target;
         let kubernetes =
-            target.kind == "ServiceAccount" && target.name == zeabur_plan::DEFAULT_ACCOUNT;
-        if !named && !kubernetes && !before.contains(&key(target)) {
+            target.resource.kind == "ServiceAccount" && target.name == zeabur_plan::DEFAULT_ACCOUNT;
+        if !named && !kubernetes && !before.contains(&target.key()) {
             return Err(Box::new(Problem::new(
                 Kind::BadRequest,
                 format!(
@@ -309,7 +308,7 @@ fn all_name_uids(steps: &[Step]) -> Result<(), Box<Problem>> {
                 ),
             )));
         }
-        before.insert(key(target));
+        before.insert(target.key());
     }
     Ok(())
 }
@@ -329,8 +328,8 @@ fn owners(steps: &[Step]) -> Result<Vec<Option<usize>>, Box<Problem>> {
                     matches!(
                         earlier.request.body,
                         WriteBody::Create(_) | WriteBody::CreateAs { .. }
-                    ) && target.api_version == owner.api_version
-                        && target.kind == owner.kind
+                    ) && target.resource.api_version() == owner.api_version
+                        && target.resource.kind == owner.kind
                         && target.name == owner.name
                         && (target.namespace.is_empty()
                             || target.namespace == step.request.target.namespace)
@@ -425,7 +424,7 @@ pub fn waits(steps: &[Step]) -> Result<Vec<bool>, Box<Problem>> {
         .map(|(Step { request, .. }, owner)| {
             let waits = owner.is_some()
                 || before.iter().any(|earlier| {
-                    key(&earlier.target) == key(&request.target)
+                    earlier.target.key() == request.target.key()
                         || opens(earlier, &request.target.namespace)
                 });
             before.push(request);
@@ -439,8 +438,8 @@ pub fn waits(steps: &[Step]) -> Result<Vec<bool>, Box<Problem>> {
 /// level does not allow.
 fn opens(request: &WriteRequest, namespace: &str) -> bool {
     let target = &request.target;
-    if target.kind != "Namespace"
-        || target.api_version != "v1"
+    if target.resource.kind != "Namespace"
+        || target.resource.api_version() != "v1"
         || namespace.is_empty()
         || target.name != namespace
     {
@@ -466,15 +465,6 @@ fn opens(request: &WriteRequest, namespace: &str) -> bool {
     }
 }
 
-pub(crate) fn key(target: &ObjectTarget) -> ObjectKey<'_> {
-    ObjectKey::new(
-        &target.api_version,
-        &target.plural,
-        &target.namespace,
-        &target.name,
-    )
-}
-
 /// Give Percona's cache a head start. A late operator will pick up both objects on startup.
 async fn wait_for_mongodb(
     cluster: &dyn Cluster,
@@ -498,7 +488,7 @@ async fn wait_for_mongodb(
     let WriteBody::Create(body) = &request.body else {
         return Ok(());
     };
-    if request.target.api_version != "psmdb.percona.com/v1" {
+    if request.target.resource.api_version() != "psmdb.percona.com/v1" {
         return Ok(());
     }
     let Ok(restore) = Restore::deserialize(body) else {
@@ -554,8 +544,8 @@ pub fn effect(request: &WriteRequest, written: Option<Written>) -> AppliedObject
         .and_then(|m| m.name);
     AppliedObject {
         verb: refusals::verb(&request.body).to_owned(),
-        api_version: target.api_version.clone(),
-        kind: target.kind.clone(),
+        api_version: target.resource.api_version(),
+        kind: target.resource.kind.clone(),
         namespace: target.namespace().map(str::to_owned),
         name: named.unwrap_or_else(|| target.name.clone()),
         resource_version: written.resource_version,
@@ -580,7 +570,7 @@ pub async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) ->
     };
     let mut values = SecretValues::default();
     for WriteRequest { target, body, .. } in steps.iter().map(|step| &step.request) {
-        values.add_written(&target.api_version, &target.kind, body);
+        values.add_written(&target.resource.api_version(), &target.resource.kind, body);
     }
     let sent = &step.request;
     let mut problem = refused(cluster, &step.shown, sent, error, &values).await;
@@ -629,7 +619,7 @@ mod tests {
 
     fn step(request: WriteRequest) -> Step {
         Step {
-            shown: format!("{} {}", request.target.kind, request.target.name),
+            shown: format!("{} {}", request.target.resource.kind, request.target.name),
             request,
             change: None,
             owned: false,

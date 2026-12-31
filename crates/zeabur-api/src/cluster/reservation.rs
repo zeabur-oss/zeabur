@@ -66,7 +66,7 @@ use crate::handlers::{AppState, Person};
 use crate::problems::CONCURRENCY;
 use crate::projects::writes::preview::strategy;
 use crate::views::Taint;
-use crate::writes::{self, ClusterWrite, WriteTarget};
+use crate::writes::{self, ClusterWrite};
 
 pub mod builds;
 use builds::{BuildServers, Builder, Installed};
@@ -896,7 +896,7 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
             let after = with_tolerations(&object, &api_version, kind, &edit.drop, &edit.add);
             let write = guarded_edit(&object, &after).map(|operations| {
                 ClusterWrite::new(
-                    WriteTarget::of(&edit.resource, namespace, name),
+                    edit.resource.target(namespace, name),
                     Write::patch(read.metadata.uid.as_deref(), operations),
                 )
             });
@@ -959,10 +959,10 @@ fn out_of_scope(name: &str, write: &ClusterWrite) -> Option<&'static str> {
     if !matches!(write.write, Write::Patch { .. }) {
         return Some("a reservation only patches");
     }
-    let made = (target.is("", "nodes") && target.name == name)
+    let made = (target.resource.is("", "nodes") && target.name == name)
         || kinds()
             .iter()
-            .any(|kind| target.is(&kind.group, &kind.resource));
+            .any(|kind| target.resource.is(&kind.group, &kind.resource));
     (!made).then_some("a reservation writes the node and services")
 }
 

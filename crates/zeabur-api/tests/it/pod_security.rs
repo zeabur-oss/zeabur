@@ -138,7 +138,10 @@ mod tests {
         )
         .await;
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let order: Vec<&str> = writes.iter().map(|w| w.target.kind.as_str()).collect();
+        let order: Vec<&str> = writes
+            .iter()
+            .map(|w| w.target.resource.kind.as_str())
+            .collect();
         assert_eq!(order, ["Deployment"]);
 
         let (_, namespace) = send(&app, "GET", "/api/v1/projects/shop/namespace", None).await;

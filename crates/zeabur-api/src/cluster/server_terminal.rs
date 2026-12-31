@@ -37,7 +37,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, FIELD_MANAGER, ResourceRef};
 
 use crate::error::{ApiError, get_read, read_problem, to_json};
-use crate::writes::{ClusterWrite, WriteTarget, carry_out};
+use crate::writes::{ClusterWrite, carry_out};
 
 /// Where the pods go. A cluster that refuses privileged pods by default allows them here, as its
 /// own network needs them.
@@ -161,7 +161,7 @@ pub(crate) async fn record(
         pod,
         at,
     ))?;
-    let target = WriteTarget::of(&ResourceRef::of::<Event>(), EVENT_NAMESPACE, &prefix);
+    let target = ResourceRef::of::<Event>().target(EVENT_NAMESPACE, &prefix);
     carry_out(cluster, &[ClusterWrite::create(target, body)]).await?;
     Ok(())
 }

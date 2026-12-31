@@ -25,7 +25,9 @@ use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::DaemonSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
+use zeabur_kube::{
+    Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ObjectTarget, ResourceRef,
+};
 use zeabur_model::node_match::{HOSTNAME, only_host};
 use zeabur_plan::Write;
 use zeabur_plan::json::{add, remove, test};
@@ -34,7 +36,7 @@ use crate::error::{ApiError, Problems, get_read, list_of, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::unread;
-use crate::writes::{self, ClusterWrite, WriteTarget};
+use crate::writes::{self, ClusterWrite};
 
 pub mod drain;
 
@@ -444,8 +446,8 @@ pub(crate) async fn plan(
     }))
 }
 
-pub(super) fn node_target(name: &str) -> WriteTarget {
-    WriteTarget::of(&ResourceRef::of::<Node>(), "", name)
+pub(super) fn node_target(name: &str) -> ObjectTarget {
+    ResourceRef::of::<Node>().target("", name)
 }
 
 /// The JSON Patch that sets the node's `spec.unschedulable` to `cordon`, refused when the node
@@ -466,7 +468,7 @@ fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Vec<PatchOperation>>
 /// Whether a plan for `action` on the node `name` makes `write`.
 fn out_of_scope(name: &str, action: NodeAction, write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
-    if !target.is("", "nodes") || target.name != name {
+    if !target.resource.is("", "nodes") || target.name != name {
         return Some("the write targets a different node");
     }
     let made = match action {

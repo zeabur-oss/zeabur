@@ -110,7 +110,7 @@ mod tests {
                 let WriteBody::Create(body) = w.body else {
                     return None;
                 };
-                Some((w.target.kind, body))
+                Some((w.target.resource.kind, body))
             })
             .collect()
     }

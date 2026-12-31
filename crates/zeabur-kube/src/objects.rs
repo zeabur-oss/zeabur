@@ -49,10 +49,11 @@ use kube::core::discovery::v2::APIGroupDiscovery;
 use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _, Version};
 use kube::discovery::{Discovery, Scope};
 use zeabur_model::kernel::denied::Denied;
+pub use zeabur_model::kernel::object::ResourceRef;
 use zeabur_model::kernel::object::api_group;
 use zeabur_model::table::{RowController, Table, TableColumnDefinition, TableRow};
 
-use crate::port::{ClusterError, ObjectTarget, RawList};
+use crate::port::{ClusterError, RawList};
 use crate::secrets;
 use crate::wide::serves;
 
@@ -106,9 +107,9 @@ impl ServedResource {
     /// Whether it is served at `api_version` (`apps/v1`, `v1` for the core group).
     #[must_use]
     pub fn served_at(&self, api_version: &str) -> bool {
-        let (group, version) = api_version.rsplit_once('/').unwrap_or(("", api_version));
-        group == self.group
-            && (version == self.version || self.other_versions.iter().any(|v| v == version))
+        let asked = ResourceRef::at(api_version, &self.resource, &self.kind);
+        asked.group == self.group
+            && (asked.version == self.version || self.other_versions.contains(&asked.version))
     }
 
     /// The resource to read.
@@ -124,94 +125,11 @@ impl ServedResource {
     }
 }
 
-/// Which resource to read: group, version, plural and kind.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ResourceRef {
-    /// The API group; empty for the core group.
-    pub group: String,
-    /// The version.
-    pub version: String,
-    /// The plural resource name.
-    pub resource: String,
-    /// The kind.
-    pub kind: String,
-}
-
-impl ResourceRef {
-    /// A resource reference.
-    #[must_use]
-    pub fn new(group: &str, version: &str, resource: &str, kind: &str) -> Self {
-        Self {
-            group: group.to_owned(),
-            version: version.to_owned(),
-            resource: resource.to_owned(),
-            kind: kind.to_owned(),
-        }
-    }
-
-    /// The resource of the k8s-openapi type `K`.
-    #[must_use]
-    pub fn of<K: k8s_openapi::Resource>() -> Self {
-        Self::new(K::GROUP, K::VERSION, K::URL_PATH_SEGMENT, K::KIND)
-    }
-
-    /// The object `name` of this resource in `namespace`; empty for a cluster-scoped one.
-    #[must_use]
-    pub fn target(&self, namespace: &str, name: &str) -> ObjectTarget {
-        ObjectTarget {
-            api_version: self.api_version(),
-            kind: self.kind.clone(),
-            plural: self.resource.clone(),
-            namespace: namespace.to_owned(),
-            name: name.to_owned(),
-        }
-    }
-
-    /// `group/version`, or `version` for the core group (the `apiVersion` of its objects).
-    #[must_use]
-    pub fn api_version(&self) -> String {
-        if self.group.is_empty() {
-            self.version.clone()
-        } else {
-            format!("{}/{}", self.group, self.version)
-        }
-    }
-
-    /// `resource.group`, or `resource` for the core group, as RBAC and refusals name it.
-    #[must_use]
-    pub fn key(&self) -> String {
-        if self.group.is_empty() {
-            self.resource.clone()
-        } else {
-            format!("{}.{}", self.resource, self.group)
-        }
-    }
-
-    /// The `list` of this resource in `namespace` or, when that is `None`, across the cluster.
-    #[must_use]
-    pub fn listed_in(&self, namespace: Option<&str>) -> Denied {
-        Denied::new("list", &self.group, &self.resource, namespace, None)
-    }
-
-    /// The `get` of the object `name` of this resource; `namespace` is `None` for a
-    /// cluster-scoped one.
-    #[must_use]
-    pub fn got(&self, namespace: Option<&str>, name: &str) -> Denied {
-        Denied::new("get", &self.group, &self.resource, namespace, Some(name))
-    }
-
-    /// Whether this is the core group's Secrets.
-    #[must_use]
-    pub fn is_secret(&self) -> bool {
-        self.group.is_empty() && self.resource == "secrets"
-    }
-
-    pub(crate) fn api_resource(&self) -> ApiResource {
-        ApiResource::from_gvk_with_plural(
-            &GroupVersionKind::gvk(&self.group, &self.version, &self.kind),
-            &self.resource,
-        )
-    }
+fn api_resource(resource: &ResourceRef) -> ApiResource {
+    ApiResource::from_gvk_with_plural(
+        &GroupVersionKind::gvk(&resource.group, &resource.version, &resource.kind),
+        &resource.resource,
+    )
 }
 
 /// Replaces the last-applied annotation's value, which may hold a Secret's values.
@@ -372,7 +290,7 @@ fn api(
     resource: &ResourceRef,
     namespace: Option<&str>,
 ) -> Api<DynamicObject> {
-    let ar = resource.api_resource();
+    let ar = api_resource(resource);
     namespace.map_or_else(
         || Api::all_with(client.clone(), &ar),
         |namespace| Api::namespaced_with(client.clone(), namespace, &ar),
@@ -435,7 +353,7 @@ async fn request_list(
     namespace: Option<&str>,
     params: &ListParams,
 ) -> Result<RawList, kube::Error> {
-    let path = DynamicObject::url_path(&resource.api_resource(), namespace);
+    let path = DynamicObject::url_path(&api_resource(resource), namespace);
     let request = Request::new(path)
         .list(params)
         .map_err(kube::Error::BuildRequest)?;
@@ -456,7 +374,7 @@ pub(crate) async fn list_table(
     resource: &ResourceRef,
     namespace: Option<&str>,
 ) -> Result<Option<Table>, ClusterError> {
-    let path = DynamicObject::url_path(&resource.api_resource(), namespace);
+    let path = DynamicObject::url_path(&api_resource(resource), namespace);
     let mut request = Request::new(path)
         .list(&ListParams::default())
         .map_err(|e| ClusterError::Transport(e.to_string()))?;
@@ -924,7 +842,7 @@ async fn request_object(
     namespace: Option<&str>,
     name: &str,
 ) -> Result<Vec<u8>, kube::Error> {
-    let path = DynamicObject::url_path(&resource.api_resource(), namespace);
+    let path = DynamicObject::url_path(&api_resource(resource), namespace);
     let request = Request::new(path)
         .get(name, &GetParams::default())
         .map_err(kube::Error::BuildRequest)?;
@@ -999,9 +917,9 @@ mod tests {
             ResourceRef::of::<k8s_openapi::api::networking::v1::Ingress>().target("shop", "web");
         assert_eq!(
             (
-                target.api_version.as_str(),
-                target.kind.as_str(),
-                target.plural.as_str()
+                target.resource.api_version().as_str(),
+                target.resource.kind.as_str(),
+                target.resource.resource.as_str()
             ),
             ("networking.k8s.io/v1", "Ingress", "ingresses")
         );

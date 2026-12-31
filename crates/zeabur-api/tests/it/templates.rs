@@ -17,7 +17,7 @@ pub(crate) mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{
         Cluster as _, ClusterExt as _, Identity, NamespaceObjects, ObjectTarget, Preconditions,
-        ServedResource, WriteBody, WriteRequest,
+        ResourceRef, ServedResource, WriteBody, WriteRequest,
     };
 
     use crate::common::{apply_body, send};
@@ -372,8 +372,8 @@ pub(crate) mod tests {
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
         plan_and_apply(&app, &recording()).await;
-        let target = zeabur_kube::ResourceRef::new("", "v1", "configmaps", "ConfigMap")
-            .target("shop", &release_index());
+        let target =
+            ResourceRef::new("", "v1", "configmaps", "ConfigMap").target("shop", &release_index());
         cluster.update(|s| {
             s.target_admission_refusals.insert(
                 target,
@@ -395,7 +395,7 @@ pub(crate) mod tests {
         assert_eq!(problem["why"]["params"]["policy"], "names.example.com");
         assert_eq!(problem["why"]["params"]["message"], "use a plain name");
 
-        let secret = zeabur_kube::ResourceRef::new("", "v1", "secrets", "Secret")
+        let secret = ResourceRef::new("", "v1", "secrets", "Secret")
             .target("shop", &format!("{}.v2", release_index()));
         cluster.update(|s| {
             s.target_admission_refusals.clear();
@@ -970,7 +970,7 @@ pub(crate) mod tests {
         assert_eq!(refused["kind"], "already-exists", "{refused}");
         assert_eq!(refused["failed"]["object"]["name"], "miniflux", "{refused}");
         let uid = cluster
-            .find_object(&deployment("miniflux").resource(), Some("shop"), "miniflux")
+            .find_object(&deployment("miniflux").resource, Some("shop"), "miniflux")
             .await
             .unwrap()
             .and_then(|object| object.metadata.uid);
@@ -1175,19 +1175,13 @@ pub(crate) mod tests {
     }
 
     fn deployment(name: &str) -> ObjectTarget {
-        ObjectTarget {
-            api_version: "apps/v1".to_owned(),
-            kind: "Deployment".to_owned(),
-            plural: "deployments".to_owned(),
-            namespace: "shop".to_owned(),
-            name: name.to_owned(),
-        }
+        ResourceRef::at("apps/v1", "deployments", "Deployment").target("shop", name)
     }
 
     async fn running(cluster: &MemoryCluster) -> Value {
         let target = deployment("miniflux");
         let found = cluster
-            .find_object(&target.resource(), target.namespace(), &target.name)
+            .find_object(&target.resource, target.namespace(), &target.name)
             .await
             .unwrap()
             .unwrap();
@@ -1323,13 +1317,7 @@ pub(crate) mod tests {
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
         plan_and_apply(&app, &miniflux()).await;
-        let secret = ObjectTarget {
-            api_version: "v1".to_owned(),
-            kind: "Secret".to_owned(),
-            plural: "secrets".to_owned(),
-            namespace: "shop".to_owned(),
-            name: "miniflux-secrets".to_owned(),
-        };
+        let secret = ResourceRef::at("v1", "secrets", "Secret").target("shop", "miniflux-secrets");
         cluster
             .write(&WriteRequest {
                 target: secret,
@@ -1374,13 +1362,8 @@ pub(crate) mod tests {
         plan_and_apply(&app, &miniflux()).await;
         cluster
             .write(&WriteRequest {
-                target: ObjectTarget {
-                    api_version: "v1".to_owned(),
-                    kind: "Secret".to_owned(),
-                    plural: "secrets".to_owned(),
-                    namespace: "shop".to_owned(),
-                    name: "miniflux-secrets".to_owned(),
-                },
+                target: ResourceRef::at("v1", "secrets", "Secret")
+                    .target("shop", "miniflux-secrets"),
                 body: WriteBody::Delete(Preconditions::default()),
                 dry_run: false,
             })

@@ -363,12 +363,7 @@ impl Planner<'_> {
             plural,
             name: name.to_owned(),
         };
-        let key = target.object_key(namespace);
-        if self
-            .objects
-            .iter()
-            .any(|o| o.target.object_key(namespace) == key)
-        {
+        if self.objects.iter().any(|o| o.target.is_object(&target)) {
             let mut refused = error(
                 ErrorKind::BadRequest,
                 "duplicate_object",

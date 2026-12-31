@@ -117,7 +117,7 @@ mod tests {
                 s.writes
                     .iter()
                     .filter(|w| matches!(w.body, zeabur_kube::WriteBody::Delete(_)))
-                    .map(|w| (w.target.kind.clone(), w.target.name.clone()))
+                    .map(|w| (w.target.resource.kind.clone(), w.target.name.clone()))
                     .collect()
             })
             .unwrap();
@@ -529,7 +529,7 @@ mod tests {
                     .map(|w| {
                         let empties = matches!(&w.body, zeabur_kube::WriteBody::JsonPatch(ops)
                             if ops.contains(&zeabur_plan::json::replace("/metadata/finalizers", json!([]))));
-                        (w.target.kind.clone(), w.target.name.clone(), empties)
+                        (w.target.resource.kind.clone(), w.target.name.clone(), empties)
                     })
                     .collect()
             })

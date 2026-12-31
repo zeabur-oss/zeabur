@@ -157,7 +157,7 @@ mod tests {
             };
             out.push(format!(
                 "{verb} {}/{}/{}",
-                write.target.kind, write.target.namespace, write.target.name
+                write.target.resource.kind, write.target.namespace, write.target.name
             ));
         }
         out

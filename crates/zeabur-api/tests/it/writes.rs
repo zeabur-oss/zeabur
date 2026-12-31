@@ -691,7 +691,10 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        assert_eq!(writes[0].target.api_version, "example.com/v1beta1");
+        assert_eq!(
+            writes[0].target.resource.api_version(),
+            "example.com/v1beta1"
+        );
     }
 
     /// Given reviewed writes altered to reach outside the project, when they are applied, then

@@ -49,7 +49,7 @@ use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef};
 use zeabur_model::AccessReview;
 use zeabur_plan::Write;
 use zeabur_plan::json::{add, test};
@@ -59,7 +59,7 @@ use crate::extract::{Json, Path};
 use crate::github::{self, Conversion, GitHub};
 use crate::handlers::{AppState, Person};
 use crate::sealing as token;
-use crate::writes::{self, ClusterWrite, Sealer, WriteTarget};
+use crate::writes::{self, ClusterWrite, Sealer};
 
 /// Zeabur Builder's namespace.
 pub const NAMESPACE: &str = "builder-system";
@@ -1061,7 +1061,7 @@ fn version(object: Option<&DynamicObject>) -> String {
     reason = "the object as the cluster port answers it, for its `data` and version"
 )]
 fn put(
-    target: WriteTarget,
+    target: ObjectTarget,
     before: Option<&DynamicObject>,
     after: Value,
     data: &impl Serialize,
@@ -1130,7 +1130,7 @@ async fn save(
         string_data: Some(string_data),
         ..Secret::default()
     };
-    let target = WriteTarget::of(&secrets(), NAMESPACE, SECRET);
+    let target = secrets().target(NAMESPACE, SECRET);
     let mut write = match before.as_ref() {
         None => ClusterWrite::create(target, to_json(&secret(written))?),
         Some(before) => {
@@ -1211,7 +1211,7 @@ async fn grant(
     let after = to_json(&config_map(GRANTS, NAMESPACE, None, &data))?;
     if data_of(grants.as_ref()) != data || grants.is_none() && !namespaces.is_empty() {
         writes.push(put(
-            WriteTarget::of(&config_maps(), NAMESPACE, GRANTS),
+            config_maps().target(NAMESPACE, GRANTS),
             grants.as_ref(),
             after,
             &data,
@@ -1241,7 +1241,7 @@ async fn grant(
             &data,
         ))?;
         writes.push(put(
-            WriteTarget::of(&config_maps(), namespace, PROJECT_CONFIG_MAP),
+            config_maps().target(namespace, PROJECT_CONFIG_MAP),
             before.as_ref(),
             after,
             &data,
@@ -1272,13 +1272,13 @@ fn config_map(
 /// installations.
 fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
-    let ours = match (target.plural.as_str(), target.name.as_str()) {
+    let ours = match (target.resource.resource.as_str(), target.name.as_str()) {
         ("secrets", SECRET) | ("configmaps", GRANTS) => target.namespace == NAMESPACE,
         ("configmaps", PROJECT_CONFIG_MAP) => !target.namespace.is_empty(),
         _ => false,
     };
     let made = matches!(write.write, Write::Create { .. } | Write::Patch { .. });
-    (!(target.group().is_empty() && ours && made))
+    (!(target.resource.group.is_empty() && ours && made))
         .then_some("the GitHub App does not make that write")
 }
 

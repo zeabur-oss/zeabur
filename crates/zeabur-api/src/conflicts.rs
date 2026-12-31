@@ -52,7 +52,7 @@ pub(crate) async fn conflicts(
         return Ok(Vec::new());
     };
     // A Secret's values are not shown.
-    let shown = target.kind != Secret::KIND;
+    let shown = target.resource.kind != Secret::KIND;
     let found = found
         .filter(|_| shown)
         .and_then(|f| serde_json::to_value(f).ok());

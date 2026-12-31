@@ -777,12 +777,7 @@ impl Planner<'_> {
         if self.any_tls(|entry| entry.secret_name.as_deref() == Some(secret))? {
             return Ok(());
         }
-        let target = Target {
-            api_version: resource.api_version(),
-            kind: "Certificate".to_owned(),
-            plural: resource.resource,
-            name: secret.to_owned(),
-        };
+        let target = resource.target("Certificate", secret);
         self.objects.push(Working {
             target,
             original: Some(issued.object.clone()),

@@ -35,6 +35,7 @@ use zeabur_core::problem::{Denied, Problem, Status};
 use zeabur_model::LocalObjectRef;
 use zeabur_model::adapters::provenance::Tool;
 use zeabur_model::http_route::HttpRoute;
+pub use zeabur_model::kernel::object::ObjectTarget;
 use zeabur_model::kernel::object::owned_by;
 use zeabur_model::table::Table;
 
@@ -885,39 +886,6 @@ pub struct ClusterEvents {
 /// [k8s-field-manager]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 pub use zeabur_core::names::FIELD_MANAGER;
 
-/// The object a write addresses.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ObjectTarget {
-    /// `apiVersion`, such as `apps/v1` or `v1`.
-    pub api_version: String,
-    /// The kind, such as `Deployment`.
-    pub kind: String,
-    /// The resource (plural), such as `deployments`.
-    pub plural: String,
-    /// The namespace; empty for a cluster-scoped object (a Namespace).
-    pub namespace: String,
-    /// The name.
-    pub name: String,
-}
-
-impl ObjectTarget {
-    /// The resource of the object, to read it with [`Cluster::get_object`].
-    #[must_use]
-    pub fn resource(&self) -> ResourceRef {
-        let (group, version) = self
-            .api_version
-            .split_once('/')
-            .unwrap_or(("", self.api_version.as_str()));
-        ResourceRef::new(group, version, &self.plural, &self.kind)
-    }
-
-    /// The namespace to read the object in; `None` for a cluster-scoped object.
-    #[must_use]
-    pub fn namespace(&self) -> Option<&str> {
-        (!self.namespace.is_empty()).then_some(self.namespace.as_str())
-    }
-}
-
 /// How a write changes its object.
 ///
 /// Edge: each body is the JSON that goes on the wire, an object of any kind or a patch.
@@ -1031,7 +999,7 @@ impl std::fmt::Debug for WriteRequest {
         let mut out = f.debug_struct("WriteRequest");
         out.field("target", &self.target)
             .field("dry_run", &self.dry_run);
-        if self.target.resource().is_secret() {
+        if self.target.resource.is_secret() {
             out.finish_non_exhaustive()
         } else {
             out.field("body", &self.body).finish()

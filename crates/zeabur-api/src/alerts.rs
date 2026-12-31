@@ -160,9 +160,8 @@ pub(crate) async fn name_services(
         return Ok(());
     }
     let workloads = WorkloadKind::ALL.map(|kind| {
-        let (group, version) = kind.api_version().split_once('/').unwrap_or_default();
         let plural = format!("{}s", kind.segment());
-        let resource = ResourceRef::new(group, version, &plural, kind.as_str());
+        let resource = ResourceRef::at(kind.api_version(), &plural, kind.as_str());
         (Some(kind), resource)
     });
     let pods = (None, ResourceRef::new("", "v1", "pods", "Pod"));

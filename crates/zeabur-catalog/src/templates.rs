@@ -23,6 +23,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::operators::{Engine, database_engine};
 use zeabur_model::kernel::dns::is_dns_label;
+use zeabur_model::kernel::object::api_group;
 
 use crate::api::Snapshot;
 use crate::measured::{self, IdleUse};
@@ -1009,7 +1010,7 @@ fn engine(objects: &[Value], name: &str) -> Option<Engine> {
         .iter()
         .filter_map(|o| Head::deserialize(o).ok())
         .filter(|o| o.metadata.name.as_deref() == Some(name))
-        .find_map(|o| database_engine(o.api_version.split_once('/')?.0, &o.kind))
+        .find_map(|o| database_engine(api_group(&o.api_version), &o.kind))
 }
 
 /// The objects of `manifests`, as the file writes them.
