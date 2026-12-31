@@ -3,14 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use zeabur_core::problem::{Kind, Problem, ProblemAt, Status};
+use zeabur_core::problem::{AppliedObject, FailedWrite, Kind, Problem, ProblemAt, Status};
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
 use zeabur_model::WorkloadRef;
 use zeabur_plan::json::read_at;
-use zeabur_plan::{Change, Fetched, PlanRequest, ResumedObject, Write, left_deletions};
+use zeabur_plan::{Change, Fetched, Input, PlanRequest, Reads, Target, Write};
 
-use super::ReviewedWrite;
+use super::edits::edited_objects;
+use super::{ProjectObjects, ReadObjects, ReviewedWrite, plan_problem};
 use crate::error::ApiError;
 
 /// The lists that say what uses an object: the pods and the workloads, whose templates and own
@@ -145,13 +146,76 @@ pub(super) fn still_deleted(
     }) else {
         return Ok(());
     };
-    Err(ApiError::from(Problem::new(
+    Err(ApiError::from(no_longer_goes(&stale.target)))
+}
+
+fn no_longer_goes(target: &Target) -> Problem {
+    Problem::new(
         Kind::Conflict,
         format!(
             "{} {} no longer goes with this deletion. Review the plan again.",
-            stale.target.kind, stale.target.name
+            target.kind, target.name
         ),
-    )))
+    )
+}
+
+/// [`still_deleted`] for the rest of an apply of `changes` that stopped once `applied`, the first
+/// of `writes`, were made: the service is gone, so each object that is left is asked for what else
+/// uses it.
+pub(super) async fn refuse_used(
+    objects: &ProjectObjects<'_>,
+    changes: &PlanRequest,
+    writes: &[ReviewedWrite],
+    applied: &[AppliedObject],
+) -> Result<(), ApiError> {
+    let ReadObjects {
+        snapshot,
+        http_routes,
+        unreadable,
+    } = objects.get().await?;
+    let parts: Vec<(&Target, &Write)> = writes.iter().map(|w| (&w.target, &w.write)).collect();
+    let (done, left) = parts
+        .split_at_checked(applied.len())
+        .unwrap_or((&parts, &[]));
+    let deletions = PlanRequest {
+        changes: left
+            .iter()
+            .filter(|(_, write)| matches!(write, Write::Delete { .. }))
+            .map(|(target, _)| Change::delete(target.resource(), target.name.clone()))
+            .collect(),
+    };
+    refuse_unread_users(changes, unreadable)?;
+    let (read, ..) = edited_objects(objects.cluster, objects.project, &deletions, false).await?;
+    let now = objects.read_at.to_string();
+    let used = zeabur_plan::used_since(
+        Input {
+            http_routes,
+            reads: &Reads {
+                unreadable,
+                objects: &read,
+                owners: objects.owners().await?,
+                ..Reads::default()
+            },
+            ..Input::new(snapshot, &now)
+        },
+        done,
+        left,
+    )
+    .map_err(plan_problem)?;
+    let Some((step, (target, write))) = used.and_then(|at| Some((done.len() + at, *left.get(at)?)))
+    else {
+        return Ok(());
+    };
+    let request = super::write_request(objects.project, target, write);
+    Err(ApiError::from(Problem {
+        failed: Some(FailedWrite {
+            step,
+            dry_run: true,
+            object: zeabur_apply::effect(&request, None),
+        }),
+        applied: applied.to_vec(),
+        ..no_longer_goes(target)
+    }))
 }
 
 /// The objects `request` deletes, as `(resource, name)`.
@@ -168,26 +232,21 @@ pub(super) fn deleted(
 }
 
 /// The reclaim policy of the PersistentVolume of each claim `request` deletes, a deleted MongoDB's
-/// data claims (also those the plan only offers), a deleted service's claims and those the apply of
-/// `resume` was still to delete included (`objects` holds the MongoDB as read), as
-/// the person may read it [k8s-reclaim]; a volume they may not read is left out, and the plan says
-/// the policy is unknown.
+/// data claims (also those the plan only offers) and a deleted service's claims included (`objects`
+/// holds the MongoDB as read), as the person may read it [k8s-reclaim]; a volume they may not read
+/// is left out, and the plan says the policy is unknown.
 ///
 /// [k8s-reclaim]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming
 pub(super) async fn reclaim_policies(
     cluster: &dyn Cluster,
     request: &PlanRequest,
-    resume: &[ResumedObject],
     snapshot: &zeabur_graph::Snapshot,
     owners: &[zeabur_graph::OwnerObject],
     http_routes: &[zeabur_model::http_route::HttpRoute],
     objects: &[Fetched],
 ) -> Result<BTreeMap<String, String>, ApiError> {
     let volumes = zeabur_kube::ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");
-    let mut claims: Vec<String> = left_deletions(resume)
-        .filter(|o| o.target.kind == "PersistentVolumeClaim")
-        .map(|o| o.target.name.clone())
-        .collect();
+    let mut claims: Vec<String> = Vec::new();
     let mut evidence = None;
     for change in &request.changes {
         if let Change::Delete {

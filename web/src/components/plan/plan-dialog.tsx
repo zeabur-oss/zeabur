@@ -15,7 +15,6 @@ import {
   actionOf,
   claimDataSaid,
   describe,
-  sayLeft,
   type CommandChange,
   type Description,
   type StartOf,
@@ -34,7 +33,7 @@ import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { deletesService } from "@/model/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
-import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
+import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -60,7 +59,6 @@ import { cn } from "@/lib/utils"
 import { toolNotes, type Skipped, type ToolNote } from "@/model/managed"
 import { startDiff } from "@/model/start-command"
 import { generatedSecrets } from "@/model/app-templates"
-import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
 import { portName } from "@/model/public-ports"
 import { projectDeletionOf } from "@/model/project-deletion"
@@ -188,25 +186,6 @@ function PlanSays({
   )
 }
 
-/** `left` is unknown until the plan is read. */
-const leftTitle = (t: Translate, left = 0) =>
-  left > 0 ? t("effects.leftTitle", left) : t("effects.review")
-
-/** The plan of an ask. After an apply that stopped, the ask says only what is left, and is
- * `finished` when nothing is. */
-function useAskedPlan(open: Open) {
-  const t = useT()
-  const owned = useOwnedPlan(open)
-  const { ask, plan } = owned
-  const left = ask.resume && plan.data ? leftOf(plan.data) : undefined
-  return {
-    ...owned,
-    ask: left ? { ...ask, summary: sayLeft(t, left) } : ask,
-    title: ask.resume ? leftTitle(t, left?.length) : ask.title,
-    finished: left?.length === 0,
-  }
-}
-
 /** What the review reads of the project's services as the page has them, before the change. */
 function useServicesNow(project: string) {
   const services = useQuery({ ...projectQuery(project), enabled: false }).data?.services
@@ -225,18 +204,12 @@ function useServicesNow(project: string) {
 
 function useConfirm(
   { open, onClose, onConfirmed, reopen }: PlanProps,
-  { ask, plan, finished }: ReturnType<typeof useAskedPlan>,
+  { ask, plan }: ReturnType<typeof useOwnedPlan>,
 ) {
-  const { project, onApplied } = open
-  const apply = useApplyReviewed(project, reopen, open)
+  const apply = useApplyReviewed(open.project, reopen, open)
   return () => {
     const reviewed = plan.data
     if (!reviewed) return
-    if (finished) {
-      onApplied?.(reviewed)
-      onClose()
-      return
-    }
     apply(ask, reviewed)
     ;(onConfirmed ?? onClose)()
   }
@@ -245,10 +218,10 @@ function useConfirm(
 /** The plan of an ask: what it says, and its buttons. */
 function usePlan(props: PlanProps, bare = false) {
   const { open, onClose, onRefused } = props
-  const { project, reviewed, uncertain } = open
+  const { project, reviewed } = open
   const t = useT()
-  const asked = useAskedPlan(open)
-  const { ask, plan, title } = asked
+  const asked = useOwnedPlan(open)
+  const { ask, plan } = asked
   const confirm = useConfirm(props, asked)
   const now = useServicesNow(project)
   const level = plan.data?.risk.level
@@ -265,7 +238,7 @@ function usePlan(props: PlanProps, bare = false) {
 
   const conclusion = ready ? (
     <Conclusion
-      replanned={sinceReviewed(ask, plan.data, reviewed, uncertain)}
+      replanned={sinceReviewed(plan.data, reviewed)}
       description={description}
       high={level === "high"}
       grouped={grouped}
@@ -297,7 +270,7 @@ function usePlan(props: PlanProps, bare = false) {
   )
   return {
     compact: light || intro !== undefined,
-    title,
+    title: ask.title,
     intro,
     cancel,
     conclusion,
@@ -311,7 +284,7 @@ function PlanOptions({
   props,
   deletion,
 }: {
-  asked: ReturnType<typeof useAskedPlan>
+  asked: ReturnType<typeof useOwnedPlan>
   props: PlanProps
   deletion: ReturnType<typeof projectDeletionOf>
 }) {
@@ -360,7 +333,7 @@ function ReviewBody({
   description,
   brief,
 }: {
-  asked: ReturnType<typeof useAskedPlan>
+  asked: ReturnType<typeof useOwnedPlan>
   props: PlanProps
   cancel: () => void
   light: boolean
@@ -370,8 +343,7 @@ function ReviewBody({
   const t = useT()
   const { ask, plan } = asked
   const {
-    open: { project, uncertain },
-    reopen,
+    open: { project },
   } = props
   if (plan.isPending || plan.isFetching)
     return <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
@@ -380,7 +352,7 @@ function ReviewBody({
     const where = at ? props.open.hooks?.where?.(at) : undefined
     return (
       <RefusedPlan where={where} onShow={cancel}>
-        <RefusedAgain uncertain={uncertain} error={plan.error} ask={ask} reopen={reopen} />
+        <Problem error={plan.error} />
       </RefusedPlan>
     )
   }
@@ -616,17 +588,8 @@ function Conclusion({
   )
 }
 
-/** What a plan made after an apply that did not finish says about the one reviewed before it. */
-function sinceReviewed(
-  ask: PlanAsk,
-  plan: Reviewed,
-  reviewed?: Reviewed,
-  uncertain?: Schemas.AppliedObject,
-) {
-  if (!reviewed) return null
-  if (uncertain) return <UncertainNow uncertain={uncertain} reviewed={reviewed} plan={plan} />
-  return ask.resume ? null : <Replanned reviewed={reviewed} plan={plan} />
-}
+const sinceReviewed = (plan: Reviewed, reviewed?: Reviewed) =>
+  reviewed ? <Replanned reviewed={reviewed} plan={plan} /> : null
 
 /** The plan made again after an apply was refused because the project moved on: what it writes
  * now that it did not, and what it no longer writes. */

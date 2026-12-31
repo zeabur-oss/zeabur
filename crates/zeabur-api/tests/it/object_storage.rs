@@ -2,7 +2,7 @@
 //! plans, with what its policy allows; the gateway's refusals are in the cluster e2e.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
@@ -19,7 +19,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn store() -> MemoryCluster {
+    pub(crate) fn store() -> MemoryCluster {
         let served = [
             ("seaweeds", "Seaweed"),
             ("buckets", "Bucket"),
@@ -212,7 +212,7 @@ mod tests {
 
     const GROUP: &str = "seaweed.seaweedfs.com";
 
-    fn planned(resource: &str, name: &str) -> Value {
+    pub(crate) fn planned(resource: &str, name: &str) -> Value {
         json!([{"op": "delete", "name": name, "owned": true,
             "resource": {"group": GROUP, "version": "v1", "resource": resource}}])
     }
@@ -305,7 +305,7 @@ mod tests {
     }
 
     /// A store with a bucket, the key of services, a key for `media`, and services that use them.
-    async fn in_use() -> MemoryCluster {
+    pub(crate) async fn in_use() -> MemoryCluster {
         let cluster = store();
         cluster.update(|state| state.dynamic.push(bucket("media")));
         planned_and_applied(&app(&cluster), "lab", reader()).await;
@@ -493,43 +493,34 @@ mod tests {
             "spec": {"instances": 1, "storage": {"size": "1Gi"},
                      "bootstrap": {"initdb": {"database": "app", "owner": "app"}}}
         }}]);
-        let secret_of = |api: &str, kind: &str, name: &str| {
-            let cluster = store();
-            let secret = json!({"metadata": {"name": "files-app", "namespace": "lab",
-                "ownerReferences": [{"apiVersion": api, "kind": kind, "name": name, "uid": "u",
-                    "controller": true}]}});
-            cluster.update(|state| {
-                state.served.push(ServedResource::readable(
-                    "postgresql.cnpg.io",
-                    "v1",
-                    "clusters",
-                    "Cluster",
-                    true,
-                ));
-                state.objects.insert(
-                    "lab".to_owned(),
-                    NamespaceObjects {
-                        namespace: "lab".to_owned(),
-                        secrets: vec![SecretSummary {
-                            secret: serde_json::from_value(secret).unwrap(),
-                            key_count: 2,
-                        }],
-                        ..NamespaceObjects::default()
-                    },
-                );
-            });
-            cluster
-        };
-        let key = secret_of(API, "S3Credentials", "files-app");
-        let (status, problem) = plan(&key, &changes).await;
+        let cluster = store();
+        let secret = json!({"metadata": {"name": "files-app", "namespace": "lab",
+            "ownerReferences": [{"apiVersion": API, "kind": "S3Credentials", "name": "files-app", "uid": "u",
+                "controller": true}]}});
+        cluster.update(|state| {
+            state.served.push(ServedResource::readable(
+                "postgresql.cnpg.io",
+                "v1",
+                "clusters",
+                "Cluster",
+                true,
+            ));
+            state.objects.insert(
+                "lab".to_owned(),
+                NamespaceObjects {
+                    namespace: "lab".to_owned(),
+                    secrets: vec![SecretSummary {
+                        secret: serde_json::from_value(secret).unwrap(),
+                        key_count: 2,
+                    }],
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let (status, problem) = plan(&cluster, &changes).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         let detail = problem["detail"].as_str().unwrap();
         assert!(detail.contains("Secret files-app"), "{problem}");
-
-        // As after an apply that stopped once the operator had made the Secret.
-        let own = secret_of("postgresql.cnpg.io/v1", "Cluster", "files");
-        let (status, answer) = plan(&own, &changes).await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
     }
 
     #[tokio::test]

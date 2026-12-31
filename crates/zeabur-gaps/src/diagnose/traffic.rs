@@ -45,11 +45,11 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
-    DiagnosisKind, Endpoint, Evidence, HttpRouteExt, Message, ObjectReference, Service,
-    WorkloadKind,
+    DiagnosisKind, DiagnosisReason, Endpoint, Evidence, HttpRouteExt, Message, ObjectReference,
+    Service, WorkloadKind,
 };
 
-use super::{Found, truncate};
+use super::{Found, fault, truncate};
 
 /// The labels a Service's selector is matched against, one set for each pod or pod template.
 type Labels = BTreeMap<String, String>;
@@ -357,11 +357,11 @@ pub(super) fn nameless(
     let Some(governing) = governing(workload).filter(|_| traffic.services_readable) else {
         return;
     };
-    let (cause, evidence) = match traffic.endpoints.get(governing) {
+    let (reason, evidence) = match traffic.endpoints.get(governing) {
         None => {
             let field = "spec.serviceName".to_owned();
             let origin = ObjectReference::field("StatefulSet", workload.name(), field);
-            ("noGoverning", origin.with_value(governing))
+            (DiagnosisReason::NoGoverning, origin.with_value(governing))
         }
         Some((_, object)) => {
             let Some(selector) = selector_of(object) else {
@@ -377,24 +377,17 @@ pub(super) fn nameless(
             }
             let origin = ObjectReference::field("Service", governing, "spec.selector".to_owned());
             (
-                "governingSelectsOther",
+                DiagnosisReason::GoverningSelectsOther,
                 origin.with_value(written(selector)),
             )
         }
     };
-    let sentence = |part: &str| {
-        Message::new(&format!("diagnosis.unreachable.{part}.{cause}"))
+    let told = fault::unreachable(reason, |message| {
+        message
             .with("service", workload.name())
             .with("endpoint", governing)
-    };
-    found.add(
-        DiagnosisKind::Unreachable,
-        "",
-        "",
-        (sentence("cause"), sentence("why"), sentence("fix")),
-        vec![evidence],
-        None,
-    );
+    });
+    found.add("", "", told, vec![evidence], None);
 }
 
 /// What keeps traffic from `workload`, whose pods are `pods`. True when it tells that the Service
@@ -411,28 +404,21 @@ pub(super) fn unreachable(
         return false;
     }
     let name = workload.name();
-    let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Evidence>| {
-        let sentence = |part: &str| {
-            params.iter().fold(
-                Message::new(&format!("diagnosis.unreachable.{part}.{cause}"))
-                    .with("service", name),
-                |message, (key, value)| message.with(key, value.clone()),
-            )
-        };
-        found.add(
-            DiagnosisKind::Unreachable,
-            "",
-            "",
-            (sentence("cause"), sentence("why"), sentence("fix")),
-            evidence,
-            None,
-        );
+    let mut add = |reason, params: &[(&str, String)], evidence: Vec<Evidence>| {
+        let told = fault::unreachable(reason, |message| {
+            params
+                .iter()
+                .fold(message.with("service", name), |message, (key, value)| {
+                    message.with(key, value.clone())
+                })
+        });
+        found.add("", "", told, evidence, None);
     };
 
     let dead = traffic.selects_none(workload).filter(|_| !pods.is_empty());
     if let Some(selector) = dead {
         add(
-            "selectsNone",
+            DiagnosisReason::SelectsNone,
             &[
                 ("endpoint", name.to_owned()),
                 ("selector", pairs(selector).join(",")),
@@ -453,7 +439,7 @@ pub(super) fn unreachable(
         let senders = traffic.senders(workload);
         if let Some((from, _)) = senders.first() {
             add(
-                "noService",
+                DiagnosisReason::NoService,
                 &[("from", from.clone())],
                 senders
                     .into_iter()
@@ -470,7 +456,7 @@ pub(super) fn unreachable(
         for (port, raw) in endpoint.ports.iter().zip(service_ports) {
             if target_port(workload, raw) == TargetPort::Missing {
                 add(
-                    "targetPort",
+                    DiagnosisReason::TargetPort,
                     &[
                         ("endpoint", endpoint.name.clone()),
                         ("targetPort", target_of(port)),
@@ -504,10 +490,12 @@ fn refused_route(found: &mut Found, service: &str, route: &HttpRoute) {
                 .with("reason", condition.reason.as_deref().unwrap_or_default())
         };
         found.add(
-            DiagnosisKind::RouteNotAccepted,
             "",
             "",
-            (sentence("cause"), sentence("why"), sentence("fix")),
+            fault::diagnosis(
+                DiagnosisKind::RouteNotAccepted,
+                (sentence("cause"), sentence("why"), sentence("fix")),
+            ),
             vec![if message.is_empty() {
                 origin.into()
             } else {

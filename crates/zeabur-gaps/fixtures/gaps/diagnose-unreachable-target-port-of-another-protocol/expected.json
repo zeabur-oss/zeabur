@@ -1,6 +1,7 @@
 [
   {
     "kind": "unreachable",
+    "reason": "targetPort",
     "remedy": "setNetworking",
     "container": null,
     "cause": {

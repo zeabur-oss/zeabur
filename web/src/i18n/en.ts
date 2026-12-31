@@ -2958,29 +2958,16 @@ export const en = {
   "effects.uncertain.delete": "Deletion may have been requested",
   "effects.uncertain.write": "May have been written",
   "effects.uncertainNext":
-    "The connection dropped before the cluster answered. A new review reads the object from the cluster again.",
+    "The connection dropped before the cluster answered. The object is read again before you continue.",
   "effects.notSent": (names: string[]) => `Not started: ${names.join(", ")}`,
-  "effects.review": "Review what's left",
   "effects.others": "Skip and continue",
-  "effects.left.create": (names: string) => `Create ${names}.`,
-  "effects.left.change": (names: string) => `Change ${names}.`,
-  "effects.left.delete": (names: string) => `Delete ${names}.`,
-  "effects.leftTitle": (n: number) => `${plural(n, "change", "changes")} left to apply`,
   "effects.apply": "Apply the rest",
-  "effects.nothingLeft": "Nothing is left to change.",
-  "effects.finish": "Done",
-  "effects.now.made": (name: string) =>
-    `The change to ${name} did reach the cluster, so it isn't in this plan.`,
-  "effects.now.notMade": (name: string) =>
-    `${name} is as it was when you reviewed it, so its change is in this plan again.`,
   "effects.now.replaced": (name: string) =>
     `${name} was deleted and created again after your review. Check that this plan still fits the new one.`,
   "effects.now.exists": (name: string) =>
-    `${name} is in the cluster now, but it's unclear whether you or someone else created it. Check it first, and leave it out here if it's what you want.`,
+    `${name} is in the cluster now, but it's unclear whether you or someone else created it. Check it first, and skip it if it's what you want.`,
   "effects.now.unsure": (name: string) =>
     `${name} has changed since your review, but it's unclear whether your change or someone else's caused it. Check it before applying again.`,
-  "effects.now.unread": (name: string) =>
-    `There is still no way to tell whether the change to ${name} reached the cluster.`,
   "plan.replanned": "Something changed after you reviewed this. Review it again.",
   "plan.replannedAdded": (names: string) => `New this time: ${names}`,
   "plan.replannedDropped": (names: string) => `No longer included: ${names}`,
@@ -5821,27 +5808,6 @@ export const en = {
   "aiBuilder.plan.disable": (projects: string) =>
     `${projects} can no longer use AI, and the key there is deleted. Dockerfiles already written stay in use.`,
   "aiBuilder.plan.cleanUp": (projects: string) => `Unused keys in ${projects} are deleted.`,
-  "aiBuilder.staging": "Couldn't save the key in every checked project.",
-  "aiBuilder.before": "The settings from before stay in use.",
-  "aiBuilder.keysKept": "The keys in the projects were kept.",
-  "aiBuilder.inProject": (project: string, what: string) => `${project}: ${what}`,
-  "aiBuilder.unconfirmed": "Couldn't confirm all the changes. Check the projects below.",
-  "aiBuilder.leftover": (secret: string) => `Couldn't delete ${secret}.`,
-  "aiBuilder.unusedKey": "Still has an unused key.",
-  "aiBuilder.stillOff": "Can't use AI yet.",
-  "aiBuilder.stillOn": "Can still use AI.",
-  "aiBuilder.checkAgain": "Check again",
-  "aiBuilder.issue.cantRead":
-    "Can't check whether this project has the key or service account the builder needs.",
-  "aiBuilder.issue.forbidden": "You don't have permission to make this change.",
-  "aiBuilder.issue.changed": "The settings changed. Review them again.",
-  "aiBuilder.issue.invalidSettings":
-    "Zeabur Builder refused these settings. Check them, and update Zeabur Builder if it's older than 0.4.",
-  "aiBuilder.issue.removing": "The AI settings are being removed. Try again later.",
-  "aiBuilder.issue.removalPending":
-    "The AI settings are still there. Try removing them again later.",
-  "aiBuilder.issue.writeFailed": "Couldn't save this change. Try again.",
-  "aiBuilder.issue.unknown": "Can't tell whether the change was saved. Check again.",
   "aiBuilder.remove.services": (n: number) =>
     `${plural(n, "service built", "services built")} with AI can't be updated until you choose another build method or set up AI again.`,
   "aiBuilder.remove.noServices": "No service is built with AI.",

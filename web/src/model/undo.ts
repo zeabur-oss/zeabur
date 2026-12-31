@@ -79,15 +79,21 @@ function deletionOf(created: {
   resourceVersion?: string | null
 }): Change | undefined {
   if (!created.resourceVersion) return undefined
-  const [group = "", version = created.apiVersion] = created.apiVersion.includes("/")
-    ? created.apiVersion.split("/")
-    : ["", created.apiVersion]
-  return {
-    op: "delete",
-    resource: { group, version, resource: created.plural },
-    name: created.name,
-    resourceVersion: created.resourceVersion,
-  }
+  return { ...deletion(created), resourceVersion: created.resourceVersion }
+}
+
+function deletion({ apiVersion, plural, name }: Omit<Schemas.PlanTarget, "kind">) {
+  const [group = "", version = apiVersion] = apiVersion.includes("/")
+    ? apiVersion.split("/")
+    : ["", apiVersion]
+  return { op: "delete" as const, resource: { group, version, resource: plural }, name }
+}
+
+/** The deletion of each object of `left`, when that is all that is left of a plan. What owned the
+ * objects is gone, so the changes the plan was made from no longer find them. */
+export function deletionsOf(left: readonly Schemas.PlannedObject[]): Change[] | undefined {
+  if (!left.every(({ write }) => write.type === "delete")) return undefined
+  return left.map(({ target, uid }) => ({ ...deletion(target), uid }))
 }
 
 /** Deletes what an apply created. The REST resource is the reviewed target's, and the version the one

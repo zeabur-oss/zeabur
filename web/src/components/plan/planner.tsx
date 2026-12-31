@@ -17,7 +17,6 @@ import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components
 import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
-import type { Resume } from "@/model/effects"
 import type { Skipped } from "@/model/managed"
 import { problemText } from "@/model/problem"
 
@@ -31,8 +30,6 @@ const PlanStep = lazy(() =>
 export interface PlanAsk {
   title: string
   changes: Schemas.Change[]
-  /** The objects of the plan an earlier apply of the changes stopped in. */
-  resume?: Resume
   /** When the changes do not name it (a ConfigMap, a route, a policy). */
   service?: Schemas.WorkloadRef
   /** Services the changes leave out because another tool manages them. */

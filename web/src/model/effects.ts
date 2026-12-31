@@ -3,7 +3,6 @@
 import { ApiError, toProblem, type Problem, type Schemas } from "@/api/client"
 
 type Written = Schemas.AppliedObject
-type Named = Pick<Schemas.PlanTarget, "apiVersion" | "kind" | "name">
 
 export interface Effects {
   /** The writes kube-apiserver confirmed, in order. */
@@ -33,16 +32,66 @@ export type Ending = { end: "done"; applied: Schemas.Applied[] } | Unfinished
 export interface Unfinished {
   end: "stopped" | "refused" | "changed" | "unknown"
   problem: Problem
+  /** The answer to the write after `problem.applied` was lost. */
+  lost: boolean
 }
 
-/** How an apply ended whose request failed with `error`. */
-export function unfinished(error: unknown): Unfinished {
+/** How an apply ended whose request failed with `error`. `before` is how the apply ended that it went
+ * on from: that stays true when the request got no further. */
+export function unfinished(error: unknown, before?: Unfinished): Unfinished {
   const problem = toProblem(error)
-  if (effectsOf(problem)) return { end: "stopped", problem }
+  if (effectsOf(problem)) return { end: "stopped", problem, lost: !!problem.unknown }
+  const applied = before?.problem.applied
   // A proxy's 5xx and a bug in Zeabur name no write either.
   if (!(error instanceof ApiError) || (problem.kind === "internal" && !problem.failed))
-    return { end: "unknown", problem }
-  return { end: problem.kind === "changed" ? "changed" : "refused", problem }
+    return { end: "unknown", problem: { ...problem, applied }, lost: true }
+  if (before && !problem.failed) {
+    const { unknown } = before.problem
+    return { end: "stopped", problem: { ...problem, applied, unknown }, lost: before.lost }
+  }
+  return { end: problem.kind === "changed" ? "changed" : "refused", problem, lost: false }
+}
+
+/** Why the writes that are left can't be sent as they were reviewed: the cluster has moved on. */
+const movedOn = new Set<Problem["kind"]>([
+  "changed",
+  "conflict",
+  "already-exists",
+  "not-found",
+  "managed",
+])
+
+/**
+ * What the person can do after an apply that stopped:
+ * - `send`: the writes that are left. A change that created some of its `objects` can't be planned
+ *   again, so one more creation is only ever sent again.
+ * - `skip`: an object to create is there and nothing says who created it, so it is theirs to take
+ *   as it is.
+ * - `review`: a new plan. */
+export function nextOf(
+  { problem }: Unfinished,
+  objects: readonly Pick<Schemas.PlannedObject, "change">[],
+): "send" | "skip" | "review" {
+  const { applied = [], unknown, failed, kind } = problem
+  if (unknown?.uid) return unknown.verb === "create" ? "skip" : "review"
+  if (unknown) return "send"
+  const change = failed && objects[failed.step]?.change
+  const created = applied.some((w, at) => w.verb === "create" && objects[at]?.change === change)
+  if (change !== undefined && failed?.object.verb === "create" && created) return "send"
+  return failed?.dryRun || movedOn.has(kind) ? "review" : "send"
+}
+
+/** The places of the `changes` that are not done once the first `done` of the planned `objects` are.
+ * A change that names no object of its own stays. */
+export function changesLeft(
+  changes: readonly Schemas.Change[],
+  objects: readonly Pick<Schemas.PlannedObject, "change">[],
+  done: number,
+): number[] {
+  const of = (from: number, to?: number) => new Set(objects.slice(from, to).map((o) => o.change))
+  const made = of(0, done)
+  const left = of(done)
+  return changes.map((_, at) => at).filter((at) => !made.has(at) || left.has(at))
 }
 
 /** The verbs the page has words for; a server that sends none, or a new one, wrote it. */
@@ -50,84 +99,6 @@ export type Verb = "create" | "patch" | "delete" | "write"
 
 export const verbOf = ({ verb }: Written): Verb =>
   verb === "create" || verb === "patch" || verb === "delete" ? verb : "write"
-
-/**
- * What a new plan of the same changes says about a write whose answer was lost:
- * - `made`: the object already is as the change asks.
- * - `notMade`: the object is as it was at the review.
- * - `replaced`: another object has the name now.
- * - `exists`: an object to create is there, and nothing says who created it.
- * - `unread`: there is nothing to compare.
- * - `unsure`: the object differs, and nothing says who changed it.
- */
-export type Verdict = "made" | "notMade" | "replaced" | "exists" | "unsure" | "unread"
-
-type Planned = Pick<Schemas.PlanResponse, "objects">
-
-/** A Secret's values are hidden and a deletion shows only in the metadata, so those two need the
- * version. A status changes the version of any other object, so its text decides. */
-const evidence = (object: Schemas.PlannedObject) =>
-  object.target.kind === "Secret" || object.write.type === "delete"
-    ? object.resourceVersion
-    : object.beforeYaml
-
-export function verdictOf(uncertain: Written, reviewed: Planned, now: Planned): Verdict {
-  const before = reviewed.objects.find((object) => same(uncertain, object.target))
-  const after = now.objects.find((object) => same(uncertain, object.target))
-  if (!after) return "made"
-  if (before?.uid && after.uid && before.uid !== after.uid) return "replaced"
-  const was = before && evidence(before)
-  const current = evidence(after)
-  if (!was || !current) return "unread"
-  if (was === current) return "notMade"
-  return after.write.type !== "delete" && after.changes.length === 0 ? "made" : "unsure"
-}
-
-/** Whether `refusal` of the new plan says that the object to create, whose answer was lost, is there. */
-export const existsNow = (uncertain: Written, { kind, failed }: Problem): boolean =>
-  uncertain.verb === "create" &&
-  kind === "already-exists" &&
-  failed != null &&
-  same(uncertain, failed.object)
-
-const same = (a: Named, b: Named) =>
-  a.apiVersion === b.apiVersion && a.kind === b.kind && a.name === b.name
-
-/** The objects of a plan whose apply stopped, for a new plan of the same changes. The server works
- * out what is left from them. */
-export type Resume = Schemas.ResumedObject[]
-
-/** `plan` after its apply stopped with `problem`; `earlier` when that plan was itself of what was
- * left. The writes confirmed are the first ones of the plan. */
-export function resumeOf(plan: Planned, problem: Problem, earlier: Resume = []): Resume {
-  const { done } = effectsOf(problem) ?? { done: [] }
-  const planned = plan.objects.map(({ target, uid, write }, i) => ({
-    target,
-    uid: done[i]?.uid ?? uid,
-    deletes: write.type === "delete",
-    done: i < done.length,
-  }))
-  const before = earlier.filter((o) => !planned.some(({ target }) => same(o.target, target)))
-  return [...before, ...planned]
-}
-
-/** `resume` with `object` taken as created, whoever created it. The write after it, of what the
- * person edited in a template's object, is still to do. */
-export function accepted(resume: Resume, object: Written): Resume {
-  const created = resume.findIndex((o) => !o.done && same(o.target, object))
-  return resume.map((o, i) => (i === created ? { ...o, uid: undefined, done: true } : o))
-}
-
-/** The objects `plan` still has to write: a change that already is as asked writes nothing, but
- * for what the person edited in a template, which an upgrade keeps only once it is Zeabur's. */
-export const leftOf = ({ objects }: Planned) =>
-  objects.filter(
-    ({ write, changes }) =>
-      write.type === "create" ||
-      write.type === "delete" ||
-      (write.type === "apply" && write.fieldManager !== "zeabur-catalog") ||
-      changes.length > 0,
-  )
 
 const creations = new Set<Schemas.Change["op"]>([
   "create",

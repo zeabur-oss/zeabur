@@ -1,14 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { aiRemovalPlanQuery, refreshAiBuilder, type AiPlan } from "@/api/ai-builder"
 import * as zeabur from "@/api/zeabur"
-import { Outcome } from "@/components/ai-builder/outcome"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { GroupRow } from "@/components/group"
 import { useProjectTitle } from "@/components/members/access"
 import { useT } from "@/i18n"
-import { aiOutcome, providerName, type AiSettings, type Outcome as Done } from "@/model/ai-builder"
+import { providerName, type AiSettings } from "@/model/ai-builder"
 import { Card } from "@zeabur-oss/design-system/components/card"
 
 export function RemoveAiBuilder({
@@ -19,39 +18,34 @@ export function RemoveAiBuilder({
   onClose: () => void
 }) {
   const t = useT()
-  const [done, setDone] = useState<Done>()
   const plan = useQuery(aiRemovalPlanQuery)
   const apply = useMutation({
-    mutationFn: async ({ id }: AiPlan) =>
-      await zeabur.applyAiBuilder({ planId: id, request: { op: "remove" } }),
-    onSuccess: async (applied) => {
-      await refreshAiBuilder()
-      const outcome = aiOutcome({ op: "remove" }, applied)
-      if (outcome.kind === "done") return onClose()
-      setDone(outcome)
-      await plan.refetch()
-    },
+    mutationFn: async ({ writes }: AiPlan) => await zeabur.applyAiBuilder({ writes }),
+    onSuccess: onClose,
+    onError: () => void plan.refetch(),
+    onSettled: refreshAiBuilder,
   })
   return (
     <PlanFrame
       title={t("aiBuilder.remove")}
       plan={plan}
       apply={apply}
-      action={t(done ? "common.retry" : "aiBuilder.remove")}
+      action={t("aiBuilder.remove")}
       destructive
       ready={(data) => !!data && data.writes.length > 0}
       wide={false}
       onClose={onClose}
     >
-      {(data) => (
-        <>
-          {done ? <Outcome done={done} before removing /> : null}
+      {(data) =>
+        data.writes.length > 0 ? (
           <PlanDiffs
             writes={data.writes}
             describe={<Consequences plan={data} settings={settings} />}
           />
-        </>
-      )}
+        ) : (
+          <p>{t("members.plan.nothing")}</p>
+        )
+      }
     </PlanFrame>
   )
 }

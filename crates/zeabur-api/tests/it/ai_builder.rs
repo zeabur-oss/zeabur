@@ -8,7 +8,8 @@ mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
-    use zeabur_api::cluster::ai_builder::{AiBuilderApply, LABEL};
+    use zeabur_api::cluster::ai_builder::{AiBuilderRequest, LABEL};
+    use zeabur_api::writes::WriteTarget;
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Secret;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -64,21 +65,6 @@ mod tests {
             .to_owned()
     }
 
-    fn stored(cluster: &MemoryCluster, project: &str, value: &str) -> String {
-        cluster
-            .inspect(|s| {
-                s.secret_values
-                    .iter()
-                    .find_map(|(path, values)| {
-                        let name = path.strip_prefix(&format!("{project}/"))?;
-                        (values.get("api-key")?.as_slice() == value.as_bytes())
-                            .then(|| name.to_owned())
-                    })
-                    .unwrap()
-            })
-            .unwrap()
-    }
-
     async fn check(
         api: &Router,
         cluster: &MemoryCluster,
@@ -129,15 +115,15 @@ mod tests {
     }
 
     async fn plan(api: &Router, body: &Value) -> (StatusCode, Value) {
+        let request: AiBuilderRequest = serde_json::from_value(body.clone()).unwrap();
+        assert!(!format!("{request:?}").contains(KEY));
         let answer = send(api, "POST", &format!("{PATH}/plan"), Some(body)).await;
         assert!(!answer.1.to_string().contains(KEY));
         answer
     }
 
-    async fn apply(api: &Router, body: &Value, planned: &Value) -> (StatusCode, Value) {
-        let request = json!({"request":body,"planId":planned.pointer("/id").unwrap()});
-        let input: AiBuilderApply = serde_json::from_value(request.clone()).unwrap();
-        assert!(!format!("{input:?}").contains(KEY));
+    async fn apply(api: &Router, planned: &Value) -> (StatusCode, Value) {
+        let request = json!({"writes": planned.get("writes").unwrap()});
         let answer = send(api, "POST", &format!("{PATH}/apply"), Some(&request)).await;
         assert!(!answer.1.to_string().contains(KEY));
         answer
@@ -146,9 +132,24 @@ mod tests {
     async fn save(api: &Router, body: &Value) -> Value {
         let (status, planned) = plan(api, body).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, result) = apply(api, body, &planned).await;
+        let (status, result) = apply(api, &planned).await;
         assert_eq!(status, StatusCode::OK, "{result}");
-        result
+        planned
+    }
+
+    fn with(mut body: Value, field: &str, value: Value) -> Value {
+        body.as_object_mut().unwrap().insert(field.into(), value);
+        body
+    }
+
+    /// The builder's spec and the Secrets.
+    fn result(cluster: &MemoryCluster) -> (Vec<Value>, String) {
+        cluster
+            .inspect(|s| {
+                let builders = s.dynamic.iter().map(|o| o.data.clone()).collect();
+                (builders, format!("{:?}", s.secret_values))
+            })
+            .unwrap()
     }
 
     #[tokio::test]
@@ -159,7 +160,6 @@ mod tests {
             get(&api, PROJECT).await.pointer("/state").unwrap(),
             "notSetUp"
         );
-        let (_, planned) = plan(&api, &setup()).await;
         cluster.update(|s| {
             s.refused_rights.insert("create clusterbuilders".into());
         });
@@ -169,10 +169,6 @@ mod tests {
             false
         );
         assert_eq!(plan(&api, &setup()).await.0, StatusCode::FORBIDDEN);
-        assert_eq!(
-            apply(&api, &setup(), &planned).await.0,
-            StatusCode::FORBIDDEN
-        );
         cluster.update(|s| {
             s.refused_rights.clear();
             s.refused_rights.insert("create secrets".into());
@@ -222,12 +218,9 @@ mod tests {
             get(&api, PROJECT).await.pointer("/state").unwrap(),
             "unknown"
         );
-        let (_, reviewed) = plan(&api, &setup()).await;
-        assert_eq!(reviewed.pointer("/projects/0/problem").unwrap(), "cantRead");
-        assert_eq!(
-            apply(&api, &setup(), &reviewed).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
+        for body in [setup(), json!({"op":"remove"})] {
+            assert_eq!(plan(&api, &body).await.0, StatusCode::FORBIDDEN);
+        }
     }
 
     #[tokio::test]
@@ -238,18 +231,12 @@ mod tests {
 
         let api = app(&cluster());
         // A truncated body, a wrong value and an unknown field.
-        for (action, body) in [
-            ("plan", format!(r#"{{"op":"set","key":"{KEY}","#)),
-            (
-                "plan",
-                json!({"op":"set","key":KEY,"useApiKey":KEY}).to_string(),
-            ),
-            (
-                "apply",
-                json!({"request":setup(),"planId":"id",(KEY):true}).to_string(),
-            ),
+        for body in [
+            format!(r#"{{"op":"set","key":"{KEY}","#),
+            json!({"op":"set","key":KEY,"useApiKey":KEY}).to_string(),
+            json!({"op":"set","key":KEY,(KEY):true}).to_string(),
         ] {
-            let request = Request::post(format!("{PATH}/{action}"))
+            let request = Request::post(format!("{PATH}/plan"))
                 .header("content-type", "application/json")
                 .body(Body::from(body))
                 .unwrap();
@@ -263,7 +250,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_immutable_secrets_get_the_key() {
+    async fn only_the_secrets_get_the_key() {
         #[derive(Clone, Default)]
         struct Log(Arc<Mutex<Vec<u8>>>);
         impl std::io::Write for Log {
@@ -288,17 +275,17 @@ mod tests {
         let cluster = cluster();
         let recording = Recording::new(cluster.clone());
         let api = app(&recording);
+        let (_, planned) = plan(&api, &setup()).await;
+        assert!(planned.get("expiresAt").unwrap().is_string());
+        let secret = ResourceRef::of::<Secret>();
+        let name = planned.pointer("/writes/0/target/name").unwrap();
+        let target = secret.target("blog", name.as_str().unwrap());
         cluster.update(|s| {
-            s.create_refusals
-                .insert("Secret".into(), Status::new(403, "Forbidden", KEY));
+            let refusal = Status::new(403, "Forbidden", KEY);
+            s.target_admission_refusals.insert(target, refusal);
         });
-        let mut body = setup();
-        let (_, planned) = plan(&api, &body).await;
-        *body.get_mut("key").unwrap() = json!("different");
-        assert_eq!(planned, plan(&api, &body).await.1);
-        let result = save(&api, &setup()).await;
-        assert_eq!(result.pointer("/projects/0/problem").unwrap(), "forbidden");
-        cluster.update(|s| s.create_refusals.clear());
+        assert_eq!(apply(&api, &planned).await.0, StatusCode::FORBIDDEN);
+        cluster.update(|s| s.target_admission_refusals.clear());
         save(&api, &setup()).await;
         let name = active(&api).await;
         assert!(name.starts_with("zeabur-ai-builder-"));
@@ -307,7 +294,6 @@ mod tests {
         cluster
             .inspect(|s| {
                 for secret in s.objects.values().flat_map(|o| &o.secrets) {
-                    assert_eq!(secret.secret.immutable, Some(true));
                     assert_eq!(
                         secret
                             .secret
@@ -368,106 +354,227 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn changing_destinations_never_reuses_the_old_key() {
+    async fn another_provider_or_address_never_gets_the_old_key() {
+        for (field, value) in [
+            ("provider", json!("anthropic")),
+            ("baseUrl", json!("https://proxy.example/v1")),
+        ] {
+            let cluster = cluster();
+            let api = app(&cluster);
+            save(&api, &setup()).await;
+            let old = active(&api).await;
+            let moved = with(keyless(), field, value.clone());
+            assert_eq!(plan(&api, &moved).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+            let planned = save(&api, &with(rotation(), field, value)).await;
+            let kinds: Vec<_> = planned
+                .get("writes")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| {
+                    (
+                        w.pointer("/target/kind").unwrap().as_str().unwrap(),
+                        w.pointer("/write/type").unwrap().as_str().unwrap(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                kinds,
+                [
+                    ("Secret", "create"),
+                    ("Secret", "create"),
+                    ("ClusterBuilder", "patch"),
+                    ("Secret", "delete"),
+                    ("Secret", "delete")
+                ]
+            );
+            let next = active(&api).await;
+            assert_ne!(next, old);
+            let keys = [(next.as_str(), "new-key")];
+            check(&api, &cluster, Some(&next), &keys, &keys).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_save_stopped_at_any_write_is_finished_by_the_next() {
+        let address = json!("https://proxy.example/v1");
+        for (before, body) in [
+            (None, setup()),
+            (Some(setup()), rotation()),
+            (Some(setup()), with(rotation(), "baseUrl", address)),
+            (Some(setup()), with(keyless(), "projects", json!(["shop"]))),
+            (Some(setup()), json!({"op":"remove"})),
+        ] {
+            let prepared = async || {
+                let cluster = cluster();
+                let api = app(&cluster);
+                if let Some(before) = &before {
+                    save(&api, before).await;
+                }
+                (cluster, api)
+            };
+            let (whole, api) = prepared().await;
+            let writes = save(&api, &body)
+                .await
+                .get("writes")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len();
+            for stop in 0..writes {
+                let (cluster, api) = prepared().await;
+                let builder = get(&api, PATH).await.get("agent").cloned();
+                let (_, planned) = plan(&api, &body).await;
+                let target = |i: usize| planned.pointer(&format!("/writes/{i}/target")).unwrap();
+                let refused: WriteTarget = serde_json::from_value(target(stop).clone()).unwrap();
+                cluster.update(|s| {
+                    let refusal = Status::new(403, "Forbidden", format!("no {}", body["key"]));
+                    s.target_admission_refusals
+                        .insert(refused.object(), refusal);
+                });
+                let (status, problem) = apply(&api, &planned).await;
+                assert_eq!(status, StatusCode::FORBIDDEN);
+                assert!(!problem.to_string().contains("new-key"), "{problem}");
+                let written = problem
+                    .get("applied")
+                    .map_or(0, |a| a.as_array().unwrap().len());
+                assert_eq!(written, stop);
+                assert_eq!(
+                    problem.pointer("/failed/object/name"),
+                    target(stop).get("name")
+                );
+                let switched =
+                    (0..stop).any(|i| target(i).get("kind").unwrap() == "ClusterBuilder");
+                if !switched {
+                    assert_eq!(get(&api, PATH).await.get("agent").cloned(), builder);
+                }
+                cluster.update(|s| s.target_admission_refusals.clear());
+                save(&api, &body).await;
+                assert_eq!(result(&cluster), result(&whole), "stopped at {stop}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_in_a_move_keeps_builds_working() {
         let cluster = cluster();
         let api = app(&cluster);
         save(&api, &setup()).await;
         let old = active(&api).await;
-        let mut body = setup();
-        *body.get_mut("provider").unwrap() = json!("anthropic");
-        *body.get_mut("key").unwrap() = Value::Null;
-        assert_eq!(plan(&api, &body).await.0, StatusCode::UNPROCESSABLE_ENTITY);
-        *body.get_mut("provider").unwrap() = json!("openai");
-        body.as_object_mut()
+        let moved = with(rotation(), "provider", json!("anthropic"));
+        let (_, planned) = plan(&api, &moved).await;
+        cluster.update(|s| {
+            let refusal = Status::new(403, "Forbidden", "no");
+            s.admission_refusals
+                .insert("ClusterBuilder/agent".into(), refusal);
+        });
+        assert_eq!(apply(&api, &planned).await.0, StatusCode::FORBIDDEN);
+        cluster.update(|s| s.admission_refusals.clear());
+        let new = planned
+            .pointer("/writes/0/target/name")
             .unwrap()
-            .insert("baseUrl".into(), json!("https://proxy.example/v1"));
-        *body.get_mut("key").unwrap() = Value::Null;
-        assert_eq!(plan(&api, &body).await.0, StatusCode::UNPROCESSABLE_ENTITY);
-        *body.get_mut("key").unwrap() = json!("new-key");
-        save(&api, &body).await;
-        assert_ne!(active(&api).await, old);
+            .as_str()
+            .unwrap();
+        let both = [(old.as_str(), KEY), (new, "new-key")];
+        check(&api, &cluster, Some(&old), &both, &both).await;
+        // Only the label finds the Secrets of the save that stopped.
+        save(&api, &keyless()).await;
+        let keys = [(old.as_str(), KEY)];
+        check(&api, &cluster, Some(&old), &keys, &keys).await;
     }
 
     #[tokio::test]
-    async fn a_refusal_keeps_the_previous_keys() {
-        for project in ["blog", "shop", "agent"] {
+    async fn a_lost_answer_is_finished_by_the_next_save() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        save(&api, &setup()).await;
+        let old = active(&api).await;
+        let moved = with(rotation(), "provider", json!("anthropic"));
+        let lossy = app(&Recording::new(cluster.clone()).losing_answers_to("agent"));
+        let (_, planned) = plan(&lossy, &moved).await;
+        let (_, problem) = apply(&lossy, &planned).await;
+        assert_eq!(
+            problem.pointer("/unknown/kind"),
+            Some(&json!("ClusterBuilder"))
+        );
+        assert_ne!(active(&api).await, old);
+        save(&api, &moved).await;
+        let next = active(&api).await;
+        let keys = [(next.as_str(), "new-key")];
+        check(&api, &cluster, Some(&next), &keys, &keys).await;
+    }
+
+    #[tokio::test]
+    async fn kubernetes_checks_every_write_as_the_person_before_the_first() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        let (_, planned) = plan(&api, &setup()).await;
+        let name = planned
+            .pointer("/writes/1/target/name")
+            .unwrap()
+            .as_str()
+            .unwrap();
+        cluster.update(|s| {
+            s.forbidden_writes.insert(format!("Secret/{name}"));
+        });
+        let (status, problem) = plan(&api, &setup()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(problem.pointer("/failed/dryRun"), Some(&json!(true)));
+        assert_eq!(apply(&api, &planned).await.0, StatusCode::FORBIDDEN);
+        check(&api, &cluster, None, &[], &[]).await;
+    }
+
+    #[tokio::test]
+    async fn an_apply_makes_only_the_writes_of_a_plan() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        let (_, planned) = plan(&api, &setup()).await;
+        for (at, value) in [
+            ("/writes/0/target/name", json!("database")),
+            ("/writes/0/target/namespace", json!("kube-system")),
+            ("/writes/2/target/name", json!("buildkit")),
+            ("/writes/2/target/plural", json!("builds")),
+        ] {
+            let mut changed = planned.clone();
+            *changed.pointer_mut(at).unwrap() = value;
+            assert_eq!(
+                apply(&api, &changed).await.0,
+                StatusCode::BAD_REQUEST,
+                "{at}"
+            );
+        }
+        // A key sealed for one project opens in no other.
+        let mut moved = planned.clone();
+        *moved.pointer_mut("/writes/1/fill").unwrap() =
+            planned.pointer("/writes/0/fill").unwrap().clone();
+        assert_eq!(apply(&api, &moved).await.0, StatusCode::BAD_REQUEST);
+        check(&api, &cluster, None, &[], &[]).await;
+    }
+
+    #[tokio::test]
+    async fn another_builder_keeps_its_key() {
+        for body in [
+            json!({"op":"remove"}),
+            with(rotation(), "provider", json!("anthropic")),
+            with(keyless(), "projects", json!([])),
+        ] {
             let cluster = cluster();
             let api = app(&cluster);
             save(&api, &setup()).await;
             let old = active(&api).await;
             cluster.update(|s| {
-                if project == "agent" {
-                    s.admission_refusals.insert(
-                        "ClusterBuilder/agent".into(),
-                        Status::new(403, "Forbidden", KEY),
-                    );
-                } else {
-                    s.forbidden_namespaces.insert(project.into());
-                }
+                let mut other = s.dynamic.first().unwrap().clone();
+                other.metadata.name = Some("other".into());
+                s.dynamic.push(other);
             });
-            let saved = save(&api, &rotation()).await;
-            let issue = if project == "agent" {
-                "forbidden"
-            } else {
-                "stagingFailed"
-            };
-            assert_eq!(saved.get("builderProblem").unwrap(), issue);
-            cluster.update(|s| s.forbidden_namespaces.clear());
-            let previous = [(old.as_str(), KEY)];
-            check(&api, &cluster, Some(&old), &previous, &previous).await;
-            assert_eq!(saved.pointer("/projects/0/unusedKey"), Some(&json!(false)));
+            save(&api, &body).await;
+            for project in ["blog", "shop"] {
+                let kept = cluster
+                    .inspect(|s| s.secret_values[&format!("{project}/{old}")]["api-key"].clone());
+                assert_eq!(kept.unwrap(), KEY.as_bytes());
+            }
         }
-    }
-
-    #[tokio::test]
-    async fn a_lost_switch_answer_is_checked_before_cleanup() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let old = active(&api).await;
-        let lossy = app(&Recording::new(cluster.clone()).losing_answers_to("agent"));
-        let saved = save(&lossy, &rotation()).await;
-        assert!(saved.get("builderProblem").unwrap().is_null());
-        let next = active(&api).await;
-        assert_ne!(old, next);
-        let current = [(next.as_str(), "new-key")];
-        check(&api, &cluster, Some(&next), &current, &current).await;
-    }
-
-    #[tokio::test]
-    async fn retry_after_creation_or_rotation_keeps_the_new_key() {
-        let cluster = cluster();
-        let api = app(&Recording::new(cluster.clone()).retrying_writes_of("agent"));
-        for (request, value) in [(setup(), KEY), (rotation(), "new-key")] {
-            let saved = save(&api, &request).await;
-            assert_eq!(saved.get("builderProblem"), Some(&Value::Null));
-            let name = active(&api).await;
-            let keys = [(name.as_str(), value)];
-            check(&api, &cluster, Some(&name), &keys, &keys).await;
-        }
-    }
-
-    #[tokio::test]
-    async fn another_builder_keeps_its_key() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let old = active(&api).await;
-        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), rotation()).await;
-        cluster.update(|s| {
-            let mut other = s.dynamic.first().unwrap().clone();
-            other.metadata.name = Some("other".into());
-            s.dynamic.push(other);
-        });
-        gate.add_permits(1);
-        let result = pending.await.unwrap();
-        assert_eq!(
-            result.pointer("/projects/0/leftoverKeys"),
-            Some(&json!([old]))
-        );
-        save(&api, &json!({"op":"remove"})).await;
-        let keys = [(old.as_str(), KEY)];
-        check(&api, &cluster, None, &keys, &keys).await;
     }
 
     #[tokio::test]
@@ -495,7 +602,10 @@ mod tests {
                 );
             })
             .unwrap();
-        assert_eq!(stored(&cluster, "blog", KEY), old);
+        let kept = cluster.inspect(|s| s.secret_values.contains_key(&format!("blog/{old}")));
+        assert_eq!(kept, Some(true));
+        // A Secret without the label is somebody else's, so its name is taken.
+        assert_eq!(plan(&api, &setup()).await.0, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -527,265 +637,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_key_changes() {
+    async fn a_new_key_goes_in_the_same_secret() {
         let cluster = cluster();
         let api = app(&cluster);
         save(&api, &setup()).await;
-        let old = active(&api).await;
-        save(&api, &rotation()).await;
-        let next = active(&api).await;
-        assert_ne!(old, next);
-        let current = [(next.as_str(), "new-key")];
-        check(&api, &cluster, Some(&next), &current, &current).await;
-        let edit = json!({"op":"set","provider":"openai","model":"b","projects":["blog","shop"]});
-        save(&api, &edit).await;
-        check(&api, &cluster, Some(&next), &current, &current).await;
-    }
-
-    async fn hold_switch(
-        recording: Recording<MemoryCluster>,
-        body: Value,
-    ) -> (Arc<tokio::sync::Semaphore>, tokio::task::JoinHandle<Value>) {
-        let gate = Arc::new(tokio::sync::Semaphore::new(0));
-        let held = recording.holding_writes_of("agent", &gate);
-        let slow = app(&held);
-        let pending = tokio::spawn(async move { save(&slow, &body).await });
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !held.calls().iter().any(|call| call == "write agent") {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
-        (gate, pending)
-    }
-
-    #[tokio::test]
-    async fn cleanup_blocks_a_staged_switch() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let old = active(&api).await;
-        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), rotation()).await;
-        save(&api, &keyless()).await;
-        gate.add_permits(1);
+        let name = active(&api).await;
+        let planned = save(&api, &rotation()).await;
         assert_eq!(
-            pending.await.unwrap().get("builderProblem"),
-            Some(&json!("changed"))
+            planned.get("projects").unwrap(),
+            &json!([{"project":"blog","change":"replace"},{"project":"shop","change":"replace"}])
         );
-        let keys = [(old.as_str(), KEY)];
-        check(&api, &cluster, Some(&old), &keys, &keys).await;
+        let keys = [(name.as_str(), "new-key")];
+        check(&api, &cluster, Some(&name), &keys, &keys).await;
+        save(&api, &with(keyless(), "model", json!("b"))).await;
+        assert_eq!(get(&api, PATH).await.pointer("/agent/model").unwrap(), "b");
+        check(&api, &cluster, Some(&name), &keys, &keys).await;
+        let (_, again) = plan(&api, &with(keyless(), "model", json!("b"))).await;
+        assert_eq!(again.get("writes"), Some(&json!([])));
     }
 
     #[tokio::test]
-    async fn cleanup_and_a_later_rotation_compete() {
-        for switch_first in [true, false] {
-            let cluster = cluster();
-            let api = app(&cluster);
-            save(&api, &setup()).await;
-            let old = active(&api).await;
-            let mut edit = keyless();
-            *edit.get_mut("projects").unwrap() = json!(["shop"]);
-            let (cleanup, first) = hold_switch(Recording::new(cluster.clone()), edit).await;
-            let (switch, second) = hold_switch(Recording::new(cluster.clone()), rotation()).await;
-            let (winner, won, loser, lost) = if switch_first {
-                (switch, second, cleanup, first)
-            } else {
-                (cleanup, first, switch, second)
-            };
-            winner.add_permits(1);
-            assert!(won.await.unwrap().get("builderProblem").unwrap().is_null());
-            loser.add_permits(1);
-            assert_eq!(
-                lost.await.unwrap().get("builderProblem"),
-                Some(&json!("changed"))
-            );
-            if switch_first {
-                let next = active(&api).await;
-                let keys = [(next.as_str(), "new-key")];
-                check(&api, &cluster, Some(&next), &keys, &keys).await;
-            } else {
-                check(&api, &cluster, Some(&old), &[], &[(&old, KEY)]).await;
+    async fn a_change_after_the_review_is_not_overwritten() {
+        for (first, second) in [
+            (rotation(), with(keyless(), "projects", json!(["shop"]))),
+            (
+                with(rotation(), "provider", json!("anthropic")),
+                json!({"op":"remove"}),
+            ),
+        ] {
+            for (earlier, later) in [(&first, &second), (&second, &first)] {
+                let cluster = cluster();
+                let api = app(&cluster);
+                save(&api, &setup()).await;
+                let (_, reviewed) = plan(&api, later).await;
+                save(&api, earlier).await;
+                let (status, problem) = apply(&api, &reviewed).await;
+                assert!(status.is_client_error(), "{problem}");
             }
         }
     }
 
     #[tokio::test]
-    async fn removal_blocks_a_staged_switch() {
+    async fn settings_that_are_being_removed_cannot_change() {
         let cluster = cluster();
         let api = app(&cluster);
         save(&api, &setup()).await;
-        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), rotation()).await;
+        cluster.update(|s| {
+            let builder = s.dynamic.first_mut().unwrap();
+            builder.metadata.finalizers = Some(vec!["example.com/hold".into()]);
+        });
         save(&api, &json!({"op":"remove"})).await;
-        gate.add_permits(1);
-        let lost = pending.await.unwrap();
-        assert_eq!(lost.pointer("/projects/0/state"), Some(&json!("notSetUp")));
-        check(&api, &cluster, None, &[], &[]).await;
-    }
-
-    #[tokio::test]
-    async fn unreadable_builders_keep_both_keys() {
-        for lost in [true, false] {
-            let cluster = cluster();
-            let api = app(&cluster);
-            save(&api, &setup()).await;
-            let old = active(&api).await;
-            let mut recording = Recording::new(cluster.clone());
-            if lost {
-                recording = recording.losing_answers_to("agent");
-            }
-            let (gate, pending) = hold_switch(recording, rotation()).await;
-            cluster.update(|s| {
-                s.forbidden_resources
-                    .insert("clusterbuilders.builder.zeabur.com".into());
-            });
-            gate.add_permits(1);
-            let saved = pending.await.unwrap();
-            let problem = if lost { json!("unknown") } else { Value::Null };
-            assert_eq!(saved.get("builderProblem"), Some(&problem));
-            assert_eq!(saved.pointer("/projects/0/state"), Some(&json!("unknown")));
-            assert_eq!(get(&api, PROJECT).await.get("state").unwrap(), "unknown");
-            cluster.update(|s| s.forbidden_resources.clear());
-            let next = stored(&cluster, "shop", "new-key");
-            let leftover = if lost { json!([]) } else { json!([old]) };
-            assert_eq!(saved.pointer("/projects/1/leftoverKeys"), Some(&leftover));
-            let both = [(old.as_str(), KEY), (next.as_str(), "new-key")];
-            check(&api, &cluster, Some(&next), &both, &both).await;
-        }
-    }
-
-    #[tokio::test]
-    async fn a_failed_read_after_saving_is_unknown() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), rotation()).await;
-        cluster.update(|s| {
-            s.forbidden_resources.insert("secrets".into());
-            s.forbidden_in_namespaces.insert("secrets".into());
-        });
-        gate.add_permits(1);
-        let result = pending.await.unwrap();
-        assert!(result.get("builderProblem").unwrap().is_null());
-        assert_eq!(result.pointer("/projects/0/state"), Some(&json!("unknown")));
-        assert_eq!(
-            result.pointer("/projects/0/problem"),
-            Some(&json!("cantRead"))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_patch_test_is_a_change() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let old = active(&api).await;
-        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), rotation()).await;
-        cluster.update(|s| {
-            s.dynamic.first_mut().unwrap().metadata.resource_version = Some("changed".into());
-            s.admission_refusals.insert(
-                "ClusterBuilder/agent".into(),
-                Status::new(422, "Invalid", KEY),
-            );
-        });
-        gate.add_permits(1);
-        let saved = pending.await.unwrap();
-        assert_eq!(saved.get("builderProblem").unwrap(), "changed");
-        let previous = [(old.as_str(), KEY)];
-        check(&api, &cluster, Some(&old), &previous, &previous).await;
-    }
-
-    #[tokio::test]
-    async fn a_keyless_save_finishes_cleanup() {
-        for (project, path) in [("blog", "/projects/0"), ("shop", "/projects/1")] {
-            let cluster = cluster();
-            let api = app(&cluster);
-            save(&api, &setup()).await;
-            let old = active(&api).await;
-            cluster.update(|s| {
-                s.target_admission_refusals.insert(
-                    ResourceRef::of::<Secret>().target(project, &old),
-                    Status::new(403, "Forbidden", KEY),
-                );
-            });
-            let saved = save(&api, &rotation()).await;
-            assert!(saved.get("builderProblem").unwrap().is_null());
-            let row = saved.pointer(path).unwrap();
-            assert_eq!(row.get("unusedKey"), Some(&json!(true)));
-            assert_eq!(row.get("problem"), Some(&json!("forbidden")));
-            assert_eq!(row.get("state"), Some(&json!("on")));
-            assert_eq!(stored(&cluster, project, KEY), old);
-            let next = active(&api).await;
-            let current = [(next.as_str(), "new-key")];
-            cluster.update(|s| s.target_admission_refusals.clear());
-            save(&api, &keyless()).await;
-            check(&api, &cluster, Some(&next), &current, &current).await;
-        }
-    }
-
-    #[tokio::test]
-    async fn a_project_stays_on_until_its_key_is_deleted() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let old = active(&api).await;
-        let current = [(old.as_str(), KEY)];
-        cluster.update(|s| {
-            s.target_admission_refusals.insert(
-                ResourceRef::of::<Secret>().target("blog", &old),
-                Status::new(403, "Forbidden", KEY),
-            );
-        });
-        let edit = json!({"op":"set","provider":"openai","model":"model-a","projects":["shop"]});
-        let saved = save(&api, &edit).await;
-        assert!(saved.get("builderProblem").unwrap().is_null());
-        assert_eq!(saved.pointer("/projects/0/state").unwrap(), "on");
-        assert_eq!(saved.pointer("/projects/0/problem").unwrap(), "forbidden");
-        check(&api, &cluster, Some(&old), &current, &current).await;
-        cluster.update(|s| s.target_admission_refusals.clear());
-        save(&api, &edit).await;
-        check(&api, &cluster, Some(&old), &[], &current).await;
-    }
-
-    #[tokio::test]
-    async fn keys_stay_until_the_builder_is_gone() {
-        for issue in ["forbidden", "removalPending"] {
-            let cluster = cluster();
-            let api = app(&cluster);
-            save(&api, &setup()).await;
-            let old = active(&api).await;
-            cluster.update(|s| {
-                if issue == "forbidden" {
-                    s.admission_refusals.insert(
-                        "ClusterBuilder/agent".into(),
-                        Status::new(403, "Forbidden", KEY),
-                    );
-                } else {
-                    s.dynamic.first_mut().unwrap().metadata.finalizers =
-                        Some(vec!["example.com/hold".into()]);
-                }
-            });
-            let remove = json!({"op":"remove"});
-            let saved = save(&api, &remove).await;
-            assert_eq!(saved.get("builderProblem").unwrap(), issue);
-            assert_eq!(saved.pointer("/projects/0/state").unwrap(), "on");
-            if issue == "removalPending" {
-                assert_eq!(get(&api, PATH).await.get("canChange"), Some(&json!(false)));
-                for body in [keyless(), rotation()] {
-                    assert_eq!(plan(&api, &body).await.0, StatusCode::CONFLICT);
-                }
-            }
-            let previous = [(old.as_str(), KEY)];
-            check(&api, &cluster, Some(&old), &previous, &previous).await;
-            cluster.update(|s| {
-                s.admission_refusals.clear();
-                if issue == "removalPending" {
-                    s.dynamic.clear();
-                }
-            });
-            save(&api, &remove).await;
-            check(&api, &cluster, None, &[], &[]).await;
-        }
+        assert_eq!(get(&api, PATH).await.get("canChange"), Some(&json!(false)));
+        assert_eq!(plan(&api, &rotation()).await.0, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -795,41 +698,23 @@ mod tests {
         save(&api, &setup()).await;
         assert_eq!(get(&api, PATH).await.get("keysLeft"), Some(&json!([])));
         let old = active(&api).await;
+        let remove = json!({"op":"remove"});
+        let (_, planned) = plan(&api, &remove).await;
         cluster.update(|s| {
             s.target_admission_refusals.insert(
-                ResourceRef::of::<Secret>().target("blog", &old),
-                Status::new(403, "Forbidden", KEY),
+                ResourceRef::of::<Secret>().target("shop", &old),
+                Status::new(403, "Forbidden", "no"),
             );
         });
-        let remove = json!({"op":"remove"});
-        save(&api, &remove).await;
+        assert_eq!(apply(&api, &planned).await.0, StatusCode::FORBIDDEN);
         let read = get(&api, PATH).await;
         assert_eq!(read.get("exists"), Some(&json!(false)));
         assert_eq!(read.get("canRemove"), Some(&json!(true)));
-        assert_eq!(read.get("keysLeft"), Some(&json!(["blog"])));
+        assert_eq!(read.get("keysLeft"), Some(&json!(["shop"])));
         cluster.update(|s| s.target_admission_refusals.clear());
         save(&api, &remove).await;
         assert_eq!(get(&api, PATH).await.get("keysLeft"), Some(&json!([])));
         check(&api, &cluster, None, &[], &[]).await;
-    }
-
-    #[tokio::test]
-    async fn a_recreated_project_needs_a_new_review() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        let body =
-            json!({"op":"set","provider":"openai","model":"model-a","key":KEY,"projects":["shop"]});
-        save(&api, &body).await;
-        let old = active(&api).await;
-        let (_, reviewed) = plan(&api, &rotation()).await;
-        cluster.update(|s| {
-            s.namespaces.first_mut().unwrap().metadata.uid = Some("replacement".into());
-        });
-        assert_eq!(
-            apply(&api, &rotation(), &reviewed).await.0,
-            StatusCode::CONFLICT
-        );
-        check(&api, &cluster, Some(&old), &[], &[(&old, KEY)]).await;
     }
 
     #[tokio::test]
@@ -902,9 +787,11 @@ mod tests {
         save(&api, &setup()).await;
         *body.get_mut("model").unwrap() = json!("model-b");
         *body.get_mut("projects").unwrap() = json!(["shop"]);
-        let result = save(&api, &body).await;
-        assert_eq!(result.pointer("/projects/0/state").unwrap(), "off");
-        assert_eq!(result.pointer("/projects/1/state").unwrap(), "on");
+        save(&api, &body).await;
+        assert_eq!(
+            get(&api, PATH).await.pointer("/projects/1/state").unwrap(),
+            "on"
+        );
         assert_eq!(get(&api, PROJECT).await.pointer("/state").unwrap(), "off");
         *body.get_mut("projects").unwrap() = json!(["blog", "shop"]);
         assert_eq!(plan(&api, &body).await.0, StatusCode::UNPROCESSABLE_ENTITY);
@@ -960,21 +847,8 @@ mod tests {
             );
         }
         let edit = json!({"op":"set","provider":"anthropic","model":"b","projects":["blog"]});
-        let (_, planned) = plan(api, &edit).await;
-        assert_eq!(
-            planned.pointer("/projects").unwrap(),
-            &json!([
-                {"project":"blog","change":"keepOn","problem":null},
-                {"project":"shop","change":"keepOff","problem":null}
-            ])
-        );
-        assert!(
-            save(api, &edit)
-                .await
-                .pointer("/builderProblem")
-                .unwrap()
-                .is_null()
-        );
+        let planned = save(api, &edit).await;
+        assert_eq!(planned.get("projects").unwrap(), &json!([]));
         assert_eq!(get(api, PATH).await.pointer("/agent/model").unwrap(), "b");
         cluster
             .inspect(|s| assert!(s.writes.iter().all(|w| w.target.kind == "ClusterBuilder")))
@@ -1051,11 +925,9 @@ mod tests {
             });
 
             let replacement = json!({"op":"set","provider":"anthropic","model":"b","projects":["blog"],"useApiKey":true,"key":KEY});
-            let result = save(&api, &replacement).await;
-            assert!(result.pointer("/builderProblem").unwrap().is_null());
-            assert_eq!(result.pointer("/projects/0/state").unwrap(), "on");
-            assert_eq!(result.pointer("/projects/1/state").unwrap(), "off");
-            assert_eq!(active(&api).await, stored(&cluster, "blog", KEY));
+            save(&api, &replacement).await;
+            let name_now = active(&api).await;
+            check(&api, &cluster, Some(&name_now), &[(&name_now, KEY)], &[]).await;
             assert_eq!(get(&api, PROJECT).await.pointer("/state").unwrap(), "on");
             assert_eq!(
                 get(&api, shop).await,
@@ -1112,7 +984,6 @@ mod tests {
             .unwrap()
             .insert("useApiKey".into(), json!(true));
         save(&api, &replacement).await;
-        let (_, reviewed) = plan(&api, &replacement).await;
         cluster.update(|s| {
             s.dynamic.first_mut().unwrap().metadata.labels =
                 Some([("argocd.argoproj.io/instance".to_owned(), "app".to_owned())].into());
@@ -1121,17 +992,13 @@ mod tests {
         assert_eq!(now.pointer("/managedBy").unwrap(), "Argo CD");
         assert_eq!(now.pointer("/canChange").unwrap(), false);
         assert_eq!(
-            apply(&api, &replacement, &reviewed).await.0,
-            StatusCode::CONFLICT
-        );
-        assert_eq!(
             plan(&api, &json!({"op":"remove"})).await.0,
             StatusCode::CONFLICT
         );
     }
 
     #[tokio::test]
-    async fn an_unsaved_builder_can_be_retried_without_losing_the_projects() {
+    async fn settings_the_builder_refuses_write_nothing() {
         let cluster = cluster();
         let api = app(&cluster);
         cluster.update(|s| {
@@ -1140,62 +1007,40 @@ mod tests {
                 Status::new(422, "Invalid", "needs a newer version"),
             );
         });
-        let saved = save(&api, &setup()).await;
-        assert_eq!(saved.pointer("/builderProblem").unwrap(), "invalidSettings");
+        let (status, problem) = plan(&api, &setup()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(problem.to_string().contains("needs a newer version"));
         check(&api, &cluster, None, &[], &[]).await;
-        assert_eq!(
-            get(&api, PROJECT).await.pointer("/state").unwrap(),
-            "notSetUp"
-        );
-        cluster.update(|s| s.create_refusals.clear());
-        let mut without = setup();
-        *without.get_mut("key").unwrap() = Value::Null;
-        assert_eq!(
-            plan(&api, &without).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        save(&api, &setup()).await;
-        assert_eq!(get(&api, PROJECT).await.pointer("/state").unwrap(), "on");
-        let builds = get(&api, "/api/v1/projects/blog/builds").await;
-        assert_eq!(builds.pointer("/agent/model").unwrap(), "model-a");
     }
 
     #[tokio::test]
-    async fn federation_can_clean_up_a_failed_switch() {
+    async fn a_stopped_switch_from_federation_can_be_taken_back() {
         let cluster = with_auth(&federation());
         let api = app(&cluster);
-        cluster.update(|s|{
-            s.dynamic.push(serde_json::from_value(json!({"apiVersion":"v1","kind":"ServiceAccount","metadata":{"namespace":"blog","name":"bot"}})).unwrap());
-            s.admission_refusals.insert("ClusterBuilder/agent".into(), Status::new(403,"Forbidden",KEY));
+        cluster.update(|s| {
+            s.dynamic.push(
+                serde_json::from_value(json!({"apiVersion":"v1","kind":"ServiceAccount",
+                    "metadata":{"namespace":"blog","name":"bot"}}))
+                .unwrap(),
+            );
         });
         let keep = json!({"op":"set","provider":"anthropic","model":"a","projects":["blog"]});
-        let mut changed = keep.clone();
-        changed
-            .as_object_mut()
-            .unwrap()
-            .insert("baseUrl".into(), json!("https://other.example"));
-        assert_eq!(
-            plan(&api, &changed).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
+        let moved = with(keep.clone(), "baseUrl", json!("https://other.example"));
+        assert_eq!(plan(&api, &moved).await.0, StatusCode::UNPROCESSABLE_ENTITY);
         let switch = json!({"op":"set","provider":"openai","model":"a","projects":["blog"],"useApiKey":true,"key":KEY});
-        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), switch).await;
-        let name = stored(&cluster, "blog", KEY);
+        let (_, planned) = plan(&api, &switch).await;
         cluster.update(|s| {
+            let refusal = Status::new(403, "Forbidden", KEY);
             s.admission_refusals
-                .insert(format!("Secret/{name}"), Status::new(403, "Forbidden", KEY));
+                .insert("ClusterBuilder/agent".into(), refusal);
         });
-        gate.add_permits(1);
-        let saved = pending.await.unwrap();
-        assert_eq!(saved.pointer("/projects/0/unusedKey"), Some(&json!(true)));
+        assert_eq!(apply(&api, &planned).await.0, StatusCode::FORBIDDEN);
+        cluster.update(|s| s.admission_refusals.clear());
+        let planned = save(&api, &keep).await;
         assert_eq!(
-            saved.pointer("/projects/0/leftoverKeys"),
-            Some(&json!([name]))
+            planned.get("projects").unwrap(),
+            &json!([{"project":"blog","change":"cleanUp"}])
         );
-        cluster.update(|s| {
-            s.admission_refusals.clear();
-        });
-        save(&api, &keep).await;
         assert_eq!(active(&api).await, "bot");
         assert!(cluster.inspect(|s| s.secret_values.is_empty()).unwrap());
     }
@@ -1206,7 +1051,6 @@ mod tests {
         let api = app(&cluster);
         save(&api, &setup()).await;
         let old = active(&api).await;
-        let (_, reviewed) = plan(&api, &rotation()).await;
         cluster.update(|s| {
             s.writes.clear();
             s.refused_rights.insert("delete secrets".into());
@@ -1219,10 +1063,6 @@ mod tests {
             Some(&json!({"verb":"delete","group":"","resource":"secrets"}))
         );
         assert_eq!(plan(&api, &rotation()).await.0, StatusCode::FORBIDDEN);
-        assert_eq!(
-            apply(&api, &rotation(), &reviewed).await.0,
-            StatusCode::FORBIDDEN
-        );
         cluster
             .inspect(|s| assert_eq!(s.writes, Vec::<zeabur_kube::WriteRequest>::new()))
             .unwrap();
@@ -1271,8 +1111,12 @@ mod tests {
             cluster.update(|s| {
                 let blog = s.objects.get_mut("blog").unwrap();
                 let secret = &mut blog.secrets.first_mut().unwrap().secret;
-                secret.metadata.creation_timestamp =
-                    Some(serde_json::from_value(json!(replaced)).unwrap());
+                secret.metadata.managed_fields = Some(vec![
+                    serde_json::from_value(
+                        json!({"manager":"zeabur","operation":"Update","time":replaced}),
+                    )
+                    .unwrap(),
+                ]);
             });
             assert_eq!(refused(&get(&api, PATH).await, 0), Some(Value::Null));
         }

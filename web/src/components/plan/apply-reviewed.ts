@@ -8,15 +8,14 @@ import { useI18n, useT, type Translate } from "@/i18n"
 import { destinationOf } from "@/model/destination"
 import { undoOf } from "@/model/undo"
 
-/** The changes that undo what an apply of `ask` wrote. There are none for the rest of an apply
- * that stopped: what it wrote before would stay. */
+/** The changes that undo what an apply of `ask` wrote. */
 function undoAsk(
   t: Translate,
   ask: PlanAsk,
   plan: Schemas.PlanResponse,
   applied: Schemas.Applied[],
 ) {
-  const changes = ask.resume ? undefined : undoOf(ask.changes, plan, applied)
+  const changes = undoOf(ask.changes, plan, applied)
   return changes ? { changes, title: undoTitle(t, changes, ask.changes) } : undefined
 }
 

@@ -3,7 +3,7 @@
 //! When the ingress controller has no ready replica, every public domain it serves stops
 //! answering; when a node stops reporting, every pod on it is lost. Shown service by service,
 //! that is many unrelated problems, each of which reads as the service's own. [`problems`] tells
-//! the cause once, with its fault ([`Fault`]: a component, fixed by its owner, or the cluster,
+//! the cause once, with its fault ([`Fault`](zeabur_model::Fault): a component, fixed by its owner, or the cluster,
 //! fixed by an administrator) and the services and domains it reaches.
 //!
 //! **Services.** Services of one project that fail the same way are one problem, and so is each
@@ -63,12 +63,13 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::Snapshot;
 use zeabur_model::{
-    AffectedNode, AffectedService, Diagnosis, DiagnosisKind, DiagnosisSeverity, Evidence, Fault,
-    Health, ListedProblem, Message, ObjectReference, Project, Service, WorkloadKind,
+    AffectedNode, AffectedService, Diagnosis, DiagnosisKind, DiagnosisReason, DiagnosisSeverity,
+    Evidence, Fixer, Health, ListedProblem, Message, ObjectReference, Project, Service,
+    WorkloadKind,
 };
 
 use crate::IngressClassFact;
-use crate::diagnose::fault::{fault, remedy};
+use crate::diagnose::fault::diagnosis;
 
 /// What a component does for the services around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -84,7 +85,7 @@ pub enum ComponentKind {
 }
 
 impl ComponentKind {
-    /// The name a [`Fault`] gives it, as Zeabur Catalog names it.
+    /// The name a [`Fault`](zeabur_model::Fault) gives it, as Zeabur Catalog names it.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -475,28 +476,14 @@ fn of_cluster(
     evidence: Vec<Evidence>,
     sentence: impl Fn(&str) -> Message,
 ) -> Diagnosis {
-    let cause = sentence("cause");
-    let fix = sentence("fix");
-    Diagnosis {
-        kind,
+    let sentences = (sentence("cause"), sentence("why"), sentence("fix"));
+    let mut found = Diagnosis {
         severity,
-        container: String::new(),
-        pods: Vec::new(),
-        fault: Fault {
-            component,
-            ..fault(kind, &cause)
-        },
-        remedy: remedy(kind, &cause, &fix),
-        cause,
-        why: sentence("why"),
-        fix,
         evidence,
-        last_seen_at: None,
-        caused_by: None,
-        port_fix: None,
-        browser_check: None,
-        cause_unknown: false,
-    }
+        ..diagnosis(kind, sentences)
+    };
+    found.fault.component = component;
+    found
 }
 
 /// The problem of `kind` that all of `nodes` have, told by the sentences `diagnosis.<name>.*`;
@@ -709,17 +696,15 @@ fn component_down(
     })
 }
 
-/// The cause of a service that fails while no pod, condition or event says why.
-const NO_REASON: &str = "diagnosis.unexplained.cause.none";
-
 /// Whether `diagnosis` has a cause that no node gives: a memory limit, a setting or an image. It
-/// is still there when the node is back.
+/// is still there when the node is back. A registry that the nodes do not reach is the cluster
+/// administrator's to fix, unlike every other image that cannot be pulled.
 fn of_the_service(diagnosis: &Diagnosis) -> bool {
     matches!(
         diagnosis.kind,
         DiagnosisKind::OutOfMemory | DiagnosisKind::ConfigMissing | DiagnosisKind::PodSecurity
     ) || (diagnosis.kind == DiagnosisKind::ImagePull
-        && !diagnosis.cause.key.ends_with(".unreachable"))
+        && diagnosis.fault.fixer != Fixer::ClusterAdmin)
 }
 
 /// Whether `nodes`, not ready, explain `diagnosis` of a service with pods `there`: every pod it is
@@ -741,7 +726,7 @@ fn nodes_explain(diagnosis: &Diagnosis, nodes: &[&NodeState], there: &BTreeSet<&
         return nodes.iter().any(|n| n.tainted)
             && NODE_DOWN_TAINTS.iter().any(|t| message.contains(t));
     }
-    if diagnosis.cause.key == NO_REASON {
+    if diagnosis.reason == Some(DiagnosisReason::NothingSeen) {
         return !there.is_empty();
     }
     !diagnosis.pods.is_empty()
@@ -915,21 +900,9 @@ mod tests {
 
     fn diagnosis(kind: DiagnosisKind, cause: Message, why: Message, pods: &[&str]) -> Diagnosis {
         Diagnosis {
-            kind,
-            severity: DiagnosisSeverity::Fail,
             container: "web".to_owned(),
             pods: pods.iter().map(|p| (*p).to_owned()).collect(),
-            fault: fault(kind, &cause),
-            remedy: remedy(kind, &cause, &why),
-            cause,
-            fix: why.clone(),
-            why,
-            evidence: Vec::new(),
-            last_seen_at: None,
-            caused_by: None,
-            port_fix: None,
-            browser_check: None,
-            cause_unknown: false,
+            ..super::diagnosis(kind, (cause, why.clone(), why))
         }
     }
 
@@ -1220,27 +1193,43 @@ mod tests {
 
     #[test]
     fn a_failure_without_a_reason_is_explained_by_the_node_its_pods_are_on() {
-        let unexplained = |cause: &str| {
-            diagnosis(
+        let unexplained = |reason| Diagnosis {
+            reason,
+            ..diagnosis(
                 DiagnosisKind::Unexplained,
-                Message::new(&format!("diagnosis.unexplained.cause.{cause}")),
+                Message::new("diagnosis.unexplained.cause"),
                 Message::new("diagnosis.unexplained.why.noEvent"),
                 &[],
             )
         };
+        let nothing_seen = unexplained(Some(DiagnosisReason::NothingSeen));
         let silent = node("node-b", "Unknown");
         let there = BTreeSet::from(["db-0"]);
-        assert!(nodes_explain(&unexplained("none"), &[&silent], &there));
-        assert!(!nodes_explain(
-            &unexplained("none"),
-            &[&silent],
-            &BTreeSet::new()
-        ));
-        assert!(!nodes_explain(
-            &unexplained("replicaFailure"),
+        assert!(nodes_explain(&nothing_seen, &[&silent], &there));
+        assert!(!nodes_explain(&nothing_seen, &[&silent], &BTreeSet::new()));
+        assert!(!nodes_explain(&unexplained(None), &[&silent], &there));
+    }
+
+    #[test]
+    fn a_node_that_is_silent_explains_a_registry_it_does_not_reach_and_no_wrong_image() {
+        let pull = |fixer| {
+            let mut found = diagnosis(
+                DiagnosisKind::ImagePull,
+                Message::new("diagnosis.imagePull.cause"),
+                Message::new("diagnosis.imagePull.why"),
+                &["web-1"],
+            );
+            found.fault.fixer = fixer;
+            found
+        };
+        let silent = node("node-b", "Unknown");
+        let there = BTreeSet::from(["web-1"]);
+        assert!(nodes_explain(
+            &pull(Fixer::ClusterAdmin),
             &[&silent],
             &there
         ));
+        assert!(!nodes_explain(&pull(Fixer::You), &[&silent], &there));
     }
 
     /// `shop()` with one service for each of `diagnoses`, named `a`, `b`, …

@@ -3,7 +3,7 @@
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::diagnosis::{Diagnosis, Message};
+use crate::diagnosis::{Diagnosis, DiagnosisReason, Message};
 use crate::health::Health;
 use crate::readiness::{Condition, Readiness};
 use crate::source::{Evidence, ObjectReference};
@@ -137,6 +137,9 @@ pub struct Hop {
     /// The objects and fields it rests on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<Evidence>,
+    /// Why it failed. The API gives it in [`RouteTrace::problem`].
+    #[serde(skip)]
+    pub reason: Option<DiagnosisReason>,
 }
 
 /// The way to one address of a service.

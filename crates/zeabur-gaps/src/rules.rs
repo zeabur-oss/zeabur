@@ -13,14 +13,16 @@ use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, StoreFence};
 use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
-    Citation, Fix, Gap, GapRule, HttpRouteExt, Message, ObjectReference, ParentKey,
+    Citation, DiagnosisKind, Fix, Gap, GapRule, HttpRouteExt, Message, ObjectReference, ParentKey,
     PodSecurityLevel, Project, Severity, accepted,
 };
+
+use crate::has_problems;
 
 /// What a rule may look at.
 #[derive(Debug, Clone, Copy)]
 pub struct Input<'a> {
-    /// The project, as projected.
+    /// The project, as projected, each service with its diagnoses.
     pub project: &'a Project,
     /// The namespace's objects as read: what a route names may belong to no service, so it is
     /// not in the projection.
@@ -118,7 +120,8 @@ fn cite(title: &str, url: &str) -> Citation {
 ///   entries for a Gateway `spec.parentRefs` names now count
 ///   ([`HttpRouteExt::gateway_parent_statuses`]). A condition whose `observedGeneration` is not
 ///   `metadata.generation` is "out of date with respect to the current state of the instance"
-///   [k8s-condition], and is no refusal.
+///   [k8s-condition], and is no refusal. A route that every Gateway refused is a finding only when
+///   no service has it as a problem ([`DiagnosisKind::RouteNotAccepted`]).
 /// - **No parent.** A route with no `parentRefs` attaches to nothing
 ///   (`gap.danglingRoute.noParent`).
 ///
@@ -177,6 +180,7 @@ impl Rule for DanglingRoute {
                     .or_else(|| self.no_port(ingress, &input.snapshot.services))
             })
             .collect();
+        let told = refused_routes_of_services(input.project);
         for route in input.http_routes {
             let name = route.route_name();
             gaps.extend(self.no_service("HTTPRoute", name, route.local_service_refs(), services));
@@ -187,11 +191,23 @@ impl Rule for DanglingRoute {
                 .unwrap_or(&input.project.namespace);
             gaps.extend(
                 self.no_gateway(route, namespace, input.cluster.gateways.as_deref())
-                    .or_else(|| self.not_accepted(route)),
+                    .or_else(|| self.not_accepted(route, &told)),
             );
         }
         gaps
     }
+}
+
+/// The names of the refused `HTTPRoutes` that a service has as a problem.
+fn refused_routes_of_services(project: &Project) -> BTreeSet<&str> {
+    let services = project.services.iter();
+    services
+        .filter(|service| has_problems(service))
+        .flat_map(|service| &service.diagnoses)
+        .filter(|diagnosis| diagnosis.kind == DiagnosisKind::RouteNotAccepted)
+        .flat_map(|diagnosis| &diagnosis.evidence)
+        .map(|evidence| evidence.object.name.as_str())
+        .collect()
 }
 
 fn edit_route(kind: &str, route: &str) -> Fix {
@@ -364,8 +380,8 @@ impl DanglingRoute {
     }
 
     /// The finding when the route names no parent at all, or names a Gateway parent and none
-    /// lists it, or every one that does refused it.
-    fn not_accepted(self, route: &HttpRoute) -> Option<Gap> {
+    /// lists it, or every one that does refused it. A refusal that a service is `told` is not one.
+    fn not_accepted(self, route: &HttpRoute, told: &BTreeSet<&str>) -> Option<Gap> {
         let parents: Vec<_> = if route
             .spec
             .parent_refs
@@ -390,7 +406,9 @@ impl DanglingRoute {
             .filter_map(|p| accepted(route, p).filter(|c| c.status == ConditionStatus::False))
             .map(|c| c.reason.as_deref().unwrap_or_default())
             .collect();
-        if !parents.is_empty() && refused.len() < parents.len() {
+        if !parents.is_empty()
+            && (refused.len() < parents.len() || told.contains(route.route_name()))
+        {
             return None;
         }
         let mut message =

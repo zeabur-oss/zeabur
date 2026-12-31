@@ -114,6 +114,7 @@ paths:
     post:
       tags:
       - cluster
+      summary: Sends the writes of a plan as the person.
       operationId: applyAiBuilder
       requestBody:
         content:
@@ -156,6 +157,7 @@ paths:
     post:
       tags:
       - cluster
+      summary: Works out what saving or removing the settings writes; writes nothing.
       operationId: planAiBuilder
       requestBody:
         content:
@@ -8823,52 +8825,46 @@ components:
       description: What a project needs for the `agent` builder's runs to sign in to the model.
     AiBuilderApplied:
       type: object
-      description: The builder result and any project keys left to clean up.
+      description: What an apply wrote.
       required:
-      - projects
+      - written
       properties:
-        builderProblem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Absent when the settings were saved, even if cleanup needs another try.
-          - type: "null"
-        projects:
+        written:
           type: array
           items:
-            $ref: "#/components/schemas/AiProjectResult"
-          description: The projects in this request.
+            type: string
+          description: The objects written, `Kind/name`.
     AiBuilderApply:
       type: object
-      description: The reviewed input and its plan ID.
+      description: The writes of a plan to send.
       required:
-      - request
-      - planId
+      - writes
       properties:
-        planId:
-          type: string
-          description: The reviewed plan ID.
-        request:
-          $ref: "#/components/schemas/AiBuilderRequest"
-          description: Send the original request again.
-      additionalProperties: false
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     AiBuilderPlan:
       type: object
       description: The changes for review, without credentials.
       required:
-      - id
       - writes
       - projects
       - services
       - unreadProjects
       properties:
-        id:
-          type: string
-          description: Digest of the review, project identities and object versions.
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the key in the writes stops opening; absent when there is none.
         projects:
           type: array
           items:
             $ref: "#/components/schemas/AiProjectChange"
-          description: The projects in this request.
+          description: The projects whose keys change.
         services:
           type: object
           description: Services affected by removal, by project.
@@ -8888,7 +8884,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ClusterWrite"
-          description: Writes in order.
+          description: >-
+            The writes, in order; empty when nothing changes. Send them to `apply`
+            unchanged.
     AiBuilderRequest:
       oneOf:
       - type: object
@@ -8909,7 +8907,7 @@ components:
             type:
             - string
             - "null"
-            description: Supplied again at apply. Never returned by the server.
+            description: Travels only sealed in the plan. Never returned by the server.
             writeOnly: true
           model:
             type: string
@@ -9016,22 +9014,6 @@ components:
       - replace
       - disable
       - cleanUp
-      - keepOn
-      - keepOff
-      - unknown
-    AiIssue:
-      type: string
-      description: Why one change could not be confirmed.
-      enum:
-      - cantRead
-      - forbidden
-      - changed
-      - invalidSettings
-      - stagingFailed
-      - removing
-      - removalPending
-      - writeFailed
-      - unknown
     AiProject:
       type: object
       description: One project.
@@ -9067,42 +9049,9 @@ components:
         change:
           $ref: "#/components/schemas/AiChange"
           description: The intended change.
-        problem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Why the change failed.
-          - type: "null"
         project:
           type: string
           description: The project name.
-    AiProjectResult:
-      type: object
-      description: What is known after the save.
-      required:
-      - project
-      - state
-      - unusedKey
-      - leftoverKeys
-      properties:
-        leftoverKeys:
-          type: array
-          items:
-            type: string
-          description: Names of Secrets that could not be deleted.
-        problem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Why the change failed.
-          - type: "null"
-        project:
-          type: string
-          description: The project name.
-        state:
-          $ref: "#/components/schemas/AiState"
-          description: Availability after the writes.
-        unusedKey:
-          type: boolean
-          description: A key the builder does not use remains.
     AiState:
       type: string
       description: Availability before a build.
@@ -9508,11 +9457,16 @@ components:
           description: |-
             The changes the plan was made from: a tools pod is built from them at apply, and a
             project's deletion waits for its databases.
-        resume:
+        done:
           type: array
           items:
-            $ref: "#/components/schemas/ResumedObject"
-          description: The `resume` the plan was made with.
+            $ref: "#/components/schemas/AppliedObject"
+          description: |-
+            The effects of the first of `writes`, as the `applied` of the problem of an apply that
+            stopped says them. Only the writes after them are sent.
+        lost:
+          type: boolean
+          description: The answer to the write after `done` was lost, so its object is read first.
         via:
           oneOf:
           - $ref: "#/components/schemas/Via"
@@ -16772,6 +16726,11 @@ components:
               For [`DiagnosisKind::WrongPort`], the port to use instead, when the image
               declares one.
           - type: "null"
+        reason:
+          oneOf:
+          - $ref: "#/components/schemas/DiagnosisReason"
+            description: Why, where more than the sentences depends on it.
+          - type: "null"
         remedy:
           $ref: "#/components/schemas/Remedy"
           description: What to change, or read, to remove the cause.
@@ -16808,6 +16767,22 @@ components:
       - nodeDiskFull
       - nodePidPressure
       - unexplained
+    DiagnosisReason:
+      type: string
+      description: Why, for the diagnoses that more than their sentences depend on.
+      enum:
+      - noService
+      - selectsNone
+      - selectsOther
+      - targetPort
+      - noGoverning
+      - governingSelectsOther
+      - backendPortMissing
+      - ingressClassMissing
+      - controllerDown
+      - certificateNotReady
+      - readiness
+      - nothingSeen
     DiagnosisSeverity:
       type: string
       description: How much a diagnosis matters, worst first.
@@ -27304,13 +27279,6 @@ components:
           items:
             $ref: "#/components/schemas/Change"
           description: The changes, applied in order.
-        resume:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumedObject"
-          description: |-
-            The objects of the plan that an earlier apply of the same changes stopped in, to plan
-            only what is left; empty for a first plan.
     ProjectRecommendations:
       type: object
       description: What the recommender suggests for a project's workloads.
@@ -28946,28 +28914,6 @@ components:
             enum:
             - claim
       description: Where a restore writes the files.
-    ResumedObject:
-      type: object
-      description: An object of a plan whose apply stopped.
-      required:
-      - target
-      properties:
-        deletes:
-          type: boolean
-          description: The plan deletes it.
-        done:
-          type: boolean
-          description: Its write is done, and is not planned again.
-        target:
-          $ref: "#/components/schemas/PlanTarget"
-          description: The object, as the plan names it.
-        uid:
-          type:
-          - string
-          - "null"
-          description: |-
-            Its `uid`: of the object the plan read, or, once written, of the object kube-apiserver
-            answered. Without it, a creation that is done counts for any object of that name.
     RevealedSecret:
       type: object
       description: A Secret's values, shown because the person asked.

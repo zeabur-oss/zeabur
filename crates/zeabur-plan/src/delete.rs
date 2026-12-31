@@ -556,13 +556,8 @@ impl Planner<'_> {
             plural: resource.resource.clone(),
             name: name.to_owned(),
         };
-        let done = self
-            .resume
-            .iter()
-            .any(|o| o.deletion_done(&target, meta.uid.as_deref()));
         if let Some(expected) = expected
             && expected != version
-            && !done
         {
             return Err(error(
                 ErrorKind::Conflict,
