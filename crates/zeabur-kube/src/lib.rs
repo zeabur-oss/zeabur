@@ -379,6 +379,9 @@ const POOL_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How many requests one pool has open at a time; more wait for their turn. Each open request has
 /// a connection of its own, and its TLS state and buffers take about 100 KiB. Without a bound, a
 /// few people who open a page together open hundreds.
+///
+/// The pool keeps as many idle ones: a request that finds none starts a connection and also waits
+/// for one to come back. When that is sooner, the new connection goes to the pool unused.
 const OPEN_REQUESTS: usize = 64;
 
 type Connections = hyper_util::client::legacy::Client<
@@ -456,6 +459,7 @@ fn pool(config: &kube::Config, idle: std::time::Duration) -> Result<Pool, Connec
         )
         .pool_timer(hyper_util::rt::TokioTimer::new())
         .pool_idle_timeout(idle)
+        .pool_max_idle_per_host(OPEN_REQUESTS)
         .build(timed),
         turns: Arc::new(tokio::sync::Semaphore::new(OPEN_REQUESTS)),
     })
@@ -966,6 +970,52 @@ users:
     }
 
     #[tokio::test]
+    async fn connections_past_the_bound_close_once_they_are_idle() {
+        use std::sync::atomic::Ordering::SeqCst;
+        // Followed logs take no turn, so each of these opens a connection.
+        const LOGS: usize = 2 * OPEN_REQUESTS;
+        let (listener, url) = listen().await;
+        let open = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&open);
+        let server = tokio::spawn(async move {
+            let all = Arc::new(tokio::sync::Barrier::new(LOGS));
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let (open, all) = (Arc::clone(&counted), Arc::clone(&all));
+                tokio::spawn(async move {
+                    open.fetch_add(1, SeqCst);
+                    request(&mut socket).await;
+                    all.wait().await;
+                    answer(&mut socket).await;
+                    request(&mut socket).await;
+                    open.fetch_sub(1, SeqCst);
+                });
+            }
+        });
+        let client = own_pool(kube::Config::new(url), POOL_IDLE);
+        let logs = (0..LOGS).map(|_| {
+            let path = "/api/v1/namespaces/a/pods/b/log?follow=true";
+            let log = http::Request::get(path).body(Vec::new()).unwrap();
+            client.kube().request_text(log)
+        });
+        let answers = tokio::time::timeout(PATIENCE, futures_util::future::join_all(logs));
+        assert!(answers.await.unwrap().iter().all(Result::is_ok));
+        zeabur_test_support::wait::until(
+            "the connections past the bound to close",
+            PATIENCE,
+            async || {
+                let open = open.load(SeqCst);
+                if open <= OPEN_REQUESTS {
+                    Ok(())
+                } else {
+                    Err(open)
+                }
+            },
+        )
+        .await;
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn followed_logs_leave_the_other_requests_their_turn() {
         let (listener, url) = listen().await;
         let server = tokio::spawn(crowd(listener, Arc::default()));
@@ -1179,6 +1229,84 @@ users:
             read(3).await,
             (["a", "b", "c"].map(str::to_owned).to_vec(), true)
         );
+    }
+
+    /// Answers a first page with `a`. The token of the second page has expired, which the `410`
+    /// answers with `token` for the rest: `b`, whose list has no more pages.
+    fn expiring(token: Option<&'static str>) -> UserClient {
+        let server = tower::service_fn(
+            move |request: http::Request<kube::client::Body>| async move {
+                let query = request.uri().query().unwrap_or_default().to_owned();
+                let object = |name: &str| {
+                    serde_json::json!({"metadata": {"name": name, "managedFields":
+                    [{"manager": "kubectl", "operation": "Apply"}]}})
+                };
+                let (status, body) = if query.contains("continue=rest") {
+                    (
+                        200,
+                        serde_json::json!({"metadata": {}, "items": [object("b")]}),
+                    )
+                } else if query.contains("continue=") {
+                    let metadata = serde_json::json!({"continue": token});
+                    (
+                        410,
+                        serde_json::json!({"kind": "Status", "status": "Failure", "code": 410,
+                    "reason": "Expired", "message": "too old", "metadata": metadata}),
+                    )
+                } else {
+                    let metadata = serde_json::json!({"continue": "old"});
+                    (
+                        200,
+                        serde_json::json!({"metadata": metadata, "items": [object("a")]}),
+                    )
+                };
+                let body = kube::client::Body::from(body.to_string().into_bytes());
+                let answer = http::Response::builder().status(status).body(body);
+                Ok::<_, std::convert::Infallible>(answer.unwrap())
+            },
+        );
+        UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: DEADLINE,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_list_that_expires_halfway_is_read_to_its_end() {
+        use k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
+
+        use crate::port::{Cluster as _, ClusterExt as _};
+        let client = expiring(Some("rest"));
+        let names = client
+            .list_all_reduced(|d: Deployment| d.metadata.name.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(names, ["a", "b"]);
+        let replica_sets = ResourceRef::of::<ReplicaSet>();
+        let read = client.list_metadata(&replica_sets, None).await.unwrap();
+        let read = read.unwrap();
+        assert!(
+            read.iter()
+                .all(|metadata| metadata.managed_fields.is_none())
+        );
+        let names: Vec<_> = read.into_iter().filter_map(|m| m.name).collect();
+        assert_eq!(names, ["a", "b"]);
+    }
+
+    #[tokio::test]
+    async fn a_list_that_expires_with_no_way_on_or_twice_is_an_error() {
+        use k8s_openapi::api::apps::v1::ReplicaSet;
+
+        use crate::port::Cluster as _;
+        for token in [None, Some("older")] {
+            let replica_sets = ResourceRef::of::<ReplicaSet>();
+            let read = expiring(token).list_metadata(&replica_sets, None).await;
+            assert!(
+                matches!(&read, Err(ClusterError::Status(status)) if status.code == 410),
+                "{read:?}"
+            );
+        }
     }
 
     fn token(token: &str) -> UserToken {
