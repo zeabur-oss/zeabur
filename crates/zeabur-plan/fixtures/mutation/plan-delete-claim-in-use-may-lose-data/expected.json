@@ -3,7 +3,7 @@
   "objects": [
     {
       "target": {"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": "data", "plural": "persistentvolumeclaims"},
-      "write": {"type": "delete", "uid": "c-data", "resourceVersion": "9"}
+      "write": {"type": "delete", "uid": "c-data"}
     }
   ],
   "warnings": [

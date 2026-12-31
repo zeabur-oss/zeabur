@@ -1,8 +1,8 @@
 {
   "impact": [{"kind": "StatefulSet", "name": "db"}],
   "objects": [
-    {"target": {"kind": "StatefulSet", "name": "db"}, "write": {"type": "delete", "uid": "ss-db", "resourceVersion": "7"}},
-    {"target": {"kind": "PersistentVolumeClaim", "name": "data-db-0"}, "write": {"type": "delete", "uid": "pvc-data-db-0", "resourceVersion": "13"}}
+    {"target": {"kind": "StatefulSet", "name": "db"}, "write": {"type": "delete", "uid": "ss-db"}},
+    {"target": {"kind": "PersistentVolumeClaim", "name": "data-db-0"}, "write": {"type": "delete", "uid": "pvc-data-db-0"}}
   ],
   "warnings": [
     {"type": "deletesOwned", "target": {"kind": "StatefulSet", "name": "db"}, "objects": [{"kind": "PersistentVolumeClaim", "name": "data-db-0"}]},

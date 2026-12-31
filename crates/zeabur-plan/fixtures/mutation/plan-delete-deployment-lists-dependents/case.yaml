@@ -1,4 +1,4 @@
-description: "Deleting a Deployment is a DELETE that requires the uid and resourceVersion read; its ReplicaSets and their Pods are listed as going with it."
+description: "Deleting a Deployment is a DELETE that requires the uid read; its ReplicaSets and their Pods are listed as going with it."
 operation: mutation.plan
 params:
   request:

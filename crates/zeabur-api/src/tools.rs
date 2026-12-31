@@ -415,7 +415,7 @@ pub(crate) fn delete_request(namespace: &str, pod: &Pod) -> WriteRequest {
         &zeabur_plan::Target::of::<Pod>(name),
         &zeabur_plan::Write::Delete {
             uid: pod.metadata.uid.clone(),
-            resource_version: pod.metadata.resource_version.clone(),
+            resource_version: None,
         },
     )
 }
@@ -562,8 +562,8 @@ async fn own_pod(
     }
 }
 
-/// Deletes a tools pod of the person's, as long as it is the one they read (`uid` and
-/// `resourceVersion` preconditions); its terminals end with it.
+/// Deletes a tools pod of the person's, as long as it is the one they read (`uid`
+/// precondition); its terminals end with it.
 #[utoipa::path(delete, path = "/api/v1/projects/{project}/tools/{name}", tag = "pods",
     operation_id = "deleteToolsPod",
     params(("project" = crate::rules::ProjectName, Path), ("name" = String, Path)),

@@ -442,7 +442,6 @@ pub(crate) mod tests {
         let scale = json!([{"op": "scale", "workload": web(), "replicas": 3}]);
         let restart = json!([{"op": "restart", "workload": web()}]);
         let rename = json!([writes::tests::rename("web", "Shop")]);
-        let delete = json!([{"op": "delete", "resource": apps("deployments"), "name": "web"}]);
         for (case, changes, (at, value, apply)) in [
             ("edit, other field", scale.clone(), team()),
             ("edit, same field", scale, replicas()),
@@ -458,7 +457,6 @@ pub(crate) mod tests {
                 rename,
                 (name, json!("Store"), StatusCode::CONFLICT),
             ),
-            ("deletion", delete, replicas()),
         ] {
             let cluster = releases::tests::cluster();
             cluster.update(|s| {

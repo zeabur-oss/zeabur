@@ -13,8 +13,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "d-api",
-        "resourceVersion": "10"
+        "uid": "d-api"
       }
     },
     {
@@ -24,8 +23,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "sec-api-env",
-        "resourceVersion": "12"
+        "uid": "sec-api-env"
       }
     }
   ],

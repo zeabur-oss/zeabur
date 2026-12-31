@@ -6,10 +6,10 @@
 //!   `EndpointSlices` (`controller_managed`: the endpoints controllers write them from a Service)
 //!   [k8s-endpoints].
 //! - **Only the object read.** The write is a `DELETE` whose `DeleteOptions.preconditions` name the
-//!   object's `uid` and `resourceVersion` [k8s-delete-options]: an object changed since the plan,
-//!   or deleted and made again under the same name, is refused with `409` instead of deleted. A
-//!   request may name the `resourceVersion` itself (an Undo of a creation names the version the
-//!   creation returned), and is refused when the object has moved past it.
+//!   object's `uid` [k8s-delete-options]: an object made again under the same name is refused with
+//!   `409` instead of deleted. Each status update makes a new `resourceVersion`, so the write names
+//!   it only when the object goes because of what it holds: the request names the version (an Undo
+//!   of a creation), or the last hostname of a route is removed.
 //! - **What goes with it.** Propagation is `Background`, `kubectl delete`'s default: the object
 //!   goes at once and the garbage collector deletes what it owns afterwards [k8s-gc]. The plan
 //!   lists those dependents from the objects it read, by `ownerReferences` `uid`, owners before
@@ -543,13 +543,6 @@ impl Planner<'_> {
                 format!("{kind} {name} is not an object of project {namespace}."),
             ));
         }
-        let Some(version) = meta.resource_version.as_deref() else {
-            return Err(error(
-                ErrorKind::Invalid,
-                "unreadable_object",
-                format!("{kind} {name} has no resourceVersion."),
-            ));
-        };
         let target = Target {
             api_version: resource.api_version(),
             kind: kind.clone(),
@@ -557,7 +550,7 @@ impl Planner<'_> {
             name: name.to_owned(),
         };
         if let Some(expected) = expected
-            && expected != version
+            && meta.resource_version.as_deref() != Some(expected)
         {
             return Err(error(
                 ErrorKind::Conflict,
@@ -569,6 +562,9 @@ impl Planner<'_> {
         let existing = self.objects.iter().position(|w| w.target == target);
         if existing != replaced_patch {
             return Err(deleted_and_changed(&kind, name));
+        }
+        if expected.is_some() {
+            self.at_version.push(target.clone());
         }
         let deletion = Working {
             target,
@@ -1179,8 +1175,11 @@ fn deleted_and_changed(kind: &str, name: &str) -> PlanError {
     )
 }
 
-/// The planned deletion of `working`.
-pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
+/// The planned deletion of `working`, only at the version read when it is one of `at_version`.
+pub(crate) fn deletion(
+    working: Working,
+    at_version: &[Target],
+) -> Result<PlannedObject, PlanError> {
     if !working.operations.is_empty() {
         return Err(deleted_and_changed(
             &working.target.kind,
@@ -1194,7 +1193,7 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         .transpose()?
         .unwrap_or_default();
     let uid = meta.uid;
-    let resource_version = meta.resource_version.unwrap_or_default();
+    let resource_version = meta.resource_version;
     let before = working.original.as_ref().map(shown);
     Ok(PlannedObject {
         before_yaml: yaml(before.as_ref()),
@@ -1203,11 +1202,11 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         after_yaml: None,
         changes: Vec::new(),
         owners: Vec::new(),
-        resource_version: Some(resource_version.clone()),
+        resource_version: resource_version.clone(),
         uid: uid.clone(),
         write: Write::Delete {
             uid,
-            resource_version: Some(resource_version),
+            resource_version: resource_version.filter(|_| at_version.contains(&working.target)),
         },
         change: None,
         warnings: Vec::new(),

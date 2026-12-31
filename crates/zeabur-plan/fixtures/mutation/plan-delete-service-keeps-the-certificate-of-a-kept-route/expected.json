@@ -13,8 +13,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "d-blog",
-        "resourceVersion": "20"
+        "uid": "d-blog"
       }
     },
     {
@@ -24,8 +23,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "s-frontend",
-        "resourceVersion": "21"
+        "uid": "s-frontend"
       }
     },
     {
@@ -35,8 +33,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "cm-settings",
-        "resourceVersion": "26"
+        "uid": "cm-settings"
       }
     }
   ],

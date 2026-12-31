@@ -7,8 +7,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "d-api",
-        "resourceVersion": "10"
+        "uid": "d-api"
       }
     },
     {
@@ -18,8 +17,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "cm-api-config",
-        "resourceVersion": "15"
+        "uid": "cm-api-config"
       }
     }
   ],

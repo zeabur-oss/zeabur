@@ -35,6 +35,9 @@ mod creations;
 #[path = "kubernetes/databases.rs"]
 mod databases;
 #[cfg(test)]
+#[path = "kubernetes/deletions.rs"]
+mod deletions;
+#[cfg(test)]
 #[path = "kubernetes/files.rs"]
 mod files;
 #[cfg(test)]

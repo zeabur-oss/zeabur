@@ -17,6 +17,11 @@
             "value": "41"
           },
           {
+            "op": "test",
+            "path": "/spec/template/spec/containers/0/name",
+            "value": "app"
+          },
+          {
             "op": "add",
             "path": "/spec/template/spec/containers/0/env/-",
             "value": {

@@ -1,8 +1,8 @@
 {
   "objects": [
-    {"target": {"kind": "Cluster", "name": "pg"}, "write": {"type": "delete", "uid": "c-pg", "resourceVersion": "10"}},
-    {"target": {"kind": "ObjectStore", "name": "pg-backups"}, "write": {"type": "delete", "uid": "o-pg-backups", "resourceVersion": "12"}},
-    {"target": {"kind": "ScheduledBackup", "name": "pg-daily"}, "write": {"type": "delete", "uid": "s-pg-daily", "resourceVersion": "13"}}
+    {"target": {"kind": "Cluster", "name": "pg"}, "write": {"type": "delete", "uid": "c-pg"}},
+    {"target": {"kind": "ObjectStore", "name": "pg-backups"}, "write": {"type": "delete", "uid": "o-pg-backups"}},
+    {"target": {"kind": "ScheduledBackup", "name": "pg-daily"}, "write": {"type": "delete", "uid": "s-pg-daily"}}
   ],
   "warnings": [
     {"type": "deletesDependents", "target": {"kind": "Cluster", "name": "pg"}, "dependents": [{"kind": "Secret", "name": "pg-app"}]},

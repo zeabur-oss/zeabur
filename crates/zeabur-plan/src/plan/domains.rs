@@ -626,14 +626,21 @@ impl<'a> Planner<'a> {
     /// Deletes `route`, whose last hostname is `hostname`. The garbage collector deletes the
     /// maintenance Ingress it owns.
     fn delete_route(&mut self, route: &RouteRef, hostname: &str) -> Result<(), PlanError> {
-        let (_, _, services) = self.route(route)?;
+        let (object, _, services) = self.route(route)?;
+        // Another hostname added since the review would go with it.
+        let version = meta_of(&object)?.resource_version;
         let target = route.kind.target(&route.name);
         let removals = self
             .objects
             .iter()
             .position(|w| w.target == target)
             .filter(|index| self.host_removals.remove(index));
-        self.delete_object(&route.kind.resource(), &route.name, None, removals)?;
+        self.delete_object(
+            &route.kind.resource(),
+            &route.name,
+            version.as_deref(),
+            removals,
+        )?;
         let behind = self.behind(&services);
         self.impact.extend(behind);
         self.warnings.push(Warning::RouteDeleted {

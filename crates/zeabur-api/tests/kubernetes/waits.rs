@@ -5,7 +5,9 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::StatusCode;
 use kube::Client;
+use kube::api::{Api, Patch, PatchParams};
 use serde_json::{Value, json};
+use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_test_support::wait::until;
 
 use crate::common::{apply_body, send};
@@ -47,6 +49,21 @@ pub(crate) async fn served(admin: &Client, group: &str, plural: &str) {
         },
     )
     .await;
+}
+
+/// Writes the status of the Deployment `name`, as its controller does during a rollout: the object
+/// gets another `resourceVersion` and keeps its `generation`.
+pub(crate) async fn write_status(deployments: &Api<Deployment>, name: &str) {
+    let before = deployments.get(name).await.unwrap().metadata;
+    let status = json!({"status": {"conditions": [
+        {"type": "e2e.zeabur.test/Seen", "status": "True"}]}});
+    let after = deployments
+        .patch_status(name, &PatchParams::default(), &Patch::Strategic(status))
+        .await
+        .unwrap()
+        .metadata;
+    assert_ne!(after.resource_version, before.resource_version);
+    assert_eq!(after.generation, before.generation);
 }
 
 /// Plans and applies `changes` for `project`, both answered `200`; the plan that applied.
