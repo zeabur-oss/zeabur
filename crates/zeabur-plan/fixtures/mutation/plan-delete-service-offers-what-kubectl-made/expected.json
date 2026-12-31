@@ -13,8 +13,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "d-blog",
-        "resourceVersion": "20"
+        "uid": "d-blog"
       }
     }
   ],

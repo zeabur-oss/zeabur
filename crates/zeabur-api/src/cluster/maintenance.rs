@@ -419,11 +419,7 @@ pub(crate) async fn plan(
     };
     let target = node_target(&name);
     let mut writes = match request.action {
-        NodeAction::Remove => vec![ClusterWrite::delete(
-            target,
-            node.metadata.uid.clone(),
-            None,
-        )],
+        NodeAction::Remove => vec![ClusterWrite::delete(target, node.metadata.uid.clone())],
         NodeAction::Cordon | NodeAction::Uncordon => {
             unschedulable_patch(&node, request.action == NodeAction::Cordon)
                 .map(|operations| {

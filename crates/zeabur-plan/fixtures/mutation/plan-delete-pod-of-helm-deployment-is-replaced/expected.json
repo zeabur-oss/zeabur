@@ -3,7 +3,7 @@
   "objects": [
     {
       "target": {"apiVersion": "v1", "kind": "Pod", "name": "web-7d9f-abcde", "plural": "pods"},
-      "write": {"type": "delete", "uid": "pod-web", "resourceVersion": "77"}
+      "write": {"type": "delete", "uid": "pod-web"}
     }
   ],
   "warnings": [

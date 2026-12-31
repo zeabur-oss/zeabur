@@ -772,8 +772,13 @@ fn builder_write(
         .then(|| ClusterWrite::new(target, patch(&builder.metadata, operations)))
 }
 
+/// A deletion at the version read: what the builder holds says which Secrets go.
 fn delete(target: WriteTarget, meta: &ObjectMeta) -> ClusterWrite {
-    ClusterWrite::delete(target, meta.uid.clone(), meta.resource_version.clone())
+    let write = Write::Delete {
+        uid: meta.uid.clone(),
+        resource_version: meta.resource_version.clone(),
+    };
+    ClusterWrite::new(target, write)
 }
 
 /// Puts `key` in the Secret `name` of `project`; `existing` is that Secret.

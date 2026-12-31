@@ -1,4 +1,4 @@
 {
-  "objects": [{"write": {"type": "delete", "uid": null, "resourceVersion": "3"}}],
+  "objects": [{"write": {"type": "delete", "uid": null}}],
   "warnings": [{"type": "claimDataMayBeLost", "claim": "cache", "volume": "pv-cache", "reclaimPolicy": null}]
 }

@@ -6,8 +6,7 @@
         "name": "cache"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "2"
+        "type": "delete"
       }
     },
     {
@@ -16,8 +15,7 @@
         "name": "df-cache-0"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "4"
+        "type": "delete"
       }
     }
   ],

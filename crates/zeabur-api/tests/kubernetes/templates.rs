@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::StatusCode;
 use kube::api::{Api, ListParams, Patch, PatchParams};
 use serde_json::{Value, json};
 use zeabur_api::access::SingleCluster;
@@ -15,7 +16,8 @@ use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_test_support::sandbox::Sandbox;
 use zeabur_test_support::wait::until;
 
-use crate::waits::planned_and_applied;
+use crate::common::{apply_body, send};
+use crate::waits::{planned_and_applied, write_status};
 
 const TEMPLATE: &str = "browserless";
 const OLD_FIELD: &str = "e2e.zeabur.test/old-revision";
@@ -192,6 +194,73 @@ async fn an_upgrade_keeps_a_changed_container_field_and_removes_a_dropped_one() 
     );
 }
 
+/// Given a reviewed upgrade, when the status of the Deployment is written, then the upgrade goes
+/// on. When someone gives the container other memory instead, the upgrade is refused and their
+/// value stays, also when the person chose the template's value over an earlier one.
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn an_upgrade_goes_on_after_a_status_and_stops_at_a_value_nobody_reviewed() {
+    let sandbox = Sandbox::new("zeabur-template-rollout", rules()).await;
+    let ns = sandbox.namespace().to_owned();
+    let app = app(&sandbox);
+    let deployments = Api::<Deployment>::namespaced(sandbox.admin().clone(), &ns);
+    let project = format!("/api/v1/projects/{ns}");
+    let installed = planned_and_applied(&app, &ns, change("template")).await;
+    let container = deployment_of(&installed)["write"]["body"]["spec"]["template"]["spec"]
+        ["containers"][0]["name"]
+        .clone();
+
+    let plan = async |changes: &Value| -> Value {
+        let request = json!({"changes": changes});
+        let (status, planned) =
+            send(&app, "POST", &format!("{project}/plan"), Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        planned
+    };
+    let apply = async |changes: &Value, planned: &Value| {
+        let body = apply_body(changes, planned);
+        send(&app, "POST", &format!("{project}/apply"), Some(&body)).await
+    };
+    let give_memory = async |memory: &str| {
+        let body = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": TEMPLATE},
+            "spec": {"template": {"spec": {"containers": [
+                {"name": container, "resources": {"limits": {"memory": memory}}}]}}}});
+        let by_kubectl = PatchParams::apply("kubectl").force();
+        deployments
+            .patch(TEMPLATE, &by_kubectl, &Patch::Apply(body))
+            .await
+            .unwrap();
+    };
+    let memory = async || {
+        let now = serde_json::to_value(deployments.get(TEMPLATE).await.unwrap()).unwrap();
+        now["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"].clone()
+    };
+
+    let upgrade = change("upgradeTemplate");
+    let planned = plan(&upgrade).await;
+    write_status(&deployments, TEMPLATE).await;
+    let (status, applied) = apply(&upgrade, &planned).await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+
+    let planned = plan(&upgrade).await;
+    give_memory("3Gi").await;
+    let (status, problem) = apply(&upgrade, &planned).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert_eq!(memory().await, "3Gi");
+
+    let planned = plan(&upgrade).await;
+    let conflicts = deployment_of(&planned)["conflicts"].as_array().unwrap();
+    let fields: Vec<&Value> = conflicts.iter().map(|c| &c["field"]).collect();
+    let mut take = upgrade;
+    take[0]["take"] = json!([{"kind": "Deployment", "name": TEMPLATE, "fields": fields}]);
+    let planned = plan(&take).await;
+    give_memory("4Gi").await;
+    let (status, problem) = apply(&take, &planned).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    assert_eq!(memory().await, "4Gi");
+}
+
 /// A variable the person switched from the template's Secret reference to a ConfigMap reference
 /// makes the upgrade's object invalid: the template's `secretKeyRef` comes back next to the
 /// person's `configMapKeyRef`, which no conflict names. The plan asks for a change by hand.
@@ -225,18 +294,14 @@ async fn an_upgrade_that_brings_back_a_removed_reference_asks_for_a_change_by_ha
         .await
         .unwrap();
 
-    let (status, problem) = crate::common::send(
+    let (status, problem) = send(
         &app,
         "POST",
         &format!("/api/v1/projects/{ns}/plan"),
         Some(&json!({"changes": change("upgradeTemplate")})),
     )
     .await;
-    assert_eq!(
-        status,
-        axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-        "{problem}"
-    );
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert_eq!(
         problem["fixKey"]["key"], "problem.invalid.fix.templateUpgrade",
         "{problem}"

@@ -152,18 +152,14 @@ impl ClusterWrite {
         Self::new(target, Write::create(body))
     }
 
-    /// A deletion of `target`, made only if it still has `meta`'s uid and resourceVersion.
+    /// A deletion of `target`, made only if it still has `uid`.
     #[must_use]
-    pub const fn delete(
-        target: WriteTarget,
-        uid: Option<String>,
-        resource_version: Option<String>,
-    ) -> Self {
+    pub const fn delete(target: WriteTarget, uid: Option<String>) -> Self {
         Self::new(
             target,
             Write::Delete {
                 uid,
-                resource_version,
+                resource_version: None,
             },
         )
     }

@@ -13,7 +13,7 @@ pub(crate) mod tests {
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::{Cluster as _, Identity, NamespaceObjects, ServedResource};
 
-    use crate::common::send;
+    use crate::common::{apply_body, send};
     use crate::support::{TestApi, planned_and_applied};
 
     /// The end of a step of every range.
@@ -336,6 +336,31 @@ pub(crate) mod tests {
         let app = TestApi::new(&cluster).with_clock(now).router();
         planned_and_applied(&app, "shop", removed).await;
         assert_eq!(probes(&cluster).await.len(), 2);
+    }
+
+    /// A route goes with its last domain. When it got another one since the review, it stays.
+    #[tokio::test]
+    async fn a_route_that_got_another_domain_is_not_deleted_with_its_last_one() {
+        let cluster = checked_shop(vec![ingress("web", &["shop.example.com"])]);
+        let app = TestApi::new(&cluster).with_clock(now).router();
+        let changes = json!([{"op": "removeDomain", "hostname": "shop.example.com",
+            "route": {"kind": "Ingress", "name": "web"}}]);
+        let path = "/api/v1/projects/shop";
+        let request = json!({"changes": changes});
+        let (status, planned) = send(&app, "POST", &format!("{path}/plan"), Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| {
+            let mut route = ingress("web", &["shop.example.com", "www.example.com"]);
+            route.metadata.resource_version = Some("900".to_owned());
+            s.objects.get_mut("shop").unwrap().ingresses = vec![route];
+        });
+        let body = apply_body(&changes, &planned);
+        let (status, problem) = send(&app, "POST", &format!("{path}/apply"), Some(&body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            cluster.inspect(|s| s.objects["shop"].ingresses.len()),
+            Some(1)
+        );
     }
 
     /// Given a check that does not read, removing its domain fails and names it: its alert would

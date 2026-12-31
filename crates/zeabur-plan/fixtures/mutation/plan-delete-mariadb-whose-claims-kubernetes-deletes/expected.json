@@ -6,8 +6,7 @@
         "name": "shop"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "2"
+        "type": "delete"
       }
     }
   ],

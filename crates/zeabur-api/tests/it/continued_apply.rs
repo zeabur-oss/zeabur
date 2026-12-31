@@ -377,6 +377,24 @@ mod tests {
         container.env.get_or_insert_default()
     }
 
+    fn variable(name: &str, value: &str) -> EnvVar {
+        EnvVar {
+            name: name.to_owned(),
+            value: Some(value.to_owned()),
+            ..EnvVar::default()
+        }
+    }
+
+    /// The variable is there, but in another container than the one reviewed.
+    fn another_container_has_it(s: &mut State) {
+        let web = web(s);
+        variables(web).push(variable("MODE", "maintenance"));
+        let template = &mut web.spec.as_mut().unwrap().template;
+        template.spec.as_mut().unwrap().containers[0].name = "sidecar".to_owned();
+        web.metadata.generation = Some(9);
+        web.metadata.resource_version = Some("99".to_owned());
+    }
+
     /// Given a write whose answer was lost, when the rest is sent, then one read of the object
     /// says whether the write is made. Someone who can't be told gets the question back.
     #[tokio::test]
@@ -430,6 +448,7 @@ mod tests {
             ("web", &edit, true, changed, Then::Asks),
             ("web", &add, true, nothing, Then::GoesOn),
             ("web", &add, false, nothing, Then::SendsAgain),
+            ("web", &add, false, another_container_has_it, Then::Asks),
             ("web", &removal, true, nothing, Then::Asks),
             ("web", &removal, false, nothing, Then::SendsAgain),
             ("web", &removal, false, first_variable_gone, Then::Asks),
@@ -442,13 +461,7 @@ mod tests {
             let cluster = with_flags();
             cluster.update(|s| {
                 let web = web(s);
-                *variables(web) = ["KEPT", "OLD"]
-                    .map(|name| EnvVar {
-                        name: name.to_owned(),
-                        value: Some("1".to_owned()),
-                        ..EnvVar::default()
-                    })
-                    .into();
+                *variables(web) = ["KEPT", "OLD"].map(|name| variable(name, "1")).into();
             });
             let body = apply_body(changes, &plan(&cluster, "shop", changes).await);
             let mut rest = if arrived {

@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_a_database_is_one_deletion_of_the_namespace_pinned_to_the_object_read() {
+    fn a_project_with_a_database_is_one_deletion_of_the_namespace_that_was_read() {
         let plan = planned(&shop(), &snapshot(), &deletion()).unwrap();
         let [namespace] = plan.objects.as_slice() else {
             panic!("{:?}", plan.objects);
@@ -122,7 +122,7 @@ mod tests {
             namespace.write,
             Write::Delete {
                 uid: Some("ns-uid".to_owned()),
-                resource_version: Some("7".to_owned()),
+                resource_version: None,
             }
         );
     }

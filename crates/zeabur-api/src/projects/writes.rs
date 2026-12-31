@@ -4,8 +4,8 @@
 //!
 //! `plan` reads the project as the person, computes the writes ([`zeabur_plan::plan`]) and returns
 //! them. Nothing is written. Each write carries its own guard: a patch tests the object's
-//! `generation` or `resourceVersion` and every value it replaces or removes, and a deletion has
-//! preconditions on the object's `uid` and `resourceVersion` ([`zeabur_kube::Preconditions`]). A
+//! `generation` or `resourceVersion` and every value it replaces or removes, and a deletion has a
+//! precondition on the object's `uid` ([`zeabur_kube::Preconditions`]). A
 //! write carries no Secret value read from the cluster, only values the person entered.
 //!
 //! `apply` takes the writes back as the plan returned them ([`ReviewedWrite`]) and checks only

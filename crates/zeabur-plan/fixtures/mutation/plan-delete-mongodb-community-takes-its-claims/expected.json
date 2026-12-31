@@ -6,8 +6,7 @@
         "name": "mongo"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "2"
+        "type": "delete"
       }
     },
     {
@@ -16,8 +15,7 @@
         "name": "data-volume-mongo-0"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "4"
+        "type": "delete"
       }
     },
     {
@@ -26,8 +24,7 @@
         "name": "logs-volume-mongo-0"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "5"
+        "type": "delete"
       }
     },
     {
@@ -36,8 +33,7 @@
         "name": "data-volume-mongo-arb-0"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "6"
+        "type": "delete"
       }
     },
     {
@@ -46,8 +42,7 @@
         "name": "logs-volume-mongo-arb-0"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "7"
+        "type": "delete"
       }
     }
   ],

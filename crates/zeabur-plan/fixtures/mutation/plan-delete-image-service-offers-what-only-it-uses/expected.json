@@ -13,8 +13,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "d-web",
-        "resourceVersion": "41"
+        "uid": "d-web"
       }
     },
     {
@@ -24,8 +23,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "i-web",
-        "resourceVersion": "43"
+        "uid": "i-web"
       }
     },
     {
@@ -35,8 +33,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "i-shop",
-        "resourceVersion": "44"
+        "uid": "i-shop"
       }
     },
     {
@@ -46,8 +43,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "s-web",
-        "resourceVersion": "42"
+        "uid": "s-web"
       }
     },
     {
@@ -57,8 +53,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "sec-web-env",
-        "resourceVersion": "45"
+        "uid": "sec-web-env"
       }
     },
     {
@@ -68,8 +63,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "sec-web-registry",
-        "resourceVersion": "46"
+        "uid": "sec-web-registry"
       }
     },
     {
@@ -79,8 +73,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "sec-shop-tls",
-        "resourceVersion": "49"
+        "uid": "sec-shop-tls"
       }
     }
   ],

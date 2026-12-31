@@ -275,7 +275,7 @@ pub(crate) async fn compute(
         MemberChange::DisconnectApp { client_id } => {
             let client = existing(cluster, namespace, client_id).await?;
             let target = identity_target(KIND, namespace, client_id);
-            Some(ClusterWrite::delete(target, client.metadata.uid, None))
+            Some(ClusterWrite::delete(target, client.metadata.uid))
         }
         MemberChange::Invite { .. }
         | MemberChange::Access { .. }
