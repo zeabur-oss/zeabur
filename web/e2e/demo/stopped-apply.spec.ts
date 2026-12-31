@@ -36,7 +36,12 @@ async function send(page: Page, route: Route, sent: number) {
   return { body, applied: ((await answer.json()) as Applied).applied }
 }
 
-const refuse = (route: Route, status: number, kind: "forbidden" | "unavailable", over: object) =>
+const refuse = (
+  route: Route,
+  status: number,
+  kind: "already-exists" | "forbidden" | "unavailable",
+  over: object,
+) =>
   route.fulfill({
     status,
     contentType: "application/problem+json",
@@ -175,6 +180,29 @@ test("a creation refused part way offers to delete only what it created", async 
   const cleanup = page.getByRole("dialog", { name: "Delete the object just created" })
   await expect(cleanup).toContainText(names[0] ?? "")
   await expect(cleanup).not.toContainText(names[1] ?? "")
+})
+
+test("a name that is taken by now is reviewed again without what is created", async ({ page }) => {
+  const names = ["a", "b"].map((name) => `taken-${name}-${Date.now()}`)
+  await page.route(
+    "**/api/v1/projects/shop/apply",
+    async (route) => {
+      const { body, applied } = await send(page, route, 1)
+      const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
+      await refuse(route, 409, "already-exists", {
+        applied: [first],
+        failed: { step: 1, dryRun: false, object: second },
+      })
+    },
+    { times: 1 },
+  )
+  await create(page, names, { review: "Review changes", apply: "Create 2 objects" })
+  const stopped = page.getByRole("dialog", { name: /^Not finished: / })
+  const planned = page.waitForRequest("**/api/v1/projects/shop/plan")
+  await stopped.getByRole("button", { name: "Review again" }).click()
+  const { changes } = (await planned).postDataJSON() as Schemas.ProjectPlanRequest
+  expect(changes).toHaveLength(1)
+  expect(JSON.stringify(changes)).toContain(names[1])
 })
 
 async function saveVariable(page: Page, reached: boolean) {

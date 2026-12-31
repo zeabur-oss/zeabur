@@ -5,8 +5,6 @@ import WarningCircleIcon from "~icons/ph/warning-circle"
 import type { Schemas } from "@/api/client"
 import { Effects } from "@/components/effects"
 import { carryOut, type Confirmed } from "@/components/plan/outcome"
-import type { PlanAsk } from "@/components/plan/planner"
-import type { Reviewed } from "@/components/plan/replan"
 import { fallback } from "@/components/plan/shell"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
@@ -41,15 +39,34 @@ const skipping = ({ problem }: Unfinished): Unfinished => ({
   lost: false,
 })
 
-/** What to review again: the changes, or only the deletions that are left once what owned their
- * objects is gone. One that something else uses now is left out. */
-function askAgain({ ask, plan }: Confirmed, { problem }: Unfinished): [PlanAsk, Reviewed?] {
+/** What to review again: the changes without the creations and restarts that are done, or only the deletions
+ * that are left once what owned their objects is gone. One that something else uses now is left
+ * out. */
+function reviewAgain({ project, ask, plan, onApplied, hooks }: Confirmed, { problem }: Unfinished) {
   const { applied = [], failed } = problem
+  const { changes } = ask
   const left = plan.objects.slice(applied.length)
   const deletions = applied.length > 0 && deletionsOf(left.slice(failed?.dryRun ? 1 : 0))
-  if (deletions && deletions.length > 0)
-    return [{ title: ask.title, service: ask.service, changes: deletions }]
-  return [ask, { ...plan, objects: left }]
+  if (deletions && deletions.length > 0) {
+    const { title, service } = ask
+    fallback.open(project, { title, service, changes: deletions }, undefined, { onApplied, hooks })
+    return
+  }
+  // Each of these is one object, in order.
+  const done = changes.every(({ op }) => op === "create" || op === "restart") ? applied.length : 0
+  const where = hooks?.where
+  fallback.open(
+    project,
+    { ...ask, changes: changes.slice(done) },
+    { ...plan, objects: left },
+    {
+      onApplied,
+      hooks: {
+        ...hooks,
+        where: where && ((at) => where({ ...at, change: at.change + done })),
+      },
+    },
+  )
 }
 
 export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose: () => void }) {
@@ -107,7 +124,7 @@ function NextSteps({
   onClose: () => void
 }) {
   const t = useT()
-  const { project, ask, plan, onApplied, hooks } = confirmed
+  const { project, ask, plan } = confirmed
   const created = onlyCreates(ask.changes)
     ? cleanupOf(
         ending.problem.applied ?? [],
@@ -141,7 +158,7 @@ function NextSteps({
           size="sm"
           onClick={() => {
             onClose()
-            fallback.open(project, ...askAgain(confirmed, ending), { onApplied, hooks })
+            reviewAgain(confirmed, ending)
           }}
         >
           {t("plan.replan")}
