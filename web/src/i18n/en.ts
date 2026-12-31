@@ -2965,7 +2965,7 @@ export const en = {
   "effects.now.replaced": (name: string) =>
     `${name} was deleted and created again after your review. Check that this plan still fits the new one.`,
   "effects.now.exists": (name: string) =>
-    `${name} is in the cluster now, but it's unclear whether you or someone else created it. Check it first, and leave it out here if it's what you want.`,
+    `${name} is in the cluster now, but it's unclear whether you or someone else created it. Check it first, and skip it if it's what you want.`,
   "effects.now.unsure": (name: string) =>
     `${name} has changed since your review, but it's unclear whether your change or someone else's caused it. Check it before applying again.`,
   "plan.replanned": "Something changed after you reviewed this. Review it again.",
