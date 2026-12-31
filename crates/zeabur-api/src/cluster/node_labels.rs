@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -15,7 +14,7 @@ use zeabur_plan::Write;
 use super::maintenance::{find_node, node_target};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
+use crate::handlers::Person;
 use crate::writes::{self, ClusterWrite};
 
 /// The domains whose labels Kubernetes and its distributions write
@@ -68,13 +67,6 @@ pub struct NodeLabelsPlan {
     pub writes: Vec<ClusterWrite>,
 }
 
-/// The writes of a plan.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct NodeLabelsApply {
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
-}
-
 /// The merge patch of a node's labels: `null` removes one. Kubernetes keeps every label it does not
 /// name [k8s-merge-patch], so people who change different labels do not stop each other.
 ///
@@ -109,20 +101,13 @@ impl LabelsPatch {
     }
 }
 
-/// Why `write` is not one that [`plan`] makes for the node `name`.
-fn out_of_scope(name: &str, write: &ClusterWrite) -> Option<&'static str> {
-    let target = &write.target;
-    if let Write::MergePatch { uid: Some(_), body } = &write.write
-        && target.is("", "nodes")
-        && target.name == name
-        && let Ok(patch) = LabelsPatch::deserialize(body)
-    {
-        let mut keys = patch.metadata.labels.keys();
-        return keys
-            .any(|key| is_system(key))
-            .then_some("Kubernetes and its tools use one of the labels");
-    }
-    Some("a change of labels only patches the labels of the node")
+/// Whether `write` only changes labels that people give a node.
+pub(super) fn is_change(write: &ClusterWrite) -> bool {
+    let Write::MergePatch { uid: Some(_), body } = &write.write else {
+        return false;
+    };
+    LabelsPatch::deserialize(body)
+        .is_ok_and(|patch| !patch.metadata.labels.keys().any(|key| is_system(key)))
 }
 
 /// Works out the write that changes the labels of the node; writes nothing.
@@ -163,25 +148,6 @@ pub(crate) async fn plan(
     )];
     writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(NodeLabelsPlan { writes }))
-}
-
-/// Sends the write of a plan.
-#[utoipa::path(post, path = "/api/v1/cluster/nodes/{node}/labels/apply", tag = "cluster",
-    operation_id = "applyNodeLabels", request_body = NodeLabelsApply,
-    params(("node" = String, Path, description = "The node's name")),
-    responses((status = 204, description = "The labels were changed."),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path(name): Path<String>,
-    Json(apply): Json<NodeLabelsApply>,
-) -> Result<axum::http::StatusCode, ApiError> {
-    writes::in_scope(&apply.writes, |write| out_of_scope(&name, write))?;
-    writes::apply(&state, &cluster, apply.writes).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

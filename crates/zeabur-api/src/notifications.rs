@@ -5,10 +5,8 @@
 //! |---|---|
 //! | `GET /api/v1/projects/{p}/notifications` | the project's channels and the events they receive, or that alerting is not installed |
 //! | `POST /api/v1/projects/{p}/notifications/plan` | what adding, changing, testing or removing a channel writes; writes nothing |
-//! | `POST /api/v1/projects/{p}/notifications/apply` | writes those writes, as the plan returned them |
 //! | `GET /api/v1/cluster/notifications` | the same for the cluster's channels, in `observability` |
 //! | `POST /api/v1/cluster/notifications/plan` | the same |
-//! | `POST /api/v1/cluster/notifications/apply` | the same |
 //!
 //! Everything is read and written as the person; RBAC on `vmalertmanagerconfigs`, Secrets and
 //! Jobs in the namespace decides. A channel is a `VMAlertmanagerConfig` and a Secret. A test is a
@@ -20,7 +18,6 @@
 //! of. A plan's YAML never holds a secret.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use axum::extract::State;
 use base64::Engine as _;
@@ -157,22 +154,6 @@ impl NotificationsPlanRequest {
 pub struct NotificationsPlan {
     /// The writes, in order; empty when nothing changes. Send them to `apply` unchanged.
     pub writes: Vec<ClusterWrite>,
-}
-
-/// A plan to carry out.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct NotificationsApply {
-    /// The request the plan was made from.
-    pub request: NotificationsPlanRequest,
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
-}
-
-/// What an apply wrote.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct NotificationsApplied {
-    /// The objects written, `Kind/name`.
-    pub written: Vec<String>,
 }
 
 /// Whose channels: a project's or the cluster's, which receive different events.
@@ -902,56 +883,6 @@ async fn plan_in(
     Ok(NotificationsPlan { writes })
 }
 
-/// Why `write` is not one a notifications plan in `namespace` makes for `request`, if it is not.
-fn out_of_scope(
-    namespace: &str,
-    request: &NotificationsPlanRequest,
-    write: &ClusterWrite,
-) -> Option<&'static str> {
-    let target = &write.target;
-    if target.namespace != namespace {
-        return Some("the write targets a different namespace");
-    }
-    let rules = am::RULES.resource();
-    let fits = match &write.write {
-        Write::Apply { .. } | Write::Create { .. }
-            if *request == NotificationsPlanRequest::Rules =>
-        {
-            target.is(&rules.group, &rules.resource)
-        }
-        Write::Create { .. } if target.is("batch", "jobs") => {
-            matches!(request, NotificationsPlanRequest::Test { .. })
-        }
-        Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. } => {
-            let configs = am::CONFIGS.resource();
-            target.is("", "secrets") || target.is(&configs.group, &configs.resource)
-        }
-        Write::Apply { .. } | Write::MergePatch { .. } | Write::EphemeralContainers { .. } => false,
-    };
-    (!fits).then_some("a notifications plan does not make that write")
-}
-
-async fn apply_in(
-    state: &AppState,
-    cluster: &Arc<dyn Cluster>,
-    namespace: &str,
-    apply: NotificationsApply,
-) -> Result<NotificationsApplied, ApiError> {
-    crate::writes::in_scope(&apply.writes, |w| {
-        out_of_scope(namespace, &apply.request, w)
-    })?;
-    let written = crate::writes::apply(state, cluster, apply.writes).await?;
-    if matches!(
-        apply.request,
-        NotificationsPlanRequest::Add { .. }
-            | NotificationsPlanRequest::Edit { .. }
-            | NotificationsPlanRequest::Events { .. }
-    ) {
-        crate::used::tell(state, zeabur_telemetry::Feature::NotificationsConfigured);
-    }
-    Ok(NotificationsApplied { written })
-}
-
 /// Works out what adding, changing, testing or removing one of a project's channels writes;
 /// writes nothing. Secrets never appear in the answer.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/notifications/plan", tag = "projects",
@@ -969,27 +900,6 @@ pub(crate) async fn project_plan(
     Json(request): Json<NotificationsPlanRequest>,
 ) -> Result<Json<NotificationsPlan>, ApiError> {
     plan_in(&state, cluster.as_ref(), &project, Scope::Project, &request)
-        .await
-        .map(Json)
-}
-
-/// Carries out a project's notifications plan: checks each write is one a channel is made of,
-/// then writes.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/notifications/apply", tag = "projects",
-    operation_id = "applyProjectNotifications", request_body = NotificationsApply,
-    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = NotificationsApplied),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>,
-              Problems<422>))]
-pub(crate) async fn project_apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path(project): Path<String>,
-    Json(request): Json<NotificationsApply>,
-) -> Result<Json<NotificationsApplied>, ApiError> {
-    apply_in(&state, &cluster, &project, request)
         .await
         .map(Json)
 }
@@ -1017,22 +927,4 @@ pub(crate) async fn cluster_plan(
     )
     .await
     .map(Json)
-}
-
-/// Carries out the cluster's notifications plan.
-#[utoipa::path(post, path = "/api/v1/cluster/notifications/apply", tag = "cluster",
-    operation_id = "applyClusterNotifications", request_body = NotificationsApply,
-    responses((status = 200, body = NotificationsApplied),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>,
-              Problems<422>))]
-pub(crate) async fn cluster_apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Json(request): Json<NotificationsApply>,
-) -> Result<Json<NotificationsApplied>, ApiError> {
-    apply_in(&state, &cluster, am::CLUSTER_NAMESPACE, request)
-        .await
-        .map(Json)
 }

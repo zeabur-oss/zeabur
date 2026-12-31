@@ -5,7 +5,6 @@
 //! |---|---|
 //! | `GET /api/v1/cluster/backups` | Velero's locations, schedules and backups, or that it is not installed |
 //! | `POST /api/v1/cluster/backups/plan` | what setting the location or the schedule, pausing it, backing up now or restoring a backup writes; writes nothing |
-//! | `POST /api/v1/cluster/backups/apply` | writes those writes, as the plan returned them |
 //! | `GET /api/v1/cluster/backups/{backup}/download` | the backup's contents as a file (see [`super::backup_download`]) |
 //! | `GET /api/v1/cluster/backups/projects` | every project, with how far back it can be restored (see [`super::backup_projects`]) |
 //! | `GET /api/v1/cluster/backups/{backup}/projects` | the projects one backup can bring back (see [`super::backup_projects`]) |
@@ -545,28 +544,6 @@ pub struct BackupsPlan {
     /// any, the plan writes nothing and apply refuses it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<Held>,
-}
-
-/// A plan to carry out.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct BackupsApply {
-    /// The request the plan was made from.
-    pub request: BackupsPlanRequest,
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
-}
-
-/// What an apply wrote.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct BackupsApplied {
-    /// The objects written, `Kind/name`.
-    pub written: Vec<String>,
-    /// The backup a `backupNow` plan created.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backup: Option<String>,
-    /// The restore a `restore` or `attachDomains` plan created.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restore: Option<String>,
 }
 
 /// What Velero's objects are, read as the person.
@@ -2142,7 +2119,7 @@ async fn compute(
 }
 
 /// An empty list hands the retained location to Backups.
-async fn check_location_owner(
+pub(super) async fn check_location_owner(
     cluster: &dyn Cluster,
     writes: &[ClusterWrite],
 ) -> Result<(), ApiError> {
@@ -2269,94 +2246,14 @@ const fn restores(request: &BackupsPlanRequest) -> bool {
     )
 }
 
-/// Why `write` is not one a backups plan for `request` makes with Velero in `namespace`, if it
-/// is not.
-fn out_of_scope(
-    namespace: &str,
-    request: &BackupsPlanRequest,
-    write: &ClusterWrite,
-) -> Option<&'static str> {
-    let target = &write.target;
-    let velero = [
-        &v::LOCATIONS.resource(),
-        &velero::SCHEDULES.resource(),
-        &velero::BACKUPS.resource(),
-        &v::RESTORES.resource(),
-        &secrets(),
-        &ResourceRef::of::<ConfigMap>(),
-    ];
-    let creates = matches!(write.write, Write::Create { .. });
-    let owns = matches!(
+/// Whether `write` only makes the restore of its name the owner of the ConfigMap, which a later
+/// write of the plan creates.
+pub(super) fn names_owner(write: &ClusterWrite) -> bool {
+    matches!(
         (&write.write, &write.fill),
         (Write::MergePatch { uid: None, body }, Some(Fill::OwnerUid))
-            if *body == v::owned_by(&target.name, FILLED_AT_APPLY)
-    ) && target.is("", "configmaps")
-        && matches!(request, BackupsPlanRequest::Restore { .. });
-    let fits = if velero.iter().any(|r| target.is(&r.group, &r.resource)) {
-        target.namespace == namespace
-            && (owns
-                || matches!(
-                    write.write,
-                    Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
-                ))
-    } else {
-        target.is("", "namespaces")
-            && creates
-            && matches!(request, BackupsPlanRequest::Restore { namespace: source, into, .. }
-                if target.name == *source || into.as_deref().map(str::trim) == Some(&target.name))
-    };
-    (!fits).then_some("a backups plan does not make that write")
-}
-
-/// The name of the `kind` in `group` that `writes` create.
-fn created<'a>(writes: &'a [ClusterWrite], resource: &ResourceRef) -> Option<&'a WriteTarget> {
-    writes
-        .iter()
-        .filter(|w| matches!(w.write, Write::Create { .. }))
-        .map(|w| &w.target)
-        .find(|t| t.is(&resource.group, &resource.resource))
-}
-
-/// Carries out a backups plan: checks each write is one this module makes, then
-/// writes.
-#[utoipa::path(post, path = "/api/v1/cluster/backups/apply", tag = "cluster",
-    operation_id = "applyClusterBackups", request_body = BackupsApply,
-    responses((status = 200, body = BackupsApplied),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>,
-              Problems<422>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Json(apply): Json<BackupsApply>,
-) -> Result<Json<BackupsApplied>, ApiError> {
-    let shared = cluster;
-    let cluster = shared.as_ref();
-    let namespace = installed_velero(cluster).await?;
-    crate::writes::in_scope(&apply.writes, |w| {
-        out_of_scope(&namespace, &apply.request, w)
-    })?;
-    check_location_owner(cluster, &apply.writes).await?;
-    let backup = created(&apply.writes, &velero::BACKUPS.resource()).map(|t| t.name.clone());
-    let restore = created(&apply.writes, &v::RESTORES.resource()).map(|t| t.name.clone());
-    let written = crate::writes::apply(&state, &shared, apply.writes).await?;
-    if matches!(
-        apply.request,
-        BackupsPlanRequest::Schedule { .. } | BackupsPlanRequest::Pause { paused: false }
-    ) {
-        crate::used::tell(&state, zeabur_telemetry::Feature::BackupEnabled);
-    }
-    if matches!(apply.request, BackupsPlanRequest::Restore { .. }) {
-        let restored =
-            zeabur_telemetry::Feature::DataRestored(zeabur_telemetry::RestoreKind::Project);
-        crate::used::tell(&state, restored);
-    }
-    Ok(Json(BackupsApplied {
-        written,
-        backup,
-        restore,
-    }))
+            if *body == v::owned_by(&write.target.name, FILLED_AT_APPLY)
+    )
 }
 
 #[cfg(test)]
@@ -2365,9 +2262,6 @@ mod tests {
 
     #[test]
     fn a_restore_patches_a_config_map_only_to_name_its_owner() {
-        let request: BackupsPlanRequest = serde_json::from_value(serde_json::json!({
-            "op": "restore", "backup": "b", "namespace": "shop", "into": "shop-2"}))
-        .unwrap();
         let patch = |body: Value| ClusterWrite {
             fill: Some(Fill::OwnerUid),
             ..ClusterWrite::new(
@@ -2376,15 +2270,11 @@ mod tests {
             )
         };
         let owned = v::owned_by("b-1", FILLED_AT_APPLY);
-        assert_eq!(
-            out_of_scope("velero", &request, &patch(owned.clone())),
-            None
-        );
+        assert!(names_owner(&patch(owned.clone())));
         let mut more = owned;
         json_patch::merge(&mut more, &serde_json::json!({"data": {"other": "x"}}));
-        assert!(out_of_scope("velero", &request, &patch(more)).is_some());
-        let another = v::owned_by("b-2", FILLED_AT_APPLY);
-        assert!(out_of_scope("velero", &request, &patch(another)).is_some());
+        assert!(!names_owner(&patch(more)));
+        assert!(!names_owner(&patch(v::owned_by("b-2", FILLED_AT_APPLY))));
     }
 
     #[test]

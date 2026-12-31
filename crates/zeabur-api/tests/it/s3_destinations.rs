@@ -18,6 +18,7 @@ pub(crate) mod tests {
     use zeabur_kube::{NamespaceObjects, ServedResource, WriteBody};
 
     use crate::common::{app, apply_body, send};
+    use crate::support::apply_setting;
 
     const SECRET_KEY: &str = "very-secret-access-key";
     const BASE: &str = "/api/v1/cluster/s3-destinations";
@@ -54,20 +55,24 @@ pub(crate) mod tests {
         cluster
     }
 
+    /// The setting whose plans are at `base`.
+    fn setting(base: &str, request: &Value) -> Value {
+        if base == BASE {
+            json!({"type": "s3Destination", "name": request["name"]})
+        } else {
+            json!({"type": "backups", "request": request})
+        }
+    }
+
     async fn applied(app: &Router, base: &str, request: &Value) -> (Value, Value) {
         let (status, planned) = send(app, "POST", &format!("{base}/plan"), Some(request)).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, done) = send(
-            app,
-            "POST",
-            &format!("{base}/apply"),
-            Some(&if base.starts_with("/api/v1/projects/") {
-                apply_body(&request["changes"], &planned)
-            } else {
-                json!({"request": request, "writes": planned["writes"]})
-            }),
-        )
-        .await;
+        let (status, done) = if base.starts_with("/api/v1/projects/") {
+            let body = apply_body(&request["changes"], &planned);
+            send(app, "POST", &format!("{base}/apply"), Some(&body)).await
+        } else {
+            apply_setting(app, setting(base, request), &planned).await
+        };
         assert_eq!(status, StatusCode::OK, "{done}");
         (planned, done)
     }
@@ -209,13 +214,7 @@ pub(crate) mod tests {
                     s.write_refusals.insert("Secret/r2".to_owned(), refusal);
                 }
             });
-            let (status, problem) = send(
-                &app,
-                "POST",
-                &format!("{BASE}/apply"),
-                Some(&json!({"request": request, "writes": planned["writes"]})),
-            )
-            .await;
+            let (status, problem) = apply_setting(&app, setting(BASE, &request), &planned).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
             assert_eq!(problem["denied"]["resource"], resource, "{problem}");
             assert!(!problem.to_string().contains(SECRET_KEY));
@@ -381,8 +380,7 @@ pub(crate) mod tests {
         let (status, planned) = send(&app, "POST", &format!("{base}/plan"), Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
         applied(&app, BASE, &rotate()).await;
-        let body = json!({"request": request, "writes": planned["writes"]});
-        let (status, done) = send(&app, "POST", &format!("{base}/apply"), Some(&body)).await;
+        let (status, done) = apply_setting(&app, setting(base, &request), &planned).await;
         assert_eq!(status, StatusCode::OK, "{done}");
         let keys = cluster
             .inspect(|s| s.secret_values["velero/zeabur-backup-credentials"]["cloud"].clone())
@@ -459,13 +457,7 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK, "{planned}");
         applied(&app, BASE, &save(OTHER)).await;
 
-        let (status, done) = send(
-            &app,
-            "POST",
-            &format!("{backups}/apply"),
-            Some(&json!({"request": location, "writes": planned["writes"]})),
-        )
-        .await;
+        let (status, done) = apply_setting(&app, setting(backups, &location), &planned).await;
         assert_eq!(status, StatusCode::OK, "{done}");
         let ca = cluster
             .inspect(|s| s.secret_values["velero/zeabur-backup-ca"]["ca.crt"].clone())
@@ -485,7 +477,7 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     }
 
-    async fn copied_twice(app: &Router) {
+    pub(crate) async fn copied_twice(app: &Router) {
         register(app).await;
         applied(app, "/api/v1/projects/shop", &copy("db-backups-s3")).await;
         let request = json!({"op": "location", "bucket": "backups", "prefix": "velero",
@@ -493,7 +485,7 @@ pub(crate) mod tests {
         applied(app, "/api/v1/cluster/backups", &request).await;
     }
 
-    fn rotate() -> Value {
+    pub(crate) fn rotate() -> Value {
         json!({"op": "save", "name": "r2", "endpoint": "https://r2.example.com",
             "bucket": "backups", "accessKeyId": "AKIA2", "secretAccessKey": "rotated-secret"})
     }

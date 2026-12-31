@@ -159,13 +159,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// [`assert_reviewed_is_sent`] for a plan of the cluster: `request` is the field `named` of the
-    /// apply.
+    /// [`assert_reviewed_is_sent`] for the plan of `request` at `base`, applied at `apply` with
+    /// `reviewed` beside its writes.
     async fn assert_reviewed_writes_are_sent(
         case: &str,
         (cluster, app): (&MemoryCluster, &Router),
-        base: &str,
-        (named, request): (&str, Value),
+        (base, request): (&str, Value),
+        (apply, mut reviewed): (&str, Value),
     ) {
         cluster.update(|s| {
             s.tried.clear();
@@ -174,8 +174,8 @@ pub(crate) mod tests {
         let (status, planned) = send(app, "POST", &format!("{base}/plan"), Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{case}: {planned}");
         let tried = cluster.inspect(|s| s.tried.clone()).unwrap();
-        let body = json!({(named): request, "writes": planned["writes"]});
-        let (status, applied) = send(app, "POST", &format!("{base}/apply"), Some(&body)).await;
+        reviewed["writes"] = planned["writes"].clone();
+        let (status, applied) = send(app, "POST", apply, Some(&reviewed)).await;
         assert_eq!(status, StatusCode::OK, "{case}: {applied}");
         let after = cluster.inspect(|s| s.tried.len());
         assert_eq!(after, Some(tried.len()), "{case}: the apply tries nothing");
@@ -201,6 +201,24 @@ pub(crate) mod tests {
             });
             assert_eq!(was_tried, !waits, "{what}");
         }
+    }
+
+    async fn assert_setting_is_sent(
+        case: &str,
+        on: (&MemoryCluster, &Router),
+        planned: (&str, Value),
+        setting: Value,
+    ) {
+        let apply = (
+            "/api/v1/cluster/settings/apply",
+            json!({"setting": setting}),
+        );
+        assert_reviewed_writes_are_sent(case, on, planned, apply).await;
+    }
+
+    async fn assert_change_is_sent(case: &str, on: (&MemoryCluster, &Router), change: Value) {
+        let apply = ("/api/v1/members/apply", json!({"change": change}));
+        assert_reviewed_writes_are_sent(case, on, ("/api/v1/members", change), apply).await;
     }
 
     fn web() -> Value {
@@ -289,8 +307,8 @@ pub(crate) mod tests {
         let on = (&cluster, &app(&cluster));
         let base = "/api/v1/cluster/nodes/vps-3/maintenance";
         for action in ["cordon", "uncordon", "remove"] {
-            let request = ("request", json!({"action": action}));
-            assert_reviewed_writes_are_sent(action, on, base, request).await;
+            let setting = json!({"type": "nodeMaintenance", "node": "vps-3", "action": action});
+            assert_setting_is_sent(action, on, (base, json!({"action": action})), setting).await;
         }
 
         let cluster = s3_destinations::tests::cluster();
@@ -301,7 +319,8 @@ pub(crate) mod tests {
             ("destination again", s3_destinations::tests::destination()),
             ("destination removed", json!({"op": "remove", "name": "r2"})),
         ] {
-            assert_reviewed_writes_are_sent(case, on, base, ("request", request)).await;
+            let setting = json!({"type": "s3Destination", "name": "r2"});
+            assert_setting_is_sent(case, on, (base, request), setting).await;
         }
 
         let cluster = notifications::tests::alerting();
@@ -311,19 +330,20 @@ pub(crate) mod tests {
             ("new channel", notifications::tests::add()),
             ("channel removed", json!({"op": "remove", "name": "ops"})),
         ] {
-            assert_reviewed_writes_are_sent(case, on, base, ("request", request)).await;
+            let setting = notifications::tests::setting(base, &request);
+            assert_setting_is_sent(case, on, (base, request), setting).await;
         }
 
         let schedule = backups::tests::schedule();
         let cluster = backups::tests::velero(vec![backups::tests::location(), schedule]);
         let on = (&cluster, &app(&cluster));
-        let pause = ("request", json!({"op": "pause", "paused": true}));
-        assert_reviewed_writes_are_sent("pause", on, "/api/v1/cluster/backups", pause).await;
+        let pause = json!({"op": "pause", "paused": true});
+        let setting = json!({"type": "backups", "request": pause});
+        assert_setting_is_sent("pause", on, ("/api/v1/cluster/backups", pause), setting).await;
     }
 
     #[tokio::test]
     async fn a_change_of_a_member_or_an_app_sends_what_the_review_showed() {
-        let base = "/api/v1/members";
         let cluster = members::tests::signed_in("zeabur:ada");
         let app = TestApi::new(&cluster)
             .with_settings(members::tests::settings())
@@ -335,7 +355,7 @@ pub(crate) mod tests {
             ),
             ("removal", json!({"op": "remove", "username": "bob"})),
         ] {
-            assert_reviewed_writes_are_sent(case, (&cluster, &app), base, ("change", change)).await;
+            assert_change_is_sent(case, (&cluster, &app), change).await;
         }
 
         let cluster = connected_apps::tests::cluster_of(vec![connected_apps::tests::grafana()]);
@@ -347,7 +367,7 @@ pub(crate) mod tests {
                 json!({"op": "replaceAppSecret", "clientId": "grafana-8f3a1c2b"}),
             ),
         ] {
-            assert_reviewed_writes_are_sent(case, (&cluster, &app), base, ("change", change)).await;
+            assert_change_is_sent(case, (&cluster, &app), change).await;
         }
     }
 

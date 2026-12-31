@@ -598,6 +598,14 @@ export const clusterGapsQuery = queryOptions({
 export const refreshNodes = () =>
   Promise.all([refresh(nodesQuery), refresh(clusterGapsQuery, true)])
 
+/** Applies the reviewed writes of a cluster setting. */
+export async function applySetting(
+  setting: Schemas.ClusterSetting,
+  { writes }: { writes: Schemas.ClusterWrite[] },
+) {
+  return await zeabur.applyClusterSetting({ setting, writes })
+}
+
 /** The policy that lets only a store's own components and Zeabur reach it; writes nothing. */
 export const storeFencePlanQuery = (name: string) =>
   queryOptions({
@@ -606,19 +614,11 @@ export const storeFencePlanQuery = (name: string) =>
     ...reviewOnce,
   })
 
-export async function applyStoreFence(name: string, plan: Schemas.StoreFencePlan) {
-  return await zeabur.applyStoreFence(name, { writes: plan.writes })
-}
-
 export const buildPermissionsPlanQuery = queryOptions({
   queryKey: [...clusterGapsQuery.queryKey, "build-permissions"],
   queryFn: async ({ signal }) => await zeabur.planBuildPermissions({ signal }),
   ...reviewOnce,
 })
-
-export async function applyBuildPermissions(plan: Schemas.BuildPermissionsPlan) {
-  return await zeabur.applyBuildPermissions({ writes: plan.writes })
-}
 
 export const clusterBackupsQuery = queryOptions({
   queryKey: ["cluster", "backups"],
@@ -664,10 +664,6 @@ export const backupHoldsQuery = (backup: string) =>
     retry: false,
     staleTime: 60_000,
   })
-
-export async function applyClusterBackups(body: Schemas.BackupsApply) {
-  return await zeabur.applyClusterBackups(body)
-}
 
 export const s3DestinationsQuery = queryOptions({
   queryKey: ["cluster", "s3-destinations"],
@@ -732,15 +728,6 @@ export const notificationsPlanQuery = (
     ...reviewOnce,
   })
 
-export async function applyNotifications(
-  project: string | undefined,
-  body: Schemas.NotificationsApply,
-) {
-  return project
-    ? await zeabur.applyProjectNotifications(project, body)
-    : await zeabur.applyClusterNotifications(body)
-}
-
 /** What stopping or resuming scheduling does to a node; writes nothing. */
 export const nodeMaintenancePlanQuery = (node: string, action: Schemas.NodeAction) =>
   queryOptions({
@@ -756,10 +743,6 @@ export const nodeDrainQuery = (node: string) =>
     queryFn: async ({ signal }) => await zeabur.getNodeDrain(node, { signal }),
     refetchInterval: CLUSTER_POLL,
   })
-
-export async function applyNodeMaintenance(node: string, body: Schemas.MaintenanceApply) {
-  return await zeabur.applyNodeMaintenance(node, body)
-}
 
 /** `kinds` are `<group>/<resource>` (`core` for the core group); `all` reads every kind controllers
  * do not generate. */
