@@ -81,7 +81,11 @@ where
 }
 
 /// An edit that merges `spec` into the spec of the object `name`; none when `spec` is empty.
-pub(crate) fn edit_spec(resource: ResourceRef, kind: &str, name: &str, spec: Object) -> Edit {
+///
+/// # Errors
+///
+/// When `spec` does not serialize.
+pub fn edit_spec(resource: ResourceRef, kind: &str, name: &str, spec: Object) -> Edit {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Copy<'a> {

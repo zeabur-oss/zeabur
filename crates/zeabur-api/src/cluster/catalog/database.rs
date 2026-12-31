@@ -55,7 +55,7 @@ fn default_object(
     let template = catalog.template(id).ok()?;
     let rendered = catalog
         .render(
-            id,
+            &template,
             &zeabur_catalog::RenderOptions {
                 namespace: "default",
                 inputs: &BTreeMap::new(),
