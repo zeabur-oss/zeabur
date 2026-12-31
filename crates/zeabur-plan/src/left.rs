@@ -23,8 +23,8 @@ use crate::plan::{ErrorKind, Input, PlanError, Planner};
 ///
 /// # Errors
 ///
-/// As [`crate::plan`] of the deletions: when a controller or a tool owns one of the objects, or the
-/// routes could not be read.
+/// As [`crate::plan()`] of the deletions: when a controller or a tool owns one of the objects, or
+/// the routes could not be read.
 pub fn used_since(
     input: Input<'_>,
     done: &[(&Target, &Write)],
