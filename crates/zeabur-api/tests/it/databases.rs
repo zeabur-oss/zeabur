@@ -407,7 +407,8 @@ mod tests {
         );
     }
 
-    /// The project document's databases are those of the databases read, field for field.
+    /// The project document's databases are those of the databases read, field for field, with the
+    /// services that use them.
     #[tokio::test]
     async fn the_project_document_has_its_databases_with_their_members() {
         let app = app(&cluster());
@@ -418,7 +419,7 @@ mod tests {
             let listed = named(&document["databases"], name).as_object().unwrap();
             let database = named(&whole, name);
             assert!(!listed.contains_key("backups"), "{name}");
-            for (field, value) in listed {
+            for (field, value) in listed.iter().filter(|(field, _)| *field != "readers") {
                 assert_eq!(*value, database[field], "{field} of {name}");
             }
         }
@@ -520,7 +521,7 @@ mod tests {
                     let (_, projects) = send(&app, "GET", "/api/v1/projects", None).await;
                     let database = &whole["items"][0];
                     let listed = document["databases"]["items"][0].as_object().unwrap();
-                    for (field, value) in listed {
+                    for (field, value) in listed.iter().filter(|(field, _)| *field != "readers") {
                         assert_eq!(*value, database[field], "{field}, {about}");
                     }
                     let health = database["status"]["health"].as_str().unwrap();

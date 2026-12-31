@@ -22,9 +22,9 @@ import { needsAttention } from "@/model/service"
 import type { Icon } from "@/lib/icon"
 import { dbWord } from "@/model/databases"
 import {
-  connectable,
-  deleteObjectStorage,
+  deletion,
   endpointOf,
+  storeAddress,
   storeEventObjects,
   storeRef,
   type ObjectStorage,
@@ -120,7 +120,7 @@ function Body({
   const planDelete = () =>
     deleter.plan({
       title: t("title.delete", "Seaweed", store.name),
-      changes: deleteObjectStorage(store),
+      changes: [deletion(storeAddress(store), store.origin.uid)],
     })
   return (
     <StoreShell
@@ -131,9 +131,7 @@ function Body({
       failing={needsAttention(store.status)}
       address={
         <>
-          {store.httpsOnly ? null : (
-            <BarAddress text={endpointOf(connectable(store).connection)} mono />
-          )}
+          {store.httpsOnly ? null : <BarAddress text={endpointOf(store.gateway)} mono />}
           <BarAside>{kind}</BarAside>
         </>
       }

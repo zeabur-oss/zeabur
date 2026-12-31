@@ -72,12 +72,7 @@ async fn find(
         .iter()
         .find(|s| s.metadata.name.as_deref() == Some(store))
         .ok_or_else(|| missing(project, &format!("object storage {store}")))?;
-    let iam = seaweedfs::Iam {
-        identities: &[],
-        policies: &[],
-        bindings: &[],
-    };
-    seaweedfs::object_storage(project, seaweed, &buckets, &[], iam)
+    seaweedfs::object_storage(project, seaweed, &buckets, &[], seaweedfs::Iam::default())
         .map_err(|error| ApiError::from(Problem::new(Kind::Invalid, error.to_string())))
 }
 

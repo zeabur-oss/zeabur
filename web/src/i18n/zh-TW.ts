@@ -2874,6 +2874,12 @@ export const zhTW: Messages = {
     `讀不到磁碟 ${claim} 的回收政策。除非政策是 Retain，檔案會一起刪除。要保留檔案，就先複製出來。`,
   "warn.stillUsed": (name: string, names: string) =>
     `${names} 仍在讀取 ${name}：刪除後，新的副本無法啟動。`,
+  "warn.storeUsed": (name: string, names: string) =>
+    `${names} 正在使用 ${name}，刪除後就無法存取檔案。`,
+  "warn.usersUnread": (name, resources) =>
+    `讀不到 ${resources}，所以可能還有其他服務在使用 ${name}，刪除後也可能留下一些物件。先請有權限讀取的人確認。`,
+  "warn.keyElsewhere": (projects) =>
+    `這把金鑰也存放在 ${projects}，刪除前先確認那裡的服務有沒有在使用。`,
   "warn.claimStillMounted": (name: string, names: string) =>
     `${names} 仍掛載磁碟（${name}）：沒有副本使用之後，Kubernetes 才會移除。`,
   "warn.ingressOpened": (names: string) => `不再隔離：${names} 會接受任何來源的流量。`,
@@ -4533,6 +4539,7 @@ export const zhTW: Messages = {
   "connect.used": "正在使用的服務",
   "connect.cannot": "無法自動連結服務",
   "connect.viewVariables": "檢視變數",
+  "connect.wholeSecret": "讀取連線 Secret 的所有內容",
   "connect.s3Variables": (n) => `${n} 個 S3 變數`,
   "connection.from": "從哪裡連線",
   "connection.fromCluster": "從叢集內",
@@ -5730,7 +5737,7 @@ export const zhTW: Messages = {
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `叢集拒絕了對 ${p.name} 的變更。` : "叢集拒絕了這項變更。",
   "sentence.problem.summary.ownedUnsupported": () =>
-    "只有工作負載、資料庫和物件儲存支援「owned」。請移除這個欄位再刪除物件。",
+    "只有工作負載、資料庫、物件儲存和它的存取金鑰支援「owned」。請移除這個欄位再刪除物件。",
   "sentence.problem.summary.refused": () => "這項變更沒有送到叢集。",
   "sentence.problem.summary.too-many-requests": () => "叢集正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 沒有正常回應：${p.detail}`,

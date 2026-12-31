@@ -40,6 +40,7 @@ pub(super) mod release_store;
 pub(crate) mod releases;
 pub(crate) mod risk;
 mod secrets;
+mod stores;
 mod template_upgrade;
 pub(crate) mod terminal;
 mod uptime_checks;
@@ -308,6 +309,7 @@ async fn compute(
     now: &str,
     settings: &Settings,
 ) -> Result<Plan, ApiError> {
+    stores::refuse_others(request)?;
     let plan = compute_changes(objects, request, now, settings).await?;
     let follow = uptime_checks::follow(objects, request, &plan).await?;
     if follow.is_empty() {
@@ -334,6 +336,8 @@ async fn compute_changes(
     let cluster_issuer = settings.domains.cluster_issuer.as_deref();
     refuse_unread_users(request, unreadable)?;
     let kinds = served_kinds(cluster, request).await?;
+    let expanded = stores::with_parts(cluster, project, request, snapshot, unreadable).await?;
+    let request = &*expanded.request;
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
     let gateways = if wanted.gateways {
@@ -406,6 +410,8 @@ async fn compute_changes(
         request,
     )
     .map_err(plan_problem)?;
+    made::refuse_taken_secret(&plan, snapshot, project)?;
+    plan.warnings.extend(expanded.warnings);
     let policies: Vec<&str> = deleted(request)
         .filter(|(resource, _)| {
             resource.group == "networking.k8s.io" && resource.resource == "networkpolicies"

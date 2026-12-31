@@ -549,6 +549,24 @@ fn application(spec: &ClusterSpec) -> Application {
     }
 }
 
+/// The Secret that the operator makes for the application user of the `Cluster` `object`; none when
+/// the `Cluster` names one.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+#[must_use]
+pub fn made_secret(object: &DynamicObject) -> Option<String> {
+    let cluster = try_parsed::<Cluster>(object).ok()?;
+    let given = application(&cluster.spec).own_secret.is_some();
+    (!given).then(|| {
+        format!(
+            "{}-app",
+            object.metadata.name.as_deref().unwrap_or_default()
+        )
+    })
+}
+
 /// The error an `ObjectStore` that does not read leaves: the backups are not known.
 fn unreadable_store(name: &str, error: &str) -> ApiStatus {
     ApiStatus::invalid_field(PLUGIN, "ObjectStore", name, "", &error)

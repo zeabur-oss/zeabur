@@ -9,7 +9,7 @@ import EyeSlashIcon from "~icons/ph/eye-slash"
 import PlusIcon from "~icons/ph/plus"
 
 import { unreadWhy, type Schemas } from "@/api/client"
-import { databasesQuery, projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries"
 import { CopyButton, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
 import { DocsLink } from "@/components/docs-link"
@@ -20,28 +20,51 @@ import { usePlanner } from "@/components/plan/planner"
 import type { useReveal } from "@/components/reveal"
 import { ServiceIcon } from "@/components/service-icon"
 import { Problem } from "@/components/problem"
+import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
-import { listItems } from "@/lib/status"
-import {
-  connected,
-  disconnectReader,
-  readersOf,
-  type Connectable,
-  type Reader,
-} from "@/model/connect"
-import { serviceTitle } from "@/model/service"
+import { resourceOf } from "@/lib/status"
+import { connected, disconnectReader, type Connectable } from "@/model/connect"
+import { serviceTitle, type Service } from "@/model/service"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 
 const MASK = "••••••••"
 
-/** The services that read a database or store. */
-export function useReaders(project: string, database: Connectable): Reader[] {
-  const services = useQuery(projectQuery(project)).data?.services ?? []
-  const databases = listItems(useQuery(databasesQuery(project)).data) ?? []
-  const others = databases.filter((d) => d.engine !== database.engine || d.name !== database.name)
-  return readersOf(services, database, others)
+const readerKinds = [
+  "deployments.apps",
+  "statefulsets.apps",
+  "daemonsets.apps",
+  "cronjobs.batch",
+  "jobs.batch",
+]
+
+/** The services that use a database or store, and what of the project's workloads was not read. */
+export function useReaders(
+  project: string,
+  { engine, name }: Pick<Connectable, "engine" | "name">,
+) {
+  const query = useQuery(projectQuery(project))
+  const { databases, objectStorage, errors = [] } = query.data ?? {}
+  const store =
+    engine === "s3"
+      ? objectStorage?.items.find((s) => s.name === name)
+      : databases?.items.find((d) => d.engine === engine && d.name === name)
+  const readers = store?.readers ?? []
+  return {
+    readers,
+    /** Those the project's list of services has. */
+    services: (query.data?.services ?? []).flatMap((service) => {
+      const reader = readers.find(
+        ({ workload }) => workload.kind === service.kind && workload.name === service.name,
+      )
+      return reader ? [{ service, reader }] : []
+    }),
+    unread: errors.filter((error) => readerKinds.includes(resourceOf(error))),
+    failed: unreadWhy(query),
+    known: store !== undefined,
+    loading: query.isPending,
+  }
 }
 
 /** The services that use a database or store, each with its variables, and connecting another. */
@@ -54,7 +77,8 @@ export function ConnectedServices({
 }) {
   const t = useT()
   const [connecting, setConnecting] = useState(false)
-  const readers = useReaders(project, database)
+  const { services, unread, failed } = useReaders(project, database)
+  const none = services.length === 0 && database.app !== undefined
   const targets = useTargets(project)
   const { open } = useGate(project, "changeServices")
   const connects = database.app && open && targets.some((s) => !connected(s, database))
@@ -72,22 +96,23 @@ export function ConnectedServices({
       }
     >
       <div className="divide-y divide-main">
-        {readers.map((reader) => (
+        {services.map(({ service, reader }) => (
           <ReaderRow
-            key={reader.service.id}
+            key={service.id}
             project={project}
             database={database}
+            service={service}
             reader={reader}
-            removable={open && !reader.service.provenance.tool}
+            removable={open && !service.provenance.tool && reader.parts.length > 0}
           />
         ))}
-        {database.app ? null : (
+        {database.app || database.unread ? null : (
           <GroupRow
             title={t("connect.cannot")}
             sub={t(database.engine === "s3" ? "connect.noKey" : "connect.noApp", database.name)}
           />
         )}
-        {readers.length === 0 ? <NoReaders project={project} database={database} /> : null}
+        <Unlisted failed={failed} unread={unread} none={none} />
       </div>
       {connecting ? (
         <ConnectDrawer project={project} database={database} onClose={() => setConnecting(false)} />
@@ -97,38 +122,42 @@ export function ConnectedServices({
 }
 
 /** That nothing uses it, or that this is not known. */
-function NoReaders({ project, database }: { project: string; database: Connectable }) {
+function Unlisted({
+  failed,
+  unread,
+  none,
+}: Pick<ReturnType<typeof useReaders>, "failed" | "unread"> & { none: boolean }) {
   const t = useT()
-  const unread = unreadWhy(useQuery(projectQuery(project)))
-  if (unread)
+  if (failed || unread.length > 0)
     return (
       <div className="p-4">
-        <Problem error={unread} />
+        {failed ? <Problem error={failed} /> : <UnreadKinds errors={unread} />}
       </div>
     )
-  return database.app ? <EmptyLine>{t("connect.none")}</EmptyLine> : null
+  return none ? <EmptyLine>{t("connect.none")}</EmptyLine> : null
 }
 
 function ReaderRow({
   project,
   database,
+  service,
   reader,
   removable,
 }: {
   project: string
   database: Connectable
-  reader: Reader
+  service: Service
+  reader: Schemas.Reader
   removable: boolean
 }) {
   const t = useT()
   const planner = usePlanner(project)
-  const { service, parts } = reader
-  const names = parts.flatMap((part) => part.names)
+  const names = reader.parts.flatMap((part) => part.variables)
   const secret = database.app?.secretName
   const disconnect = () =>
     planner.plan({
       title: t("connect.disconnectTitle", service.name, database.name),
-      changes: disconnectReader(reader),
+      changes: disconnectReader(service, reader),
       notes: secret ? [t("connect.disconnectNote", database.name, secret)] : undefined,
     })
   return (
@@ -136,7 +165,9 @@ function ReaderRow({
       lead={<ServiceIcon service={service} />}
       title={<span translate="no">{serviceTitle(service)}</span>}
       sub={
-        database.engine === "s3" ? (
+        names.length === 0 ? (
+          t("connect.wholeSecret")
+        ) : database.engine === "s3" ? (
           t("connect.s3Variables", names.length)
         ) : (
           <span className="type-mono" translate="no">

@@ -255,36 +255,50 @@ test("a time with missing changes can't be restored, and the times around it can
 test("a restored database says who still reads the original only once that is known", async ({
   page,
 }) => {
-  const readers = "**/api/v1/projects/lab/databases/mysql/mysql/readers"
-  const open = async (answer: { status?: number; json: Schemas.DatabaseReaders | object }) => {
-    await page.unroute(readers)
-    await page.route(readers, (route) => route.fulfill(answer))
+  const open = async (
+    readers: string[],
+    more: (project: Schemas.ProjectWithStores) => Partial<Schemas.ProjectWithStores> = () => ({}),
+  ) => {
+    await page.unrouteAll()
+    await change(page, "getProject", ["lab"], (project) => {
+      const items = project.databases.items.map((database) =>
+        database.name === "mysql"
+          ? {
+              ...database,
+              readers: readers.map((name) => ({
+                workload: { kind: "Deployment" as const, name },
+                parts: [],
+              })),
+            }
+          : database,
+      )
+      return { ...project, databases: { ...project.databases, items }, ...more(project) }
+    })
     await page.goto("/projects/lab/databases/mysql/mysql-restored-1022")
     return page.getByRole("note").filter({ hasText: "Restored from mysql" })
   }
-  const read = await open({
-    json: { items: [{ kind: "Deployment", name: "importer" }], errors: [] },
-  })
+  const read = await open(["importer"])
   await expect(read).toContainText("Services that can be switched from mysql: importer")
 
-  const none = await open({ json: { items: [], errors: [] } })
+  const none = await open([])
   await expect(none.getByRole("button", { name: "Switch services to this database" })).toBeVisible()
   await expect(none).not.toContainText("No service that uses")
 
-  const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
-  await expect(refused).toContainText("Couldn't read which services use mysql")
-  await expect(refused).not.toContainText("No service that uses")
-
-  const partly = await open({
-    json: {
-      items: [],
-      errors: [{ code: 403, message: "", metadata: {}, reason: "Forbidden", status: "Failure" }],
-    },
-  })
+  const partly = await open([], ({ errors }) => ({
+    errors: [
+      ...errors,
+      {
+        code: 403,
+        message: "",
+        reason: "Forbidden",
+        details: { kind: "deployments", group: "apps" },
+      },
+    ],
+  }))
   await expect(partly).toContainText("Couldn't read which services use mysql")
+  await expect(partly).not.toContainText("No service that uses")
 
-  await change(page, "getProject", ["lab"], (project) => ({ ...project, services: [] }))
-  const alone = await open({ json: { items: [], errors: [] } })
+  const alone = await open([], () => ({ services: [] }))
   await expect(alone).toContainText(
     "No service that uses mysql was found. If you have one, change its connection to mysql-restored-1022.",
   )

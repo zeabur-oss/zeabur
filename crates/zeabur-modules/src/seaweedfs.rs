@@ -102,6 +102,7 @@ pub const BINDINGS: Read = Read {
     kind: "S3PolicyBinding",
 };
 
+/// The `apiVersion` of the operator's objects.
 const API_VERSION: &str = "seaweed.seaweedfs.com/v1";
 
 /// `seaweed.seaweedfs.com/v1` `Seaweed`, in the project's namespace.
@@ -210,6 +211,8 @@ pub struct ObjectStorage {
     /// store has an access key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connection: Option<Connection>,
+    /// Where its S3 gateway answers, inside the cluster.
+    pub gateway: Gateway,
     /// The gateway requires HTTPS.
     pub https_only: bool,
     /// The access key services use; absent when the store has none.
@@ -232,10 +235,33 @@ pub struct ObjectStorage {
     /// The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
     /// when they cannot be read.
     pub claims: Vec<String>,
+    /// The services that use it, whichever tool manages them. The project's `errors` name the
+    /// kinds of workload that could not be read, so some of them can be missing.
+    pub readers: Vec<zeabur_model::Reader>,
     /// The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
     /// only what needs it: the connection without a key it may be, a shown list without them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<ApiStatus>,
+}
+
+/// Where the S3 gateway of a store answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SeaweedGateway)]
+pub struct Gateway {
+    /// Its host name, which resolves in the cluster only.
+    pub host: String,
+    /// The port.
+    pub port: u16,
+}
+
+impl Gateway {
+    fn of(store: &str, namespace: &str, port: Option<u16>) -> Self {
+        Self {
+            host: format!("{store}-s3.{namespace}.svc"),
+            port: port.unwrap_or(8333),
+        }
+    }
 }
 
 /// The objects that do not read, by the conclusion that needs them.
@@ -449,7 +475,7 @@ fn state(metadata: &ObjectMeta, status: &GenericStatus, members: i64, ready: i64
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Iam<'a> {
     /// Its `S3Identity` objects.
     pub identities: &'a [ListedObject],
@@ -541,12 +567,9 @@ fn locate_iam<'a>(iam: &Iam<'a>, errors: &mut Vec<ApiStatus>) -> LocatedIam<'a> 
     }
 }
 
-/// The port the S3 gateway listens on: its own, or the operator's 8333.
-fn s3_port(spec: &crd::SeaweedSpec) -> u16 {
-    spec.s3
-        .and_then(|s3| s3.port)
-        .and_then(|p| u16::try_from(p).ok())
-        .unwrap_or(8333)
+/// The port that the spec gives the S3 gateway; the operator takes 8333 without one.
+fn s3_port(spec: &crd::SeaweedSpec) -> Option<u16> {
+    u16::try_from(spec.s3?.port?).ok()
 }
 
 /// The IAM objects of the store `name`, by kind and name.
@@ -599,10 +622,10 @@ fn iam_origins(
     objects
 }
 
-fn connection(name: &str, namespace: &str, port: u16, key: &AccessKey) -> Option<Connection> {
+fn connection(gateway: &Gateway, key: &AccessKey) -> Option<Connection> {
     Some(Connection {
-        host: format!("{name}-s3.{namespace}.svc"),
-        port,
+        host: gateway.host.clone(),
+        port: gateway.port,
         database: None,
         username: Some(key.user.clone()),
         secret_name: key.secret.clone()?,
@@ -659,7 +682,7 @@ pub fn object_storage(
     let storage_class = volume.and_then(|v| filled(v.storage_class_name.as_ref()));
     let version = filled(spec.version.as_ref())
         .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
-    let port = s3_port(spec);
+    let gateway = Gateway::of(&name, namespace, s3_port(spec));
 
     let unread = gaps
         .shown
@@ -689,7 +712,7 @@ pub fn object_storage(
     let connection = key
         .as_ref()
         .filter(|_| !https_only && gaps.connection.is_empty())
-        .and_then(|key| connection(&name, namespace, port, key));
+        .and_then(|key| connection(&gateway, key));
     let message = (state != State::Ready)
         .then(|| ready_message(&listed))
         .flatten();
@@ -715,6 +738,7 @@ pub fn object_storage(
         storage_class,
         iam: objects,
         connection,
+        gateway,
         https_only,
         access_key: key,
         keys: access.all(),
@@ -723,12 +747,44 @@ pub fn object_storage(
         object: written(seaweed),
         pods: Vec::new(),
         claims: Vec::new(),
+        readers: Vec::new(),
         errors: [gaps.shown, gaps.connection].concat(),
         name,
     })
 }
 
+/// The Secret that the operator writes the key of `credentials` into, in the object's own
+/// namespace; none when it goes into another one.
+fn secret_of(name: &str, namespace: &str, spec: &crd::CredentialsSpec) -> Option<String> {
+    let reference = spec.secret_ref.as_ref();
+    let elsewhere = reference.and_then(|r| filled(r.namespace.as_ref()));
+    elsewhere.is_none_or(|n| n == namespace).then(|| {
+        reference
+            .and_then(|r| filled(r.name.as_ref()))
+            .unwrap_or_else(|| name.to_owned())
+    })
+}
+
 impl ObjectStorage {
+    /// The objects that belong to the store and that deleting the `Seaweed` leaves behind, in the
+    /// order to delete them: the operator needs the store to clean up after each.
+    pub fn parts(&self) -> impl Iterator<Item = &zeabur_model::ObjectReference> {
+        self.buckets.iter().map(|b| &b.origin).chain(&self.iam)
+    }
+
+    /// The store where the lists of some of its objects were `refused`: what depends on them is not
+    /// known.
+    pub fn without_lists(&mut self, refused: &[ApiStatus]) {
+        if refused.is_empty() {
+            return;
+        }
+        for key in self.keys.iter_mut().chain(&mut self.access_key) {
+            key.access = None;
+            key.revocation = Revocation::Unread;
+        }
+        self.errors.extend_from_slice(refused);
+    }
+
     /// A row for `seaweed`, which does not read because of `error`. Everything else is empty: the
     /// row stands for an object that is there, not for a healthy one.
     ///
@@ -765,6 +821,7 @@ impl ObjectStorage {
             storage_class: None,
             iam: Vec::new(),
             connection: None,
+            gateway: Gateway::of(&name, namespace, None),
             https_only: false,
             access_key: None,
             keys: Vec::new(),
@@ -773,6 +830,7 @@ impl ObjectStorage {
             object: written(seaweed),
             pods: Vec::new(),
             claims: Vec::new(),
+            readers: Vec::new(),
             errors: vec![unreadable(error)],
             name,
         }
@@ -815,14 +873,8 @@ mod tests {
         }))
     }
 
-    const NO_IAM: Iam<'static> = Iam {
-        identities: &[],
-        policies: &[],
-        bindings: &[],
-    };
-
     fn store(seaweed: &DynamicObject) -> ObjectStorage {
-        object_storage("shop", seaweed, &[], &[], NO_IAM).unwrap()
+        object_storage("shop", seaweed, &[], &[], Iam::default()).unwrap()
     }
 
     #[test]
@@ -1197,20 +1249,7 @@ mod tests {
         secure.data["spec"]["s3"] =
             serde_json::json!({"replicas":1,"httpsOnly":true,"httpsPort":9443});
         let key = [credentials("files-app", "files-app")];
-        let read = |s| {
-            object_storage(
-                "shop",
-                s,
-                &[],
-                &key,
-                Iam {
-                    identities: &[],
-                    policies: &[],
-                    bindings: &[],
-                },
-            )
-            .unwrap()
-        };
+        let read = |s| object_storage("shop", s, &[], &key, Iam::default()).unwrap();
         assert!(read(&plain).connection.is_some());
         let store = read(&secure);
         assert!(store.https_only && store.connection.is_none());
@@ -1435,7 +1474,8 @@ mod tests {
             serde_json::json!({"observedGeneration": "first"}),
         ];
         for status in statuses {
-            let error = object_storage("shop", &seaweed(&status), &[], &[], NO_IAM).unwrap_err();
+            let error =
+                object_storage("shop", &seaweed(&status), &[], &[], Iam::default()).unwrap_err();
             assert_eq!(
                 (error.kind.as_str(), error.name.as_str()),
                 ("Seaweed", "files")
@@ -1456,7 +1496,7 @@ mod tests {
         let mut no_count = seaweed(&serde_json::json!({}));
         no_count.data["spec"]["filer"] = serde_json::json!({"persistence": {"enabled": true}});
         for bad in [no_spec, null_spec, odd_count, no_count] {
-            let error = object_storage("shop", &bad, &[], &[], NO_IAM).unwrap_err();
+            let error = object_storage("shop", &bad, &[], &[], Iam::default()).unwrap_err();
             let row = ObjectStorage::unreadable("shop", &bad, &error);
             assert_eq!((row.name.as_str(), row.state), ("files", State::Unknown));
             assert!(row.message.as_deref().is_some_and(|m| m.contains("files")));
@@ -1499,7 +1539,7 @@ mod tests {
             })),
             &buckets,
             &[],
-            NO_IAM,
+            Iam::default(),
         )
         .unwrap();
         assert_eq!(store.state, State::Ready);
@@ -1531,7 +1571,7 @@ mod tests {
                 &seaweed(&serde_json::json!({"conditions": [{"type": "Ready", "status": "True"}]})),
                 &[],
                 &[credentials],
-                NO_IAM,
+                Iam::default(),
             )
             .unwrap();
             assert!(store.connection.is_none());
@@ -1661,7 +1701,7 @@ mod tests {
             "status": {"phase": "ANewPhase", "conditions": [{"type": "Ready", "status": "False",
                 "message": "m"}]}
         }))];
-        let store = object_storage("shop", &newer, &buckets, &[], NO_IAM).unwrap();
+        let store = object_storage("shop", &newer, &buckets, &[], Iam::default()).unwrap();
         assert_eq!(store.version.as_deref(), Some("4.48"));
         // No `Ready` condition yet: the operator has not reported.
         assert_eq!(store.state, State::Progressing);

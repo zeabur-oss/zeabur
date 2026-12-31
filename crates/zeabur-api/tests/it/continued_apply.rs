@@ -15,7 +15,7 @@ mod tests {
     use crate::common::{apply_body, send};
     use crate::reviewed_is_sent::tests::comparable;
     use crate::support::{TestApi, planned_and_applied};
-    use crate::{deploy_from_git, namespace, templates, uptime, writes};
+    use crate::{deploy_from_git, namespace, object_storage, templates, uptime, writes};
 
     fn app<C: Cluster + Clone + 'static>(cluster: &C) -> Router {
         let mut settings = templates::tests::settings();
@@ -267,35 +267,54 @@ mod tests {
             case("deletion of a service", with_flags, delete_web()),
         ];
         for case in cases {
-            let mut stop = 0;
-            loop {
-                let what = format!("{}, stopped after {stop}", case.name);
-                let cluster = (case.cluster)();
-                let planned = plan(&cluster, case.project, &case.changes).await;
-                let body = (case.body)(apply_body(&case.changes, &planned));
-                let stopping = Recording::new(cluster.clone()).stopping_after(stop);
-                let (status, problem) = apply(&stopping, case.project, &body).await;
-                if stop == body["writes"].as_array().unwrap().len() {
-                    assert_eq!(status, StatusCode::OK, "{what}: {problem}");
-                    break;
-                }
-                assert_eq!(problem["failed"]["step"], stop, "{what}: {problem}");
+            stop_after_every_write(&case, async || (case.cluster)()).await;
+        }
+    }
 
-                let rest = rest(&body, &problem);
-                let (status, applied) = apply(&cluster, case.project, &rest).await;
-                assert_eq!(status, StatusCode::OK, "{what}: {applied}");
-                let targets = |list: &Value| -> Vec<Value> {
-                    let list = list.as_array().unwrap();
-                    list.iter().map(|o| o["target"].clone()).collect()
-                };
-                assert_eq!(
-                    targets(&applied["applied"]),
-                    targets(&body["writes"]),
-                    "{what}"
-                );
-                assert_reviewed_was_sent(&what, &cluster, &body).await;
-                stop += 1;
+    /// The person confirmed that services lose the store, so their use of it stops nothing.
+    #[tokio::test]
+    async fn the_rest_of_the_deletion_of_a_store_in_use_is_what_was_reviewed() {
+        let case = Case {
+            project: "lab",
+            ..case(
+                "deletion of a store",
+                object_storage::tests::store,
+                object_storage::tests::planned("seaweeds", "files"),
+            )
+        };
+        stop_after_every_write(&case, object_storage::tests::in_use).await;
+    }
+
+    async fn stop_after_every_write(case: &Case, in_cluster: impl AsyncFn() -> MemoryCluster) {
+        let mut stop = 0;
+        loop {
+            let what = format!("{}, stopped after {stop}", case.name);
+            let cluster = in_cluster().await;
+            cluster.update(|s| s.writes.clear());
+            let planned = plan(&cluster, case.project, &case.changes).await;
+            let body = (case.body)(apply_body(&case.changes, &planned));
+            let stopping = Recording::new(cluster.clone()).stopping_after(stop);
+            let (status, problem) = apply(&stopping, case.project, &body).await;
+            if stop == body["writes"].as_array().unwrap().len() {
+                assert_eq!(status, StatusCode::OK, "{what}: {problem}");
+                break;
             }
+            assert_eq!(problem["failed"]["step"], stop, "{what}: {problem}");
+
+            let rest = rest(&body, &problem);
+            let (status, applied) = apply(&cluster, case.project, &rest).await;
+            assert_eq!(status, StatusCode::OK, "{what}: {applied}");
+            let targets = |list: &Value| -> Vec<Value> {
+                let list = list.as_array().unwrap();
+                list.iter().map(|o| o["target"].clone()).collect()
+            };
+            assert_eq!(
+                targets(&applied["applied"]),
+                targets(&body["writes"]),
+                "{what}"
+            );
+            assert_reviewed_was_sent(&what, &cluster, &body).await;
+            stop += 1;
         }
     }
 

@@ -19,18 +19,8 @@ type Change = Schemas.Change
 
 const API_VERSION = "seaweed.seaweedfs.com/v1"
 const GROUP = "seaweed.seaweedfs.com"
-const PORT = 8333
 /** SeaweedFS takes any region; clients want one. */
 export const REGION = "us-east-1"
-
-const PLURAL: Record<string, string> = {
-  Seaweed: "seaweeds",
-  Bucket: "buckets",
-  S3Identity: "s3identities",
-  S3Credentials: "s3credentials",
-  S3Policy: "s3policies",
-  S3PolicyBinding: "s3policybindings",
-}
 
 export interface NewObjectStorage {
   name: string
@@ -56,25 +46,6 @@ const create = (object: Schemas.KubeObject): Change => ({
   object: { ...object },
 })
 
-const remove = (kind: string, name: string): Extract<Change, { op: "delete" }> => ({
-  op: "delete",
-  resource: { group: GROUP, version: "v1", resource: PLURAL[kind] ?? "" },
-  name,
-})
-
-/** Deleting the store: its buckets, its IAM objects, then the `Seaweed` with the service account
- * and the administrator key Zeabur made for it. The plan also deletes the volumes the operator
- * keeps. */
-export const deleteObjectStorage = (
-  store: Pick<ObjectStorage, "name" | "iam" | "origin"> & {
-    buckets: Pick<Bucket, "name">[]
-  },
-): Change[] => [
-  ...store.buckets.map((b) => remove("Bucket", b.name)),
-  ...store.iam.filter((o) => PLURAL[o.kind]).map((o) => remove(o.kind, o.name)),
-  { ...remove("Seaweed", store.name), uid: store.origin.uid, owned: true },
-]
-
 export type BucketProblem = "empty" | "invalid" | "taken"
 
 const BUCKET = rules["S3DestinationFields.bucket"]
@@ -89,18 +60,16 @@ export function bucketProblem(bucket: string, taken: string[]): BucketProblem | 
 export const endpointOf = ({ host, port }: { host: string; port: number }) =>
   `http://${host}:${port}`
 
+/** Why keys of the store may be missing. */
+export const keysUnread = ({ errors = [] }: Pick<ObjectStorage, "errors">) =>
+  errors.filter(({ details }) => ["S3Credentials", "s3credentials"].includes(details?.kind ?? ""))
+
 /** A store as far as connecting to it goes. */
 export function connectable(store: ObjectStorage): Connectable {
-  const connection = store.connection ?? {
-    host: `${store.name}-s3`,
-    port: PORT,
-    secretName: "",
-    passwordKey: "secretKey",
-  }
   return {
     engine: "s3",
     name: store.name,
-    connection,
+    connection: { ...store.gateway, usernameKey: store.connection?.usernameKey },
     app: store.connection
       ? {
           username: store.connection.username ?? "",
@@ -108,6 +77,7 @@ export function connectable(store: ObjectStorage): Connectable {
           passwordKey: store.connection.passwordKey,
         }
       : undefined,
+    unread: keysUnread(store).length > 0,
     buckets: store.buckets.map((b) => b.s3Name),
   }
 }
@@ -120,11 +90,8 @@ export function pendingObjectStorage(form: NewObjectStorage, project: string): C
     name: form.name,
     connection: {
       host: `${form.name}-s3.${project}.svc`,
-      port: PORT,
-      username: user,
-      secretName: user,
+      port: 8333,
       usernameKey: "accessKey",
-      passwordKey: "secretKey",
     },
     app: { username: user, secretName: user, passwordKey: "secretKey" },
     buckets: form.buckets,
@@ -150,6 +117,24 @@ export const keyAddress = (name: string) => ({
   version: "v1",
   resource: "s3credentials",
   name,
+})
+
+/** The uid of the `S3Credentials` shown, so that one made again under its name stays. */
+export const keyUid = ({ name, revocation }: Pick<AccessKey, "name" | "revocation">) =>
+  revocation.type === "deletes"
+    ? revocation.objects.find((o) => o.kind === "S3Credentials" && o.name === name)?.uid
+    : undefined
+
+/** Deleting a store or revoking a key: the server adds what goes with it. */
+export const deletion = (
+  { name, ...resource }: ReturnType<typeof storeAddress>,
+  uid?: string | null,
+): Change => ({
+  op: "delete",
+  resource,
+  name,
+  uid,
+  owned: true,
 })
 
 /** What the events of a store are about: the store, its pods and its buckets. */
@@ -285,11 +270,6 @@ export function createKey(
     }),
   ]
 }
-
-/** Revoking a key: the objects the server says go with it. */
-export const revokeKey = (
-  revocation: Extract<AccessKey["revocation"], { type: "deletes" }>,
-): Change[] => revocation.objects.map(({ kind, name }) => remove(kind, name))
 
 /** The kinds of the objects that go with a key whose access is set outside Zeabur, which the
  * person made and may not expect to lose. */

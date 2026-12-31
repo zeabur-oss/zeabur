@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PodSummary, Problem, ServiceStatus } from "../../src/api/zeabur.ts"
-import { answer, change, hold, refuse } from "../api.ts"
+import { answer, change, hold, refuse, storesOf } from "../api.ts"
 import { expect, openReplicas, pageBar, test } from "../fixtures.ts"
 import crashing from "../server/crashing.json" with { type: "json" }
 
@@ -206,7 +206,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
     name,
     namespace,
   })
-  await answer(page, "getProjectObjectStorage", [namespace], {
+  await storesOf(page, namespace, {
     module: "seaweedfs-operator",
     errors: [],
     items: [
@@ -228,6 +228,8 @@ test("a folder whose files cannot be counted can still be left undeleted", async
         keys: [],
         members: 1,
         claims: [],
+        readers: [],
+        gateway: { host: `files-s3.${namespace}.svc`, port: 8333 },
         object: {
           apiVersion: "seaweed.seaweedfs.com/v1",
           kind: "Seaweed",
@@ -278,7 +280,7 @@ test("a store page names the list right it is missing", async ({ page }) => {
     message: "buckets.seaweed.seaweedfs.com is forbidden",
     details: { kind: "buckets", group: "seaweed.seaweedfs.com" },
   }
-  await answer(page, "getProjectObjectStorage", [namespace], {
+  await storesOf(page, namespace, {
     module: "seaweedfs-operator",
     items: [],
     error: refusal,

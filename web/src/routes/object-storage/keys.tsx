@@ -11,17 +11,20 @@ import { useGate } from "@/components/gate"
 import { Group, GroupAction } from "@/components/group"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
+import { UnreadKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import { CardRow, CardRows } from "@/components/store-detail"
 import { useT, type Translate } from "@/i18n"
 import { objectKey } from "@/lib/objects"
 import {
   createKey,
+  deletion,
   keyAddress,
   keyGrants,
   keyProblem,
+  keyUid,
+  keysUnread,
   revokedOutside,
-  revokeKey,
   scopedKeys,
   type AccessKey,
   type BucketAccess,
@@ -45,20 +48,19 @@ function keyConnection(store: ObjectStorage, key: AccessKey): ObjectStorage["con
   }
 }
 
-type Revocable = Extract<AccessKey["revocation"], { type: "deletes" }>
-
 export function Keys({ project, store }: { project: string; store: ObjectStorage }) {
   const t = useT()
   const { open } = useGate(project, "changeObjectStorage")
   const planner = usePlanner(project)
   const [adding, setAdding] = useState(false)
   const keys = scopedKeys(store)
-  const revoke = (key: AccessKey, revocation: Revocable) => {
+  const unread = keysUnread(store)
+  const revoke = (key: AccessKey) => {
     const { name } = key
     const others = revokedOutside(key)
     planner.plan({
       title: t("s3.revokeKey", name),
-      changes: revokeKey(revocation),
+      changes: [deletion(keyAddress(name), keyUid(key))],
       summary: {
         lines: [t("s3.revokeNote", name)],
         action: t("s3.revoke"),
@@ -79,8 +81,15 @@ export function Keys({ project, store }: { project: string; store: ObjectStorage
         ) : null
       }
     >
+      {unread.length > 0 ? (
+        <div className="p-4">
+          <UnreadKinds errors={unread} />
+        </div>
+      ) : null}
       {keys.length === 0 ? (
-        <EmptyLine>{t("s3.keysEmpty")}</EmptyLine>
+        unread.length > 0 ? null : (
+          <EmptyLine>{t("s3.keysEmpty")}</EmptyLine>
+        )
       ) : (
         <ul className="divide-y divide-main">
           {keys.map((key) => (
@@ -112,7 +121,7 @@ function KeyRow({
   store: ObjectStorage
   accessKey: AccessKey
   /** Left out for a person who may not. */
-  onRevoke?: (key: AccessKey, revocation: Revocable) => void
+  onRevoke?: (key: AccessKey) => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -148,9 +157,7 @@ function KeyRow({
                 <DotsThreeIcon aria-hidden="true" />
               </MenuTrigger>
               <MenuContent align="end">
-                <MenuItem onClick={() => onRevoke(accessKey, revocation)}>
-                  {t("s3.revoke")}
-                </MenuItem>
+                <MenuItem onClick={() => onRevoke(accessKey)}>{t("s3.revoke")}</MenuItem>
               </MenuContent>
             </Menu>
           ) : null}

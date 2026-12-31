@@ -10,14 +10,16 @@
 //! names one (`SetRootDisplayName`), it checks that Zeabur shows the object as a database or an
 //! object store.
 
+use zeabur_apply::refusals::already_exist;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_graph::{Snapshot, controller_of};
 use zeabur_kube::{Cluster, DynamicObject};
-use zeabur_modules::Read;
 use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
-use zeabur_modules::seaweedfs::SEAWEEDS;
+use zeabur_modules::seaweedfs::{CREDENTIALS, SEAWEEDS};
+use zeabur_modules::{Read, cloudnative_pg};
 use zeabur_plan::json::meta_of;
 use zeabur_plan::made::{LABELS, MadeReads};
-use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
+use zeabur_plan::{Change, Fetched, Plan, PlanRequest, ResourceRef, Write};
 
 use crate::error::ApiError;
 
@@ -77,7 +79,7 @@ async fn listed(
     }
 }
 
-fn plan_resource(read: &Read) -> ResourceRef {
+pub(super) fn plan_resource(read: &Read) -> ResourceRef {
     ResourceRef {
         group: read.group.to_owned(),
         version: read.version.to_owned(),
@@ -105,6 +107,38 @@ fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option
     })
 }
 
+/// Refuses (`409`) a new `PostgreSQL` database when another database, a store or a key has the
+/// Secret of its password. `CloudNativePG` would set the password in that Secret as its own, or
+/// never start [cnpg-secret].
+///
+/// [cnpg-secret]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.31.0/internal/management/controller/instance_controller.go#L1575-L1616
+pub(super) fn refuse_taken_secret(
+    plan: &Plan,
+    snapshot: &Snapshot,
+    project: &str,
+) -> Result<(), ApiError> {
+    for object in plan.objects.iter().filter(|o| o.target.kind == "Cluster") {
+        let Write::Create { body, .. } = &object.write else {
+            continue;
+        };
+        let Some(secret) = serde_json::from_value(body.clone())
+            .ok()
+            .and_then(|cluster| cloudnative_pg::made_secret(&cluster))
+        else {
+            continue;
+        };
+        let taken = snapshot.secret(&secret).is_some_and(|found| {
+            let labels = found.metadata.labels.as_ref();
+            controller_of(&found.metadata).is_some()
+                || labels.is_some_and(|labels| LABELS.iter().any(|l| labels.contains_key(*l)))
+        });
+        if taken {
+            return Err(already_exist(&format!("Secret {secret}"), project).into());
+        }
+    }
+    Ok(())
+}
+
 /// Refuses to restart an object whose operator does not restart on the restart annotation, and to
 /// name one that is neither a database nor an object store.
 pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError> {
@@ -117,6 +151,7 @@ pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError
         } = change
             && zeabur_plan::workload_of(resource, name).is_none()
             && !titled(resource)
+            && *resource != plan_resource(&CREDENTIALS)
         {
             return Err(ApiError::from(Problem {
                 at: Some(ProblemAt {
@@ -127,7 +162,7 @@ pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError
                 summary: zeabur_model::Message::new("problem.summary.ownedUnsupported"),
                 ..Problem::new(
                     Kind::Refused,
-                    "Only workloads, databases and object stores support `owned`. Leave it out to delete this object.",
+                    "Only workloads, databases, object stores and their access keys support `owned`. Leave it out to delete this object.",
                 )
             }));
         }

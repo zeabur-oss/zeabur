@@ -177,3 +177,10 @@ export async function claims(page: Page, project: string) {
   if (!kind?.listed) throw new Error(`Claims of ${project} were not listed`)
   return kind.items.map((claim) => claim.name).sort()
 }
+
+/** Answers the project with these object stores. */
+export const storesOf = (
+  page: Page,
+  project: string,
+  objectStorage: Answer<"getProject">["objectStorage"],
+) => change(page, "getProject", [project], (document) => ({ ...document, objectStorage }))
