@@ -24,7 +24,7 @@ import {
   summaryOf,
   useEdits,
   WhyFixed,
-} from "@/routes/store/settings"
+} from "@/components/store/settings"
 
 export const storeRenaming = (store: ObjectStorage): Renaming => ({
   name: store.name,

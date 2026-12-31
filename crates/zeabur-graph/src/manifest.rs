@@ -18,7 +18,8 @@
 //! # What is hidden
 //!
 //! [`clean`] also hides a Secret's values: its `data` and `stringData` keep their keys and show
-//! [`HIDDEN`] for every value. [`to_yaml`] writes what it is given, values included, so a caller
+//! [`HIDDEN`] for every value. So does the hash of a secret in an `OAuthClient` of Zeabur Identity.
+//! [`to_yaml`] writes what it is given, values included, so a caller
 //! that copies a Secret into a plan, a log or an error passes it through [`clean`] first.
 //!
 //! # Quoting
@@ -98,6 +99,11 @@ pub fn clean(object: &Value) -> Value {
                 }
             }
         }
+    }
+    if object.get("kind").and_then(Value::as_str) == Some("OAuthClient")
+        && let Some(hash) = out.pointer_mut("/spec/secretHash")
+    {
+        *hash = Value::String(HIDDEN.to_owned());
     }
     out
 }

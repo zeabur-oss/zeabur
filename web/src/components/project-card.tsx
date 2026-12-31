@@ -34,8 +34,8 @@ import {
   type ProjectOrder,
   type ProjectState,
   type UseByProject,
+  type ProjectsSearch,
 } from "@/model/project"
-import type { ProjectsSearch } from "@/routes/search"
 import {
   SegmentedBar,
   USAGE_COLOR_NORMAL,

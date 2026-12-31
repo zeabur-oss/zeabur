@@ -1,7 +1,7 @@
 import type { Schemas } from "@/api/client"
 import type { Edge } from "@/model/connections"
 import { isTask, sitesOf, type Network, type Service } from "@/model/service"
-import type { ServicePlace } from "@/routes/search"
+import type { ServicePlace } from "@/lib/page-places"
 import { ScheduleActivity, ServiceActivity } from "@/routes/service/activity"
 import { ServiceDetails } from "@/routes/service/details"
 import { LogTail, useFailedRun } from "@/routes/service/log-tail"

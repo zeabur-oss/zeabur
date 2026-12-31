@@ -30,6 +30,7 @@
 
 use std::collections::BTreeMap;
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::core::v1::{ConfigMap, Service};
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -171,7 +172,7 @@ impl Planner<'_> {
         let name = found.metadata.name.clone().unwrap_or_default();
         Self::refuse_managed(&found.metadata, "ConfigMap", &name)?;
         let object = to_json(found)?;
-        let operations: Vec<Value> = given
+        let operations: Vec<PatchOperation> = given
             .iter()
             .filter(|(key, html)| {
                 object

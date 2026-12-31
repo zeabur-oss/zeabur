@@ -286,9 +286,7 @@ pub(crate) async fn capabilities(
     let facts = &read.cluster;
     if let Some(refused) = facts.unreadable.first() {
         let mut problem = Problem {
-            kubernetes: Some(zeabur_catalog::cluster::zeabur_status(
-                refused.status.clone(),
-            )),
+            kubernetes: Some(zeabur_kube::kube_status(&refused.status)),
             ..Problem::new(
                 Kind::Forbidden,
                 "Managing the cluster's components needs cluster administrator rights: Zeabur \

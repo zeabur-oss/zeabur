@@ -1,4 +1,6 @@
 // What the project's menu opens: activity and domains; and its object storage.
+import { FilterField } from "@/components/filter-field"
+import { writerOf } from "@/model/changes"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
@@ -23,7 +25,7 @@ import {
   ObjectStorageRow,
   useObjectStorage,
 } from "@/components/object-storage"
-import { useSentence, useT, type Translate } from "@/i18n"
+import { useSentence, useT } from "@/i18n"
 import { isRefused, reasonOf } from "@/lib/status"
 import { podEventsLink, serviceLink } from "@/lib/place"
 import {
@@ -39,18 +41,9 @@ import {
   type Service,
 } from "@/model/service"
 import { activityTone, warningTone } from "@/model/severity"
-import { refusedPlaces } from "@/routes/project/data"
-import { FilterBox } from "@/routes/project/filter-box"
+import { refusedPlaces } from "@/model/refused-places"
 
 type Entry = Schemas.TimelineEntry
-
-/** Who wrote it: the tool by name, or the field manager when no tool is known. */
-export const writerOf = (t: Translate, writer: Entry["writer"]) =>
-  writer
-    ? writer.tool === "other" || writer.tool === "controller"
-      ? writer.manager
-      : t(`timeline.tool.${writer.tool}`)
-    : undefined
 
 /** Warnings and crashes: a service's status and Needs attention already say them. */
 const isTrouble = (entry: Entry) => entry.kind === "warning" || entry.kind === "termination"
@@ -456,7 +449,7 @@ export function Domains({
     <div className="flex flex-col gap-3">
       <RefusedKinds errors={refused} line />
       <UnreadRoutes routes={unread} />
-      <FilterBox value={query} onChange={setQuery} label={t("domains.filter")} />
+      <FilterField wide value={query} onChange={setQuery} label={t("domains.filter")} />
       <DomainList project={project} domains={domains} needle={query.trim().toLowerCase()} />
     </div>
   )

@@ -277,15 +277,14 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::{ClusterError, ResourceRef, WriteBody, WriteRequest};
+    use zeabur_plan::json::test;
 
     const WEB: &str = "Deployment web";
 
     fn patch() -> WriteRequest {
         WriteRequest {
             target: ResourceRef::of::<Deployment>().target("shop", "web"),
-            body: WriteBody::JsonPatch(
-                json!([{"op": "test", "path": "/metadata/generation", "value": 1}]),
-            ),
+            body: WriteBody::JsonPatch(vec![test("/metadata/generation", json!(1))]),
             dry_run: false,
         }
     }

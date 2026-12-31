@@ -106,7 +106,7 @@ async fn planned(
     for project in missing {
         let body = to_json(&controller.binding(project))?;
         let target = WriteTarget::of(&resource, project, BINDING);
-        writes.push(ClusterWrite::create(target, body.clone(), &body));
+        writes.push(ClusterWrite::create(target, body));
     }
     Ok(BuildPermissionsPlan { writes })
 }
@@ -116,7 +116,9 @@ async fn planned(
     operation_id = "planBuildPermissions",
     responses((status = 200, body = BuildPermissionsPlan), Problems<403>, Problems<409>))]
 pub(crate) async fn plan(Person(cluster): Person) -> Result<Json<BuildPermissionsPlan>, ApiError> {
-    Ok(Json(planned(cluster.as_ref(), &[]).await?))
+    let mut plan = planned(cluster.as_ref(), &[]).await?;
+    writes::review(cluster.as_ref(), &mut plan.writes).await?;
+    Ok(Json(plan))
 }
 
 /// Create only the reviewed bindings that still match the cluster.

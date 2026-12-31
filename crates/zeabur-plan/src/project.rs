@@ -39,6 +39,7 @@
 
 use std::collections::BTreeMap;
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use k8s_openapi::api::networking::v1::NetworkPolicy;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -717,7 +718,7 @@ fn validate(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub(crate) fn set_key(object: &Value, map: &str, key: &str, value: &str) -> Vec<Value> {
+pub(crate) fn set_key(object: &Value, map: &str, key: &str, value: &str) -> Vec<PatchOperation> {
     let path = pointer(&["metadata", map]);
     if let Some(existing) = object.pointer(&path) {
         return vec![

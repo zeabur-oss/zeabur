@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::networking::v1::{Ingress, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
@@ -400,7 +401,6 @@ impl<'a> Planner<'a> {
     /// renewals; the Secret is `<ingress>-tls` while that is free, as a new service's is.
     #[expect(
         clippy::disallowed_methods,
-        clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
     fn https(
@@ -408,7 +408,7 @@ impl<'a> Planner<'a> {
         index: usize,
         ingress: &str,
         hostname: &str,
-    ) -> Result<Vec<Value>, PlanError> {
+    ) -> Result<Vec<PatchOperation>, PlanError> {
         let current = self.current(index);
         let annotations = meta_of(current)?.annotations;
         let named = annotations

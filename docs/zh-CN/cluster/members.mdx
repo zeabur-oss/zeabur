@@ -197,11 +197,10 @@ subjects:
 zeabur-identityctl invite --username erin
 ```
 
-要更改权限，修改 RoleBinding 的 `roleRef`（`roleRef` 不支持修改，需要删除后重建），或在其他项目中创建相同的 RoleBinding。移除成员时，先删除角色绑定，再删除其设置链接、通行密钥和会话，最后删除 `User`：
+要更改权限，修改 RoleBinding 的 `roleRef`（`roleRef` 不支持修改，需要删除后重建），或在其他项目中创建相同的 RoleBinding。移除成员时，先删除角色绑定，再删除 `User`。其设置链接、通行密钥和会话随之失效，由 Kubernetes 删除：
 
 ```sh
 kubectl delete clusterrolebinding,rolebinding -A -l zeabur.com/member=erin
-kubectl -n zeabur-identity delete zbinvite,zbcred,zbgrant -l identity.zeabur.com/user=erin
 kubectl -n zeabur-identity delete zbuser erin
 ```
 

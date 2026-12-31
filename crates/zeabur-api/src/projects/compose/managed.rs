@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use zeabur_catalog::templates::{InputScalar, InputValue, TemplateInput};
 use zeabur_catalog::{Catalog, Template};
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_model::adapters::images;
 use zeabur_model::kernel::s3::is_bucket_name;
 use zeabur_modules::databases::{AppUser, Connection, DatabaseProvider, Objects};
 use zeabur_modules::seaweedfs::{self, writes};
@@ -257,12 +258,7 @@ fn default_of(template: &Template, name: &str) -> Option<String> {
 /// The version of `template` for the tag of `image`, and whether the tag names it. A PostgreSQL
 /// template offers several; the others have one.
 fn version(template: &Template, image: &str) -> (String, bool) {
-    let name = image.split('@').next().unwrap_or_default();
-    let tag = name
-        .rsplit('/')
-        .next()
-        .and_then(|last| last.split_once(':'))
-        .map_or("", |(_, tag)| tag);
+    let tag = images::tag(image).unwrap_or_default();
     let names = |version: &str| {
         tag.strip_prefix(version)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))

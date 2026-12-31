@@ -33,6 +33,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
+use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -44,6 +45,7 @@ use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
 use zeabur_model::{AccessReview, Listed, ObjectReference};
 use zeabur_modules::velero::cluster as v;
+use zeabur_plan::json::{add, test};
 use zeabur_plan::{Change, PlanRequest, Write};
 
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem, to_json};
@@ -57,7 +59,6 @@ pub use zeabur_model::kernel::s3::{KEYS, LABEL};
 const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
 const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
 const CA_CERT: &str = "caCert";
-const HIDDEN: &str = "(hidden)";
 
 /// The cluster's S3 destinations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -371,11 +372,11 @@ pub(crate) fn mark(secret: &mut Secret, destination: &str, keys: &str) {
 /// The JSON Patch operations that mark the Secret with the metadata `existing` as a copy of
 /// `destination` with the keys in `keys`, or remove the marks when `destination` is `None`. The
 /// operations are the patch body, so they are `Value`s: an edge of this module.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-pub(crate) fn mark_ops(existing: &ObjectMeta, destination: Option<&str>, keys: &str) -> Vec<Value> {
+pub(crate) fn mark_ops(
+    existing: &ObjectMeta,
+    destination: Option<&str>,
+    keys: &str,
+) -> Vec<PatchOperation> {
     let mut ops = Vec::new();
     for (field, key, value, current) in [
         ("labels", LABEL, destination, &existing.labels),
@@ -397,7 +398,7 @@ pub(crate) fn mark_ops(existing: &ObjectMeta, destination: Option<&str>, keys: &
             }
         }
         if map != before {
-            ops.push(json!({"op": "add", "path": format!("/metadata/{field}"), "value": map}));
+            ops.push(add(&format!("/metadata/{field}"), json!(map)));
         }
     }
     ops
@@ -521,8 +522,8 @@ fn version(object: Option<&DynamicObject>) -> String {
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn create(resource: &ResourceRef, name: &str, body: Value, shown: &Value) -> ClusterWrite {
-    ClusterWrite::create(own(resource, name), body, shown)
+fn create(resource: &ResourceRef, name: &str, body: Value) -> ClusterWrite {
+    ClusterWrite::create(own(resource, name), body)
 }
 
 #[expect(
@@ -534,40 +535,29 @@ fn patch(
     before: &DynamicObject,
     path: &str,
     value: &Value,
-    shown: &Value,
-) -> Result<ClusterWrite, ApiError> {
+) -> ClusterWrite {
     let name = before.metadata.name.as_deref().unwrap_or_default();
     let operations = vec![
-        json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-        json!({"op": "add", "path": path, "value": value}),
+        test("/metadata/resourceVersion", json!(version(Some(before)))),
+        add(path, json!(value)),
     ];
-    let uid = before.metadata.uid.clone();
-    let before = (!resource.is_secret())
-        .then(|| to_json(before))
-        .transpose()?;
-    Ok(ClusterWrite::new(
+    ClusterWrite::new(
         own(resource, name),
-        Write::patch(uid.as_deref(), operations),
-        before.as_ref(),
-        Some(shown),
-    ))
+        Write::patch(before.metadata.uid.as_deref(), operations),
+    )
 }
 
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn delete(resource: &ResourceRef, before: &DynamicObject) -> Result<ClusterWrite, ApiError> {
+fn delete(resource: &ResourceRef, before: &DynamicObject) -> ClusterWrite {
     let metadata = &before.metadata;
-    let mut write = ClusterWrite::delete(
+    ClusterWrite::delete(
         own(resource, metadata.name.as_deref().unwrap_or_default()),
         metadata.uid.clone(),
         metadata.resource_version.clone(),
-    );
-    if !resource.is_secret() {
-        write.before_yaml = crate::writes::yaml(&to_json(before)?);
-    }
-    Ok(write)
+    )
 }
 
 /// A copy of a destination's keys in another namespace.
@@ -635,41 +625,20 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .collect();
-    let (data, shown) = match names.as_slice() {
-        [file] => (
-            json!({*file: v::credentials_file(access, key)}),
-            BTreeMap::from([((*file).to_owned(), HIDDEN.to_owned())]),
-        ),
-        [id, secret] => (
-            json!({*id: access, *secret: key}),
-            BTreeMap::from([
-                ((*id).to_owned(), HIDDEN.to_owned()),
-                ((*secret).to_owned(), HIDDEN.to_owned()),
-            ]),
-        ),
+    let data = match names.as_slice() {
+        [file] => json!({*file: v::credentials_file(access, key)}),
+        [id, secret] => json!({*id: access, *secret: key}),
         _ => return Err(CopyKept::UnknownKeys),
     };
-    let shown = serde_json::to_value(Secret {
-        metadata: ObjectMeta {
-            name: Some(copy.name.clone()),
-            namespace: Some(copy.namespace.clone()),
-            ..ObjectMeta::default()
-        },
-        string_data: Some(shown),
-        ..Secret::default()
-    })
-    .ok();
     Ok(ClusterWrite::new(
         WriteTarget::of(&secrets(), &copy.namespace, &copy.name),
         Write::patch(
             copy.uid.as_deref(),
             vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion", "value": copy.version}),
-                json!({"op": "add", "path": "/stringData", "value": data}),
+                test("/metadata/resourceVersion", json!(copy.version)),
+                add("/stringData", json!(data)),
             ],
         ),
-        None,
-        shown.as_ref(),
     ))
 }
 
@@ -771,39 +740,30 @@ impl Current {
                 },
                 ..Namespace::default()
             })?;
-            writes.push(create(
-                &namespaces(),
-                NAMESPACE,
-                namespace.clone(),
-                &namespace,
-            ));
+            writes.push(create(&namespaces(), NAMESPACE, namespace));
         }
         let wanted = config_map(fields);
-        let after = to_json(&wanted)?;
         match &self.config_map {
-            None => writes.push(create(&config_maps(), &fields.name, after.clone(), &after)),
+            None => writes.push(create(&config_maps(), &fields.name, to_json(&wanted)?)),
             Some(before) if Some(data_of(before)) == wanted.data => {}
             Some(before) => {
                 let data = to_json(&wanted.data)?;
-                writes.push(patch(&config_maps(), before, "/data", &data, &after)?);
+                writes.push(patch(&config_maps(), before, "/data", &data));
             }
         }
         if let Some((access, key)) = keys {
-            let shown = to_json(&secret(&fields.name, HIDDEN, HIDDEN))?;
             writes.push(match &self.secret {
                 None => create(
                     &secrets(),
                     &fields.name,
                     to_json(&secret(&fields.name, access, key))?,
-                    &shown,
                 ),
                 Some(before) => patch(
                     &secrets(),
                     before,
                     "/stringData",
                     &json!({ACCESS_KEY_ID: access, SECRET_ACCESS_KEY: key}),
-                    &shown,
-                )?,
+                ),
             });
             for copy in copies.unwrap_or_default() {
                 match rotate(copy, access, key) {
@@ -826,13 +786,8 @@ impl Current {
                 format!("There is no S3 destination named {name}."),
             ))
         })?;
-        let mut writes = vec![delete(&config_maps(), config_map)?];
-        writes.extend(
-            self.secret
-                .as_ref()
-                .map(|s| delete(&secrets(), s))
-                .transpose()?,
-        );
+        let mut writes = vec![delete(&config_maps(), config_map)];
+        writes.extend(self.secret.as_ref().map(|s| delete(&secrets(), s)));
         Ok(writes)
     }
 }
@@ -889,10 +844,11 @@ pub(crate) async fn plan(
     Json(request): Json<S3DestinationsPlanRequest>,
 ) -> Result<Json<S3DestinationsPlan>, ApiError> {
     let Computed {
-        writes,
+        mut writes,
         kept,
         copies_unknown,
     } = compute(cluster.as_ref(), &request).await?;
+    crate::writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(S3DestinationsPlan {
         writes,
         kept_copies: kept,
@@ -919,8 +875,7 @@ fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
     (!fits).then_some("a destinations plan does not make that write")
 }
 
-/// Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
-/// every write, then writes.
+/// Carries out a destinations plan: checks each write is one a destination is made of, then writes.
 #[utoipa::path(post, path = "/api/v1/cluster/s3-destinations/apply", tag = "cluster",
     operation_id = "applyS3Destinations", request_body = S3DestinationsApply,
     responses((status = 200, body = S3DestinationsApplied),

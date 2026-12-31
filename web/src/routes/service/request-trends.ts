@@ -1,8 +1,8 @@
 // The requests to a service over time, as Usage and Overview draw them.
 import { useI18n, useT } from "@/i18n"
 import { requestSeries, type ServiceRequests } from "@/model/requests"
-import { useDuration } from "@/routes/service/request-format"
-import type { TrendProps } from "@/routes/service/trend-mark"
+import { useDuration } from "@/components/logs/request-format"
+import type { TrendProps } from "@/components/numbers/trend-mark"
 
 export function useRequestFormat() {
   const { locale } = useI18n()

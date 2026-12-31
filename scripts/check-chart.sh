@@ -101,7 +101,10 @@ for values in "$chart"/ci/*-values.yaml; do
   # (`get` on the ConfigMap zeabur-settings) and the S3 destinations (the ConfigMaps of their
   # namespace). The ClusterRoles are the member roles, which Zeabur binds per member, the rule sets
   # the project roles aggregate, and the project history readers.
-  expect "$name" "$out" '[select(.kind == "ClusterRoleBinding")] | length' 0
+  # The one ClusterRoleBinding gives the API tokens, and no other account, what every member has.
+  expect "$name" "$out" \
+    'select(.kind == "ClusterRoleBinding") | [.metadata.name, .roleRef.kind, .roleRef.name, (.subjects[] | (.kind, .name))] | join("|")' \
+    'zeabur-api-tokens|ClusterRole|zeabur-member|Group|system:serviceaccounts:zeabur-api-tokens'
   expect "$name" "$out" '[select(.kind == "ClusterRole") | .metadata.name] | sort | join(",")' \
     zeabur-gateway-routes-reader,zeabur-member,zeabur-project-builds-read,zeabur-project-builds-write,zeabur-project-developer,zeabur-project-developer-rules,zeabur-project-viewer,zeabur-project-viewer-rules,zeabur-proxy-logs-reader,zeabur-proxy-metrics-reader,zeabur-registry-client
   expect "$name" "$out" \
@@ -267,6 +270,7 @@ out=$(render -f "$chart/ci/minimal-values.yaml" --set memberRoles.enabled=false)
 expect "memberRoles=false" "$out" \
   '[select(.kind == "ClusterRole" or .metadata.name == "zeabur-project-namespace")] | map(.metadata.name) | sort | join(",")' \
   zeabur-proxy-logs-reader,zeabur-proxy-metrics-reader
+expect "memberRoles=false" "$out" '[select(.kind == "ClusterRoleBinding")] | length' 0
 expect "memberRoles=false" "$out" \
   'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_MEMBER_ROLES") | .value' false
 

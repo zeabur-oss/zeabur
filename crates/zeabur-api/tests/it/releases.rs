@@ -5,6 +5,8 @@ pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use axum::http::StatusCode;
+    use json_patch::PatchOperation;
+    use json_patch::jsonptr::PointerBuf;
     use serde_json::{Value, from_value, json};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -142,8 +144,8 @@ pub(crate) mod tests {
             panic!("one patch: {writes:?}");
         };
         assert_eq!(
-            operations,
-            &json!([
+            json!(operations),
+            json!([
                 {"op": "test", "path": "/metadata/uid", "value": "uid-PersistentVolumeClaim-shop-uploads"},
                 {"op": "test", "path": "/metadata/resourceVersion", "value": "9"},
                 {"op": "replace", "path": "/spec/resources/requests/storage", "value": "5Gi"}
@@ -182,11 +184,13 @@ pub(crate) mod tests {
         let [WriteBody::JsonPatch(operations)] = writes.as_slice() else {
             panic!("one patch: {writes:?}");
         };
-        let text = operations.to_string();
+        let text = json!(operations).to_string();
+        let data = PointerBuf::parse("/data").unwrap();
         assert!(
-            operations.as_array().unwrap().contains(
-                &json!({"op": "add", "path": "/stringData", "value": {"password": "hunter3"}})
-            ),
+            operations.contains(&zeabur_plan::json::add(
+                "/stringData",
+                json!({"password": "hunter3"})
+            )),
             "{text}"
         );
         let shown = planned.to_string();
@@ -198,10 +202,8 @@ pub(crate) mod tests {
         }
         assert!(
             operations
-                .as_array()
-                .unwrap()
                 .iter()
-                .all(|op| op["op"] != "test" || !op["path"].as_str().unwrap().starts_with("/data")),
+                .all(|op| !matches!(op, PatchOperation::Test(op) if op.path.starts_with(&data))),
             "{text}"
         );
     }
@@ -223,8 +225,8 @@ pub(crate) mod tests {
             panic!("one patch: {writes:?}");
         };
         assert!(
-            operations.to_string().contains("/data/password"),
-            "{operations}"
+            operations.iter().any(|op| op.path() == "/data/password"),
+            "{operations:?}"
         );
         let changes = &planned["objects"][0]["changes"];
         assert!(
@@ -272,11 +274,14 @@ pub(crate) mod tests {
         .await;
         assert_eq!(
             writes,
-            [WriteBody::JsonPatch(json!([
+            [WriteBody::JsonPatch(
+                from_value(json!([
                 {"op": "test", "path": "/metadata/uid", "value": "uid-Secret-shop-web-secret"},
                 {"op": "test", "path": "/metadata/resourceVersion", "value": "13"},
                 {"op": "add", "path": "/stringData", "value": {"password": "hunter3"}},
-                {"op": "remove", "path": "/data/user"}]))]
+                {"op": "remove", "path": "/data/user"}]))
+                .unwrap()
+            )]
         );
         assert_eq!(cluster.inspect(|s| s.secret_reads).unwrap(), 0);
         let object = &planned["objects"][0];

@@ -2377,6 +2377,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "utoipa",
 ]
 
 [[package]]
@@ -6370,7 +6371,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "utoipa",
- "zeabur-catalog",
  "zeabur-core",
  "zeabur-graph",
  "zeabur-kube",
@@ -6604,6 +6604,7 @@ name = "zeabur-model"
 version = "0.3.15"
 dependencies = [
  "k8s-openapi",
+ "regex",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -6626,7 +6627,6 @@ dependencies = [
  "zeabur-kube",
  "zeabur-model",
  "zeabur-plan",
- "zeabur-registry",
 ]
 
 [[package]]
@@ -6657,6 +6657,7 @@ dependencies = [
  "form_urlencoded",
  "http",
  "http-body-util",
+ "hyper-util",
  "secrecy",
  "serde",
  "serde_json",
@@ -6664,6 +6665,7 @@ dependencies = [
  "tokio",
  "zeabur-core",
  "zeabur-http",
+ "zeabur-model",
 ]
 
 [[package]]

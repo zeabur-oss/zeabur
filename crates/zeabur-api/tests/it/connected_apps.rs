@@ -2,7 +2,7 @@
 //! member plans.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -15,7 +15,7 @@ mod tests {
     use crate::support::TestApi;
 
     const OLD_HASH: &str =
-        "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+        "sha256:1111111111111111111111111111111111111111111111111111111111111111";
     const CALLBACK: &str = "https://grafana.example.com/login/generic_oauth";
 
     fn client(name: &str, spec: &Value) -> Value {
@@ -27,7 +27,7 @@ mod tests {
         })
     }
 
-    fn grafana() -> Value {
+    pub(crate) fn grafana() -> Value {
         client(
             "grafana-8f3a1c2b",
             &json!({"displayName": "Grafana", "type": "Confidential",
@@ -35,7 +35,7 @@ mod tests {
         )
     }
 
-    fn cluster_of(clients: Vec<Value>) -> MemoryCluster {
+    pub(crate) fn cluster_of(clients: Vec<Value>) -> MemoryCluster {
         let zeabur = client(
             "zeabur-panel",
             &json!({"displayName": "Zeabur", "type": "Confidential", "audiences": ["kubernetes"],
@@ -69,7 +69,7 @@ mod tests {
         })
     }
 
-    fn app(cluster: &MemoryCluster) -> Router {
+    pub(crate) fn app(cluster: &MemoryCluster) -> Router {
         TestApi::new(cluster)
             .with_settings(Settings {
                 identity: IdentitySettings {
@@ -117,7 +117,7 @@ mod tests {
         zeabur_identity_api::token_hash(secret.as_bytes())
     }
 
-    fn connect(name: &str) -> Value {
+    pub(crate) fn connect(name: &str) -> Value {
         json!({"op": "connectApp", "name": name, "kind": "server", "addresses": [CALLBACK]})
     }
 
@@ -230,6 +230,9 @@ mod tests {
         let (planned, applied) = change(&cluster, wanted.clone()).await;
         let secret = applied["app"]["secret"].as_str().unwrap();
         assert!(!planned.to_string().contains(secret));
+        // The old secret and the new one are hidden, and the review still shows a change.
+        let write = &planned["writes"][0];
+        assert_ne!(write["beforeYaml"], write["afterYaml"]);
         let stored = spec(&cluster, "grafana-8f3a1c2b").unwrap();
         assert_eq!(stored["secretHash"], hash(secret));
 

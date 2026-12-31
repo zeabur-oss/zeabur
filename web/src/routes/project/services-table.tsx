@@ -1,3 +1,4 @@
+import { FilterField } from "@/components/filter-field"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -41,7 +42,6 @@ import {
 } from "@/model/service-rows"
 import type { ProjectUsage } from "@/model/usage"
 import { storeTitle } from "@/model/rename"
-import { FilterBox } from "@/routes/project/filter-box"
 import type { ProjectSearch } from "@/routes/search"
 
 const route = getRouteApi("/projects/$project")
@@ -333,7 +333,8 @@ function Tools({
   const wide = useMedia(WIDE)
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <FilterBox
+      <FilterField
+        wide
         value={query}
         onChange={onQuery}
         label={t("services.search")}

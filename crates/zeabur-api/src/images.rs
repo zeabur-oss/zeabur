@@ -32,8 +32,8 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_model::image::{Reference, registry_name};
 use zeabur_plan::ImagePull;
-use zeabur_registry::reference::{Reference, registry_name};
 use zeabur_registry::{Credential, Inspected, Transport, Unreadable};
 
 use crate::error::{ApiError, Problems, read_problem};
@@ -151,7 +151,7 @@ impl Inspector {
             "{}/{}@{}|{}|{}|{}",
             reference.registry,
             reference.repository,
-            reference.tag,
+            reference.manifest(),
             architectures.join(","),
             credential.map_or_default(Credential::fingerprint),
             ca.map_or_default(|ca| hex::encode(Sha256::digest(ca)))

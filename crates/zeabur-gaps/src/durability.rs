@@ -37,7 +37,8 @@
 
 use zeabur_model::adapters::images;
 use zeabur_model::{
-    Citation, Container, Fix, Gap, GapRule, Message, MountCategory, Service, Severity, WorkloadKind,
+    Citation, Container, Fix, Gap, GapRule, Message, MountCategory, Service, Severity,
+    WorkloadKind, image,
 };
 
 use crate::rules::{Input, Rule};
@@ -45,17 +46,10 @@ use crate::rules::{Input, Rule};
 /// Where an official image keeps its data, by repository; `None` for an image this rule does
 /// not know.
 fn data_directory(image: &str) -> Option<(&'static str, &'static str)> {
-    let path = images::repository(image);
+    let (registry, path) = image::split_domain(images::repository(image));
     let tag = images::tag(image).unwrap_or_default();
-    let official = |name: &str| {
-        [
-            name.to_owned(),
-            format!("library/{name}"),
-            format!("docker.io/{name}"),
-            format!("docker.io/library/{name}"),
-        ]
-        .contains(&path.to_owned())
-    };
+    let hub = registry == image::DOCKER_HUB;
+    let official = |name: &str| hub && path.strip_prefix("library/") == Some(name);
     let major: Option<u32> = tag.split(['.', '-']).next().and_then(|m| m.parse().ok());
     if official("postgres") {
         return Some(match major {
@@ -72,7 +66,7 @@ fn data_directory(image: &str) -> Option<(&'static str, &'static str)> {
     ]
     .into_iter()
     .find(|(name, _)| official(name))
-    .or_else(|| (path == "valkey/valkey").then_some(("valkey", "/data")))
+    .or_else(|| (hub && path == "valkey/valkey").then_some(("valkey", "/data")))
 }
 
 /// The software of `image` and its data directory, for a known image. `env` has the variables,

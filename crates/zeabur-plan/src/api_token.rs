@@ -6,11 +6,12 @@
 
 use std::collections::BTreeMap;
 
+use json_patch::PatchOperation;
 use k8s_openapi::api::authentication::v1::{TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::core::v1::ServiceAccount;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
-use serde_json::{Value, json};
+use serde_json::json;
 pub use zeabur_model::kernel::names::API_TOKENS_NAMESPACE as NAMESPACE;
 
 use crate::json::{add, pointer, test};
@@ -65,11 +66,7 @@ pub fn token_request(seconds: i64) -> TokenRequest {
 /// The JSON Patch that records `expires_at` on the ServiceAccount of the token `name`; its `test`
 /// refuses a ServiceAccount that is no longer that token.
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
-pub fn expiry_patch(name: &str, expires_at: Timestamp) -> Vec<Value> {
+pub fn expiry_patch(name: &str, expires_at: Timestamp) -> Vec<PatchOperation> {
     vec![
         test(&pointer(&["metadata", "labels", LABEL]), json!(name)),
         add(
@@ -201,10 +198,9 @@ mod tests {
         unlabelled.metadata.labels = Some(BTreeMap::new());
         assert_eq!(read(&unlabelled), None);
         let patch = expiry_patch("ci", "2026-12-01T00:00:00Z".parse().unwrap());
-        assert_eq!(patch[0]["op"], "test");
-        assert_eq!(patch[0]["value"], "ci");
+        assert!(matches!(&patch[0], PatchOperation::Test(op) if op.value == "ci"));
         assert_eq!(
-            patch[1]["path"],
+            patch[1].path(),
             "/metadata/annotations/zeabur.com~1api-token-expires-at"
         );
     }

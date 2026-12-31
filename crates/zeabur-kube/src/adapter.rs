@@ -44,6 +44,33 @@ type Cell = serde_json::Value;
 /// WebSocket frames of tens of kilobytes rather than kube's default kilobyte.
 const STREAM_BUFFER: usize = 64 * 1024;
 
+/// kube-apiserver's answer as Zeabur keeps it.
+#[must_use]
+pub fn kube_status(status: &kube::core::Status) -> Status {
+    let details = status
+        .details
+        .as_ref()
+        .map(|d| StatusDetails {
+            name: d.name.clone(),
+            group: d.group.clone(),
+            kind: d.kind.clone(),
+            causes: (d.causes.iter())
+                .map(|cause| StatusCause {
+                    reason: cause.reason.clone(),
+                    message: cause.message.clone(),
+                    field: cause.field.clone(),
+                })
+                .collect(),
+            retry_after_seconds: Some(d.retry_after_seconds).filter(|&s| s > 0),
+        })
+        .filter(|d| *d != StatusDetails::default())
+        .map(Box::new);
+    Status {
+        details,
+        ..Status::new(status.code, status.reason.clone(), status.message.clone())
+    }
+}
+
 impl From<kube::Error> for ClusterError {
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -51,32 +78,7 @@ impl From<kube::Error> for ClusterError {
     )]
     fn from(error: kube::Error) -> Self {
         match error {
-            kube::Error::Api(status) => {
-                let details = status
-                    .details
-                    .as_ref()
-                    .map(|d| StatusDetails {
-                        name: d.name.clone(),
-                        group: d.group.clone(),
-                        kind: d.kind.clone(),
-                        causes: d
-                            .causes
-                            .iter()
-                            .map(|cause| StatusCause {
-                                reason: cause.reason.clone(),
-                                message: cause.message.clone(),
-                                field: cause.field.clone(),
-                            })
-                            .collect(),
-                        retry_after_seconds: Some(d.retry_after_seconds).filter(|&s| s > 0),
-                    })
-                    .filter(|d| *d != StatusDetails::default())
-                    .map(Box::new);
-                Self::Status(Status {
-                    details,
-                    ..Status::new(status.code, status.reason.clone(), status.message.clone())
-                })
-            }
+            kube::Error::Api(status) => Self::Status(kube_status(&status)),
             kube::Error::SerdeError(e) => Self::Decode(e.to_string()),
             other => Self::Transport(other.to_string()),
         }

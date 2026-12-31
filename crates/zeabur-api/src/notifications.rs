@@ -41,6 +41,7 @@ use zeabur_modules::alertmanager::{
     ChannelsVerdict, VmAlertmanagerConfig,
 };
 use zeabur_plan::Write;
+use zeabur_plan::json::{add, replace, test};
 
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -49,9 +50,6 @@ use crate::writes::{ClusterWrite, WriteTarget};
 
 /// The component Zeabur writes its alert rules with.
 const RULES_COMPONENT: &str = "victoria-metrics";
-
-/// What a plan's YAML shows for a secret.
-const HIDDEN: &str = "(hidden)";
 
 /// The channels of a project or of the cluster.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -531,22 +529,23 @@ async fn rules_writes(
                 ),
             )
         })?;
-    let after = value(&rules_object()?)?;
+    let body = value(&rules_object()?)?;
+    let field_manager = zeabur_plan::FieldManager::Zeabur;
     Ok(vec![ClusterWrite::new(
         WriteTarget::of(&am::RULES.resource(), namespace, am::RULES_NAME),
-        before.as_ref().map_or_else(
-            || Write::Create {
-                body: after.clone(),
+        match before {
+            // A later version applies the rules again.
+            None => Write::Create {
+                body,
+                field_manager: Some(field_manager),
             },
-            |before| Write::Apply {
-                uid: before.metadata.uid.clone(),
-                body: after.clone(),
-                field_manager: zeabur_plan::FieldManager::Zeabur,
+            Some(before) => Write::Apply {
+                uid: before.metadata.uid,
+                body,
+                field_manager,
                 take: Vec::new(),
             },
-        ),
-        before.as_ref().map(value).transpose()?.as_ref(),
-        Some(&after),
+        },
     )])
 }
 
@@ -598,17 +597,8 @@ fn value(object: &impl Serialize) -> Result<Value, ApiError> {
     })
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-fn delete(
-    resource: &ResourceRef,
-    namespace: &str,
-    meta: &ObjectMeta,
-    before: Option<&Value>,
-) -> ClusterWrite {
-    let mut write = ClusterWrite::delete(
+fn delete(resource: &ResourceRef, namespace: &str, meta: &ObjectMeta) -> ClusterWrite {
+    ClusterWrite::delete(
         WriteTarget::of(
             resource,
             namespace,
@@ -616,23 +606,15 @@ fn delete(
         ),
         meta.uid.clone(),
         meta.resource_version.clone(),
-    );
-    write.before_yaml = before.and_then(crate::writes::yaml);
-    write
+    )
 }
 
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn create(
-    resource: &ResourceRef,
-    namespace: &str,
-    name: &str,
-    body: Value,
-    shown: &Value,
-) -> ClusterWrite {
-    ClusterWrite::create(WriteTarget::of(resource, namespace, name), body, shown)
+fn create(resource: &ResourceRef, namespace: &str, name: &str, body: Value) -> ClusterWrite {
+    ClusterWrite::create(WriteTarget::of(resource, namespace, name), body)
 }
 
 /// The channel Zeabur made under `name`, or why it cannot be changed.
@@ -696,15 +678,8 @@ impl Add<'_> {
                 namespace,
                 &object_name,
                 value(&am::secret(namespace, name, settings, None))?,
-                &value(&am::secret(namespace, name, settings, Some(HIDDEN)))?,
             ),
-            create(
-                &am::CONFIGS.resource(),
-                namespace,
-                &object_name,
-                config.clone(),
-                &config,
-            ),
+            create(&am::CONFIGS.resource(), namespace, &object_name, config),
         ])
     }
 }
@@ -732,7 +707,6 @@ impl Edit<'_> {
                 "Channel {name} keeps where it sends; add another channel to send elsewhere."
             )));
         }
-        let before = value(object)?;
         if let Some(problem) = am::problem(name, self.events, self.scope.events(), None) {
             return Err(invalid(problem));
         }
@@ -740,34 +714,18 @@ impl Edit<'_> {
         let edited = am::edit(self.settings, &keys).map_err(invalid)?;
         let mut writes = Vec::new();
         if !edited.secret.is_empty() {
-            let shown = value(&Secret {
-                metadata: ObjectMeta {
-                    name: Some(object_name.clone()),
-                    namespace: Some(namespace.to_owned()),
-                    ..ObjectMeta::default()
-                },
-                string_data: Some(
-                    edited
-                        .secret
-                        .keys()
-                        .map(|key| (key.clone(), HIDDEN.to_owned()))
-                        .collect(),
-                ),
-                ..Secret::default()
-            })?;
             writes.push(match secret {
                 Some(secret) => {
-                    let mut patch = vec![json!({"op": "test", "path": "/metadata/resourceVersion",
-                                                "value": version(Some(&secret.metadata))})];
+                    let mut patch = vec![test(
+                        "/metadata/resourceVersion",
+                        json!(version(Some(&secret.metadata))),
+                    )];
                     patch.extend(edited.secret.iter().map(|(key, value)| {
-                        json!({"op": "add", "path": format!("/data/{key}"),
-                               "value": STANDARD.encode(value)})
+                        add(&format!("/data/{key}"), json!(STANDARD.encode(value)))
                     }));
                     ClusterWrite::new(
                         WriteTarget::of(&ResourceRef::of::<Secret>(), namespace, &object_name),
                         Write::patch(secret.metadata.uid.as_deref(), patch),
-                        None,
-                        Some(&shown),
                     )
                 }
                 None => create(
@@ -775,23 +733,17 @@ impl Edit<'_> {
                     namespace,
                     &object_name,
                     value(&am::secret(namespace, name, &edited.settings, None))?,
-                    &shown,
                 ),
             });
         }
-        writes.extend(self.config_write(object, &before, &edited)?);
+        writes.extend(self.config_write(object, &edited)?);
         Ok(writes)
     }
 
     /// The patch of the channel's `VMAlertmanagerConfig` to `edited`, when it changes.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan write carries the raw object of any kind"
-    )]
     fn config_write(
         &self,
         object: &VmAlertmanagerConfig,
-        before: &Value,
         edited: &am::Edited,
     ) -> Result<Option<ClusterWrite>, ApiError> {
         let object_name = am::object_name(self.name);
@@ -811,26 +763,19 @@ impl Edit<'_> {
         if object.spec == made && !retarget {
             return Ok(None);
         }
-        let mut changed = object.clone();
-        changed.spec = made.clone();
         let mut patch = vec![
-            json!({"op": "test", "path": "/metadata/resourceVersion",
-                   "value": version(Some(&object.metadata))}),
-            json!({"op": "replace", "path": "/spec", "value": value(&made)?}),
+            test(
+                "/metadata/resourceVersion",
+                json!(version(Some(&object.metadata))),
+            ),
+            replace("/spec", json!(value(&made)?)),
         ];
         if let Some(aim) = aim.filter(|_| retarget) {
-            changed
-                .metadata
-                .annotations
-                .get_or_insert_default()
-                .insert(am::TARGET_ANNOTATION.to_owned(), aim.clone());
-            patch.push(json!({"op": "add", "path": target_path, "value": aim}));
+            patch.push(add(&target_path, json!(aim)));
         }
         Ok(Some(ClusterWrite::new(
             WriteTarget::of(&am::CONFIGS.resource(), self.namespace, &object_name),
             Write::patch(object.metadata.uid.as_deref(), patch),
-            Some(before),
-            Some(&value(&changed)?),
         )))
     }
 }
@@ -852,20 +797,18 @@ fn events_writes(
     if current.spec == after.spec {
         return Ok(Vec::new());
     }
-    let before = value(current)?;
     Ok(vec![ClusterWrite::new(
         WriteTarget::of(&am::CONFIGS.resource(), namespace, &object_name),
         Write::patch(
             current.metadata.uid.as_deref(),
             vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion",
-                       "value": version(Some(&current.metadata))}),
-                json!({"op": "add", "path": "/spec/route/matchers",
-                       "value": after.spec.route.matchers}),
+                test(
+                    "/metadata/resourceVersion",
+                    json!(version(Some(&current.metadata))),
+                ),
+                add("/spec/route/matchers", json!(after.spec.route.matchers)),
             ],
         ),
-        Some(&before),
-        Some(&value(&after)?),
     )])
 }
 
@@ -929,16 +872,11 @@ async fn compute(
         }
         NotificationsPlanRequest::Remove { name } => {
             let config = managed(&configs, name)?;
-            let mut writes = vec![delete(
-                &am::CONFIGS.resource(),
-                namespace,
-                &config.metadata,
-                Some(&value(config)?),
-            )];
+            let mut writes = vec![delete(&am::CONFIGS.resource(), namespace, &config.metadata)];
             writes.extend(
                 secret
                     .as_ref()
-                    .map(|s| delete(&ResourceRef::of::<Secret>(), namespace, &s.metadata, None)),
+                    .map(|s| delete(&ResourceRef::of::<Secret>(), namespace, &s.metadata)),
             );
             writes
         }
@@ -946,13 +884,7 @@ async fn compute(
         NotificationsPlanRequest::Test { name } => {
             managed(&configs, name)?;
             let made = value(&am::test_job(namespace, name, job))?;
-            vec![create(
-                &ResourceRef::of::<Job>(),
-                namespace,
-                job,
-                made.clone(),
-                &made,
-            )]
+            vec![create(&ResourceRef::of::<Job>(), namespace, job, made)]
         }
     };
     Ok(writes)
@@ -966,9 +898,9 @@ async fn plan_in(
     request: &NotificationsPlanRequest,
 ) -> Result<NotificationsPlan, ApiError> {
     let job = am::test_job_name(request.name(), (state.clock)().as_second());
-    Ok(NotificationsPlan {
-        writes: compute(cluster, namespace, scope, request, &job).await?,
-    })
+    let mut writes = compute(cluster, namespace, scope, request, &job).await?;
+    crate::writes::review(cluster, &mut writes).await?;
+    Ok(NotificationsPlan { writes })
 }
 
 /// Why `write` is not one a notifications plan in `namespace` makes for `request`, if it is not.
@@ -1043,7 +975,7 @@ pub(crate) async fn project_plan(
 }
 
 /// Carries out a project's notifications plan: checks each write is one a channel is made of,
-/// dry-runs every write, then writes.
+/// then writes.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/notifications/apply", tag = "projects",
     operation_id = "applyProjectNotifications", request_body = NotificationsApply,
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
