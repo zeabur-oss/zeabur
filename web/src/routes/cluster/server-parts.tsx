@@ -1,5 +1,5 @@
 // What a server's card, its row in the list and its page have in common.
-import { NotMeasured, ROOMS, useFillText, type Room } from "@/components/server-parts"
+import { NotMeasured, ROOMS, useFillText } from "@/components/server-parts"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -13,7 +13,7 @@ import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
 import { useCopied } from "@/lib/copy"
 import { cn } from "@/lib/utils"
-import { barLimits, fillHealth, nodeFill, type Fill } from "@/model/node-health"
+import { nodeFill } from "@/model/node-health"
 import {
   MaintainButton,
   NodeDialog,
@@ -105,12 +105,6 @@ export function CopyAddress({ address }: { address: string }) {
   )
 }
 
-/** The colour of a share in text. */
-export function fullTone(room: Room, fill: Fill) {
-  const health = fillHealth(room, fill)
-  return health === "fail" ? "text-fail-strong" : health === "warn" ? "text-warn-strong" : undefined
-}
-
 /** CPU, memory and disk as bars. A figure nobody measured is a dash, never zero. */
 export function ServerMeters({ node }: { node: NodeView }) {
   const t = useT()
@@ -123,7 +117,7 @@ export function ServerMeters({ node }: { node: NodeView }) {
           <div key={room} className="contents">
             <dt className="text-secondary">{t(`cluster.${room}`)}</dt>
             <dd>
-              <SegmentedBar value={fill?.share ?? 0} segments={32} {...barLimits(room, fill)} />
+              <SegmentedBar value={fill?.share ?? 0} segments={32} {...text.limits(room, fill)} />
             </dd>
             <dd className="text-right text-main tabular-nums">
               {fill ? (

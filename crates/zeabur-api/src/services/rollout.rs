@@ -85,6 +85,20 @@ pub enum StuckReason {
     ReplicaFailure,
 }
 
+/// What a page says of a release, beside what is wrong with the service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RolloutNews {
+    /// It is under way, and nothing the service runs is wrong.
+    UnderWay,
+    /// It waits until the service's first problem is gone.
+    Waits,
+    /// It is a Deployment's, and does not finish by itself.
+    Stuck,
+    /// A pod of the StatefulSet or DaemonSet has not been ready for ten minutes.
+    NotReady,
+}
+
 /// How far a service's rollout has come.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +125,10 @@ pub struct RolloutProgress {
     pub updated_ready: i32,
     /// Pods of earlier releases still there.
     pub old: i32,
+    /// What to say of it; absent when it is done, no replica is wanted, or a problem of the
+    /// service is not about a release under way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub news: Option<RolloutNews>,
     /// The diagnoses of the new pods.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnoses: Vec<Diagnosis>,
@@ -349,7 +367,7 @@ pub(crate) async fn rollout(
     .with("name", name.clone())
     .with("desired", desired.to_string())
     .with("updated", current.map_or(0, |r| r.pods.total).to_string());
-    Ok(Json(RolloutProgress {
+    let mut progress = RolloutProgress {
         id: format!("{}/rollout", id::service(&project, workload_kind, &name)),
         workload: me,
         status,
@@ -361,10 +379,31 @@ pub(crate) async fn rollout(
         updated_ready: current.map_or(0, |r| r.pods.ready),
         old: older.map(|r| r.pods.total).sum(),
         diagnoses,
+        news: None,
         evidence,
         rollback,
         errors: unreadable,
-    }))
+    };
+    progress.news = news(&progress, &service.diagnoses);
+    Ok(Json(progress))
+}
+
+/// What to say of `rollout` beside `wrong`, the service's diagnoses. A build that failed holds
+/// back only its own image, not a release under way.
+fn news(rollout: &RolloutProgress, wrong: &[Diagnosis]) -> Option<RolloutNews> {
+    if rollout.status == RolloutStatus::Done || rollout.desired == 0 {
+        return None;
+    }
+    if wrong.iter().all(|d| d.kind == DiagnosisKind::BuildFailed) {
+        return Some(RolloutNews::UnderWay);
+    }
+    let under_way =
+        rollout.revision.is_some() && (rollout.old > 0 || rollout.updated < rollout.desired);
+    under_way.then_some(match (rollout.reason, rollout.workload.kind) {
+        (Some(StuckReason::NotReady), _) => RolloutNews::NotReady,
+        (Some(_), WorkloadKind::Deployment) => RolloutNews::Stuck,
+        _ => RolloutNews::Waits,
+    })
 }
 
 #[cfg(test)]
@@ -375,6 +414,86 @@ mod tests {
     use zeabur_plan::ReleasePods;
 
     use super::*;
+
+    fn crash_loop() -> Diagnosis {
+        typed(json!({
+            "kind": "crashLoop", "severity": "fail", "container": "app", "pods": ["web-2-abcde"],
+            "cause": {"key": "diagnosis.crashLoop.cause.exitCode", "params": {}},
+            "why": {"key": "w", "params": {}}, "fix": {"key": "f", "params": {}},
+            "evidence": [], "group": {"key": "crashLoop"},
+            "fault": {"layer": "code", "fixer": "you"}, "remedy": "readLogs"}))
+    }
+
+    #[test]
+    fn a_release_is_said_beside_a_problem_only_while_it_is_under_way() {
+        let rollout = |kind, reason: Option<StuckReason>, patch: fn(&mut RolloutProgress)| {
+            let mut rollout = RolloutProgress {
+                id: String::new(),
+                workload: WorkloadRef {
+                    kind,
+                    name: "web".to_owned(),
+                },
+                status: reason.map_or(RolloutStatus::Progressing, |_| RolloutStatus::Stuck),
+                message: Message::new("rollout.progressing"),
+                reason,
+                revision: Some(5),
+                desired: 1,
+                updated: 1,
+                updated_ready: 0,
+                old: 1,
+                news: None,
+                diagnoses: Vec::new(),
+                evidence: Vec::new(),
+                rollback: None,
+                errors: Vec::new(),
+            };
+            patch(&mut rollout);
+            rollout
+        };
+        let as_is: fn(&mut RolloutProgress) = |_| {};
+        let web = |reason, patch| rollout(WorkloadKind::Deployment, reason, patch);
+        let database = |reason| rollout(WorkloadKind::StatefulSet, Some(reason), as_is);
+        let wrong = |kind| {
+            let mut wrong = crash_loop();
+            wrong.kind = kind;
+            vec![wrong]
+        };
+        let pull = || wrong(DiagnosisKind::ImagePull);
+        for (rollout, wrong, said) in [
+            (web(None, as_is), Vec::new(), Some(RolloutNews::UnderWay)),
+            (
+                web(None, as_is),
+                wrong(DiagnosisKind::BuildFailed),
+                Some(RolloutNews::UnderWay),
+            ),
+            (
+                web(None, |r| r.status = RolloutStatus::Done),
+                Vec::new(),
+                None,
+            ),
+            (web(None, |r| r.desired = 0), Vec::new(), None),
+            (web(None, as_is), pull(), Some(RolloutNews::Waits)),
+            (
+                web(Some(StuckReason::ImagePull), as_is),
+                pull(),
+                Some(RolloutNews::Stuck),
+            ),
+            (
+                database(StuckReason::NotReady),
+                pull(),
+                Some(RolloutNews::NotReady),
+            ),
+            (
+                database(StuckReason::CrashLoop),
+                pull(),
+                Some(RolloutNews::Waits),
+            ),
+            (web(None, |r| r.old = 0), pull(), None),
+            (web(None, |r| r.revision = None), pull(), None),
+        ] {
+            assert_eq!(news(&rollout, &wrong), said, "{rollout:?}");
+        }
+    }
 
     fn typed<T: serde::de::DeserializeOwned>(object: Value) -> T {
         serde_json::from_value(object).unwrap()
@@ -652,13 +771,7 @@ mod tests {
             "conditions": [{"type": "Progressing", "status": "False",
                 "reason": "ProgressDeadlineExceeded"}]}));
         let web = Workload::Deployment(&object);
-        let diagnosis: Diagnosis = serde_json::from_value(json!({
-            "kind": "crashLoop", "severity": "fail", "container": "app", "pods": ["web-2-abcde"],
-            "cause": {"key": "diagnosis.crashLoop.cause.exitCode", "params": {}},
-            "why": {"key": "w", "params": {}}, "fix": {"key": "f", "params": {}},
-            "evidence": [], "group": {"key": "crashLoop"},
-            "fault": {"layer": "code", "fixer": "you"}, "remedy": "readLogs"}))
-        .unwrap();
+        let diagnosis = crash_loop();
         let (status, reason, mine, _) = progress(
             &Snapshot::default(),
             web,

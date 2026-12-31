@@ -70,7 +70,7 @@ use utoipa::ToSchema;
 use volumes::storage_class;
 use zeabur_apply::{Step, run, to_end};
 use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt, Status};
-use zeabur_graph::Snapshot;
+use zeabur_graph::{OwnerObject, Snapshot};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
@@ -256,6 +256,7 @@ struct ProjectObjects<'a> {
     /// The server's clock as the cluster is read.
     read_at: Timestamp,
     read: OnceCell<ReadObjects>,
+    owners: OnceCell<Vec<OwnerObject>>,
 }
 
 struct ReadObjects {
@@ -272,6 +273,7 @@ impl<'a> ProjectObjects<'a> {
             project,
             read_at,
             read: OnceCell::const_new(),
+            owners: OnceCell::const_new(),
         }
     }
 
@@ -291,6 +293,13 @@ impl<'a> ProjectObjects<'a> {
                 })
             })
             .await
+    }
+
+    /// The owners of other kinds that the objects name ([`super::owners::read`]).
+    async fn owners(&self) -> Result<&[OwnerObject], ApiError> {
+        let snapshot = &self.get().await?.snapshot;
+        let read = || super::owners::read(self.cluster, snapshot);
+        Ok(self.owners.get_or_init(read).await)
     }
 }
 
@@ -319,18 +328,18 @@ async fn compute(
 
 /// Reads what a plan needs and computes it.
 async fn compute_changes(
-    objects: &ProjectObjects<'_>,
+    project_objects: &ProjectObjects<'_>,
     request: &PlanRequest,
     resume: &[ResumedObject],
     now: &str,
     settings: &Settings,
 ) -> Result<Plan, ApiError> {
-    let (cluster, project) = (objects.cluster, objects.project);
+    let (cluster, project) = (project_objects.cluster, project_objects.project);
     let ReadObjects {
         snapshot,
         http_routes: routes,
         unreadable,
-    } = objects.get().await?;
+    } = project_objects.get().await?;
     let cluster_issuer = settings.domains.cluster_issuer.as_deref();
     refuse_unread_users(request, unreadable)?;
     let kinds = served_kinds(cluster, request).await?;
@@ -355,8 +364,13 @@ async fn compute_changes(
         edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
+    let owners = if wanted.owners || !resume.is_empty() {
+        project_objects.owners().await?
+    } else {
+        &[]
+    };
     let reclaim_policies =
-        reclaim_policies(cluster, request, resume, snapshot, routes, &objects).await?;
+        reclaim_policies(cluster, request, resume, snapshot, owners, routes, &objects).await?;
     let reloader = if wanted.config_reload {
         crate::cluster::config_reload::runs(crate::cluster::config_reload::read(cluster).await.0)
     } else {
@@ -380,6 +394,7 @@ async fn compute_changes(
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
                 made: made.as_ref(),
+                owners,
                 ..Reads::default()
             },
             cluster: ClusterInputs {

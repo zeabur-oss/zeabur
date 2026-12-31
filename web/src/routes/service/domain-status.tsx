@@ -17,9 +17,9 @@ import { useAddressState } from "@/components/route-trace"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { formatDuration } from "@/lib/format"
 import { serviceLink } from "@/lib/place"
+import { waits } from "@/model/address-reach"
 import { domainCheckLabel, needsDns } from "@/model/domains"
 import type { Service } from "@/model/service"
-import { waitingWords } from "@/routes/service/addresses"
 import { answeredWords, millisecondsOf, reasonWords } from "@/routes/service/check-words"
 import type { DomainState } from "@/routes/service/domain-states"
 import { DomainWhy } from "@/routes/service/domain-why"
@@ -43,7 +43,7 @@ interface Props {
 type Lead = "maintenance" | "down" | "address"
 
 function leadOf({ host, owner, state }: Props, setup: boolean): Lead {
-  if (setup || state.waiting !== undefined) return "address"
+  if (setup || waits(state.route)) return "address"
   if (host && owner?.maintenance?.includes(host)) return "maintenance"
   return state.uptime === "down" && state.route?.status !== "failed" ? "down" : "address"
 }
@@ -52,7 +52,7 @@ function leadOf({ host, owner, state }: Props, setup: boolean): Lead {
 export function DomainStatus(props: Props) {
   const { project, service, url, state } = props
   const t = useT()
-  const { ref, said } = useAddressState(state.route, waitingWords(t, state.waiting, service.name))
+  const { ref, said } = useAddressState(state.route, service.name, state.works)
   const check = state.route?.domain ?? undefined
   const setup = check !== undefined && needsDns(check)
   const lead = leadOf(props, setup)
@@ -125,38 +125,20 @@ function Since({
   health,
   setup,
 }: Props & { health: string; setup: boolean }) {
-  const { route, problem, unreached } = state
+  const { route, unreached } = state
   if (!route) return null
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {/* The DNS records below the card say what is missing. */}
-      {setup ? null : <Cause route={route} state={state} health={health} />}
-      <DomainWhy
-        project={project}
-        service={service}
-        route={route}
-        problem={problem}
-        unreached={unreached}
-      />
+      {setup ? null : <Cause route={route} health={health} />}
+      <DomainWhy project={project} service={service} route={route} unreached={unreached} />
     </span>
   )
 }
 
-function Cause({
-  route,
-  state: { problem, waiting },
-  health,
-}: {
-  route: Schemas.RouteTraceView
-  state: DomainState
-  health: string
-}) {
+function Cause({ route, health }: { route: Schemas.RouteTraceView; health: string }) {
   const write = useSentence()
-  const hop = waiting
-    ? undefined
-    : route.hops.find((h) => h.status === "failed" && h.step !== "certificate")
-  const cause = problem?.cause ?? hop?.message
-  if (cause) return <span>{write(cause)}</span>
+  if (route.problem) return <span>{write(route.problem.cause)}</span>
   return health === "ok" ? <CertificateNote certificate={route.domain?.certificate} /> : null
 }
 
@@ -167,7 +149,8 @@ const fixable = (problem: Schemas.Diagnosis, route: Schemas.RouteTraceView) =>
 /** The fix for what is wrong when there is one elsewhere, else another check. */
 function Action({ project, service, host, state, health }: Props & { health: string }) {
   const t = useT()
-  const { route, problem, checking, onCheck } = state
+  const { route, checking, onCheck } = state
+  const problem = route?.problem
   if (route && problem && fixable(problem, route))
     return <NextFix d={problem} project={project} service={service} route={route} />
   // A certificate being issued ends by itself.

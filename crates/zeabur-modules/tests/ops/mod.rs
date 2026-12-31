@@ -152,6 +152,7 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
             name: name(claim)?,
             labels: strings(claim.pointer("/metadata/labels"))?,
             annotations: strings(claim.pointer("/metadata/annotations"))?,
+            created_at: None,
         });
     }
     let names: Vec<String> = claims.iter().map(|claim| claim.name.clone()).collect();

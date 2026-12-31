@@ -6,7 +6,7 @@ use k8s_openapi::api::core::v1::Probe;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, from_value, json, to_value};
-use zeabur_graph::Snapshot;
+use zeabur_graph::{OwnerObject, Snapshot};
 use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::operators::database_engine;
 use zeabur_model::http_route::HttpRoute;
@@ -470,6 +470,23 @@ fn made_reads(objects: &[Fetched], unlisted: Vec<ResourceRef>) -> MadeReads {
     }
 }
 
+/// The objects of `input` that own others through a kind the project read does not hold.
+fn owners(input: &[Value]) -> Result<Vec<OwnerObject>, String> {
+    input
+        .iter()
+        .filter(|object| object["kind"] == "Certificate")
+        .map(|object| {
+            Ok(OwnerObject {
+                api_version: object["apiVersion"].as_str().unwrap_or_default().to_owned(),
+                kind: "Certificate".to_owned(),
+                resource: "certificates".to_owned(),
+                metadata: from_value(object["metadata"].clone()).map_err(|e| e.to_string())?,
+                status: None,
+            })
+        })
+        .collect()
+}
+
 /// Puts the objects of `input` in `snapshot`, and returns the `HTTPRoutes` among the others, as
 /// the API reads them.
 fn read_routes(snapshot: &mut Snapshot, input: &[Value]) -> Result<Vec<HttpRoute>, String> {
@@ -523,6 +540,7 @@ impl FixtureOp for Plan {
             Listed::Absent => Some(Vec::new()),
         };
         let objects = fetched(input);
+        let owners = owners(input)?;
         let made = made_reads(&objects, params.unlisted.clone());
         let kinds = served(params.kinds);
         let issuers: BTreeMap<String, IssuerRead> = params
@@ -551,6 +569,7 @@ impl FixtureOp for Plan {
                     secret_values: &secret_values,
                     releases: &releases,
                     objects: &objects,
+                    owners: &owners,
                     reclaim_policies: &params.reclaim_policies,
                     namespace: None,
                     deletion: None,

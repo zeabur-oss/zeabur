@@ -8,14 +8,8 @@ import { translator, type Sentence } from "@/i18n"
 import { en } from "@/i18n/en"
 import type { Release } from "@/model/update-check"
 import type { Schemas } from "@/api/client"
-import {
-  missingChecks,
-  componentsBehind,
-  eolItem,
-  nodeItems,
-  skewItem,
-  updateItem,
-} from "@/routes/cluster/attention"
+import { eolItem, skewItem, updateItem } from "@/components/cluster-attention"
+import { componentsBehind, missingChecks, nodeItems } from "@/routes/cluster/attention"
 
 const t = translator(en)
 const release = (version: string): Release => ({

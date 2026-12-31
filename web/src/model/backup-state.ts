@@ -5,6 +5,14 @@ import type { Health } from "@/model/service"
 type Coverage = Schemas.BackupCoverage
 type Run = Schemas.BackupRun
 
+export const outcomeHealth: Record<Schemas.BackupOutcome, Health> = {
+  succeeded: "ok",
+  partiallyFailed: "warn",
+  failed: "fail",
+  running: "progress",
+  unknown: "idle",
+}
+
 /** A target's newest kept backup that read and finished, for its time. */
 export const finishedOf = (coverage: Coverage): Run | undefined =>
   coverage.points.find((r) => !r.error && r.outcome !== "running")
@@ -25,12 +33,9 @@ export function stateBadge(t: Translate, coverage: Coverage): StateBadge {
     case "ok":
       return pill("ok", t("backups.succeeded"))
     case "failing":
-      return pill(
-        "fail",
-        finishedOf(coverage)?.outcome === "partiallyFailed"
-          ? t("backups.partiallyFailed")
-          : t("backups.failed"),
-      )
+      return finishedOf(coverage)?.outcome === "partiallyFailed"
+        ? pill(outcomeHealth.partiallyFailed, t("backups.partiallyFailed"))
+        : pill(outcomeHealth.failed, t("backups.failed"))
     case "unknown":
       return pill("idle", t("backups.unknown"))
     case "unscheduled":

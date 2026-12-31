@@ -12,14 +12,14 @@ export interface DomainWhyProps {
   project: string
   service: Service
   route: Schemas.RouteTraceView
-  problem?: Schemas.Diagnosis
   /** Only this browser cannot reach it. */
   unreached: boolean
 }
 
 /** Beside the page: why people may not reach a domain, what to do, and each check on the way. */
-export function DomainWhy({ project, service, route, problem, unreached }: DomainWhyProps) {
+export function DomainWhy({ project, service, route, unreached }: DomainWhyProps) {
   const t = useT()
+  const { problem } = route
   const [open, setOpen] = useState(false)
   if (!problem && !unreached && route.status !== "unknown") return null
   const close = () => setOpen(false)

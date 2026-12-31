@@ -1355,7 +1355,6 @@ export const zhTW: Messages = {
   "uptime.on": "定時檢查中",
   "uptime.failing": "定時檢查失敗",
   "uptime.turnOff": "停止檢查",
-  "domain.valid": "設定正確",
   "domain.pending": "正在簽發憑證",
   "domain.elsewhere": "指向別處",
   "domain.unknown": "尚未確認",
@@ -2903,6 +2902,8 @@ export const zhTW: Messages = {
     `保留${latinStart(object)}${object}：${database} 仍在使用。`,
   "warn.madeUnlisted": (resources, label) =>
     `沒有權限列出 ${resources}。刪除資料庫後，請叢集管理員在專案的 Namespace 執行 kubectl get ${resources} -l ${label}，找出留下的物件。`,
+  "warn.claimsUnlisted": (name, claims) =>
+    `沒有權限列出磁碟，所以會保留 ${name} 的這些磁碟和裡面的資料：${claims}。`,
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 會啟動新的副本取代 ${pod}。`,
   "warn.claimDataDeleted": (claim: string, _volume: string) => `磁碟 ${claim} 裡的檔案會一起刪除。`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
@@ -3700,17 +3701,6 @@ export const zhTW: Messages = {
   // 叢集 → 備份（Velero）
   "cluster.backups": "備份",
   "clusterBackups.what": "叢集的備份",
-  "clusterBackups.verdict.noLocation": "尚未設定備份。請先選擇備份的存放位置。",
-  "clusterBackups.verdict.locationUnavailable": "Velero 無法連線到備份位置，備份都會失敗。",
-  "clusterBackups.verdict.noSchedule": "備份位置已設定，但尚未設定備份排程。",
-  "clusterBackups.verdict.paused": "備份已暫停。",
-  "clusterBackups.verdict.scheduleRefused": "備份排程的設定有誤，備份不會執行。",
-  "clusterBackups.verdict.missed": "排程的備份停了。",
-  "clusterBackups.verdict.waiting": "備份已設定，尚未執行過。",
-  "clusterBackups.verdict.failed": "上一次備份沒有完成。",
-  "clusterBackups.verdict.running": "正在備份。",
-  "clusterBackups.verdict.ok": "備份依排程執行。",
-  "clusterBackups.verdict.unknown": "讀不到備份狀態。到叢集的「備份」查看紀錄。",
   "clusterBackups.sizeUnknown": "缺少部分磁碟備份的大小，無法加總。",
   "clusterBackups.unreadable": (names) =>
     `讀不到${latinStart(names)}${names}。開啟下方紀錄查看原因。`,
@@ -4844,6 +4834,7 @@ export const zhTW: Messages = {
   "restore.volume.currentRunning": (services) =>
     `會清空現在的檔案，無法復原。${services} 要先停止。`,
   "restore.volume.over": "還原到目前的磁碟",
+  "restore.volume.beforeClaim": (claim) => `這份備份來自先前另一個同名的磁碟 ${claim}。`,
   "restore.volume.stoppedKeys": "自動備份已經停止，會用當時留下的金鑰讀取。",
   "restore.volume.sourceKept": (claim) => `${claim} 的檔案不會變動`,
   "restore.volume.stopFirst": (service) =>
@@ -5849,6 +5840,7 @@ export const zhTW: Messages = {
   "trace.unverified": "無法確認是否可連線",
   "browserCheck.checking": "正在從你的瀏覽器檢查…",
   "browserCheck.reachable": "可從你的瀏覽器連線",
+  "browserCheck.stillReachable": (state: string) => `${state}，但可從你的瀏覽器連線`,
   "browserCheck.unreachable": "無法從你的瀏覽器連線",
   "browserCheck.unreachableHint":
     "瀏覽器不會說明原因。檢查網域的 DNS 紀錄和憑證，以及服務有沒有回應。",
@@ -6718,7 +6710,7 @@ export const zhTW: Messages = {
   "preview.loss.claimDeleted": (claim, paths) =>
     `會刪除磁碟 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,
   "preview.loss.emptyDir": (name, volume, paths) =>
-    `${name} 把${latinStart(paths || volume)}${paths || volume}${latinEnd(paths || volume)}放在暫存空間，更換副本時會清空。`,
+    `${name} 把${latinStart(paths || volume)}${paths || volume}${latinEnd(paths || volume)}放在暫存空間，副本停止時會清空。`,
   "preview.loss.container": (name, paths) =>
     `${name} 的 ${paths} 裡的資料沒有存在磁碟上，請先匯出。`,
   "preview.loss.statefulSet": (name) => `${name} 的磁碟會刪除，裡面的資料也會遺失。`,

@@ -17,11 +17,12 @@ import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import { memoryPressure, nodeFill, nodeReserved, systemName, unreserved } from "@/model/node-health"
-import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
+import { AttentionEntry } from "@/components/cluster-attention"
+import { nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/components/cluster-forbidden"
 import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
-import { CopyAddress, fullTone, managesCluster, ServerActions } from "@/routes/cluster/server-parts"
+import { CopyAddress, managesCluster, ServerActions } from "@/routes/cluster/server-parts"
 import { NotMeasured, ROOMS, useFillText } from "@/components/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
 import { isMaintenance, Maintenance, MaintenanceUnread } from "@/routes/cluster/server-leftovers"
@@ -162,7 +163,7 @@ function Room({ node }: { node: NodeView }) {
             label={t(`cluster.${room}`)}
             value={
               fill ? (
-                <span className={fullTone(room, fill)}>{text.share(fill)}</span>
+                <span className={text.tone(room, fill)}>{text.share(fill)}</span>
               ) : (
                 <NotMeasured />
               )

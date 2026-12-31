@@ -1,14 +1,13 @@
 import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import type { Pod, Service } from "@/model/service"
+import { outOfMemory, type Pod, type Service } from "@/model/service"
 import {
   colours,
   historyState,
   measured,
   nearLimit,
   notesFor,
-  outOfMemory,
   podsAtEnd,
   seriesOf,
   serviceUsage,
@@ -97,12 +96,12 @@ describe("live usage", () => {
     ).toStrictEqual(["no-sample"])
   })
 
-  const stopped = (name: string, at: string, reason = "OOMKilled") =>
+  const stopped = (name: string, at: string, oom = true) =>
     containerStatus({
       name,
       ready: true,
       restarts: 1,
-      lastTermination: { exitCode: 137, reason, finishedAt: at },
+      lastTermination: { exitCode: 137, outOfMemory: oom, finishedAt: at },
     })
 
   test("a replica whose container last stopped OOMKilled says so, with the latest stop", () => {
@@ -110,10 +109,10 @@ describe("live usage", () => {
       containerStatuses: [
         stopped("app", "2026-11-29T08:00:00Z"),
         stopped("sidecar", "2026-11-29T09:00:00Z"),
-        stopped("cache", "2026-11-29T10:00:00Z", "Error"),
+        stopped("cache", "2026-11-29T10:00:00Z", false),
       ],
     })
-    expect(outOfMemory(p)).toStrictEqual({ at: "2026-11-29T09:00:00Z" })
+    expect(outOfMemory(p.containerStatuses ?? [])).toStrictEqual({ at: "2026-11-29T09:00:00Z" })
     expect(notesFor({ pod: p, cpu: 10, memory: 100 * MiB }, {}, {})).toStrictEqual([
       { kind: "oom", at: "2026-11-29T09:00:00Z" },
     ])
@@ -126,19 +125,13 @@ describe("live usage", () => {
           name: "app",
           ready: false,
           restarts: 2,
-          terminated: { exitCode: 137, reason: "OOMKilled" },
+          terminated: { exitCode: 137, outOfMemory: true },
         }),
       ],
     })
-    expect(outOfMemory(now)).toStrictEqual({ at: undefined })
-    expect(
-      outOfMemory(
-        pod("w", {
-          containerStatuses: [stopped("app", "2026-11-29T08:00:00Z", "Completed")],
-        }),
-      ),
-    ).toBe(undefined)
-    expect(outOfMemory(pod("w"))).toBe(undefined)
+    expect(outOfMemory(now.containerStatuses ?? [])).toStrictEqual({ at: undefined })
+    expect(outOfMemory([stopped("app", "2026-11-29T08:00:00Z", false)])).toBe(undefined)
+    expect(outOfMemory([])).toBe(undefined)
   })
 
   test("a current run that ended another way hides an older OOMKilled", () => {
@@ -147,11 +140,11 @@ describe("live usage", () => {
         {
           ...stopped("app", "2026-11-29T08:00:00Z"),
           ready: false,
-          terminated: { exitCode: 1, reason: "Error", finishedAt: "2026-11-29T09:00:00Z" },
+          terminated: { exitCode: 1, outOfMemory: false, finishedAt: "2026-11-29T09:00:00Z" },
         },
       ],
     })
-    expect(outOfMemory(p)).toBe(undefined)
+    expect(outOfMemory(p.containerStatuses ?? [])).toBe(undefined)
   })
 
   test("use close to the limit is no note: only the kubelet's OOMKilled is", () => {

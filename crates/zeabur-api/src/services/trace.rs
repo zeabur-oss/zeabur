@@ -20,7 +20,7 @@ use zeabur_gaps::{
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_model::{
-    Diagnosis, DnsRecord, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id,
+    AddressKind, Diagnosis, DnsRecord, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id,
 };
 use zeabur_plan::{Change, PlanRequest};
 
@@ -50,7 +50,8 @@ pub struct ServiceTrace {
     pub id: String,
     /// Its domains, by route and host, then its private addresses.
     pub routes: Vec<RouteTraceView>,
-    /// The first failed hop of each address, as a diagnosis, once per cause.
+    /// What keeps its private addresses from working, once per cause. A domain has its own in
+    /// `routes`, and what the service's diagnoses tell is left out.
     pub diagnoses: Vec<Diagnosis>,
     /// Reads the person was refused; hops that needed them are unknown.
     pub errors: Vec<Status>,
@@ -252,7 +253,12 @@ pub(crate) async fn of_service(
     let ingress_records = zeabur_gaps::ingress_records(&read.snapshot, &entrances.records);
     let resolved = crate::resolve::all(state.resolver.as_ref(), names, &ingress_records).await;
     let traces = zeabur_gaps::trace(&input(read, &entrances, &issued, &resolved), service);
-    let diagnoses = zeabur_gaps::trace_diagnoses(&traces, service);
+    let of_domains = |d: &Diagnosis| {
+        let mut domains = traces.iter().filter(|t| t.kind == AddressKind::Domain);
+        domains.any(|t| t.problem.as_ref() == Some(d))
+    };
+    let mut diagnoses = zeabur_gaps::trace_diagnoses(&traces, service);
+    diagnoses.retain(|d| !of_domains(d));
     let routes = traces
         .into_iter()
         .map(|trace| RouteTraceView {

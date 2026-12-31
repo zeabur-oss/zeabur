@@ -29,10 +29,10 @@ import {
 } from "@/model/compute-edit"
 import { lowest, scalingOf } from "@/model/scaling"
 import { suggestionFor } from "@/model/recommendation"
-import type { Service } from "@/model/service"
+import { outOfMemory, type Service } from "@/model/service"
 import { ScalingRow, useScaling } from "@/routes/service/event-scaling"
 import { ServiceServersRow } from "@/routes/service/servers"
-import { busiest, outOfMemory, rowWarnings, type TypedAmounts } from "@/model/usage-warning"
+import { busiest, rowWarnings, type TypedAmounts } from "@/model/usage-warning"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -230,7 +230,9 @@ function ContainerRows({
   const t = useT()
   const { locale } = useI18n()
   const task = service.kind === "CronJob"
-  const stopped = outOfMemory(service).get(container.name)
+  const stopped = outOfMemory(
+    service.pods.flatMap((p) => p.containerStatuses ?? []).filter((c) => c.name === container.name),
+  )
   return (
     <>
       <LimitRow

@@ -136,6 +136,19 @@ describe("a node with a system reserve (#1854)", () => {
   })
 })
 
+const thresholds = {
+  tight: 0.9,
+  cpu: { warn: 0.8, fail: 0.9 },
+  memory: { warn: 0.85, fail: 0.95 },
+  disk: { warn: 0.85, fail: 0.9 },
+} satisfies Schemas.NodeThresholds
+
+test("a reservation is tight at the server's threshold and never severe", () => {
+  const reserved = (share: number) =>
+    fillHealth(thresholds, "cpu", { basis: "reserved", share, whole: 1, amount: share })
+  expect([0.85, 0.9, 1].map(reserved)).toEqual(["ok", "warn", "warn"])
+})
+
 test("measured usage warns and becomes critical at the server's thresholds", () => {
   for (const [room, percent, expected] of [
     ["memory", 82, "ok"],
@@ -154,7 +167,7 @@ test("measured usage warns and becomes critical at the server's thresholds", () 
     } as Partial<Schemas.NodeView> as Schemas.NodeView
     const fill = nodeFill(node, room)
     if (!fill) throw new Error("Expected a measurement")
-    expect(fillHealth(room, fill)).toBe(expected)
+    expect(fillHealth(thresholds, room, fill)).toBe(expected)
   }
 })
 

@@ -1481,7 +1481,6 @@ export const en = {
   "uptime.on": "Uptime checked",
   "uptime.failing": "Uptime check failing",
   "uptime.turnOff": "Stop checking",
-  "domain.valid": "Valid configuration",
   "domain.pending": "Issuing certificate",
   "domain.elsewhere": "Points elsewhere",
   "domain.unknown": "Not confirmed",
@@ -3187,6 +3186,8 @@ export const en = {
     `${object} stays: ${database} uses it.`,
   "warn.madeUnlisted": (resources: string, label: string) =>
     `No permission to list ${resources}. After deletion, ask a cluster administrator to run kubectl get ${resources} -l ${label} in the project's namespace to find remaining objects.`,
+  "warn.claimsUnlisted": (name: string, claims: string) =>
+    `No permission to list disks, so these disks of ${name} stay with their data: ${claims}.`,
   "warn.podReplaced": (pod: string, owner: string) =>
     `${owner} starts a new replica in place of ${pod}.`,
   "warn.claimDataDeleted": (claim: string, _volume: string) =>
@@ -4093,20 +4094,6 @@ export const en = {
   // Cluster → Backups (Velero)
   "cluster.backups": "Backups",
   "clusterBackups.what": "the cluster's backups",
-  "clusterBackups.verdict.noLocation": "Backups aren't set up. Choose where they go first.",
-  "clusterBackups.verdict.locationUnavailable":
-    "Velero can't reach the backup location, so backups fail.",
-  "clusterBackups.verdict.noSchedule":
-    "A backup location is set, but no schedule runs backups yet.",
-  "clusterBackups.verdict.paused": "Backups are paused.",
-  "clusterBackups.verdict.scheduleRefused": "The backup schedule isn't valid, so no backups run.",
-  "clusterBackups.verdict.missed": "Scheduled backups have stopped.",
-  "clusterBackups.verdict.waiting": "Backups are set up. None has run yet.",
-  "clusterBackups.verdict.failed": "The last backup didn't finish.",
-  "clusterBackups.verdict.running": "A backup is running.",
-  "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unknown":
-    "Backup status unavailable. Open cluster backups to see the run history.",
   "clusterBackups.sizeUnknown": "Some disk backup sizes are missing, so there's no total.",
   "clusterBackups.unreadable": (names: string) =>
     `Couldn't read ${names}. Open the records below for details.`,
@@ -5349,6 +5336,8 @@ export const en = {
   "restore.volume.currentRunning": (services: string) =>
     `Clears the files there now. This can't be undone. Stop ${services} first.`,
   "restore.volume.over": "Restore to the current disk",
+  "restore.volume.beforeClaim": (claim: string) =>
+    `This backup is of an earlier disk with the same name, ${claim}.`,
   "restore.volume.stoppedKeys":
     "Automatic backups are stopped. The restore uses the keys they had.",
   "restore.volume.sourceKept": (claim: string) => `The files on ${claim} don't change`,
@@ -6472,6 +6461,7 @@ export const en = {
   "trace.unverified": "Couldn't confirm that it can be reached",
   "browserCheck.checking": "Checking from your browser…",
   "browserCheck.reachable": "Reachable from your browser",
+  "browserCheck.stillReachable": (state: string) => `${state}, but reachable from your browser`,
   "browserCheck.unreachable": "Not reachable from your browser",
   "browserCheck.unreachableHint":
     "The browser doesn't say why. Check the domain's DNS record and its certificate, and whether the service answers.",
@@ -7441,7 +7431,7 @@ export const en = {
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
-    `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
+    `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas stop.`,
   "preview.loss.container": (name: string, paths: string) =>
     `Data in ${paths} of ${name} isn't on a disk. Export it first.`,
   "preview.loss.statefulSet": (name: string) =>

@@ -3,28 +3,15 @@ import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { traceQuery, uptimeQuery } from "@/api/queries"
-import { checkFromBrowser } from "@/components/browser-check"
+import { checkFromBrowser, useBrowserChecks } from "@/components/browser-check"
 import { hasTls } from "@/components/route-trace"
 import { traceOf, type DomainEntry } from "@/model/domains"
 import { inParts } from "@/model/lists"
-import { overviewOf } from "@/model/overview"
 import { hostUrl, type Service } from "@/model/service"
 import { uptimeState } from "@/model/uptime"
-import { useDomainProblems } from "@/routes/service/standing"
+import { useDomainVerdicts } from "@/routes/service/standing"
 
 type Route = Schemas.RouteTraceView
-
-/** What each address waits for in the service, by the rule Overview uses. */
-const waitingOf = (service: Service, routes: Route[]) =>
-  overviewOf(
-    {
-      diagnoses: service.diagnoses,
-      stopped: service.replicas?.desired === 0,
-      replicas: service.replicas,
-    },
-    undefined,
-    routes,
-  ).waiting
 
 /** The domain whose DNS block is open: the one the person chose, else the first without a
  * record. */
@@ -78,8 +65,8 @@ export function useDomainStates(
   const [checked, setChecked] = useState<{ host: string; read: boolean }>()
   const trace = useQuery({ ...traceQuery(project, service.kind, service.name), enabled: on })
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
-  const waiting = waitingOf(service, routes)
-  const { ofDomains, unreached } = useDomainProblems(trace, waiting)
+  const verdict = useDomainVerdicts(trace)
+  const browser = useBrowserChecks()
   const uptimeOf = useUptime(project, entries, on)
   const open = openOf(chosen, entries, routes)
   const check = async (host: string) => {
@@ -100,9 +87,11 @@ export function useDomainStates(
       const route = traceOf(routes, { host, ingress })
       return {
         route,
-        waiting: route && waiting.get(route.address),
-        problem: route && ofDomains.get(route.address),
-        unreached: route !== undefined && unreached.has(route.address),
+        works: route !== undefined && verdict(route) === "works",
+        /** Only this browser cannot reach it: the server found nothing wrong. */
+        unreached:
+          route?.state === "unknown" &&
+          browser(route.address, hasTls(route))?.state === "unreachable",
         uptime: host === undefined ? undefined : uptimeOf(host),
         ingressRecords: trace.data?.ingressRecords,
         loading: trace.isPending,

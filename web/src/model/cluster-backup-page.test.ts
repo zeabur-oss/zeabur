@@ -28,7 +28,6 @@ const data = (
 ): Schemas.ClusterBackups => ({
   verdict: { state, health: "ok" },
   namespace: "velero",
-  serverAvailable: true,
   notice: { state: "nobody", channels: [] },
   locations: { items: [] },
   schedules: { items: [] },
@@ -91,56 +90,24 @@ describe("a project's row", () => {
 })
 
 describe("the first line", () => {
-  test("a location at fault is the cause, with every project it stops", () => {
-    const cause = causeOf(
-      data("locationUnavailable", {
-        keysFrom: "r2-backups",
-        locations: {
-          items: [
-            {
-              name: "default",
-              namespace: "velero",
-              default: true,
-              provider: "aws",
-              bucket: "backups",
-              state: "failing",
-              phase: "Unavailable",
-              problem: "accessDenied",
-            },
-          ],
-        },
-      }),
-      projectRows([project("shop"), project("tools")], []),
-      true,
-    )
-    expect(cause).toMatchObject({
-      kind: "location",
-      location: { name: "r2-backups", problem: "accessDenied" },
-      affected: 2,
-    })
+  test("what stops the cluster's backups stops every project, and is the server's answer", () => {
+    const rows = projectRows([project("shop", { targets: [failing] }), project("tools")], [])
+    const missed = data("ok", { verdict: { state: "missed", health: "fail", schedule: "zeabur" } })
+    expect(causeOf(missed, rows, true)).toMatchObject({ kind: "missed", tone: "fail", affected: 2 })
   })
 
-  test("a schedule that makes no backups comes before the good backups it made earlier", () => {
-    const rows = projectRows([project("shop")], [])
-    const said = (verdict: Partial<Schemas.BackupVerdict>) => {
-      const found = data("ok")
-      return causeOf({ ...found, verdict: { ...found.verdict, ...verdict } }, rows, true)
+  test("a location that refuses its keys gets new ones, any other fault a check", () => {
+    const step = (problem: Schemas.BackupVerdictLocation["problem"]) => {
+      const verdict = {
+        state: "locationUnavailable",
+        health: "fail",
+        location: { name: "r2-backups", problem },
+      } as const
+      const found = data("ok", { verdict })
+      return nextStep(found, causeOf(found, [], true))
     }
-    const since = "2026-10-22T03:00:00Z"
-    expect(said({ state: "missed", schedule: "zeabur", since })).toMatchObject({
-      kind: "missed",
-      tone: "fail",
-      since,
-      affected: 1,
-    })
-    expect(said({ state: "scheduleRefused", schedule: "zeabur" })).toMatchObject({
-      kind: "scheduleRefused",
-      tone: "fail",
-    })
-    expect(said({ state: "unknown", schedule: "every-day" })).toMatchObject({
-      kind: "timesUnknown",
-      tone: "idle",
-    })
+    expect(step("accessDenied")).toBe("updateKeys")
+    expect(step("other")).toBe("checkLocation")
   })
 
   test("good backups of the cluster do not hide a project whose own backups fail", () => {
@@ -161,21 +128,13 @@ describe("the first line", () => {
     expect(nextStep(good, causeOf(good, [], true))).toBeUndefined()
   })
 
-  test("backups that need another key are not all well, and Velero takes the key", () => {
-    const unread = (otherKey: boolean) =>
-      data("unread", {
-        unread: [{ name: "zeabur-1", location: "default", otherKey, reason: "StatusCode: 403" }],
-      })
-    for (const cause of [causeOf(unread(true), [], true), causeOf(data("ok"), [], true, true)]) {
-      expect(cause).toMatchObject({ kind: "otherKey", tone: "warn" })
-      expect(nextStep(unread(true), cause)).toBe("openVelero")
-    }
-    const other = causeOf(unread(false), [], true)
-    expect(other).toMatchObject({ kind: "unread", tone: "warn" })
-    expect(nextStep(unread(false), other)).toBeUndefined()
+  test("a listed backup made with another key is not all well, and Velero takes the key", () => {
+    const cause = causeOf(data("ok"), [], true, true)
+    expect(cause).toMatchObject({ kind: "otherKey", tone: "warn" })
+    expect(nextStep(data("ok"), cause)).toBe("openVelero")
     expect(causeOf(data("failed"), [], true, true).kind).toBe("failed")
     const rows = projectRows([project("shop", { targets: [failing] })], [])
-    expect(causeOf(unread(true), rows, true).kind).toBe("data")
+    expect(causeOf(data("otherKey"), rows, true).kind).toBe("data")
   })
 
   test("a project without data whose schedule could not be read is not called safe", () => {

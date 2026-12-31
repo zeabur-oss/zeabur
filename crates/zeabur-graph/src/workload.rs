@@ -630,7 +630,10 @@ pub fn summarise_with(
         provenance: provenance(workload.meta()),
         documentation: documentation(workload.meta().annotations.as_ref()).map(str::to_owned),
         schedule: schedule(workload),
-        origin: ObjectReference::object(workload.kind().as_str(), workload.name()),
+        origin: ObjectReference {
+            uid: workload.meta().uid.clone(),
+            ..ObjectReference::object(workload.kind().as_str(), workload.name())
+        },
         owner_references: workload.meta().owner_references.clone().unwrap_or_default(),
     }
 }

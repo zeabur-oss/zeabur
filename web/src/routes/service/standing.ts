@@ -3,35 +3,17 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
 import { rolloutQuery, traceQuery } from "@/api/queries"
-import { useBrowserChecks, useVerdicts } from "@/components/browser-check"
-import { problemsByDomain, unreachedHere } from "@/model/address-reach"
-import { overviewOf, rolloutShown, type Overview } from "@/model/overview"
+import { useVerdicts } from "@/components/browser-check"
 import { isHealthy, isTask, needsAttention, statusOf, type Service } from "@/model/service"
 import { useFailure } from "@/routes/service/failure"
 
 type Trace = Pick<UseQueryResult<Schemas.ServiceTrace>, "data" | "dataUpdatedAt">
 
-/** What is wrong with each domain, less what this browser proves wrong, and the domains only this
- * browser cannot reach. */
-export function useDomainProblems(
-  { data: trace, dataUpdatedAt }: Trace,
-  waiting: Overview["waiting"],
-) {
-  const browser = useBrowserChecks()
-  const routes = trace?.routes ?? []
-  const diagnoses = trace?.diagnoses ?? []
-  const verdict = useVerdicts(diagnoses, dataUpdatedAt)
-  const checks = (address: string) => {
-    const route = routes.find((r) => r.kind === "domain" && r.address === address)
-    return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
-  }
-  return {
-    ...problemsByDomain(
-      diagnoses.filter((d) => verdict(d) === "problem"),
-      routes,
-    ),
-    unreached: new Set(unreachedHere(routes, waiting, checks).map((r) => r.address)),
-  }
+/** What `verdictOf` says of each address. */
+export function useDomainVerdicts({ data, dataUpdatedAt }: Trace) {
+  const problems = data?.routes.flatMap((route) => route.problem ?? []) ?? []
+  const verdict = useVerdicts(problems, dataUpdatedAt)
+  return ({ problem }: Schemas.RouteTraceView) => (problem ? verdict(problem) : "problem")
 }
 
 /** The release under way, read while `asks`. After that, the last answer no longer holds. */
@@ -48,24 +30,19 @@ export function useStanding(project: string, service: Service) {
   const releases = !isTask(service.kind) && !isHealthy(statusOf(service))
   const { rollout } = useRollout(project, service, releases)
   const trace = useQuery(traceQuery(project, service.kind, service.name))
-  const routes = trace.data?.routes ?? []
-  const said = overviewOf(
-    {
-      diagnoses: service.diagnoses,
-      stopped: service.replicas?.desired === 0,
-      replicas: service.replicas,
-    },
-    rollout,
-    routes,
-  )
-  const { ofDomains, others } = useDomainProblems(trace, said.waiting)
+  const verdict = useDomainVerdicts(trace)
   return {
     rollout,
     trace,
-    said,
     /** What is wrong with the service, worst first; a domain's trouble is shown with the domain. */
-    problems: [...(service.diagnoses ?? []), ...others],
-    ofDomains,
+    problems: [...(service.diagnoses ?? []), ...(trace.data?.diagnoses ?? [])],
+    /** The domains with something wrong that this browser does not reach. */
+    domains: (trace.data?.routes ?? []).filter(
+      (route) =>
+        route.kind === "domain" &&
+        (route.health === "fail" || route.health === "warn") &&
+        verdict(route) === "problem",
+    ),
   }
 }
 
@@ -83,7 +60,6 @@ export function useGoBack(project: string, service: Service) {
   const failing = needsAttention(statusOf(service)) && !isTask(service.kind)
   const { rollout, pending: reading } = useRollout(project, service, failing)
   if (!failing || cause?.portFix != null) return { pending: false }
-  const held =
-    rolloutShown(rollout, service.diagnoses ?? []).as === "none" ? undefined : rollout?.rollback
+  const held = rollout?.news ? rollout.rollback : undefined
   return { plan: failure?.rollback ?? held ?? undefined, pending: pending || reading }
 }

@@ -27,7 +27,7 @@ import {
   type JoinRole,
 } from "@/model/add-server"
 import { managesCluster } from "@/routes/cluster/server-parts"
-import { OutLink } from "@/routes/cluster/zeabur-version"
+import { OutLink } from "@/components/zeabur-version"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 

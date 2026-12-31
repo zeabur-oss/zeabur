@@ -374,19 +374,17 @@ fn a_domain_that_does_not_resolve_here_and_a_missing_certificate_secret_are_unkn
 fn hops_that_could_not_be_checked_make_no_diagnosis() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);
-    let unknown = RouteTrace {
-        kind: AddressKind::Domain,
-        address: "shop.example.test".to_owned(),
-        via: ObjectReference::object("Ingress", "web"),
-        hops: vec![
+    let unknown = finish(
+        AddressKind::Domain,
+        "shop.example.test".to_owned(),
+        ObjectReference::object("Ingress", "web"),
+        vec![
             hop(HopStep::Dns, HopStatus::Unknown, "notFound").with("host", "shop.example.test"),
             hop(HopStep::Certificate, HopStatus::Unknown, "secretMissing"),
             hop(HopStep::Ready, HopStatus::Ok, "ok"),
         ],
-        status: HopStatus::Unknown,
-        domain: None,
-    };
-    assert_eq!(diagnoses(&[unknown], &project.services[0]), []);
+    );
+    assert_eq!(problem(&unknown, &project.services[0]), None);
 }
 
 fn with_status(mut snapshot: Snapshot, address: &Value) -> Snapshot {
@@ -450,36 +448,80 @@ fn ready(mut snapshot: Snapshot) -> Snapshot {
 #[test]
 fn a_domain_without_a_record_fails_and_one_that_points_elsewhere_warns() {
     let serving = ready(with_status(snapshot(), &json!({"ip": "203.0.113.10"})));
-    let told = |snapshot: &Snapshot, answer: Resolved| {
+    let said = |snapshot: &Snapshot, answer: Resolved| {
         let project = zeabur_graph::project(snapshot);
         let resolved = BTreeMap::from([("shop.example.test".to_owned(), answer)]);
         let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
-        diagnoses(&trace(&input, &project.services[0]), &project.services[0])
+        let traces = trace(&input, &project.services[0]);
+        (traces[0].state, diagnoses(&traces, &project.services[0]))
     };
     let missing = || Resolved::NotFound("no such host".to_owned());
 
-    let found = told(&serving, missing());
+    let (state, found) = said(&serving, missing());
+    assert_eq!(state, AddressState::NoRecord);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].kind, DiagnosisKind::Domain);
     assert_eq!(found[0].severity, DiagnosisSeverity::Fail);
     assert_eq!(found[0].cause.key, "diagnosis.domain.cause.missing");
     assert_eq!(found[0].cause.params["address"], "shop.example.test");
     assert_eq!(found[0].fix.params["records"], "A 203.0.113.10");
+    assert_eq!(found[0].browser_check.as_deref(), Some("shop.example.test"));
 
-    let found = told(
+    let (state, found) = said(
         &serving,
         Resolved::Addresses(vec!["198.51.100.7".to_owned()]),
     );
+    assert_eq!(state, AddressState::Elsewhere);
     assert_eq!(found[0].severity, DiagnosisSeverity::Warn);
     assert_eq!(found[0].cause.params["resolved"], "198.51.100.7");
     let here = Resolved::Addresses(vec!["203.0.113.10".to_owned()]);
-    assert_eq!(told(&serving, here), []);
+    assert_eq!(said(&serving, here).1, []);
 
     let mut starting = serving;
     starting.deployments[0].spec.as_mut().unwrap().replicas = Some(1);
     starting.deployments[0].status = None;
     starting.pods.clear();
-    assert_eq!(told(&starting, missing()), []);
+    assert_eq!(
+        said(&starting, missing()),
+        (AddressState::NoReplica, Vec::new())
+    );
+}
+
+#[test]
+fn an_address_waits_for_its_service_unless_a_hop_before_it_fails() {
+    let mut snapshot = ready(with_status(snapshot(), &json!({"ip": "203.0.113.10"})));
+    snapshot.pods[0].status = None;
+    let mut service = zeabur_graph::project(&snapshot).services.remove(0);
+    let resolved = BTreeMap::new();
+    let state = |snapshot: &Snapshot, service: &Service| {
+        let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
+        let traces = trace(&input, service);
+        traces.last().map(|t| (t.state, t.problem.is_some()))
+    };
+    service.status.health = Health::Fail;
+    assert_eq!(
+        state(&snapshot, &service),
+        Some((AddressState::Unreachable, false))
+    );
+    service.workload.replicas.as_mut().unwrap().desired = 0;
+    assert_eq!(
+        state(&snapshot, &service),
+        Some((AddressState::Stopped, false))
+    );
+    service.diagnoses = vec![address_problem(
+        DiagnosisKind::ImagePull,
+        DiagnosisSeverity::Fail,
+        Message::new,
+    )];
+    assert_eq!(
+        state(&snapshot, &service),
+        Some((AddressState::WaitsForService, false))
+    );
+    snapshot.services.clear();
+    assert_eq!(
+        state(&snapshot, &service),
+        Some((AddressState::Unreachable, true))
+    );
 }
 
 #[test]
@@ -501,7 +543,14 @@ fn each_domain_without_a_record_is_a_problem_of_its_own() {
         ("www.example.test".to_owned(), missing()),
     ]);
     let input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
-    let found = diagnoses(&trace(&input, &project.services[0]), &project.services[0]);
+    let traces = trace(&input, &project.services[0]);
+    let found = diagnoses(&traces, &project.services[0]);
+    assert!(
+        traces
+            .iter()
+            .filter(|t| t.kind == AddressKind::Domain)
+            .all(|t| t.problem.is_some())
+    );
     let addresses: Vec<&str> = found
         .iter()
         .map(|d| d.cause.params["address"].as_str())
@@ -873,7 +922,8 @@ fn each_port_a_domain_sends_to_is_checked_and_no_other() {
         (vec![80], vec![vec![Ok, Ok]]),
         (vec![90], vec![vec![Ok, Failed]]),
         (vec![81], vec![vec![Failed, Unknown]]),
-        (vec![80, 81], vec![vec![Ok, Ok], vec![Failed, Unknown]]),
+        // The broken one speaks for the domain.
+        (vec![80, 81], vec![vec![Failed, Unknown], vec![Ok, Ok]]),
         (vec![80, 80], vec![vec![Ok, Ok]]),
     ] {
         let paths: Vec<Value> = ports

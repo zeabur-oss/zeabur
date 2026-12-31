@@ -276,14 +276,16 @@ mod tests {
         assert_eq!(domain["hops"][0]["status"], "unknown");
         assert_eq!(domain["hops"][2]["status"], "failed");
         assert_eq!(domain["hops"][2]["saw"], "0/1");
-        let causes: Vec<&str> = trace["diagnoses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| d["cause"]["key"].as_str().unwrap())
-            .collect();
-        assert_eq!(causes, ["diagnosis.unreachable.cause.controllerDown"]);
-        assert_eq!(trace["diagnoses"][0]["fault"]["layer"], "component");
+        let problem = &domain["problem"];
+        assert_eq!(
+            problem["cause"]["key"],
+            "diagnosis.unreachable.cause.controllerDown"
+        );
+        assert_eq!(problem["fault"]["layer"], "component");
+        assert_eq!(domain["state"], "noRecord");
+        assert_eq!(domain["health"], "fail");
+        // The domain has it, so nothing else does.
+        assert_eq!(trace["diagnoses"], json!([]));
     }
 
     #[tokio::test]

@@ -141,12 +141,28 @@ pub struct Volume {
     pub labels: BTreeMap<String, String>,
     /// Its annotations.
     pub annotations: BTreeMap<String, String>,
+    /// When it was made. What K8up took before is of an earlier claim with its name: restic finds
+    /// a claim's files by the path `/data/<claim>`.
+    pub created_at: Option<Timestamp>,
 }
 
-/// The claims a backup with `selectors` covers.
-fn covered(selectors: &[LabelSelector], volumes: &[Volume]) -> Vec<Target> {
+impl Volume {
+    /// Whether the claim was there at `time`; one whose times are not known counts as there.
+    fn was_there(&self, time: Option<Timestamp>) -> bool {
+        existed(self.created_at, time)
+    }
+}
+
+/// Whether a claim made at `created_at` was there at `time`, when both are known.
+fn existed(created_at: Option<Timestamp>, time: Option<Timestamp>) -> bool {
+    created_at.zip(time).is_none_or(|(made, time)| made <= time)
+}
+
+/// The claims a backup with `selectors` covers, of those that were there `at` its start.
+fn covered(selectors: &[LabelSelector], volumes: &[Volume], at: Option<Timestamp>) -> Vec<Target> {
     volumes
         .iter()
+        .filter(|v| v.was_there(at))
         .filter(|v| v.annotations.get(BACKUP_ANNOTATION).map(String::as_str) == Some("true"))
         .filter(|v| selectors.is_empty() || selectors.iter().any(|s| matches(s, &v.labels)))
         .map(|v| Target {
@@ -413,7 +429,7 @@ fn unreadable_schedule(
         object: Some(SCHEDULES.object(namespace, name)),
         name: format!("{namespace}/{name}"),
         provider: MODULE.id.to_owned(),
-        targets: covered(&[], volumes),
+        targets: covered(&[], volumes, None),
         only_volume: labelled_volume(object.metadata.labels.as_ref()).map(str::to_owned),
         error: Some(error),
         ..Schedule::default()
@@ -466,7 +482,7 @@ pub fn findings(
             provider: MODULE.id.to_owned(),
             cron,
             paused: false,
-            targets: covered(schedule_selectors(&schedule), volumes),
+            targets: covered(schedule_selectors(&schedule), volumes, None),
             only_volume: only_volume(&schedule).map(str::to_owned),
             note: None,
             destination: destination(&schedule),
@@ -517,7 +533,7 @@ pub fn restorable(
             engine: None,
         };
         match taken_of(&read, &volume.name)
-            .filter(|s| s.spec.repository == from)
+            .filter(|s| s.spec.repository == from && volume.was_there(Some(s.spec.date.0)))
             .map(|s| s.spec.date.0)
             .max()
         {
@@ -560,13 +576,14 @@ fn taken_of<'a>(snapshots: &'a [Snapshot], claim: &str) -> impl Iterator<Item = 
 )]
 fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     let name = object.metadata.name.clone().unwrap_or_default();
+    let started_at = object.metadata.creation_timestamp.as_ref().map(|t| t.0);
     let mut row = Run {
         object: Some(BACKUPS.object(namespace, &name)),
         name,
         provider: MODULE.id.to_owned(),
-        targets: covered(&[], volumes),
+        targets: covered(&[], volumes, started_at),
         outcome: Outcome::Unknown,
-        started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        started_at,
         finished_at: None,
         message: None,
         restore_from: None,
@@ -583,7 +600,7 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         }
     };
     (row.outcome, row.finished_at, row.message) = run_result(backup.status.as_ref());
-    row.targets = covered(&backup.spec.label_selectors, volumes);
+    row.targets = covered(&backup.spec.label_selectors, volumes, started_at);
     row
 }
 
@@ -596,6 +613,10 @@ pub struct SnapshotView {
     /// were last set up to go. It cannot be restored yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub elsewhere: bool,
+    /// It was taken before the claim was made, so its files are those of an earlier claim with
+    /// the same name.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub before_claim: bool,
     /// restic's ID.
     pub id: String,
     /// When it was taken.
@@ -681,7 +702,8 @@ pub fn covering_schedule(schedules: Vec<K8upSchedule>, volume: &Volume) -> Optio
     let mut covering: Vec<K8upSchedule> = schedules
         .into_iter()
         .filter(|s| {
-            has_time(s) && !covered(schedule_selectors(s), std::slice::from_ref(volume)).is_empty()
+            let volume = std::slice::from_ref(volume);
+            has_time(s) && !covered(schedule_selectors(s), volume, None).is_empty()
         })
         .collect();
     covering.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
@@ -737,6 +759,7 @@ pub fn snapshots(
     schedule: Option<&K8upSchedule>,
     noted: Option<&str>,
     claim: &str,
+    created_at: Option<Timestamp>,
 ) -> Listed<SnapshotView, NotReadable> {
     let (read, unread) = each::<Snapshot>(objects).partial();
     let kept_at = schedule.map_or_else(
@@ -751,6 +774,7 @@ pub fn snapshots(
     let mut out: Vec<SnapshotView> = taken_of(&read, claim)
         .map(|o| SnapshotView {
             elsewhere: kept_at.as_ref() != Some(&o.spec.repository),
+            before_claim: !existed(created_at, Some(o.spec.date.0)),
             id: o.spec.id.clone(),
             taken_at: o.spec.date.0,
             repository: o.spec.repository.clone(),
@@ -1044,6 +1068,7 @@ mod tests {
             name: name.to_owned(),
             labels: BTreeMap::from([(VOLUME_LABEL.to_owned(), name.to_owned())]),
             annotations: BTreeMap::from([(BACKUP_ANNOTATION.to_owned(), "true".to_owned())]),
+            created_at: None,
         }
     }
 
@@ -1823,6 +1848,7 @@ mod tests {
             Some(&schedule),
             None,
             "uploads",
+            None,
         )
         .partial();
         let listed: Vec<_> = listed

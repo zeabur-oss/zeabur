@@ -97,7 +97,12 @@ test("backups that could not be read do not read as no backup", async ({ page })
       db.name === "pg"
         ? {
             ...db,
-            backups: { ready: true, runs: [], schedules: [], standing: { state: "unknown" } },
+            backups: {
+              ready: true,
+              runs: [],
+              schedules: [],
+              standing: { state: "unknown", health: "idle" },
+            },
           }
         : db,
     )

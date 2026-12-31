@@ -104,6 +104,9 @@ pub struct ContainerTermination {
     /// `Error`, `Completed`, `OOMKilled`, `ContainerCannotRun`, …
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The kernel stopped it for its memory (`OOMKilled`).
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub out_of_memory: bool,
     /// The process's exit code.
     pub exit_code: i32,
     /// When it started.

@@ -3,7 +3,7 @@
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::diagnosis::Message;
+use crate::diagnosis::{Diagnosis, Message};
 use crate::health::Health;
 use crate::readiness::{Condition, Readiness};
 use crate::source::{Evidence, ObjectReference};
@@ -17,6 +17,66 @@ pub enum AddressKind {
     Domain,
     /// The private address other services of the cluster use: a Service's DNS name.
     Private,
+}
+
+/// How an address stands, said once: the first of these that holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum AddressState {
+    /// Only a ready replica is missing, and the service's diagnoses say why.
+    WaitsForService,
+    /// The service is scaled to zero.
+    Stopped,
+    /// No replica is ready, so nothing would answer.
+    NoReplica,
+    /// The domain has no DNS record.
+    NoRecord,
+    /// The domain's certificate could not be issued.
+    CertificateFailed,
+    /// The domain points to another address: a CDN or proxy in front, or a record to change.
+    Elsewhere,
+    /// The domain's certificate is being issued, and no hop failed.
+    Issuing,
+    /// Every hop passes.
+    Reachable,
+    /// A hop failed.
+    Unreachable,
+    /// The cluster can't tell. A browser may, for a domain.
+    Unknown,
+}
+
+impl AddressState {
+    /// The state of an address whose hops together are `status`, for `domain`'s setup.
+    #[must_use]
+    pub fn of(status: HopStatus, domain: Option<&DomainCheck>) -> Self {
+        match (domain.map(|d| d.setup), status) {
+            (Some(DomainSetup::Invalid), _) => {
+                if domain.is_some_and(|d| d.dns == DnsState::Missing) {
+                    Self::NoRecord
+                } else {
+                    Self::CertificateFailed
+                }
+            }
+            (Some(DomainSetup::Elsewhere), _) => Self::Elsewhere,
+            (_, HopStatus::Failed) => Self::Unreachable,
+            (Some(DomainSetup::Pending), _) => Self::Issuing,
+            (_, HopStatus::Ok) => Self::Reachable,
+            (_, HopStatus::Unknown) => Self::Unknown,
+        }
+    }
+
+    /// How it shows. An address that waits for its service is not wrong itself.
+    #[must_use]
+    pub const fn health(self) -> Health {
+        match self {
+            Self::NoRecord | Self::CertificateFailed | Self::Unreachable => Health::Fail,
+            Self::Elsewhere => Health::Warn,
+            Self::Issuing => Health::Progress,
+            Self::Reachable => Health::Ok,
+            Self::WaitsForService | Self::Stopped | Self::NoReplica | Self::Unknown => Health::Idle,
+        }
+    }
 }
 
 /// One hop on the way to a service, in the order traffic takes them.
@@ -94,6 +154,13 @@ pub struct RouteTrace {
     pub hops: Vec<Hop>,
     /// `failed` when a hop failed, `unknown` when none failed and one is unknown, else `ok`.
     pub status: HopStatus,
+    /// How it stands.
+    pub state: AddressState,
+    /// How `state` shows.
+    pub health: Health,
+    /// What keeps it from working. Absent while it waits for the service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<Diagnosis>,
     /// For a domain with a host: where its DNS should point, where it points, and its
     /// certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -361,6 +428,48 @@ mod tests {
             DomainSetup::of(DnsState::Unknown, None),
             DomainSetup::Unknown
         );
+    }
+
+    #[test]
+    fn an_address_says_the_setup_of_its_domain_before_what_its_hops_found() {
+        let check = |dns, certificate| DomainCheck {
+            records: Vec::new(),
+            dns,
+            resolved: Vec::new(),
+            certificate: None,
+            setup: DomainSetup::of(dns, certificate),
+            shared: false,
+            read_as_address: false,
+        };
+        let issuing = check(DnsState::PointsHere, Some(Health::Progress));
+        for (status, domain, state) in [
+            (
+                HopStatus::Failed,
+                Some(&check(DnsState::Missing, None)),
+                AddressState::NoRecord,
+            ),
+            (
+                HopStatus::Failed,
+                Some(&check(DnsState::PointsHere, Some(Health::Fail))),
+                AddressState::CertificateFailed,
+            ),
+            (
+                HopStatus::Ok,
+                Some(&check(DnsState::Elsewhere, None)),
+                AddressState::Elsewhere,
+            ),
+            (HopStatus::Unknown, Some(&issuing), AddressState::Issuing),
+            // A hop that failed needs someone; a certificate being issued does not.
+            (HopStatus::Failed, Some(&issuing), AddressState::Unreachable),
+            (
+                HopStatus::Unknown,
+                Some(&check(DnsState::Unknown, None)),
+                AddressState::Unknown,
+            ),
+            (HopStatus::Ok, None, AddressState::Reachable),
+        ] {
+            assert_eq!(AddressState::of(status, domain), state);
+        }
     }
 
     #[test]

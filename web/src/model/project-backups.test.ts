@@ -86,7 +86,9 @@ describe("backupRows", () => {
     expect(none).toMatchObject({ standing: "none", offers: ["setUp"] })
     const [done] = rowsOf({ data: data([{ restorableTo: AT }]), disks: [disk("files")] })
     expect(done).toMatchObject({ standing: "restorable", offers: ["restore"] })
-    const [waiting] = rowsOf({ databases: [database("orders", { state: "waiting" })] })
+    const [waiting] = rowsOf({
+      databases: [database("orders", { state: "waiting", health: "progress" })],
+    })
     expect(waiting).toMatchObject({ standing: "waiting", offers: ["now"] })
   })
 })
@@ -135,7 +137,7 @@ describe("withStored", () => {
 })
 
 test("backups failing to one place are one cause, and one alone stays on its row", () => {
-  const failing = { state: "failing", failingSince: AT } as const
+  const failing = { state: "failing", health: "warn", failingSince: AT } as const
   const rows = rowsOf({
     databases: [database("orders", failing), database("users", failing)],
   })
@@ -144,7 +146,7 @@ test("backups failing to one place are one cause, and one alone stays on its row
 })
 
 test("what fails is named once: a database by its standing, a disk by its own schedule", () => {
-  const standing = { state: "failing", failingSince: AT } as const
+  const standing = { state: "failing", health: "warn", failingSince: AT } as const
   const source = data([
     {
       target: { kind: "database", name: "orders", engine: "postgresql" },
@@ -155,7 +157,7 @@ test("what fails is named once: a database by its standing, a disk by its own sc
     {
       target: { kind: "database", name: "users", engine: "postgresql" },
       state: "failing",
-      standing: { state: "off" },
+      standing: { state: "off", health: "warn" },
     },
     { target: { kind: "volume", name: "files" }, state: "failing" },
     { target: { kind: "namespace", name: "shop" }, state: "failing" },

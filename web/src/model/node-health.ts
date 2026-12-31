@@ -2,9 +2,11 @@
 // (`GET /cluster/nodes`: `thresholds`, each node's `issues`).
 import type { Schemas } from "@/api/client"
 import { memoryOf, millicoresOf } from "@/lib/amount"
+import type { Health } from "@/model/service"
 
 type NodeView = Schemas.NodeView
 type DiskUsage = Schemas.DiskUsage
+type Room = "cpu" | "memory" | "disk"
 
 const share = (part: number | undefined, whole: number) =>
   whole > 0 && part !== undefined ? part / whole : undefined
@@ -22,14 +24,24 @@ export function memoryUsed(node: NodeView): number | undefined {
 export const memoryPressure = (node: NodeView) =>
   node.conditions.some((c) => c.type === "MemoryPressure" && c.status === "True")
 
-/** From these shares on, a bar of a node takes the warning colour, then the severe one. */
-export function barLimits(room: "cpu" | "memory" | "disk", fill?: Fill) {
-  if (room === "cpu" || fill?.basis === "reserved") return { warning: 0.8, severe: 0.9 }
-  return { warning: 0.85, severe: room === "memory" ? 0.95 : 0.9 }
+/** From these shares on, a bar of a node takes the warning colour, then the severe one. A
+ * reservation only keeps new pods away, so it is never severe. */
+export function barLimits(
+  thresholds: Schemas.NodeThresholds | undefined,
+  room: Room,
+  basis: Fill["basis"] = "used",
+) {
+  if (!thresholds) return { warning: Infinity, severe: Infinity }
+  if (basis === "reserved") return { warning: thresholds.tight, severe: Infinity }
+  return { warning: thresholds[room].warn, severe: thresholds[room].fail }
 }
 
-export function fillHealth(room: "cpu" | "memory" | "disk", fill: Fill) {
-  const { warning, severe } = barLimits(room, fill)
+export function fillHealth(
+  thresholds: Schemas.NodeThresholds | undefined,
+  room: Room,
+  fill: Fill,
+): Health {
+  const { warning, severe } = barLimits(thresholds, room, fill.basis)
   return fill.share >= severe ? "fail" : fill.share >= warning ? "warn" : "ok"
 }
 
@@ -50,7 +62,7 @@ function fill(basis: Fill["basis"], amount?: number, whole?: number): Fill | und
 
 /** How full a node is; `undefined` when neither its use nor its reservations were read. Memory is
  * over the capacity, because its use counts the system's processes. */
-export function nodeFill(node: NodeView, of: "cpu" | "memory" | "disk"): Fill | undefined {
+export function nodeFill(node: NodeView, of: Room): Fill | undefined {
   if (of === "disk")
     return node.disk
       ? fill("used", node.disk.capacityBytes - node.disk.availableBytes, node.disk.capacityBytes)

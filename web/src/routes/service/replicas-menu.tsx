@@ -303,7 +303,7 @@ function LastRestart({
       <p>
         {stop
           ? t(
-              stop.reason === "OOMKilled" ? "replicas.lastOutOfMemory" : "replicas.lastExit",
+              stop.outOfMemory ? "replicas.lastOutOfMemory" : "replicas.lastExit",
               pod.restarts,
               stop.code,
               ago,

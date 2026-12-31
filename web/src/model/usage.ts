@@ -8,7 +8,7 @@
 // [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
 import { rules } from "@/api/rules"
 import type { Schemas } from "@/api/client"
-import type { Pod, Service } from "@/model/service"
+import { outOfMemory, type Pod, type Service } from "@/model/service"
 import { memoryOf, millicoresOf, parseQuantity } from "@/lib/amount"
 import { listItems, providerState, unreadError, type ProviderState } from "@/lib/status"
 
@@ -111,24 +111,10 @@ export type Note =
   | { kind: "memory-over-request" }
   | { kind: "no-sample" }
 
-/** Whether a container of the pod last stopped `OOMKilled`, over its memory limit, as the kubelet
- * reports it, with when the latest such stop was. A container's last stop is its current run's
- * when that has ended, else its previous run's. */
-export function outOfMemory(pod: Pod): { at?: string } | undefined {
-  let found: { at?: string } | undefined
-  for (const status of pod.containerStatuses ?? []) {
-    const stop = status.terminated ?? status.lastTermination
-    if (stop?.reason !== "OOMKilled") continue
-    const at = stop.finishedAt ?? undefined
-    if (!found || (at && (!found.at || at > found.at))) found = { at }
-  }
-  return found
-}
-
 /** What to say about one pod, worst first. */
 export function notesFor(row: Measured, requests: Amount, limits: Amount): Note[] {
   const notes: Note[] = []
-  const oom = outOfMemory(row.pod)
+  const oom = outOfMemory(row.pod.containerStatuses ?? [])
   if (oom) notes.push({ kind: "oom", ...oom })
   if (row.memory === undefined) {
     notes.push({ kind: "no-sample" })
@@ -289,7 +275,7 @@ export function colours(series: Series[], gone: Set<string>): string[] {
   )
 }
 
-/** A service's live total and whether a replica last stopped `OOMKilled`, for the project's
+/** A service's live total and whether a replica last stopped for its memory, for the project's
  * services table; nothing when no replica was measured. */
 export function serviceUsage(
   service: Service,
@@ -298,7 +284,8 @@ export function serviceUsage(
   if (!hasUsage(service) || !listItems(usage?.pods)) return undefined
   const sum = sumUsage(measured(service, usage))
   if (sum.pods === 0) return undefined
-  return { ...sum, outOfMemory: service.pods.some((pod) => outOfMemory(pod) !== undefined) }
+  const statuses = service.pods.flatMap((pod) => pod.containerStatuses ?? [])
+  return { ...sum, outOfMemory: outOfMemory(statuses) !== undefined }
 }
 
 /** The product behind a store's address (`namespace/service:port`), or its service when the name

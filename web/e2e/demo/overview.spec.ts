@@ -411,6 +411,7 @@ test("an update on its way shows how far it is, until the service runs again", a
     change<Record<string, unknown>>((rollout) => {
       Object.assign(rollout, {
         status: "progressing",
+        news: "underWay",
         message: {
           key: "rollout.progressing",
           params: { name: "web", desired: "2", updated: "1" },

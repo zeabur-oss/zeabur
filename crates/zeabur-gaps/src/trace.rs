@@ -49,9 +49,10 @@ use zeabur_graph::Snapshot;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness};
 use zeabur_model::{
-    AddressKind, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord,
-    DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
-    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address, tls_entry,
+    AddressKind, AddressState, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity,
+    DnsRecord, DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep,
+    HttpRouteExt, Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
+    tls_entry,
 };
 
 use crate::diagnose::fault::{fault, remedy, variant};
@@ -538,7 +539,44 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
             hops,
         ));
     }
+    conclude(&mut out, service);
     out
+}
+
+/// Says how each of `traces` stands. Of several ways of one domain through one route, the one with
+/// a problem comes first, since it speaks for the domain.
+fn conclude(traces: &mut [RouteTrace], service: &Service) {
+    for trace in traces.iter_mut() {
+        trace.state = state(trace, service);
+        trace.health = trace.state.health();
+        trace.problem = problem(trace, service);
+    }
+    let ways: Vec<_> = traces
+        .iter()
+        .map(|t| (t.address.clone(), t.via.clone()))
+        .collect();
+    traces.sort_by_key(|t| {
+        let way = ways.iter().position(|w| w.0 == t.address && w.1 == t.via);
+        let severity = t.problem.as_ref().map(|p| p.severity);
+        (way, severity.is_none(), severity, t.status == HopStatus::Ok)
+    });
+}
+
+/// How `trace` stands. While no replica is ready, that is what to say, unless a hop before it
+/// failed.
+fn state(trace: &RouteTrace, service: &Service) -> AddressState {
+    let replicas = service.workload.replicas;
+    match trace.first_failure().map(|hop| hop.step) {
+        Some(HopStep::Ready) if !service.diagnoses.is_empty() => AddressState::WaitsForService,
+        Some(HopStep::Ready) if replicas.is_some_and(|r| r.desired == 0) => AddressState::Stopped,
+        Some(HopStep::Ready) | None if none_ready(service) => AddressState::NoReplica,
+        _ => AddressState::of(trace.status, trace.domain.as_ref()),
+    }
+}
+
+fn none_ready(service: &Service) -> bool {
+    let replicas = service.workload.replicas;
+    replicas.is_some_and(|r| r.desired > 0 && r.ready <= 0)
 }
 
 fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Hop>) -> RouteTrace {
@@ -555,6 +593,9 @@ fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Ho
         via,
         hops,
         status,
+        state: AddressState::Unknown,
+        health: Health::Idle,
+        problem: None,
         domain: None,
     }
 }
@@ -1161,29 +1202,30 @@ fn ready(service: &Service) -> Hop {
     base(HopStatus::Failed, "noneReady").expected("1")
 }
 
-/// What keeps the addresses of `service` from working, worst first: the first failed hop of each
-/// trace, else its domain's DNS. A hop that could not be checked is never one.
+/// What keeps `trace` from working: its first failed hop, else its domain's DNS. A hop that could
+/// not be checked is never one.
+fn problem(trace: &RouteTrace, service: &Service) -> Option<Diagnosis> {
+    trace.first_failure().map_or_else(
+        || domain_problem(trace, service),
+        |hop| failed_hop(trace, hop, service),
+    )
+}
+
+/// What keeps the addresses of `service` from working, worst first.
 ///
 /// Each problem is told once. One the service's own diagnoses already tell is left out, and so is
 /// an address that only waits for a ready replica: why none is ready is told of the service.
 #[must_use]
 pub fn diagnoses(traces: &[RouteTrace], service: &Service) -> Vec<Diagnosis> {
     let mut out: Vec<Diagnosis> = Vec::new();
-    for trace in traces {
-        let found = trace.first_failure().map_or_else(
-            || domain_problem(trace, service),
-            |hop| failed_hop(trace, hop, service),
-        );
-        let Some(found) = found else {
-            continue;
-        };
+    for found in traces.iter().filter_map(|t| t.problem.as_ref()) {
         if !service
             .diagnoses
             .iter()
             .chain(&out)
-            .any(|told| same_problem(told, &found))
+            .any(|told| same_problem(told, found))
         {
-            out.push(found);
+            out.push(found.clone());
         }
     }
     out.sort_by_key(|d| d.severity);
@@ -1246,11 +1288,7 @@ fn unreachable_by(step: HopStep, sub: &str) -> Option<&'static str> {
 /// front also does. With no replica ready nothing would answer there, so it is not told yet.
 fn domain_problem(trace: &RouteTrace, service: &Service) -> Option<Diagnosis> {
     let domain = trace.domain.as_ref()?;
-    if service
-        .workload
-        .replicas
-        .is_some_and(|r| r.desired > 0 && r.ready <= 0)
-    {
+    if none_ready(service) {
         return None;
     }
     let (severity, variant) = match (domain.dns, domain.setup) {
@@ -1277,6 +1315,7 @@ fn domain_problem(trace: &RouteTrace, service: &Service) -> Option<Diagnosis> {
     };
     let mut found = address_problem(DiagnosisKind::Domain, severity, sentence);
     found.evidence = vec![trace.via.clone().into()];
+    found.browser_check = Some(trace.address.clone());
     Some(found)
 }
 
@@ -1307,6 +1346,7 @@ fn address_problem(
         last_seen_at: None,
         caused_by: None,
         port_fix: None,
+        browser_check: None,
         cause_unknown: false,
     }
 }
