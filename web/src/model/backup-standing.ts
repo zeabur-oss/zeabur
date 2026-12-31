@@ -1,6 +1,7 @@
 // How a database's backups stand, in words, from what the server concluded.
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
+import { fails } from "@/model/backup-state"
 import { backsUp, lastRun, type Database } from "@/model/databases"
 import type { Health } from "@/model/service"
 
@@ -54,15 +55,15 @@ export const backupStanding = (
 export const isStalled = (database: Database, run: Schemas.BackupRun) =>
   (database.backups.standing.stalled ?? []).includes(run.name)
 
-/** A schedule warning takes precedence over the newest run. */
+/** What the newest run alone does not say, such as a failing log archive, is said by the standing. */
 export function backupTrouble(database: Database) {
   if (!backsUp(database.engine)) return undefined
-  const { state, missedSchedule } = database.backups.standing
-  if (missedSchedule || state === "unknown") return { as: "standing" } as const
-  const run = lastRun(database)
-  if (!run?.startedAt) return undefined
-  if (isStalled(database, run)) return { as: "unfinished", at: run.startedAt } as const
-  return run.outcome === "failed"
-    ? ({ as: "failed", at: run.finishedAt ?? run.startedAt } as const)
-    : undefined
+  const { standing } = database.backups
+  const run = standing.missedSchedule ? undefined : lastRun(database)
+  if (standing.state !== "unknown" && run?.startedAt) {
+    if (isStalled(database, run)) return { as: "unfinished", at: run.startedAt } as const
+    if (run.outcome === "failed")
+      return { as: "failed", at: run.finishedAt ?? run.startedAt } as const
+  }
+  return standing.state === "unknown" || fails(standing) ? ({ as: "standing" } as const) : undefined
 }

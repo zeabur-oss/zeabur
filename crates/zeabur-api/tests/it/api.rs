@@ -1036,7 +1036,12 @@ mod tests {
             [&json!("k8up"), &json!("velero"), &json!("cloudnative-pg")]
         );
         assert_eq!(backups["errors"][0]["details"]["kind"], "schedules");
-        assert_eq!(backups.get("cluster"), None);
+        assert_eq!(whole(&backups)["state"], "unknown");
+    }
+
+    /// The row of the whole project.
+    fn whole(backups: &Value) -> &Value {
+        backups["coverage"].as_array().unwrap().last().unwrap()
     }
 
     #[tokio::test]
@@ -1052,7 +1057,7 @@ mod tests {
             .unwrap()
         };
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(coverage["cluster"], json!({"type": "noVelero"}));
+        assert_eq!(whole(&coverage)["state"], "unscheduled");
 
         cluster.update(|s| {
             for (resource, kind) in [("schedules", "Schedule"), ("backups", "Backup")] {
@@ -1067,7 +1072,7 @@ mod tests {
             crate::velero::run_velero(s, "velero");
         });
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(coverage["cluster"], json!({"type": "notCovered"}));
+        assert_eq!(whole(&coverage)["state"], "unscheduled");
 
         cluster.update(|s| {
             s.dynamic.push(velero(
@@ -1078,7 +1083,7 @@ mod tests {
             ));
         });
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(coverage["cluster"], json!({"type": "waiting"}));
+        assert_eq!(whole(&coverage)["state"], "waiting");
 
         cluster.update(|s| {
             s.dynamic.push(velero(
@@ -1089,10 +1094,8 @@ mod tests {
             ));
         });
         let coverage = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(
-            coverage["cluster"],
-            json!({"type": "last", "at": "2026-10-23T03:10:00Z", "outcome": "succeeded"})
-        );
+        assert_eq!(whole(&coverage)["state"], "ok");
+        assert_eq!(whole(&coverage)["restorableTo"], "2026-10-23T03:10:00Z");
     }
 
     /// A claim of a StatefulSet a `MariaDB` controls and a claim a CloudNativePG `Cluster`
@@ -1153,11 +1156,13 @@ mod tests {
             );
         });
 
+        let rows = |backups: &Value| -> Vec<String> {
+            let coverage = backups["coverage"].as_array().unwrap();
+            let name = |c: &Value| c["target"]["name"].as_str().unwrap().to_owned();
+            coverage.iter().map(name).collect()
+        };
         let backups = get(&cluster, "/api/v1/projects/shop/backups").await;
-        assert_eq!(
-            backups["unscheduled"],
-            json!([{"kind": "volume", "name": "uploads"}, {"kind": "database", "name": "pg", "engine": "postgresql"}])
-        );
+        assert_eq!(rows(&backups), ["uploads", "pg", "shop"]);
         let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
         let subjects = |rule: &str| -> Vec<&str> {
             gaps["items"]
@@ -1177,10 +1182,8 @@ mod tests {
         });
         let refused = get(&cluster, "/api/v1/projects/shop/backups").await;
         assert_eq!(
-            refused["unscheduled"],
-            json!([{"kind": "volume", "name": "storage-mariadb-0"},
-                   {"kind": "volume", "name": "uploads"},
-                   {"kind": "database", "name": "pg", "engine": "postgresql"}])
+            rows(&refused),
+            ["storage-mariadb-0", "uploads", "pg", "shop"]
         );
         assert_eq!(refused["errors"][0]["details"]["kind"], "statefulsets");
     }

@@ -22,7 +22,8 @@ use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_modules::backups::{Coverage, CoverageState, Outcome, Target, TargetKind};
+use zeabur_modules::backups::{Coverage, Outcome, Target, TargetKind};
+use zeabur_modules::database_standing::BackupState;
 use zeabur_modules::velero;
 use zeabur_modules::velero::cluster::BackupView;
 use zeabur_modules::velero::holds::Holds;
@@ -107,7 +108,7 @@ pub struct ProjectData {
     /// What it is.
     pub target: Target,
     /// How its backups stand.
-    pub state: CoverageState,
+    pub state: BackupState,
     /// A provider reported a successful backup of this target.
     pub backed_up: bool,
 }
@@ -116,9 +117,14 @@ pub struct ProjectData {
 fn needing_a_look(coverage: Vec<Coverage>) -> Vec<Coverage> {
     let mut targets: Vec<Coverage> = coverage
         .into_iter()
-        .filter(|c| matches!(c.state, CoverageState::Failing | CoverageState::Unknown))
+        .filter(|c| {
+            matches!(
+                c.state,
+                BackupState::Failing | BackupState::Stalled | BackupState::Unknown
+            )
+        })
         .collect();
-    targets.sort_by_key(|c| c.state != CoverageState::Failing);
+    targets.sort_by_key(|c| c.state == BackupState::Unknown);
     targets
 }
 

@@ -51,24 +51,21 @@ const toolsOf = (coverage: Coverage) => [
 /** A target's newest backup that reads. */
 export const lastOf = (coverage: Coverage) => coverage.points.find((r) => !r.error)
 
-/** A target's state as the server worked it out, with when its last finished backup ended. */
+/** A target's state as the server worked it out, with since when it fails, else when its last
+ * finished backup ended. */
 export function CoverageState({ coverage }: { coverage: Coverage }) {
   const t = useT()
   const badge = stateBadge(t, coverage)
   if (!badge.pill)
     return <span className="shrink-0 type-meta text-muted-foreground">{badge.label}</span>
   const finished = finishedOf(coverage)
+  const at = coverage.standing?.failingSince ?? finished?.finishedAt ?? finished?.startedAt
   return (
     <span className="flex shrink-0 items-center gap-2">
       <StatusPill health={badge.health} size="sm" dot={badge.dot}>
         {badge.label}
       </StatusPill>
-      {finished ? (
-        <Ago
-          iso={finished.finishedAt ?? finished.startedAt}
-          className="type-meta text-muted-foreground"
-        />
-      ) : null}
+      {at ? <Ago iso={at} className="type-meta text-muted-foreground" /> : null}
     </span>
   )
 }

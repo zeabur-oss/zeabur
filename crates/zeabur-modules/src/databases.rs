@@ -39,9 +39,7 @@ use zeabur_model::readiness::{self, Condition, Readiness, Reason};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 use zeabur_plan::ResourceRef;
 
-use crate::backups::{
-    Findings, Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, Unread,
-};
+use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetKind};
 use crate::changes::{Edit, NoChange, edit_spec};
 use crate::database_backups::BackupChanges;
 use crate::database_restore::Restore;
@@ -1094,32 +1092,6 @@ impl Database {
             kind: TargetKind::Database,
             name: self.name.clone(),
             engine: Some(self.engine),
-        }
-    }
-
-    /// Its schedules and backups, as the project's backups read them. A database that does not
-    /// read, whose backup fields do not, or whose backup objects the person may not read
-    /// (`refused`), comes with that failure as an unread input, so its state is unknown and not
-    /// a guess from what is left.
-    #[must_use]
-    pub fn backup_findings(&self, refused: Option<&Status>) -> Findings {
-        let why = self
-            .unread()
-            .or(refused)
-            .into_iter()
-            .chain(&self.backups.errors);
-        Findings {
-            schedules: self.backups.schedules.clone(),
-            runs: self.backups.runs.clone(),
-            restorable: Vec::new(),
-            unclear: Vec::new(),
-            unread: why
-                .map(|error| Unread {
-                    provider: self.provider.clone(),
-                    targets: vec![self.backup_target()],
-                    error: error.clone(),
-                })
-                .collect(),
         }
     }
 }

@@ -6,6 +6,19 @@ metadata:
 spec:
   instances: 1
   storage: {size: 1Gi}
+  plugins:
+  - name: barman-cloud.cloudnative-pg.io
+    isWALArchiver: true
+    parameters: {barmanObjectName: pg-backups}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pg-backups
+  namespace: shop
+spec:
+  configuration:
+    destinationPath: s3://backups/pg
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster

@@ -22,7 +22,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
-use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Target, Unread};
+use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Unread};
 use zeabur_modules::databases::Database;
 use zeabur_modules::{Module, Reading};
 
@@ -78,79 +78,15 @@ pub struct ProjectBackups {
     /// One row per claim, then per database, then the namespace. A database's claims have no
     /// row of their own: they are backed up with the database.
     pub coverage: Vec<Coverage>,
-    /// Volumes and databases without a known active schedule.
-    pub unscheduled: Vec<Target>,
     /// Every schedule that covers something of the project.
     pub schedules: Vec<Schedule>,
     /// The providers this build has.
     pub providers: Vec<BackupProvider>,
-    /// What the cluster's Velero backups do for the project; absent when Velero could not be
-    /// read, or its backups do not say whether they hold the project.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cluster: Option<ClusterCoverage>,
     /// The S3 destination each Secret's keys were copied from, by the Secret's name; empty
     /// where the person may not list Secrets.
     pub keys_from: BTreeMap<String, String>,
     /// What could not be read.
     pub errors: Vec<Status>,
-}
-
-/// What the cluster's Velero backups do for one project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum ClusterCoverage {
-    /// Velero is not installed.
-    NoVelero,
-    /// No active Velero schedule covers the project.
-    NotCovered,
-    /// A schedule covers it, and no backup of it has run yet.
-    Waiting,
-    /// The newest Velero backup of the project.
-    Last {
-        /// When it finished, else when it started.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        at: Option<Timestamp>,
-        /// How it went.
-        outcome: backups::Outcome,
-    },
-}
-
-/// What Velero does for the project, from its namespace's coverage row.
-fn cluster_coverage(
-    providers: &[BackupProvider],
-    coverage: &[Coverage],
-) -> Option<ClusterCoverage> {
-    let velero = providers
-        .iter()
-        .find(|p| p.module == zeabur_modules::velero::MODULE.id)?;
-    match &velero.error {
-        Some(error) if error.is_not_found() => return Some(ClusterCoverage::NoVelero),
-        Some(_) => return None,
-        None => {}
-    }
-    let row = coverage
-        .iter()
-        .find(|c| c.target.kind == backups::TargetKind::Namespace);
-    if let Some(run) = row
-        .and_then(Coverage::last)
-        .filter(|r| r.provider == zeabur_modules::velero::MODULE.id)
-    {
-        return Some(ClusterCoverage::Last {
-            at: run.finished_at.or(run.started_at),
-            outcome: run.outcome,
-        });
-    }
-    if row.is_some_and(|r| !r.errors.is_empty()) {
-        return None;
-    }
-    let prefix = format!("{}:", zeabur_modules::velero::MODULE.id);
-    Some(
-        if row.is_some_and(|r| r.scheduled_by.iter().any(|s| s.starts_with(&prefix))) {
-            ClusterCoverage::Waiting
-        } else {
-            ClusterCoverage::NotCovered
-        },
-    )
 }
 
 /// Reads `resources` of one module; the objects of each, or why one could not be read.
@@ -344,17 +280,12 @@ async fn gather(
     g.databases = found.items;
     databases::add_standings(&mut g.databases, &found.operators, now);
     for operator in found.operators {
-        let refused = operator.backups_error.filter(Status::is_refusal);
-        g.findings.extend(
-            g.databases
-                .iter()
-                .filter(|d| d.provider == operator.module)
-                .map(|d| d.backup_findings(refused.as_ref())),
-        );
         if operator.module == zeabur_modules::cloudnative_pg::MODULE.id {
             g.providers.push(BackupProvider {
                 module: operator.module,
-                error: operator.error.or(refused),
+                error: operator
+                    .error
+                    .or(operator.backups_error.filter(Status::is_refusal)),
                 component: operator.component,
             });
         }
@@ -482,22 +413,16 @@ pub(crate) async fn read_with_velero(
         .await
         .map_err(failed)?;
 
-    let mut targets: Vec<Target> = databases.iter().map(Database::backup_target).collect();
-    targets.sort();
-    let targets = backups::targets(&project, &volumes, &targets);
-    let mut coverage = backups::coverage(now, &targets, &findings);
-    for database in databases {
-        let target = database.backup_target();
-        if let Some(row) = coverage.iter_mut().find(|c| c.target == target) {
-            row.standing = Some(database.backups.standing);
-            row.store = database.backups.store;
-        }
-    }
-    let unscheduled = backups::unscheduled(&coverage)
-        .into_iter()
-        .map(|c| c.target.clone())
+    let mut schedules: Vec<Schedule> = findings
+        .iter()
+        .map(|f| &f.schedules)
+        .chain(databases.iter().map(|d| &d.backups.schedules))
+        .flatten()
+        .cloned()
         .collect();
-    let mut schedules: Vec<Schedule> = findings.iter().flat_map(|f| f.schedules.clone()).collect();
+    let mut coverage = backups::coverage(&backups::targets(&project, &volumes), &findings);
+    coverage.extend(databases.into_iter().map(Coverage::from));
+    coverage.sort_by(|a, b| a.target.cmp(&b.target));
     schedules.sort_by(|a, b| (&a.provider, &a.name).cmp(&(&b.provider, &b.name)));
     // A schedule that names no database is read once for each.
     schedules.dedup();
@@ -514,9 +439,7 @@ pub(crate) async fn read_with_velero(
         .filter_map(|meta| Some((meta.name.clone()?, s3_destinations::copied_from(meta)?)))
         .collect();
     Ok(ProjectBackups {
-        cluster: cluster_coverage(&providers, &coverage),
         coverage,
-        unscheduled,
         schedules,
         providers,
         keys_from,

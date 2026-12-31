@@ -3624,6 +3624,7 @@ export const zhCN: Messages = {
   "backups.namespace": "项目内的所有对象",
   "backups.unscheduled": "没有定时备份",
   "backups.none": "没有备份",
+  "backups.off": "备份已关闭",
   "backups.unreadable": (names) => `无法读取${latinStart(names)}${names}。打开对象查看详情。`,
   "backups.noRun": "尚未备份",
   "backups.seeComponents": "打开组件",

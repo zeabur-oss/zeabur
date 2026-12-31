@@ -120,7 +120,6 @@ describe("the last backup a deletion speaks of", () => {
             ...own,
           },
         ],
-        unscheduled: [],
         schedules: [],
         providers: [],
         keysFrom: {},

@@ -2,7 +2,7 @@
   {
     "points": [],
     "scheduledBy": [],
-    "state": "unscheduled",
+    "state": "off",
     "target": {
       "kind": "database",
       "name": "analytics-pg"

@@ -100,6 +100,38 @@ test("a stored backup of a disk no service uses restores into a new disk", async
   await expect(main(page).getByRole("row", { name })).toContainText("No Pod using it")
 })
 
+test("the whole project offers a restore only when a backup of it can be restored", async ({
+  page,
+}) => {
+  let restorableTo: string | undefined
+  await page.route(/\/api\/v1\/projects\/shop\/backups$/, async (route) => {
+    const response = await route.fetch()
+    const read = (await response.json()) as Schemas.ProjectBackups
+    const failed: Schemas.BackupRun = {
+      name: "daily-2",
+      provider: "velero",
+      targets: [{ kind: "namespace", name: "shop" }],
+      outcome: "failed",
+      startedAt: "2026-10-26T02:00:00Z",
+    }
+    const coverage = read.coverage.map((c) =>
+      c.target.kind === "namespace"
+        ? { ...c, state: "failing", points: [failed], restorableTo }
+        : c,
+    )
+    await route.fulfill({ response, json: { ...read, coverage } })
+  })
+  await page.goto("/projects/shop/data?tab=backups")
+  await expect(main(page)).toContainText("The last project backup failed")
+  await expect(main(page).getByRole("link", { name: "Open cluster backups" })).toBeVisible()
+  await expect(main(page).getByRole("link", { name: "Restore project" })).toHaveCount(0)
+
+  restorableTo = "2026-10-25T02:00:00Z"
+  await page.reload()
+  await expect(main(page).getByRole("link", { name: "Restore project" })).toBeVisible()
+  await expect(main(page)).toContainText("The last project backup failed")
+})
+
 test("backups that could not be read do not read as no backup", async ({ page }) => {
   await page.route(/\/api\/v1\/projects\/shop\/backups$/, async (route) => {
     await route.fulfill({

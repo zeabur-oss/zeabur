@@ -20,8 +20,8 @@ use zeabur_model::{
     Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
-use crate::database_standing::{Standing, Timing, timing};
-use crate::databases::Store;
+use crate::database_standing::{BackupState, Standing};
+use crate::databases::{Database, Store};
 use crate::merge_patch::Json;
 
 /// What a backup covers.
@@ -289,35 +289,16 @@ impl Unread {
     }
 }
 
-/// Whether `provider` can back up `target`: K8up a claim, Velero a claim or the namespace, and a
-/// database operator a database of its engine.
-#[must_use]
-pub fn may_cover(provider: &str, target: &Target) -> bool {
+/// Whether `provider` can back up `target`: K8up a claim, Velero a claim or the namespace. The
+/// backups of a database are judged by [`crate::database_standing::standing`] alone.
+fn may_cover(provider: &str, target: &Target) -> bool {
     match target.kind {
         TargetKind::Volume => {
             provider == crate::k8up::MODULE.id || provider == crate::velero::MODULE.id
         }
         TargetKind::Namespace => provider == crate::velero::MODULE.id,
-        TargetKind::Database => of_engine(provider, target),
+        TargetKind::Database => false,
     }
-}
-
-/// How a target's backups stand, worked out once so every screen shows the same answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = BackupState)]
-pub enum CoverageState {
-    /// The newest finished backup succeeded, and a schedule covers it.
-    Ok,
-    /// The newest finished backup failed or partly failed, or a database schedule missed its runs.
-    Failing,
-    /// A schedule covers it, and no backup of it has finished yet.
-    Waiting,
-    /// No active schedule covers it.
-    Unscheduled,
-    /// A schedule or backup that names it does not read as its kind, or the provider's object
-    /// says nothing Zeabur can read.
-    Unknown,
 }
 
 /// One target's coverage across providers.
@@ -327,8 +308,8 @@ pub enum CoverageState {
 pub struct Coverage {
     /// The target.
     pub target: Target,
-    /// How its backups stand.
-    pub state: CoverageState,
+    /// How its backups stand. A database's is the state in `standing`.
+    pub state: BackupState,
     /// How a database's backups stand, as `backups.standing` of
     /// `GET /projects/{project}/databases`. Absent for a claim and the namespace.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -363,40 +344,59 @@ pub struct Coverage {
 /// How many readable backups a target lists.
 pub const POINTS: usize = 10;
 
-impl Coverage {
-    /// Its newest finished or running backup that reads.
-    #[must_use]
-    pub fn last(&self) -> Option<&Run> {
-        self.points.iter().find(|r| r.error.is_none())
+/// The row of a database, from its standing.
+impl From<Database> for Coverage {
+    fn from(database: Database) -> Self {
+        let target = database.backup_target();
+        let backups = database.backups;
+        let mut points = backups.runs;
+        let backed_up = backed_up(&points);
+        newest(&mut points, POINTS);
+        Self {
+            target,
+            state: backups.standing.state,
+            scheduled_by: scheduled_by(&backups.schedules),
+            restorable_to: None,
+            points,
+            backed_up,
+            project_copy: None,
+            errors: backups.standing.errors.clone(),
+            standing: Some(backups.standing),
+            store: backups.store,
+        }
     }
 }
 
-/// How a target stands: an unreadable object first, as it may hide a later failure; then a
-/// failed newest finished backup, which matters whether or not a schedule still covers it; then
-/// no schedule; then the newest finished backup.
-fn state(
-    scheduled: bool,
-    points: &[Run],
-    unreadable: bool,
-    timing: Option<Timing<'_>>,
-) -> CoverageState {
+fn scheduled_by<'a>(schedules: impl IntoIterator<Item = &'a Schedule>) -> Vec<String> {
+    schedules
+        .into_iter()
+        .filter(|s| !s.paused && s.error.is_none())
+        .map(|s| format!("{}:{}", s.provider, s.name))
+        .collect()
+}
+
+fn backed_up(runs: &[Run]) -> bool {
+    runs.iter()
+        .any(|run| run.error.is_none() && run.outcome == Outcome::Succeeded)
+}
+
+/// How a claim or the namespace stands: an unreadable object first, as it may hide a later failure;
+/// then a failed newest finished backup, which matters whether or not a schedule still covers it;
+/// then no schedule; then the newest finished backup.
+fn state(scheduled: bool, points: &[Run], unreadable: bool) -> BackupState {
     if unreadable {
-        return CoverageState::Unknown;
-    }
-    if matches!(timing, Some(Timing::Missed(..))) {
-        return CoverageState::Failing;
+        return BackupState::Unknown;
     }
     let finished = points
         .iter()
         .filter(|r| r.error.is_none() && r.outcome != Outcome::Running)
         .max_by(|a, b| a.time().cmp(&b.time()).then_with(|| b.name.cmp(&a.name)));
     match finished.map(|r| r.outcome) {
-        Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
-        _ if !scheduled => CoverageState::Unscheduled,
-        Some(Outcome::Succeeded) if timing == Some(Timing::Unknown) => CoverageState::Unknown,
-        Some(Outcome::Succeeded) => CoverageState::Ok,
-        Some(Outcome::Unknown) => CoverageState::Unknown,
-        Some(Outcome::Running) | None => CoverageState::Waiting,
+        Some(Outcome::Failed | Outcome::PartiallyFailed) => BackupState::Failing,
+        _ if !scheduled => BackupState::Unscheduled,
+        Some(Outcome::Succeeded) => BackupState::Ok,
+        Some(Outcome::Unknown) => BackupState::Unknown,
+        Some(Outcome::Running) | None => BackupState::Waiting,
     }
 }
 
@@ -434,22 +434,16 @@ fn restorable_to(
     }
 }
 
-/// A project's targets in their documented order: its claims, its databases, then its
-/// namespace.
+/// The targets of a project that [`coverage`] judges: its claims, then its namespace.
 #[must_use]
-pub fn targets(namespace: &str, volumes: &[String], databases: &[Target]) -> Vec<Target> {
-    let mut claims: Vec<Target> = volumes
+pub fn targets(namespace: &str, volumes: &[String]) -> Vec<Target> {
+    volumes
         .iter()
         .map(|name| Target {
             kind: TargetKind::Volume,
             name: name.clone(),
             engine: None,
         })
-        .collect();
-    claims.sort();
-    claims
-        .into_iter()
-        .chain(databases.iter().cloned())
         .chain([Target {
             kind: TargetKind::Namespace,
             name: namespace.to_owned(),
@@ -458,34 +452,20 @@ pub fn targets(namespace: &str, volumes: &[String], databases: &[Target]) -> Vec
         .collect()
 }
 
-/// Whether `target` is a database of the engine `provider` runs, for an object of that provider
-/// that does not say which database it is of.
-fn of_engine(provider: &str, target: &Target) -> bool {
-    target.kind == TargetKind::Database
-        && crate::databases::PROVIDERS
-            .iter()
-            .any(|p| p.module.id == provider && Some(p.engine) == target.engine)
-}
-
-/// Combines the providers' findings into one coverage row per target, in the order given.
+/// Combines the providers' findings into one coverage row per claim and for the namespace, in the
+/// order given. A database's row is made from the [`Database`].
 #[must_use]
-pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
+pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
     let project = project_point(findings);
     targets
         .iter()
         .map(|target| {
-            let active = findings
-                .iter()
-                .flat_map(|f| &f.schedules)
-                .filter(|s| !s.paused && s.error.is_none() && s.targets.contains(target));
-            let timing = if target.kind == TargetKind::Database {
-                active.clone().map(|s| timing(s, now)).min()
-            } else {
-                None
-            };
-            let scheduled_by = active
-                .map(|s| format!("{}:{}", s.provider, s.name))
-                .collect::<Vec<_>>();
+            let scheduled_by = scheduled_by(
+                findings
+                    .iter()
+                    .flat_map(|f| &f.schedules)
+                    .filter(|s| s.targets.contains(target)),
+            );
             let mut points: Vec<Run> = findings
                 .iter()
                 .flat_map(|f| &f.runs)
@@ -498,20 +478,12 @@ pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Ve
                     let schedules = f
                         .schedules
                         .iter()
-                        .filter(|s| {
-                            s.error.is_some()
-                                && (s.targets.contains(target)
-                                    || s.targets.is_empty() && of_engine(&s.provider, target))
-                        })
+                        .filter(|s| s.targets.contains(target))
                         .filter_map(|s| s.error.clone());
                     let runs = f
                         .runs
                         .iter()
-                        .filter(|r| {
-                            r.error.is_some()
-                                && (r.targets.contains(target)
-                                    || r.targets.is_empty() && of_engine(&r.provider, target))
-                        })
+                        .filter(|r| r.targets.contains(target))
                         .filter_map(|r| r.error.clone());
                     let unread = f
                         .unread
@@ -525,23 +497,16 @@ pub fn coverage(now: Timestamp, targets: &[Target], findings: &[Findings]) -> Ve
                         .map(|u| u.error.clone());
                     schedules.chain(runs).chain(unread).chain(unclear)
                 })
-                // An object that names no database is read once for each.
+                // Two findings may name the same object.
                 .fold(Vec::new(), |mut errors, error| {
                     if !errors.contains(&error) {
                         errors.push(error);
                     }
                     errors
                 });
-            let state = state(
-                !scheduled_by.is_empty(),
-                &points,
-                !errors.is_empty(),
-                timing,
-            );
+            let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());
             let restorable_to = restorable_to(target, findings, project);
-            let backed_up = points
-                .iter()
-                .any(|run| run.error.is_none() && run.outcome == Outcome::Succeeded);
+            let backed_up = backed_up(&points);
             newest(&mut points, POINTS);
             Coverage {
                 target: target.clone(),
@@ -844,9 +809,8 @@ mod tests {
         }
     }
 
-    fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> CoverageState {
+    fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> BackupState {
         coverage(
-            Timestamp::UNIX_EPOCH,
             std::slice::from_ref(target),
             &[Findings {
                 schedules,
@@ -868,7 +832,7 @@ mod tests {
                 runs: vec![ok.clone()],
                 ..Findings::default()
             };
-            coverage(Timestamp::UNIX_EPOCH, std::slice::from_ref(&data), &[found])[0].restorable_to
+            coverage(std::slice::from_ref(&data), &[found])[0].restorable_to
         };
         assert_eq!(restorable(Vec::new()), None);
         let at = Timestamp::UNIX_EPOCH;
@@ -884,7 +848,7 @@ mod tests {
         ];
         assert_eq!(
             state_of(&data, vec![scheduled(&data)], runs),
-            CoverageState::Failing
+            BackupState::Failing
         );
     }
 
@@ -895,14 +859,11 @@ mod tests {
             run_of(&data, "done", Outcome::Succeeded, 1),
             run_of(&data, "now", Outcome::Running, 2),
         ];
-        assert_eq!(
-            state_of(&data, vec![scheduled(&data)], ok),
-            CoverageState::Ok
-        );
+        assert_eq!(state_of(&data, vec![scheduled(&data)], ok), BackupState::Ok);
         let first = vec![run_of(&data, "now", Outcome::Running, 2)];
         assert_eq!(
             state_of(&data, vec![scheduled(&data)], first),
-            CoverageState::Waiting
+            BackupState::Waiting
         );
     }
 
@@ -910,10 +871,7 @@ mod tests {
     fn an_old_success_without_a_schedule_is_unscheduled() {
         let data = volume("data");
         let runs = vec![run_of(&data, "old", Outcome::Succeeded, 1)];
-        assert_eq!(
-            state_of(&data, Vec::new(), runs),
-            CoverageState::Unscheduled
-        );
+        assert_eq!(state_of(&data, Vec::new(), runs), BackupState::Unscheduled);
     }
 
     #[test]
@@ -924,7 +882,7 @@ mod tests {
             ..scheduled(&data)
         };
         let runs = vec![run_of(&data, "new", Outcome::Failed, 2)];
-        assert_eq!(state_of(&data, vec![broken], runs), CoverageState::Unknown);
+        assert_eq!(state_of(&data, vec![broken], runs), BackupState::Unknown);
     }
 
     #[test]
@@ -933,7 +891,6 @@ mod tests {
         let mut odd = run_of(&data, "odd", Outcome::Unknown, 1);
         odd.error = Some(bad("odd"));
         let covered = coverage(
-            Timestamp::UNIX_EPOCH,
             std::slice::from_ref(&data),
             &[Findings {
                 schedules: Vec::new(),
@@ -942,7 +899,7 @@ mod tests {
             }],
         );
         assert_eq!(covered[0].points, vec![odd]);
-        assert_eq!(covered[0].state, CoverageState::Unknown);
+        assert_eq!(covered[0].state, BackupState::Unknown);
     }
 
     #[test]
@@ -952,7 +909,7 @@ mod tests {
             .map(|day| run_of(&data, &format!("run-{day}"), Outcome::Running, day))
             .collect();
         runs.push(run_of(&data, "failed", Outcome::Failed, 1));
-        assert_eq!(state_of(&data, Vec::new(), runs), CoverageState::Failing);
+        assert_eq!(state_of(&data, Vec::new(), runs), BackupState::Failing);
     }
 
     #[test]
@@ -970,7 +927,6 @@ mod tests {
             run_of(&namespace, "velero-1", Outcome::Succeeded, 3),
         ];
         let found = coverage(
-            Timestamp::UNIX_EPOCH,
             &[data.clone(), logs, namespace],
             &[Findings {
                 schedules: vec![scheduled(&data)],
@@ -980,7 +936,7 @@ mod tests {
         );
         let names: Vec<&str> = found[0].points.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["data-1"]);
-        assert_eq!(found[0].state, CoverageState::Ok);
+        assert_eq!(found[0].state, BackupState::Ok);
     }
 
     #[test]
@@ -990,11 +946,6 @@ mod tests {
             kind: TargetKind::Namespace,
             name: "shop".to_owned(),
             engine: None,
-        };
-        let database = Target {
-            kind: TargetKind::Database,
-            name: "orders".to_owned(),
-            engine: Some(crate::databases::Engine::Postgresql),
         };
         let refusal = Status::forbidden("k8up.io", "schedules", "schedules is forbidden");
         let velero = Findings {
@@ -1009,53 +960,21 @@ mod tests {
             unread: vec![Unread::of(crate::k8up::MODULE.id, refusal.clone())],
             ..Findings::default()
         };
-        let rows = coverage(
-            Timestamp::UNIX_EPOCH,
-            &[data, namespace, database],
-            &[velero, k8up],
-        );
+        let rows = coverage(&[data, namespace], &[velero, k8up]);
         let states: Vec<_> = rows.iter().map(|c| (c.state, c.errors.clone())).collect();
         assert_eq!(
             states,
             [
-                (CoverageState::Unknown, vec![refusal]),
-                (CoverageState::Ok, Vec::new()),
-                (CoverageState::Unscheduled, Vec::new()),
+                (BackupState::Unknown, vec![refusal]),
+                (BackupState::Ok, Vec::new()),
             ]
         );
-        assert_eq!(unscheduled(&rows).len(), 1);
-    }
-
-    #[test]
-    fn an_unreadable_object_with_no_database_is_unknown_only_for_its_own_engine() {
-        use crate::databases::Engine;
-        let database = |engine| Target {
-            kind: TargetKind::Database,
-            name: "orders".to_owned(),
-            engine: Some(engine),
-        };
-        let findings = Findings {
-            schedules: vec![Schedule {
-                name: "lost".to_owned(),
-                provider: crate::cloudnative_pg::MODULE.id.to_owned(),
-                error: Some(bad("lost")),
-                ..Schedule::default()
-            }],
-            runs: Vec::new(),
-            ..Findings::default()
-        };
-        let rows = coverage(
-            Timestamp::UNIX_EPOCH,
-            &[database(Engine::Postgresql), database(Engine::Mysql)],
-            &[findings],
-        );
-        assert_eq!(rows[0].state, CoverageState::Unknown);
-        assert_eq!(rows[1].state, CoverageState::Unscheduled);
+        assert!(unscheduled(&rows).is_empty());
     }
 
     #[test]
     fn an_earlier_project_backup_keeps_its_file_scope_after_the_history_is_shortened() {
-        let targets = targets("shop", &["data".to_owned()], &[]);
+        let targets = targets("shop", &["data".to_owned()]);
         let mut saved = run_of(&targets[1], "saved", Outcome::Succeeded, 1);
         saved.provider = crate::velero::MODULE.id.to_owned();
         saved.targets.push(targets[0].clone());
@@ -1065,7 +984,6 @@ mod tests {
             ..run_of(&targets[1], "later", Outcome::PartiallyFailed, day)
         }));
         let rows = coverage(
-            Timestamp::UNIX_EPOCH,
             &targets,
             &[Findings {
                 runs,
@@ -1087,12 +1005,7 @@ mod tests {
                 runs,
                 ..Findings::default()
             };
-            coverage(
-                Timestamp::UNIX_EPOCH,
-                std::slice::from_ref(&data),
-                &[findings],
-            )[0]
-            .backed_up
+            coverage(std::slice::from_ref(&data), &[findings])[0].backed_up
         };
         assert!(!of(runs.clone()));
         runs.push(run_of(&data, "ok", Outcome::Succeeded, 1));
@@ -1107,7 +1020,7 @@ mod tests {
                 name: "data-db-0".to_owned(),
                 engine: None,
             },
-            state: CoverageState::Unscheduled,
+            state: BackupState::Unscheduled,
             standing: None,
             store: None,
             scheduled_by: Vec::new(),

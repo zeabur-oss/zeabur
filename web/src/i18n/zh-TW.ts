@@ -3631,6 +3631,7 @@ export const zhTW: Messages = {
   "backups.namespace": "專案內的所有物件",
   "backups.unscheduled": "沒有排程",
   "backups.none": "沒有備份",
+  "backups.off": "備份已關閉",
   "backups.unreadable": (names) => `讀不到${latinStart(names)}${names}。開啟物件查看詳細資訊。`,
   "backups.noRun": "尚未備份",
   "backups.seeComponents": "開啟元件",
