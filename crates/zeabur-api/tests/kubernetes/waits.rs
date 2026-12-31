@@ -51,9 +51,9 @@ pub(crate) async fn served(admin: &Client, group: &str, plural: &str) {
 
 /// Plans and applies `changes` for `project`, both answered `200`; the plan that applied.
 ///
-/// A controller can write a status between the plan and its apply. The plan is then stale and the
-/// apply answers `409`, so the changes are planned again, as a person does. A rollout writes
-/// several statuses in a second, so the tries go on until it is quiet.
+/// A write that names the `resourceVersion` it was planned at, such as an upgrade that takes a
+/// field over, is refused with `409` when a controller wrote the status since. The changes are then
+/// planned again, as a person does.
 pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Value) -> Value {
     until(
         "a plan that is not stale when it is applied",

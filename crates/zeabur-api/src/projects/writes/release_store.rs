@@ -23,9 +23,7 @@ use zeabur_catalog::templates::{INSTANCE_LABEL, annotate};
 use zeabur_catalog::{Catalog, Rendered};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
-use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget};
 use zeabur_plan::json::{replace, test};
 use zeabur_plan::{Change, PlanRequest, PlannedObject, Target, Write};
 use zeabur_release::{
@@ -176,10 +174,7 @@ async fn tried(
     write: Write,
     held: Option<&DynamicObject>,
 ) -> Result<Option<PlannedObject>, ApiError> {
-    let request = WriteRequest {
-        dry_run: true,
-        ..zeabur_apply::request(&t, &write)
-    };
+    let request = zeabur_apply::trial(&zeabur_apply::request(&t, &write));
     let answer = match cluster.write(&request).await {
         Ok(written) => written.object.ok_or_else(invalid)?,
         Err(ClusterError::Status(status)) if status.reason == "AlreadyExists" => return Ok(None),
