@@ -14,6 +14,8 @@ import {
   gitSourceChange,
   gitInstallation,
   gitSourceOf,
+  buildOptionsChange,
+  buildOptionsOf,
   newGitService,
   newGitSource,
   pathProblem,
@@ -75,6 +77,37 @@ describe("the branch and folders of a repository", () => {
     expect(pathProblem("docker/Dockerfile.prod")).toBeUndefined()
     expect(pathProblem("../etc")).toBe("invalid")
     expect(pathProblem("apps/.cache")).toBe("invalid")
+  })
+})
+
+describe("a Build's options", () => {
+  const build = buildOf({ name: "site", contextDir: "apps/web" })
+  const options = buildOptionsOf(build)
+
+  test("the values the Build has make no change", () => {
+    expect(buildOptionsChange(build, options)).toBeUndefined()
+    expect(buildOptionsChange(build, { ...options, directory: "./apps/web/" })).toBeUndefined()
+  })
+
+  test("a removed variable that is set again is only set", () => {
+    const set = [{ name: "A", value: "new" }]
+    expect(
+      buildOptionsChange(build, {
+        ...options,
+        dockerfile: "/a/Dockerfile",
+        removed: ["A", "B"],
+        set,
+      }),
+    ).toEqual({
+      op: "buildOptions",
+      build: "site",
+      contextDir: "apps/web",
+      dockerfile: "a/Dockerfile",
+      env: [
+        { op: "remove", name: "B" },
+        { op: "set", name: "A", value: "new" },
+      ],
+    })
   })
 })
 

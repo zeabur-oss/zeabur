@@ -842,7 +842,7 @@ impl<'a> Planner<'a> {
                 cache_policy,
             } => self.rebuild(build, *cache_policy),
             Change::Upload { build } => self.upload(build),
-            Change::BuildOptions(change) => self.build_options(change),
+            Change::BuildOptions(change) => self.build_options(change, index),
             Change::AutoUpdate { workload, update } => self.auto_update(workload, update),
             Change::SetServiceDisplayName {
                 workload,

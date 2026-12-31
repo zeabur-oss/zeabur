@@ -90,6 +90,16 @@ pub(super) fn edited_key(
         .ok_or_else(missing_edit)
 }
 
+/// The refusal to list the Secrets of `project`, when it is in `unreadable`.
+pub(super) fn refused_list(project: &str, unreadable: &[Status]) -> Option<ApiError> {
+    let refused = unreadable.iter().find(|u| u.resource() == "secrets")?;
+    Some(read_problem(
+        ClusterError::Status(refused.clone()),
+        &format!("the Secrets in {project}"),
+        list_read("", "secrets", Some(project)),
+    ))
+}
+
 /// The Secrets edited as YAML or checked for a new key. Ordinary sets and removals need no read.
 ///
 /// # Errors
@@ -113,12 +123,8 @@ pub(super) async fn secret_values(
                 | Change::CopyS3Keys(_)
         )
     });
-    if changes_keys && let Some(refused) = unreadable.iter().find(|u| u.resource() == "secrets") {
-        return Err(read_problem(
-            ClusterError::Status(refused.clone()),
-            &format!("the Secrets in {project}"),
-            list_read("", "secrets", Some(project)),
-        ));
+    if changes_keys && let Some(refused) = refused_list(project, unreadable) {
+        return Err(refused);
     }
     let mut secret_values = BTreeMap::new();
     for change in &request.changes {

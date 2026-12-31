@@ -1,7 +1,7 @@
 //! What a YAML edit shuts off or removes: the reasons a form gives for the same change, so that a
 //! client can tell such an edit from one of a number.
 
-use zeabur_plan::{Change, PlannedObject};
+use zeabur_plan::{Change, PlannedObject, Write, variables_name};
 
 use super::super::preview::{Preview, hosts, workload_of};
 use super::{RiskReason, Weight, high, high_for, isolates};
@@ -31,6 +31,27 @@ pub(super) fn weigh<'a>(
             ];
             let removed = removed.into_iter().filter(|(is, _)| *is);
             stops(object, preview).chain(removed.map(|(_, reason)| high(reason)))
+        })
+}
+
+/// The values that build options delete with a key, or with the Secret.
+pub(super) fn build_values<'a>(
+    changes: &'a [Change],
+    objects: &'a [PlannedObject],
+) -> impl Iterator<Item = Weight> + 'a {
+    changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::BuildOptions(options) => Some(variables_name(&options.build)),
+            _ => None,
+        })
+        .flat_map(move |name| {
+            let secrets = objects.iter().filter(|o| o.target.kind == "Secret");
+            secrets.filter(move |o| o.target.name == name)
+        })
+        .filter_map(|secret| match secret.write {
+            Write::Delete { .. } => Some(high(RiskReason::Deletes)),
+            _ => removes_keys(secret).then(|| high(RiskReason::DeletesKeys)),
         })
 }
 

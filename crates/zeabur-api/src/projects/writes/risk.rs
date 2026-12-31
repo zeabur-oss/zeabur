@@ -143,6 +143,7 @@ pub(crate) fn weigh_plan(changes: &[Change], objects: &[PlannedObject], preview:
         }
     }
     weights.extend(edited::weigh(changes, objects, preview));
+    weights.extend(edited::build_values(changes, objects));
     highest(&weights)
 }
 

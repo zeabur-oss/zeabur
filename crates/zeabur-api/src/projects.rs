@@ -45,7 +45,6 @@ pub mod attacks;
 pub mod backups;
 pub mod batch;
 pub mod bucket_files;
-pub mod build_options;
 pub mod builds;
 pub mod compose;
 pub mod database_changes;

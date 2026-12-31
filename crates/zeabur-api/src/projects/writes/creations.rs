@@ -31,6 +31,7 @@ pub(super) fn creates(request: &PlanRequest) -> bool {
                 | Change::CopyS3Keys(_)
                 | Change::CreateBuiltService(_)
                 | Change::SetBuild(_)
+                | Change::BuildOptions(_)
                 | Change::CreateImageService(_)
         )
     })
