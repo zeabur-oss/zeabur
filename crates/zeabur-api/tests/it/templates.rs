@@ -1528,6 +1528,43 @@ pub(crate) mod tests {
         assert_eq!(replicas(&cluster).await, json!(3));
     }
 
+    /// Given a Deployment that rolls out, when an upgrade that takes one of its fields is planned,
+    /// then the review shows it. Its write is for the object as the plan first read it.
+    #[tokio::test]
+    async fn an_upgrade_that_takes_a_field_is_planned_during_a_rollout() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let scaled = WriteRequest {
+            target: deployment("miniflux"),
+            body: WriteBody::ApplyAs {
+                field_manager: "kubectl",
+                object: json!({"apiVersion": "apps/v1", "kind": "Deployment",
+                    "metadata": {"name": "miniflux", "namespace": "shop"},
+                    "spec": {"replicas": 3}}),
+                force: true,
+            },
+            dry_run: false,
+        };
+        let version = cluster.write(&scaled).await.unwrap().resource_version;
+        cluster.update(|s| {
+            s.status_writers.insert("Deployment/miniflux".to_owned());
+        });
+        let request = upgrade(&[".spec.replicas"]);
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let mut objects = planned["objects"].as_array().unwrap().iter();
+        let object = objects
+            .find(|o| o["target"]["kind"] == "Deployment")
+            .unwrap();
+        assert_eq!(object["before"]["spec"]["replicas"], 3, "{object}");
+        assert_eq!(object["after"]["spec"]["replicas"], 1, "{object}");
+        let named = &object["write"]["body"]["metadata"]["resourceVersion"];
+        assert_eq!(*named, json!(version), "{object}");
+    }
+
     #[tokio::test]
     async fn upgrades_do_not_restore_removed_template_defaults() {
         let cluster = cluster();

@@ -17,7 +17,7 @@ use zeabur_core::problem::Problem;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest};
 
 use crate::run::key;
-use crate::{ClusterWrite, Stopped, problem, steps, waits, yaml};
+use crate::{ClusterWrite, Stopped, problem, steps, trial, waits, yaml};
 
 /// Dry-runs each of `writes` as the person, in order, and gives it the object before and after.
 /// A write that needs an earlier one made first is not tried ([`waits`]).
@@ -48,10 +48,7 @@ pub async fn review(
             Ok(sent(before.as_ref(), &request.body))
         } else {
             cluster
-                .write(&WriteRequest {
-                    dry_run: true,
-                    ..request.clone()
-                })
+                .write(&trial(request))
                 .await
                 .map(|written| written.object)
         };
@@ -135,7 +132,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_plan::Write;
-    use zeabur_plan::json::replace;
+    use zeabur_plan::json::{replace, test};
 
     use super::*;
     use crate::WriteTarget;
@@ -184,6 +181,31 @@ mod tests {
         let tried = cluster.inspect(|s| s.tried.iter().any(|t| t.target.name == "later"));
         assert_eq!(tried, Some(false), "it waits for its Namespace");
         assert!(later.after_yaml.as_ref().unwrap().contains("name: later"));
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(1));
+    }
+
+    /// Given a patch for one version of its object, when a controller writes the status while the
+    /// review is made, then the review shows the change, and only the apply is refused.
+    #[tokio::test]
+    async fn a_status_written_during_a_review_does_not_refuse_it() {
+        let cluster = MemoryCluster::default();
+        let made = crate::run(&cluster, &steps(&[config("web", "old")])).await;
+        let made = made.unwrap();
+        cluster.update(|s| {
+            s.status_writers.insert("ConfigMap/web".to_owned());
+        });
+        let version = json!(made[0].resource_version);
+        let patch = vec![
+            test("/metadata/resourceVersion", version),
+            replace("/data/a", json!("new")),
+        ];
+        let mut writes = [ClusterWrite::new(
+            WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "shop", "web"),
+            Write::patch(made[0].uid.as_deref(), patch),
+        )];
+        review(&cluster, &mut writes).await.unwrap();
+        assert!(writes[0].after_yaml.as_ref().unwrap().contains("a: new"));
+        assert!(crate::run(&cluster, &steps(&writes)).await.is_err());
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(1));
     }
 

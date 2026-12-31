@@ -136,6 +136,7 @@ pub(crate) mod tests {
             );
             let write: Write = serde_json::from_value(object["write"].clone()).unwrap();
             let sends = comparable(&request.body);
+            let trial = comparable(&zeabur_apply::trial(request).body);
             assert_eq!(sends, comparable(&zeabur_apply::body(&write)), "{what}");
             // The second write of one object only shares the ownership of fields the first wrote.
             if sent
@@ -146,7 +147,7 @@ pub(crate) mod tests {
                 assert!(
                     tried
                         .iter()
-                        .any(|t| t.target == *target && comparable(&t.body) == sends),
+                        .any(|t| t.target == request.target && comparable(&t.body) == trial),
                     "{what} was not tried in the review"
                 );
             }
@@ -188,10 +189,11 @@ pub(crate) mod tests {
             assert_eq!(planned["target"]["name"], request.target.name, "{what}");
             let write: Write = serde_json::from_value(planned["write"].clone()).unwrap();
             let sends = comparable(&request.body);
+            let trial = comparable(&zeabur_apply::trial(request).body);
             assert_eq!(sends, comparable(&zeabur_apply::body(&write)), "{what}");
             let was_tried = tried
                 .iter()
-                .any(|t| t.target == request.target && comparable(&t.body) == sends);
+                .any(|t| t.target == request.target && comparable(&t.body) == trial);
             // kube-apiserver has no Namespace to try it in before an earlier write makes one.
             let waits = sent.iter().take(index).any(|earlier| {
                 earlier.target.kind == "Namespace"

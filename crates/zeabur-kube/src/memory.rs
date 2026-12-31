@@ -160,7 +160,7 @@ pub struct State {
     pub write_refusals: BTreeMap<String, Status>,
     /// Another writer's object to store just before the next real write, by kind/name.
     pub before_writes: BTreeMap<String, Value>,
-    /// Dynamic objects a controller writes the status of right after each read, as `kind/name`:
+    /// Objects a controller writes the status of right after each read, as `kind/name`:
     /// every read leaves the object with the next `resourceVersion`.
     pub status_writers: BTreeSet<String>,
     /// `ResourceQuotas` per namespace.
@@ -577,25 +577,25 @@ impl State {
         crate::adapter::all_refused(objects, readable)
     }
 
-    /// A controller writes the status of `what` (`kind/name`) when it is one of
+    /// A controller writes the status of `target` when it is one of
     /// [`State::status_writers`]: the stored object gets the next `resourceVersion`.
-    fn write_status(&mut self, what: &str, resource: &ResourceRef, name: &str) {
-        if !self.status_writers.contains(what) {
-            return;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the object is of any kind, as stored"
+    )]
+    fn write_status(&mut self, target: &ObjectTarget) -> Result<(), ClusterError> {
+        let what = format!("{}/{}", target.kind, target.name);
+        if !self.status_writers.contains(&what) {
+            return Ok(());
         }
-        let Some(stored) = self.dynamic.iter_mut().find(|o| {
-            o.types.as_ref().is_some_and(|t| t.kind == resource.kind)
-                && o.metadata.name.as_deref() == Some(name)
-        }) else {
-            return;
+        let Some(mut stored) = self.stored(target)? else {
+            return Ok(());
         };
-        let next = stored
-            .metadata
-            .resource_version
-            .as_deref()
-            .and_then(|v| v.parse::<u64>().ok())
-            .map_or(1, |v| v.saturating_add(1));
-        stored.metadata.resource_version = Some(next.to_string());
+        if let Some(version) = stored.pointer_mut("/metadata/resourceVersion") {
+            let next = version.as_str().and_then(|v| v.parse::<u64>().ok());
+            *version = Value::String(next.map_or(1, |v| v.saturating_add(1)).to_string());
+        }
+        self.store(target, stored)
     }
 
     /// What admission answers a write of `what` (`kind/name`), dry run or not.
@@ -1905,8 +1905,8 @@ impl Cluster for MemoryCluster {
                 .into_iter()
                 .find(|o| o.metadata.name.as_deref() == Some(name))
                 .ok_or_else(|| not_found(&format!("{} {name}", resource.key())))?;
-            let what = format!("{}/{name}", resource.kind);
-            self.lock()?.write_status(&what, resource, name);
+            self.lock()?
+                .write_status(&resource.target(namespace.unwrap_or_default(), name))?;
             Ok(Some(found))
         })
     }

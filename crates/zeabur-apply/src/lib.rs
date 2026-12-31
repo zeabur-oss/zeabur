@@ -298,6 +298,40 @@ pub fn request(target: &ObjectTarget, write: &Write) -> WriteRequest {
     }
 }
 
+/// `request` as a review tries it: a dry run for the object at any `resourceVersion`.
+///
+/// A dry run changes nothing, and a controller can write the status between the read of the object
+/// and this. The reviewed write keeps the version that was read, so the apply is refused when the
+/// review shows anything that came later.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a plan write carries the raw object of any kind"
+)]
+pub fn trial(request: &WriteRequest) -> WriteRequest {
+    let mut trial = WriteRequest {
+        dry_run: true,
+        ..request.clone()
+    };
+    match &mut trial.body {
+        WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations) => {
+            operations
+                .retain(|op| !matches!(op, PatchOperation::Test(test) if test.path == *VERSION));
+        }
+        WriteBody::MergePatch(body)
+        | WriteBody::Apply(body)
+        | WriteBody::ApplyAs { object: body, .. } => {
+            if let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut) {
+                metadata.remove("resourceVersion");
+            }
+        }
+        WriteBody::Delete(preconditions) => preconditions.resource_version = None,
+        WriteBody::Create(_) | WriteBody::CreateAs { .. } => {}
+    }
+    trial
+}
+
 /// The `test` operations of a JSON Patch.
 fn tests(operations: &[PatchOperation]) -> impl Iterator<Item = &TestOperation> {
     operations.iter().filter_map(|op| {
