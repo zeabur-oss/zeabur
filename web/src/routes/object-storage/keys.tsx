@@ -22,6 +22,7 @@ import {
   keyAddress,
   keyGrants,
   keyProblem,
+  keyUid,
   keysUnread,
   revokedOutside,
   scopedKeys,
@@ -59,7 +60,7 @@ export function Keys({ project, store }: { project: string; store: ObjectStorage
     const others = revokedOutside(key)
     planner.plan({
       title: t("s3.revokeKey", name),
-      changes: [deletion(keyAddress(name))],
+      changes: [deletion(keyAddress(name), keyUid(key))],
       summary: {
         lines: [t("s3.revokeNote", name)],
         action: t("s3.revoke"),

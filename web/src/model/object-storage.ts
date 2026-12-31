@@ -119,11 +119,21 @@ export const keyAddress = (name: string) => ({
   name,
 })
 
+/** The uid of the `S3Credentials` shown, so that one made again under its name stays. */
+export const keyUid = ({ name, revocation }: Pick<AccessKey, "name" | "revocation">) =>
+  revocation.type === "deletes"
+    ? revocation.objects.find((o) => o.kind === "S3Credentials" && o.name === name)?.uid
+    : undefined
+
 /** Deleting a store or revoking a key: the server adds what goes with it. */
-export const deletion = ({ name, ...resource }: ReturnType<typeof storeAddress>): Change => ({
+export const deletion = (
+  { name, ...resource }: ReturnType<typeof storeAddress>,
+  uid?: string | null,
+): Change => ({
   op: "delete",
   resource,
   name,
+  uid,
   owned: true,
 })
 

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  deletion,
+  keyAddress,
+  keyUid,
   type AccessKey,
   bucketProblem,
   createKey,
@@ -20,6 +23,14 @@ const made = (changes: ReturnType<typeof createKey>) =>
   changes.flatMap((c) => (c.op === "create" && isMade(c.object) ? [c.object] : []))
 
 describe("object storage", () => {
+  test("a deletion names the store or key that was shown", () => {
+    const cdn = { ...origin("S3Credentials", "files-cdn"), uid: "shown" }
+    const revocation = { type: "deletes" as const, objects: [origin("S3Identity", "cdn"), cdn] }
+    expect(
+      deletion(keyAddress("files-cdn"), keyUid({ name: "files-cdn", revocation })),
+    ).toMatchObject({ op: "delete", name: "files-cdn", uid: "shown" })
+  })
+
   test("a new store starts with the disk of the catalog's template", () => {
     expect(newObjectStorage(engineTemplates())).toMatchObject({ name: "files", storage: "10Gi" })
     expect(newObjectStorage().storage).toBe("")

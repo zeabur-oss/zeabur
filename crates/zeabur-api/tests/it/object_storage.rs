@@ -400,6 +400,20 @@ mod tests {
         }
     }
 
+    /// Given a key of a store in another project and no store in its own, when a person revokes it,
+    /// then the plan is refused: that store may keep the key.
+    #[tokio::test]
+    async fn a_key_of_a_store_in_another_project_is_not_revoked() {
+        let cluster = in_use().await;
+        cluster.update(|state| {
+            state
+                .dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some("files"));
+        });
+        let (status, problem) = plan(&cluster, &planned("s3credentials", "files-cdn")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    }
+
     #[tokio::test]
     async fn a_store_or_a_key_is_deleted_on_its_own() {
         let cluster = in_use().await;

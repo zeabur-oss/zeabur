@@ -146,7 +146,10 @@ pub(super) async fn with_parts<'a>(
             }
             let missing = missing.chain(unknown(store)).collect();
             out.warn(request, "Seaweed", name, users, missing, &store.keys);
-        } else if *resource == credentials && (listed.has_key(name) || !unread_parts.is_empty()) {
+        } else if *resource == credentials
+            && (stores.is_empty() || listed.has_key(name) || !unread_parts.is_empty())
+        {
+            // Without a store here, `read` lists no keys: this one is of a store elsewhere.
             let key = stores
                 .iter()
                 .flat_map(|store| &store.keys)
