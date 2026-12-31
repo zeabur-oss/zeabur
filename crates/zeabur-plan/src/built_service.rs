@@ -24,7 +24,7 @@
 //! When Zeabur has a public URL, a `Build` that reads GitHub through an App names the service's
 //! Builds tab in `commitStatus.targetURL`: Zeabur Builder links its commit statuses to it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -44,7 +44,8 @@ use zeabur_model::{PodSecurityLevel, StartCommand, WorkloadKind, WorkloadRef};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds};
 use crate::change::{
-    BuildMethod, CachePolicy, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update,
+    BuildMethod, CachePolicy, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, PlannedObject,
+    Update,
 };
 use crate::checks::ResourceRef;
 use crate::image_service::{
@@ -54,7 +55,7 @@ use crate::image_service::{
 use crate::json::{add, pointer, replace, test};
 use crate::owned::Owned;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
-use crate::rules::{EnvEdit, EnvSource, LABEL_SERVICE, SecretValueFrom};
+use crate::rules::{EnvEdit, EnvSet, EnvSource, LABEL_SERVICE, SecretValueFrom};
 
 /// The webhook Keel is told of a new image at.
 pub const KEEL_WEBHOOK: &str = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native";
@@ -400,12 +401,16 @@ impl BuildRead {
 
     /// Whether it reads the Secret `name`, for its repository or its variables.
     fn reads(&self, name: &str) -> bool {
-        self.credentials() == Some(name)
-            || self.0.spec.env.iter().any(|e| {
-                e.value_from
-                    .as_ref()
-                    .is_some_and(|from| from.secret_key_ref.name == name)
-            })
+        self.credentials() == Some(name) || self.variable_keys(name).next().is_some()
+    }
+
+    /// The keys of the Secret `name` that its variables read.
+    fn variable_keys(&self, name: &str) -> impl Iterator<Item = &String> {
+        let sources = self.0.spec.env.iter().filter_map(|e| e.value_from.as_ref());
+        sources
+            .map(|from| &from.secret_key_ref)
+            .filter(move |from| from.name == name)
+            .map(|from| &from.key)
     }
 
     /// Whether a container of `spec`, init containers too, runs what it pushes.
@@ -420,6 +425,34 @@ impl BuildRead {
 
     fn latest(&self) -> Option<&str> {
         newest_image(self.0.status.as_ref()?)
+    }
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan reads each object as the cluster has it"
+)]
+fn build_read(object: &Value) -> Result<BuildRead, PlanError> {
+    BuildRead::deserialize(object)
+        .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
+}
+
+/// Puts the Secret of a `Build`'s variables right after the `Build`, before a build starts.
+pub(crate) fn secrets_beside_builds(objects: &mut Vec<PlannedObject>) {
+    let builds = objects.iter().filter(|o| o.target.kind == "Build");
+    let names: Vec<String> = builds.map(|o| o.target.name.clone()).collect();
+    for name in names {
+        let secret = variables_name(&name);
+        let at = |kind: &str, name: &str| {
+            let mut targets = objects.iter().map(|o| &o.target);
+            targets.position(|t| t.kind == kind && t.name == name)
+        };
+        if let (Some(build), Some(from)) = (at("Build", &name), at("Secret", &secret))
+            && from > build
+        {
+            let secret = objects.remove(from);
+            objects.insert(build.saturating_add(1), secret);
+        }
     }
 }
 
@@ -451,6 +484,17 @@ fn sources(
     )
     .resolve(workload)
 }
+
+/// The values the changes so far set for the variables of a `Build`, by key, and the last of these
+/// changes.
+#[derive(Default)]
+pub(crate) struct BuildEnv {
+    change: usize,
+    values: BTreeMap<String, String>,
+}
+
+/// The code of a plan that needs the project's Secrets, which could not be listed.
+pub const SECRETS_UNREAD: &str = "secrets_unread";
 
 /// The Secret Zeabur makes for a `Build`'s repository credentials.
 fn credentials_name(build: &str) -> String {
@@ -753,7 +797,13 @@ impl<'a> Planner<'a> {
         if let Some(secret) = credentials {
             self.create_credentials(&secret, index)?;
         }
-        self.build_variables(name, &change.build.build_variables, false, index)?;
+        self.build_variables(
+            name,
+            &change.build.build_variables,
+            &BTreeSet::new(),
+            false,
+            index,
+        )?;
         let mut variables = change.variables.clone();
         if let Some(port) = change.port
             && !variables.iter().any(|v| v.name == "PORT")
@@ -871,7 +921,13 @@ impl<'a> Planner<'a> {
             if let Some(secret) = credentials {
                 self.create_credentials(&secret, index)?;
             }
-            self.build_variables(name, &change.build.build_variables, false, index)?;
+            self.build_variables(
+                name,
+                &change.build.build_variables,
+                &BTreeSet::new(),
+                false,
+                index,
+            )?;
             let build = change.build.build(name, pushes_to.clone(), source);
             self.create_object(&to_json(&build)?, index)?;
             (pushes_to, true)
@@ -926,8 +982,7 @@ impl<'a> Planner<'a> {
     ) -> Result<(String, bool), PlanError> {
         let at = self.build(name)?;
         let before = self.current(at).clone();
-        let read: BuildRead = serde_json::from_value(before.clone())
-            .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
+        let read = build_read(&before)?;
         let reads = read.credentials() == Some(credentials_name(name).as_str());
         let Some(pushes_to) = read.pushes_to().map(str::to_owned) else {
             return Err(error(
@@ -952,15 +1007,11 @@ impl<'a> Planner<'a> {
             }
         }
         self.patch(at, operations)?;
-        if !build.build_variables.is_empty() {
-            let secret = variables_name(name);
-            self.build_variables(name, &build.build_variables, read.reads(&secret), index)?;
-            for variable in &build.build_variables {
-                let from = SecretValueFrom::new(&secret, &variable.name);
-                let edit = EnvEdit::set(&variable.name, EnvSource::ValueFrom(from));
-                self.build_env(at, name, &edit)?;
-            }
-        }
+        let variables = build.build_variables.iter();
+        let variables: Vec<_> = variables
+            .map(|v| EnvEdit::set(&v.name, EnvSource::Value(v.value.clone())))
+            .collect();
+        self.edit_build_env(at, name, &variables, index)?;
         let wrote_credentials = self.write_credentials(name, credentials, reads, index)?;
         let changed =
             wrote_credentials || !build.build_variables.is_empty() || *self.current(at) != before;
@@ -1043,41 +1094,130 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// A Secret the Build no longer reads can still belong to the service.
+    /// Edits `spec.env` of the `Build` `name`, whose working copy is at `at`. Values go in its
+    /// Secret, which [`Self::write_build_env`] plans once. Returns whether it sets a value.
+    pub(crate) fn edit_build_env(
+        &mut self,
+        at: usize,
+        name: &str,
+        edits: &[EnvEdit<SecretValueFrom>],
+        index: usize,
+    ) -> Result<bool, PlanError> {
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        let secret = variables_name(name);
+        let mut values = BTreeMap::new();
+        for edit in edits {
+            if let EnvEdit::Set(EnvSet {
+                name: key,
+                source: EnvSource::Value(value),
+            }) = edit
+            {
+                let from = EnvSource::ValueFrom(SecretValueFrom::new(&secret, key));
+                self.build_env(at, name, &EnvEdit::set(key, from))?;
+                values.insert(key.clone(), value.clone());
+            } else {
+                self.build_env(at, name, edit)?;
+            }
+        }
+        let sets = !values.is_empty();
+        let planned = self.build_env.entry(name.to_owned()).or_default();
+        planned.change = index;
+        planned.values.extend(values);
+        Ok(sets)
+    }
+
+    /// Plans the Secret of each `Build` whose variables changed, after all changes. A key the
+    /// `Build` read goes when no `Build` reads it any more, and the Secret when no `Build` reads
+    /// it.
+    pub(crate) fn write_build_env(&mut self) -> Result<(), PlanError> {
+        for (name, planned) in std::mem::take(&mut self.build_env) {
+            let index = planned.change;
+            self.write_build_secret(&name, planned)
+                .map_err(|e| PlanError {
+                    change: Some(index),
+                    ..e
+                })?;
+        }
+        Ok(())
+    }
+
+    fn write_build_secret(&mut self, name: &str, planned: BuildEnv) -> Result<(), PlanError> {
+        let secret = variables_name(name);
+        let before = build_read(self.served_build(name)?)?;
+        let at = self.build(name)?;
+        let after = build_read(self.current(at))?;
+        let kept: BTreeSet<_> = after.variable_keys(&secret).collect();
+        let values: Vec<NameValue> = planned
+            .values
+            .into_iter()
+            .filter(|(key, _)| kept.contains(key))
+            .map(|(name, value)| NameValue { name, value })
+            .collect();
+        let builds = self.builds_read()?;
+        let read: BTreeSet<_> = builds
+            .iter()
+            .flat_map(|(_, b)| b.variable_keys(&secret))
+            .collect();
+        let unread: BTreeSet<_> = before
+            .variable_keys(&secret)
+            .filter(|key| !read.contains(key))
+            .collect();
+        let reads = before.reads(&secret);
+        if builds.iter().any(|(_, b)| b.reads(&secret)) {
+            self.build_variables(name, &values, &unread, reads, planned.change)?;
+        } else if !unread.is_empty() && self.has_variables(name, reads)? {
+            self.delete(&secrets(), &secret, None)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the Secret of the variables of the `Build` `name` exists. One the `Build` does not
+    /// read (`reads`) can still belong to the service.
+    fn has_variables(&self, name: &str, reads: bool) -> Result<bool, PlanError> {
+        let secret = variables_name(name);
+        if let Some(found) = self.input.snapshot.secret(&secret) {
+            let label = Some((LABEL_SERVICE, name));
+            return Ok(reads || crate::made_for(&found.metadata, None, label));
+        }
+        let mut unread = self.input.reads.unreadable.iter();
+        if reads && unread.any(|u| u.resource() == "secrets") {
+            return Err(error(
+                ErrorKind::Unavailable,
+                SECRETS_UNREAD,
+                format!("Zeabur could not read whether Secret {secret} exists."),
+            ));
+        }
+        Ok(false)
+    }
+
+    /// Sets `variables` in the Secret of the `Build` `name` and removes the keys `unread`.
     fn build_variables(
         &mut self,
         name: &str,
         variables: &[NameValue],
+        unread: &BTreeSet<&String>,
         reads: bool,
         index: usize,
     ) -> Result<(), PlanError> {
-        if variables.is_empty() {
+        if variables.is_empty() && unread.is_empty() {
             return Ok(());
         }
         let secret = variables_name(name);
-        let exists = match self.input.snapshot.secret(&secret) {
-            Some(found) => {
-                reads || crate::made_for(&found.metadata, None, Some((LABEL_SERVICE, name)))
-            }
-            None => {
-                reads
-                    && self
-                        .input
-                        .reads
-                        .unreadable
-                        .iter()
-                        .any(|u| u.resource() == "secrets")
-            }
-        };
-        if exists {
-            let edits: Vec<DataEdit> = variables
-                .iter()
-                .map(|v| DataEdit::Set {
-                    key: v.name.clone(),
-                    value: v.value.clone(),
-                })
-                .collect();
+        if self.has_variables(name, reads)? {
+            let removed = unread.iter().map(|key| DataEdit::Remove {
+                key: (*key).clone(),
+            });
+            let set = variables.iter().map(|v| DataEdit::Set {
+                key: v.name.clone(),
+                value: v.value.clone(),
+            });
+            let edits: Vec<DataEdit> = removed.chain(set).collect();
             return self.data(DataKind::Secret, &secret, &edits, None);
+        }
+        if variables.is_empty() {
+            return Ok(());
         }
         let values = variables
             .iter()
@@ -1086,16 +1226,17 @@ impl<'a> Planner<'a> {
         self.create_object(&to_json(&object)?, index)
     }
 
-    /// The `Build`s the plan read, with edits so far.
+    /// The `Build`s the plan read and creates, with edits so far.
     fn builds_read(&self) -> Result<Vec<(String, BuildRead)>, PlanError> {
         let resource = builds();
         let version = resource.api_version();
-        let edited: BTreeMap<_, _> = self
-            .objects
-            .iter()
-            .filter(|w| w.target.api_version == version && w.target.plural == resource.resource)
-            .map(|w| (&w.target.name, &w.current))
-            .collect();
+        let working = || {
+            self.objects
+                .iter()
+                .filter(|w| w.target.api_version == version && w.target.plural == resource.resource)
+        };
+        let edited: BTreeMap<_, _> = working().map(|w| (&w.target.name, &w.current)).collect();
+        let created = working().filter(|w| w.original.is_none());
         self.input
             .reads
             .objects
@@ -1103,10 +1244,10 @@ impl<'a> Planner<'a> {
             .filter(|f| f.resource == resource)
             .map(|f| {
                 let object = edited.get(&f.name).copied().unwrap_or(&f.object);
-                BuildRead::deserialize(object)
-                    .map(|read| (f.name.clone(), read))
-                    .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
+                (&f.name, object)
             })
+            .chain(created.map(|w| (&w.target.name, &w.current)))
+            .map(|(name, object)| Ok((name.clone(), build_read(object)?)))
             .collect()
     }
 

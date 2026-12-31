@@ -27,6 +27,7 @@
       }
     },
     "kind": "unreachable",
+    "reason": "governingSelectsOther",
     "pods": [],
     "remedy": "editObject",
     "severity": "warn",

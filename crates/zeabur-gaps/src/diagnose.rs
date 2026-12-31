@@ -62,9 +62,11 @@ use k8s_openapi::api::core::v1::{Pod, PodSpec, Probe};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::image::split_domain;
 use zeabur_model::{
-    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisKind, DiagnosisSeverity,
-    Evidence, Health, Message, ObjectReference, PodSummary, Service, StatusWord, WorkloadKind,
+    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisKind, DiagnosisReason,
+    DiagnosisSeverity, Evidence, Fault, FaultLayer, Fixer, Health, Message, ObjectReference,
+    PodSummary, Remedy, Service, StatusWord, WorkloadKind,
 };
 
 use crate::event::Event;
@@ -73,6 +75,7 @@ pub(crate) mod fault;
 mod job;
 pub(crate) mod traffic;
 
+use fault::diagnosis;
 use job::{JobFailure, Owners};
 pub use job::{Owner, failed_job_owners};
 
@@ -377,10 +380,9 @@ struct Found {
 }
 
 struct Gathered {
+    /// As its newest occurrence tells it.
+    told: Diagnosis,
     pods: BTreeSet<String>,
-    cause: Message,
-    why: Message,
-    fix: Message,
     evidence: BTreeSet<Evidence>,
     last: Option<Timestamp>,
 }
@@ -388,21 +390,18 @@ struct Gathered {
 impl Found {
     fn add(
         &mut self,
-        kind: DiagnosisKind,
         container: &str,
         pod: &str,
-        (cause, why, fix): (Message, Message, Message),
+        told: Diagnosis,
         evidence: Vec<Evidence>,
         when: Option<Timestamp>,
     ) {
         let entry = self
             .by_key
-            .entry((kind, container.to_owned(), cause.key.clone()))
+            .entry((told.kind, container.to_owned(), told.cause.key.clone()))
             .or_insert_with(|| Gathered {
+                told: told.clone(),
                 pods: BTreeSet::new(),
-                cause: cause.clone(),
-                why: why.clone(),
-                fix: fix.clone(),
                 evidence: BTreeSet::new(),
                 last: when,
             });
@@ -412,9 +411,7 @@ impl Found {
         entry.evidence.extend(evidence);
         // The newest occurrence names the values (restarts, exit code, output).
         if when >= entry.last {
-            entry.cause = cause;
-            entry.why = why;
-            entry.fix = fix;
+            entry.told = told;
             entry.last = when;
         }
     }
@@ -431,36 +428,27 @@ impl Found {
                         .get(container)
                         .is_some_and(|passed| *passed > gathered.last))
             })
-            .map(|((kind, container, _), gathered)| Diagnosis {
-                kind,
+            .map(|((_, container, _), gathered)| Diagnosis {
                 severity,
                 container,
                 pods: gathered.pods.into_iter().collect(),
-                cause_unknown: fault::cause_unknown(kind, &gathered.cause, &gathered.fix),
-                fault: fault::fault(kind, &gathered.cause),
-                remedy: fault::remedy(kind, &gathered.cause, &gathered.fix),
-                cause: gathered.cause,
-                why: gathered.why,
-                fix: gathered.fix,
                 evidence: gathered.evidence.into_iter().collect(),
                 last_seen_at: gathered.last,
-                caused_by: None,
-                port_fix: None,
-                browser_check: None,
+                ..gathered.told
             })
             .collect()
     }
 }
 
-/// The port a failing readiness probe was refused on. The cause of its diagnosis holds the probe's
+/// The port that `diagnosis` says a readiness probe was refused on. Its cause holds the probe's
 /// output as the kubelet writes it, such as
 /// `dial tcp 10.42.0.7:8080: connect: connection refused`.
 #[must_use]
-pub fn refused_port(cause: &Message) -> Option<u16> {
-    if cause.key != "diagnosis.probeFailure.cause.readiness" {
+pub fn refused_port(diagnosis: &Diagnosis) -> Option<u16> {
+    if diagnosis.reason != Some(DiagnosisReason::Readiness) {
         return None;
     }
-    let output = cause.params.get("output")?;
+    let output = diagnosis.cause.params.get("output")?;
     let (before, _) = output.split_once(": connect: connection refused")?;
     before.rsplit_once(':')?.1.parse().ok()
 }
@@ -566,17 +554,22 @@ fn image_pull(
     let fix =
         Message::new(&format!("diagnosis.imagePull.fix.{class}")).with("container", &status.name);
     let why = Message::new("diagnosis.imagePull.why").with("container", &status.name);
+    let mut told = diagnosis(DiagnosisKind::ImagePull, (cause, why, fix));
+    let upstream = match class {
+        "rateLimited" | "unknown" => Some(Fixer::You),
+        "unreachable" => Some(Fixer::ClusterAdmin),
+        _ => None,
+    };
+    if let Some(fixer) = upstream {
+        told.fault = Fault {
+            component: image.map(|image| split_domain(image).0.to_owned()),
+            ..Fault::new(FaultLayer::Upstream, fixer)
+        };
+    }
     let mut evidence: Vec<Evidence> = vec![status_field(pod, status, "state.waiting").into()];
     evidence.extend(pulls.iter().map(|e| e.origin.clone().into()));
     let when = pulls.iter().filter_map(|e| e.last_seen).max();
-    found.add(
-        DiagnosisKind::ImagePull,
-        &status.name,
-        &pod.name,
-        (cause, why, fix),
-        evidence,
-        when,
-    );
+    found.add(&status.name, &pod.name, told, evidence, when);
 }
 
 // ── Crash loop and out of memory ────────────────────────────────────────────────────────────────
@@ -603,6 +596,16 @@ fn exit_fix(variant: &str, logs: &'static str) -> &'static str {
         "terminated" => "diagnosis.crashLoop.fix.terminated",
         _ => logs,
     }
+}
+
+/// The diagnosis of a program that ended as `variant`. Its own error and a signal do not say why.
+fn ended(kind: DiagnosisKind, variant: &str, sentences: (Message, Message, Message)) -> Diagnosis {
+    let mut told = diagnosis(kind, sentences);
+    told.cause_unknown = matches!(variant, "exitCode" | "killed" | "terminated");
+    if variant == "exitCode" {
+        told.fault = Fault::new(FaultLayer::Code, Fixer::You);
+    }
+    told
 }
 
 fn memory_limit<'a>(service: &'a Service, container: &str) -> Option<&'a str> {
@@ -633,15 +636,15 @@ fn out_of_memory(
         }
     };
     let (cause, why, fix) = (sentence("cause"), sentence("why"), sentence("fix"));
+    let fix = fix.with("restarts", status.restarts.to_string());
+    let mut told = diagnosis(DiagnosisKind::OutOfMemory, (cause, why, fix));
+    if limit.is_none() {
+        told.fault = Fault::new(FaultLayer::Cluster, Fixer::You);
+    }
     found.add(
-        DiagnosisKind::OutOfMemory,
         &status.name,
         &pod.name,
-        (
-            cause,
-            why,
-            fix.with("restarts", status.restarts.to_string()),
-        ),
+        told,
         vec![
             status_field(pod, status, &format!("{field}.reason"))
                 .with_value(termination.reason.clone().unwrap_or_default()),
@@ -718,10 +721,9 @@ fn crash_loop(
     .with("container", &status.name)
     .with("restarts", status.restarts.to_string());
     found.add(
-        DiagnosisKind::CrashLoop,
         &status.name,
         &pod.name,
-        (cause, why, fix),
+        ended(DiagnosisKind::CrashLoop, variant, (cause, why, fix)),
         vec![
             status_field(pod, status, "lastState.terminated.exitCode")
                 .with_value(last.exit_code.to_string()),
@@ -817,10 +819,9 @@ fn run_failed(
         }
     }
     found.add(
-        DiagnosisKind::RunFailed,
         &status.name,
         &pod.name,
-        (cause, why, fix),
+        ended(DiagnosisKind::RunFailed, variant, (cause, why, fix)),
         evidence,
         when,
     );
@@ -951,10 +952,12 @@ fn probe_failures(
             None => why,
         };
         found.add(
-            DiagnosisKind::ProbeFailure,
             &container,
             &pod.name,
-            (cause, why, fix),
+            Diagnosis {
+                reason: (probe == "readiness").then_some(DiagnosisReason::Readiness),
+                ..diagnosis(DiagnosisKind::ProbeFailure, (cause, why, fix))
+            },
             vec![event.origin.clone().into()],
             event.last_seen,
         );
@@ -1026,10 +1029,12 @@ fn config_missing(
         evidence.push(ObjectReference::object(kind, name).into());
     }
     found.add(
-        DiagnosisKind::ConfigMissing,
         &status.name,
         &pod.name,
-        (sentence("cause"), why, sentence("fix")),
+        diagnosis(
+            DiagnosisKind::ConfigMissing,
+            (sentence("cause"), why, sentence("fix")),
+        ),
         evidence,
         None,
     );
@@ -1090,15 +1095,18 @@ fn volume_missing(
                 message.with("container", &container)
             }
         };
+        let sentences = (
+            sentence("diagnosis.configMissing.cause.volume"),
+            sentence("diagnosis.configMissing.why.volume"),
+            sentence("diagnosis.configMissing.fix.volume"),
+        );
         found.add(
-            DiagnosisKind::ConfigMissing,
             &container,
             &pod.name,
-            (
-                sentence("diagnosis.configMissing.cause.volume"),
-                sentence("diagnosis.configMissing.why.volume"),
-                sentence("diagnosis.configMissing.fix.volume"),
-            ),
+            Diagnosis {
+                remedy: Remedy::SetStorage,
+                ..diagnosis(DiagnosisKind::ConfigMissing, sentences)
+            },
             vec![
                 event.origin.clone().into(),
                 ObjectReference::object(kind, name).into(),
@@ -1175,11 +1183,18 @@ fn unschedulable<'a>(found: &mut Found, service: &Service, pods: impl Iterator<I
         let fix = Message::new(&format!("diagnosis.unschedulable.fix.{variant}"))
             .with("service", name)
             .with("claim", claim);
+        let mut told = diagnosis(DiagnosisKind::Unschedulable, (cause, why, fix));
+        match variant {
+            "cpu" | "memory" => told.remedy = Remedy::SetRequests,
+            "placement" | "claimMissing" => {
+                told.fault = Fault::new(FaultLayer::Configuration, Fixer::You);
+            }
+            _ => {}
+        }
         found.add(
-            DiagnosisKind::Unschedulable,
             "",
             pod_name,
-            (cause, why, fix),
+            told,
             vec![
                 ObjectReference::field(
                     "Pod",
@@ -1220,10 +1235,9 @@ fn quota_blocked(found: &mut Found, workload: Workload<'_>, events: &[&Event]) {
             .with("service", name)
             .with("quota", quota);
         found.add(
-            DiagnosisKind::QuotaBlocked,
             "",
             "",
-            (cause, why, fix),
+            diagnosis(DiagnosisKind::QuotaBlocked, (cause, why, fix)),
             vec![
                 evidence.into(),
                 ObjectReference::object("ResourceQuota", quota).into(),
@@ -1276,15 +1290,15 @@ fn runs_as_root(found: &mut Found, pod: &PodSummary, status: &ContainerStatusSum
         ("runsAsRoot", "compatible")
     };
     let sentence = |key: &str| Message::new(key).with("container", &status.name);
+    let sentences = (
+        sentence(&format!("diagnosis.podSecurity.cause.{cause}")),
+        sentence("diagnosis.podSecurity.why.runAsNonRoot"),
+        sentence(&format!("diagnosis.podSecurity.fix.{fix}")),
+    );
     found.add(
-        DiagnosisKind::PodSecurity,
         &status.name,
         &pod.name,
-        (
-            sentence(&format!("diagnosis.podSecurity.cause.{cause}")),
-            sentence("diagnosis.podSecurity.why.runAsNonRoot"),
-            sentence(&format!("diagnosis.podSecurity.fix.{fix}")),
-        ),
+        diagnosis(DiagnosisKind::PodSecurity, sentences),
         vec![status_field(pod, status, "state.waiting").into()],
         None,
     );
@@ -1321,14 +1335,12 @@ fn pod_security_refused(found: &mut Found, workload: Workload<'_>, events: &[&Ev
         } else {
             Message::new("diagnosis.podSecurity.fix.privileged").with("level", level)
         };
-        found.add(
-            DiagnosisKind::PodSecurity,
-            "",
-            "",
-            (cause, why, fix),
-            vec![evidence.into()],
-            when,
-        );
+        let mut told = diagnosis(DiagnosisKind::PodSecurity, (cause, why, fix));
+        if level != "restricted" {
+            told.fault = Fault::new(FaultLayer::Configuration, Fixer::ClusterAdmin);
+            told.remedy = Remedy::EditObject;
+        }
+        found.add("", "", told, vec![evidence.into()], when);
     };
     if let Some(condition) = replica_failure(workload) {
         add(
@@ -1507,34 +1519,40 @@ fn unexplained<'e, 's>(
     if stuck {
         why = why.with("serving", serving.to_string());
     }
-    let fix = if failure.is_some() {
-        Message::new("diagnosis.unexplained.fix.jobFailed")
+    let concrete = if failure.is_some() {
+        Some((None, Message::new("diagnosis.unexplained.fix.jobFailed")))
     } else {
-        concrete_fix(&why, state, name).unwrap_or(fix)
+        concrete_fix(&why, state, name)
+    };
+    let cause_unknown = concrete.is_none() && refused.is_none();
+    let (remedy, fix) = concrete.unwrap_or((None, fix));
+    let usual = if variant == "notReady" {
+        Remedy::ReadLogs
+    } else {
+        Remedy::ReadEvents
     };
     Diagnosis {
-        kind: DiagnosisKind::Unexplained,
+        remedy: remedy.unwrap_or(usual),
+        reason: (variant == "none").then_some(DiagnosisReason::NothingSeen),
         severity,
         container: container.unwrap_or_default().to_owned(),
         pods: affected.iter().map(|pod| pod.name.clone()).collect(),
-        cause_unknown: fault::cause_unknown(DiagnosisKind::Unexplained, &cause, &fix),
-        fault: fault::fault(DiagnosisKind::Unexplained, &cause),
-        remedy: fault::remedy(DiagnosisKind::Unexplained, &cause, &fix),
-        cause,
-        why,
-        fix,
+        cause_unknown,
         evidence,
         last_seen_at: last_seen,
-        caused_by: None,
-        port_fix: None,
-        browser_check: None,
+        ..diagnosis(DiagnosisKind::Unexplained, (cause, why, fix))
     }
 }
 
 /// A step to take, with its cost, where the fallback's fix only says where to look: a volume
 /// that the replica being replaced still holds, a container stopped for its memory, or a replica
-/// that its node evicted. `why` names the newest event and `reason` the container's state.
-fn concrete_fix(why: &Message, reason: Option<&str>, service: &str) -> Option<Message> {
+/// that its node evicted. `why` names the newest event and `reason` the container's state. The
+/// remedy is given where the step has one of its own.
+fn concrete_fix(
+    why: &Message,
+    reason: Option<&str>,
+    service: &str,
+) -> Option<(Option<Remedy>, Message)> {
     let event = why.params.get("event").map(String::as_str);
     let note = why.params.get("note").map_or("", String::as_str);
     if event == Some("FailedAttachVolume")
@@ -1542,12 +1560,12 @@ fn concrete_fix(why: &Message, reason: Option<&str>, service: &str) -> Option<Me
             || note.contains("currently attached to different node")
             || note.contains("already attached to another node"))
     {
-        return Some(
-            Message::new("diagnosis.unexplained.fix.multiAttach").with("service", service),
-        );
+        let fix = Message::new("diagnosis.unexplained.fix.multiAttach").with("service", service);
+        return Some((Some(Remedy::EditObject), fix));
     }
     if reason == Some("OOMKilled") {
-        return Some(Message::new("diagnosis.unexplained.fix.outOfMemory"));
+        let fix = Message::new("diagnosis.unexplained.fix.outOfMemory");
+        return Some((Some(Remedy::SetMemory), fix));
     }
     if reason != Some("Evicted") && event != Some("Evicted") {
         return None;
@@ -1563,11 +1581,14 @@ fn concrete_fix(why: &Message, reason: Option<&str>, service: &str) -> Option<Me
     } else {
         "evicted"
     };
-    Some(Message::new(&format!("diagnosis.unexplained.fix.{short}")))
+    let fix = Message::new(&format!("diagnosis.unexplained.fix.{short}"));
+    Some((None, fix))
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -1738,26 +1759,110 @@ mod tests {
 
     #[test]
     fn a_refused_readiness_check_names_its_port() {
-        let cause = |key: &str, output: &str| Message::new(key).with("output", output);
-        let readiness = "diagnosis.probeFailure.cause.readiness";
+        let failed = |reason, output: &str| {
+            let cause = Message::new("cause").with("output", output);
+            let sentences = (cause, Message::new("why"), Message::new("fix"));
+            Diagnosis {
+                reason,
+                ..diagnosis(DiagnosisKind::ProbeFailure, sentences)
+            }
+        };
+        let readiness = Some(DiagnosisReason::Readiness);
         assert_eq!(
-            refused_port(&cause(
+            refused_port(&failed(
                 readiness,
                 "Get \"http://10.42.0.7:8080/\": dial tcp 10.42.0.7:8080: connect: connection refused"
             )),
             Some(8080)
         );
         assert_eq!(
-            refused_port(&cause(readiness, "HTTP probe failed with statuscode: 503")),
+            refused_port(&failed(readiness, "HTTP probe failed with statuscode: 503")),
             None
         );
         assert_eq!(
-            refused_port(&cause(
-                "diagnosis.probeFailure.cause.liveness",
+            refused_port(&failed(
+                None,
                 "dial tcp 10.42.0.7:8080: connect: connection refused"
             )),
             None
         );
+    }
+
+    /// What is wrong with a Deployment `web` whose one pod has `status`.
+    fn with_pod(status: &serde_json::Value) -> Diagnosis {
+        let snapshot: Snapshot = {
+            let mut snapshot = Snapshot {
+                namespace: "shop".to_owned(),
+                ..Snapshot::default()
+            };
+            for object in [
+                json!({"apiVersion": "apps/v1", "kind": "Deployment",
+                    "metadata": {"name": "web", "namespace": "shop", "uid": "web"},
+                    "spec": {"selector": {"matchLabels": {"app": "web"}},
+                        "template": {"metadata": {"labels": {"app": "web"}}, "spec": {"containers":
+                            [{"name": "web", "image": "registry.example.test/web:1"}]}}}}),
+                json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                    "metadata": {"name": "web-1", "namespace": "shop", "uid": "web-1",
+                        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                            "name": "web", "uid": "web", "controller": true}]}}),
+                json!({"apiVersion": "v1", "kind": "Pod",
+                    "metadata": {"name": "web-1-a", "namespace": "shop", "labels": {"app": "web"},
+                        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                            "name": "web-1", "uid": "web-1", "controller": true}]},
+                    "spec": {"containers": [{"name": "web", "image": "registry.example.test/web:1"}]},
+                    "status": status}),
+            ] {
+                assert!(snapshot.insert(object).unwrap());
+            }
+            snapshot
+        };
+        let project = zeabur_graph::project(&snapshot);
+        diagnose(&project.services[0], &snapshot, &[], &[]).remove(0)
+    }
+
+    #[test]
+    fn an_image_that_cannot_be_pulled_says_who_can_fix_it() {
+        let upstream = |fixer| Fault::new(FaultLayer::Upstream, fixer).of("registry.example.test");
+        for (message, fault) in [
+            ("toomanyrequests", upstream(Fixer::You)),
+            ("something new", upstream(Fixer::You)),
+            ("dial tcp: i/o timeout", upstream(Fixer::ClusterAdmin)),
+            (
+                "manifest unknown",
+                Fault::new(FaultLayer::Configuration, Fixer::You),
+            ),
+        ] {
+            let found = with_pod(&json!({"phase": "Pending", "containerStatuses": [
+                {"name": "web", "image": "", "imageID": "", "ready": false, "restartCount": 0,
+                    "state": {"waiting": {"reason": "ImagePullBackOff", "message": message}}}]}));
+            assert_eq!(found.kind, DiagnosisKind::ImagePull);
+            assert_eq!(found.fault, fault, "{message}");
+        }
+    }
+
+    #[test]
+    fn a_pod_without_a_node_says_what_to_change_and_who_can() {
+        let cluster = Fault::new(FaultLayer::Cluster, Fixer::ClusterAdmin);
+        let own = Fault::new(FaultLayer::Configuration, Fixer::You);
+        for (message, fault, remedy) in [
+            ("1 Insufficient memory.", &cluster, Remedy::SetRequests),
+            ("1 node(s) had untolerated taint", &own, Remedy::ReadEvents),
+            (
+                "persistentvolumeclaim \"data\" not found",
+                &own,
+                Remedy::ReadEvents,
+            ),
+            (
+                "pod has unbound immediate PersistentVolumeClaims",
+                &cluster,
+                Remedy::ReadEvents,
+            ),
+        ] {
+            let found = with_pod(&json!({"phase": "Pending", "conditions": [
+                {"type": "PodScheduled", "status": "False", "reason": "Unschedulable",
+                    "message": message}]}));
+            assert_eq!((&found.fault, found.remedy), (fault, remedy), "{message}");
+        }
     }
 
     #[test]
@@ -1788,9 +1893,9 @@ mod tests {
                 .with("note", note)
         };
         let key = |why: &Message, reason: Option<&str>| {
-            concrete_fix(why, reason, "web").map(|fix| fix.key)
+            concrete_fix(why, reason, "web").map(|(_, fix)| fix.key)
         };
-        let held = concrete_fix(
+        let (remedy, held) = concrete_fix(
             &event(
                 "FailedAttachVolume",
                 "Multi-Attach error for volume \"pvc-1\"",
@@ -1799,6 +1904,7 @@ mod tests {
             "web",
         )
         .unwrap();
+        assert_eq!(remedy, Some(Remedy::EditObject));
         assert_eq!(held.key, "diagnosis.unexplained.fix.multiAttach");
         assert_eq!(held.params.get("service").map(String::as_str), Some("web"));
         let quiet = Message::new("diagnosis.unexplained.why.noEvent");

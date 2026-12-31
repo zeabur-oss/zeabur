@@ -214,7 +214,7 @@ fn a_route_to_a_service_that_selects_no_pod_is_told_once() {
     snapshot.services[0].spec.as_mut().unwrap().selector =
         Some(BTreeMap::from([("app".to_owned(), "other".to_owned())]));
     let resolved = BTreeMap::new();
-    let hop_and_causes = |snapshot: &Snapshot| {
+    let hop_and_reasons = |snapshot: &Snapshot| {
         let mut project = zeabur_graph::project(snapshot);
         let service = &mut project.services[0];
         service.diagnoses = crate::diagnose(service, snapshot, &[], &[]);
@@ -227,21 +227,24 @@ fn a_route_to_a_service_that_selects_no_pod_is_told_once() {
             .unwrap();
         let addresses = diagnoses(&traces, service);
         let told = service.diagnoses.iter().chain(&addresses);
-        let causes: Vec<String> = told
-            .map(|d| variant(&d.cause).to_owned())
-            .filter(|cause| cause.starts_with("selects"))
-            .collect();
-        (variant(&hop.message).to_owned(), causes)
+        let reasons: Vec<_> = told.filter_map(|d| d.reason).collect();
+        (hop.reason, reasons)
     };
     assert_eq!(
-        hop_and_causes(&snapshot),
-        ("selectsNone".to_owned(), vec!["selectsNone".to_owned()])
+        hop_and_reasons(&snapshot),
+        (
+            Some(DiagnosisReason::SelectsNone),
+            vec![DiagnosisReason::SelectsNone]
+        )
     );
 
     snapshot.pods.push(pod("other-1", "other", json!([])));
     assert_eq!(
-        hop_and_causes(&snapshot),
-        ("selectsOther".to_owned(), vec!["selectsOther".to_owned()])
+        hop_and_reasons(&snapshot),
+        (
+            Some(DiagnosisReason::SelectsOther),
+            vec![DiagnosisReason::SelectsOther]
+        )
     );
 }
 
@@ -289,6 +292,49 @@ fn a_domain_that_one_gateway_serves_has_not_failed_because_another_refuses_it() 
             diagnosed,
             "{routes:?}"
         );
+    }
+}
+
+#[test]
+fn a_refused_route_and_a_wrong_target_port_are_told_by_their_service_alone() {
+    let mut snapshot = snapshot();
+    snapshot.ingresses.clear();
+    let api = |web: Value| web.to_string().replace("\"web\"", "\"api\"");
+    let deployment = api(json!(snapshot.deployments[0]));
+    let deployment = serde_json::from_str(&deployment).unwrap();
+    snapshot.deployments.push(deployment);
+    let service = api(json!(snapshot.services[0]));
+    snapshot
+        .services
+        .push(serde_json::from_str(&service).unwrap());
+    for service in &mut snapshot.services {
+        let ports = service.spec.as_mut().and_then(|s| s.ports.as_mut());
+        ports.expect("ports")[0].target_port = Some(typed(json!("grpc")));
+    }
+    let route = |refused: bool| -> HttpRoute {
+        typed(json!({
+            "metadata": {"name": "shared", "namespace": "shop"},
+            "spec": {"parentRefs": [{"name": "public"}],
+                "hostnames": ["shop.example.test", "www.example.test"],
+                "rules": [{"backendRefs": [{"name": "web", "port": 80}, {"name": "api", "port": 80}]}]},
+            "status": {"parents": [{"parentRef": {"name": "public"}, "controllerName": "x",
+                "conditions": [{"type": "Accepted", "status": if refused { "False" } else { "True" },
+                    "reason": "Any", "lastTransitionTime": "2026-01-01T00:00:00Z"}]}]}
+        }))
+    };
+    let resolved = BTreeMap::new();
+    for refused in [true, false] {
+        let routes = [route(refused)];
+        let input = input(&snapshot, &routes, Certificates::NotInstalled, &resolved);
+        for mut service in zeabur_graph::project(&snapshot).services {
+            service.diagnoses = crate::diagnose(&service, &snapshot, &[], &routes);
+            let traces = trace(&input, &service);
+            assert!(traces.iter().all(|t| t.problem.is_some()));
+            assert_eq!(diagnoses(&traces, &service), []);
+            let refusals = service.diagnoses.iter();
+            let refusals = refusals.filter(|d| d.kind == DiagnosisKind::RouteNotAccepted);
+            assert_eq!(refusals.count(), usize::from(refused));
+        }
     }
 }
 
@@ -508,11 +554,12 @@ fn an_address_waits_for_its_service_unless_a_hop_before_it_fails() {
         state(&snapshot, &service),
         Some((AddressState::Stopped, false))
     );
-    service.diagnoses = vec![address_problem(
-        DiagnosisKind::ImagePull,
-        DiagnosisSeverity::Fail,
-        Message::new,
-    )];
+    let sentences = (
+        Message::new("cause"),
+        Message::new("why"),
+        Message::new("fix"),
+    );
+    service.diagnoses = vec![diagnosis(DiagnosisKind::ImagePull, sentences)];
     assert_eq!(
         state(&snapshot, &service),
         Some((AddressState::WaitsForService, false))

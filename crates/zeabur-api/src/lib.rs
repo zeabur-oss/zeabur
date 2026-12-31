@@ -339,7 +339,6 @@ macro_rules! handlers {
             projects::volume_restores::users,
             projects::builds::get,
             projects::builds::run_phases,
-            projects::build_options::options,
             projects::source_upload::start,
             projects::source_upload::chunk,
             projects::source_upload::complete,

@@ -1,4 +1,5 @@
-//! Where each diagnosis's cause lies and who can remove it, by the sentence that states it.
+//! Where each diagnosis's cause lies and who can remove it: by its kind, or as the code that finds
+//! it says.
 //!
 //! A person must not read a full node or an unreachable registry as a bug of their own.
 //!
@@ -19,207 +20,88 @@
 //! The remedy names where the cause is removed, or the log or events that say more when Zeabur
 //! cannot tell.
 
-use zeabur_model::image::split_domain;
-use zeabur_model::{DiagnosisKind, Fault, FaultLayer, Fixer, Message, Remedy};
+use zeabur_model::{
+    Diagnosis, DiagnosisKind, DiagnosisReason, DiagnosisSeverity, Fault, FaultLayer, Fixer,
+    Message, Remedy,
+};
 
-/// The last part of a sentence key: `noLimit` of `diagnosis.outOfMemory.cause.noLimit`.
-pub(crate) fn variant(message: &Message) -> &str {
-    message.key.rsplit('.').next().unwrap_or_default()
-}
+use crate::ComponentKind;
 
-/// The remedy of a diagnosis of `kind` whose cause is `cause` and fix `fix`.
-pub(crate) fn remedy(kind: DiagnosisKind, cause: &Message, fix: &Message) -> Remedy {
+/// Where most diagnoses of `kind` lie, who can fix them and what to change.
+const fn usual(kind: DiagnosisKind) -> (FaultLayer, Fixer, Remedy) {
+    use FaultLayer::{Cluster, Component, Configuration, Unknown};
+    use Fixer::{ClusterAdmin, ComponentOwner, You};
     match kind {
         DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed | DiagnosisKind::WrongPort => {
-            Remedy::ReadLogs
+            (Configuration, You, Remedy::ReadLogs)
         }
-        DiagnosisKind::OutOfMemory => Remedy::SetMemory,
-        DiagnosisKind::ProbeFailure => Remedy::SetHealthChecks,
-        DiagnosisKind::Unreachable => match variant(cause) {
-            "selectsNone" | "governingSelectsOther" => Remedy::EditObject,
-            _ => Remedy::SetNetworking,
-        },
-        DiagnosisKind::RouteNotAccepted | DiagnosisKind::Domain => Remedy::SetNetworking,
-        DiagnosisKind::BuildFailed => Remedy::ReadBuild,
-        DiagnosisKind::ComponentDown => Remedy::SeeComponents,
+        DiagnosisKind::OutOfMemory => (Configuration, You, Remedy::SetMemory),
+        DiagnosisKind::ImagePull => (Configuration, You, Remedy::ReadEvents),
+        DiagnosisKind::ProbeFailure => (Configuration, You, Remedy::SetHealthChecks),
+        DiagnosisKind::Unreachable | DiagnosisKind::RouteNotAccepted | DiagnosisKind::Domain => {
+            (Configuration, You, Remedy::SetNetworking)
+        }
+        DiagnosisKind::ConfigMissing => (Configuration, You, Remedy::SetVariables),
+        DiagnosisKind::PodSecurity => (Configuration, You, Remedy::SetSecurity),
+        DiagnosisKind::Unschedulable => (Cluster, ClusterAdmin, Remedy::ReadEvents),
+        DiagnosisKind::QuotaBlocked => (Cluster, ClusterAdmin, Remedy::SetReplicas),
         DiagnosisKind::NodeNotReady
         | DiagnosisKind::NodeMemoryPressure
         | DiagnosisKind::NodeDiskPressure
         | DiagnosisKind::NodeNetworkUnavailable
         | DiagnosisKind::NodeMemoryFull
         | DiagnosisKind::NodeDiskFull
-        | DiagnosisKind::NodePidPressure => Remedy::SeeNodes,
-        DiagnosisKind::QuotaBlocked => Remedy::SetReplicas,
-        DiagnosisKind::Unschedulable => match variant(cause) {
-            "cpu" | "memory" => Remedy::SetRequests,
-            _ => Remedy::ReadEvents,
-        },
-        DiagnosisKind::ConfigMissing => match variant(cause) {
-            "volume" => Remedy::SetStorage,
-            _ => Remedy::SetVariables,
-        },
-        DiagnosisKind::ImagePull => Remedy::ReadEvents,
-        DiagnosisKind::PodSecurity => match variant(fix) {
-            "privileged" => Remedy::EditObject,
-            _ => Remedy::SetSecurity,
-        },
-        DiagnosisKind::Unexplained => match (variant(fix), variant(cause)) {
-            ("multiAttach", _) => Remedy::EditObject,
-            ("outOfMemory", _) => Remedy::SetMemory,
-            (_, "notReady") => Remedy::ReadLogs,
-            _ => Remedy::ReadEvents,
-        },
+        | DiagnosisKind::NodePidPressure => (Cluster, ClusterAdmin, Remedy::SeeNodes),
+        DiagnosisKind::ComponentDown => (Component, ComponentOwner, Remedy::SeeComponents),
+        DiagnosisKind::BuildFailed => (Unknown, You, Remedy::ReadBuild),
+        DiagnosisKind::Unexplained => (Unknown, You, Remedy::ReadEvents),
     }
 }
 
-/// Whether the sentences of a diagnosis of `kind` say only what is seen: a program that stopped
-/// with an error of its own, or a replica that is not ready and no event says why.
-pub(crate) fn cause_unknown(kind: DiagnosisKind, cause: &Message, fix: &Message) -> bool {
-    let stopped = matches!(kind, DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed)
-        && matches!(variant(cause), "exitCode" | "killed" | "terminated");
-    let only_seen = kind == DiagnosisKind::Unexplained
-        && matches!(
-            variant(fix),
-            "waiting" | "terminated" | "pending" | "notReady" | "phase" | "none"
-        );
-    stopped || only_seen
-}
-
-/// The fault of a diagnosis of `kind` whose cause is `cause`.
-pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
-    use FaultLayer::{Cluster, Code, Configuration, Unknown, Upstream};
-    use Fixer::{ClusterAdmin, You};
-    let sub = variant(cause);
-    match kind {
-        DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed => match sub {
-            "exitCode" => Fault::new(Code, You),
-            _ => Fault::new(Configuration, You),
-        },
-        DiagnosisKind::OutOfMemory => match sub {
-            "noLimit" => Fault::new(Cluster, You),
-            _ => Fault::new(Configuration, You),
-        },
-        DiagnosisKind::ImagePull => {
-            let image = cause.params.get("image");
-            let registry = image.map(|image| split_domain(image).0.to_owned());
-            let upstream = |fixer| {
-                let fault = Fault::new(Upstream, fixer);
-                match &registry {
-                    Some(host) => fault.of(host.clone()),
-                    None => fault,
-                }
-            };
-            match sub {
-                "rateLimited" | "unknown" => upstream(You),
-                "unreachable" => upstream(ClusterAdmin),
-                _ => Fault::new(Configuration, You),
-            }
-        }
-        DiagnosisKind::ProbeFailure
-        | DiagnosisKind::WrongPort
-        | DiagnosisKind::RouteNotAccepted
-        | DiagnosisKind::Domain
-        | DiagnosisKind::ConfigMissing => Fault::new(Configuration, You),
-        DiagnosisKind::Unreachable => match sub {
-            "controllerDown" => {
-                Fault::new(FaultLayer::Component, Fixer::ComponentOwner).of("ingress")
-            }
-            "certificateNotReady" => Fault::new(FaultLayer::Component, You).of("cert-manager"),
-            _ => Fault::new(Configuration, You),
-        },
-        DiagnosisKind::ComponentDown => Fault::new(FaultLayer::Component, Fixer::ComponentOwner),
-        DiagnosisKind::QuotaBlocked
-        | DiagnosisKind::NodeNotReady
-        | DiagnosisKind::NodeMemoryPressure
-        | DiagnosisKind::NodeDiskPressure
-        | DiagnosisKind::NodeNetworkUnavailable
-        | DiagnosisKind::NodeMemoryFull
-        | DiagnosisKind::NodeDiskFull
-        | DiagnosisKind::NodePidPressure => Fault::new(Cluster, ClusterAdmin),
-        DiagnosisKind::PodSecurity => match cause.params.get("level").map(String::as_str) {
-            Some("baseline" | "privileged") => Fault::new(Configuration, ClusterAdmin),
-            _ => Fault::new(Configuration, You),
-        },
-        DiagnosisKind::Unschedulable => match sub {
-            "placement" | "claimMissing" => Fault::new(Configuration, You),
-            _ => Fault::new(Cluster, ClusterAdmin),
-        },
-        DiagnosisKind::BuildFailed | DiagnosisKind::Unexplained => Fault::new(Unknown, You),
+/// A diagnosis of `kind` with these sentences. Whoever finds it adds what else is known.
+#[must_use]
+pub fn diagnosis(kind: DiagnosisKind, (cause, why, fix): (Message, Message, Message)) -> Diagnosis {
+    let (layer, fixer, remedy) = usual(kind);
+    Diagnosis {
+        kind,
+        reason: None,
+        severity: DiagnosisSeverity::Fail,
+        container: String::new(),
+        pods: Vec::new(),
+        cause,
+        why,
+        fix,
+        evidence: Vec::new(),
+        last_seen_at: None,
+        cause_unknown: false,
+        fault: Fault::new(layer, fixer),
+        remedy,
+        caused_by: None,
+        port_fix: None,
+        browser_check: None,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_sentence_has_a_fault_and_only_the_fallback_is_unknown() {
-        let cases = [
-            (
-                DiagnosisKind::CrashLoop,
-                "diagnosis.crashLoop.cause.exitCode",
-                FaultLayer::Code,
-            ),
-            (
-                DiagnosisKind::CrashLoop,
-                "diagnosis.crashLoop.cause.commandNotFound",
-                FaultLayer::Configuration,
-            ),
-            (
-                DiagnosisKind::OutOfMemory,
-                "diagnosis.outOfMemory.cause.noLimit",
-                FaultLayer::Cluster,
-            ),
-            (
-                DiagnosisKind::ImagePull,
-                "diagnosis.imagePull.cause.rateLimited",
-                FaultLayer::Upstream,
-            ),
-            (
-                DiagnosisKind::ImagePull,
-                "diagnosis.imagePull.cause.notFound",
-                FaultLayer::Configuration,
-            ),
-            (
-                DiagnosisKind::Unschedulable,
-                "diagnosis.unschedulable.cause.memory",
-                FaultLayer::Cluster,
-            ),
-            (
-                DiagnosisKind::QuotaBlocked,
-                "diagnosis.quotaBlocked.cause",
-                FaultLayer::Cluster,
-            ),
-            (
-                DiagnosisKind::Unreachable,
-                "diagnosis.unreachable.cause.targetPort",
-                FaultLayer::Configuration,
-            ),
-            (
-                DiagnosisKind::PodSecurity,
-                "diagnosis.podSecurity.cause.runsAsRoot",
-                FaultLayer::Configuration,
-            ),
-            (
-                DiagnosisKind::Unexplained,
-                "diagnosis.unexplained.cause.waiting",
-                FaultLayer::Unknown,
-            ),
-        ];
-        for (kind, key, layer) in cases {
-            assert_eq!(fault(kind, &Message::new(key)).layer, layer, "{key}");
-        }
-        let pull = Message::new("diagnosis.imagePull.cause.unreachable")
-            .with("image", "registry.example.test/app:1");
-        let privileged =
-            Message::new("diagnosis.podSecurity.cause.refused").with("level", "baseline");
-        assert_eq!(
-            fault(DiagnosisKind::PodSecurity, &privileged).fixer,
-            Fixer::ClusterAdmin
-        );
-        assert_eq!(
-            fault(DiagnosisKind::ImagePull, &pull),
-            Fault::new(FaultLayer::Upstream, Fixer::ClusterAdmin).of("registry.example.test")
-        );
+/// The diagnosis that traffic does not arrive because of `reason`; `with` adds the values to each
+/// sentence.
+pub(crate) fn unreachable(reason: DiagnosisReason, with: impl Fn(Message) -> Message) -> Diagnosis {
+    let sentence = |part: &str| {
+        let key = format!("diagnosis.unreachable.{part}.{}", reason.as_str());
+        with(Message::new(&key))
+    };
+    let sentences = (sentence("cause"), sentence("why"), sentence("fix"));
+    let mut found = diagnosis(DiagnosisKind::Unreachable, sentences);
+    found.reason = Some(reason);
+    if matches!(
+        reason,
+        DiagnosisReason::SelectsNone | DiagnosisReason::GoverningSelectsOther
+    ) {
+        found.remedy = Remedy::EditObject;
+    } else if reason == DiagnosisReason::ControllerDown {
+        found.fault = Fault::new(FaultLayer::Component, Fixer::ComponentOwner).of("ingress");
+        found.caused_by = Some(ComponentKind::IngressController.problem());
+    } else if reason == DiagnosisReason::CertificateNotReady {
+        found.fault = Fault::new(FaultLayer::Component, Fixer::You).of("cert-manager");
     }
+    found
 }

@@ -930,6 +930,7 @@ impl Change {
                 ..none
             },
             Self::CreateBuiltService(_)
+            | Self::BuildOptions(_)
             | Self::ChooseBuild { .. }
             | Self::SetBuild(_)
             | Self::RemoveBuild { .. } => ChangeReads {
@@ -990,7 +991,6 @@ impl Change {
             | Self::Image { .. }
             | Self::Rebuild { .. }
             | Self::Upload { .. }
-            | Self::BuildOptions(_)
             | Self::AutoUpdate { .. }
             | Self::Group { .. }
             | Self::Scale { .. }
@@ -1141,7 +1141,8 @@ pub struct BuildOptionsChange {
         )
     )]
     pub dockerfile: Option<String>,
-    /// The build variables to set or remove, `spec.env`.
+    /// The build variables to set or remove, `spec.env`. A `value` goes in the `Build`'s Secret,
+    /// `<build>-build-env`, never in the `Build`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<EnvEdit<SecretValueFrom>>,
     /// How it builds, `spec.builderRef`. The source and its credentials stay.

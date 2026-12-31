@@ -1,6 +1,7 @@
 [
   {
     "kind": "unreachable",
+    "reason": "noService",
     "remedy": "setNetworking",
     "container": null,
     "pods": [],

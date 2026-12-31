@@ -922,6 +922,27 @@ group("changing or stopping a service's build", () => {
   })
 })
 
+test("the review of build options names the variables and says when a value is gone", () => {
+  const changes: Schemas.Change[] = [
+    {
+      op: "buildOptions",
+      build: "site",
+      env: [
+        { op: "remove", name: "OLD" },
+        { op: "set", name: "TOKEN", value: "x" },
+      ],
+    },
+  ]
+  for (const reason of ["deletesKeys", "deletes"] as const) {
+    const risk: Schemas.Risk = { level: "high", reasons: [{ reason }] }
+    const d = describe(t, { changes }, plan({ risk }), pods({}))
+    expect(d.lines.join()).toContain(
+      "confirm.env(common.list([OLD]), , common.list([TOKEN]), site)",
+    )
+    expect(d.consequence).toContain("risk.deletesKeys")
+  }
+})
+
 group("a deleted claim's data", () => {
   const warning = (
     reclaimPolicy?: string,

@@ -1,0 +1,5 @@
+description: A refused HTTPRoute that a service has as a problem is not a suggestion too, whether one service or two get its requests, and whoever may read the route but no Gateway is told the same. One that no service has as a problem stays a suggestion; it sends to a Service of no workload, or its service is still rolling out and has no problem yet. One that another Gateway accepted is neither.
+operation: gaps.rules
+params:
+  rules: [dangling-route]
+  gateways: null

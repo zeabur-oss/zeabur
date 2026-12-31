@@ -177,7 +177,11 @@ impl FixtureOp for Rules {
 
     fn run(input: &[Value], params: Self::Params) -> Result<Value, String> {
         let read = read(input, "demo", None)?;
-        let project = project(&read.snapshot);
+        let mut project = project(&read.snapshot);
+        let namespace = Namespace::new(&read.snapshot, &[], &read.http_routes);
+        for service in &mut project.services {
+            service.diagnoses = namespace.diagnose(service);
+        }
         let mut rules: Vec<&dyn Rule> = Vec::new();
         for rule in BUILTIN.iter().copied() {
             if params.rules.iter().any(|id| id == rule.id().as_str()) {
