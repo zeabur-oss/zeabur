@@ -96,7 +96,7 @@ async function openWhole(page: Page, project: string) {
 async function countReads(
   page: Page,
   project: string,
-  change: () => Partial<Schemas.ProjectWithDatabases>,
+  change: () => Partial<Schemas.ProjectWithStores>,
 ) {
   const reads = { project: 0, problems: 0 }
   const url = `/api/v1/projects/${project}`
@@ -182,7 +182,7 @@ test("a database restorable to any time does not keep an idle page reading", asy
   await page.clock.install()
   const listed = (await (
     await page.request.get("/api/v1/projects/shop")
-  ).json()) as Schemas.ProjectWithDatabases
+  ).json()) as Schemas.ProjectWithStores
   const reads = await countReads(page, "internal-tools", () => ({
     databases: {
       ...listed.databases,

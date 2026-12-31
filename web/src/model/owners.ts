@@ -1,5 +1,6 @@
 import type { Schemas } from "@/api/client"
 import { serviceId, statusOf, type Health, type Role, type Service } from "@/model/service"
+import type { DatabaseSummary } from "@/model/databases"
 import { storeTitle } from "@/model/rename"
 
 export type Owner = Schemas.Owner
@@ -146,9 +147,7 @@ export function projectRoots(services: Service[], owners: readonly Owner[]): Roo
 }
 
 /** A row of the services list: a root, or a database an operator runs. */
-export type Listed =
-  | { root: Root; database?: never }
-  | { database: Schemas.DatabaseSummary; root?: never }
+export type Listed = { root: Root; database?: never } | { database: DatabaseSummary; root?: never }
 
 export interface ListedGroup {
   key: string
@@ -169,7 +168,7 @@ const listedName = (item: Listed) => (item.root ? rootName(item.root) : storeTit
  * name in each, the rows in no group last. */
 export function groupListed(
   roots: Root[],
-  databases: readonly Schemas.DatabaseSummary[] = [],
+  databases: readonly DatabaseSummary[] = [],
 ): ListedGroup[] {
   const groups = new Map<string, Listed[]>()
   for (const item of [

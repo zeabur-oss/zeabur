@@ -43,7 +43,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject, LogOptions};
 use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::group_with;
-use zeabur_model::{PodSummary, Provenance, ServiceStatus};
+use zeabur_model::{PodSummary, Provenance, Reader, ServiceStatus};
 use zeabur_modules::database_backups::Current;
 use zeabur_modules::database_standing::{Abilities, standing};
 use zeabur_modules::databases::{
@@ -168,6 +168,9 @@ pub struct DatabaseSummary {
     /// export it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unmanaged: bool,
+    /// The services that use it, whichever tool manages them. The project's `errors` name the
+    /// kinds of workload that could not be read, so some of them can be missing.
+    pub readers: Vec<Reader>,
     /// The fields that do not read, or, naming no field, why the object does not read at all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<Status>,
@@ -201,6 +204,7 @@ impl From<Database> for DatabaseSummary {
             shell: database.shell,
             pods: database.pods,
             unmanaged: database.unmanaged,
+            readers: Vec::new(),
             errors: database.errors,
         }
     }
@@ -490,6 +494,18 @@ impl Listed {
     }
 }
 
+/// What an operator whose `read` took longer than [`WITHIN`] says.
+pub(crate) fn late(read: &Read) -> Status {
+    Status::from_code(
+        504,
+        format!(
+            "{} did not answer within {} seconds.",
+            read.group,
+            WITHIN.as_secs()
+        ),
+    )
+}
+
 /// The database objects of every operator, read as the person. A read that fails or takes longer
 /// than [`WITHIN`] is an error of its operator.
 pub(crate) async fn list(cluster: &dyn Cluster, project: &str) -> Listed {
@@ -504,14 +520,7 @@ pub(crate) async fn list(cluster: &dyn Cluster, project: &str) -> Listed {
         let (clusters, errors) = match answer {
             Ok(Ok(read)) => read,
             Ok(Err(error)) => failed(crate::views::status_of(error)),
-            Err(_elapsed) => failed(Status::from_code(
-                504,
-                format!(
-                    "{} did not answer within {} seconds.",
-                    read.group,
-                    WITHIN.as_secs()
-                ),
-            )),
+            Err(_elapsed) => failed(late(read)),
         };
         ((provider, clusters), errors)
     }))
@@ -597,7 +606,7 @@ fn found(
     clippy::disallowed_types,
     reason = "a module reads any kind through the generic list path"
 )]
-async fn read_one(
+pub(crate) async fn read_one(
     cluster: &dyn Cluster,
     read: &Read,
     project: &str,

@@ -108,6 +108,29 @@ pub struct Connection {
     pub evidence: Vec<ConnectionEvidence>,
 }
 
+/// A service that uses a database or an object store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Reader {
+    /// The service.
+    pub workload: WorkloadRef,
+    /// The variables it uses it with, by container. Empty when it loads a whole Secret, through
+    /// `envFrom` or a volume, and no variable of its own names the store.
+    pub parts: Vec<ReaderPart>,
+}
+
+/// The variables of a container that belong to its connection to a database or an object store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderPart {
+    /// The container.
+    pub container: String,
+    /// The variables, in the order of the container.
+    pub variables: Vec<String>,
+}
+
 /// Why a [`Connection`] is drawn.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

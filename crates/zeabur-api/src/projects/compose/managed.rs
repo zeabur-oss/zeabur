@@ -175,11 +175,6 @@ impl Maker<'_> {
         let credentials = serde_json::to_value(&user.credentials)
             .ok()
             .and_then(dynamic);
-        let none = seaweedfs::Iam {
-            identities: &[],
-            policies: &[],
-            bindings: &[],
-        };
         let connection = rendered
             .objects
             .into_iter()
@@ -190,9 +185,15 @@ impl Maker<'_> {
                     .is_some_and(|t| t.kind == seaweedfs::SEAWEEDS.kind)
             })
             .and_then(|seaweed| {
-                seaweedfs::object_storage(self.project, &seaweed, &[], credentials.as_slice(), none)
-                    .ok()?
-                    .connection
+                seaweedfs::object_storage(
+                    self.project,
+                    &seaweed,
+                    &[],
+                    credentials.as_slice(),
+                    seaweedfs::Iam::default(),
+                )
+                .ok()?
+                .connection
             })
             .ok_or_else(|| unusable(&template))?;
         let (version, own) = version(&template, image);

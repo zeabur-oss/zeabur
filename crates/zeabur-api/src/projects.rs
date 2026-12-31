@@ -50,7 +50,6 @@ pub mod builds;
 pub mod compose;
 pub mod database_changes;
 pub mod database_export;
-pub mod database_readers;
 pub mod database_restores;
 pub mod databases;
 pub mod deploy_keys;
@@ -69,6 +68,7 @@ pub mod placement;
 pub mod private_address;
 pub mod project_isolation;
 mod public_domains;
+pub(crate) mod readers;
 pub mod recommendations;
 pub mod scaling;
 pub mod servers;
@@ -107,6 +107,8 @@ use zeabur_model::{
 };
 
 use self::databases::DatabaseList;
+use self::object_storage::ProjectObjectStorage;
+use self::readers::{Root, Users};
 use crate::error::{ApiError, Problems, get_read, list_of, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -439,17 +441,21 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Sta
     (snapshot, unreadable)
 }
 
-/// A project's document and its databases: the one answer that the pages which list both show.
+/// A project's document with its databases and object stores: the one answer that the pages which
+/// list them show.
 ///
-/// Databases are a type of their own: a service is built on a workload, and what can be done with
+/// They are types of their own: a service is built on a workload, and what can be done with
 /// one, such as deploying it again, does not apply to a database that an operator runs.
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-pub struct ProjectWithDatabases {
+#[serde(rename_all = "camelCase")]
+pub struct ProjectWithStores {
     /// The services, the resources they use and how they relate.
     #[serde(flatten)]
     pub document: ProjectDocument,
     /// The databases that operators run.
     pub databases: DatabaseList,
+    /// The object stores that an operator runs.
+    pub object_storage: ProjectObjectStorage,
 }
 
 /// One read of a project: the document and what it was made from.
@@ -633,20 +639,21 @@ async fn node_addresses(
     }
 }
 
-/// A project's services and databases, the resources they use, and how they relate: the project
-/// document.
+/// A project's services, databases and object stores, the resources they use, and how they relate:
+/// the project document.
 #[utoipa::path(get, path = "/api/v1/projects/{project}", tag = "projects",
     operation_id = "getProject",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectWithDatabases), Problems<403>, Problems<404>))]
+    responses((status = 200, body = ProjectWithStores), Problems<403>, Problems<404>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,
     Path(project): Path<String>,
-) -> Result<Json<ProjectWithDatabases>, ApiError> {
-    let (read, listed, catalog) = futures_util::join!(
+) -> Result<Json<ProjectWithStores>, ApiError> {
+    let (read, listed, stores, catalog) = futures_util::join!(
         state.project_reads.get(&cluster, &project, state.clock),
         databases::list(cluster.as_ref(), &project),
+        object_storage::list(cluster.as_ref(), &project),
         async {
             // Before the first snapshot, the catalog can take a minute.
             let catalog =
@@ -656,31 +663,68 @@ pub(crate) async fn get(
     );
     let jobs = read.as_ref().map_or(&[][..], |read| &read.snapshot.jobs);
     let databases = listed.found(&catalog.components, &project, jobs);
-    let (mut document, databases) = match read {
-        Ok(read) => {
-            let databases = DatabaseList::new(databases, &read.snapshot);
-            let document = Arc::try_unwrap(read)
-                .map_or_else(|shared| shared.document.clone(), |read| read.document);
-            (document, databases)
+    let with_stores = |document: ProjectDocument, snapshot: &Snapshot| {
+        let databases = DatabaseList::new(databases, snapshot);
+        let stores = ProjectObjectStorage::new(stores, &catalog, &project, snapshot);
+        ProjectWithStores::new(document, databases, stores, snapshot)
+    };
+    let document = match read {
+        Ok(read) => match Arc::try_unwrap(read) {
+            Ok(read) => with_stores(read.document, &read.snapshot),
+            Err(shared) => with_stores(shared.document.clone(), &shared.snapshot),
+        },
+        Err(problem) if problem.0.kind == Kind::Forbidden => {
+            let document = with_stores(all_refused(&project, &problem), &Snapshot::default());
+            if document.databases.items.is_empty() && document.object_storage.items.is_empty() {
+                return Err(problem);
+            }
+            document
         }
-        Err(problem) if problem.0.kind == Kind::Forbidden && !databases.items.is_empty() => (
-            all_refused(&project, &problem),
-            DatabaseList::new(databases, &Snapshot::default()),
-        ),
         Err(problem) => return Err(problem),
     };
-    document.in_progress |= databases
-        .items
-        .iter()
-        .any(|d| moves(d.status.health, &d.pods));
-    Ok(Json(ProjectWithDatabases {
-        document,
-        databases,
-    }))
+    Ok(Json(document))
 }
 
-/// The document of a project whose databases the person may read and nothing else: empty, with the
-/// refusal of each kind.
+impl ProjectWithStores {
+    /// The document with the `databases` and object `stores` that were read beside it, and the
+    /// services that use each.
+    fn new(
+        mut document: ProjectDocument,
+        mut databases: DatabaseList,
+        mut stores: ProjectObjectStorage,
+        snapshot: &Snapshot,
+    ) -> Self {
+        let roots: Vec<Root<'_>> = databases
+            .items
+            .iter()
+            .map(Root::from)
+            .chain(stores.items.iter().map(Root::from))
+            .collect();
+        let users = Users::new(snapshot, &document.project.services).of_each(&roots);
+        let slots = databases.items.iter_mut().map(|d| &mut d.readers);
+        let slots = slots.chain(stores.items.iter_mut().map(|s| &mut s.readers));
+        for (slot, users) in slots.zip(users) {
+            *slot = users;
+        }
+        let databases_move = databases
+            .items
+            .iter()
+            .any(|d| moves(d.status.health, &d.pods));
+        let stores_move = stores
+            .items
+            .iter()
+            .any(|s| moves(s.state.status().health, &s.pods));
+        document.in_progress |= databases_move || stores_move;
+        Self {
+            document,
+            databases,
+            object_storage: stores,
+        }
+    }
+}
+
+/// The document of a project whose databases or object stores the person may read and nothing else:
+/// empty, with the refusal of each kind.
 fn all_refused(project: &str, problem: &ApiError) -> ProjectDocument {
     let status = problem
         .0

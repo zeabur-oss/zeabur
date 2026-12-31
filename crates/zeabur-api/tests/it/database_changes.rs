@@ -152,6 +152,11 @@ mod tests {
 
     fn cluster_with(dynamic: Vec<DynamicObject>) -> MemoryCluster {
         MemoryCluster::new(State {
+            namespaces: vec![
+                serde_json::from_value(json!({"metadata": {"name": "shop",
+                    "labels": {"zeabur.com/project": "true"}}}))
+                .unwrap(),
+            ],
             served: served(),
             dynamic,
             objects: BTreeMap::from([(
@@ -1005,12 +1010,15 @@ mod tests {
             .template("seaweedfs")
             .unwrap()
             .version;
-        let list = "/api/v1/projects/shop/object-storage";
+        let document = "/api/v1/projects/shop";
         let path = "object-storage/files/update/plan";
         let cluster = on("chrislusf/seaweedfs:4.1");
-        let (status, answer) = send(&app(&cluster), "GET", list, None).await;
+        let (status, answer) = send(&app(&cluster), "GET", document, None).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        assert_eq!(answer["items"][0]["patchVersion"], version, "{answer}");
+        assert_eq!(
+            answer["objectStorage"]["items"][0]["patchVersion"], version,
+            "{answer}"
+        );
         let plan = planned(&cluster, path, &json!({"version": version})).await;
         let edit = patched(&plan, "Seaweed", "files");
         assert_eq!(edit.keys().collect::<Vec<_>>(), ["/spec/image"], "{edit:?}");
@@ -1020,8 +1028,13 @@ mod tests {
         refused(&cluster, path, &json!({"version": "0.0"}), unprocessable).await;
 
         let own = on("registry.example.com/seaweedfs:4.1");
-        let (_, answer) = send(&app(&own), "GET", list, None).await;
-        assert!(answer["items"][0].get("patchVersion").is_none(), "{answer}");
+        let (_, answer) = send(&app(&own), "GET", document, None).await;
+        assert!(
+            answer["objectStorage"]["items"][0]
+                .get("patchVersion")
+                .is_none(),
+            "{answer}"
+        );
         refused(&own, path, &json!({"version": version}), unprocessable).await;
     }
 }

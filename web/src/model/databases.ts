@@ -39,7 +39,7 @@ import { joinWords } from "@/lib/shell-words"
 import { unreadAsWhole } from "@/lib/status"
 
 /** A database as the project's document has it. */
-export type DatabaseSummary = Schemas.DatabaseSummary
+export type DatabaseSummary = Omit<Schemas.DatabaseSummary, "readers">
 /** A database with its backups, its restore and its settings. */
 export type Database = Schemas.Database
 export type Engine = Schemas.DatabaseEngine

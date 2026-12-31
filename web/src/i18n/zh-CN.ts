@@ -2878,6 +2878,12 @@ export const zhCN: Messages = {
     `无法读取磁盘 ${claim} 的回收策略。除非策略是 Retain，文件会一起删除。要保留文件，请先复制出来。`,
   "warn.stillUsed": (name: string, names: string) =>
     `${names} 仍在读取 ${name}：删除后，新的副本无法启动。`,
+  "warn.storeUsed": (name: string, names: string) =>
+    `${names} 正在使用 ${name}，删除后将无法访问文件。`,
+  "warn.usersUnread": (name, resources) =>
+    `无法读取 ${resources}，所以可能还有其他服务在使用 ${name}，删除后也可能留下一些对象。先请有权限读取的人确认。`,
+  "warn.keyElsewhere": (projects) =>
+    `这把密钥也存放在 ${projects}，删除前先确认那里的服务是否在使用。`,
   "warn.claimStillMounted": (name: string, names: string) =>
     `${names} 仍挂载磁盘（${name}）：没有副本使用之后，Kubernetes 才会移除。`,
   "warn.ingressOpened": (names: string) => `不再隔离：${names} 会接受任何来源的流量。`,
@@ -4533,6 +4539,7 @@ export const zhCN: Messages = {
   "connect.used": "正在使用的服务",
   "connect.cannot": "无法自动连接服务",
   "connect.viewVariables": "查看变量",
+  "connect.wholeSecret": "读取连接 Secret 的全部内容",
   "connect.s3Variables": (n) => `${n} 个 S3 变量`,
   "connection.from": "从哪里连接",
   "connection.fromCluster": "从集群内",
@@ -5725,7 +5732,7 @@ export const zhCN: Messages = {
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `集群拒绝了对 ${p.name} 的变更。` : "集群拒绝了这项变更。",
   "sentence.problem.summary.ownedUnsupported": () =>
-    "只有工作负载、数据库和对象存储支持“owned”。请移除这个字段再删除对象。",
+    "只有工作负载、数据库、对象存储及其访问密钥支持“owned”。请移除这个字段再删除对象。",
   "sentence.problem.summary.refused": () => "这项变更没有发送到集群。",
   "sentence.problem.summary.too-many-requests": () => "集群正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 没有正常响应：${p.detail}`,

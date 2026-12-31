@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { answer, noAnswer, unreadDatabases } from "../api"
+import { change, noAnswer, storesOf, unreadDatabases } from "../api"
 import { expect, test } from "../fixtures"
 
 /** Fails every read of these paths of the API. */
@@ -63,12 +63,12 @@ test("the form of a database says that the read failed, not that there is none",
   await expect(page.getByText("Zeabur OSS has no form called")).toHaveCount(0)
 })
 
-test("new object storage says that the services it can be connected to are unread", async ({
+test("new object storage says that the project is unread, not that it has no service", async ({
   page,
 }) => {
   await fail(page, "projects/shop")
   await open(page, "/projects/shop/create/objectStorage", (main) =>
-    expect(main.getByText("Couldn't read this project's services.")).toBeVisible(),
+    expect(failed(main)).toBeVisible({ timeout: 1000 }),
   )
   await expect(page.getByText("No service in this project that you may change.")).toHaveCount(0)
 })
@@ -144,10 +144,14 @@ test("the variables say that the ConfigMaps are unread", async ({ page }) => {
 })
 
 test("an object store is not called unused while the services are unread", async ({ page }) => {
-  await fail(page, "projects/lab")
-  await open(page, "/projects/lab/object-storage/files", (main) =>
-    expect(main.getByText("The project's service list didn't load.")).toBeVisible(),
-  )
+  await change(page, "getProject", ["lab"], (project) => ({
+    ...project,
+    errors: [...project.errors, denied("deployments", "apps")],
+  }))
+  await page.goto("/projects/lab/object-storage/files")
+  await expect(page.getByText("The project's service list didn't load.")).toBeVisible()
+  await page.goto("/projects/lab/object-storage/files?tab=connection")
+  await expect(page.getByText("Viewing services needs more permissions.")).toBeVisible()
   await expect(page.getByText("Not connected to a service yet")).toHaveCount(0)
 })
 
@@ -315,7 +319,7 @@ test("Activity distinguishes unread events from an empty fallback", async ({ pag
 async function partialProject(page: Page, error: Schemas.Status) {
   await page.route("**/api/v1/projects/shop", async (route) => {
     const response = await route.fetch()
-    const project: Schemas.ProjectWithDatabases = await response.json()
+    const project: Schemas.ProjectWithStores = await response.json()
     project.errors.push(error)
     if (error.details?.kind === "cronjobs")
       project.services = project.services.filter((s) => s.kind !== "CronJob")
@@ -375,7 +379,7 @@ test("Restart all and Pause name the missing workload kind", async ({ page }) =>
 
 const refusedDatabases = (page: Page, why: Schemas.Status) => unreadDatabases(page, "shop", why)
 const refusedStores = (page: Page, why: Schemas.Status) =>
-  answer(page, "getProjectObjectStorage", ["shop"], {
+  storesOf(page, "shop", {
     items: [],
     errors: why.code === 404 ? [] : [why],
     module: "seaweedfs-operator",

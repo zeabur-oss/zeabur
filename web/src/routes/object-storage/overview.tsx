@@ -1,7 +1,4 @@
 // An object store's Overview: how it stands, where to reach it, how full it is, and its buckets.
-import { useQuery } from "@tanstack/react-query"
-import { reading } from "@/api/client"
-import { projectQuery } from "@/api/queries"
 import { CopyButton, More } from "@/components/bits"
 import { useReaders } from "@/components/connection"
 import {
@@ -11,14 +8,14 @@ import {
   OverviewFact,
   OverviewFacts,
 } from "@/components/overview-card"
-import { Unusable } from "@/components/refused"
+import { UnreadKinds } from "@/components/refused"
 import { Mono } from "@/components/reveal"
 import { StatusDot } from "@/components/status"
 import { Warnings } from "@/components/store-detail"
 import { useGrowth } from "@/components/storage-class"
 import { useT } from "@/i18n"
 import { onlyServer, survivesOne } from "@/model/disk"
-import { connectable, endpointOf, type ObjectStorage } from "@/model/object-storage"
+import { endpointOf, type ObjectStorage } from "@/model/object-storage"
 import { serviceTitle, type Event } from "@/model/service"
 import { isFull } from "@/model/volume-use"
 import { Buckets } from "@/routes/object-storage/buckets"
@@ -56,7 +53,7 @@ export function StoreOverview({
             <UsedBy {...shown} />
           </OverviewFacts>
         </OverviewCard>
-        <Unusable errors={store.errors} />
+        <UnreadKinds errors={store.errors ?? []} />
         <Buckets project={project} store={store} onFiles={onFiles} />
         <OneCopy {...shown} />
         <Warnings events={events} onEvents={onEvents} />
@@ -122,17 +119,16 @@ function Endpoint({ store: { connection } }: { store: ObjectStorage }) {
 /** The services that use it, by name. */
 function UsedBy({ project, store, onTab }: Shown) {
   const t = useT()
-  const readers = useReaders(project, connectable(store))
-  const services = reading(useQuery(projectQuery(project)))
+  const { services, unread } = useReaders(project, { engine: "s3", name: store.name })
   return (
     <OverviewFact label={t("disk.fact.usedBy")}>
       <LineButton onClick={() => onTab("connection")}>
-        {readers.length > 0
+        {services.length > 0
           ? t(
               "common.list",
-              readers.map((r) => serviceTitle(r.service)),
+              services.map(({ service }) => serviceTitle(service)),
             )
-          : t(services.state === "failed" ? "s3.usersUnread" : "connect.none")}
+          : t(unread.length > 0 ? "s3.usersUnread" : "connect.none")}
       </LineButton>
     </OverviewFact>
   )
