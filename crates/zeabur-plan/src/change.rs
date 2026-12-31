@@ -825,43 +825,6 @@ impl Change {
         }
     }
 
-    /// The workload the change edits, when it names one.
-    pub(crate) const fn workload(&self) -> Option<&WorkloadRef> {
-        if let Self::Env { workload, .. }
-        | Self::KeepFile { workload, .. }
-        | Self::StopKeepingFile { workload, .. }
-        | Self::Restart { workload }
-        | Self::Rollback { workload, .. }
-        | Self::AddVolume { workload, .. }
-        | Self::EditMount { workload, .. }
-        | Self::SwapClaim { workload, .. }
-        | Self::RemoveVolume { workload, .. }
-        | Self::Probe { workload, .. }
-        | Self::StartCommand { workload, .. }
-        | Self::Port { workload, .. }
-        | Self::SetServiceDisplayName { workload, .. }
-        | Self::ConfigReload { workload, .. }
-        | Self::Image { workload, .. }
-        | Self::AutoUpdate { workload, .. }
-        | Self::Group { workload, .. }
-        | Self::Scale { workload, .. }
-        | Self::Resources { workload, .. }
-        | Self::SecurityProfile { workload, .. }
-        | Self::ChooseBuild { workload, .. }
-        | Self::RemoveBuild { workload } = self
-        {
-            Some(workload)
-        } else if let Self::EnvImport(change) = self {
-            Some(&change.workload)
-        } else if let Self::PublicPort(change) = self {
-            Some(&change.workload)
-        } else if let Self::SetBuild(change) = self {
-            Some(&change.workload)
-        } else {
-            None
-        }
-    }
-
     /// How the change is planned.
     #[must_use]
     pub const fn class(&self) -> PlanClass {
@@ -1724,6 +1687,20 @@ impl Target {
     pub(crate) fn object_key<'a>(&'a self, project: &'a str) -> ObjectKey<'a> {
         let namespace = if self.namespaced() { project } else { "" };
         ObjectKey::new(&self.api_version, &self.plural, namespace, &self.name)
+    }
+
+    /// The resource the object is of.
+    #[must_use]
+    pub fn resource(&self) -> ResourceRef {
+        let (group, version) = self
+            .api_version
+            .rsplit_once('/')
+            .unwrap_or(("", &self.api_version));
+        ResourceRef {
+            group: group.to_owned(),
+            version: version.to_owned(),
+            resource: self.plural.clone(),
+        }
     }
 
     /// The object `name` of the k8s-openapi type `K`.

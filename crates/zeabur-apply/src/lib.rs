@@ -9,6 +9,7 @@
 )]
 
 pub mod admission;
+mod lost;
 pub mod redact;
 pub mod refusals;
 mod review;
@@ -20,8 +21,9 @@ use std::sync::Arc;
 
 use json_patch::{PatchOperation, TestOperation};
 use kube::api::TypeMeta;
+pub use lost::settle;
 pub use review::review;
-pub use run::{Step, Stopped, effect, problem, run, run_to_end, to_end, waits};
+pub use run::{Step, Stopped, effect, problem, run, run_after, run_to_end, to_end, waits};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,

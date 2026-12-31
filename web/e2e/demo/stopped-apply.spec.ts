@@ -78,7 +78,6 @@ const said = [
     done: "Created",
     uncertain: "May have been created",
     notSent: "Not started: Config file",
-    again: "Review what's left",
     others: "Skip and continue",
     exists: "is in the cluster now",
   },
@@ -91,7 +90,6 @@ const said = [
     done: "已建立",
     uncertain: "不確定是否已建立",
     notSent: "還沒開始：設定檔",
-    again: "檢查剩下的變更",
     others: "略過並繼續其他變更",
     exists: "已經在叢集裡",
   },
@@ -104,7 +102,6 @@ const said = [
     done: "已创建",
     uncertain: "不确定是否已创建",
     notSent: "还没开始：配置文件",
-    again: "检查剩下的变更",
     others: "跳过并继续其他变更",
     exists: "已经在集群里",
   },
@@ -127,7 +124,7 @@ for (const words of said) {
           )
           await refuse(route, 503, "unavailable", {
             applied: [first],
-            unknown: second,
+            unknown: { ...second, uid: undefined },
             failed: { step: 1, dryRun: false, object: second },
           })
         },
@@ -139,22 +136,18 @@ for (const words of said) {
       await expect(stopped).toContainText(`${words.kind} shop/${names[0]}${words.done}`)
       await expect(stopped).toContainText(`${words.kind} shop/${names[1]}${words.uncertain}`)
       await expect(stopped).toContainText(`${words.notSent} ${names[2]}`)
-      await stopped.getByRole("button", { name: words.again }).click()
+      await stopped.getByRole("button", { name: words.rest, exact: true }).click()
 
-      const again = page.getByRole("dialog")
-      await expect(again).toContainText(words.exists)
-      await expect(again).toContainText(names[1] ?? "")
-      await again.getByRole("button", { name: words.others }).click()
-      await expect(again).toContainText(names[2] ?? "")
-      await expect(again).not.toContainText(names[1] ?? "")
-      await expect(again).not.toContainText(names[0] ?? "")
+      // The server finds the object, and can't tell who created it.
+      await expect(stopped).toContainText(words.exists)
+      await expect(stopped).toContainText(`${words.notSent} ${names[2]}`)
       const finished = page.waitForResponse("**/api/v1/projects/shop/apply")
-      await again.getByRole("button", { name: words.rest, exact: true }).click()
+      await stopped.getByRole("button", { name: words.others }).click()
       const response = await finished
       expect(response.ok(), await response.text()).toBe(true)
       const { applied } = (await response.json()) as Applied
-      expect(applied.map(({ target }) => target.name)).toEqual([names[2]])
-      await expect(again).toBeHidden()
+      expect(applied.map(({ target }) => target.name)).toEqual(names)
+      await expect(stopped).toBeHidden()
       const maps = await page.request.get("/api/v1/projects/shop/configmaps")
       const { items } = (await maps.json()) as Schemas.ConfigMapList
       for (const name of names)
@@ -184,9 +177,6 @@ test("a creation refused part way offers to delete only what it created", async 
   await expect(cleanup).not.toContainText(names[1] ?? "")
 })
 
-/** The title of the review counts what is left, once it is known. */
-const whatIsLeft = /^(Review what's left|1 change left to apply)$/
-
 async function saveVariable(page: Page, reached: boolean) {
   await page.route("**/api/v1/projects/shop/apply", async (route) => {
     const { body } = await send(page, route, reached ? 1 : 0)
@@ -213,46 +203,41 @@ async function saveVariable(page: Page, reached: boolean) {
     .click()
   const stopped = page.getByRole("dialog", { name: "Not finished: Save changes to api" })
   await expect(stopped).toContainText("Deployment shop/apiMay have been changed")
-  return stopped.getByRole("button", { name: "Review what's left" })
+  await page.unrouteAll()
+  return stopped
 }
 
-test("a new plan says whether the change with the lost answer reached the cluster", async ({
-  page,
-}) => {
-  const again = page.getByRole("dialog", { name: whatIsLeft })
-  await (await saveVariable(page, true)).click()
-  await expect(again).toContainText("The change to Deployment api did reach the cluster")
-  await expect(again).toContainText("Nothing is left to change.")
+for (const reached of [true, false])
+  test(`a change with a lost answer that ${reached ? "reached" : "didn't reach"} the cluster is finished`, async ({
+    page,
+  }) => {
+    const stopped = await saveVariable(page, reached)
+    // The demo has no controller to finish the replacement.
+    await change(page, "getServiceRollout", ["shop", "deployment", "api"], (rollout) => ({
+      ...rollout,
+      status: "done" as const,
+      updatedReady: rollout.desired,
+      updated: rollout.desired,
+      old: 0,
+    }))
+    await stopped.getByRole("button", { name: "Apply the rest", exact: true }).click()
+    await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+    await expect(stopped).toBeHidden()
+    await expect(
+      page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
+    ).toBeHidden()
+  })
 
-  await page.unrouteAll()
-  await (await saveVariable(page, false)).click()
-  await expect(again).toContainText("Deployment api is as it was when you reviewed it")
-
-  // The page that asked learns that its edit is saved.
-  await page.unrouteAll()
-  // The demo has no controller to finish the replacement.
-  await change(page, "getServiceRollout", ["shop", "deployment", "api"], (rollout) => ({
-    ...rollout,
-    status: "done" as const,
-    updatedReady: rollout.desired,
-    updated: rollout.desired,
-    old: 0,
-  }))
-  await again.getByRole("button", { name: "Apply the rest", exact: true }).click()
-  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
-  await expect(again).toBeHidden()
-  await expect(
-    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
-  ).toBeHidden()
-})
-
-test("a new plan that fails says there is still no way to tell", async ({ page }) => {
-  const review = await saveVariable(page, false)
-  await page.route("**/api/v1/projects/shop/plan", (route) => refuse(route, 503, "unavailable", {}))
-  await review.click()
-  await expect(page.getByRole("dialog", { name: whatIsLeft })).toContainText(
-    "There is still no way to tell whether the change to Deployment api reached the cluster.",
+test("a lost answer that can't be read back stays unknown", async ({ page }) => {
+  const stopped = await saveVariable(page, false)
+  await page.route("**/api/v1/projects/shop/apply", (route) =>
+    refuse(route, 503, "unavailable", {}),
   )
+  const refused = page.waitForResponse("**/api/v1/projects/shop/apply")
+  await stopped.getByRole("button", { name: "Apply the rest", exact: true }).click()
+  await refused
+  await expect(stopped).toContainText("Deployment shop/apiMay have been changed")
+  await expect(stopped.getByRole("button", { name: "Apply the rest", exact: true })).toBeVisible()
 })
 
 test("a partial restart names the refused service and the ones still waiting", async ({ page }) => {

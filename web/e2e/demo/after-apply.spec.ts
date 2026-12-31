@@ -338,7 +338,7 @@ test("an image typed while another one is applied is planned from the one that r
   await expect(page.getByRole("dialog")).toContainText(/9\.0\.1.*9\.0\.2/s)
 })
 
-test("a change whose answer was lost is said to be unknown until a new plan tells", async ({
+test("a change whose answer was lost is said to be unknown until the cluster is read", async ({
   page,
 }) => {
   await page.route(applies, async (route) => {
@@ -350,11 +350,9 @@ test("a change whose answer was lost is said to be unknown until a new plan tell
   const lost = page.getByRole("dialog", { name: "Can't tell if applied: Save changes to api" })
   await expect(lost).toContainText("may or may not be applied")
 
-  // The new plan finds the change made, and the page learns that its edit is saved.
-  await lost.getByRole("button", { name: "Review what's left" }).click()
-  const again = page.getByRole("dialog")
-  await expect(again).toContainText("Nothing is left to change.")
-  await again.getByRole("button", { name: "Done", exact: true }).click()
+  // The server finds the change made, and the page learns that its edit is saved.
+  await page.unroute(applies)
+  await lost.getByRole("button", { name: "Apply the rest" }).click()
   await expect(
     page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
   ).toBeHidden()

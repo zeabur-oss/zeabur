@@ -10,19 +10,16 @@ use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::kernel::builder::{BuilderRole, RoleBinding};
 use zeabur_plan::{
     Change, ChangeReads, ClusterInputs, Input, NodeCapacity, Plan, PlanRequest, Reads,
-    ResumedObject, Target,
 };
 
 use super::plan_problem;
 use crate::cluster::build_permissions::builder_role;
 use crate::error::{ApiError, get_read, read_problem};
 
-/// On resume, the namespace that this apply made still counts as new.
 pub(super) async fn compute_namespace(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
-    resume: &[ResumedObject],
     now: &str,
     creating: bool,
 ) -> Result<Plan, ApiError> {
@@ -33,7 +30,6 @@ pub(super) async fn compute_namespace(
         read => read,
     }
     .map_err(|e| read_problem(e, &what, get_read("", "namespaces", None, project)))?
-    .filter(|found| !(creating && made(resume, project, found.metadata.uid.as_deref())))
     .map(serde_json::to_value)
     .transpose()
     .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem(&what)))?;
@@ -125,17 +121,6 @@ async fn build_rights(
         bindings,
         matches!((create, bind), (Ok(true), Ok(true))),
     )
-}
-
-/// Whether the apply of `resume` made the namespace `project` that has `uid`.
-fn made(resume: &[ResumedObject], project: &str, uid: Option<&str>) -> bool {
-    uid.is_some()
-        && resume.iter().any(|o| {
-            o.done
-                && !o.deletes
-                && o.target == Target::namespace(project)
-                && o.uid.as_deref() == uid
-        })
 }
 
 /// Whether some namespace carries [`PLATFORM_LABEL`]; `None` when the namespaces could not be

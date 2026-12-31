@@ -2,13 +2,15 @@
 // It never throws: how it ended is its answer.
 import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { unfinished, type Ending } from "@/model/effects"
+import { unfinished, type Ending, type Unfinished } from "@/model/effects"
 
 export async function applyPlan(
   project: string,
   changes: Schemas.Change[],
   plan: Pick<Schemas.PlanResponse, "objects">,
-  { via, resume }: { via?: Schemas.Via; resume?: Schemas.ResumedObject[] } = {},
+  via?: Schemas.Via,
+  /** How an apply of the same plan ended, to send only the writes that are left. */
+  before?: Unfinished,
 ): Promise<Ending> {
   const writes = plan.objects.map(({ target, write, fills, change }) => ({
     target,
@@ -17,9 +19,15 @@ export async function applyPlan(
     change,
   }))
   try {
-    const { applied } = await zeabur.applyProject(project, { changes, resume, writes, via })
+    const { applied } = await zeabur.applyProject(project, {
+      changes,
+      writes,
+      done: before?.problem.applied,
+      lost: before?.lost,
+      via,
+    })
     return { end: "done", applied }
   } catch (error) {
-    return unfinished(error)
+    return unfinished(error, before)
   }
 }

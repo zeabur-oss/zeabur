@@ -25,6 +25,7 @@ pub mod fields;
 mod image_service;
 mod ip_limits;
 pub mod json;
+mod left;
 pub mod made;
 pub mod members;
 mod objects;
@@ -39,7 +40,6 @@ mod release_changes;
 pub mod releases;
 mod reload;
 pub mod reservation;
-mod resume;
 mod route;
 mod route_backend;
 pub mod rules;
@@ -78,10 +78,11 @@ pub use image_service::{
     ServiceVariable, ServiceVolume, WaitFor, image_service_objects,
 };
 pub use ip_limits::egress_limit_name;
+pub use left::used_since;
 pub use owned::{Owned, made_for, owned, workload_of};
 pub use plan::{
     ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
-    Reads, StorageClassInfo, Words, class_of, plan, plan_left, plan_with,
+    Reads, StorageClassInfo, Words, class_of, plan, plan_with,
 };
 pub use project::{DEFAULT_ACCOUNT, checked_display_name, project_namespace};
 pub use project_deletion::{
@@ -91,7 +92,6 @@ pub use project_deletion::{
 pub use public_port::public_service_name;
 pub use release_changes::Difference;
 pub use releases::{Release, ReleasePods};
-pub use resume::{ResumedObject, left_deletions};
 pub use rules::{
     EnvEdit, EnvSet, EnvSource, EnvValueFrom, FieldChange, FieldRef, KeyRef, LABEL_SERVICE,
     SERVICE_LABEL, SecretValueFrom, service_labels,

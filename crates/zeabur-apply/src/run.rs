@@ -18,8 +18,9 @@
 //! An apply is not one transaction: kube-apiserver has none across objects. A refusal that is new
 //! since the review can come after the first writes. [`run`] answers the effects kube-apiserver
 //! confirmed, in order, and when it stops, the step it stopped at and whether that write may have
-//! been made. It takes nothing back and repeats nothing. [`run_to_end()`] does so in a task of its
-//! own, so a browser that closes stops no apply halfway.
+//! been made. It takes nothing back and repeats nothing. [`run_after()`] goes on from there with
+//! the same steps: what the finished ones made is known from their effects. [`run_to_end()`] does
+//! the steps in a task of its own, so a browser that closes stops no apply halfway.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -132,21 +133,88 @@ pub async fn run(
     cluster: &dyn Cluster,
     steps: &[Step],
 ) -> Result<Vec<AppliedObject>, Box<Problem>> {
+    run_after(cluster, steps, Vec::new()).await
+}
+
+/// [`run()`] of `steps` whose first ones an earlier run did, with the effects `done`. It returns
+/// the effects of all.
+///
+/// # Errors
+///
+/// As [`run()`]; `400` when `done` is not of the first steps.
+pub async fn run_after(
+    cluster: &dyn Cluster,
+    steps: &[Step],
+    done: Vec<AppliedObject>,
+) -> Result<Vec<AppliedObject>, Box<Problem>> {
     let owners = owners(steps)?;
     all_name_uids(steps)?;
-    match execute(cluster, steps, &owners).await {
+    refuse_others(steps, &done)?;
+    refuse_another_namespace(cluster, steps, &done).await?;
+    match execute(cluster, steps, &owners, done).await {
         Ok(applied) => Ok(applied),
         Err(stopped) => Err(Box::new(problem(cluster, steps, *stopped).await)),
     }
+}
+
+/// Refuses `done` that is not of the first of `steps`.
+pub(crate) fn refuse_others(steps: &[Step], done: &[AppliedObject]) -> Result<(), Box<Problem>> {
+    let of = |made: &AppliedObject, target: &ObjectTarget| {
+        made.api_version == target.api_version
+            && made.kind == target.kind
+            && made.name == target.name
+    };
+    let first = steps.iter().map(|step| &step.request.target);
+    if done.len() <= steps.len()
+        && done
+            .iter()
+            .zip(first)
+            .all(|(made, target)| of(made, target))
+    {
+        return Ok(());
+    }
+    Err(Box::new(Problem::new(
+        Kind::BadRequest,
+        "The finished writes are not the first writes of the plan.",
+    )))
+}
+
+/// Refuses the rest of a plan whose Namespace somebody deleted and made again: a creation has no
+/// precondition on the namespace it goes in.
+async fn refuse_another_namespace(
+    cluster: &dyn Cluster,
+    steps: &[Step],
+    done: &[AppliedObject],
+) -> Result<(), Box<Problem>> {
+    let made = steps.iter().zip(done).find(|(step, _)| {
+        step.request.target.kind == "Namespace"
+            && !matches!(step.request.body, WriteBody::Delete(_))
+    });
+    let Some((step, made)) = made else {
+        return Ok(());
+    };
+    let target = &step.request.target;
+    let now = cluster
+        .find_object(&target.resource(), None, &target.name)
+        .await
+        .map_err(|error| Box::new(error.into_problem(&step.shown)))?;
+    if now.is_some_and(|now| now.metadata.uid == made.uid) {
+        return Ok(());
+    }
+    Err(Box::new(Problem::new(
+        Kind::Conflict,
+        format!("{} is not the one this plan made.", step.shown),
+    )))
 }
 
 async fn execute(
     cluster: &dyn Cluster,
     steps: &[Step],
     owners: &[Option<usize>],
+    mut applied: Vec<AppliedObject>,
 ) -> Result<Vec<AppliedObject>, Box<Stopped>> {
-    let mut applied: Vec<AppliedObject> = Vec::new();
-    for (index, (step, owner)) in steps.iter().zip(owners).enumerate() {
+    let left = steps.iter().zip(owners).enumerate().skip(applied.len());
+    for (index, (step, owner)) in left {
         match send(cluster, step, *owner, &applied).await {
             Ok(made) => applied.push(made),
             Err(error) => {
@@ -185,8 +253,12 @@ async fn send(
     if request.target.kind == "PerconaServerMongoDBRestore" {
         wait_for_mongodb(cluster, &request, applied).await?;
     }
-    let written = cluster.write(&request).await?;
-    Ok(effect(&request, Some(written)))
+    let written = match cluster.write(&request).await {
+        // The garbage collector or somebody else was first.
+        Err(error) if error.is_not_found() && matches!(request.body, WriteBody::Delete(_)) => None,
+        answer => Some(answer?),
+    };
+    Ok(effect(&request, written))
 }
 
 /// The uid of the object an earlier step of the apply made at `target`.

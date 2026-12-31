@@ -4,12 +4,10 @@
 mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
-    use zeabur_core::problem::Status;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource};
 
-    use crate::common::{app, apply_body, plan_and_apply, send};
-    use crate::support::resume_of;
+    use crate::common::{app, plan_and_apply, send};
 
     const PLAN: &str = "/api/v1/cluster/build-permissions/plan";
     const APPLY: &str = "/api/v1/cluster/build-permissions/apply";
@@ -195,48 +193,6 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{result}");
             assert_eq!(result["applied"][0]["target"]["kind"], "Namespace");
         }
-    }
-
-    #[tokio::test]
-    async fn resume_finishes_the_grant_in_the_namespace_already_created() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            s.namespace_lifecycle = true;
-            s.write_refusals.insert(
-                "RoleBinding/zeabur-builder".into(),
-                Status::new(500, "InternalError", "retry"),
-            );
-        });
-        let router = app(&cluster);
-        let changes = json!([{"op":"createProject"}]);
-        let plan = project(&cluster, "new", "createProject").await;
-        let (_, problem) = send(
-            &router,
-            "POST",
-            "/api/v1/projects/new/apply",
-            Some(&apply_body(&changes, &plan)),
-        )
-        .await;
-        assert_eq!(problem["applied"][0]["kind"], "Namespace", "{problem}");
-        let resume = resume_of(&plan, &problem, &[]);
-        cluster.update(|s| s.write_refusals.clear());
-        let (_, left) = send(
-            &router,
-            "POST",
-            "/api/v1/projects/new/plan",
-            Some(&json!({"changes":changes,"resume":resume})),
-        )
-        .await;
-        assert_eq!(
-            left["objects"][0]["target"]["kind"], "RoleBinding",
-            "{left}"
-        );
-        let mut body = apply_body(&changes, &left);
-        body["resume"] = json!(resume);
-        let (status, applied) =
-            send(&router, "POST", "/api/v1/projects/new/apply", Some(&body)).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(applied["applied"][0]["target"]["name"], "zeabur-builder");
     }
 
     fn finding(answer: &Value) -> Option<&Value> {

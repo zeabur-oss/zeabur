@@ -322,8 +322,9 @@ async fn start_upload(api: &Zeabur, project: &str, change: Change) -> Result<Str
         &format!("/api/v1/projects/{project}/apply"),
         &ApplyRequest {
             changes,
-            resume: Vec::new(),
             writes: reviewed(&planned.plan),
+            done: Vec::new(),
+            lost: false,
             via: None,
         },
     )
