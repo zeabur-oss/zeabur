@@ -430,17 +430,22 @@ struct SlimContainer {
 
 impl Slim<SlimSpec> {
     fn workload(self, kind: WorkloadKind, resource: &ResourceRef) -> Workload {
-        let Self {
-            metadata: slim,
-            spec,
-        } = self;
+        let Self { metadata, spec } = self;
+        let SlimMeta {
+            name,
+            namespace,
+            uid,
+            labels,
+            annotations,
+            owner_references,
+        } = metadata;
         let meta = ObjectMeta {
-            name: slim.name,
-            namespace: slim.namespace,
-            uid: slim.uid,
-            labels: slim.labels,
-            annotations: slim.annotations,
-            owner_references: slim.owner_references,
+            name,
+            namespace,
+            uid,
+            labels,
+            annotations,
+            owner_references,
             ..ObjectMeta::default()
         };
         let job = spec.job_template;
