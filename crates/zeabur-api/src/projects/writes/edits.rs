@@ -6,13 +6,13 @@
 
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_plan::servers::ServersChange;
-use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef, ResumedObject, left_deletions};
+use zeabur_plan::{Change, Fetched, PlanRequest, ResourceRef};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
-/// The objects `request` edits as YAML or deletes, those that the apply of `resume` was still to
-/// delete, and the project's `Build`s when `with_builds`. The separate `BuildRun` list is
-/// absent when it was not read. The flag distinguishes refusal from an absent Builder.
+/// The objects `request` edits as YAML or deletes, and the project's `Build`s when `with_builds`.
+/// The separate `BuildRun` list is absent when it was not read. The flag distinguishes refusal from
+/// an absent Builder.
 ///
 /// A Secret is read with its values hidden ([`zeabur_kube::ResourceRef::is_secret`]): the plan
 /// takes the values from what the person revealed, and never needs them for its other fields.
@@ -22,18 +22,13 @@ pub(super) async fn edited_objects(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
-    resume: &[ResumedObject],
     with_builds: bool,
 ) -> Result<(Vec<Fetched>, Option<Vec<Fetched>>, bool), ApiError> {
     let mut runs = None;
     let mut builds_refused = false;
     let mut out: Vec<Fetched> = Vec::new();
     let builds = zeabur_plan::builds::builds();
-    let left: Vec<(ResourceRef, &str)> = left_deletions(resume)
-        .map(|o| (o.resource(), o.target.name.as_str()))
-        .collect();
-    let asked = request.changes.iter().filter_map(|c| edited(c, &builds));
-    for (resource, name) in asked.chain(left.iter().map(|(resource, name)| (resource, *name))) {
+    for (resource, name) in request.changes.iter().filter_map(|c| edited(c, &builds)) {
         if out
             .iter()
             .any(|f| f.resource == *resource && f.name == name)

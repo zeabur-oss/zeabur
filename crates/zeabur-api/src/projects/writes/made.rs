@@ -129,11 +129,8 @@ pub(super) fn refuse_taken_secret(
         };
         let taken = snapshot.secret(&secret).is_some_and(|found| {
             let labels = found.metadata.labels.as_ref();
-            controller_of(&found.metadata).map_or_else(
-                || labels.is_some_and(|labels| LABELS.iter().any(|l| labels.contains_key(*l))),
-                // A plan that stopped part way may have made the database and its Secret.
-                |owner| owner.kind != "Cluster" || owner.name != object.target.name,
-            )
+            controller_of(&found.metadata).is_some()
+                || labels.is_some_and(|labels| LABELS.iter().any(|l| labels.contains_key(*l)))
         });
         if taken {
             return Err(already_exist(&format!("Secret {secret}"), project).into());

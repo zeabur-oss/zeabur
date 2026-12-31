@@ -18,17 +18,14 @@ export interface Open {
   reviewed?: Reviewed
   /** A draft already read this plan. */
   initial?: Schemas.PlanResponse
-  /** The write of that plan whose answer was lost. */
-  uncertain?: Schemas.AppliedObject
   /** What the page that asked does once the change is applied, as it was when it asked. */
   onApplied?: OnApplied
   hooks?: PlanHooks
 }
 
 /** What follows a plan, wherever it shows. */
-export type After = Pick<Open, "uncertain" | "onApplied" | "hooks">
+export type After = Pick<Open, "onApplied" | "hooks">
 
-/** What follows the plan made again: the lost answer was said once. */
 export const afterOf = ({ onApplied, hooks }: Open): After => ({ onApplied, hooks })
 
 let attempts = 0

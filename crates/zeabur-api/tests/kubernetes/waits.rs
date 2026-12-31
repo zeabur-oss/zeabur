@@ -52,30 +52,34 @@ pub(crate) async fn served(admin: &Client, group: &str, plural: &str) {
 /// Plans and applies `changes` for `project`, both answered `200`; the plan that applied.
 ///
 /// A controller can write a status between the plan and its apply. The plan is then stale and the
-/// apply answers `409`, so the changes are planned again, as a person does.
+/// apply answers `409`, so the changes are planned again, as a person does. A rollout writes
+/// several statuses in a second, so the tries go on until it is quiet.
 pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Value) -> Value {
-    let mut tries = 0;
-    loop {
-        tries += 1;
-        let (status, planned) = send(
-            app,
-            "POST",
-            &format!("/api/v1/projects/{project}/plan"),
-            Some(&json!({"changes": changes})),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, applied) = send(
-            app,
-            "POST",
-            &format!("/api/v1/projects/{project}/apply"),
-            Some(&apply_body(&changes, &planned)),
-        )
-        .await;
-        if status == StatusCode::CONFLICT && tries < 5 {
-            continue;
-        }
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        return planned;
-    }
+    until(
+        "a plan that is not stale when it is applied",
+        Duration::from_secs(60),
+        async || {
+            let (status, planned) = send(
+                app,
+                "POST",
+                &format!("/api/v1/projects/{project}/plan"),
+                Some(&json!({"changes": changes})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+            let (status, applied) = send(
+                app,
+                "POST",
+                &format!("/api/v1/projects/{project}/apply"),
+                Some(&apply_body(&changes, &planned)),
+            )
+            .await;
+            if status == StatusCode::CONFLICT {
+                return Err(applied.to_string());
+            }
+            assert_eq!(status, StatusCode::OK, "{applied}");
+            Ok(planned)
+        },
+    )
+    .await
 }

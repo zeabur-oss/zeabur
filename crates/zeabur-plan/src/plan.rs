@@ -39,7 +39,6 @@ use crate::create::ServedKind;
 use crate::json::{add, apply_patch, meta_of, pointer, remove, replace, test};
 use crate::project::DEFAULT_ACCOUNT;
 use crate::releases::Release;
-use crate::resume::ResumedObject;
 use crate::rules::{diff, managed_code};
 use crate::servers::Server;
 
@@ -393,8 +392,6 @@ pub(crate) struct Working {
 )]
 pub(crate) struct Planner<'a> {
     pub(crate) input: Input<'a>,
-    /// The objects of the plan an earlier apply of the changes stopped in; empty for a first plan.
-    pub(crate) resume: &'a [ResumedObject],
     pub(crate) conventions: &'a Conventions,
     pub(crate) project: Project,
     /// What ties the snapshot's objects to its workloads and pods.
@@ -581,7 +578,8 @@ const TERMINAL_ALONE: &str = "terminal_change_alone";
 const TERMINAL_ALONE_DETAIL: &str = "A debug container and a tools pod are planned on their own, \
                                      from what the pod or the person's session says.";
 
-/// [`plan`] under the labels, annotations and field manager of `conventions`.
+/// [`plan`] under the labels, annotations and field manager of `conventions`. A change whose object
+/// already is as it asks is left out when another change has something to do.
 ///
 /// # Errors
 ///
@@ -591,44 +589,20 @@ pub fn plan_with(
     request: &PlanRequest,
     conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
-    plan_of(input, request, &[], &BTreeSet::new(), conventions)
-}
-
-/// The [`plan`] of what is left of `request` after an apply of it stopped: `resume` holds the
-/// objects of the plan that stopped (the `resume` module).
-///
-/// # Errors
-///
-/// As [`plan`].
-pub fn plan_left(
-    input: Input<'_>,
-    request: &PlanRequest,
-    resume: &[ResumedObject],
-) -> Result<Plan, PlanError> {
-    let mut made = BTreeSet::new();
-    let mut refused = None;
-    let mut assumed = false;
+    let mut unchanged = BTreeSet::new();
+    let mut first = None;
     loop {
-        let refusal = match plan_of(input, request, resume, &made, &Conventions::ZEABUR) {
-            Ok(plan) if !assumed || crate::resume::all_planned(&plan, resume) => {
-                return Ok(plan);
-            }
-            Ok(_) => return Err(refused.unwrap_or_else(no_changes)),
-            Err(refusal) => refusal,
-        };
-        let change = refusal
-            .change
-            .and_then(|index| Some((index, request.changes.get(index)?)));
-        match change {
-            Some((index, _)) if crate::resume::as_asked(resume, &refusal) && made.insert(index) => {
-            }
-            Some((index, change))
-                if crate::resume::made_before(resume, change, &refusal) && made.insert(index) =>
+        match plan_of(input, request, &unchanged, conventions) {
+            Err(refusal)
+                if refusal.kind == ErrorKind::Unchanged
+                    && refusal.change.is_some_and(|index| unchanged.insert(index)) =>
             {
-                assumed = true;
-                refused.get_or_insert(refusal);
+                let first = first.get_or_insert(refusal);
+                if unchanged.len() == request.changes.len() {
+                    return Err(first.clone());
+                }
             }
-            _ => return Err(refused.unwrap_or(refusal)),
+            answer => return answer,
         }
     }
 }
@@ -641,12 +615,11 @@ fn no_changes() -> PlanError {
     )
 }
 
-/// Plans the changes of `request`, but those of `made` (by index), which are done.
+/// Plans the changes of `request`, but those of `unchanged` (by index).
 fn plan_of(
     input: Input<'_>,
     request: &PlanRequest,
-    resume: &[ResumedObject],
-    made: &BTreeSet<usize>,
+    unchanged: &BTreeSet<usize>,
     conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
     if request.changes.is_empty() {
@@ -654,39 +627,20 @@ fn plan_of(
     }
     class_of(&request.changes)?;
     let mut planner = Planner {
-        input,
-        resume,
-        conventions,
-        project: zeabur_graph::project_with(input.snapshot, conventions),
-        evidence: zeabur_graph::evidence(input.snapshot),
-        workloads: OnceCell::new(),
-        objects: Vec::new(),
-        host_removals: BTreeSet::new(),
-        restarts: BTreeSet::new(),
-        impact: BTreeSet::new(),
-        warnings: Vec::new(),
-        made_by: Vec::new(),
         requested: request
             .changes
             .iter()
             .filter_map(crate::create::created_object)
             .filter_map(Result::ok)
             .collect(),
-        merges: BTreeMap::new(),
-        keys: BTreeMap::new(),
-        fills: BTreeMap::new(),
+        ..Planner::new(input, conventions)
     };
-    let mut gone = Vec::new();
     let mut updates = BTreeMap::new();
     for index in crate::create::order(&request.changes) {
         let Some(change) = request.changes.get(index) else {
             continue;
         };
-        if made.contains(&index) {
-            continue;
-        }
-        if let Some(uid) = planner.deleted_before(change)? {
-            gone.push(uid);
+        if unchanged.contains(&index) {
             continue;
         }
         planner.change(change, index).map_err(|e| PlanError {
@@ -707,15 +661,30 @@ fn plan_of(
                 })?;
         }
     }
-    if !gone.is_empty() || !made.is_empty() {
-        planner.delete_left(&gone)?;
-    }
-    let mut plan = planner.finish()?;
-    crate::resume::leave_out_deleted(&mut plan, resume);
-    Ok(plan)
+    planner.finish()
 }
 
 impl<'a> Planner<'a> {
+    pub(crate) fn new(input: Input<'a>, conventions: &'a Conventions) -> Self {
+        Self {
+            input,
+            conventions,
+            project: zeabur_graph::project_with(input.snapshot, conventions),
+            evidence: zeabur_graph::evidence(input.snapshot),
+            workloads: OnceCell::new(),
+            objects: Vec::new(),
+            host_removals: BTreeSet::new(),
+            restarts: BTreeSet::new(),
+            impact: BTreeSet::new(),
+            warnings: Vec::new(),
+            made_by: Vec::new(),
+            requested: Vec::new(),
+            merges: BTreeMap::new(),
+            keys: BTreeMap::new(),
+            fills: BTreeMap::new(),
+        }
+    }
+
     #[expect(clippy::too_many_lines, reason = "one arm per change kind")]
     fn change(&mut self, change: &Change, index: usize) -> Result<(), PlanError> {
         match change {

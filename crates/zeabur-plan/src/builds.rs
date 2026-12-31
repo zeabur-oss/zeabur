@@ -45,6 +45,7 @@ use crate::json::{add, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
 use crate::project::set_key;
 use crate::rules::{EnvEdit, EnvSet, EnvSource, SecretValueFrom, validate_env};
+use crate::tasks::manual_name;
 
 /// The API group of Zeabur Builder's resources.
 pub const BUILDER_GROUP: &str = zeabur_builder_api::GROUP;
@@ -249,7 +250,7 @@ impl Planner<'_> {
         revision: Option<String>,
         cache: CachePolicy,
     ) -> Result<(), PlanError> {
-        let run = self.run_name("BuildRun", name);
+        let run = manual_name(name, self.input.now);
         let mut body = BuildRun::new(
             &run,
             BuildRunSpec {

@@ -31,7 +31,7 @@ export function Effects({ problem }: { problem: Problem }) {
         ) : null}
         {uncertain ? (
           <Row health="warn" object={uncertain} said={t(`effects.uncertain.${verbOf(uncertain)}`)}>
-            {t("effects.uncertainNext")}
+            {uncertain.uid ? undefined : t("effects.uncertainNext")}
           </Row>
         ) : null}
       </Sheet>

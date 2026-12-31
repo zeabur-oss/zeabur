@@ -97,7 +97,7 @@ export const projectPlanQuery = (project: string, ask: Schemas.ProjectPlanReques
   queryOptions({
     queryKey: ["plan", project, ask],
     queryFn: async ({ signal }) =>
-      await zeabur.planProject(project, { changes: ask.changes, resume: ask.resume }, { signal }),
+      await zeabur.planProject(project, { changes: ask.changes }, { signal }),
     ...reviewOnce,
   })
 

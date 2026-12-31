@@ -9457,11 +9457,16 @@ components:
           description: |-
             The changes the plan was made from: a tools pod is built from them at apply, and a
             project's deletion waits for its databases.
-        resume:
+        done:
           type: array
           items:
-            $ref: "#/components/schemas/ResumedObject"
-          description: The `resume` the plan was made with.
+            $ref: "#/components/schemas/AppliedObject"
+          description: |-
+            The effects of the first of `writes`, as the `applied` of the problem of an apply that
+            stopped says them. Only the writes after them are sent.
+        lost:
+          type: boolean
+          description: The answer to the write after `done` was lost, so its object is read first.
         via:
           oneOf:
           - $ref: "#/components/schemas/Via"
@@ -27230,13 +27235,6 @@ components:
           items:
             $ref: "#/components/schemas/Change"
           description: The changes, applied in order.
-        resume:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumedObject"
-          description: |-
-            The objects of the plan that an earlier apply of the same changes stopped in, to plan
-            only what is left; empty for a first plan.
     ProjectRecommendations:
       type: object
       description: What the recommender suggests for a project's workloads.
@@ -28864,28 +28862,6 @@ components:
             enum:
             - claim
       description: Where a restore writes the files.
-    ResumedObject:
-      type: object
-      description: An object of a plan whose apply stopped.
-      required:
-      - target
-      properties:
-        deletes:
-          type: boolean
-          description: The plan deletes it.
-        done:
-          type: boolean
-          description: Its write is done, and is not planned again.
-        target:
-          $ref: "#/components/schemas/PlanTarget"
-          description: The object, as the plan names it.
-        uid:
-          type:
-          - string
-          - "null"
-          description: |-
-            Its `uid`: of the object the plan read, or, once written, of the object kube-apiserver
-            answered. Without it, a creation that is done counts for any object of that name.
     RevealedSecret:
       type: object
       description: A Secret's values, shown because the person asked.

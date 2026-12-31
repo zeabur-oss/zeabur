@@ -26,8 +26,8 @@ mod tests {
     use zeabur_plan::{
         BuildInput, BuildMethod, BuildOptionsChange, BuildSource, BuiltServiceChange, CachePolicy,
         Change, ClusterInputs, FILLED_AT_APPLY, Fetched, Fill, GitAccess, Input, NameValue, Plan,
-        PlanError, PlanRequest, PlanSettings, Reads, ResumedObject, ServedKind, SetBuildChange,
-        Warning, Write, plan, plan_left,
+        PlanError, PlanRequest, PlanSettings, Reads, ServedKind, SetBuildChange, Warning, Write,
+        plan,
     };
 
     /// The CRDs of the pinned Zeabur Builder, with the release they come from on the first line.
@@ -1140,50 +1140,6 @@ mod tests {
         };
         let result = on_cluster(request, running(LATEST, true), vec![site], &[]);
         assert_eq!(result.unwrap_err().code, "upload_required");
-    }
-
-    #[test]
-    fn what_is_left_of_a_plan_starts_no_second_build() {
-        let site = served(
-            build_of(repository(
-                "https://github.com/acme/site",
-                GitAccess::Public,
-            )),
-            "site",
-            None,
-        );
-        let fetched = [Fetched {
-            resource: builds(),
-            name: "site".to_owned(),
-            object: site,
-        }];
-        let snapshot = Snapshot {
-            namespace: "shop".to_owned(),
-            ..Snapshot::default()
-        };
-        let reads = Reads {
-            objects: &fetched,
-            ..Reads::default()
-        };
-        let input = |now| Input {
-            reads: &reads,
-            ..Input::new(&snapshot, now)
-        };
-        let request = PlanRequest {
-            changes: vec![Change::Rebuild {
-                build: "site".to_owned(),
-                cache_policy: CachePolicy::Use,
-            }],
-        };
-        let first = plan(input("2026-10-23T00:00:00Z"), &request).unwrap();
-        let resume = [ResumedObject {
-            target: first.objects[0].target.clone(),
-            uid: Some("run-uid".to_owned()),
-            deletes: false,
-            done: true,
-        }];
-        let left = plan_left(input("2026-10-23T00:05:00Z"), &request, &resume).unwrap();
-        assert_eq!(left.objects[0].target, first.objects[0].target);
     }
 
     #[test]
