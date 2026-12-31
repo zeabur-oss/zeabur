@@ -1,36 +1,25 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import type { Database } from "@/model/databases"
-import { fullDisks, projectDisks, sharedServer, withoutPod } from "@/model/project-disks"
+import { fullDisks, mountOf, projectDisks, sharedServer } from "@/model/project-disks"
 import type { ProjectStorage } from "@/model/storage"
 import * as fx from "@/test/fixtures"
 
 const origin = fx.mount().origin
 
-const volume = (claim: string) =>
-  fx.mount({
-    category: "persistent",
-    kind: "PersistentVolumeClaim",
-    mountPath: "/data",
-    name: claim,
-    object: { kind: "PersistentVolumeClaim", name: claim },
-  })
-
-const mounting = (name: string, claim: string) =>
-  fx.service({
-    name,
-    containers: [{ name, image: "nginx", mounts: [volume(claim)] }],
-  } as Partial<Schemas.Service>)
-
-const orphan = (name: string): Schemas.Resource => ({
-  kind: "PersistentVolumeClaim",
-  name,
-  id: `projects/shop/resources/PersistentVolumeClaim/${name}`,
-  origin,
-  attribution: { ownership: "orphan", owners: [] },
-  provenance: {},
+const disk = (key: string, usedBy: Schemas.DiskUse): Schemas.Disk => ({
+  key,
+  usedBy,
+  claims: [key],
 })
+
+const mounted = (claim: string, ...names: string[]) =>
+  disk(claim, {
+    type: "service",
+    users: names.map((name) => ({ kind: "Deployment", name })),
+    container: "app",
+    mountPath: "/data",
+  })
 
 const onServer = (...claims: string[]): ProjectStorage => ({
   id: "projects/shop/storage",
@@ -59,83 +48,70 @@ const usage = (claim: string, health: Schemas.VolumeUsage["health"]): Schemas.Vo
 })
 
 const disks = (
-  services: Schemas.Service[],
+  found: Schemas.Disk[],
   {
-    resources = [] as Schemas.Resource[],
-    databases = [] as Database[],
+    services = [] as Schemas.Service[],
     storage = undefined as ProjectStorage | undefined,
     measured = [] as Schemas.VolumeUsage[],
-    complete = true,
   } = {},
-) => {
-  const project = fx.project({ services, resources })
-  return projectDisks({
-    project,
-    whole: project,
-    storage,
-    databases,
-    usage: measured,
-    complete,
-  })
-}
+) => projectDisks(found, services, storage, measured)
 
 describe("the disks of a project", () => {
-  test("is one disk for services that share a claim", () => {
-    const found = disks([mounting("api", "files"), mounting("worker", "files")])
+  test("have the icon and the name of the services they are for", () => {
+    const web = fx.service({ name: "web", displayName: "Shop", role: "web" })
+    const [files] = disks([mounted("files", "web", "gone")], { services: [web] })
 
-    expect(found.map((d) => [d.kind, d.kind === "service" && d.users.map((s) => s.name)])).toEqual([
-      ["service", ["api", "worker"]],
+    expect(files?.kind === "service" && files.users).toEqual([
+      web,
+      { kind: "Deployment", name: "gone", role: "worker" },
     ])
   })
 
-  test("keeps apart the replicas of two StatefulSets with a template of one name", () => {
-    const set = (name: string) => ({ ...mounting(name, "data"), kind: "StatefulSet" as const })
-
-    expect(disks([set("db"), set("redis")])).toHaveLength(2)
-  })
-
-  test("puts a database's claims together and what no Pod uses last", () => {
-    const database = { name: "pg", claims: ["pg-1", "pg-2"] } as Database
-    const found = disks([mounting("api", "files")], {
-      databases: [database],
-      resources: [orphan("old"), orphan("pg-1")],
-      storage: onServer("old"),
+  test("open at their own mount when two of them have the same first claim", () => {
+    const claim = {
+      kind: "PersistentVolumeClaim",
+      object: { kind: "PersistentVolumeClaim", name: "data-db-0" },
+    }
+    const made = fx.mount({ ...claim, mountPath: "/data", claimName: "data" })
+    const named = fx.mount({ ...claim, mountPath: "/copy", claimName: "data-db-0" })
+    const db = fx.service({
+      kind: "StatefulSet",
+      name: "db",
+      containers: [fx.container({ name: "app", mounts: [made, named] })],
+    })
+    const at = (key: string, mountPath: string) =>
+      disk(key, { type: "service", users: [db], container: "app", mountPath })
+    const found = disks([at("StatefulSet/db/data", "/data"), at("data-db-0", "/copy")], {
+      services: [db],
     })
 
-    expect(found.map((d) => [d.kind, d.disk.claims])).toEqual([
-      ["service", ["files"]],
-      ["database", ["pg-1", "pg-2"]],
-      ["other", ["old"]],
-    ])
+    expect(found.map((d) => mountOf(d, [db])?.mount)).toEqual([made, named])
+  })
+
+  test("come with what no Pod uses last", () => {
+    const found = disks([disk("old", { type: "other" }), mounted("files", "web")], {
+      storage: onServer("old", "files"),
+    })
+
+    expect(found.map((d) => d.key)).toEqual(["files", "old"])
   })
 
   test.each([
-    ["no Pod mounts it", {}, true, [true, true]],
-    ["a Pod without a service mounts it", { mounted: true }, true, [false, false]],
-    ["the Pods could not be read", { mounted: undefined }, true, [false, false]],
-    ["another object owns it", { owned: true }, true, [true, false]],
-    ["a service or database could not be read", {}, false, [true, false]],
-  ])("of no known user: when %s", (_, stored, complete, expected) => {
+    ["the server says so and no Pod mounts it", true, false, true],
+    ["a Pod has come since", true, true, false],
+    ["its Pods could not be read since", true, undefined, false],
+    ["the server does not say so", undefined, false, false],
+  ])("can be deleted only when %s", (_, removable, isMounted, expected) => {
     const storage = onServer("old")
-    if ("items" in storage.claims) storage.claims.items.forEach((c) => Object.assign(c, stored))
-    const [old] = disks([], { resources: [orphan("old")], storage, complete })
+    if ("items" in storage.claims)
+      storage.claims.items.forEach((c) => Object.assign(c, { mounted: isMounted }))
+    const [old] = disks([disk("old", { type: "other", removable })], { storage })
 
-    expect(old && [withoutPod(old), old.kind === "other" && old.removable]).toEqual(expected)
-  })
-
-  test("of a stopped service and a paused database have their user, not the lack of a Pod", () => {
-    const stopped = { ...mounting("api", "files"), replicas: { desired: 0, ready: 0 } }
-    const paused = { name: "pg", claims: ["pg-1"] } as Database
-    const found = disks([stopped], { databases: [paused], storage: onServer("files", "pg-1") })
-
-    expect(found.map((d) => [d.kind, withoutPod(d)])).toEqual([
-      ["service", false],
-      ["database", false],
-    ])
+    expect(old?.kind === "other" && Boolean(old.removable)).toBe(expected)
   })
 
   test("says which disks are full", () => {
-    const found = disks([mounting("api", "files"), mounting("web", "media")], {
+    const found = disks([mounted("files", "api"), mounted("media", "web")], {
       measured: [usage("files", "fail"), usage("media", "ok")],
     })
 
@@ -143,14 +119,14 @@ describe("the disks of a project", () => {
   })
 
   test("speaks of one server's room only when every disk shares it", () => {
-    const services = [mounting("api", "files"), mounting("web", "media")]
-    const shared = disks(services, {
+    const found = [mounted("files", "api"), mounted("media", "web")]
+    const shared = disks(found, {
       storage: onServer("files", "media"),
       measured: [usage("files", "fail")],
     })
 
     expect(sharedServer(shared)).toBe("vps-1")
     expect(fullDisks(shared)).toEqual([])
-    expect(sharedServer(disks(services, { storage: onServer("files") }))).toBeUndefined()
+    expect(sharedServer(disks(found, { storage: onServer("files") }))).toBeUndefined()
   })
 })

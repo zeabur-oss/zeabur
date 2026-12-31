@@ -106,6 +106,7 @@ use zeabur_model::{
 };
 
 use self::databases::DatabaseList;
+use self::disks::Disk;
 use self::object_storage::ProjectObjectStorage;
 use self::readers::{Root, Users};
 use crate::error::{ApiError, Problems, get_read, list_of, list_read, project_read, read_problem};
@@ -453,6 +454,9 @@ pub struct ProjectWithStores {
     pub document: ProjectDocument,
     /// The databases that operators run.
     pub databases: DatabaseList,
+    /// Each disk and what uses it. `errors` names the claims when they could not be listed: only
+    /// the ones that services name are here then.
+    pub disks: Vec<Disk>,
     /// The object stores that an operator runs.
     pub object_storage: ProjectObjectStorage,
 }
@@ -663,9 +667,10 @@ pub(crate) async fn get(
     let jobs = read.as_ref().map_or(&[][..], |read| &read.snapshot.jobs);
     let databases = listed.found(&catalog.components, &project, jobs);
     let with_stores = |document: ProjectDocument, snapshot: &Snapshot| {
+        let disks = disks::of_project(snapshot, &document, &databases);
         let databases = DatabaseList::new(databases, snapshot);
         let stores = ProjectObjectStorage::new(stores, &catalog, &project, snapshot);
-        ProjectWithStores::new(document, databases, stores, snapshot)
+        ProjectWithStores::new(document, databases, disks, stores, snapshot)
     };
     let document = match read {
         Ok(read) => match Arc::try_unwrap(read) {
@@ -690,6 +695,7 @@ impl ProjectWithStores {
     fn new(
         mut document: ProjectDocument,
         mut databases: DatabaseList,
+        disks: Vec<Disk>,
         mut stores: ProjectObjectStorage,
         snapshot: &Snapshot,
     ) -> Self {
@@ -717,6 +723,7 @@ impl ProjectWithStores {
         Self {
             document,
             databases,
+            disks,
             object_storage: stores,
         }
     }

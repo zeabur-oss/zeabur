@@ -10,7 +10,7 @@ import {
   withStored,
   type StoredRead,
 } from "@/model/project-backups"
-import type { ProjectDisk } from "@/model/project-disks"
+import type { ListedDisk } from "@/model/project-disks"
 
 const AT = "2026-10-26T02:00:00Z"
 
@@ -33,7 +33,7 @@ const database = (name: string, standing: Schemas.DatabaseBackupStanding): Datab
   return found as Database
 }
 
-const disk = (claim: string): ProjectDisk => ({
+const disk = (claim: string): ListedDisk => ({
   key: claim,
   kind: "other",
   disk: { claims: [claim], unlimited: false },

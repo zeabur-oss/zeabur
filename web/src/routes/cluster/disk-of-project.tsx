@@ -10,7 +10,7 @@ import { LoadingRows } from "@/components/page"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
-import { sameDisk, type ClusterDisk } from "@/model/cluster-disks"
+import type { ClusterDisk } from "@/model/cluster-disks"
 import { withoutDatabases } from "@/model/database-parts"
 import type { Project } from "@/model/service"
 import { OpenedDisk } from "@/components/disks/opened"
@@ -57,7 +57,7 @@ function ReadDisk({
   const { shown, open, onClose } = props
   const read = useProjectDisks(shown.project, data, unreadable)
   if (read.pending) return <Waiting {...props} />
-  const disk = sameDisk(read.disks, shown)
+  const disk = read.disks.find(({ key }) => key === shown.key)
   if (!disk)
     return (
       <Waiting {...props}>
@@ -72,6 +72,7 @@ function ReadDisk({
     <OpenedDisk
       shown={disk}
       project={shown.project}
+      services={data.services}
       storage={read.storage}
       missing={read.missing}
       mayChange={mayChange}

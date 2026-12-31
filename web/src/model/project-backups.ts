@@ -3,7 +3,7 @@
 import type { Schemas } from "@/api/client"
 import { fails } from "@/model/backup-state"
 import { backupsOn, type Database } from "@/model/databases"
-import { diskName, type ProjectDisk } from "@/model/project-disks"
+import { diskName, type ListedDisk } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
 import type { ProviderState } from "@/lib/status"
 import { k8upState, labelable, scheduleOf } from "@/model/volume-backups"
@@ -38,7 +38,7 @@ export type DatabaseRow = BackupRow & { kind: "database"; database: Database }
 export type DiskRow = BackupRow & {
   kind: "disk"
   claim: string
-  disk: ProjectDisk
+  disk: ListedDisk
   /** The last complete project backup requested a copy of the files. */
   projectCopy: boolean
   /** It has stored backups and no schedule makes new ones. */
@@ -75,12 +75,12 @@ export function withStored(row: DiskRow, read: StoredRead): DiskRow {
 export interface ProjectBackupsSource {
   data: Data | undefined
   databases: readonly Database[]
-  disks: readonly ProjectDisk[]
+  disks: readonly ListedDisk[]
   /** Whether a database's backups can be started: they are known to be off. */
   startable: (database: Database) => boolean
 }
 
-function diskRows(data: Data | undefined, disks: readonly ProjectDisk[]): DiskRow[] {
+function diskRows(data: Data | undefined, disks: readonly ListedDisk[]): DiskRow[] {
   const volumes = new Map(
     data?.coverage.filter((c) => c.target.kind === "volume").map((c) => [c.target.name, c]),
   )
@@ -161,7 +161,7 @@ function databaseOffer(source: ProjectBackupsSource, database: Database): Offer 
 
 function diskRow(
   data: Data | undefined,
-  disk: ProjectDisk,
+  disk: ListedDisk,
   claim: string,
   coverage: Schemas.BackupCoverage | undefined,
 ): DiskRow {
@@ -241,7 +241,7 @@ export const failingCoverage = (coverage: readonly Schemas.BackupCoverage[]) =>
 
 /** The failing backups of each database and disk, and the failing targets that no disk's own
  * schedule stands for, by the name of the disk. */
-export function failures(data: Data, disks: readonly ProjectDisk[]) {
+export function failures(data: Data, disks: readonly ListedDisk[]) {
   const failing = failingCoverage(data.coverage)
   const all = diskRows(data, disks)
   const named = new Map(all.map((row) => [row.claim, row]))

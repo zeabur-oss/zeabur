@@ -78,10 +78,9 @@ impl<'a> Members<'a> {
         reason = "a plan write carries the raw object of any kind"
     )]
     pub(crate) fn of(&self, object: &serde_json::Value) -> (Vec<PodSummary>, Vec<String>) {
-        let Ok(head) = Head::deserialize(object) else {
+        let Some(root) = key_of(object) else {
             return (Vec::new(), Vec::new());
         };
-        let root = ObjectKey::of_meta(&head.api_version, &head.kind, &head.metadata);
         let members: BTreeSet<&ObjectKey> = self.graph.members(&root).collect();
         let owned = |key: ObjectKey| members.contains(&key);
         let mut pods: Vec<PodSummary> = self
@@ -128,6 +127,20 @@ impl<'a> Members<'a> {
             .iter()
             .find(|pod| pod.metadata.name.as_deref() == Some(name))
     }
+}
+
+/// The key of an operator's object, from the object as written.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module keeps its object as the operator wrote it"
+)]
+pub(crate) fn key_of(object: &serde_json::Value) -> Option<ObjectKey> {
+    let head = Head::deserialize(object).ok()?;
+    Some(ObjectKey::of_meta(
+        &head.api_version,
+        &head.kind,
+        &head.metadata,
+    ))
 }
 
 /// What a read gave, or nothing when it was refused.

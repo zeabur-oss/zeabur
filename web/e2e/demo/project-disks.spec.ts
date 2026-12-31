@@ -76,7 +76,8 @@ test("claims that could not be read are not reported as no disks", async ({ page
   })
   await page.route(/\/api\/v1\/projects\/blog$/, async (route) => {
     const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), services: [] } })
+    const json = { ...(await response.json()), services: [], disks: [] }
+    await route.fulfill({ response, json })
   })
   await page.goto("/projects/blog/data")
   await expect(page.getByRole("main")).toContainText("The disk list is incomplete")

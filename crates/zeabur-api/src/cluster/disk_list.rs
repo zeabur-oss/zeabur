@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use futures_util::future::{join, join_all};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::isolation::PLATFORM_LABEL;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
@@ -23,9 +23,11 @@ use zeabur_graph::ObjectKey;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    Namespace, PersistentVolume, PersistentVolumeClaim, Pod,
+    Container, Namespace, PersistentVolume, PersistentVolumeClaim, Pod, PodSpec,
+    Volume as PodVolume, VolumeMount,
 };
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
 use zeabur_model::{Listed, ProjectDetails, WorkloadKind};
 use zeabur_modules::databases::{Database, DatabaseProvider, Objects, PROVIDERS};
@@ -35,7 +37,7 @@ use super::{WIDE_LIMIT, disks};
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::disks::{self as rules, Claim, DatabaseDisk, Disk, DiskUse, Workload};
+use crate::projects::disks::{self as rules, Claim, DatabaseDisk, Disk, Workload};
 use crate::projects::storage::{self, ClaimStorage, StorageClassView};
 use crate::projects::usage::{VolumeUsage, volume_usage};
 use crate::views::{refused, unread};
@@ -73,21 +75,11 @@ pub struct ClusterDisk {
     pub title: Option<String>,
     /// Its namespace is a project. Without `list` on namespaces, each one may be.
     pub project: bool,
-    /// What uses it.
-    pub used_by: DiskUse,
-    /// The names of its claims: one, or one for each replica of a StatefulSet.
-    pub claims: Vec<String>,
+    /// The disk and what uses it.
+    #[serde(flatten)]
+    pub disk: Disk,
     /// Where the data of each claim that exists is.
     pub storage: Vec<ClaimStorage>,
-    /// The class it asks for; absent for the default.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub storage_class: Option<String>,
-    /// Its size, a Kubernetes quantity.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size: Option<String>,
-    /// A node one of the replicas that share it runs on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub node: Option<String>,
     /// How full each claim is that the metrics store has values for.
     pub usage: Vec<VolumeUsage>,
 }
@@ -192,7 +184,7 @@ pub(crate) async fn list(
         rows.extend(
             found
                 .into_iter()
-                .map(|disk| row(disk, name, title.clone(), project, &usage)),
+                .map(|disk| row(disk, name, claims, title.clone(), project, &usage)),
         );
     }
     Ok(Json(ClusterDisks {
@@ -206,8 +198,9 @@ pub(crate) async fn list(
 }
 
 fn row(
-    disk: Disk<'_>,
+    disk: Disk,
     namespace: &str,
+    claims: &[Claim],
     title: Option<String>,
     project: bool,
     usage: &BTreeMap<(String, String), VolumeUsage>,
@@ -216,17 +209,13 @@ fn row(
         namespace: namespace.to_owned(),
         title,
         project,
-        used_by: disk.used_by,
-        usage: disk
-            .names
-            .iter()
+        usage: (disk.claims.iter())
             .filter_map(|claim| usage.get(&(namespace.to_owned(), claim.clone())).cloned())
             .collect(),
-        claims: disk.names,
-        storage: disk.claims.into_iter().map(|c| c.storage.clone()).collect(),
-        storage_class: disk.storage_class,
-        size: disk.size,
-        node: disk.node,
+        storage: (disk.claims.iter())
+            .filter_map(|claim| Some(rules::find(claims, claim)?.storage.clone()))
+            .collect(),
+        disk,
     }
 }
 
@@ -327,8 +316,8 @@ impl Users {
         let (pods, workloads, databases) = futures_util::join!(
             cluster.cluster_pods(WIDE_LIMIT),
             join_all(kinds.iter().map(|(kind, resource)| {
-                read(cluster, resource, None, |object| {
-                    Workload::of(*kind, &resource.group, object)
+                read(cluster, resource, None, |object: Slim<SlimSpec>| {
+                    object.workload(*kind, resource)
                 })
             })),
             join_all(
@@ -391,6 +380,90 @@ impl Users {
                 .sort_by_key(|w| (w.user.kind, &w.key.name));
         }
         all
+    }
+}
+
+/// An object with only the fields that [`Workload::of`] reads. Decoding whole workloads, with their
+/// `managedFields` and environments, makes the list a fifth slower.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Slim<S> {
+    metadata: SlimMeta,
+    spec: S,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct SlimMeta {
+    name: Option<String>,
+    namespace: Option<String>,
+    uid: Option<String>,
+    labels: Option<BTreeMap<String, String>>,
+    annotations: Option<BTreeMap<String, String>>,
+    owner_references: Option<Vec<OwnerReference>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct SlimSpec {
+    template: Slim<SlimPod>,
+    /// A CronJob's.
+    job_template: Option<Box<Slim<Self>>>,
+    volume_claim_templates: Vec<PersistentVolumeClaim>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct SlimPod {
+    containers: Vec<SlimContainer>,
+    init_containers: Vec<SlimContainer>,
+    volumes: Option<Vec<PodVolume>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct SlimContainer {
+    name: String,
+    image: Option<String>,
+    volume_mounts: Option<Vec<VolumeMount>>,
+}
+
+impl Slim<SlimSpec> {
+    fn workload(self, kind: WorkloadKind, resource: &ResourceRef) -> Workload {
+        let Self { metadata, spec } = self;
+        let SlimMeta {
+            name,
+            namespace,
+            uid,
+            labels,
+            annotations,
+            owner_references,
+        } = metadata;
+        let meta = ObjectMeta {
+            name,
+            namespace,
+            uid,
+            labels,
+            annotations,
+            owner_references,
+            ..ObjectMeta::default()
+        };
+        let job = spec.job_template;
+        let pod = job.map_or(spec.template, |job| job.spec.template).spec;
+        let whole = |slim: SlimContainer| Container {
+            name: slim.name,
+            image: slim.image,
+            volume_mounts: slim.volume_mounts,
+            ..Container::default()
+        };
+        let pod = PodSpec {
+            containers: pod.containers.into_iter().map(whole).collect(),
+            init_containers: Some(pod.init_containers.into_iter().map(whole).collect()),
+            volumes: pod.volumes,
+            ..PodSpec::default()
+        };
+        let key = ObjectKey::of_meta(&resource.api_version(), &resource.kind, &meta);
+        Workload::of(kind, key, &meta, Some(&pod), &spec.volume_claim_templates)
     }
 }
 

@@ -8,6 +8,7 @@ import HardDriveIcon from "~icons/ph/hard-drive"
 import MinusIcon from "~icons/ph/minus"
 import PlusIcon from "~icons/ph/plus"
 
+import type { Schemas } from "@/api/client"
 import { projectQuery } from "@/api/queries"
 import { Hint } from "@/components/bits"
 import { EngineVersion, useDatabases } from "@/components/databases"
@@ -30,7 +31,6 @@ import { bounds, fittedZoom, layout, type LaidEdge, type LaidNode, type Lane } f
 import {
   serviceTitle,
   claimOf,
-  claimsOf,
   domainsOf,
   imageTag,
   serviceId,
@@ -108,11 +108,15 @@ const laneTitle: Record<Lane, `lane.${Lane}`> = {
 }
 
 /** The map: `data`'s services and the databases, with `whole` (before folding) for their edges. */
-export function mapLayout(data: Project, whole: Project, databases: DatabaseSummary[]) {
+export function mapLayout(
+  data: Project,
+  whole: Project & { disks?: Schemas.Disk[] },
+  databases: DatabaseSummary[],
+) {
   return layout(
     data.services,
     [...edgesOf(data), ...databaseEdges(whole, databases)],
-    databaseNodes(databases, claimsOf(whole)),
+    databaseNodes(databases, whole.disks),
   )
 }
 

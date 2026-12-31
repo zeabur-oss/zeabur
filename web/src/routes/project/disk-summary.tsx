@@ -6,7 +6,7 @@ import { GroupRow } from "@/components/group"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
-import { fullDisks, sharedServer, type ProjectDisk } from "@/model/project-disks"
+import { fullDisks, sharedServer, type ListedDisk } from "@/model/project-disks"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 
@@ -16,9 +16,9 @@ export function DiskSummary({
   canExpand,
   onExpand,
 }: {
-  disks: ProjectDisk[]
-  nameOf: (shown: ProjectDisk) => string
-  canExpand: (shown: ProjectDisk) => boolean
+  disks: ListedDisk[]
+  nameOf: (shown: ListedDisk) => string
+  canExpand: (shown: ListedDisk) => boolean
   onExpand: (key: string) => void
 }) {
   const server = sharedServer(disks)
@@ -35,9 +35,9 @@ function FullDisks({
   canExpand,
   onExpand,
 }: {
-  full: ProjectDisk[]
-  nameOf: (shown: ProjectDisk) => string
-  canExpand: (shown: ProjectDisk) => boolean
+  full: ListedDisk[]
+  nameOf: (shown: ListedDisk) => string
+  canExpand: (shown: ListedDisk) => boolean
   onExpand: (key: string) => void
 }) {
   const t = useT()
@@ -62,7 +62,7 @@ function FullDisks({
   )
 }
 
-function ServerRoom({ disks, server }: { disks: ProjectDisk[]; server: string }) {
+function ServerRoom({ disks, server }: { disks: ListedDisk[]; server: string }) {
   const t = useT()
   const { memory } = useQuantityFormat()
   const admin = useClusterAdmin()
