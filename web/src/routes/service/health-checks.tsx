@@ -67,11 +67,11 @@ function probeWords(t: Translate, probe: ProbeValues): string {
   const { handler, path, port, command, periodSeconds, failureThreshold } = probe
   if (handler === "none") return t("form.probeOff")
   const asks =
-    handler === "Exec"
+    handler === "exec"
       ? command
-      : handler === "HTTPGet"
+      : handler === "httpGet"
         ? t("form.probeAsks", `HTTP ${path || "/"}`, port)
-        : t("form.probeAsks", handler === "GRPC" ? "gRPC" : "TCP", port)
+        : t("form.probeAsks", handler === "grpc" ? "gRPC" : "TCP", port)
   return t(
     "form.probeNow",
     asks,
@@ -138,7 +138,7 @@ function ProbeRow({
               set={set}
               tried={tried}
               preset={preset}
-              grpc={current.handler === "GRPC"}
+              grpc={current.handler === "grpc"}
             />
           )}
         </SettingDrawer>
@@ -172,10 +172,10 @@ function ProbeFields({
           onValueChange={(handler) => set({ handler })}
           items={[
             { value: "none", label: t("form.probeNone") },
-            { value: "HTTPGet", label: "HTTP GET" },
-            { value: "TCPSocket", label: "TCP" },
-            { value: "Exec", label: t("form.probeExec") },
-            ...(grpc ? [{ value: "GRPC" as const, label: "gRPC" }] : []),
+            { value: "httpGet", label: "HTTP GET" },
+            { value: "tcpSocket", label: "TCP" },
+            { value: "exec", label: t("form.probeExec") },
+            ...(grpc ? [{ value: "grpc" as const, label: "gRPC" }] : []),
           ]}
         />
       </FormField>
@@ -185,14 +185,14 @@ function ProbeFields({
           variant="outline"
           size="sm"
           className="self-start"
-          onClick={() => set({ handler: "HTTPGet", path: "/", port: preset })}
+          onClick={() => set({ handler: "httpGet", path: "/", port: preset })}
         >
           {t("form.probePreset", preset)}
         </Button>
       ) : null}
       {value.handler === "none" ? null : (
         <>
-          {value.handler === "Exec" ? <CommandField {...props} /> : <AddressFields {...props} />}
+          {value.handler === "exec" ? <CommandField {...props} /> : <AddressFields {...props} />}
           <TimingFields {...props} />
         </>
       )}
@@ -224,7 +224,7 @@ function AddressFields({ value, set, tried, preset }: FieldsProps) {
   const t = useT()
   return (
     <>
-      {value.handler === "HTTPGet" ? (
+      {value.handler === "httpGet" ? (
         <FormField label={t("form.probePath")}>
           <Input
             size="sm"

@@ -184,7 +184,7 @@ impl Planner<'_> {
             .collect();
         if operations.is_empty() {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "same_pages",
                 "The pages already have this HTML.",
             ));

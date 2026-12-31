@@ -58,9 +58,9 @@ describe("draft", () => {
     const merged = mergeChanges([env(["A", "1"], ["B", "2"])], [env(["A", "3"])])
     expect(merged).toHaveLength(1)
     const only = merged[0]
-    expect(only?.op === "env" ? only.changes.map((c) => `${c.name}=${c.value}`) : []).toEqual([
-      "B=2",
-      "A=3",
+    expect(only?.op === "env" ? only.changes : []).toEqual([
+      { op: "set", name: "B", value: "2" },
+      { op: "set", name: "A", value: "3" },
     ])
     expect(editCount(merged)).toBe(2)
   })

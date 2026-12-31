@@ -631,7 +631,7 @@ impl Planner<'_> {
             Ok(())
         } else {
             Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!("{name} {unchanged}"),
             ))

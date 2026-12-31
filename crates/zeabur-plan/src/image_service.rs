@@ -37,7 +37,9 @@ use crate::change::NameValue;
 use crate::checks::{VolumeRequest, validate_storage};
 use crate::compose::{MAX_REPLICAS, SERVICE_NAME_MAX};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
-use crate::rules::{EnvValueFrom, SERVICE_LABEL, is_c_identifier, service_labels};
+use crate::rules::{
+    EnvSource, SERVICE_LABEL, SecretValueFrom, is_c_identifier, service_labels, value_from,
+};
 
 /// An image reference as the form takes it, for the API's description.
 pub const IMAGE_PATTERN: &str = "^[a-z0-9][A-Za-z0-9._/:@-]*$";
@@ -49,7 +51,7 @@ const STOP_DELAY_SECONDS: i64 = 5;
 /// A [`crate::Change::CreateImageService`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImageServiceChange {
     /// The service's name, which its workload, Service and Ingress share.
     #[cfg_attr(
@@ -83,12 +85,9 @@ pub struct ImageServiceChange {
     /// How many pods run.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20))]
     pub replicas: u32,
-    /// The registry login the image is pulled with, kept in the Secret `<name>-registry`.
+    /// What a private image is pulled with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub registry: Option<RegistryLogin>,
-    /// The Secret of the project the image is pulled with, when there is no `registry`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pull_secret: Option<String>,
+    pub pull: Option<ImagePull>,
     /// `restricted`, or `baseline` for any other level.
     pub security: PodSecurityLevel,
     /// What the container runs; absent for the image's own command.
@@ -99,23 +98,132 @@ pub struct ImageServiceChange {
     pub wait_for: Option<WaitFor>,
 }
 
-/// A variable of a new service: a value, or a key of a Secret.
+/// What a private image is pulled with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ImagePull {
+    /// A login to its registry. A new service keeps it in the Secret `<name>-registry`.
+    Login(RegistryLogin),
+    /// A `kubernetes.io/dockerconfigjson` or `kubernetes.io/dockercfg` Secret of the project.
+    Secret {
+        /// The Secret.
+        name: String,
+    },
+}
+
+/// A variable of a new service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(try_from = "VariableFields")]
 pub struct ServiceVariable {
     /// The variable's name.
     pub name: String,
-    /// Its value, when it has no `valueFrom`.
-    #[serde(default)]
-    pub value: String,
-    /// The Secret key it reads instead.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value_from: Option<EnvValueFrom>,
-    /// The value reads other variables with `$(…)`, so it stays in the Deployment, where
-    /// Kubernetes expands it. A value without this is literal, whatever it contains.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub expands: bool,
+    /// Its value.
+    #[serde(flatten)]
+    pub value: ServiceValue,
+}
+
+impl ServiceVariable {
+    /// The variable `name` with `value` as it is, whatever it contains.
+    pub fn literal(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            value: ServiceValue::Text {
+                value: value.into(),
+                expands: false,
+            },
+        }
+    }
+
+    /// The variable `name` with a `value` that reads other variables with `$(…)`.
+    pub fn expanding(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            value: ServiceValue::Text {
+                value: value.into(),
+                expands: true,
+            },
+        }
+    }
+
+    /// The variable `name` read from key `key` of Secret `secret`.
+    pub fn from_secret(
+        name: impl Into<String>,
+        secret: impl Into<String>,
+        key: impl Into<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            value: ServiceValue::Secret {
+                value_from: SecretValueFrom::new(secret, key),
+            },
+        }
+    }
+
+    /// Its value, when that is literal.
+    const fn as_literal(&self) -> Option<&String> {
+        match &self.value {
+            ServiceValue::Text {
+                value,
+                expands: false,
+            } => Some(value),
+            ServiceValue::Text { expands: true, .. } | ServiceValue::Secret { .. } => None,
+        }
+    }
+}
+
+/// The value of a variable of a new service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(untagged)]
+pub enum ServiceValue {
+    /// The value itself.
+    Text {
+        /// The value.
+        value: String,
+        /// The value reads other variables with `$(…)`, so it stays in the Deployment, where
+        /// Kubernetes expands it. A value without this is literal, whatever it contains.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        expands: bool,
+    },
+    /// Read when the container starts.
+    #[serde(rename_all = "camelCase")]
+    Secret {
+        /// The Secret key.
+        value_from: SecretValueFrom,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct VariableFields {
+    name: String,
+    value: Option<String>,
+    expands: Option<bool>,
+    #[serde(default, deserialize_with = "value_from")]
+    value_from: Option<SecretValueFrom>,
+}
+
+impl TryFrom<VariableFields> for ServiceVariable {
+    type Error = String;
+
+    fn try_from(fields: VariableFields) -> Result<Self, String> {
+        let VariableFields { name, expands, .. } = fields;
+        let value = match EnvSource::one_of(&name, fields.value, fields.value_from)? {
+            EnvSource::Value(value) => ServiceValue::Text {
+                value,
+                expands: expands.unwrap_or_default(),
+            },
+            EnvSource::ValueFrom(value_from) if expands.is_none() => {
+                ServiceValue::Secret { value_from }
+            }
+            EnvSource::ValueFrom(_) => {
+                return Err(format!("`expands` of {name} goes only with a `value`"));
+            }
+        };
+        Ok(Self { name, value })
+    }
 }
 
 /// A claim of a new service and where it is mounted.
@@ -141,7 +249,7 @@ pub struct ServiceVolume {
 /// A login to a private registry.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegistryLogin {
     /// The registry's host, such as `ghcr.io`.
     pub server: String,
@@ -285,7 +393,7 @@ fn check(change: &ImageServiceChange) -> Result<(), PlanError> {
             .map_err(|r| refused(&r.0, "The volume is not valid.", "volumes"))?;
         paths.push(volume.mount_path.trim());
     }
-    if let Some(registry) = &change.registry
+    if let Some(ImagePull::Login(registry)) = &change.pull
         && [&registry.server, &registry.username, &registry.password]
             .iter()
             .any(|v| v.trim().is_empty())
@@ -418,26 +526,27 @@ fn claim(
     }
 }
 
-/// A plain value that may go in the Secret: one that does not expand other variables.
-const fn secretable(variable: &ServiceVariable) -> bool {
-    variable.value_from.is_none() && !variable.expands
-}
-
 fn env_var(variable: &ServiceVariable) -> EnvVar {
+    let (value, value_from) = match variable.value.clone() {
+        ServiceValue::Text { value, .. } => (Some(value), None),
+        ServiceValue::Secret {
+            value_from: SecretValueFrom { secret_key_ref },
+        } => {
+            let source = EnvVarSource {
+                secret_key_ref: Some(SecretKeySelector {
+                    name: secret_key_ref.name,
+                    key: secret_key_ref.key,
+                    optional: None,
+                }),
+                ..EnvVarSource::default()
+            };
+            (None, Some(source))
+        }
+    };
     EnvVar {
         name: variable.name.clone(),
-        value: variable
-            .value_from
-            .is_none()
-            .then(|| variable.value.clone()),
-        value_from: variable.value_from.as_ref().map(|from| EnvVarSource {
-            secret_key_ref: Some(SecretKeySelector {
-                name: from.secret_name.clone().unwrap_or_default(),
-                key: from.key.clone().unwrap_or_default(),
-                optional: None,
-            }),
-            ..EnvVarSource::default()
-        }),
+        value,
+        value_from,
     }
 }
 
@@ -556,12 +665,13 @@ fn deployment(
     let stateful = !change.volumes.is_empty();
     let (mut pod, _) = security(change.security);
     pod.containers = vec![container];
-    pod.image_pull_secrets = change
-        .registry
-        .as_ref()
-        .map(|_| format!("{name}-registry"))
-        .or_else(|| change.pull_secret.clone())
-        .map(|name| vec![LocalObjectReference { name }]);
+    pod.image_pull_secrets = change.pull.as_ref().map(|pull| {
+        let name = match pull {
+            ImagePull::Login(_) => format!("{name}-registry"),
+            ImagePull::Secret { name } => name.clone(),
+        };
+        vec![LocalObjectReference { name }]
+    });
     pod.init_containers = change
         .wait_for
         .as_ref()
@@ -704,8 +814,9 @@ pub(crate) fn image_objects(
         && let Some(runtime) = change
             .variables
             .iter()
-            .filter(|v| v.name == "PORT" && secretable(v))
-            .map(|v| v.value.parse::<u16>())
+            .filter(|v| v.name == "PORT")
+            .filter_map(ServiceVariable::as_literal)
+            .map(|value| value.parse::<u16>())
             .find(|n| *n != Ok(port))
     {
         let value =
@@ -730,8 +841,13 @@ pub(crate) fn image_objects(
         )
         .map(i32::from)
         .collect();
-    let in_secret = |v: &&ServiceVariable| change.secret_variables && secretable(v);
-    let plain: Vec<&ServiceVariable> = change.variables.iter().filter(in_secret).collect();
+    let in_secret = |v: &ServiceVariable| change.secret_variables && v.as_literal().is_some();
+    let plain: Vec<(&str, &str)> = change
+        .variables
+        .iter()
+        .filter(|_| change.secret_variables)
+        .filter_map(|v| Some((v.name.as_str(), v.as_literal()?.as_str())))
+        .collect();
     let env_secret = (!plain.is_empty()).then(|| format!("{name}-env"));
     let env = change
         .variables
@@ -750,10 +866,9 @@ pub(crate) fn image_objects(
 
     let mut out = Vec::new();
     if let Some(secret) = &env_secret {
-        let values = plain.iter().map(|v| (v.name.as_str(), v.value.as_str()));
-        out.push(to_json(&opaque_secret(secret, &labels, values))?);
+        out.push(to_json(&opaque_secret(secret, &labels, plain))?);
     }
-    if let Some(login) = &change.registry {
+    if let Some(ImagePull::Login(login)) = &change.pull {
         out.push(to_json(&registry_secret(name, login, &labels))?);
     }
     for volume in &change.volumes {
@@ -784,12 +899,7 @@ pub(crate) fn image_objects(
 pub(crate) fn plain_variables(variables: &[NameValue]) -> Vec<ServiceVariable> {
     variables
         .iter()
-        .map(|v| ServiceVariable {
-            name: v.name.clone(),
-            value: v.value.clone(),
-            value_from: None,
-            expands: false,
-        })
+        .map(|v| ServiceVariable::literal(&v.name, &v.value))
         .collect()
 }
 

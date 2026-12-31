@@ -108,13 +108,13 @@ mod tests {
         let cases = [
             (
                 "readiness",
-                json!({"path": "/ready"}),
+                json!({"httpGet": {"path": "/ready"}}),
                 "/readinessProbe/httpGet/path",
                 json!("/ready"),
             ),
             (
                 "readiness",
-                json!({"port": 9000}),
+                json!({"httpGet": {"port": 9000}}),
                 "/readinessProbe/httpGet/port",
                 json!(9000),
             ),
@@ -126,13 +126,13 @@ mod tests {
             ),
             (
                 "liveness",
-                json!({"command": ["sh", "-c", "a && c"]}),
+                json!({"exec": {"command": ["sh", "-c", "a && c"]}}),
                 "/livenessProbe/exec/command",
                 json!(["sh", "-c", "a && c"]),
             ),
             (
                 "startup",
-                json!({"port": 8443}),
+                json!({"grpc": {"port": 8443}}),
                 "/startupProbe/grpc/port",
                 json!(8443),
             ),
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn another_kind_of_check_keeps_when_and_how_often_it_runs() {
-        let set = json!({"handler": "Exec", "command": ["cat", "/tmp/ready file"]});
+        let set = json!({"exec": {"command": ["cat", "/tmp/ready file"]}});
         assert_eq!(
             probe("readiness", &set).unwrap(),
             stored_with(&[(
@@ -164,15 +164,14 @@ mod tests {
     }
 
     #[test]
-    fn a_field_that_the_present_check_does_not_have_is_refused() {
+    fn another_kind_of_check_needs_its_port() {
         for (kind, set) in [
-            ("liveness", json!({"path": "/ready"})),
-            ("liveness", json!({"port": 9000})),
-            ("startup", json!({"scheme": "HTTPS"})),
-            ("readiness", json!({"command": ["true"]})),
+            ("liveness", json!({"httpGet": {"path": "/ready"}})),
+            ("startup", json!({"httpGet": {"scheme": "HTTPS"}})),
+            ("readiness", json!({"tcpSocket": {}})),
         ] {
             let refused = probe(kind, &set).unwrap_err();
-            assert_eq!(refused.code, "probe_field_mismatch", "{set}");
+            assert_eq!(refused.code, "missing_probe_port", "{set}");
         }
     }
 

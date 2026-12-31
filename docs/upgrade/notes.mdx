@@ -89,6 +89,25 @@ Only for a cluster that deploys private repositories with a GitHub App. Access t
 1. [Update Zeabur Builder](#update-zeabur-builder).
 2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.
 
+### Update scripts that call the HTTP API
+
+Only for scripts that send changes to `/api/v1/projects/<project>/plan` and `apply`. A few fields now have the names and shape that Kubernetes uses:
+
+| Change | v0.3 | v0.4.0 |
+| --- | --- | --- |
+| `env` | `{"valueFrom": {"secretName": "db", "key": "uri"}}` | `{"valueFrom": {"secretKeyRef": {"name": "db", "key": "uri"}}}` |
+| `env` | `{"valueFrom": {"configMapName": "app", "key": "mode"}}` | `{"valueFrom": {"configMapKeyRef": {"name": "app", "key": "mode"}}}` |
+| `env` | `{"valueFrom": {"fieldPath": "metadata.name"}}` | `{"valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}}` |
+| `addDomain` | `{"parent": {"namespace": "edge", "name": "public"}}` | `{"route": {"type": "gateway", "namespace": "edge", "name": "public"}}` |
+| `addDomain` | `{"ingress": true, "certificate": {…}}` | `{"route": {"type": "ingress", "certificate": {…}}}` |
+| `probe` | `{"set": {"handler": "HTTPGet", "port": 80, "path": "/"}}` | `{"set": {"httpGet": {"port": 80, "path": "/"}}}` |
+| `createImageService` | `{"pullSecret": "team"}` | `{"pull": {"type": "secret", "name": "team"}}` |
+| `createImageService` | `{"registry": {"server": …}}` | `{"pull": {"type": "login", "server": …}}` |
+
+The variables of `createImageService` and `buildOptions` take the same `valueFrom`, but only from a Secret. A `probe` of another kind uses `tcpSocket`, `grpc` or `exec`. Reading an image with `/api/v1/projects/<project>/images/inspect` also takes `pull`.
+
+A variable now needs either `value` or `valueFrom`. For an empty variable, send `"value": ""`. A request with a wrong or unknown field in these changes gets `400`, and `detail` names the field.
+
 ## v0.3.0 → v0.3.2
 
 Only for a cluster with Zeabur Builder. Upgrade Zeabur Builder to 0.3.0 right after you upgrade Zeabur OSS. Until then, folder uploads fail with "Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer", and the image form cannot read built images. Deploys from Git keep working.

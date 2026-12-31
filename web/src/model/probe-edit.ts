@@ -7,8 +7,11 @@ import { joinWords, splitWords } from "@/lib/shell-words"
 export const probeKinds = ["readiness", "liveness", "startup"] as const
 export type ProbeKind = (typeof probeKinds)[number]
 
+/** How a check asks, by its field in a Kubernetes `Probe`. */
+export type ProbeHandler = "httpGet" | "tcpSocket" | "grpc" | "exec"
+
 export interface ProbeValues {
-  handler: Schemas.ProbeHandler | "none"
+  handler: ProbeHandler | "none"
   path: string
   port: string
   /** One line, with shell quotes around an argument that has spaces. */
@@ -69,7 +72,7 @@ export function templateProbe(
   if (!found) return none
   const { httpGet, tcpSocket, exec, grpc } = found
   return {
-    handler: httpGet ? "HTTPGet" : tcpSocket ? "TCPSocket" : exec ? "Exec" : grpc ? "GRPC" : "none",
+    handler: httpGet ? "httpGet" : tcpSocket ? "tcpSocket" : exec ? "exec" : grpc ? "grpc" : "none",
     path: httpGet?.path ?? "",
     port: text((httpGet ?? tcpSocket ?? grpc)?.port),
     command: joinWords(exec?.command ?? []),
@@ -79,10 +82,10 @@ export function templateProbe(
 }
 
 const summaryHandler = {
-  HTTP: "HTTPGet",
-  TCP: "TCPSocket",
-  gRPC: "GRPC",
-  exec: "Exec",
+  HTTP: "httpGet",
+  TCP: "tcpSocket",
+  gRPC: "grpc",
+  exec: "exec",
 } as const
 
 /** The check as the project document sums it up, for a workload with no release to read. */
@@ -112,9 +115,9 @@ export function probeProblems(values: ProbeValues) {
   const { handler, port, command, periodSeconds, failureThreshold } = values
   const words = splitWords(command)
   return {
-    port: handler !== "none" && handler !== "Exec" && !whole(port),
+    port: handler !== "none" && handler !== "exec" && !whole(port),
     command:
-      handler === "Exec" && (words ? !words[0] && ("missing" as const) : ("unclosed" as const)),
+      handler === "exec" && (words ? !words[0] && ("missing" as const) : ("unclosed" as const)),
     periodSeconds: handler !== "none" && !optional(periodSeconds),
     failureThreshold: handler !== "none" && !optional(failureThreshold),
   }
@@ -127,18 +130,17 @@ const changed = (before: ProbeValues, after: ProbeValues, key: keyof ProbeValues
 function handlerEdit(
   before: ProbeValues,
   after: ProbeValues,
-  handler: Schemas.ProbeHandler,
+  handler: ProbeHandler,
 ): Schemas.ProbeRequest {
-  const other = handler !== before.handler
-  const edited = (key: keyof ProbeValues) => other || changed(before, after, key)
-  const set: Schemas.ProbeRequest = other ? { handler } : {}
-  if (handler === "Exec") {
-    if (edited("command")) set.command = splitWords(after.command)
-    return set
+  const edited = (key: keyof ProbeValues) =>
+    handler !== before.handler || changed(before, after, key)
+  if (handler === "exec")
+    return edited("command") ? { exec: { command: splitWords(after.command) ?? [] } } : {}
+  const check = {
+    ...(edited("port") ? { port: Number(after.port) } : {}),
+    ...(handler === "httpGet" && edited("path") ? { path: after.path.trim() || "/" } : {}),
   }
-  if (edited("port")) set.port = Number(after.port)
-  if (handler === "HTTPGet" && edited("path")) set.path = after.path.trim() || "/"
-  return set
+  return Object.keys(check).length > 0 ? { [handler]: check } : {}
 }
 
 /** The timings that changed; a cleared one goes back to its default. */

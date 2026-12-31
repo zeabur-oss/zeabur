@@ -330,7 +330,7 @@ impl Planner<'_> {
         }
         if edits.is_empty() {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!(
                     "{} {} already has the {} settings.",

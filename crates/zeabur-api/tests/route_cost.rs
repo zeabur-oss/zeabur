@@ -143,7 +143,7 @@ mod tests {
                 }
                 Backend::GatewayApi => json!({
                     "op": "addDomain", "workload": workload, "hostname": hostname,
-                    "parent": {"namespace": self.namespace, "name": "web", "sectionName": "web"},
+                    "route": {"type": "gateway", "namespace": self.namespace, "name": "web", "sectionName": "web"},
                 }),
             }
         }

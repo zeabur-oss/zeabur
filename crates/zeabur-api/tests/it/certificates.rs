@@ -64,7 +64,8 @@ mod tests {
         let app = app(&cluster);
         let request = json!({"changes": [{"op": "addDomain",
             "workload": {"kind": "Deployment", "name": "web"}, "hostname": "shop.example.test",
-            "certificate": {"type": "own", "certificate": CERT, "key": KEY}}]});
+            "route": {"type": "ingress",
+                "certificate": {"type": "own", "certificate": CERT, "key": KEY}}}]});
         let (status, planned) =
             send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
@@ -149,7 +150,8 @@ mod tests {
         let app = app(&cluster);
         let own = json!([{"op": "addDomain",
             "workload": {"kind": "Deployment", "name": "web"}, "hostname": "shop.example.test",
-            "certificate": {"type": "own", "certificate": CERT, "key": KEY}}]);
+            "route": {"type": "ingress",
+                "certificate": {"type": "own", "certificate": CERT, "key": KEY}}}]);
         let base = "/api/v1/projects/shop";
         let ask = json!({"changes": own});
         let (status, planned) = send(&app, "POST", &format!("{base}/plan"), Some(&ask)).await;
@@ -197,7 +199,8 @@ mod tests {
         let other = include_str!("../../src/projects/writes/testdata/other.key");
         let request = json!({"changes": [{"op": "addDomain",
             "workload": {"kind": "Deployment", "name": "web"}, "hostname": "shop.example.test",
-            "certificate": {"type": "own", "certificate": CERT, "key": other}}]});
+            "route": {"type": "ingress",
+                "certificate": {"type": "own", "certificate": CERT, "key": other}}}]});
         let (status, problem) =
             send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");

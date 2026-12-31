@@ -47,6 +47,7 @@ import {
   joinImage,
   loginComplete,
   newLogin,
+  pullOf,
   registryOf,
   splitImage,
   type PullLogin,
@@ -467,12 +468,8 @@ function VolumeFields({ fields, problems, check }: FieldProps) {
   )
 }
 
-function pullWith(login: PullLogin | undefined): ImageService["pull"] {
-  if (!login || !loginComplete(login)) return undefined
-  return "secret" in login
-    ? { pullSecret: login.secret }
-    : { registry: { ...login, server: login.server.trim() } }
-}
+const pullWith = (login: PullLogin | undefined) =>
+  login && loginComplete(login) ? pullOf(login) : undefined
 
 function PrivateRegistry({
   project,

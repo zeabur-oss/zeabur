@@ -222,11 +222,7 @@ fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change
             name: name.to_owned(),
             changes: values
                 .into_iter()
-                .map(|(key, value)| DataEdit {
-                    op: "set".to_owned(),
-                    key,
-                    value: Some(value),
-                })
+                .map(|(key, value)| DataEdit::Set { key, value })
                 .collect(),
         });
     }

@@ -180,10 +180,9 @@ mod tests {
                 resource_version: None,
                 kind: DataKind::ConfigMap,
                 name: "flags".to_owned(),
-                changes: vec![DataEdit {
-                    op: "set".to_owned(),
+                changes: vec![DataEdit::Set {
                     key: "MODE".to_owned(),
-                    value: Some("off".to_owned()),
+                    value: "off".to_owned(),
                 }],
             }],
         };
@@ -204,10 +203,9 @@ mod tests {
                 resource_version: None,
                 kind: DataKind::ConfigMap,
                 name: "flags".to_owned(),
-                changes: vec![DataEdit {
-                    op: "set".to_owned(),
+                changes: vec![DataEdit::Set {
                     key: "MODE".to_owned(),
-                    value: Some("off".to_owned()),
+                    value: "off".to_owned(),
                 }],
             }],
         };

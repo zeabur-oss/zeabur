@@ -118,7 +118,7 @@ describe("the change", () => {
   test("a Secret key stays a reference", () => {
     const variables = [
       { name: "A", value: "1" },
-      { name: "DATABASE_URL", valueFrom: { secretName: "postgres-app", key: "uri" } },
+      { name: "DATABASE_URL", valueFrom: { secretKeyRef: { name: "postgres-app", key: "uri" } } },
     ]
     expect(imageChange(form({ variables })).variables).toEqual(variables)
   })
@@ -190,7 +190,7 @@ test("the service port and runtime PORT agree", () => {
   expect(servedPortProblem("", false, variables)).toBeUndefined()
   expect(
     servedPortProblem("8080", false, [
-      { name: "PORT", valueFrom: { secretName: "env", key: "port" } },
+      { name: "PORT", valueFrom: { secretKeyRef: { name: "env", key: "port" } } },
     ]),
   ).toBeUndefined()
   expect(

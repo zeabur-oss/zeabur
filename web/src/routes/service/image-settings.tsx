@@ -22,6 +22,7 @@ import {
   joinImage,
   loginComplete,
   newLogin,
+  pullOf,
   registryOf,
   splitImage,
   typedAfter,
@@ -372,9 +373,7 @@ function useImageAccess(
   enabled: boolean,
 ): Access | undefined {
   const requests: Schemas.InspectRequest[] = [
-    ...logins.map((login) =>
-      "secret" in login ? { image, pullSecret: login.secret } : { image, registry: login },
-    ),
+    ...logins.map((login) => ({ image, pull: pullOf(login) })),
     { image },
   ]
   const key = JSON.stringify(requests)

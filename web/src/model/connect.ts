@@ -191,7 +191,7 @@ export function variablesFor(
   const secret = (variable: string, key: string): EnvEdit => ({
     op: "set",
     name: variable,
-    valueFrom: { secretName: app.secretName, key },
+    valueFrom: { secretKeyRef: { name: app.secretName, key } },
   })
   if (database.engine === "postgresql")
     return [
@@ -246,7 +246,7 @@ function readAfter(env: Env[], edits: EnvEdit[], going: Set<string>) {
   const values = new Map(env.map((e) => [e.name, references(e)]))
   for (const edit of edits) {
     if (edit.op === "remove") values.delete(edit.name)
-    else values.set(edit.name, referencesIn(edit.value ?? ""))
+    else values.set(edit.name, "value" in edit ? referencesIn(edit.value) : [])
   }
   const seen = new Set<string>()
   const read = new Set<string>()

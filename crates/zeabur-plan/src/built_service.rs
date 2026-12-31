@@ -54,7 +54,7 @@ use crate::image_service::{
 use crate::json::{add, pointer, replace, test};
 use crate::owned::Owned;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
-use crate::rules::{EnvEdit, EnvValueFrom, LABEL_SERVICE};
+use crate::rules::{EnvEdit, EnvSource, LABEL_SERVICE, SecretValueFrom};
 
 /// The webhook Keel is told of a new image at.
 pub const KEEL_WEBHOOK: &str = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native";
@@ -773,8 +773,7 @@ impl<'a> Planner<'a> {
             secret_variables: true,
             volumes: Vec::new(),
             replicas: 1,
-            registry: None,
-            pull_secret: None,
+            pull: None,
             security: change.security.unwrap_or(match change.build.method {
                 BuildMethod::Railpack => PodSecurityLevel::Restricted,
                 // The plan does not see the folder. The agent builds the folder's own Dockerfile
@@ -903,7 +902,7 @@ impl<'a> Planner<'a> {
         let uploads = change.build.source == BuildSource::Upload;
         if !build_changed && !moves && !policy_changed && !notify_changed && !uploads {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!("{name} already builds this way."),
             ));
@@ -957,17 +956,8 @@ impl<'a> Planner<'a> {
             let secret = variables_name(name);
             self.build_variables(name, &build.build_variables, read.reads(&secret), index)?;
             for variable in &build.build_variables {
-                let edit = EnvEdit {
-                    op: "set".to_owned(),
-                    name: variable.name.clone(),
-                    value: None,
-                    value_from: Some(EnvValueFrom {
-                        secret_name: Some(secret.clone()),
-                        config_map_name: None,
-                        key: Some(variable.name.clone()),
-                        field_path: None,
-                    }),
-                };
+                let from = SecretValueFrom::new(&secret, &variable.name);
+                let edit = EnvEdit::set(&variable.name, EnvSource::ValueFrom(from));
                 self.build_env(at, name, &edit)?;
             }
         }
@@ -1026,11 +1016,7 @@ impl<'a> Planner<'a> {
                     .into_iter()
                     .flatten()
                     .filter(|(key, _)| key != SSH_PRIVATE_KEY)
-                    .map(|(key, value)| DataEdit {
-                        op: "set".to_owned(),
-                        key,
-                        value: Some(value),
-                    })
+                    .map(|(key, value)| DataEdit::Set { key, value })
                     .collect();
                 self.data(DataKind::Secret, &secret_name, &edits, None)?;
                 Ok(true)
@@ -1086,10 +1072,9 @@ impl<'a> Planner<'a> {
         if exists {
             let edits: Vec<DataEdit> = variables
                 .iter()
-                .map(|v| DataEdit {
-                    op: "set".to_owned(),
+                .map(|v| DataEdit::Set {
                     key: v.name.clone(),
-                    value: Some(v.value.clone()),
+                    value: v.value.clone(),
                 })
                 .collect();
             return self.data(DataKind::Secret, &secret, &edits, None);

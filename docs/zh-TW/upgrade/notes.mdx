@@ -89,6 +89,25 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 1. [更新 Zeabur Builder](#更新-zeabur-builder)。
 2. 開啟**叢集** → **設定** → **從 GitHub 部署**。帳號顯示「請確認清單並儲存一次」時，按**選擇專案**，確認清單，再按**檢查變更**和**套用**。
 
+### 修改呼叫 HTTP API 的腳本
+
+只有自己寫腳本，把變更送到 `/api/v1/projects/<project>/plan` 和 `apply` 時才要做。下面幾個欄位改用 Kubernetes 的名稱和結構：
+
+| 變更 | v0.3 | v0.4.0 |
+| --- | --- | --- |
+| `env` | `{"valueFrom": {"secretName": "db", "key": "uri"}}` | `{"valueFrom": {"secretKeyRef": {"name": "db", "key": "uri"}}}` |
+| `env` | `{"valueFrom": {"configMapName": "app", "key": "mode"}}` | `{"valueFrom": {"configMapKeyRef": {"name": "app", "key": "mode"}}}` |
+| `env` | `{"valueFrom": {"fieldPath": "metadata.name"}}` | `{"valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}}` |
+| `addDomain` | `{"parent": {"namespace": "edge", "name": "public"}}` | `{"route": {"type": "gateway", "namespace": "edge", "name": "public"}}` |
+| `addDomain` | `{"ingress": true, "certificate": {…}}` | `{"route": {"type": "ingress", "certificate": {…}}}` |
+| `probe` | `{"set": {"handler": "HTTPGet", "port": 80, "path": "/"}}` | `{"set": {"httpGet": {"port": 80, "path": "/"}}}` |
+| `createImageService` | `{"pullSecret": "team"}` | `{"pull": {"type": "secret", "name": "team"}}` |
+| `createImageService` | `{"registry": {"server": …}}` | `{"pull": {"type": "login", "server": …}}` |
+
+`createImageService` 和 `buildOptions` 的變數也改用同樣的 `valueFrom`，但只能讀 Secret。其他種類的 `probe` 用 `tcpSocket`、`grpc` 或 `exec`。用 `/api/v1/projects/<project>/images/inspect` 讀取映像檔時，也改填 `pull`。
+
+每個變數都要填 `value` 或 `valueFrom` 其中一個。想要空的變數，就填 `"value": ""`。這些變更裡有填錯或不認得的欄位時，會收到 `400`，`detail` 會寫出是哪個欄位。
+
 ## v0.3.0 → v0.3.2
 
 只有裝了 Zeabur Builder 的叢集要做。升級 Zeabur 開源版之後，馬上把 Zeabur Builder 升到 0.3.0。升級之前，上傳資料夾會失敗，畫面顯示「Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer」，映像檔表單也讀不到建置好的映像檔。從 Git 部署不受影響。

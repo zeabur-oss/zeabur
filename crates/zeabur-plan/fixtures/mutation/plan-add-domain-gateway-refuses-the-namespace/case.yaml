@@ -25,4 +25,4 @@ params:
       - op: addDomain
         workload: {kind: Deployment, name: web}
         hostname: web.example.test
-        parent: {namespace: gateway, name: internal}
+        route: {type: gateway, namespace: gateway, name: internal}

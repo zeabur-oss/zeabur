@@ -27,7 +27,7 @@ use zeabur_model::{Message, WorkloadRef};
 use crate::json::{add, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, refusal, to_json};
 use crate::public_port::service_target;
-use crate::rules::EnvEdit;
+use crate::rules::{EnvEdit, EnvSource};
 
 fn selects(selector: &BTreeMap<String, String>, meta: &ObjectMeta) -> bool {
     selector
@@ -109,12 +109,7 @@ impl Planner<'_> {
                 vec![test(&field, json!(port)), replace(&field, json!(to))],
             )?;
         }
-        let port = EnvEdit {
-            op: "set".to_owned(),
-            name: "PORT".to_owned(),
-            value: Some(to.to_string()),
-            value_from: None,
-        };
+        let port = EnvEdit::set("PORT", EnvSource::Value(to.to_string()));
         self.env(reference, Some(&name), &[port])?;
         self.move_target_ports(reference, from, to, &names)
     }

@@ -21,7 +21,8 @@ use zeabur_plan::compose::{
     convert,
 };
 use zeabur_plan::{
-    Change, HostPort, ImageServiceChange, PlanRequest, ServiceVariable, ServiceVolume, WaitFor,
+    Change, HostPort, ImageServiceChange, PlanRequest, ServiceValue, ServiceVariable,
+    ServiceVolume, WaitFor,
 };
 
 pub(crate) use self::managed::template_of;
@@ -232,8 +233,7 @@ fn image_service(
             1
         },
         volumes,
-        registry: None,
-        pull_secret: None,
+        pull: None,
         // Compose images often run as root; Baseline lets them start.
         security: PodSecurityLevel::Baseline,
         start_command: Some(StartCommand::Program {
@@ -262,17 +262,13 @@ fn variables(
                         .get(r.service.as_str())?
                         .rewrite(variable, variables, r.part)
                 })
-                .unwrap_or_else(|| {
-                    vec![ServiceVariable {
-                        name: variable.name.clone(),
-                        value: variable.value.clone(),
-                        value_from: None,
-                        expands: false,
-                    }]
-                })
+                .unwrap_or_else(|| vec![ServiceVariable::literal(&variable.name, &variable.value)])
         })
         .collect();
-    let filled = |v: &ServiceVariable| v.value_from.is_some() || !v.value.is_empty();
+    let filled = |v: &ServiceVariable| match &v.value {
+        ServiceValue::Text { value, .. } => !value.is_empty(),
+        ServiceValue::Secret { .. } => true,
+    };
     let with_value: BTreeSet<String> = rewritten
         .iter()
         .filter(|v| filled(v))

@@ -458,7 +458,7 @@ impl Planner<'_> {
         let operations = edit_operations(current, &wanted);
         if operations.is_empty() {
             return Err(error(
-                ErrorKind::BadRequest,
+                ErrorKind::Unchanged,
                 "unchanged",
                 format!("{name} already uses these nodes."),
             ));

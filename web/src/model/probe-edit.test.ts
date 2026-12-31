@@ -24,7 +24,9 @@ const ports = [{ name: "http", port: 8080, protocol: "TCP" }]
 test("an edit names only the fields that changed", () => {
   const web = numbered(read("readiness"), ports)
   expect(probeEdit(web, { ...web })).toBeUndefined()
-  expect(probeEdit(web, { ...web, path: "/ready" })).toEqual({ set: { path: "/ready" } })
+  expect(probeEdit(web, { ...web, path: "/ready" })).toEqual({
+    set: { httpGet: { path: "/ready" } },
+  })
   expect(probeEdit(web, { ...web, failureThreshold: "5" })).toEqual({
     set: { failureThreshold: 5 },
   })
@@ -41,19 +43,19 @@ test("a command is edited as one line and sent as its arguments", () => {
     set: { periodSeconds: 20 },
   })
   expect(probeEdit(check, { ...check, command: 'sh -c "a && c"' })).toEqual({
-    set: { command: ["sh", "-c", "a && c"] },
+    set: { exec: { command: ["sh", "-c", "a && c"] } },
   })
 })
 
 test("another kind of check is sent whole, without the timings that stay", () => {
   const web = numbered(read("readiness"), ports)
-  expect(probeEdit(web, { ...web, handler: "TCPSocket" })).toEqual({
-    set: { handler: "TCPSocket", port: 8080 },
+  expect(probeEdit(web, { ...web, handler: "tcpSocket" })).toEqual({
+    set: { tcpSocket: { port: 8080 } },
   })
   expect(probeEdit(web, { ...web, handler: "none" })).toEqual({ set: null })
   const off = read("startup")
-  expect(probeEdit(off, { ...off, handler: "HTTPGet", port: "80" })).toEqual({
-    set: { handler: "HTTPGet", path: "/", port: 80 },
+  expect(probeEdit(off, { ...off, handler: "httpGet", port: "80" })).toEqual({
+    set: { httpGet: { path: "/", port: 80 } },
   })
 })
 
@@ -69,8 +71,8 @@ test("only the fields the check uses are held against it", () => {
       .filter(([, problem]) => problem)
       .map(([field]) => field)
   expect(wrong({ port: "http" })).toEqual([])
-  expect(wrong({ handler: "TCPSocket", port: "http" })).toEqual(["port"])
-  expect(probeProblems({ ...off, handler: "Exec" }).command).toBe("missing")
-  expect(probeProblems({ ...off, handler: "Exec", command: "sh -c 'a" }).command).toBe("unclosed")
-  expect(wrong({ handler: "GRPC", port: "50051", periodSeconds: "0" })).toEqual(["periodSeconds"])
+  expect(wrong({ handler: "tcpSocket", port: "http" })).toEqual(["port"])
+  expect(probeProblems({ ...off, handler: "exec" }).command).toBe("missing")
+  expect(probeProblems({ ...off, handler: "exec", command: "sh -c 'a" }).command).toBe("unclosed")
+  expect(wrong({ handler: "grpc", port: "50051", periodSeconds: "0" })).toEqual(["periodSeconds"])
 })

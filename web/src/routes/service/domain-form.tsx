@@ -2,6 +2,7 @@ import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
+import type { Schemas } from "@/api/client"
 import { clusterIssuersQuery, projectGatewaysQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { ReviewWord, useDraft } from "@/components/plan/draft"
@@ -31,8 +32,6 @@ const isHost = (text: string) => {
   return host.length > 0 && host.length <= 253 && hostname.test(host)
 }
 
-export type Choice = ReturnType<typeof routeChoice>
-
 /** Asks for a domain: a new one with `choices`, or another name for the one in `value`. */
 export function HostDialog({
   value,
@@ -47,7 +46,7 @@ export function HostDialog({
   /** The project whose Gateways and the cluster's issuers to offer, for a new domain. */
   choices?: string
   onCancel: () => void
-  onReview: (host: string, choice: Choice) => void
+  onReview: (host: string, route: Schemas.DomainRoute) => void
 }) {
   const t = useT()
   const drafting = useDraft() !== null

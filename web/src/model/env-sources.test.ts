@@ -53,7 +53,13 @@ describe("moving a variable into a Secret", () => {
     expect(changesOf([moved])).toEqual([
       {
         container: "app",
-        changes: [{ name: "TOKEN", op: "set", valueFrom: { secretName: "web-env", key: "TOKEN" } }],
+        changes: [
+          {
+            name: "TOKEN",
+            op: "set",
+            valueFrom: { secretKeyRef: { name: "web-env", key: "TOKEN" } },
+          },
+        ],
       },
     ])
   })
@@ -177,7 +183,13 @@ describe("the editor's first rows", () => {
         op: "env",
         workload,
         container: "app",
-        changes: [{ name: "PORT", op: "set", valueFrom: { secretName: "web-env", key: "PORT" } }],
+        changes: [
+          {
+            name: "PORT",
+            op: "set",
+            valueFrom: { secretKeyRef: { name: "web-env", key: "PORT" } },
+          },
+        ],
       },
       {
         op: "data",
@@ -202,7 +214,13 @@ test("a reference staged elsewhere stays a reference and writes nothing", () => 
         op: "env",
         workload,
         container: "app",
-        changes: [{ name: "URL", op: "set", valueFrom: { configMapName: "shared", key: "URL" } }],
+        changes: [
+          {
+            name: "URL",
+            op: "set",
+            valueFrom: { configMapKeyRef: { name: "shared", key: "URL" } },
+          },
+        ],
       },
     ],
     workload,
@@ -212,7 +230,9 @@ test("a reference staged elsewhere stays a reference and writes nothing", () => 
   expect(changesOf(rows)).toEqual([
     {
       container: "app",
-      changes: [{ name: "URL", op: "set", valueFrom: { configMapName: "shared", key: "URL" } }],
+      changes: [
+        { name: "URL", op: "set", valueFrom: { configMapKeyRef: { name: "shared", key: "URL" } } },
+      ],
     },
   ])
 })

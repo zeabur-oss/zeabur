@@ -12,7 +12,7 @@ use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::quantity;
 
 use crate::json::meta_of;
-use crate::rules::Refusal;
+use crate::rules::{Refusal, at_most_one};
 
 fn refusal(code: &str) -> Refusal {
     Refusal(code.to_owned())
@@ -152,69 +152,145 @@ fn is_under(path: &str, parent: &str) -> bool {
 
 // ── Probes ───────────────────────────────────────────────────────────────────────────────────
 
-/// How a probe checks the container.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// How a probe checks the container, with the fields to change. A new handler needs its port.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ProbeHandler {
     /// An HTTP `GET`; healthy on a status from 200 to 399.
-    #[serde(rename = "HTTPGet")]
-    HttpGet,
+    HttpGet(HttpCheck),
     /// A TCP connection.
-    #[serde(rename = "TCPSocket")]
-    TcpSocket,
+    TcpSocket(PortCheck),
     /// A gRPC health check (`grpc.health.v1.Health`).
-    #[serde(rename = "GRPC")]
-    Grpc,
+    Grpc(PortCheck),
     /// A command in the container; healthy on exit status 0.
-    Exec,
+    Exec(ExecCheck),
 }
 
-impl ProbeHandler {
-    fn of(probe: &Probe) -> Option<Self> {
-        [
-            (probe.http_get.is_some(), Self::HttpGet),
-            (probe.tcp_socket.is_some(), Self::TcpSocket),
-            (probe.grpc.is_some(), Self::Grpc),
-            (probe.exec.is_some(), Self::Exec),
-        ]
-        .into_iter()
-        .find_map(|(set, handler)| set.then_some(handler))
+/// The request of an HTTP check.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct HttpCheck {
+    /// The port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<i32>,
+    /// The path; `/` for a new handler.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The scheme; `HTTP` for a new handler.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<HttpScheme>,
+}
+
+/// The scheme of an HTTP check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "UPPERCASE")]
+pub enum HttpScheme {
+    /// Plain HTTP.
+    Http,
+    /// HTTP over TLS. The kubelet does not check the certificate.
+    Https,
+}
+
+impl HttpScheme {
+    const fn as_kubernetes(self) -> &'static str {
+        match self {
+            Self::Http => "HTTP",
+            Self::Https => "HTTPS",
+        }
     }
 }
 
-/// The fields of a probe that a person changes. The probe keeps each field left out.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// The port of a TCP or gRPC check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+pub struct PortCheck {
+    /// The port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<i32>,
+}
+
+/// The command of an exec check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ExecCheck {
+    /// The command and its arguments. No shell reads them.
+    pub command: Vec<String>,
+}
+
+/// The fields of a probe that a person changes, named as in Kubernetes' `Probe`. The probe keeps
+/// each field left out.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", try_from = "ProbeFields")]
 pub struct ProbeRequest {
     /// How it checks. A new probe needs it. Another handler than the present one replaces it and
     /// keeps the timings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(flatten)]
     pub handler: Option<ProbeHandler>,
-    /// The port, for HTTP, TCP and gRPC. A new handler of these needs it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub port: Option<i32>,
-    /// The path, for HTTP; `/` for a new handler.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-    /// `HTTP` (the default) or `HTTPS`, for HTTP.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scheme: Option<String>,
-    /// The command and its arguments, for exec. No shell reads them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<Vec<String>>,
     /// Seconds before the first check.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub initial_delay_seconds: Option<i32>,
     /// Seconds between checks.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub period_seconds: Option<i32>,
     /// Seconds a check may take.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<i32>,
     /// Failures in a row that count.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_threshold: Option<i32>,
+}
+
+/// The fields of a probe that a person changes, named as in Kubernetes' `Probe`. The probe keeps
+/// each field left out. At most one of `httpGet`, `tcpSocket`, `grpc` and `exec`: a new probe
+/// needs one, and another than the present one replaces it and keeps the timings.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema), schema(as = ProbeRequest))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ProbeFields {
+    /// An HTTP `GET`; healthy on a status from 200 to 399. A new one needs its port.
+    http_get: Option<HttpCheck>,
+    /// A TCP connection. A new one needs its port.
+    tcp_socket: Option<PortCheck>,
+    /// A gRPC health check (`grpc.health.v1.Health`). A new one needs its port.
+    grpc: Option<PortCheck>,
+    /// A command in the container; healthy on exit status 0.
+    exec: Option<ExecCheck>,
+    /// Seconds before the first check.
+    initial_delay_seconds: Option<i32>,
+    /// Seconds between checks.
+    period_seconds: Option<i32>,
+    /// Seconds a check may take.
+    timeout_seconds: Option<i32>,
+    /// Failures in a row that count.
+    failure_threshold: Option<i32>,
+}
+
+impl TryFrom<ProbeFields> for ProbeRequest {
+    type Error = &'static str;
+
+    fn try_from(fields: ProbeFields) -> Result<Self, Self::Error> {
+        let handlers = [
+            fields.http_get.map(ProbeHandler::HttpGet),
+            fields.tcp_socket.map(ProbeHandler::TcpSocket),
+            fields.grpc.map(ProbeHandler::Grpc),
+            fields.exec.map(ProbeHandler::Exec),
+        ];
+        let handler = at_most_one(
+            handlers,
+            "set only one of `httpGet`, `tcpSocket`, `grpc` and `exec`",
+        )?;
+        Ok(Self {
+            handler,
+            initial_delay_seconds: fields.initial_delay_seconds,
+            period_seconds: fields.period_seconds,
+            timeout_seconds: fields.timeout_seconds,
+            failure_threshold: fields.failure_threshold,
+        })
+    }
 }
 
 /// `current` with the fields that `request` names, for a container that declares `ports`
@@ -227,97 +303,13 @@ pub struct ProbeRequest {
 ///
 /// # Errors
 ///
-/// `missing_probe_handler`, `probe_field_mismatch`, `missing_probe_port`, `invalid_probe_port`,
-/// `undeclared_probe_port`, `invalid_probe_path`, `invalid_probe_scheme`,
-/// `missing_probe_command`, `invalid_probe_timing`.
+/// `missing_probe_handler`, `missing_probe_port`, `invalid_probe_port`, `undeclared_probe_port`,
+/// `invalid_probe_path`, `missing_probe_command`, `invalid_probe_timing`.
 pub fn probe_config(
     request: &ProbeRequest,
     current: Probe,
     ports: &[i32],
 ) -> Result<Probe, Refusal> {
-    let present = ProbeHandler::of(&current);
-    let handler = request
-        .handler
-        .or(present)
-        .ok_or_else(|| refusal("missing_probe_handler"))?;
-    let http = handler == ProbeHandler::HttpGet;
-    let exec = handler == ProbeHandler::Exec;
-    if (!http && (request.path.is_some() || request.scheme.is_some()))
-        || (exec && request.port.is_some())
-        || (!exec && request.command.is_some())
-    {
-        return Err(refusal("probe_field_mismatch"));
-    }
-    match request.port {
-        None if !exec && present != Some(handler) => return Err(refusal("missing_probe_port")),
-        Some(port) if !(1..=65_535).contains(&port) => return Err(refusal("invalid_probe_port")),
-        Some(port) if !ports.is_empty() && !ports.contains(&port) => {
-            return Err(refusal("undeclared_probe_port"));
-        }
-        _ => {}
-    }
-    let mut probe = Probe {
-        http_get: None,
-        tcp_socket: None,
-        grpc: None,
-        exec: None,
-        initial_delay_seconds: request
-            .initial_delay_seconds
-            .or(current.initial_delay_seconds),
-        period_seconds: request.period_seconds.or(current.period_seconds),
-        timeout_seconds: request.timeout_seconds.or(current.timeout_seconds),
-        failure_threshold: request.failure_threshold.or(current.failure_threshold),
-        ..current
-    };
-    match handler {
-        ProbeHandler::HttpGet => {
-            let mut get = current.http_get.unwrap_or_else(|| HTTPGetAction {
-                path: Some("/".to_owned()),
-                ..HTTPGetAction::default()
-            });
-            if let Some(port) = request.port {
-                get.port = IntOrString::Int(port);
-            }
-            if let Some(path) = &request.path {
-                if !path.starts_with('/') {
-                    return Err(refusal("invalid_probe_path"));
-                }
-                get.path = Some(path.clone());
-            }
-            if let Some(scheme) = &request.scheme {
-                if !matches!(scheme.as_str(), "HTTP" | "HTTPS") {
-                    return Err(refusal("invalid_probe_scheme"));
-                }
-                get.scheme = Some(scheme.clone());
-            }
-            probe.http_get = Some(get);
-        }
-        ProbeHandler::TcpSocket => {
-            let mut socket = current.tcp_socket.unwrap_or_default();
-            if let Some(port) = request.port {
-                socket.port = IntOrString::Int(port);
-            }
-            probe.tcp_socket = Some(socket);
-        }
-        ProbeHandler::Grpc => {
-            let mut grpc = current.grpc.unwrap_or_default();
-            if let Some(port) = request.port {
-                grpc.port = port;
-            }
-            probe.grpc = Some(grpc);
-        }
-        ProbeHandler::Exec => {
-            let command = request
-                .command
-                .clone()
-                .or_else(|| current.exec.and_then(|exec| exec.command))
-                .filter(|c| c.first().is_some_and(|first| !first.is_empty()))
-                .ok_or_else(|| refusal("missing_probe_command"))?;
-            probe.exec = Some(ExecAction {
-                command: Some(command),
-            });
-        }
-    }
     // The API's minimums [k8s-probe-fields].
     //
     // [k8s-probe-fields]: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
@@ -332,6 +324,84 @@ pub fn probe_config(
         .any(|(value, min)| value.is_some_and(|v| v < *min))
     {
         return Err(refusal("invalid_probe_timing"));
+    }
+    let probe = Probe {
+        initial_delay_seconds: request
+            .initial_delay_seconds
+            .or(current.initial_delay_seconds),
+        period_seconds: request.period_seconds.or(current.period_seconds),
+        timeout_seconds: request.timeout_seconds.or(current.timeout_seconds),
+        failure_threshold: request.failure_threshold.or(current.failure_threshold),
+        ..current
+    };
+    let Some(handler) = &request.handler else {
+        let checks = probe.http_get.is_some()
+            || probe.tcp_socket.is_some()
+            || probe.grpc.is_some()
+            || probe.exec.is_some();
+        return if checks {
+            Ok(probe)
+        } else {
+            Err(refusal("missing_probe_handler"))
+        };
+    };
+    // Only the handler asked for stays.
+    let (http_get, tcp_socket, grpc) = (probe.http_get, probe.tcp_socket, probe.grpc);
+    let mut probe = Probe {
+        http_get: None,
+        tcp_socket: None,
+        grpc: None,
+        exec: None,
+        ..probe
+    };
+    let (port, new) = match handler {
+        ProbeHandler::HttpGet(check) => (check.port, http_get.is_none()),
+        ProbeHandler::TcpSocket(check) => (check.port, tcp_socket.is_none()),
+        ProbeHandler::Grpc(check) => (check.port, grpc.is_none()),
+        ProbeHandler::Exec(_) => (None, false),
+    };
+    match port {
+        None if new => return Err(refusal("missing_probe_port")),
+        Some(port) if !(1..=65_535).contains(&port) => return Err(refusal("invalid_probe_port")),
+        Some(port) if !ports.is_empty() && !ports.contains(&port) => {
+            return Err(refusal("undeclared_probe_port"));
+        }
+        Some(_) | None => {}
+    }
+    match handler {
+        ProbeHandler::HttpGet(HttpCheck { path, scheme, .. }) => {
+            if path.as_ref().is_some_and(|p| !p.starts_with('/')) {
+                return Err(refusal("invalid_probe_path"));
+            }
+            let mut get = http_get.unwrap_or_else(|| HTTPGetAction {
+                path: Some("/".to_owned()),
+                ..HTTPGetAction::default()
+            });
+            get.port = port.map_or(get.port, IntOrString::Int);
+            get.path = path.clone().or(get.path);
+            get.scheme = scheme
+                .map(|scheme| scheme.as_kubernetes().to_owned())
+                .or(get.scheme);
+            probe.http_get = Some(get);
+        }
+        ProbeHandler::TcpSocket(_) => {
+            let mut socket = tcp_socket.unwrap_or_default();
+            socket.port = port.map_or(socket.port, IntOrString::Int);
+            probe.tcp_socket = Some(socket);
+        }
+        ProbeHandler::Grpc(_) => {
+            let mut check = grpc.unwrap_or_default();
+            check.port = port.unwrap_or(check.port);
+            probe.grpc = Some(check);
+        }
+        ProbeHandler::Exec(ExecCheck { command }) => {
+            if command.first().is_none_or(String::is_empty) {
+                return Err(refusal("missing_probe_command"));
+            }
+            probe.exec = Some(ExecAction {
+                command: Some(command.clone()),
+            });
+        }
     }
     Ok(probe)
 }
@@ -531,14 +601,13 @@ mod tests {
             Err(refusal("missing_probe_handler"))
         );
         assert_eq!(
-            new(handler(ProbeHandler::TcpSocket)),
+            new(handler(ProbeHandler::TcpSocket(PortCheck::default()))),
             Err(refusal("missing_probe_port"))
         );
         assert_eq!(
-            new(ProbeRequest {
-                command: Some(Vec::new()),
-                ..handler(ProbeHandler::Exec)
-            }),
+            new(handler(ProbeHandler::Exec(ExecCheck {
+                command: Vec::new()
+            }))),
             Err(refusal("missing_probe_command"))
         );
     }

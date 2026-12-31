@@ -24,10 +24,12 @@ use zeabur_model::{
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
+#[cfg(feature = "openapi")]
+use crate::checks::ProbeFields;
 use crate::checks::{ProbeRequest, ResourceRef, VolumeRequest};
 use crate::compose::ComposeChange;
 use crate::image_service::ImageServiceChange;
-use crate::rules::{EnvEdit, FieldChange};
+use crate::rules::{EnvEdit, FieldChange, SecretValueFrom};
 use crate::servers::ServersChange;
 
 #[expect(
@@ -279,6 +281,7 @@ pub enum Change {
         probe: ProbeKind,
         /// The fields to change; absent to remove the probe.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(value_type = Option<ProbeFields>))]
         set: Option<ProbeRequest>,
     },
     /// Set what a container runs in place of its image's own command, or go back to that command.
@@ -1175,10 +1178,9 @@ pub struct BuildOptionsChange {
         )
     )]
     pub dockerfile: Option<String>,
-    /// The build variables to set or remove, `spec.env`. A value from a Secret names only
-    /// `secretName` and `key`.
+    /// The build variables to set or remove, `spec.env`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub env: Vec<EnvEdit>,
+    pub env: Vec<EnvEdit<SecretValueFrom>>,
     /// How it builds, `spec.builderRef`. The source and its credentials stay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<BuildMethod>,
@@ -1533,44 +1535,94 @@ pub enum DataKind {
 /// One requested change to a ConfigMap or Secret key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct DataEdit {
-    /// `set`, `remove`, or `add` for a new Secret key.
-    pub op: String,
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+pub enum DataEdit {
+    /// Set a key, new or not.
+    Set {
+        /// The key.
+        key: String,
+        /// The value; for a Secret, the plain text (Zeabur encodes it).
+        value: String,
+    },
+    /// Set a key the object does not have yet.
+    Add {
+        /// The key.
+        key: String,
+        /// The value, as for `set`.
+        value: String,
+    },
+    /// Remove a key.
+    Remove {
+        /// The key.
+        key: String,
+    },
+}
+
+impl DataEdit {
     /// The key.
-    pub key: String,
-    /// The value for `set` or `add`; for a Secret, the plain text (Zeabur encodes it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
+    #[must_use]
+    pub const fn key(&self) -> &String {
+        match self {
+            Self::Set { key, .. } | Self::Add { key, .. } | Self::Remove { key } => key,
+        }
+    }
+
+    /// The value the key gets; `None` for a removal.
+    #[must_use]
+    pub const fn value(&self) -> Option<&String> {
+        match self {
+            Self::Set { value, .. } | Self::Add { value, .. } => Some(value),
+            Self::Remove { .. } => None,
+        }
+    }
 }
 
 /// A [`Change::AddDomain`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddDomainChange {
     /// The workload.
     pub workload: WorkloadRef,
     /// The hostname.
     pub hostname: String,
-    /// Where its certificate comes from; absent: as the route already does, else the chart's
-    /// `ClusterIssuer`. With a source the hostname goes on an Ingress (see the `certificates`
-    /// module).
+    /// What routes it. Left out: a route that already leads to the workload and can take the
+    /// hostname, else a new Ingress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub certificate: Option<CertificateSource>,
-    /// Use Ingress even if an existing HTTPRoute could serve the hostname.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ingress: bool,
-    /// The Gateway for an `HTTPRoute`. Incompatible with `ingress` or `certificate`.
-    /// Omit all three to join a compatible route or create an Ingress.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<GatewayParent>,
+    pub route: Option<DomainRoute>,
+}
+
+impl AddDomainChange {
+    /// The certificate the person chose.
+    #[must_use]
+    pub const fn certificate(&self) -> Option<&CertificateSource> {
+        match &self.route {
+            Some(DomainRoute::Ingress { certificate }) => certificate.as_ref(),
+            Some(DomainRoute::Gateway(_)) | None => None,
+        }
+    }
+}
+
+/// The kind of route a new hostname goes on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum DomainRoute {
+    /// An Ingress.
+    Ingress {
+        /// Where its certificate comes from; left out: as the Ingress already does, else the
+        /// chart's `ClusterIssuer` (see the `certificates` module).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        certificate: Option<CertificateSource>,
+    },
+    /// An `HTTPRoute` on this Gateway, whose listener has the certificate.
+    Gateway(GatewayParent),
 }
 
 /// A Gateway, or one of its listeners, that a new `HTTPRoute` attaches to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GatewayParent {
     /// The Gateway's namespace.
     pub namespace: String,

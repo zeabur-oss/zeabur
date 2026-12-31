@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::{Cluster, ClusterError};
 use zeabur_plan::{
-    Change, DataKind, FILLED_AT_APPLY, Fill, Plan, PlanRequest, SecretValues, Target,
+    Change, DataEdit, DataKind, FILLED_AT_APPLY, Fill, Plan, PlanRequest, SecretValues, Target,
 };
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
@@ -28,11 +28,11 @@ pub(super) fn hide_edits(plan: &mut Plan, request: &PlanRequest) -> Result<(), A
                 && name == &object.target.name
             {
                 for edit in changes {
-                    if resource_version.is_some() && edit.op != "remove" && keys.contains(&edit.key)
-                    {
-                        edited.insert(edit.key.clone(), change);
+                    let key = edit.key();
+                    if resource_version.is_some() && edit.value().is_some() && keys.contains(key) {
+                        edited.insert(key.clone(), change);
                     } else {
-                        edited.remove(&edit.key);
+                        edited.remove(key);
                     }
                 }
             }
@@ -84,9 +84,9 @@ pub(super) fn edited_key(
     changes
         .iter()
         .rev()
-        .find(|e| e.key == key)
-        .filter(|e| matches!(e.op.as_str(), "set" | "add"))
-        .and_then(|e| e.value.clone())
+        .find(|e| e.key() == key)
+        .and_then(DataEdit::value)
+        .cloned()
         .ok_or_else(missing_edit)
 }
 
@@ -133,7 +133,9 @@ pub(super) async fn secret_values(
             changes,
             ..
         } = change
-            && changes.iter().any(|edit| edit.op == "add")
+            && changes
+                .iter()
+                .any(|edit| matches!(edit, DataEdit::Add { .. }))
         {
             name
         } else {

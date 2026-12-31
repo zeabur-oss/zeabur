@@ -4,10 +4,23 @@
 //! managed-object refusal codes, the diff a person confirms, and where a workload keeps its pod
 //! template.
 
+#![cfg_attr(
+    feature = "openapi",
+    expect(
+        clippy::option_if_let_else,
+        reason = "the code utoipa makes for the generic EnvSource"
+    )
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+use serde_json::Value;
 use zeabur_model::adapters::provenance::Tool;
 use zeabur_model::kernel::dns::is_hostname;
 
@@ -51,37 +64,192 @@ pub fn route_labels(name: &str) -> Option<BTreeMap<String, String>> {
 /// One requested change to a container's environment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct EnvEdit {
-    /// `set` or `remove`.
-    pub op: String,
-    /// The variable.
-    pub name: String,
-    /// The literal value, for `set`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
-    /// Where the value is read from instead, for `set`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value_from: Option<EnvValueFrom>,
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+pub enum EnvEdit<F = EnvValueFrom> {
+    /// Set a variable.
+    Set(EnvSet<F>),
+    /// Remove a variable.
+    Remove {
+        /// The variable.
+        name: String,
+    },
 }
 
-/// A value read from a Secret or ConfigMap key, or a pod field.
+impl<F> EnvEdit<F> {
+    /// Sets `name` to what `source` gives.
+    pub fn set(name: impl Into<String>, source: EnvSource<F>) -> Self {
+        Self::Set(EnvSet {
+            name: name.into(),
+            source,
+        })
+    }
+
+    /// The variable.
+    #[must_use]
+    pub const fn name(&self) -> &String {
+        match self {
+            Self::Set(EnvSet { name, .. }) | Self::Remove { name } => name,
+        }
+    }
+}
+
+/// A variable as the `env` of a container has it (`EnvVar`), with a value or a `valueFrom`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(try_from = "EnvFields<F>")]
+pub struct EnvSet<F = EnvValueFrom> {
+    /// The variable.
+    pub name: String,
+    /// Its value.
+    #[serde(flatten)]
+    pub source: EnvSource<F>,
+}
+
+/// Where the value of a variable comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct EnvValueFrom {
-    /// The Secret.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secret_name: Option<String>,
-    /// The ConfigMap.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub config_map_name: Option<String>,
-    /// The key in that object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
-    /// A pod field (the downward API).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub field_path: Option<String>,
+pub enum EnvSource<F = EnvValueFrom> {
+    /// The value itself.
+    Value(String),
+    /// Read from an object when the container starts.
+    ValueFrom(F),
+}
+
+impl<F> EnvSource<F> {
+    pub(crate) fn one_of(
+        name: &str,
+        value: Option<String>,
+        from: Option<F>,
+    ) -> Result<Self, String> {
+        match (value, from) {
+            (Some(value), None) => Ok(Self::Value(value)),
+            (None, Some(from)) => Ok(Self::ValueFrom(from)),
+            (None, None) | (Some(_), Some(_)) => {
+                Err(format!("set either `value` or `valueFrom` of {name}"))
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EnvFields<F> {
+    name: String,
+    value: Option<String>,
+    #[serde(
+        default = "Option::default",
+        deserialize_with = "value_from",
+        bound(deserialize = "F: Deserialize<'de>")
+    )]
+    value_from: Option<F>,
+}
+
+/// Names the field in the error: an error inside an internally tagged enum has no path.
+pub(crate) fn value_from<'de, D: Deserializer<'de>, F: Deserialize<'de>>(
+    fields: D,
+) -> Result<Option<F>, D::Error> {
+    Option::deserialize(fields).map_err(|e| D::Error::custom(format!("`valueFrom`: {e}")))
+}
+
+impl<F> TryFrom<EnvFields<F>> for EnvSet<F> {
+    type Error = String;
+
+    fn try_from(fields: EnvFields<F>) -> Result<Self, String> {
+        let source = EnvSource::one_of(&fields.name, fields.value, fields.value_from)?;
+        Ok(Self {
+            name: fields.name,
+            source,
+        })
+    }
+}
+
+/// What a variable reads, as Kubernetes' `EnvVarSource` names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", try_from = "ValueFromFields")]
+#[expect(clippy::enum_variant_names, reason = "the names are Kubernetes'")]
+pub enum EnvValueFrom {
+    /// A key of a Secret.
+    SecretKeyRef(KeyRef),
+    /// A key of a ConfigMap.
+    ConfigMapKeyRef(KeyRef),
+    /// A field of the pod (the downward API).
+    FieldRef(FieldRef),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[expect(clippy::struct_field_names, reason = "the names are Kubernetes'")]
+struct ValueFromFields {
+    secret_key_ref: Option<KeyRef>,
+    config_map_key_ref: Option<KeyRef>,
+    field_ref: Option<FieldRef>,
+}
+
+impl TryFrom<ValueFromFields> for EnvValueFrom {
+    type Error = &'static str;
+
+    fn try_from(fields: ValueFromFields) -> Result<Self, Self::Error> {
+        let sources = [
+            fields.secret_key_ref.map(Self::SecretKeyRef),
+            fields.config_map_key_ref.map(Self::ConfigMapKeyRef),
+            fields.field_ref.map(Self::FieldRef),
+        ];
+        let problem = "set one of `secretKeyRef`, `configMapKeyRef` and `fieldRef`";
+        at_most_one(sources, problem)?.ok_or(problem)
+    }
+}
+
+/// The one that is given, if any; `problem` for more than one.
+pub(crate) fn at_most_one<T, const N: usize>(
+    given: [Option<T>; N],
+    problem: &'static str,
+) -> Result<Option<T>, &'static str> {
+    let mut given = given.into_iter().flatten();
+    let first = given.next();
+    given.next().map_or(Ok(first), |_| Err(problem))
+}
+
+/// A key of a Secret, where nothing else can hold the value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SecretValueFrom {
+    /// The key.
+    pub secret_key_ref: KeyRef,
+}
+
+impl SecretValueFrom {
+    /// Key `key` of Secret `name`.
+    pub fn new(name: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            secret_key_ref: KeyRef {
+                name: name.into(),
+                key: key.into(),
+            },
+        }
+    }
+}
+
+/// A key of a Secret or ConfigMap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct KeyRef {
+    /// The object.
+    pub name: String,
+    /// The key in it.
+    pub key: String,
+}
+
+/// A field of a pod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FieldRef {
+    /// Its path, such as `metadata.name`.
+    pub field_path: String,
 }
 
 /// Checks a list of environment changes (`mutation.validateEnv`).
@@ -93,31 +261,18 @@ pub struct EnvValueFrom {
 ///
 /// # Errors
 ///
-/// `no_changes`, `invalid_env_op`, `invalid_env_name`, `duplicate_env_name`,
-/// `ambiguous_env_source`, `missing_env_source_key`.
-pub fn validate_env(changes: &[EnvEdit]) -> Result<(), Refusal> {
+/// `no_changes`, `invalid_env_name`, `duplicate_env_name`.
+pub fn validate_env<F>(changes: &[EnvEdit<F>]) -> Result<(), Refusal> {
     if changes.is_empty() {
         return Err(Refusal::of("no_changes"));
     }
     let mut seen = BTreeSet::new();
-    for change in changes {
-        if !matches!(change.op.as_str(), "set" | "remove") {
-            return Err(Refusal::of("invalid_env_op"));
-        }
-        if !is_c_identifier(&change.name) {
+    for name in changes.iter().map(EnvEdit::name) {
+        if !is_c_identifier(name) {
             return Err(Refusal::of("invalid_env_name"));
         }
-        if !seen.insert(change.name.as_str()) {
+        if !seen.insert(name) {
             return Err(Refusal::of("duplicate_env_name"));
-        }
-        if let Some(from) = &change.value_from {
-            if from.secret_name.is_some() && from.config_map_name.is_some() {
-                return Err(Refusal::of("ambiguous_env_source"));
-            }
-            if (from.secret_name.is_some() || from.config_map_name.is_some()) && from.key.is_none()
-            {
-                return Err(Refusal::of("missing_env_source_key"));
-            }
         }
     }
     Ok(())
@@ -129,38 +284,6 @@ pub(crate) fn is_c_identifier(name: &str) -> bool {
         .next()
         .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-}
-
-/// The `env` entry for a `set`.
-#[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-pub fn env_entry(change: &EnvEdit) -> Value {
-    let mut entry = Map::new();
-    entry.insert("name".to_owned(), Value::String(change.name.clone()));
-    match &change.value_from {
-        Some(from) => {
-            let source = match (&from.secret_name, &from.config_map_name) {
-                (Some(name), _) => {
-                    serde_json::json!({"secretKeyRef": {"name": name, "key": from.key}})
-                }
-                (None, Some(name)) => {
-                    serde_json::json!({"configMapKeyRef": {"name": name, "key": from.key}})
-                }
-                (None, None) => serde_json::json!({"fieldRef": {"fieldPath": from.field_path}}),
-            };
-            entry.insert("valueFrom".to_owned(), source);
-        }
-        None => {
-            entry.insert(
-                "value".to_owned(),
-                Value::String(change.value.clone().unwrap_or_default()),
-            );
-        }
-    }
-    Value::Object(entry)
 }
 
 // ── Hostnames and routes ─────────────────────────────────────────────────────────────────────

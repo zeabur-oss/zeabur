@@ -9,6 +9,15 @@ export interface KeyRef {
   key: string
 }
 
+export type EnvValueFrom = Extract<Schemas.EnvEdit, { valueFrom: unknown }>["valueFrom"]
+
+/** An edit that writes a key. */
+export type KeySet = Extract<Schemas.DataEdit, { value: string }>
+
+/** The `valueFrom` that reads the key. */
+export const readsKey = ({ kind, name, key }: KeyRef): EnvValueFrom =>
+  kind === "Secret" ? { secretKeyRef: { name, key } } : { configMapKeyRef: { name, key } }
+
 export const sameRef = (a?: KeyRef, b?: KeyRef) =>
   a === b || (a?.kind === b?.kind && a?.name === b?.name && a?.key === b?.key)
 
@@ -95,13 +104,9 @@ export function rowsAfter(rows: readonly EnvRow[], applied: readonly EnvRow[]): 
 /** The `env` entry a row sets: its value, or a reference to its key. */
 function entryOf(row: EnvRow): Schemas.EnvEdit {
   const name = row.name.trim()
-  if (!row.from) return { name, op: "set", value: row.value }
-  const { kind, name: object, key } = row.from
-  return {
-    name,
-    op: "set",
-    valueFrom: kind === "Secret" ? { secretName: object, key } : { configMapName: object, key },
-  }
+  return row.from
+    ? { name, op: "set", valueFrom: readsKey(row.from) }
+    : { name, op: "set", value: row.value }
 }
 
 /** A row that reads a key keeps its name: setting it again would rebuild the reference and drop
@@ -169,11 +174,8 @@ export function variableEdits(
  * moved-back row leaves its key in place. */
 export function keyEditsOf(
   rows: readonly EnvRow[],
-): { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }[] {
-  const byObject = new Map<
-    string,
-    { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }
-  >()
+): { kind: KeyRef["kind"]; name: string; changes: KeySet[] }[] {
+  const byObject = new Map<string, { kind: KeyRef["kind"]; name: string; changes: KeySet[] }>()
   for (const row of rows) {
     const from = row.from
     if (!from || !row.moved || !live(row)) continue

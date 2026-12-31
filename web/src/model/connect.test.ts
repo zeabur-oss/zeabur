@@ -103,7 +103,11 @@ describe("connecting a database to a service", () => {
 
   test("PostgreSQL gives DATABASE_URL from the uri key, and PG* on request", () => {
     expect(variablesFor(postgres, web())).toEqual([
-      { op: "set", name: "DATABASE_URL", valueFrom: { secretName: "pg-main-app", key: "uri" } },
+      {
+        op: "set",
+        name: "DATABASE_URL",
+        valueFrom: { secretKeyRef: { name: "pg-main-app", key: "uri" } },
+      },
     ])
     const names = variablesFor(postgres, web(), { extras: true }).map((e) => e.name)
     expect(names).toEqual([
@@ -121,7 +125,7 @@ describe("connecting a database to a service", () => {
       {
         op: "set",
         name: "MONGOPASSWORD",
-        valueFrom: { secretName: "mongo-custom-user-secret", key: "app" },
+        valueFrom: { secretKeyRef: { name: "mongo-custom-user-secret", key: "app" } },
       },
       {
         op: "set",
@@ -138,8 +142,9 @@ describe("connecting a database to a service", () => {
     )
     expect(names[0]).toBe("PG_MAIN_DATABASE_URL")
     expect(names[1]).toBe("PG_MAIN_PGHOST")
-    expect(variablesFor(mongo, web([literal("MONGO_URL", "x")]))[1]?.value).toContain(
-      "$(MONGO_MONGOPASSWORD)",
+    expect(variablesFor(mongo, web([literal("MONGO_URL", "x")]))[1]).toHaveProperty(
+      "value",
+      expect.stringContaining("$(MONGO_MONGOPASSWORD)"),
     )
   })
 
@@ -157,7 +162,7 @@ describe("connecting a database to a service", () => {
     const [password, url] = variablesFor(mongo, web(), { name: "SESSIONS_URL" })
     expect(password?.name).toBe("SESSIONS_MONGOPASSWORD")
     expect(url?.name).toBe("SESSIONS_URL")
-    expect(url?.value).toContain("$(SESSIONS_MONGOPASSWORD)@")
+    expect(url).toHaveProperty("value", expect.stringContaining("$(SESSIONS_MONGOPASSWORD)@"))
     expect(namesOf(mongo, "MONGO_URL").password).toBe("MONGOPASSWORD")
     expect(namesOf(mongo, "DB").password).toBe("DB_MONGOPASSWORD")
   })
@@ -426,7 +431,7 @@ describe("connecting MySQL, MariaDB and Dragonfly", () => {
       {
         op: "set",
         name: "MYSQLPASSWORD",
-        valueFrom: { secretName: "orders-app", key: "password" },
+        valueFrom: { secretKeyRef: { name: "orders-app", key: "password" } },
       },
       {
         op: "set",
@@ -435,7 +440,8 @@ describe("connecting MySQL, MariaDB and Dragonfly", () => {
       },
     ])
     const maria = pendingDatabase({ ...newDatabase("mariadb", 1), members: 2 }, "shop")
-    expect(variablesFor(maria, web()).at(-1)?.value).toBe(
+    expect(variablesFor(maria, web()).at(-1)).toHaveProperty(
+      "value",
       "mysql://app:$(MYSQLPASSWORD)@mariadb-primary.shop.svc:3306/app",
     )
     const cache = pendingDatabase(newDatabase("dragonfly", 1), "shop")
@@ -443,7 +449,7 @@ describe("connecting MySQL, MariaDB and Dragonfly", () => {
       {
         op: "set",
         name: "CACHE_REDIS_PASSWORD",
-        valueFrom: { secretName: "dragonfly-auth", key: "password" },
+        valueFrom: { secretKeyRef: { name: "dragonfly-auth", key: "password" } },
       },
       {
         op: "set",
@@ -464,12 +470,12 @@ describe("connecting object storage", () => {
       {
         op: "set",
         name: "S3_ACCESS_KEY_ID",
-        valueFrom: { secretName: "files-app", key: "accessKey" },
+        valueFrom: { secretKeyRef: { name: "files-app", key: "accessKey" } },
       },
       {
         op: "set",
         name: "S3_SECRET_ACCESS_KEY",
-        valueFrom: { secretName: "files-app", key: "secretKey" },
+        valueFrom: { secretKeyRef: { name: "files-app", key: "secretKey" } },
       },
       { op: "set", name: "S3_REGION", value: "us-east-1" },
       { op: "set", name: "S3_BUCKET", value: "uploads" },

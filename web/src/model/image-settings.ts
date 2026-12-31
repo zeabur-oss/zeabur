@@ -79,6 +79,11 @@ export const newLogin = (server = ""): Schemas.RegistryLogin => ({
 export const loginComplete = (login: PullLogin) =>
   "secret" in login || [login.server, login.username, login.password].every((v) => v.trim() !== "")
 
+export const pullOf = (login: PullLogin): Schemas.ImagePull =>
+  "secret" in login
+    ? { type: "secret", name: login.secret }
+    : { type: "login", ...login, server: login.server.trim() }
+
 function createLogin(
   name: string,
   { server, username, password }: Schemas.RegistryLogin,

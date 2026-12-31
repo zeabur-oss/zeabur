@@ -21,7 +21,7 @@ mod tests {
     use serde_json::{Value, from_value, json};
     use zeabur_graph::{Snapshot, project};
     use zeabur_model::{Project, Resource, Service, WorkloadKind, WorkloadRef};
-    use zeabur_plan::rules::EnvEdit;
+    use zeabur_plan::rules::{EnvEdit, EnvSource};
     use zeabur_plan::{
         Change, DataEdit, DataKind, Input, Plan, PlanRequest, Reads, ResourceRef, plan,
     };
@@ -349,9 +349,9 @@ mod tests {
                 .collect();
             let mut edits: Vec<EnvEdit> = sets
                 .iter()
-                .map(|(name, value)| EnvEdit { op: "set".to_owned(), name: name.clone(), value: Some(value.clone()), value_from: None })
+                .map(|(name, value)| EnvEdit::set(name, EnvSource::Value(value.clone())))
                 .collect();
-            edits.extend(removals.iter().map(|name| EnvEdit { op: "remove".to_owned(), name: name.clone(), value: None, value_from: None }));
+            edits.extend(removals.iter().map(|name| EnvEdit::Remove { name: name.clone() }));
             prop_assume!(!edits.is_empty());
             let before = project(&snapshot);
             let plan = planned(&snapshot, vec![Change::Env { workload: deployment(&target), container: None, changes: edits }]);
@@ -387,7 +387,7 @@ mod tests {
             prop_assume!(specs.iter().all(|s| !s.hosts.contains(&new)));
             let snapshot = build(&specs);
             let before = project(&snapshot);
-            let plan = planned(&snapshot, vec![Change::AddDomain(zeabur_plan::AddDomainChange { workload: deployment(&target), hostname: new.clone(), certificate: None, ingress: false, parent: None })]);
+            let plan = planned(&snapshot, vec![Change::AddDomain(zeabur_plan::AddDomainChange { workload: deployment(&target), hostname: new.clone(), route: None })]);
             prop_assert_eq!(plan.objects.len(), 1, "one write for one object");
             let projected = project(&after(&snapshot, &plan));
             let mut expected = specs[0].hosts.clone();
@@ -797,9 +797,9 @@ mod tests {
             let removal = removal.filter(|key| !sets.contains_key(*key));
             let mut edits: Vec<DataEdit> = sets
                 .iter()
-                .map(|(key, value)| DataEdit { op: "set".to_owned(), key: key.clone(), value: Some(value.clone()) })
+                .map(|(key, value)| DataEdit::Set { key: key.clone(), value: value.clone() })
                 .collect();
-            edits.extend(removal.map(|key| DataEdit { op: "remove".to_owned(), key: key.to_owned(), value: None }));
+            edits.extend(removal.map(|key| DataEdit::Remove { key: key.to_owned() }));
             prop_assume!(!edits.is_empty());
             let snapshot = shared_config(&extra);
             let before = project(&snapshot);

@@ -26,15 +26,14 @@ describe("gateways", () => {
       "gateway/public/any",
     ])
     expect(routeChoice("gateway/public/https", "issuer")).toEqual({
-      parent: {
-        namespace: "gateway",
-        name: "public",
-        sectionName: "https",
-      },
+      type: "gateway",
+      namespace: "gateway",
+      name: "public",
+      sectionName: "https",
     })
-    expect(routeChoice("", "")).toEqual({ ingress: true })
+    expect(routeChoice("", "")).toEqual({ type: "ingress" })
     expect(routeChoice("", "public")).toEqual({
-      ingress: true,
+      type: "ingress",
       certificate: { type: "issuer", name: "public" },
     })
   })
