@@ -366,6 +366,16 @@ mod tests {
         }
     }
 
+    /// Nothing says who made the Secret `<route>-tls` of an Ingress.
+    fn has_own_certificate(objects: &[Object]) -> bool {
+        let mut routes = objects.iter().filter(|o| o.id.kind == Ingress);
+        routes.any(|route| {
+            let name = (Secret, format!("{}-tls", route.id.name));
+            let mut secrets = objects.iter().filter(|o| o.id.has_name(&name));
+            secrets.any(|o| o.owners.is_empty() && o.label.is_none())
+        })
+    }
+
     /// The collisions of names in `project`.
     fn collisions(project: &Project) -> Vec<&'static str> {
         let objects = &project.objects;
@@ -451,17 +461,7 @@ mod tests {
             ),
             (
                 "a certificate has the name cert-manager would give it",
-                objects
-                    .iter()
-                    .filter(|o| o.id.kind == Ingress)
-                    .any(|route| {
-                        objects.iter().any(|o| {
-                            o.id.kind == Secret
-                                && o.id.name == format!("{}-tls", route.id.name)
-                                && o.owners.is_empty()
-                                && o.label.is_none()
-                        })
-                    }),
+                has_own_certificate(objects),
             ),
             (
                 "a route leads to two services",
