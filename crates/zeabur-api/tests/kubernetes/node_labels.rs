@@ -52,8 +52,8 @@ async fn labels_of_a_node_change_one_by_one() {
     let set = json!({"set": {&one: "a b"}});
     let (status, problem) = send(&app, "POST", &path("plan"), Some(&set)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-    let detail = problem["detail"].as_str().unwrap();
-    assert!(detail.contains("a valid label must be"), "{detail}");
+    let words = problem["kubernetes"]["message"].as_str().unwrap();
+    assert!(words.contains("a valid label must be"), "{words}");
 
     let remove = json!({"remove": [&one, &other]});
     let (_, plan) = send(&app, "POST", &path("plan"), Some(&remove)).await;
