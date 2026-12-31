@@ -263,7 +263,7 @@ pub struct Findings {
 pub struct Unread {
     /// The provider (module id).
     pub provider: String,
-    /// The targets; empty for every target the provider can back up ([`may_cover`]).
+    /// The targets; empty for every target the provider can back up.
     pub targets: Vec<Target>,
     /// Why.
     pub error: Status,
