@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { fullDisks, projectDisks, sharedServer } from "@/model/project-disks"
+import { fullDisks, mountOf, projectDisks, sharedServer } from "@/model/project-disks"
 import type { ProjectStorage } from "@/model/storage"
 import * as fx from "@/test/fixtures"
 
@@ -65,6 +65,27 @@ describe("the disks of a project", () => {
       web,
       { kind: "Deployment", name: "gone", role: "worker" },
     ])
+  })
+
+  test("open at their own mount when two of them have the same first claim", () => {
+    const claim = {
+      kind: "PersistentVolumeClaim",
+      object: { kind: "PersistentVolumeClaim", name: "data-db-0" },
+    }
+    const made = fx.mount({ ...claim, mountPath: "/data", claimName: "data" })
+    const named = fx.mount({ ...claim, mountPath: "/copy", claimName: "data-db-0" })
+    const db = fx.service({
+      kind: "StatefulSet",
+      name: "db",
+      containers: [fx.container({ name: "app", mounts: [made, named] })],
+    })
+    const at = (key: string, mountPath: string) =>
+      disk(key, { type: "service", users: [db], container: "app", mountPath })
+    const found = disks([at("StatefulSet/db/data", "/data"), at("data-db-0", "/copy")], {
+      services: [db],
+    })
+
+    expect(found.map((d) => mountOf(d, [db])?.mount)).toEqual([made, named])
   })
 
   test("come with what no Pod uses last", () => {

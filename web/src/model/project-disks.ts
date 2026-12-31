@@ -3,7 +3,7 @@
 import type { Schemas } from "@/api/client"
 import { listItems } from "@/lib/status"
 import { healthRank, serviceTitle, type Service } from "@/model/service"
-import { claimMounts, databaseFill } from "@/model/volume-use"
+import { databaseFill } from "@/model/volume-use"
 import { onlyServer, placeOf, sharesServer, uidOf, type Disk } from "@/model/disk"
 import { classNamed, type ProjectStorage } from "@/model/storage"
 import type { DatabaseSummary } from "@/model/databases"
@@ -82,13 +82,10 @@ export function mountOf(shown: ListedDisk, services: readonly Service[]) {
   if (shown.kind !== "service") return undefined
   const [user] = shown.users
   const service = user && serviceOf(services, user)
-  const at =
-    service &&
-    claimMounts(service).find(
-      ({ container, mount }) =>
-        container === shown.mount.container && mount.mountPath === shown.mount.mountPath,
-    )
-  return at && { ...at, service }
+  const { container, mountPath } = shown.mount
+  const mounts = service?.containers.find((c) => c.name === container)?.mounts
+  const mount = mounts?.find((m) => m.mountPath === mountPath)
+  return service && mount && { service, container, mount }
 }
 
 const serviceOf = (services: readonly Service[], user: Pick<Service, "kind" | "name">) =>
