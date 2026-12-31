@@ -353,6 +353,25 @@ export const buildOptionsOf = (build: Build): BuildOptions => ({
   set: [],
 })
 
+/** The change that gives `build` the options of the form; none when it has them already. */
+export function buildOptionsChange(
+  build: Build,
+  { directory, dockerfile, removed, set }: BuildOptions,
+): Extract<Change, { op: "buildOptions" }> | undefined {
+  const paths = { contextDir: cleanPath(directory), dockerfile: cleanPath(dockerfile) }
+  const env: Schemas.EnvEditSecretValueFrom[] = [
+    ...removed
+      .filter((name) => !set.some((v) => v.name === name))
+      .map((name) => ({ op: "remove" as const, name })),
+    ...set.map((v) => ({ op: "set" as const, ...v })),
+  ]
+  const same =
+    paths.contextDir === (build.contextDir ?? "") && paths.dockerfile === (build.dockerfile ?? "")
+  return same && env.length === 0
+    ? undefined
+    : { op: "buildOptions", build: build.name, ...paths, env }
+}
+
 /** What "Deploy from Git" lacks in this cluster: components to install, whether Keel is missing
  * with nothing that installs it here, and whether Zeabur's chart names no registry. Unknown counts
  * as there. */

@@ -40,12 +40,16 @@ function stopsFirst(plan: Plan, workload: WorkloadRef): boolean {
   return strategy === "Recreate" || strategy === "OnDelete"
 }
 
+/** A value of a build variable goes with its key, or with the Secret of the last one. */
+const buildValuesGo = (t: Translate, ask: Asked) =>
+  ask.changes.some((c) => c.op === "buildOptions") ? t("risk.deletesKeys") : undefined
+
 /** `undefined` where the sentence of what happens already says it. */
 const consequences: Record<Reason, ((t: Translate, ask: Asked) => string | undefined) | undefined> =
   {
     interrupts: undefined,
     scaleToZero: undefined,
-    deletesKeys: undefined,
+    deletesKeys: buildValuesGo,
     rollback: undefined,
     storage: undefined,
     yamlEdit: undefined,
@@ -56,7 +60,7 @@ const consequences: Record<Reason, ((t: Translate, ask: Asked) => string | undef
         : t("confirm.isolates", ask.service?.name),
     isolatesProject: (t) => t("confirm.isolatesProject"),
     opensPort: (t) => t("risk.opensPort"),
-    deletes: undefined,
+    deletes: buildValuesGo,
   }
 
 /** The consequences the plan's risk reasons have beyond its lines, as one text. */

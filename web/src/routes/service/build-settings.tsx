@@ -2,17 +2,15 @@ import { useQuery } from "@tanstack/react-query"
 import { Fragment, useState } from "react"
 
 import { creatableQuery } from "@/api/queries"
-import * as zeabur from "@/api/zeabur"
 import { FormField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
-import { Problem } from "@/components/problem"
 import { ReadOnlySettings, SettingButton, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { buildChoices, reasonKey, sourceContainer, type Build } from "@/model/builds"
-import { buildOptionsOf, pathProblem, type BuildOptions } from "@/model/git-service"
+import { buildOptionsChange, buildOptionsOf, pathProblem } from "@/model/git-service"
 import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
@@ -177,16 +175,6 @@ function BuildOptionsRow({
   )
 }
 
-function isEdited(build: Build, options: BuildOptions, set: BuildOptions["set"]) {
-  const initial = buildOptionsOf(build)
-  return (
-    options.directory !== initial.directory ||
-    options.dockerfile !== initial.dockerfile ||
-    options.removed.length > 0 ||
-    set.length > 0
-  )
-}
-
 function BuildOptionsDrawer({
   project,
   build,
@@ -200,26 +188,18 @@ function BuildOptionsDrawer({
   const [options, setOptions] = useState(() => buildOptionsOf(build))
   const [added, setAdded] = useState("")
   const [tried, setTried] = useState(false)
-  const [failure, setFailure] = useState<unknown>(undefined)
   const step = usePlanStep(project, onClose)
   const parsed = envVariables(added)
-  const set = parsed.variables
   const problems = {
     directory: pathProblem(options.directory),
     dockerfile: pathProblem(options.dockerfile),
     env: parsed.bad.length > 0,
   }
-  const edited = isEdited(build, options, set)
+  const change = buildOptionsChange(build, { ...options, set: parsed.variables })
   const review = () => {
     setTried(true)
-    if (Object.values(problems).some(Boolean) || !edited) return
-    setFailure(undefined)
-    void zeabur
-      .previewBuildOptions(project, build.name, { ...options, set })
-      .then(({ changes }) => {
-        if (changes.length > 0) step.plan({ title: t("title.buildOptions", build.name), changes })
-      })
-      .catch(setFailure)
+    if (Object.values(problems).some(Boolean) || !change) return
+    step.plan({ title: t("title.buildOptions", build.name), changes: [change] })
   }
   const shown = (problem: unknown, text: string) => (tried && problem ? [text] : [])
   const path = (key: "directory" | "dockerfile", placeholder: string) => (
@@ -245,7 +225,7 @@ function BuildOptionsDrawer({
       onClose={onClose}
       title={t("buildOptions.title")}
       description={t("buildOptions.hint")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!edited} />}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!change} />}
     >
       <ReviewForm onReview={review}>
         {path("directory", "apps/web")}
@@ -278,7 +258,6 @@ function BuildOptionsDrawer({
             onChange={(event) => setAdded(event.target.value)}
           />
         </FormField>
-        {failure ? <Problem error={failure} /> : null}
       </ReviewForm>
     </PlanDrawer>
   )

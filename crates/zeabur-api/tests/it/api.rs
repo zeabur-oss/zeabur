@@ -3100,7 +3100,6 @@ mod tests {
         );
         for id in [
             "getReachChanges",
-            "previewBuildOptions",
             "previewImageService",
             "getPrivateAddress",
         ] {
