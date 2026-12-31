@@ -1,0 +1,46 @@
+[
+  {
+    "rule": "dangling-route",
+    "severity": "warning",
+    "subject": {
+      "kind": "HTTPRoute",
+      "name": "legacy",
+      "fieldPath": "status.parents"
+    },
+    "service": null,
+    "message": {
+      "key": "gap.danglingRoute.notAccepted",
+      "params": {
+        "route": "legacy",
+        "reason": "NotAllowedByListeners"
+      }
+    },
+    "fix": {
+      "type": "editRoute",
+      "kind": "HTTPRoute",
+      "route": "legacy"
+    }
+  },
+  {
+    "rule": "dangling-route",
+    "severity": "warning",
+    "subject": {
+      "kind": "HTTPRoute",
+      "name": "new",
+      "fieldPath": "status.parents"
+    },
+    "service": null,
+    "message": {
+      "key": "gap.danglingRoute.notAccepted",
+      "params": {
+        "route": "new",
+        "reason": "NotAllowedByListeners"
+      }
+    },
+    "fix": {
+      "type": "editRoute",
+      "kind": "HTTPRoute",
+      "route": "new"
+    }
+  }
+]

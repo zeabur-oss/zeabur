@@ -66,6 +66,58 @@ pub enum DiagnosisKind {
     Unexplained,
 }
 
+/// Why, for the diagnoses that more than their sentences depend on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum DiagnosisReason {
+    /// Something sends to it by a name that no Service has.
+    NoService,
+    /// Its Service selects no pod.
+    SelectsNone,
+    /// The Service of its address selects the pods of another service.
+    SelectsOther,
+    /// A Service's `targetPort` names no port of its containers.
+    TargetPort,
+    /// The Service that names its replicas is missing.
+    NoGoverning,
+    /// The Service that names its replicas does not select them.
+    GoverningSelectsOther,
+    /// A route names a port that the Service does not have.
+    BackendPortMissing,
+    /// An Ingress names an `IngressClass` that does not exist.
+    IngressClassMissing,
+    /// The ingress controller of its address has no ready replica.
+    ControllerDown,
+    /// The certificate of its domain is not ready.
+    CertificateNotReady,
+    /// Its readiness probe fails.
+    Readiness,
+    /// No pod, condition or event says why it fails.
+    NothingSeen,
+}
+
+impl DiagnosisReason {
+    /// The name in the API, and in the sentences of [`DiagnosisKind::Unreachable`].
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NoService => "noService",
+            Self::SelectsNone => "selectsNone",
+            Self::SelectsOther => "selectsOther",
+            Self::TargetPort => "targetPort",
+            Self::NoGoverning => "noGoverning",
+            Self::GoverningSelectsOther => "governingSelectsOther",
+            Self::BackendPortMissing => "backendPortMissing",
+            Self::IngressClassMissing => "ingressClassMissing",
+            Self::ControllerDown => "controllerDown",
+            Self::CertificateNotReady => "certificateNotReady",
+            Self::Readiness => "readiness",
+            Self::NothingSeen => "nothingSeen",
+        }
+    }
+}
+
 /// How much a diagnosis matters, worst first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -108,6 +160,9 @@ pub struct PortFix {
 pub struct Diagnosis {
     /// What kind of failure.
     pub kind: DiagnosisKind,
+    /// Why, where more than the sentences depends on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<DiagnosisReason>,
     /// How much it matters.
     pub severity: DiagnosisSeverity,
     /// The container it is about; absent for what is about the service as a whole (traffic,

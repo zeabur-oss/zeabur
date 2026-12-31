@@ -1306,6 +1306,112 @@ mod tests {
         assert_eq!(builds["runs"]["items"][0].get("node"), None);
     }
 
+    /// While the first image of a service is built, its problems are not listed. A route that its
+    /// Gateway refused is a suggestion for that time, and is told once before and after it.
+    #[tokio::test]
+    async fn a_refused_route_is_told_while_the_first_image_is_built() {
+        fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {
+            serde_json::from_value(value).unwrap()
+        }
+        let cluster = cluster();
+        let of_builder = |kind: &str, name: &str, fields: Value| {
+            let mut object = json!({
+                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": kind,
+                "metadata": {"name": name, "namespace": "shop",
+                    "creationTimestamp": "2026-10-23T08:00:00Z"}
+            });
+            object
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            from(object)
+        };
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let image = "zot:5000/shop/site:pending";
+            objects.deployments.push(from(json!({
+                "metadata": {"name": "site", "namespace": "shop", "uid": "site"},
+                "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "site"}},
+                    "template": {"metadata": {"labels": {"app": "site"}},
+                        "spec": {"containers": [{"name": "site", "image": image}]}}}
+            })));
+            let sets = s.replica_sets.entry("shop".to_owned()).or_default();
+            sets.push(from(json!({"metadata": {
+                "name": "site-1", "namespace": "shop", "uid": "site-1",
+                "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                    "name": "site", "uid": "site", "controller": true}]
+            }})));
+            objects.pods.push(from(json!({
+                "metadata": {"name": "site-1-a", "namespace": "shop", "labels": {"app": "site"},
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                        "name": "site-1", "uid": "site-1", "controller": true}]},
+                "spec": {"containers": [{"name": "site", "image": image}]},
+                "status": {"phase": "Pending", "containerStatuses": [{"name": "site",
+                    "image": image, "imageID": "", "ready": false, "restartCount": 0,
+                    "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}
+            })));
+            objects.services.push(from(json!({
+                "metadata": {"name": "site", "namespace": "shop"},
+                "spec": {"selector": {"app": "site"}, "ports": [{"port": 80}]}
+            })));
+            objects.http_routes.push(from(json!({
+                "metadata": {"name": "site", "namespace": "shop"},
+                "spec": {"parentRefs": [{"name": "public"}],
+                    "rules": [{"backendRefs": [{"name": "site", "port": 80}]}]},
+                "status": {"parents": [{"parentRef": {"name": "public"}, "controllerName": "x",
+                    "conditions": [{"type": "Accepted", "status": "False",
+                        "reason": "NotAllowedByListeners", "message": "",
+                        "lastTransitionTime": "2026-10-23T08:00:00Z"}]}]}
+            })));
+            s.served.push(ServedResource::readable(
+                "gateway.networking.k8s.io",
+                "v1",
+                "gateways",
+                "Gateway",
+                true,
+            ));
+            s.dynamic.push(from(json!({
+                "apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
+                "metadata": {"name": "public", "namespace": "shop"}
+            })));
+        });
+        let told = async || {
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let problems = get(&cluster, "/api/v1/projects/shop/problems").await;
+            (
+                gaps["items"]
+                    .to_string()
+                    .contains("gap.danglingRoute.notAccepted"),
+                problems["items"]
+                    .to_string()
+                    .contains("diagnosis.routeNotAccepted.cause"),
+            )
+        };
+        assert_eq!(told().await, (false, true));
+        cluster.update(|s| {
+            let builder = |resource, kind| {
+                ServedResource::readable("builder.zeabur.com", "v1alpha1", resource, kind, true)
+            };
+            s.served
+                .extend([builder("builds", "Build"), builder("buildruns", "BuildRun")]);
+            s.dynamic.push(of_builder(
+                "Build",
+                "site",
+                json!({"spec": {"builderRef": "dockerfile",
+                    "source": {"type": "git",
+                        "git": {"url": "https://example.com/acme/site", "ref": "main"}},
+                    "output": {"image": "zot:5000/shop/site"}}}),
+            ));
+            s.dynamic.push(of_builder(
+                "BuildRun",
+                "site-x1",
+                json!({"spec": {"buildRef": "site", "revision": "main"},
+                    "status": {"phase": "Building"}}),
+            ));
+        });
+        assert_eq!(told().await, (true, false));
+    }
+
     #[tokio::test]
     async fn a_build_names_the_node_of_the_builder_that_ran_it() {
         let node = async |daemon: Value, status: Value| {

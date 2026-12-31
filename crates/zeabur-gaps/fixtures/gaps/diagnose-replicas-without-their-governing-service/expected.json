@@ -27,6 +27,7 @@
       }
     },
     "kind": "unreachable",
+    "reason": "noGoverning",
     "pods": [],
     "remedy": "setNetworking",
     "severity": "warn",

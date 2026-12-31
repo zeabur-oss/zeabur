@@ -55,21 +55,11 @@ pub(super) fn build_failed(service: &Service, selected: &ProjectBuild) -> Diagno
         _ => (zeabur_builder::BUILDS.kind, &build.name),
     };
     Diagnosis {
-        kind: DiagnosisKind::BuildFailed,
         severity,
-        container: String::new(),
-        pods: Vec::new(),
-        cause,
-        why,
-        fix,
         evidence: vec![zeabur_model::ObjectReference::object(evidence.0, evidence.1).into()],
         last_seen_at: problem.and_then(|p| p.started_at),
         fault: Fault::new(layer, Fixer::You),
-        remedy: Remedy::ReadBuild,
-        caused_by: None,
-        port_fix: None,
-        browser_check: None,
-        cause_unknown: false,
+        ..zeabur_gaps::diagnosis(DiagnosisKind::BuildFailed, (cause, why, fix))
     }
 }
 
@@ -82,7 +72,7 @@ pub(super) fn wrong_port(service: &mut Service, builds: &[ProjectBuild], now: Ti
         if diagnosis.kind != DiagnosisKind::ProbeFailure {
             continue;
         }
-        let Some(port) = zeabur_gaps::refused_port(&diagnosis.cause) else {
+        let Some(port) = zeabur_gaps::refused_port(diagnosis) else {
             continue;
         };
         let image = service
@@ -116,6 +106,7 @@ pub(super) fn wrong_port(service: &mut Service, builds: &[ProjectBuild], now: Ti
         diagnosis.why = Message::new("diagnosis.wrongPort.why").with("port", &port_text);
         diagnosis.fix = fix;
         diagnosis.kind = DiagnosisKind::WrongPort;
+        diagnosis.reason = None;
         diagnosis.remedy = Remedy::ReadLogs;
         diagnosis.port_fix = to.map(|to| PortFix {
             container: diagnosis.container.clone(),
@@ -217,8 +208,8 @@ mod tests {
         };
         let mut service = zeabur_graph::project(&snapshot).services.remove(0);
         service.diagnoses = vec![typed(json!({
-            "kind": "probeFailure", "severity": "fail", "container": "checkout",
-            "pods": ["checkout-1"], "evidence": [], "group": {"key": "probeFailure"},
+            "kind": "probeFailure", "reason": "readiness", "severity": "fail",
+            "container": "checkout", "pods": ["checkout-1"], "evidence": [], "group": {"key": "probeFailure"},
             "cause": {"key": "diagnosis.probeFailure.cause.readiness",
                 "params": {"container": "checkout", "output": output}},
             "why": {"key": "w"}, "fix": {"key": "f"},

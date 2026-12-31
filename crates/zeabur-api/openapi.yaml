@@ -16748,6 +16748,11 @@ components:
               For [`DiagnosisKind::WrongPort`], the port to use instead, when the image
               declares one.
           - type: "null"
+        reason:
+          oneOf:
+          - $ref: "#/components/schemas/DiagnosisReason"
+            description: Why, where more than the sentences depends on it.
+          - type: "null"
         remedy:
           $ref: "#/components/schemas/Remedy"
           description: What to change, or read, to remove the cause.
@@ -16784,6 +16789,22 @@ components:
       - nodeDiskFull
       - nodePidPressure
       - unexplained
+    DiagnosisReason:
+      type: string
+      description: Why, for the diagnoses that more than their sentences depend on.
+      enum:
+      - noService
+      - selectsNone
+      - selectsOther
+      - targetPort
+      - noGoverning
+      - governingSelectsOther
+      - backendPortMissing
+      - ingressClassMissing
+      - controllerDown
+      - certificateNotReady
+      - readiness
+      - nothingSeen
     DiagnosisSeverity:
       type: string
       description: How much a diagnosis matters, worst first.
