@@ -160,6 +160,7 @@ impl Kind {
             PersistentVolumeClaim => format!("storage-{app}-{ordinal}"),
             NetworkPolicy => format!("{app}-egress-limit"),
             MaintenanceIngress => format!("{app}-maintenance"),
+            ScheduledBackup | BackupPolicy | PhysicalBackup => format!("{app}-backups"),
             _ => app.to_owned(),
         }
     }
