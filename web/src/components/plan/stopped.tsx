@@ -130,7 +130,7 @@ function NextSteps({
         plan.objects.map(({ target }) => target),
       )
     : []
-  const next = nextOf(ending)
+  const next = nextOf(ending, plan.objects)
   const goOn = (from: Unfinished) => {
     onClose()
     void carryOut(confirmed, from)

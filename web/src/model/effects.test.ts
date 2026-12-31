@@ -159,7 +159,17 @@ describe("what the person can do next", () => {
       { applied, failed, unknown: { ...written("b"), uid: "u" } },
     ],
   ] as const)("%s: %s", (_, next, over) => {
-    expect(nextOf(stoppedWith(over as Partial<Problem>))).toBe(next)
+    expect(nextOf(stoppedWith(over as Partial<Problem>), [{}, {}])).toBe(next)
+  })
+
+  test("a service with some of its objects created goes on once the name of the next is free", () => {
+    const ending = stoppedWith({
+      kind: "already-exists",
+      applied: [written("a", "create")],
+      failed: { step: 1, dryRun: true, object: written("b", "create") },
+    })
+    expect(nextOf(ending, [{ change: 0 }, { change: 0 }])).toBe("send")
+    expect(nextOf(ending, [{ change: 0 }, { change: 1 }])).toBe("review")
   })
 })
 

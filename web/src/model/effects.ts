@@ -63,14 +63,21 @@ const movedOn = new Set<Problem["kind"]>([
 
 /**
  * What the person can do after an apply that stopped:
- * - `send`: the writes that are left.
+ * - `send`: the writes that are left. A change that created some of its `objects` can't be planned
+ *   again, so one more creation is only ever sent again.
  * - `skip`: an object to create is there and nothing says who created it, so it is theirs to take
  *   as it is.
  * - `review`: a new plan. */
-export function nextOf({ problem }: Unfinished): "send" | "skip" | "review" {
-  const { unknown, failed, kind } = problem
+export function nextOf(
+  { problem }: Unfinished,
+  objects: readonly Pick<Schemas.PlannedObject, "change">[],
+): "send" | "skip" | "review" {
+  const { applied = [], unknown, failed, kind } = problem
   if (unknown?.uid) return unknown.verb === "create" ? "skip" : "review"
   if (unknown) return "send"
+  const change = failed && objects[failed.step]?.change
+  const created = applied.some((w, at) => w.verb === "create" && objects[at]?.change === change)
+  if (change !== undefined && failed?.object.verb === "create" && created) return "send"
   return failed?.dryRun || movedOn.has(kind) ? "review" : "send"
 }
 

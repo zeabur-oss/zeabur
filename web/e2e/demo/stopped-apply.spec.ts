@@ -225,6 +225,38 @@ test("a name that is taken by now is reviewed again without what is created", as
   expect(names).toEqual([web, taken])
 })
 
+test("a service with a taken name goes on with the objects that are left", async ({ page }) => {
+  const name = `half-${Date.now()}`
+  let rest: Apply | undefined
+  await page.route("**/api/v1/projects/shop/apply", async (route) => {
+    if (route.request().postDataJSON().done) {
+      rest = route.request().postDataJSON() as Apply
+      return route.continue()
+    }
+    const { body, applied } = await send(page, route, 1)
+    const [done, failed] = body.writes.map((write, i) => written(write, "create", applied[i]))
+    return refuse(route, 409, "already-exists", {
+      applied: [done],
+      failed: { step: 1, dryRun: false, object: failed },
+    })
+  })
+  await page.goto("/projects/shop/create/image")
+  await page.getByRole("textbox", { name: "Image", exact: true }).fill("nginx:1.29")
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(name)
+  await page.getByRole("button", { name: "More settings" }).click()
+  await page.getByRole("textbox", { name: "Port" }).fill("80")
+  await page.getByRole("button", { name: "Deploy", exact: true }).click()
+  const stopped = page.getByRole("dialog", { name: /^Not finished: / })
+  await expect(stopped.getByRole("button", { name: "Delete the 1 just created" })).toBeVisible()
+  await expect(stopped.getByRole("button", { name: "Review again" })).toBeHidden()
+  await stopped.getByRole("button", { name: "Apply the rest" }).click()
+  await expect(stopped).toBeHidden()
+  await expect.poll(() => rest?.done?.length).toBe(1)
+  await expect
+    .poll(async () => (await page.request.get("/api/v1/projects/shop")).text())
+    .toContain(name)
+})
+
 test("a deletion something else uses by now is left out of the next review", async ({ page }) => {
   const names = ["web", "flags", "shared", "login"]
   const target = (name: string) =>
