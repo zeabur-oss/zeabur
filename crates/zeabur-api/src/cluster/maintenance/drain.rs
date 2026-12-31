@@ -248,20 +248,6 @@ fn selects(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
             .is_some_and(|s| selector::matches(s, pod.metadata.labels.as_ref().unwrap_or(&none)))
 }
 
-/// Those of `pods` with a volume that only the node called `host` has.
-pub(in crate::cluster) async fn kept_by_volumes<'a>(
-    cluster: &dyn Cluster,
-    pods: Vec<&'a Pod>,
-    host: &str,
-) -> Result<Vec<&'a Pod>, ClusterError> {
-    let volumes = volumes_of(cluster, pods.iter().copied()).await?;
-    let kept = |pod: &&Pod| {
-        let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
-        claims(pod).any(|claim| is_local(&volumes, host, namespace, claim))
-    };
-    Ok(pods.into_iter().filter(kept).collect())
-}
-
 /// Whether the volume of the claim is one that only the node called `host` has.
 fn is_local(
     volumes: &BTreeMap<String, PersistentVolume>,
@@ -286,7 +272,7 @@ async fn volumes_of(
     }
 }
 
-fn claims(pod: &Pod) -> impl Iterator<Item = &str> {
+pub(in crate::cluster) fn claims(pod: &Pod) -> impl Iterator<Item = &str> {
     pod.spec
         .iter()
         .flat_map(|s| s.volumes.iter().flatten())

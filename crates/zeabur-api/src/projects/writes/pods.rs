@@ -6,7 +6,12 @@
 //! its template is sent as a dry run, as the person. kube-apiserver refuses it for a quota, a
 //! `LimitRange` maximum or a Pod Security level, and answers it with the `LimitRange`'s default
 //! requests and limits filled in [k8s-limitrange]. That Pod's requests and limits, times the pods
-//! the plan adds, are then held against each quota's `status.hard` and `status.used`.
+//! the plan adds, are then held against each quota's `status.hard` and `status.used`. What the plan
+//! frees makes no room: the old pods can still run when the new ones start.
+//!
+//! A workload whose pods get larger requests or limits is tried too, for the `LimitRange`. A
+//! default limit below the request makes the Pod invalid. A quota's refusal does not count there,
+//! because the Pod of the dry run is one more beside those that it replaces.
 //!
 //! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node) and quotas
 //! with scopes. When the person may not create Pods, or the quotas cannot be read, nothing is
@@ -38,7 +43,7 @@ use super::creations::secret_values;
 use crate::cluster::capacity::{Amount, bytes, millicores, pod_amounts};
 use crate::error::ApiError;
 
-/// A workload whose pods the plan adds.
+/// A workload whose pods the plan adds or makes larger.
 struct Added<'p> {
     object: &'p PlannedObject,
     /// Its index in the plan.
@@ -46,8 +51,9 @@ struct Added<'p> {
     template: PodTemplateSpec,
     /// A StatefulSet's `volumeClaimTemplates`.
     claims: Vec<PersistentVolumeClaim>,
+    /// The pods it adds; 0 when they only get larger.
     pods: u64,
-    /// The index of the change that adds them, in the request.
+    /// The index of the change that does it, in the request.
     change: Option<usize>,
 }
 
@@ -111,7 +117,7 @@ fn parse<K: DeserializeOwned>(kind: &str, object: &Value) -> Result<K, ApiError>
     })
 }
 
-/// The Deployments and StatefulSets `plan` starts or scales up, with the pods each adds.
+/// The Deployments and StatefulSets that `plan` starts, scales up or gives larger pods.
 fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, ApiError> {
     let mut added = Vec::new();
     for (index, object) in plan.objects.iter().enumerate() {
@@ -126,32 +132,51 @@ fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, Ap
             continue;
         };
         let before = match &object.before {
-            Some(before) => Workload::read(kind, before)
-                .transpose()?
-                .map_or(0, |w| w.replicas),
-            None => 0,
+            Some(before) => Workload::read(kind, before).transpose()?,
+            None => None,
         };
-        let pods = after.replicas.saturating_sub(before);
-        if let (true, Some(template)) = (pods > 0, after.template) {
+        let pods = after
+            .replicas
+            .saturating_sub(before.as_ref().map_or(0, |w| w.replicas));
+        let tried = pods > 0 || (after.replicas > 0 && before.is_some_and(|b| larger(&after, &b)));
+        if let (true, Some(template)) = (tried, after.template) {
             added.push(Added {
                 object,
                 index,
                 template,
                 claims: after.claims,
                 pods,
-                change: object.change.or_else(|| scaled_by(request, object)),
+                change: object
+                    .change
+                    .or_else(|| changed_by(request, object, pods > 0)),
             });
         }
     }
     Ok(added)
 }
 
-/// The change of `request` that scales `object`.
-fn scaled_by(request: &PlanRequest, object: &PlannedObject) -> Option<usize> {
+/// Whether a pod of `new` states more CPU or memory than one of `old`.
+fn larger(new: &Workload, old: &Workload) -> bool {
+    let amounts = |workload: &Workload| {
+        let pod = Pod {
+            spec: workload.template.as_ref()?.spec.clone(),
+            ..Pod::default()
+        };
+        ClusterPod::of(&pod).ok().map(|pod| pod_amounts(&pod))
+    };
+    let more = |new: Amount, old: Amount| new.cpu > old.cpu || new.memory > old.memory;
+    amounts(new)
+        .zip(amounts(old))
+        .is_some_and(|(new, old)| more(new.0, old.0) || more(new.1, old.1))
+}
+
+/// The change of `request` that scales `object`, or else gives its pods other requests or limits.
+fn changed_by(request: &PlanRequest, object: &PlannedObject, scales: bool) -> Option<usize> {
     let target = &object.target;
     request.changes.iter().position(|change| {
-        matches!(change, Change::Scale { workload, .. }
-            if workload.kind.as_str() == target.kind && workload.name == target.name)
+        matches!(change, Change::Scale { workload, .. } | Change::Resources { workload, .. }
+            if matches!(change, Change::Scale { .. }) == scales
+                && workload.kind.as_str() == target.kind && workload.name == target.name)
     })
 }
 
@@ -240,7 +265,8 @@ async fn admitted(
         Err(error) => {
             let what = super::shown(&target);
             let mut problem = refused(cluster, &what, &write, error, &secret_values(plan)).await;
-            if !matches!(problem.kind, Kind::QuotaExceeded | Kind::PolicyDenied) {
+            let quota = problem.kind == Kind::QuotaExceeded && workload.pods > 0;
+            if !quota && !matches!(problem.kind, Kind::PolicyDenied | Kind::Invalid) {
                 return Ok((None, Vec::new()));
             }
             problem.at = at(workload);

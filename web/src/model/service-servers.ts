@@ -132,28 +132,40 @@ export interface Conclusion {
   names: string[]
   /** `any`: whether `names` can be used too, or are left out as reserved. */
   included?: boolean
-  /** The server with the data, when the choice leaves it out. */
+  /** `unmatched`: the server with the data, which the service cannot use. */
   apart?: string
 }
 
-export function concludes({ servers, dataOn }: Servers, form: ServersForm): Conclusion {
+export function concludes({ servers, dataOn, everywhere }: Servers, form: ServersForm): Conclusion {
   const names = servers.filter((s) => isTaken(s, form)).map((s) => s.name)
+  const all = form.by === "servers" && form.all
+  const wait = all || form.otherwise === "wait"
+  if (dataOn) {
+    const anywhere = all || !wait
+    const usable = servers.some(
+      (s) => s.name === dataOn && (isTaken(s, form) || (anywhere && (everywhere || !s.reserved))),
+    )
+    return usable
+      ? { type: "data", names: [dataOn] }
+      : { type: "unmatched", names: [], apart: dataOn }
+  }
   if (names.length === 0) return { type: "unmatched", names }
-  if (dataOn && names.includes(dataOn)) return { type: "data", names: [dataOn] }
-  const wait = form.all || form.otherwise === "wait"
-  const apart = (wait && dataOn) || undefined
-  if (form.by === "servers" && form.all) {
+  if (all) {
     const reserved = reservedOf(servers)
     const included = reserved.filter((name) => names.includes(name))
     return included.length > 0
-      ? { type: "any", names: included, included: true, apart }
-      : { type: "any", names: reserved, included: false, apart }
+      ? { type: "any", names: included, included: true }
+      : { type: "any", names: reserved, included: false }
   }
-  return { type: wait ? "only" : "prefer", names, apart }
+  return { type: wait ? "only" : "prefer", names }
 }
 
 /** Where the data is did not read, so it may keep the service on one server. */
 export const isDataUnknown = ({ dataOn, errors }: Servers) => !dataOn && errors.length > 0
+
+/** There is no other server to choose, and the data is not on one that left the cluster. */
+export const isOnlyServer = ({ servers, dataOn }: Servers) =>
+  servers.length < 2 && (!dataOn || servers.some(({ name }) => name === dataOn))
 
 /** The choice of the form, when it is one and differs from what the cluster has. */
 export function changedChoice({ servers, choice }: Servers, form: ServersForm): Choice | undefined {

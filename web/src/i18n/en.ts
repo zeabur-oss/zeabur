@@ -3513,6 +3513,7 @@ export const en = {
   "form.suggestion": (cpu: string | undefined, memory: string | undefined) =>
     `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
   "form.memoryMaximum": (max: string) => `Each container in this project can have at most ${max}.`,
+  "form.suggestionAbove": (limits: string) => `To use it, raise ${limits} first.`,
   "form.useSuggestion": "Use suggestion",
   "form.measuring":
     "This service's usage is being measured. Suggested reserves appear here after the service runs for a while.",

@@ -18,6 +18,7 @@ import {
   concludes,
   isDataUnknown,
   isEmpty,
+  isOnlyServer,
   isPlain,
   isSettled,
   isTaken,
@@ -75,9 +76,8 @@ export function ServersRow({
     ) : null
   if (!data) return null
   if (!data.choice) return <SettingRow label={label} hint={t("runsOn.custom")} />
-  const { choice: now, servers } = data
-  // On one server there is nothing to choose.
-  if (servers.length < 2 && isPlain(now)) return null
+  const { choice: now } = data
+  if (isPlain(now) && isOnlyServer(data)) return null
   const form = serversForm(chosen ?? now)
   return (
     <SettingRow
@@ -228,14 +228,16 @@ function conclusionText(
     case "unmatched":
       return {
         title: t("runsOn.unmatched"),
-        why: t(form.otherwise === "wait" ? "runsOn.unmatched.wait" : "runsOn.unmatched.other"),
+        why: apart
+          ? t("runsOn.data.why", apart)
+          : t(form.otherwise === "wait" ? "runsOn.unmatched.wait" : "runsOn.unmatched.other"),
       }
     case "any":
     case "only":
     case "prefer":
       return {
         title: type === "any" ? t("runsOn.any") : t(`runsOn.${type}`, list),
-        why: apart ? t("runsOn.data.why", apart) : usually(t, conclusion, list),
+        why: usually(t, conclusion, list),
       }
   }
 }
@@ -253,13 +255,9 @@ function Concluded({ now, form }: Omit<FieldsProps, "onChange">) {
   const conclusion = concludes(now, form)
   const unknown = isDataUnknown(now)
   const { title, why } = conclusionText(t, conclusion, form)
-  const { type, names, apart } = conclusion
+  const { type, names } = conclusion
   const risky =
-    apart !== undefined ||
-    unknown ||
-    type === "unmatched" ||
-    type === "data" ||
-    (type === "only" && names.length === 1)
+    unknown || type === "unmatched" || type === "data" || (type === "only" && names.length === 1)
   return (
     <div aria-live="polite">
       <Sheet>

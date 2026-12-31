@@ -811,6 +811,14 @@ pub struct ClusterWorkload {
     ///
     /// [`toleration_lists`]: zeabur_model::tolerations::toleration_lists
     pub tolerations: Vec<Vec<Toleration>>,
+    /// The `PersistentVolumeClaim`s its pod template names.
+    pub claims: Vec<String>,
+    /// The names of a `StatefulSet`'s claim templates. Each replica has a claim of each.
+    pub claim_templates: Vec<String>,
+    /// The number of a `StatefulSet`'s first replica.
+    pub first_ordinal: u64,
+    /// The replicas it asks for; 0 when its kind has none.
+    pub replicas: u64,
 }
 
 /// The workload a pod runs for.

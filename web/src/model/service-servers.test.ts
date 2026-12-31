@@ -92,11 +92,24 @@ describe("what a choice leads to", () => {
     expect(concludes(now(), only("vps-9"))).toEqual({ type: "unmatched", names: [] })
   })
 
-  test("a choice without the server that has the data names that server", () => {
+  test("a choice without the server that has the data matches no server", () => {
     const data = now({ dataOn: "vps-1" })
-    expect(concludes(data, only("vps-2"))).toMatchObject({ type: "only", apart: "vps-1" })
+    expect(concludes(data, only("vps-2"))).toMatchObject({ type: "unmatched", apart: "vps-1" })
+    const reserved = now({ dataOn: "vps-3" })
+    expect(concludes(reserved, all)).toMatchObject({ type: "unmatched", apart: "vps-3" })
+    expect(concludes({ ...reserved, everywhere: true }, all).type).toBe("data")
+  })
+
+  test("a choice that may use another server uses the one that has the data", () => {
     const prefer = { ...only("vps-2"), otherwise: "useAnother" as const }
-    expect(concludes(data, prefer).apart).toBeUndefined()
+    expect(concludes(now({ dataOn: "vps-1" }), prefer)).toEqual({ type: "data", names: ["vps-1"] })
+    expect(concludes(now({ dataOn: "vps-3" }), prefer).type).toBe("unmatched")
+  })
+
+  test("no server matches when the one with the data left the cluster", () => {
+    const gone = now({ dataOn: "vps-9" })
+    for (const form of [all, only("vps-2"), only("vps-9")])
+      expect(concludes(gone, form)).toMatchObject({ type: "unmatched", apart: "vps-9" })
   })
 
   test("the data decides over the choice", () => {

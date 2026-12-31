@@ -31065,8 +31065,9 @@ components:
           - string
           - "null"
           description: |-
-            The one node that has its data, so it cannot run on another. Absent when the data can move
-            or is on several nodes, and when `errors` says that it is not known.
+            The one node that has its data, so it cannot run on another. It is not in `servers` when it
+            left the cluster. Absent when the data can move or is on several nodes, and when `errors`
+            says that it is not known.
         errors:
           type: array
           items:

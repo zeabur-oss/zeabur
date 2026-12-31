@@ -39,6 +39,27 @@ pub fn usable_on(volume: &PersistentVolume, node: &Node) -> bool {
     })
 }
 
+/// The one host that has `volume`: every term of its required node affinity asks for that hostname
+/// and no other.
+#[must_use]
+pub fn only_host(volume: &PersistentVolume) -> Option<&str> {
+    let affinity = volume.spec.as_ref()?.node_affinity.as_ref()?;
+    let mut hosts = affinity
+        .required
+        .as_ref()?
+        .node_selector_terms
+        .iter()
+        .map(|term| {
+            let mut expressions = term.match_expressions.iter().flatten();
+            expressions.find_map(|e| match e.values.as_deref() {
+                Some([only]) if e.key == HOSTNAME && e.operator == "In" => Some(only.as_str()),
+                _ => None,
+            })
+        });
+    let host = hosts.next()??;
+    hosts.all(|other| other == Some(host)).then_some(host)
+}
+
 /// A term matches when it has a requirement and meets every one; an empty term matches no node.
 fn term_matches(term: &NodeSelectorTerm, labels: &BTreeMap<String, String>, name: &str) -> bool {
     let expressions = term.match_expressions.as_deref().unwrap_or_default();
