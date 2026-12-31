@@ -359,12 +359,18 @@ mod tests {
             spec.ports.as_mut().unwrap()[0].target_port =
                 Some(IntOrString::String("http".to_owned()));
         });
-        let project = list(&cluster, "projects/shop").await;
+        // The port is told, not the domain that also points elsewhere.
+        let dns = [(
+            "shop.example.test".to_owned(),
+            vec!["198.51.100.7".to_owned()],
+        )];
+        let app = TestApi::new(&cluster).with_dns(dns.into()).router();
+        let project = list_of(&app, "projects/shop").await;
         let reasons: Vec<&Value> = (project["items"].as_array().unwrap().iter())
             .map(|item| &item["diagnosis"]["reason"])
             .collect();
         assert_eq!(reasons, ["targetPort"], "{project}");
-        assert_eq!(list(&cluster, "cluster").await["items"], project["items"]);
+        assert_eq!(list_of(&app, "cluster").await["items"], project["items"]);
     }
 
     #[tokio::test]
