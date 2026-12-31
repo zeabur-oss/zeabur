@@ -214,7 +214,6 @@ pub fn owned_by_kind(owner: &OwnerReference, group: &str, kind: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use k8s_openapi::api::batch::v1::Job;
-    use serde_json::{from_value, json};
 
     use super::*;
     use crate::WorkloadKind;
@@ -244,15 +243,11 @@ mod tests {
     #[test]
     fn a_target_keeps_the_json_of_the_api() {
         for api_version in ["v1", "apps/v1", "apps/v1/x", "/v1", ""] {
-            let json = json!({
-                "apiVersion": api_version,
-                "kind": "Deployment",
-                "plural": "deployments",
-                "namespace": "shop",
-                "name": "web",
-            });
-            let target: ObjectTarget = from_value(json.clone()).unwrap();
-            assert_eq!(serde_json::to_string(&target).unwrap(), json.to_string());
+            let json = format!(
+                r#"{{"apiVersion":"{api_version}","kind":"Deployment","plural":"deployments","namespace":"shop","name":"web"}}"#
+            );
+            let target: ObjectTarget = serde_json::from_str(&json).unwrap();
+            assert_eq!(serde_json::to_string(&target).unwrap(), json);
         }
     }
 

@@ -1069,10 +1069,12 @@ mod tests {
     async fn a_pod_of_another_group_does_not_put_a_service_on_the_node() {
         let cluster = cluster_with(|shop| {
             for pod in &mut shop.pods {
-                for owner in pod.metadata.owner_references.iter_mut().flatten() {
-                    if owner.kind == "StatefulSet" {
-                        owner.api_version = "apps.kruise.io/v1beta1".to_owned();
-                    }
+                let mut changed = json!(pod);
+                if let Some(owner) = changed.pointer_mut("/metadata/ownerReferences/0")
+                    && owner["kind"] == "StatefulSet"
+                {
+                    owner["apiVersion"] = json!("apps.kruise.io/v1beta1");
+                    *pod = read(changed);
                 }
             }
         });
