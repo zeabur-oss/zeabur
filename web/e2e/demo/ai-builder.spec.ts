@@ -123,6 +123,32 @@ test("a save that stops says what was written, and saving again finishes it", as
   expect(await projectsOn(page)).toEqual(["blog", "shop"])
 })
 
+test("another provider needs a key of its own, and unchecking turns a project off", async ({
+  page,
+}) => {
+  await page.goto("/cluster/settings")
+  await group(page).getByRole("button", { name: "Edit: Anthropic" }).click()
+  const form = page.getByRole("dialog", { name: "Edit AI settings" })
+  await form.getByRole("combobox", { name: "Provider" }).click()
+  await page.getByRole("option", { name: "OpenAI", exact: true }).click()
+  await form.getByRole("textbox", { name: "Model" }).fill("gpt-6")
+  const review = form.getByRole("button", { name: "Review changes" })
+  await expect(review).toBeDisabled()
+  await form.getByLabel("API key").fill(KEY)
+  await review.click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  await expect(group(page)).toContainText("gpt-6, 1 project can use it")
+  expect(await projectsOn(page)).toEqual(["blog"])
+
+  await group(page).getByRole("button", { name: "Edit: OpenAI" }).click()
+  await form.getByRole("checkbox", { name: "blog" }).uncheck()
+  await review.click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(await projectsOn(page)).toEqual([])
+})
+
 test.describe("with a service built with AI", () => {
   test.use({ demoEnv: { ZEABUR_DEMO_BUILD_AGENT: "1" } })
 

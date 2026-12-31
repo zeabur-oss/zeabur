@@ -1,7 +1,7 @@
 //! The cluster's AI builder: the `ClusterBuilder` [`AGENT`] and, in each project that can use it, a
 //! Secret with the model's key.
 //!
-//! The name of the Secret follows from the provider and its address ([`key_name`]), so another
+//! The name of the Secret follows from the provider and its address (`key_name`), so another
 //! address never gets the key. Only the metadata of the Secrets is read; a new key travels sealed
 //! in the plan.
 
