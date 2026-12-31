@@ -11,6 +11,7 @@
 //! port's edge.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use k8s_openapi::api::core::v1::{Namespace, Pod};
@@ -22,7 +23,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 )]
 use kube::api::DynamicObject;
 use tokio::sync::Semaphore;
-use zeabur_core::problem::Denied;
+use zeabur_core::problem::{Denied, Status};
 use zeabur_model::table::Table;
 
 use crate::kind_schema::{GroupVersionKind, KindSchema};
@@ -30,7 +31,7 @@ use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
     ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, RawList, ServicePort, WriteRequest, Written,
+    NamespaceObjects, RawList, ServicePort, WriteRequest, Written,
 };
 
 /// Wraps a [`Cluster`] and logs each call made through it; a clone shares the log.
@@ -41,6 +42,7 @@ pub struct Recording<C> {
     lost: Option<String>,
     retry: Option<String>,
     held: Option<(String, Arc<Semaphore>)>,
+    writes_left: Option<Arc<AtomicUsize>>,
 }
 
 impl<C> Recording<C> {
@@ -52,6 +54,7 @@ impl<C> Recording<C> {
             lost: None,
             retry: None,
             held: None,
+            writes_left: None,
         }
     }
 
@@ -80,6 +83,16 @@ impl<C> Recording<C> {
     pub fn holding_writes_of(self, name: &str, gate: &Arc<Semaphore>) -> Self {
         Self {
             held: Some((name.to_owned(), Arc::clone(gate))),
+            ..self
+        }
+    }
+
+    /// Sends the first `count` writes (not dry runs) on. Those after them get a `500` and are not
+    /// sent.
+    #[must_use]
+    pub fn stopping_after(self, count: usize) -> Self {
+        Self {
+            writes_left: Some(Arc::new(AtomicUsize::new(count))),
             ..self
         }
     }
@@ -403,24 +416,18 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.get_object(resource, namespace, name)
     }
 
-    fn watch_object<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        name: &'a str,
-        timeout: std::time::Duration,
-    ) -> ObjectStates<'a> {
-        self.note(format!(
-            "{} {name}",
-            scoped("watch_object", resource, namespace)
-        ));
-        self.inner.watch_object(resource, namespace, name, timeout)
-    }
-
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
         self.note(format!("write {}", request.target.name));
         if request.dry_run {
             return self.inner.write(request);
+        }
+        let stopped = self.writes_left.as_ref().is_some_and(|left| {
+            left.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                .is_err()
+        });
+        if stopped {
+            let status = Status::new(500, "InternalError", "etcd is slow");
+            return Box::pin(async { Err(ClusterError::Status(status)) });
         }
         let name = request.target.name.as_str();
         let lost = self.lost.as_deref() == Some(name);

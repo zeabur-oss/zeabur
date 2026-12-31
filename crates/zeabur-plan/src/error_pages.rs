@@ -45,7 +45,7 @@ use zeabur_model::adapters::traefik;
 use zeabur_model::http_route::{HttpRoute, maintenance_backend};
 use zeabur_model::{Message, tls_entry};
 
-use crate::access::{middleware_resource, owner_of};
+use crate::access::{middleware_resource, owner_of, redirect_rule};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
 use crate::json::{add, list_at, meta_of, pointer, remove, replace, test};
@@ -54,7 +54,6 @@ use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::read_http_route;
-use crate::route_backend::{Feature, backend, unsupported};
 use crate::rules::route_name;
 
 /// The prefix of the Traefik annotations on an Ingress that set up its router.
@@ -237,14 +236,10 @@ impl Planner<'_> {
     }
 
     pub(crate) fn error_pages(&mut self, route: &RouteRef, enabled: bool) -> Result<(), PlanError> {
-        let writer = backend(route.kind);
-        if !writer.supports(Feature::ErrorPages) {
-            return Err(unsupported(
-                Feature::ErrorPages,
-                writer,
-                "Gateway API has no filter for error pages. Add them to a domain on an Ingress.",
-            ));
-        }
+        route.kind.needs_ingress(
+            "error pages",
+            "Gateway API has no filter for error pages. Add them to a domain on an Ingress.",
+        )?;
         let object = self.checked_route(route, "")?;
         self.refuse_without_traefik(&object, &route.name)?;
         let ingress = route.name.as_str();
@@ -293,15 +288,19 @@ impl Planner<'_> {
         enabled: bool,
     ) -> Result<(), PlanError> {
         let object = self.checked_route(route, hostname)?;
-        let writer = backend(route.kind);
-        let shown = writer.in_maintenance(self, &route.name, hostname, &object)?;
-        match (enabled, shown) {
-            (true, true) => Err(error(
+        let shown = match route.kind {
+            RouteKind::Ingress => self.maintenance_ingress(&route.name, hostname).is_some(),
+            RouteKind::HttpRoute => {
+                shows_maintenance(&read_http_route(&object)?, self.page_server().ok().as_ref())
+            }
+        };
+        match (route.kind, enabled, shown) {
+            (_, true, true) => Err(error(
                 ErrorKind::Conflict,
                 "in_maintenance",
                 format!("{hostname} already shows the maintenance page."),
             )),
-            (false, false) if route.kind == RouteKind::HttpRoute => Err(crate::plan::refusal(
+            (RouteKind::HttpRoute, false, false) => Err(crate::plan::refusal(
                 ErrorKind::Invalid,
                 "maintenance_backend_unknown",
                 format!(
@@ -310,12 +309,34 @@ impl Planner<'_> {
                 Message::new("problem.summary.maintenance.backend").with("hostname", hostname),
                 Message::new("problem.maintenance.fix.backend"),
             )),
-            (false, false) => Err(error(
+            (RouteKind::Ingress, false, false) => Err(error(
                 ErrorKind::NotFound,
                 "not_in_maintenance",
                 format!("{hostname} does not show the maintenance page."),
             )),
-            _ => writer.maintenance(self, &route.name, hostname, object, enabled),
+            (RouteKind::Ingress, false, true) => self.end_maintenance_ingress(route, hostname),
+            (RouteKind::Ingress, true, false) => {
+                let server = self.page_server()?;
+                self.refuse_without_traefik(&object, &route.name)?;
+                self.start_ingress_maintenance(&route.name, &object, hostname, &server)
+            }
+            (RouteKind::HttpRoute, false, true) => {
+                self.restore_backends(&route.name, &object, &self.page_server()?)
+            }
+            (RouteKind::HttpRoute, true, false) => {
+                if redirect_rule(&read_http_route(&object)?).is_some() {
+                    return Err(error(
+                        ErrorKind::Conflict,
+                        "redirecting",
+                        format!(
+                            "{hostname} redirects, so nobody would see the maintenance page; stop the redirect first."
+                        ),
+                    ));
+                }
+                let server = self.page_server()?;
+                let (name, object) = self.own_http_route(&route.name, object, hostname)?;
+                self.weigh_backends(&name, &object, &server)
+            }
         }
     }
 
@@ -338,16 +359,7 @@ impl Planner<'_> {
         if route.kind != RouteKind::Ingress {
             return Ok(());
         }
-        self.delete_maintenance_ingress(&route.name, hostname)
-    }
-
-    /// Deletes the maintenance Ingress of Ingress `owner` for `hostname`, when it has one.
-    pub(crate) fn delete_maintenance_ingress(
-        &mut self,
-        owner: &str,
-        hostname: &str,
-    ) -> Result<(), PlanError> {
-        self.maintenance_ingress(owner, hostname)
+        self.maintenance_ingress(&route.name, hostname)
             .map_or(Ok(()), |name| {
                 self.delete(&RouteKind::Ingress.resource(), &name, None)
             })
@@ -357,7 +369,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub(crate) fn start_ingress_maintenance(
+    fn start_ingress_maintenance(
         &mut self,
         ingress: &str,
         object: &Value,
@@ -470,7 +482,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub(crate) fn weigh_backends(
+    fn weigh_backends(
         &mut self,
         name: &str,
         object: &Value,
@@ -528,7 +540,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub(crate) fn restore_backends(
+    fn restore_backends(
         &mut self,
         name: &str,
         object: &Value,

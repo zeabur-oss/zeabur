@@ -101,24 +101,30 @@ pub struct ProbeSummary {
     /// The path (HTTP).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The command and its arguments (exec). No shell reads them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    /// Seconds between checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_seconds: Option<i32>,
+    /// Failures in a row before the probe has failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_threshold: Option<i32>,
 }
 
-/// A probe's handler.
+/// A probe's handler, by its field in a Kubernetes `Probe`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = ContainerProbeHandler))]
+#[serde(rename_all = "camelCase")]
 pub enum ProbeHandler {
-    /// `httpGet`.
-    #[serde(rename = "HTTP")]
-    Http,
-    /// `tcpSocket`.
-    #[serde(rename = "TCP")]
-    Tcp,
-    /// `grpc`.
-    #[serde(rename = "gRPC")]
+    /// An HTTP `GET`.
+    HttpGet,
+    /// A TCP connection.
+    TcpSocket,
+    /// A gRPC health check.
     Grpc,
-    /// `exec`.
-    #[serde(rename = "exec")]
+    /// A command in the container.
     Exec,
 }
 

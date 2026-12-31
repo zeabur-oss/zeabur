@@ -45,7 +45,7 @@ export function useDeploy(
     setDeploying(true)
     try {
       const plan = await zeabur.planProject(project, { changes: ask.changes })
-      if (needsDecision(plan)) planner.reopen(ask)
+      if (needsDecision(plan)) planner.reopen(ask, undefined, plan)
       else
         await carryOut({
           project,

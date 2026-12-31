@@ -21,7 +21,7 @@ pub(crate) mod tests {
     };
 
     use crate::common::{apply_body, send};
-    use crate::support::{FixtureCatalog, TestApi, fixture_templates, resume_of};
+    use crate::support::{FixtureCatalog, TestApi, fixture_templates};
 
     pub(crate) fn cluster() -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
@@ -317,12 +317,6 @@ pub(crate) mod tests {
         plan_and_apply(&app, &request).await;
     }
 
-    /// What is left of `request`, planned as `planned`, after an apply that answered `problem`.
-    fn left_of(request: &Value, planned: &Value, problem: &Value) -> Value {
-        let resume = resume_of(planned, problem, &[]);
-        json!({"changes": request["changes"], "resume": resume})
-    }
-
     #[tokio::test]
     async fn the_main_workload_supplies_the_deployed_revision() {
         let cluster = cluster();
@@ -339,7 +333,7 @@ pub(crate) mod tests {
         assert_eq!(installed["items"][0]["workloadRevision"], 1, "{installed}");
     }
 
-    fn release_index() -> String {
+    pub(crate) fn release_index() -> String {
         zeabur_release::Identity {
             project: "shop".to_owned(),
             template: "miniflux".to_owned(),
@@ -399,159 +393,6 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert!(!problem.to_string().contains("private-content"));
-    }
-
-    #[tokio::test]
-    async fn a_lost_index_answer_can_finish_only_the_recorded_upgrade() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
-        cluster.update(|s| s.writes.clear());
-        let lost = zeabur_kube::recording::Recording::new(cluster.clone())
-            .losing_answers_to(&release_index());
-        let interrupted = TestApi::new(&lost).with_settings(settings()).router();
-        let mut request = next_release(1);
-        request["changes"][0]["domain"] = json!("new.example.com");
-        let (plan, apply) = ("/api/v1/projects/shop/plan", "/api/v1/projects/shop/apply");
-        let (_, planned) = send(&interrupted, "POST", plan, Some(&request)).await;
-        let body = apply_body(&request["changes"], &planned);
-        let (_, problem) = send(&interrupted, "POST", apply, Some(&body)).await;
-        assert_eq!(problem["unknown"]["name"], release_index(), "{problem}");
-        let left = left_of(&request, &planned, &problem);
-        let mut different = left.clone();
-        different["changes"][0]["domain"] = json!("other.example.com");
-        let (status, _) = send(&app, "POST", plan, Some(&different)).await;
-        assert_eq!(status, StatusCode::CONFLICT);
-
-        let (status, again) = send(&app, "POST", plan, Some(&left)).await;
-        assert_eq!(status, StatusCode::OK, "{again}");
-        let targets = planned["objects"].as_array().unwrap();
-        let remaining = again["objects"].as_array().unwrap();
-        assert!(
-            remaining
-                .iter()
-                .map(|o| &o["target"])
-                .eq(targets[2..].iter().map(|o| &o["target"])),
-            "{again}"
-        );
-        let mut body = apply_body(&request["changes"], &again);
-        body["resume"] = left["resume"].clone();
-        let (status, applied) = send(&app, "POST", apply, Some(&body)).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        let written = cluster
-            .inspect(|s| {
-                s.writes
-                    .iter()
-                    .map(|w| json!([w.target.kind, w.target.name]))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap();
-        let expected: Vec<_> = targets
-            .iter()
-            .map(|o| json!([o["target"]["kind"], o["target"]["name"]]))
-            .collect();
-        assert_eq!(written, expected);
-        let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
-        assert_eq!(installed["items"][0]["workloadRevision"], 2);
-        assert_eq!(installed["items"][0]["domain"], "new.example.com");
-    }
-
-    /// Given an install, an upgrade and a rollback that each stop after their record, when what is
-    /// left is planned and applied, then it is of the version that was recorded.
-    #[tokio::test]
-    async fn what_is_left_of_a_recorded_version_is_of_that_version() {
-        let mut second = next_release(1);
-        second["changes"][0]["domain"] = json!("new.example.com");
-        let mut rollback = next_release(2);
-        rollback["changes"][0]["restoreRevision"] = json!(1);
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        for (number, request) in [(1, recording()), (2, second), (3, rollback)] {
-            let path = "/api/v1/projects/shop/plan";
-            let (_, planned) = send(&app, "POST", path, Some(&request)).await;
-            refuse_writes_of(&cluster, "Deployment/miniflux");
-            let (_, problem) = try_apply(&app, &request).await;
-            assert_eq!(problem["failed"]["object"]["kind"], "Deployment");
-            cluster.update(|s| s.write_refusals.clear());
-
-            if number > 1 {
-                let (_, stopped) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
-                assert_eq!(stopped["items"][0]["releaseRevision"], number);
-                assert_eq!(stopped["items"][0]["workloadRevision"], number - 1);
-                assert_eq!(
-                    stopped["items"][0]
-                        .get("releaseHistory")
-                        .cloned()
-                        .unwrap_or(json!([])),
-                    if number == 2 { json!([]) } else { json!([1]) }
-                );
-            }
-            let left = left_of(&request, &planned, &problem);
-            let (status, again) = send(&app, "POST", path, Some(&left)).await;
-            assert_eq!(status, StatusCode::OK, "{again}");
-            let mut body = apply_body(&request["changes"], &again);
-            body["resume"] = left["resume"].clone();
-            let apply = "/api/v1/projects/shop/apply";
-            let (status, applied) = send(&app, "POST", apply, Some(&body)).await;
-            assert_eq!(status, StatusCode::OK, "{applied}");
-
-            let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
-            assert_eq!(installed["items"][0]["releaseRevision"], number);
-            assert_eq!(installed["items"][0]["workloadRevision"], number);
-            let mark = &again["objects"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|o| o["target"]["kind"] == "Deployment")
-                .unwrap()["write"]["body"]["metadata"]["annotations"]["templates.zeabur.com/release"];
-            assert_eq!(*mark, json!(number.to_string()));
-            assert_eq!(replicas(&cluster).await, json!(3));
-        }
-    }
-
-    /// Given an install with a name and an edit whose service is written, but not the person's own
-    /// fields of it, when what is left is planned, stops again and is planned again, then the
-    /// service has them and an upgrade keeps the edit.
-    #[tokio::test]
-    async fn what_is_left_of_an_install_has_the_name_and_the_edits() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let (plan, apply) = ("/api/v1/projects/shop/plan", "/api/v1/projects/shop/apply");
-        let mut request = recording();
-        request["changes"][0]["displayName"] = json!("News");
-        let (_, mut planned) = send(&app, "POST", plan, Some(&request)).await;
-        let mut resume = Vec::new();
-        for stops_at in ["Cluster/miniflux-db", "Deployment/miniflux"] {
-            refuse_writes_of(&cluster, stops_at);
-            let mut body = apply_body(&request["changes"], &planned);
-            body["resume"] = json!(resume);
-            let (status, problem) = send(&app, "POST", apply, Some(&body)).await;
-            assert!(status.is_server_error(), "{problem}");
-            assert_eq!(problem["failed"]["dryRun"], false, "{problem}");
-            cluster.update(|s| s.write_refusals.clear());
-            resume = resume_of(&planned, &problem, &resume);
-            let left = json!({"changes": request["changes"], "resume": resume});
-            let (status, again) = send(&app, "POST", plan, Some(&left)).await;
-            assert_eq!(status, StatusCode::OK, "{again}");
-            planned = again;
-        }
-        let named = json!([{"path": "metadata.annotations.zeabur.com/display-name",
-            "after": "News"}]);
-        assert_eq!(planned["objects"][0]["changes"], named, "{planned}");
-        let mut body = apply_body(&request["changes"], &planned);
-        body["resume"] = json!(resume);
-        let (status, applied) = send(&app, "POST", apply, Some(&body)).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(display_name(&cluster).await, json!("News"));
-
-        let mut next = next_release(1);
-        next["changes"][0]["domain"] = json!("new.example.com");
-        plan_and_apply(&app, &next).await;
-        assert_eq!(replicas(&cluster).await, json!(3));
-        assert_eq!(display_name(&cluster).await, json!("News"));
     }
 
     #[tokio::test]

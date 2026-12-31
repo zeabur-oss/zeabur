@@ -54,11 +54,13 @@ export const backupStanding = (
 export const isStalled = (database: Database, run: Schemas.BackupRun) =>
   (database.backups.standing.stalled ?? []).includes(run.name)
 
-/** A schedule warning takes precedence over the newest run. */
+/** A schedule or log archive that fails takes precedence over the newest run. */
 export function backupTrouble(database: Database) {
   if (!backsUp(database.engine)) return undefined
-  const { state, missedSchedule } = database.backups.standing
+  const { state, missedSchedule, failingSince } = database.backups.standing
   if (missedSchedule || state === "unknown") return { as: "standing" } as const
+  if (state === "failing" && database.backups.archiveFailure)
+    return { as: "archive", since: failingSince } as const
   const run = lastRun(database)
   if (!run?.startedAt) return undefined
   if (isStalled(database, run)) return { as: "unfinished", at: run.startedAt } as const

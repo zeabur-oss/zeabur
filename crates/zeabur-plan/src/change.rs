@@ -825,43 +825,6 @@ impl Change {
         }
     }
 
-    /// The workload the change edits, when it names one.
-    pub(crate) const fn workload(&self) -> Option<&WorkloadRef> {
-        if let Self::Env { workload, .. }
-        | Self::KeepFile { workload, .. }
-        | Self::StopKeepingFile { workload, .. }
-        | Self::Restart { workload }
-        | Self::Rollback { workload, .. }
-        | Self::AddVolume { workload, .. }
-        | Self::EditMount { workload, .. }
-        | Self::SwapClaim { workload, .. }
-        | Self::RemoveVolume { workload, .. }
-        | Self::Probe { workload, .. }
-        | Self::StartCommand { workload, .. }
-        | Self::Port { workload, .. }
-        | Self::SetServiceDisplayName { workload, .. }
-        | Self::ConfigReload { workload, .. }
-        | Self::Image { workload, .. }
-        | Self::AutoUpdate { workload, .. }
-        | Self::Group { workload, .. }
-        | Self::Scale { workload, .. }
-        | Self::Resources { workload, .. }
-        | Self::SecurityProfile { workload, .. }
-        | Self::ChooseBuild { workload, .. }
-        | Self::RemoveBuild { workload } = self
-        {
-            Some(workload)
-        } else if let Self::EnvImport(change) = self {
-            Some(&change.workload)
-        } else if let Self::PublicPort(change) = self {
-            Some(&change.workload)
-        } else if let Self::SetBuild(change) = self {
-            Some(&change.workload)
-        } else {
-            None
-        }
-    }
-
     /// How the change is planned.
     #[must_use]
     pub const fn class(&self) -> PlanClass {
@@ -1727,6 +1690,20 @@ impl Target {
         ObjectKey::new(&self.api_version, &self.plural, namespace, &self.name)
     }
 
+    /// The resource the object is of.
+    #[must_use]
+    pub fn resource(&self) -> ResourceRef {
+        let (group, version) = self
+            .api_version
+            .rsplit_once('/')
+            .unwrap_or(("", &self.api_version));
+        ResourceRef {
+            group: group.to_owned(),
+            version: version.to_owned(),
+            resource: self.plural.clone(),
+        }
+    }
+
     /// The object `name` of the k8s-openapi type `K`.
     #[must_use]
     pub fn of<K: k8s_openapi::Resource>(name: &str) -> Self {
@@ -1824,9 +1801,9 @@ pub enum Write {
         /// The operations.
         operations: Vec<PatchOperation>,
     },
-    /// An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading its values.
-    /// The body of one for an object that was read names its `metadata.resourceVersion`, so an
-    /// object changed since the plan is refused with `409 Conflict`.
+    /// An RFC 7386 JSON Merge Patch: it copies keys into a Secret without reading its values, or
+    /// changes labels of a node. One whose body names the `metadata.resourceVersion` of the object
+    /// as read is refused with `409 Conflict` when the object changed since the plan.
     #[serde(rename_all = "camelCase")]
     MergePatch {
         /// The `metadata.uid` of the object as read; absent when an earlier write of the plan

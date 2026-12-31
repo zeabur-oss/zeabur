@@ -5,7 +5,7 @@
 //! `test`, are in `crates/zeabur-kube/tests/contract`.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
@@ -15,7 +15,7 @@ mod tests {
     use zeabur_plan::Write;
 
     use crate::common::{apply_body, send};
-    use crate::support::{TestApi, planned_and_applied, resume_of};
+    use crate::support::{TestApi, planned_and_applied};
     use crate::{
         backups, connected_apps, database_restores, maintenance, members, notifications, releases,
         s3_destinations, templates, volume_restores, writes,
@@ -56,7 +56,7 @@ mod tests {
 
     /// `body` as JSON: the verb, the field manager, whether it is forced, the preconditions and the
     /// fields. The values the apply fills in are left out.
-    fn comparable(body: &WriteBody) -> Value {
+    pub(crate) fn comparable(body: &WriteBody) -> Value {
         let (verb, manager, force, mut sent) = match body {
             WriteBody::Create(object) => ("create", "zeabur", false, object.clone()),
             WriteBody::CreateAs {
@@ -111,8 +111,7 @@ mod tests {
             send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{case}: {planned}");
         let tried = cluster.inspect(|s| s.tried.clone()).unwrap();
-        let mut body = apply_body(&request["changes"], &planned);
-        body["resume"] = request.get("resume").cloned().unwrap_or_else(|| json!([]));
+        let body = apply_body(&request["changes"], &planned);
         let (status, applied) =
             send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
         assert_eq!(status, StatusCode::OK, "{case}: {applied}");
@@ -348,25 +347,6 @@ mod tests {
         ] {
             assert_reviewed_writes_are_sent(case, (&cluster, &app), base, ("change", change)).await;
         }
-    }
-
-    /// The review of what is left leaves out what the stopped apply made.
-    #[tokio::test]
-    async fn what_is_left_of_an_install_sends_what_its_review_showed() {
-        let cluster = templates::tests::cluster();
-        templates::tests::serve_cloudnative_pg(&cluster);
-        let app = app(&cluster);
-        let mut request = templates::tests::recording();
-        let (status, planned) =
-            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        templates::tests::refuse_writes_of(&cluster, "Deployment/miniflux");
-        let body = apply_body(&request["changes"], &planned);
-        let (_, problem) = send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
-        assert!(problem["applied"].is_array(), "{problem}");
-        cluster.update(|s| s.write_refusals.clear());
-        request["resume"] = json!(resume_of(&planned, &problem, &[]));
-        assert_reviewed_is_sent("what is left", &cluster, request).await;
     }
 
     #[tokio::test]

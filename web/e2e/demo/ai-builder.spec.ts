@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import type { AiBuilderApplied, AiBuilderApply, AiBuilderSettings } from "../../src/api/zeabur.ts"
+import type { AiBuilderApply, AiBuilderSettings } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 import { refusePath } from "./refuse"
 
@@ -77,24 +77,30 @@ test.describe("opened from a service's source", () => {
   })
 })
 
-test("a project that refuses the key keeps the settings from before, and the typed key", async ({
-  page,
-}) => {
-  let asked: AiBuilderApply["request"] | undefined
-  await page.route("**/api/v1/cluster/ai-builder/apply", async (route) => {
-    asked = (route.request().postDataJSON() as AiBuilderApply).request
-    const before = await settings(page)
-    const applied: AiBuilderApplied = {
-      builderProblem: "stagingFailed",
-      projects: before.projects.map(({ project, state }) => ({
-        project,
-        state,
-        unusedKey: false,
-        leftoverKeys: [],
-        problem: project === "shop" ? "forbidden" : undefined,
-      })),
-    }
-    await route.fulfill({ json: applied })
+test("a save that stops says what was written, and saving again finishes it", async ({ page }) => {
+  const path = "**/api/v1/cluster/ai-builder/apply"
+  await page.route(path, async (route) => {
+    const { writes } = route.request().postDataJSON() as AiBuilderApply
+    expect(JSON.stringify(writes)).not.toContain(KEY)
+    const [first, second] = writes
+    const applied = await route.fetch({ postData: { writes: [first] } })
+    expect(applied.ok()).toBe(true)
+    await route.fulfill({
+      status: 403,
+      contentType: "application/problem+json",
+      json: {
+        type: "/problems/forbidden",
+        title: "The cluster does not allow this",
+        status: 403,
+        kind: "forbidden",
+        detail: "The cluster refused the write.",
+        fix: "",
+        summary: { key: "problem.summary.forbidden", params: {} },
+        denied: { verb: "create", group: "", resource: "secrets", namespace: "shop" },
+        applied: [{ ...first.target, verb: "patch" }],
+        failed: { step: 1, dryRun: false, object: { ...second.target, verb: "create" } },
+      },
+    })
   })
   await page.goto("/cluster/settings")
   await group(page).getByRole("button", { name: "Edit: Anthropic" }).click()
@@ -105,11 +111,42 @@ test("a project that refuses the key keeps the settings from before, and the typ
   await form.getByRole("button", { name: "Review changes" }).click()
   await form.getByRole("button", { name: "Save changes" }).click()
 
-  await expect(form.getByRole("alert")).toContainText("The settings from before stay in use.")
-  await expect(form.getByRole("alert")).toContainText("shop: You don't have permission")
+  const done = form.getByRole("region", { name: "What was done" })
+  await expect(done).toContainText(/blog\/zeabur-ai-builder-\w+\s*Changed/)
+  await expect(done).toContainText(/shop\/zeabur-ai-builder-\w+\s*Not created/)
   await expect(form.getByLabel("API key")).toHaveValue(KEY)
-  await expect(form.getByRole("button", { name: "Try again" })).toBeEnabled()
-  expect(asked).toMatchObject({ key: KEY, projects: ["blog", "shop"] })
+
+  await page.unroute(path)
+  await form.getByRole("button", { name: "Review changes" }).click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(await projectsOn(page)).toEqual(["blog", "shop"])
+})
+
+test("another provider needs a key of its own, and unchecking turns a project off", async ({
+  page,
+}) => {
+  await page.goto("/cluster/settings")
+  await group(page).getByRole("button", { name: "Edit: Anthropic" }).click()
+  const form = page.getByRole("dialog", { name: "Edit AI settings" })
+  await form.getByRole("combobox", { name: "Provider" }).click()
+  await page.getByRole("option", { name: "OpenAI", exact: true }).click()
+  await form.getByRole("textbox", { name: "Model" }).fill("gpt-6")
+  const review = form.getByRole("button", { name: "Review changes" })
+  await expect(review).toBeDisabled()
+  await form.getByLabel("API key").fill(KEY)
+  await review.click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  await expect(group(page)).toContainText("gpt-6, 1 project can use it")
+  expect(await projectsOn(page)).toEqual(["blog"])
+
+  await group(page).getByRole("button", { name: "Edit: OpenAI" }).click()
+  await form.getByRole("checkbox", { name: "blog" }).uncheck()
+  await review.click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(await projectsOn(page)).toEqual([])
 })
 
 test.describe("with a service built with AI", () => {

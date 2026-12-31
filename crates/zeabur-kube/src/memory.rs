@@ -43,8 +43,8 @@ use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_
 use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
     ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
-    ServicePort, TerminalSize, WriteBody, WriteRequest, Written,
+    NamespaceObjects, ObjectTarget, Preconditions, RawList, SecretSummary, ServicePort,
+    TerminalSize, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -385,8 +385,6 @@ pub type ProxyTextAnswer = fn(&str) -> Result<String, Status>;
 #[derive(Debug, Clone, Default)]
 pub struct MemoryCluster {
     state: Arc<Mutex<State>>,
-    /// Sent after every write and [`MemoryCluster::update`], for [`Cluster::watch_object`].
-    changed: tokio::sync::watch::Sender<()>,
 }
 
 fn unavailable() -> Status {
@@ -1012,7 +1010,6 @@ impl MemoryCluster {
         state.give_uids();
         Self {
             state: Arc::new(Mutex::new(state)),
-            changed: tokio::sync::watch::Sender::default(),
         }
     }
 
@@ -1022,7 +1019,6 @@ impl MemoryCluster {
             change(&mut state);
             state.give_uids();
         }
-        self.changed.send_replace(());
     }
 
     /// Reads the state.
@@ -1915,35 +1911,6 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn watch_object<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        name: &'a str,
-        timeout: std::time::Duration,
-    ) -> ObjectStates<'a> {
-        use futures_util::StreamExt as _;
-        let states = futures_util::stream::try_unfold(
-            (self.changed.subscribe(), true),
-            move |(mut changed, first)| async move {
-                let verb = if first { "list" } else { "watch" };
-                if !first {
-                    self.granted(&format!("watch {}", resource.key()))?;
-                    if changed.changed().await.is_err() {
-                        return Ok(None);
-                    }
-                }
-                let items = self.stored(verb, resource, namespace).await?;
-                let object = items
-                    .into_iter()
-                    .flatten()
-                    .find(|o| o.metadata.name.as_deref() == Some(name));
-                Ok(Some((object, (changed, false))))
-            },
-        );
-        Box::pin(states.take_until(tokio::time::sleep(timeout)))
-    }
-
     // ── Writes ───────────────────────────────────────────────────────────────────────────────
 
     /// Writes as kube-apiserver does, as far as Zeabur's writes reach (checked against k3s by the
@@ -2040,7 +2007,6 @@ impl Cluster for MemoryCluster {
             if let WriteBody::Delete(preconditions) = &request.body {
                 state.delete(request, current, preconditions)?;
                 drop(state);
-                self.changed.send_replace(());
                 return Ok(Written {
                     resource_version: version,
                     warnings,
@@ -2210,7 +2176,6 @@ impl Cluster for MemoryCluster {
             state.store(target, object.clone())?;
             state.writes.push(request.clone());
             drop(state);
-            self.changed.send_replace(());
             Ok(Written {
                 resource_version: Some(next),
                 generation,

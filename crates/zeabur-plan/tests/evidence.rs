@@ -10,15 +10,14 @@
 
 #[cfg(test)]
 mod tests {
-    use k8s_openapi::api::apps::v1::Deployment;
     use k8s_openapi::api::core::v1::Service;
     use k8s_openapi::api::networking::v1::Ingress;
     use serde_json::{Value, json};
     use zeabur_graph::{Snapshot, evidence};
     use zeabur_model::{WorkloadKind, WorkloadRef};
     use zeabur_plan::{
-        Change, DataEdit, DataKind, Input, KeptReason, ObjectName, PlanRequest, ResourceRef,
-        ResumedObject, Target, Warning, Write, owned, plan, plan_left,
+        Change, DataEdit, DataKind, Fetched, Input, KeptReason, ObjectName, PlanRequest, Reads,
+        ResourceRef, Target, Warning, Write, owned, plan, used_since,
     };
 
     fn snapshot(objects: Vec<Value>) -> Snapshot {
@@ -351,6 +350,32 @@ mod tests {
     }
 
     #[test]
+    fn the_rest_of_a_deletion_keeps_an_ingress_with_a_resource_path() {
+        let ingress = mixed_ingress(false);
+        let snapshot = snapshot(vec![ingress.clone()]);
+        let delete = |uid: &str| Write::Delete {
+            uid: Some(uid.to_owned()),
+            resource_version: None,
+        };
+        let service = (Target::of::<Service>("web"), delete("service-uid"));
+        let route = (Target::of::<Ingress>("public"), delete("route"));
+        let read = [Fetched {
+            resource: route.0.resource(),
+            name: "public".to_owned(),
+            object: ingress,
+        }];
+        let input = Input {
+            reads: &Reads {
+                objects: &read,
+                ..Reads::default()
+            },
+            ..Input::new(&snapshot, "2026-11-06T00:00:00Z")
+        };
+        let used = used_since(input, &[(&service.0, &service.1)], &[(&route.0, &route.1)]);
+        assert_eq!(used, Ok(Some(0)));
+    }
+
+    #[test]
     fn deleting_a_service_keeps_an_ingress_with_a_resource_default() {
         let labels = json!({"app": "web"});
         let snapshot = snapshot(vec![
@@ -366,79 +391,6 @@ mod tests {
         assert!(found.offered.iter().any(|(_, name)| name == "web"));
         assert!(!found.offered.iter().any(|(_, name)| name == "public"));
         assert!(found.stays.iter().any(routes_elsewhere));
-    }
-
-    #[test]
-    fn continuing_a_deletion_keeps_an_ingress_with_a_resource_path() {
-        let snapshot = snapshot(vec![mixed_ingress(false)]);
-        let deletion = |target, uid: &str, done| ResumedObject {
-            target,
-            uid: Some(uid.to_owned()),
-            deletes: true,
-            done,
-        };
-        let resume = [
-            deletion(Target::of::<Deployment>("web"), "web-uid", true),
-            deletion(Target::of::<Service>("web"), "service-uid", true),
-            deletion(Target::of::<Ingress>("public"), "route", false),
-        ];
-        let request = PlanRequest {
-            changes: vec![Change::Delete {
-                resource: resume[0].resource(),
-                name: "web".to_owned(),
-                resource_version: None,
-                uid: None,
-                owned: true,
-                with: None,
-            }],
-        };
-        let left = plan_left(
-            Input::new(&snapshot, "2026-11-06T00:00:00Z"),
-            &request,
-            &resume,
-        )
-        .unwrap();
-        assert!(left.warnings.iter().any(routes_elsewhere));
-        assert!(!left.objects.iter().any(|o| o.target.kind == "Ingress"));
-    }
-
-    #[test]
-    fn what_is_left_of_a_plan_starts_no_second_run_of_a_task() {
-        let template = json!({"spec": {"template": {"spec": {
-            "restartPolicy": "Never", "containers": [container(&json!({}))]}}}});
-        for policy in ["Allow", "Forbid", "Replace"] {
-            let cron_job = json!({"apiVersion": "batch/v1", "kind": "CronJob",
-                "metadata": {"name": "backup", "namespace": "shop", "uid": "backup-uid"},
-                "spec": {"schedule": "@daily", "concurrencyPolicy": policy,
-                    "jobTemplate": template}});
-            let request = PlanRequest {
-                changes: vec![Change::RunTask {
-                    cron_job: "backup".to_owned(),
-                }],
-            };
-            let before = snapshot(vec![cron_job.clone()]);
-            let first = plan(Input::new(&before, "2026-11-06T00:00:00Z"), &request).unwrap();
-            let target = first.objects[0].target.clone();
-            let running = json!({"apiVersion": "batch/v1", "kind": "Job",
-                "metadata": {"name": target.name, "namespace": "shop", "uid": "run-uid",
-                    "ownerReferences": controlled_by("CronJob", "backup", "backup-uid")},
-                "spec": template["spec"]});
-            let now = snapshot(vec![cron_job, running]);
-            let resume = [ResumedObject {
-                target: target.clone(),
-                uid: Some("run-uid".to_owned()),
-                deletes: false,
-                done: true,
-            }];
-            let left =
-                plan_left(Input::new(&now, "2026-11-06T00:05:00Z"), &request, &resume).unwrap();
-            assert_eq!(left.objects.len(), 1, "{policy}");
-            assert_eq!(left.objects[0].target, target, "{policy}");
-            assert!(
-                matches!(left.objects[0].write, Write::Create { .. }),
-                "{policy}"
-            );
-        }
     }
 
     #[test]

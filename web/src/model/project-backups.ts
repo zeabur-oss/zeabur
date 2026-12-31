@@ -1,6 +1,7 @@
 // The backups of a project's data: a row for each database and disk, how far back each comes, what
 // a person can do with it, and the causes that stop several. The server concludes; this joins it.
 import type { Schemas } from "@/api/client"
+import { fails } from "@/model/backup-state"
 import { backupsOn, type Database } from "@/model/databases"
 import { diskName, type ProjectDisk } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
@@ -131,7 +132,7 @@ function databaseFailure(
   standing: Schemas.DatabaseBackupStanding,
   store: Schemas.DatabaseBackupStore | null | undefined,
 ): Failure {
-  const failing = standingFails(standing)
+  const failing = fails(standing)
   return {
     name,
     failing,
@@ -141,9 +142,6 @@ function databaseFailure(
       : undefined,
   }
 }
-
-const standingFails = ({ state }: Schemas.DatabaseBackupStanding) =>
-  state === "failing" || state === "stalled"
 
 function databaseStanding(database: Database): BackupRow["standing"] {
   const { restorableTo, state } = database.backups.standing
@@ -239,7 +237,7 @@ export interface Outage<Row extends Failure> {
 
 /** The targets whose backups fail, for Needs attention. */
 export const failingCoverage = (coverage: readonly Schemas.BackupCoverage[]) =>
-  coverage.filter((c) => (c.standing ? standingFails(c.standing) : c.state === "failing"))
+  coverage.filter(fails)
 
 /** The failing backups of each database and disk, and the failing targets that no disk's own
  * schedule stands for, by the name of the disk. */

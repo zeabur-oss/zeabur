@@ -2,7 +2,7 @@ import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-quer
 import type { ReactNode } from "react"
 import CaretLeftIcon from "~icons/ph/caret-left"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import {
   applyMemberChange,
   memberPlanQuery,
@@ -57,7 +57,10 @@ export function useMemberPlan(
   const apply = useMutation({
     mutationFn: ({ wanted, writes }: { wanted: MemberChange; writes: Schemas.ClusterWrite[] }) =>
       applyMemberChange(wanted, writes),
-    onError: refreshMembers,
+    onError: (error) => {
+      refreshMembers()
+      if (isStatus(error, 409)) void plan.refetch()
+    },
   })
   if (!change) return undefined
   const run = ({ link, writes }: Schemas.MemberPlan) =>
@@ -74,7 +77,7 @@ export function useMemberPlan(
     body: (
       <div className="flex flex-col gap-3 text-sm">
         <PlanBody plan={plan} {...words} />
-        {apply.isError ? <Problem error={apply.error} /> : null}
+        {apply.isError && !plan.isError ? <Problem error={apply.error} /> : null}
       </div>
     ),
     footer: (

@@ -45,7 +45,6 @@ use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::read_http_route;
-use crate::route_backend::{Feature, Redirect, backend, unsupported};
 use crate::rules::validate_hostname;
 
 const TRAEFIK_GROUP: &str = "traefik.io";
@@ -184,12 +183,16 @@ impl Planner<'_> {
             }
         }
         let object = self.checked_route(route, hostname)?;
-        let redirect = Redirect {
-            hostname,
-            to: to.as_deref(),
-            permanent,
-        };
-        backend(route.kind).redirect(self, &route.name, object, &redirect)?;
+        match route.kind {
+            RouteKind::Ingress => {
+                self.refuse_without_traefik(&object, &route.name)?;
+                self.redirect_ingress(&route.name, &object, hostname, to.as_deref(), permanent)?;
+            }
+            RouteKind::HttpRoute => {
+                let (name, object) = self.own_http_route(&route.name, object, hostname)?;
+                self.redirect_http_route(&name, &object, to.as_deref(), permanent)?;
+            }
+        }
         if to.is_some() && permanent {
             self.warnings.push(Warning::PermanentRedirect {
                 hostname: hostname.to_owned(),
@@ -203,14 +206,10 @@ impl Planner<'_> {
         route: &RouteRef,
         user: Option<&BasicAuthUser>,
     ) -> Result<(), PlanError> {
-        let writer = backend(route.kind);
-        if !writer.supports(Feature::BasicAuth) {
-            return Err(unsupported(
-                Feature::BasicAuth,
-                writer,
-                "Gateway API has no basic auth filter. Add basic auth to a domain on an Ingress.",
-            ));
-        }
+        route.kind.needs_ingress(
+            "basic auth",
+            "Gateway API has no basic auth filter. Add basic auth to a domain on an Ingress.",
+        )?;
         if let Some(user) = user {
             check_user(user)?;
         }
@@ -384,15 +383,13 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub(crate) fn redirect_ingress(
+    fn redirect_ingress(
         &mut self,
         ingress: &str,
         object: &Value,
-        &Redirect {
-            hostname,
-            to,
-            permanent,
-        }: &Redirect<'_>,
+        hostname: &str,
+        to: Option<&str>,
+        permanent: bool,
     ) -> Result<(), PlanError> {
         let meta = meta_of(object)?;
         let name = self.redirect_middleware(&meta, ingress, hostname)?;
@@ -439,11 +436,12 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub(crate) fn redirect_http_route(
+    fn redirect_http_route(
         &mut self,
         name: &str,
         object: &Value,
-        &Redirect { to, permanent, .. }: &Redirect<'_>,
+        to: Option<&str>,
+        permanent: bool,
     ) -> Result<(), PlanError> {
         let route = read_http_route(object)?;
         // Edge: the rules as read, which a `test` operation pins and a copy carries over.

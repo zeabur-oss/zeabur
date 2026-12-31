@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 
 import { reading, isStatus, type Schemas } from "@/api/client"
 import { clusterBackupsQuery } from "@/api/queries"
+import { lastOf } from "@/components/backups"
 import { GroupRow } from "@/components/group"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -27,32 +28,29 @@ export function WholeProject({
   rows: (DatabaseRow | DiskRow)[]
 }) {
   const t = useT()
-  const { title, health, sub } = useWhole(project, data, rows)
+  const own = data?.coverage.find((c) => c.target.kind === "namespace" && c.target.name === project)
+  const { title, health, sub } = useWhole(own, rows)
   return (
     <section className="flex flex-col gap-3">
       <SectionHeader title={t("dataBackups.whole")} />
       <Card variant="list">
         <GroupRow lead={<StatusDot health={health} className="shrink-0" />} title={title} sub={sub}>
-          <WholeAction cluster={data?.cluster} />
+          <WholeAction restorable={!!own?.restorableTo} />
         </GroupRow>
       </Card>
     </section>
   )
 }
 
-function useWhole(project: string, data: Data | undefined, rows: (DatabaseRow | DiskRow)[]) {
+function useWhole(own: Schemas.BackupCoverage | undefined, rows: (DatabaseRow | DiskRow)[]) {
   const { t, locale } = useI18n()
-  const cluster = data?.cluster
-  const own = data?.coverage.find((c) => c.target.kind === "namespace" && c.target.name === project)
-  if (!cluster)
-    return { title: t("dataBackups.wholeUnknown"), health: "idle" as const, sub: undefined }
-  if (cluster.type === "noVelero" || cluster.type === "notCovered")
+  const outcome = !own || own.state === "unknown" ? "unknown" : lastOf(own)?.outcome
+  if (!outcome && own?.state === "unscheduled")
     return {
       title: t("dataBackups.notBackedUp"),
       health: "warn" as const,
       sub: t("dataBackups.wholeNone"),
     }
-  const outcome = cluster.type === "last" ? cluster.outcome : undefined
   return standingWords(t, locale, own?.restorableTo ?? undefined, outcome, holds(t, rows))
 }
 
@@ -97,13 +95,12 @@ function holds(t: Translate, rows: (DatabaseRow | DiskRow)[]): string {
 }
 
 /** Restoring is done with the cluster's backups, by who may create a restore there. */
-function WholeAction({ cluster }: { cluster: Data["cluster"] }) {
+function WholeAction({ restorable }: { restorable: boolean }) {
   const t = useT()
   const read = reading(useQuery({ ...clusterBackupsQuery, retry: false, refetchInterval: false }))
   if (read.state === "loading") return null
   // Another failure says nothing about the rights; the cluster's page says why.
   const may = read.state === "failed" ? !isStatus(read.error, 403) : !read.data.canRestore.denied
-  const restorable = cluster?.type === "last"
   if (!may)
     return <span className="max-w-64 type-meta text-secondary">{t("dataBackups.askAdmin")}</span>
   return (

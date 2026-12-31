@@ -5,7 +5,7 @@
 //! that does not exist yet; and a running service whose next build cannot happen says so.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::slice;
 
@@ -847,6 +847,22 @@ mod tests {
         assert_eq!(refused["kind"], "already-exists");
     }
 
+    /// The Build `site` with the variables A and B in its Secret.
+    pub(crate) fn with_build_variables() -> MemoryCluster {
+        with_variables(own(&["A", "B"]), json!([]), "site")
+    }
+
+    /// `site`, which waits for its first image, and two builds that could make it.
+    pub(crate) fn with_two_builds() -> MemoryCluster {
+        let cluster = cluster();
+        waiting_service(&cluster, Some("Failed"));
+        cluster.update(|s| {
+            s.dynamic
+                .push(serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap());
+        });
+        cluster
+    }
+
     fn waiting_service(cluster: &MemoryCluster, run_phase: Option<&str>) {
         waiting_service_with(cluster, run_phase, None);
     }
@@ -1470,12 +1486,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_choice_starts_no_build() {
-        let cluster = cluster();
-        waiting_service(&cluster, Some("Failed"));
-        cluster.update(|s| {
-            s.dynamic
-                .push(serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap());
-        });
+        let cluster = with_two_builds();
         let before = site(&cluster).await;
         assert_eq!(
             before["buildSources"]["site"]["candidates"],

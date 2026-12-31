@@ -31,6 +31,7 @@ mod component_health;
 mod component_users;
 mod components;
 mod connected_apps;
+mod continued_apply;
 mod creations;
 mod crowdsec;
 mod database_changes;

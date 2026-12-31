@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { applyPlan } from "@/model/apply"
-import type { Problem, Schemas } from "@/api/client"
-import { accepted, effectsOf, existsNow, leftOf, resumeOf, verdictOf } from "@/model/effects"
-import { fetching, kubeObject, plannedObject } from "@/test/fixtures"
+import { ApiError, type Problem, type Schemas } from "@/api/client"
+import { changesLeft, effectsOf, nextOf, unfinished, type Unfinished } from "@/model/effects"
+import { fetching, plannedObject } from "@/test/fixtures"
 
 const written = (name: string, verb = "patch"): Schemas.AppliedObject => ({
   apiVersion: "apps/v1",
@@ -108,140 +108,75 @@ describe("what an apply that stopped had done", () => {
   })
 })
 
-describe("what a new plan is told of the one that stopped", () => {
-  const deletion = (name: string) =>
-    object(name, { uid: `u-${name}`, write: { type: "delete", resourceVersion: "1" } })
-  const creation = (name: string) =>
-    object(name, { uid: undefined, write: { type: "create", body: kubeObject() } })
-  const said = (resume: ReturnType<typeof resumeOf>) =>
-    resume.map(({ target, uid, deletes, done }) => [target.name, uid, deletes, done])
+const stoppedWith = (over: Partial<Problem>): Unfinished =>
+  unfinished(new ApiError(503, problem(over)))
 
-  test("every object is named, the confirmed ones as done with the uid they were written with", () => {
-    const stopped = problem({
-      applied: [{ ...written("a", "create"), uid: "u-new" }],
-      unknown: written("b", "delete"),
+describe("an apply that goes on from one that stopped", () => {
+  const before = stoppedWith({ applied: [written("a")], unknown: written("b") })
+
+  test("a request that got no further leaves what is known as it was", () => {
+    const refused = unfinished(
+      new ApiError(403, problem({ kind: "forbidden", status: 403 })),
+      before,
+    )
+    expect(refused).toMatchObject({
+      end: "stopped",
+      lost: true,
+      problem: { kind: "forbidden", applied: [written("a")], unknown: written("b") },
     })
-    expect(said(resumeOf(plan(creation("a"), deletion("b"), object("c")), stopped))).toEqual([
-      ["a", "u-new", false, true],
-      ["b", "u-b", true, false],
-      ["c", "u1", false, false],
-    ])
-  })
-
-  test("a second stop keeps what the first one had done", () => {
-    const first = resumeOf(
-      plan(deletion("a"), deletion("b"), deletion("c")),
-      problem({ applied: [written("a", "delete")] }),
-    )
-    const second = resumeOf(
-      plan(deletion("b"), deletion("c")),
-      problem({ applied: [written("b", "delete")] }),
-      first,
-    )
-    expect(said(second)).toEqual([
-      ["a", "u-a", true, true],
-      ["b", "u-b", true, true],
-      ["c", "u-c", true, false],
-    ])
-  })
-
-  test("an object taken as it is counts as done, whoever created it", () => {
-    const stopped = resumeOf(
-      plan(creation("a"), creation("b")),
-      problem({ unknown: written("a", "create") }),
-    )
-    expect(said(accepted(stopped, written("a", "create")))).toEqual([
-      ["a", undefined, false, true],
-      ["b", undefined, false, false],
-    ])
-  })
-
-  test("what the person edited in an object taken as created is still to write", () => {
-    const edited = object("a", {
-      write: { type: "apply", body: kubeObject({ kind: "Deployment" }) },
-      changes: [],
+    const silent = unfinished(new TypeError("Failed to fetch"), before)
+    expect(silent).toMatchObject({
+      end: "unknown",
+      lost: true,
+      problem: { applied: [written("a")] },
     })
-    const stopped = resumeOf(
-      plan(creation("a"), edited),
-      problem({ unknown: written("a", "create") }),
-    )
-    expect(accepted(stopped, written("a", "create")).map(({ done }) => done)).toEqual([true, false])
-    expect(leftOf(plan(edited))).toEqual([edited])
   })
 
-  test("an object that already is as asked is not left to write", () => {
-    const asAsked = object("a", { changes: [] })
-    expect(leftOf(plan(asAsked, object("b"), deletion("c"))).map((o) => o.target.name)).toEqual([
-      "b",
-      "c",
-    ])
+  test("a stop at a later write replaces it", () => {
+    const failed = { step: 2, dryRun: false, object: written("c") }
+    const applied = [written("a"), written("b")]
+    const later = unfinished(new ApiError(503, problem({ applied, failed })), before)
+    expect(later).toMatchObject({ end: "stopped", lost: false, problem: { applied } })
   })
 })
 
-describe("a write whose answer was lost, after a fresh plan", () => {
-  const web = written("web")
-  const reviewed = plan(object("web"))
-
-  test("a default account patch stays unknown without a snapshot", () => {
-    const target = {
-      apiVersion: "v1",
-      kind: "ServiceAccount",
-      name: "default",
-      plural: "serviceaccounts",
-    }
-    const creation = () =>
-      plan(
-        plannedObject({
-          target,
-          changes: [],
-          uid: undefined,
-          resourceVersion: undefined,
-          beforeYaml: undefined,
-          write: { type: "create", body: kubeObject({ kind: "ServiceAccount" }) },
-        }),
-      )
-    expect(verdictOf({ ...target, verb: "patch" }, creation(), creation())).toBe("unread")
+describe("what the person can do next", () => {
+  const applied = [written("a")]
+  const failed = { step: 1, dryRun: false, object: written("b") }
+  test.each([
+    ["the cluster was busy", "send", { applied, failed }],
+    ["an answer was lost", "send", { applied, failed, unknown: written("b") }],
+    ["somebody changed the object", "review", { applied, failed, kind: "changed" }],
+    ["something uses the object now", "review", { applied, failed: { ...failed, dryRun: true } }],
+    [
+      "an object is there, whoever created it",
+      "skip",
+      { applied, failed, unknown: { ...written("b", "create"), uid: "u" } },
+    ],
+    [
+      "an object changed, whoever changed it",
+      "review",
+      { applied, failed, unknown: { ...written("b"), uid: "u" } },
+    ],
+  ] as const)("%s: %s", (_, next, over) => {
+    expect(nextOf(stoppedWith(over as Partial<Problem>), [{}, {}])).toBe(next)
   })
 
-  test("was not made when the object is as it was, though its status moved the version", () => {
-    expect(verdictOf(web, reviewed, plan(object("web", { resourceVersion: "9" })))).toBe("notMade")
+  test("a service with some of its objects created goes on once the name of the next is free", () => {
+    const ending = stoppedWith({
+      kind: "already-exists",
+      applied: [written("a", "create")],
+      failed: { step: 1, dryRun: true, object: written("b", "create") },
+    })
+    expect(nextOf(ending, [{ change: 0 }, { change: 0 }])).toBe("send")
+    expect(nextOf(ending, [{ change: 0 }, { change: 1 }])).toBe("review")
   })
+})
 
-  test("was made when nothing is left to change", () => {
-    const now = object("web", { changes: [], beforeYaml: "replicas: 2" })
-    expect(verdictOf(web, reviewed, plan(now))).toBe("made")
-    expect(verdictOf(web, reviewed, plan())).toBe("made")
-  })
-
-  test("is not known when the object differs in another way", () => {
-    expect(verdictOf(web, reviewed, plan(object("web", { beforeYaml: "replicas: 5" })))).toBe(
-      "unsure",
-    )
-  })
-
-  test("met another object when the uid is not the reviewed one", () => {
-    expect(verdictOf(web, reviewed, plan(object("web", { uid: "u2" })))).toBe("replaced")
-  })
-
-  test("a deletion that may be under way is not called undone by its text", () => {
-    const deletion = (resourceVersion: string) =>
-      plan(
-        object("web", { changes: [], resourceVersion, write: { type: "delete", resourceVersion } }),
-      )
-    const gone = written("web", "delete")
-    expect(verdictOf(gone, deletion("1"), deletion("1"))).toBe("notMade")
-    expect(verdictOf(gone, deletion("1"), deletion("2"))).toBe("unsure")
-  })
-
-  test("a refusal of the new plan speaks only for the object it is about", () => {
-    const taken = (name: string) =>
-      problem({
-        kind: "already-exists",
-        failed: { step: 0, dryRun: true, object: written(name, "create") },
-      })
-    expect(existsNow(written("web", "create"), taken("web"))).toBe(true)
-    expect(existsNow(written("web", "create"), taken("api"))).toBe(false)
-    expect(existsNow(written("web", "create"), problem({ kind: "already-exists" }))).toBe(false)
-    expect(existsNow(written("web", "delete"), taken("web"))).toBe(false)
-  })
+test("a change is left while one of its objects is, whatever the order of the writes", () => {
+  const changes = ["web", "a", "b"].map((name) => ({ op: "delete", name }) as Schemas.Change)
+  const objects = [1, 2, 0, 2].map((change) => ({ change }))
+  expect(changesLeft(changes, objects, 1)).toEqual([0, 2])
+  expect(changesLeft(changes, objects, 3)).toEqual([2])
+  expect(changesLeft(changes, [{}, ...objects], 2)).toEqual([0, 2])
 })

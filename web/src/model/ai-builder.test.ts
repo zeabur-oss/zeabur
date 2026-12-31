@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test"
 import {
   addressProblem,
   aiForm,
-  aiOutcome,
   aiRequest,
   keyNeed,
   refusedKeys,
@@ -30,7 +29,7 @@ const settings = (over: Partial<AiSettings> = {}): AiSettings => ({
     model: "claude-sonnet-5-6",
     credential: {
       type: "secret",
-      name: "zeabur-ai-builder-0123456789abcdef0123456789abcdef",
+      name: "zeabur-ai-builder-7e20c18a8d41e6126ef324d9315f3754",
       key: "api-key",
     },
   } as AiSettings["agent"],
@@ -113,39 +112,4 @@ test("the newest refusal stands for all of them", () => {
     at: "2026-01-02T00:00:00Z",
   })
   expect(refusedKeys(settings())).toBeUndefined()
-})
-
-describe("what an apply left", () => {
-  const row = (name: string, state: "on" | "off") => ({
-    ...project(name, state),
-    unusedKey: false,
-    leftoverKeys: [] as string[],
-  })
-  const request = {
-    op: "set",
-    provider: "anthropic",
-    model: "claude-sonnet-5-6",
-    projects: ["blog"],
-  } as const
-
-  test("is nothing when every project is as asked", () => {
-    const done = aiOutcome({ ...request, projects: ["blog"] }, { projects: [row("blog", "on")] })
-    expect(done).toEqual({ kind: "done", undone: [] })
-  })
-
-  test("names the project whose key could not be saved", () => {
-    const projects = [row("blog", "off"), { ...row("shop", "off"), problem: "forbidden" as const }]
-    const done = aiOutcome(
-      { ...request, projects: ["blog", "shop"] },
-      { builderProblem: "stagingFailed", projects },
-    )
-    expect(done.kind).toBe("failed")
-    expect(done.undone.map((p) => [p.project, p.issue])).toEqual([["shop", "forbidden"]])
-  })
-
-  test("names a key that could not be deleted once the settings are saved", () => {
-    const projects = [{ ...row("blog", "on"), leftoverKeys: ["old"] }]
-    const done = aiOutcome({ ...request, projects: ["blog"] }, { projects })
-    expect(done).toMatchObject({ kind: "unconfirmed", undone: [{ leftoverKeys: ["old"] }] })
-  })
 })

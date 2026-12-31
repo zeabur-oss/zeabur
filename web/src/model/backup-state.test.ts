@@ -46,4 +46,10 @@ describe("a target's state badge", () => {
     const badge = stateBadge(echoT, coverage("unscheduled", [run("succeeded")]))
     expect(badge.pill && [badge.health, badge.label]).toEqual(["warn", "backups.unscheduled"])
   })
+  test("backups switched off are not the same as none set up or no schedule", () => {
+    const label = (points: Schemas.BackupRun[]) =>
+      stateBadge(echoT, coverage("off", points, "database")).label
+    expect(label([run("succeeded")])).toBe("backups.off")
+    expect(label([])).toBe("backups.none")
+  })
 })

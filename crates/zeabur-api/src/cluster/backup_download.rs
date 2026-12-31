@@ -23,14 +23,13 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::Response;
-use futures_util::StreamExt as _;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::cluster::Download;
-use zeabur_modules::velero::crd::{Backup, BackupStorageLocation, DownloadRequest};
+use zeabur_modules::velero::crd::{Backup, BackupStorageLocation};
 use zeabur_modules::velero::{self, cluster as v};
 
 use super::backups::{GROUP, location_of, locations, not_installed, typed};
@@ -41,6 +40,11 @@ use crate::handlers::{AppState, Person};
 
 /// How long Velero may take to sign the URL.
 const SIGNING: Duration = Duration::from_secs(30);
+/// The time before the first read of the request; it doubles after each one, up to
+/// [`LONGEST_WAIT`]. A search of deleted projects waits for several requests at once.
+const FIRST_WAIT: Duration = Duration::from_millis(100);
+/// The longest time between two reads of the request.
+const LONGEST_WAIT: Duration = Duration::from_secs(2);
 /// The most bytes read of a backup's list of objects, unpacked.
 const LIST_BYTES: usize = 16 << 20;
 /// The most bytes read of a backup's archive, packed and unpacked.
@@ -66,7 +70,10 @@ fn location_hosts(location: &BackupStorageLocation) -> Vec<String> {
     hosts
 }
 
-/// The URL Velero signs for the `DownloadRequest` `name`, once it has.
+/// The URL Velero signs for the `DownloadRequest` `name`: read by name until it is there, as
+/// `velero backup download` does [velero-poll].
+///
+/// [velero-poll]: https://github.com/vmware-tanzu/velero/blob/v1.17.0/pkg/cmd/util/downloadrequest/downloadrequest.go#L103-L117
 async fn signed_url(
     cluster: &dyn Cluster,
     request: &ObjectTarget,
@@ -74,31 +81,36 @@ async fn signed_url(
     name: &str,
 ) -> Result<String, ApiError> {
     let resource = request.resource();
-    let mut states = cluster
-        .watch_object(&resource, Some(namespace), name, SIGNING)
-        .enumerate();
-    while let Some((i, state)) = states.next().await {
-        // The first state comes from the LIST the watch starts with.
-        let verb = if i == 0 { "list" } else { "watch" };
-        let state = state.map_err(|e| {
-            read_problem(
-                e,
-                &format!("DownloadRequest {name} in {namespace}"),
-                Denied::new(verb, GROUP, "downloadrequests", Some(namespace), None),
-            )
-        })?;
-        // A request whose status does not read fails here, not at the timeout.
-        let signed = state
-            .map(typed::<DownloadRequest>)
-            .transpose()?
-            .and_then(|o| v::download_url(&o));
-        if let Some((url, _)) = signed {
-            return Ok(url);
+    let signed = async {
+        let mut wait = FIRST_WAIT;
+        loop {
+            tokio::time::sleep(wait).await;
+            let found = cluster
+                .get_object(&resource, Some(namespace), name)
+                .await
+                .map_err(|e| {
+                    read_problem(
+                        e,
+                        &format!("DownloadRequest {name} in {namespace}"),
+                        get_read(GROUP, "downloadrequests", Some(namespace), name),
+                    )
+                })?
+                .ok_or_else(not_installed)?;
+            // A request whose status does not read fails here, not at the timeout.
+            if let Some((url, _)) = v::download_url(&typed(found)?) {
+                return Ok(url);
+            }
+            wait = (wait * 2).min(LONGEST_WAIT);
         }
-    }
-    Err(bad_gateway(
-        "Velero did not prepare the download in time; check that its server runs.".to_owned(),
-    ))
+    };
+    tokio::time::timeout(SIGNING, signed)
+        .await
+        .unwrap_or_else(|_elapsed| {
+            Err(bad_gateway(
+                "Velero did not prepare the download in time; check that its server runs."
+                    .to_owned(),
+            ))
+        })
 }
 
 /// The headers that read objects the location encrypts with a customer key, read as the person;

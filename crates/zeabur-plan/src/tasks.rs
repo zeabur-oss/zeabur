@@ -161,7 +161,7 @@ impl<'a> Planner<'a> {
                 format!("CronJob {name} has no uid."),
             ));
         };
-        let job = self.run_name("Job", name);
+        let job = manual_name(name, self.input.now);
         let policy = TaskConcurrency::from_kubernetes(
             cron_job
                 .spec

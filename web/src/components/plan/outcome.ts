@@ -18,7 +18,7 @@ import { namespaceOps } from "@/model/project"
 /** Toasts with an action stay long enough to reach it. */
 const WITH_ACTION_MS = 10_000
 
-interface Applying {
+export interface Confirmed {
   project: string
   /** The plan the person confirmed. */
   plan: Schemas.PlanResponse
@@ -30,25 +30,23 @@ interface Applying {
   reopen: (ask: PlanAsk, reviewed?: Reviewed) => void
   onApplied?: OnApplied
   hooks?: PlanHooks
-}
-
-export interface Confirmed extends Applying {
   /** Where to see the change, a path and query. */
   view?: string
   /** The changes that take it back, from what the apply wrote, and their description for the
    * toast; planned and applied only when the person asks. */
   undo?: (applied: Schemas.Applied[]) => { changes: Schemas.Change[]; title: string } | undefined
-  navigate: (href: string) => void
+  navigate?: (href: string) => void
 }
 
-/** Report the outcome here, or in a toast after the person leaves. */
-export async function carryOut(confirmed: Confirmed): Promise<void> {
+/** Report the outcome here, or in a toast after the person leaves. `before` is how the apply of the
+ * same plan ended that this goes on from. */
+export async function carryOut(confirmed: Confirmed, before?: Unfinished): Promise<void> {
   const { project, plan, ask, t, locale, view, navigate } = confirmed
   const inline = confirmed.hooks?.inline
   const id = inline?.here()
     ? undefined
     : toast.loading(t("plan.applying"), { description: ask.title })
-  const ending = await applyPlan(project, ask.changes, plan, ask)
+  const ending = await applyPlan(project, ask.changes, plan, ask.via, before)
   if (ending.end !== "done") {
     confirmed.hooks?.onFailed?.(ending.problem)
     if (ending.end === "refused" && inline?.here()) return inline.refused(ending.problem)
@@ -73,7 +71,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
             label: t("toast.undo"),
             onClick: takeBackNow,
           }
-        : view
+        : view && navigate
           ? { label: t("toast.view"), onClick: () => navigate(view) }
           : undefined,
     })
@@ -88,13 +86,13 @@ function readAgain(project: string, changes: Schemas.Change[]) {
 }
 
 /** Says how an apply ended that did not write everything. */
-function sayUnfinished(id: string | number | undefined, ending: Unfinished, applying: Applying) {
-  const { project, plan, ask, t, locale, reopen, onApplied, hooks } = applying
+function sayUnfinished(id: string | number | undefined, ending: Unfinished, confirmed: Confirmed) {
+  const { project, plan, ask, t, locale, reopen } = confirmed
   if (ending.end === "refused") return fail(id, t, locale, ending.problem, () => reopen(ask))
   if (id !== undefined) toast.dismiss(id)
   readAgain(project, ask.changes)
   if (ending.end === "changed") reopen(ask, plan)
-  else fallback.stopped({ project, ask, plan, ending, onApplied, hooks })
+  else fallback.stopped({ confirmed, ending })
 }
 
 async function takeBack(

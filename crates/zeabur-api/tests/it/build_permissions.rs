@@ -4,12 +4,10 @@
 mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
-    use zeabur_core::problem::Status;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource};
 
-    use crate::common::{app, apply_body, plan_and_apply, send};
-    use crate::support::resume_of;
+    use crate::common::{app, plan_and_apply, send};
 
     const PLAN: &str = "/api/v1/cluster/build-permissions/plan";
     const APPLY: &str = "/api/v1/cluster/build-permissions/apply";
@@ -197,48 +195,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn resume_finishes_the_grant_in_the_namespace_already_created() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            s.namespace_lifecycle = true;
-            s.write_refusals.insert(
-                "RoleBinding/zeabur-builder".into(),
-                Status::new(500, "InternalError", "retry"),
-            );
-        });
-        let router = app(&cluster);
-        let changes = json!([{"op":"createProject"}]);
-        let plan = project(&cluster, "new", "createProject").await;
-        let (_, problem) = send(
-            &router,
-            "POST",
-            "/api/v1/projects/new/apply",
-            Some(&apply_body(&changes, &plan)),
-        )
-        .await;
-        assert_eq!(problem["applied"][0]["kind"], "Namespace", "{problem}");
-        let resume = resume_of(&plan, &problem, &[]);
-        cluster.update(|s| s.write_refusals.clear());
-        let (_, left) = send(
-            &router,
-            "POST",
-            "/api/v1/projects/new/plan",
-            Some(&json!({"changes":changes,"resume":resume})),
-        )
-        .await;
-        assert_eq!(
-            left["objects"][0]["target"]["kind"], "RoleBinding",
-            "{left}"
-        );
-        let mut body = apply_body(&changes, &left);
-        body["resume"] = json!(resume);
-        let (status, applied) =
-            send(&router, "POST", "/api/v1/projects/new/apply", Some(&body)).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(applied["applied"][0]["target"]["name"], "zeabur-builder");
-    }
-
     fn finding(answer: &Value) -> Option<&Value> {
         answer["items"]
             .as_array()?
@@ -258,7 +214,6 @@ mod tests {
             gap["message"]["params"],
             json!({"count":"2","projects":"blog, shop"})
         );
-        let (_, plan) = send(&router, "POST", PLAN, None).await;
         cluster.update(|s| {
             s.dynamic.push(binding("blog", "existing", "zeabur-builder"));
             let everywhere = json!({
@@ -273,8 +228,6 @@ mod tests {
         let gap = finding(&gaps).unwrap();
         assert_eq!(gap["severity"], "advice");
         assert_eq!(gap["message"]["params"]["count"], "1");
-        let (status, problem) = send(&router, "POST", APPLY, Some(&plan)).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         let (_, left) = send(&router, "POST", PLAN, None).await;
         assert_eq!(left["writes"][0]["target"]["namespace"], "shop", "{left}");
         let (status, body) = send(&router, "POST", APPLY, Some(&left)).await;
@@ -296,6 +249,58 @@ mod tests {
         assert!(finding(&gaps).is_none());
         let (_, done) = send(&router, "POST", PLAN, None).await;
         assert_eq!(done["writes"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn apply_sends_what_was_reviewed_whatever_was_granted_meanwhile() {
+        for (name, account, expected, written) in [
+            (
+                "existing",
+                "zeabur-builder",
+                StatusCode::NO_CONTENT,
+                vec!["blog", "shop"],
+            ),
+            (
+                "zeabur-builder",
+                "zeabur-builder",
+                StatusCode::CONFLICT,
+                vec![],
+            ),
+            ("zeabur-builder", "other", StatusCode::CONFLICT, vec![]),
+        ] {
+            let cluster = cluster();
+            let router = app(&cluster);
+            let (_, plan) = send(&router, "POST", PLAN, None).await;
+            cluster.update(|s| s.dynamic.push(binding("blog", name, account)));
+            let (status, body) = send(&router, "POST", APPLY, Some(&plan)).await;
+            assert_eq!(status, expected, "{body}");
+            let made: Vec<_> = cluster
+                .inspect(|s| {
+                    s.writes
+                        .iter()
+                        .map(|w| w.target.namespace.clone())
+                        .collect()
+                })
+                .unwrap();
+            assert_eq!(made, written);
+        }
+    }
+
+    #[tokio::test]
+    async fn apply_refuses_a_grant_to_a_builder_that_is_gone_or_replaced() {
+        for (now, expected) in [
+            (vec![], StatusCode::CONFLICT),
+            (vec![role("one"), role("two")], StatusCode::CONFLICT),
+            (vec![role("another")], StatusCode::BAD_REQUEST),
+        ] {
+            let cluster = cluster();
+            let router = app(&cluster);
+            let (_, plan) = send(&router, "POST", PLAN, None).await;
+            cluster.update(|s| s.dynamic = now);
+            let (status, body) = send(&router, "POST", APPLY, Some(&plan)).await;
+            assert_eq!(status, expected, "{body}");
+            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        }
     }
 
     #[tokio::test]

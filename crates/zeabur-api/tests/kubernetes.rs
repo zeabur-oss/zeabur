@@ -38,6 +38,9 @@ mod databases;
 #[path = "kubernetes/files.rs"]
 mod files;
 #[cfg(test)]
+#[path = "kubernetes/node_labels.rs"]
+mod node_labels;
+#[cfg(test)]
 #[path = "kubernetes/owners.rs"]
 mod owners;
 #[cfg(test)]

@@ -285,7 +285,8 @@ async fn module_findings(
         .iter()
         .any(|u| u.resource() == "persistentvolumeclaims")
     {
-        let backups = crate::projects::backups::read(cluster, catalogue, project, now).await?;
+        let backups =
+            crate::projects::backups::of_snapshot(cluster, catalogue, snapshot, now, None).await?;
         let installed = |module: &str| {
             backups
                 .providers

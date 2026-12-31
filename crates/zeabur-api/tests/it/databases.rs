@@ -19,7 +19,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
     use zeabur_model::Loaded;
-    use zeabur_modules::databases::PROVIDERS;
+    use zeabur_modules::databases::{DatabaseProvider, PROVIDERS};
     use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
@@ -820,22 +820,15 @@ mod tests {
         assert_eq!(mysql["points"][0]["name"], "moco-backup-mysql-1");
         let maria = row("maria").expect("mariadb-operator's database has a row");
         assert_eq!(maria["target"]["engine"], "mariadb");
-        assert_eq!(maria["state"], "unscheduled");
+        assert_eq!(maria["state"], "off");
         assert_eq!(maria["points"], json!([]));
         assert!(row("cache").is_none(), "Dragonfly has no backups");
         assert!(row("events").is_none(), "an unmanaged database has none");
-        assert_eq!(
-            backups["unscheduled"],
-            json!([]),
-            "the rule for a database without a backup is CloudNativePG's"
-        );
     }
 
-    /// The two pages that show a database's backups say the same of them, whichever operator runs
-    /// it, and call them unknown when one of the objects that say it may not be read.
-    #[tokio::test]
-    async fn the_projects_backups_and_its_databases_agree_on_each_standing() {
-        let input = |module: &str| match module {
+    /// The project `shop` with one database that is backed up, as `module` writes it.
+    fn backed_up_by(module: &str) -> &'static str {
+        match module {
             "cloudnative-pg" => {
                 include_str!(
                     "../../../zeabur-modules/fixtures/modules/database-changes-cloudnative-pg/input.yaml"
@@ -857,17 +850,82 @@ mod tests {
                 )
             }
             other => panic!("no objects of {other}"),
-        };
+        }
+    }
+
+    /// A cluster that serves what `provider` reads, with `dynamic` in the project `shop`.
+    fn of_provider(provider: &DatabaseProvider, dynamic: Vec<DynamicObject>) -> MemoryCluster {
+        MemoryCluster::new(State {
+            namespaces: vec![
+                serde_json::from_value(json!({
+                    "metadata": {"name": "shop", "labels": {"zeabur.com/project": "true"}}
+                }))
+                .unwrap(),
+            ],
+            served: std::iter::once(&provider.clusters)
+                .chain(provider.with)
+                .map(|r| ServedResource::readable(r.group, r.version, r.resource, r.kind, true))
+                .collect(),
+            dynamic,
+            ..State::default()
+        })
+    }
+
+    /// The state of the one database in the cluster's list, and its row among what needs a look.
+    async fn in_the_clusters_list(app: &axum::Router) -> (Value, Option<Value>) {
+        let (status, found) = send(app, "GET", "/api/v1/cluster/backups/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let shop = &found["items"][0];
+        let row = shop["targets"].as_array().unwrap().iter();
+        (
+            shop["data"][0]["state"].clone(),
+            row.clone()
+                .find(|c| c["target"]["kind"] == "database")
+                .cloned(),
+        )
+    }
+
+    /// PostgreSQL's log archive fails while its daily backups succeed. Data written since then is
+    /// not backed up, so the cluster's list names it as the project's page does.
+    #[tokio::test]
+    async fn a_database_with_a_good_backup_and_failing_archiving_is_in_the_clusters_list() {
+        let provider = PROVIDERS
+            .iter()
+            .find(|p| p.module.id == "cloudnative-pg")
+            .unwrap();
+        let mut objects: Vec<DynamicObject> =
+            serde_saphyr::from_multiple(backed_up_by(provider.module.id)).unwrap();
+        objects[0].data["status"] = json!({"conditions": [{
+            "type": "ContinuousArchiving", "status": "False", "reason": "ContinuousArchivingFailing",
+            "message": "exit status 4", "lastTransitionTime": "2026-10-22T03:30:00Z"
+        }]});
+        objects.push(object(json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Backup",
+            "metadata": {"name": "pg-1", "namespace": "shop",
+                         "labels": {"cnpg.io/scheduled-backup": "pg-scheduled"}},
+            "spec": {"cluster": {"name": "pg"}, "method": "plugin",
+                     "pluginConfiguration": {"name": "barman-cloud.cloudnative-pg.io"}},
+            "status": {"phase": "completed", "backupId": "20261022T030000",
+                       "startedAt": "2026-10-22T03:00:00Z", "stoppedAt": "2026-10-22T03:01:00Z"}
+        })));
+        let app = after_mysql_backup(&of_provider(provider, objects));
+        let (state, row) = in_the_clusters_list(&app).await;
+        let row = row.expect("a failing database is in the list");
+        assert_eq!(state, "failing");
+        assert_eq!(row["state"], "failing");
+        assert_eq!(row["standing"]["failingSince"], "2026-10-22T03:30:00Z");
+        assert_eq!(row["points"][0]["outcome"], "succeeded");
+        assert_eq!(row["backedUp"], true);
+    }
+
+    /// The pages that show a database's backups say the same of them, whichever operator runs it,
+    /// and call them unknown when one of the objects that say it may not be read.
+    #[tokio::test]
+    async fn the_projects_backups_and_its_databases_agree_on_each_standing() {
         for provider in PROVIDERS.iter().filter(|p| p.backups.is_some()) {
             let module = provider.module.id;
-            let cluster = MemoryCluster::new(State {
-                served: std::iter::once(&provider.clusters)
-                    .chain(provider.with)
-                    .map(|r| ServedResource::readable(r.group, r.version, r.resource, r.kind, true))
-                    .collect(),
-                dynamic: serde_saphyr::from_multiple(input(module)).unwrap(),
-                ..State::default()
-            });
+            let objects = serde_saphyr::from_multiple(backed_up_by(module)).unwrap();
+            let cluster = of_provider(provider, objects);
             for refused in std::iter::once(None).chain(provider.with.iter().map(Some)) {
                 cluster.update(|s| {
                     s.forbidden_in_namespaces = refused
@@ -892,6 +950,10 @@ mod tests {
                     refused.is_some(),
                     "{module} without {refused:?}: {row}"
                 );
+                assert_eq!(row["state"], row["standing"]["state"], "{module}");
+                let (state, listed) = in_the_clusters_list(&app).await;
+                assert_eq!(state, row["state"], "{module}");
+                assert_eq!(listed.is_some(), refused.is_some(), "{module}: {listed:?}");
             }
         }
     }
@@ -928,7 +990,7 @@ mod tests {
         assert_eq!(moco["state"], "ok");
         assert_eq!(moco["points"][0]["name"], "moco-backup-mysql-1");
         let maria = by("mariadb").expect("MariaDB's row");
-        assert_eq!(maria["state"], "unscheduled");
+        assert_eq!(maria["state"], "off");
         assert_eq!(maria["points"], json!([]));
     }
 

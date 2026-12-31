@@ -114,6 +114,7 @@ paths:
     post:
       tags:
       - cluster
+      summary: Sends the writes of a plan as the person.
       operationId: applyAiBuilder
       requestBody:
         content:
@@ -156,6 +157,7 @@ paths:
     post:
       tags:
       - cluster
+      summary: Works out what saving or removing the settings writes; writes nothing.
       operationId: planAiBuilder
       requestBody:
         content:
@@ -461,7 +463,9 @@ paths:
     post:
       tags:
       - cluster
-      summary: Create only the reviewed bindings that still match the cluster.
+      summary: >-
+        Create the reviewed bindings, each the grant of a project to the Builder
+        installed now.
       operationId: applyBuildPermissions
       requestBody:
         content:
@@ -1296,6 +1300,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -8778,52 +8787,46 @@ components:
       description: What a project needs for the `agent` builder's runs to sign in to the model.
     AiBuilderApplied:
       type: object
-      description: The builder result and any project keys left to clean up.
+      description: What an apply wrote.
       required:
-      - projects
+      - written
       properties:
-        builderProblem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Absent when the settings were saved, even if cleanup needs another try.
-          - type: "null"
-        projects:
+        written:
           type: array
           items:
-            $ref: "#/components/schemas/AiProjectResult"
-          description: The projects in this request.
+            type: string
+          description: The objects written, `Kind/name`.
     AiBuilderApply:
       type: object
-      description: The reviewed input and its plan ID.
+      description: The writes of a plan to send.
       required:
-      - request
-      - planId
+      - writes
       properties:
-        planId:
-          type: string
-          description: The reviewed plan ID.
-        request:
-          $ref: "#/components/schemas/AiBuilderRequest"
-          description: Send the original request again.
-      additionalProperties: false
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     AiBuilderPlan:
       type: object
       description: The changes for review, without credentials.
       required:
-      - id
       - writes
       - projects
       - services
       - unreadProjects
       properties:
-        id:
-          type: string
-          description: Digest of the review, project identities and object versions.
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the key in the writes stops opening; absent when there is none.
         projects:
           type: array
           items:
             $ref: "#/components/schemas/AiProjectChange"
-          description: The projects in this request.
+          description: The projects whose keys change.
         services:
           type: object
           description: Services affected by removal, by project.
@@ -8843,7 +8846,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ClusterWrite"
-          description: Writes in order.
+          description: >-
+            The writes, in order; empty when nothing changes. Send them to `apply`
+            unchanged.
     AiBuilderRequest:
       oneOf:
       - type: object
@@ -8864,7 +8869,7 @@ components:
             type:
             - string
             - "null"
-            description: Supplied again at apply. Never returned by the server.
+            description: Travels only sealed in the plan. Never returned by the server.
             writeOnly: true
           model:
             type: string
@@ -8971,22 +8976,6 @@ components:
       - replace
       - disable
       - cleanUp
-      - keepOn
-      - keepOff
-      - unknown
-    AiIssue:
-      type: string
-      description: Why one change could not be confirmed.
-      enum:
-      - cantRead
-      - forbidden
-      - changed
-      - invalidSettings
-      - stagingFailed
-      - removing
-      - removalPending
-      - writeFailed
-      - unknown
     AiProject:
       type: object
       description: One project.
@@ -9022,42 +9011,9 @@ components:
         change:
           $ref: "#/components/schemas/AiChange"
           description: The intended change.
-        problem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Why the change failed.
-          - type: "null"
         project:
           type: string
           description: The project name.
-    AiProjectResult:
-      type: object
-      description: What is known after the save.
-      required:
-      - project
-      - state
-      - unusedKey
-      - leftoverKeys
-      properties:
-        leftoverKeys:
-          type: array
-          items:
-            type: string
-          description: Names of Secrets that could not be deleted.
-        problem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Why the change failed.
-          - type: "null"
-        project:
-          type: string
-          description: The project name.
-        state:
-          $ref: "#/components/schemas/AiState"
-          description: Availability after the writes.
-        unusedKey:
-          type: boolean
-          description: A key the builder does not use remains.
     AiState:
       type: string
       description: Availability before a build.
@@ -9463,11 +9419,16 @@ components:
           description: |-
             The changes the plan was made from: a tools pod is built from them at apply, and a
             project's deletion waits for its databases.
-        resume:
+        done:
           type: array
           items:
-            $ref: "#/components/schemas/ResumedObject"
-          description: The `resume` the plan was made with.
+            $ref: "#/components/schemas/AppliedObject"
+          description: |-
+            The effects of the first of `writes`, as the `applied` of the problem of an apply that
+            stopped says them. Only the writes after them are sent.
+        lost:
+          type: boolean
+          description: The answer to the write after `done` was lost, so its object is read first.
         via:
           oneOf:
           - $ref: "#/components/schemas/Via"
@@ -9626,7 +9587,7 @@ components:
           - type: "null"
         state:
           $ref: "#/components/schemas/BackupState"
-          description: How its backups stand.
+          description: How its backups stand. A database's is the state in `standing`.
         store:
           oneOf:
           - $ref: "#/components/schemas/DatabaseBackupStore"
@@ -9986,14 +9947,17 @@ components:
           description: What it covers in the project.
     BackupState:
       type: string
-      description: >-
-        How a target's backups stand, worked out once so every screen shows the same
-        answer.
+      description: |-
+        Whether a database, a volume or a project is still being backed up. Only a database is
+        `stalled`, `off` or `notInstalled`.
       enum:
       - ok
       - failing
+      - stalled
       - waiting
       - unscheduled
+      - "off"
+      - notInstalled
       - unknown
     BackupTarget:
       type: object
@@ -13257,55 +13221,6 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
-    ClusterCoverage:
-      oneOf:
-      - type: object
-        description: Velero is not installed.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - noVelero
-      - type: object
-        description: No active Velero schedule covers the project.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - notCovered
-      - type: object
-        description: A schedule covers it, and no backup of it has run yet.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - waiting
-      - type: object
-        description: The newest Velero backup of the project.
-        required:
-        - outcome
-        - type
-        properties:
-          at:
-            type:
-            - string
-            - "null"
-            format: date-time
-            description: When it finished, else when it started.
-          outcome:
-            $ref: "#/components/schemas/BackupOutcome"
-            description: How it went.
-          type:
-            type: string
-            enum:
-            - last
-      description: What the cluster's Velero backups do for one project.
     ClusterDisk:
       type: object
       description: One disk.
@@ -15019,11 +14934,11 @@ components:
           description: "`TCP`, `UDP` or `SCTP`; absent for the default, `TCP`."
     ContainerProbeHandler:
       type: string
-      description: A probe's handler.
+      description: A probe's handler, by its field in a Kubernetes `Probe`.
       enum:
-      - HTTP
-      - TCP
-      - gRPC
+      - httpGet
+      - tcpSocket
+      - grpc
       - exec
     ContainerResources:
       type: object
@@ -15833,20 +15748,8 @@ components:
             type: string
           description: The names of its backups that have stalled.
         state:
-          $ref: "#/components/schemas/DatabaseBackupState"
+          $ref: "#/components/schemas/BackupState"
           description: Whether it is still being backed up.
-    DatabaseBackupState:
-      type: string
-      description: Whether a database is still being backed up.
-      enum:
-      - ok
-      - failing
-      - stalled
-      - waiting
-      - unscheduled
-      - "off"
-      - notInstalled
-      - unknown
     DatabaseBackupStore:
       type: object
       description: "Where backups go: an S3-compatible bucket."
@@ -25619,9 +25522,9 @@ components:
             description: The `metadata.uid` of the object as read; the apply tests it first.
       - type: object
         description: |-
-          An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading its values.
-          The body of one for an object that was read names its `metadata.resourceVersion`, so an
-          object changed since the plan is refused with `409 Conflict`.
+          An RFC 7386 JSON Merge Patch: it copies keys into a Secret without reading its values, or
+          changes labels of a node. One whose body names the `metadata.resourceVersion` of the object
+          as read is refused with `409 Conflict` when the object changed since the plan.
         required:
         - body
         - type
@@ -26203,6 +26106,19 @@ components:
       required:
       - handler
       properties:
+        command:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          description: The command and its arguments (exec). No shell reads them.
+        failureThreshold:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Failures in a row before the probe has failed.
         handler:
           $ref: "#/components/schemas/ContainerProbeHandler"
           description: How it checks.
@@ -26211,6 +26127,12 @@ components:
           - string
           - "null"
           description: The path (HTTP).
+        periodSeconds:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Seconds between checks.
         port:
           type:
           - string
@@ -26539,19 +26461,11 @@ components:
       description: A project's backups across providers.
       required:
       - coverage
-      - unscheduled
       - schedules
       - providers
       - keysFrom
       - errors
       properties:
-        cluster:
-          oneOf:
-          - $ref: "#/components/schemas/ClusterCoverage"
-            description: |-
-              What the cluster's Velero backups do for the project; absent when Velero could not be
-              read, or its backups do not say whether they hold the project.
-          - type: "null"
         coverage:
           type: array
           items:
@@ -26583,11 +26497,6 @@ components:
           items:
             $ref: "#/components/schemas/BackupSchedule"
           description: Every schedule that covers something of the project.
-        unscheduled:
-          type: array
-          items:
-            $ref: "#/components/schemas/BackupTarget"
-          description: Volumes and databases without a known active schedule.
     ProjectBuild:
       allOf:
       - $ref: "#/components/schemas/ZeaburBuilderBuild"
@@ -27267,13 +27176,6 @@ components:
           items:
             $ref: "#/components/schemas/Change"
           description: The changes, applied in order.
-        resume:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumedObject"
-          description: |-
-            The objects of the plan that an earlier apply of the same changes stopped in, to plan
-            only what is left; empty for a first plan.
     ProjectRecommendations:
       type: object
       description: What the recommender suggests for a project's workloads.
@@ -28901,28 +28803,6 @@ components:
             enum:
             - claim
       description: Where a restore writes the files.
-    ResumedObject:
-      type: object
-      description: An object of a plan whose apply stopped.
-      required:
-      - target
-      properties:
-        deletes:
-          type: boolean
-          description: The plan deletes it.
-        done:
-          type: boolean
-          description: Its write is done, and is not planned again.
-        target:
-          $ref: "#/components/schemas/PlanTarget"
-          description: The object, as the plan names it.
-        uid:
-          type:
-          - string
-          - "null"
-          description: |-
-            Its `uid`: of the object the plan read, or, once written, of the object kube-apiserver
-            answered. Without it, a creation that is done counts for any object of that name.
     RevealedSecret:
       type: object
       description: A Secret's values, shown because the person asked.
@@ -30599,6 +30479,13 @@ components:
             description: >-
               Its resource name, `projects/<project>/services/<kind>/<name>`; see
               [`crate::id`].
+          imagePullSecrets:
+            type: array
+            items:
+              type: string
+            description: >-
+              The names of the Secrets its pods pull images with (`imagePullSecrets`), in
+              order.
           imageUpdates:
             oneOf:
             - $ref: "#/components/schemas/ImageUpdates"

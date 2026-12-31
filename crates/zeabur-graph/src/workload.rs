@@ -473,31 +473,19 @@ pub fn stage(snapshot: &Snapshot, workload: Workload<'_>) -> Stage {
     }
 }
 
-/// The stage of a Job: [`readiness::job`] and its pod counts.
+/// The stage of a Job. Its `Complete` and `Failed` conditions say when it has ended
+/// ([`readiness::job`]). Until then it is in progress unless suspended, also before its first
+/// pod and between two tries.
 fn job_stage(job: &Job) -> Stage {
-    let status = job.status.as_ref();
-    let count = |field: fn(&k8s_openapi::api::batch::v1::JobStatus) -> Option<i32>| {
-        status.and_then(field).unwrap_or_default()
-    };
-    let desired = job
-        .spec
-        .as_ref()
-        .and_then(|spec| spec.completions)
-        .unwrap_or(1);
-    let readiness = readiness::job(job);
-    if job.spec.as_ref().and_then(|spec| spec.suspend) == Some(true) {
-        Stage::Suspended
-    } else if readiness.reason == Reason::JobComplete || count(|status| status.succeeded) >= desired
-    {
+    let reason = readiness::job(job).reason;
+    if reason == Reason::JobComplete {
         Stage::Completed
-    } else if readiness.status == Status::Failed {
+    } else if reason == Reason::JobFailed {
         Stage::Failed
-    } else if count(|status| status.active) > 0 {
-        Stage::Progressing
-    } else if count(|status| status.failed) > 0 {
-        Stage::Failed
+    } else if job.spec.as_ref().and_then(|spec| spec.suspend) == Some(true) {
+        Stage::Suspended
     } else {
-        Stage::Unknown
+        Stage::Progressing
     }
 }
 
@@ -863,6 +851,64 @@ mod tests {
             &json!({}),
             &json!({"startTime": "2026-12-01T00:00:00Z", "conditions": conditions}),
         ))
+    }
+
+    #[test]
+    fn a_job_has_ended_only_when_its_conditions_say_so() {
+        let of = |spec: Value, status: Value| {
+            let job: Job = typed(object("batch/v1", "Job", &spec, &status));
+            stage(&Snapshot::default(), Workload::Job(&job))
+        };
+        let ended = |type_: &str| json!([{"type": type_, "status": "True"}]);
+        let cases = [
+            ("no status yet", json!({}), json!({}), Stage::Progressing),
+            (
+                "between two tries",
+                json!({"backoffLimit": 6}),
+                json!({"startTime": "2026-12-01T00:00:00Z", "failed": 1}),
+                Stage::Progressing,
+            ),
+            (
+                "between two indexes",
+                json!({"completionMode": "Indexed", "completions": 3}),
+                json!({"startTime": "2026-12-01T00:00:00Z", "succeeded": 1,
+                    "completedIndexes": "0"}),
+                Stage::Progressing,
+            ),
+            (
+                "succeeded while its pods end",
+                json!({"completions": 1}),
+                json!({"succeeded": 1, "conditions": ended("SuccessCriteriaMet")}),
+                Stage::Progressing,
+            ),
+            (
+                "failed while its pods end",
+                json!({}),
+                json!({"failed": 1, "conditions": ended("FailureTarget")}),
+                Stage::Progressing,
+            ),
+            (
+                "suspended",
+                json!({"suspend": true}),
+                json!({"failed": 1}),
+                Stage::Suspended,
+            ),
+            (
+                "complete",
+                json!({}),
+                json!({"conditions": ended("Complete")}),
+                Stage::Completed,
+            ),
+            (
+                "failed",
+                json!({}),
+                json!({"failed": 7, "conditions": ended("Failed")}),
+                Stage::Failed,
+            ),
+        ];
+        for (name, spec, status, expected) in cases {
+            assert_eq!(of(spec, status), expected, "{name}");
+        }
     }
 
     #[test]

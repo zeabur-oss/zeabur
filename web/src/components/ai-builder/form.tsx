@@ -5,11 +5,9 @@ import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { refreshAiBuilder, type AiPlan, type AiRequest } from "@/api/ai-builder"
-import { isUnreachable } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { Outcome } from "@/components/ai-builder/outcome"
 import { ProjectsField } from "@/components/ai-builder/projects-field"
-import { PlanLines, planReady } from "@/components/ai-builder/review"
+import { PlanLines } from "@/components/ai-builder/review"
 import { PlanDiffs } from "@/components/cluster-plan"
 import { FoldedFields } from "@/components/folded-fields"
 import { FormField } from "@/components/form-field"
@@ -22,7 +20,6 @@ import { formatAgo } from "@/lib/format"
 import {
   addressProblem,
   aiForm,
-  aiOutcome,
   aiRequest,
   keyNeed,
   ownSignIn,
@@ -34,7 +31,6 @@ import {
   withProvider,
   type AiForm,
   type AiSettings,
-  type Outcome as Done,
 } from "@/model/ai-builder"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
@@ -53,9 +49,8 @@ interface FieldsProps {
 }
 
 /** Plans what the form asks for, and applies the plan once it was reviewed. */
-function useAiChange(onSaved: () => void, onClose: () => void) {
+function useAiChange(onClose: () => void) {
   const [review, setReview] = useState<Reviewed>()
-  const [done, setDone] = useState<Done>()
   // The request holds the key, so nothing keeps it once the drawer is gone.
   const plan = useMutation({
     mutationFn: async (request: AiRequest) => await zeabur.planAiBuilder(request),
@@ -63,32 +58,20 @@ function useAiChange(onSaved: () => void, onClose: () => void) {
     gcTime: 0,
   })
   const apply = useMutation({
-    mutationFn: async ({ plan: { id }, request }: Reviewed) =>
-      await zeabur.applyAiBuilder({ planId: id, request }),
-    onSuccess: async (applied, { request }) => {
-      await refreshAiBuilder()
-      const outcome = aiOutcome(request, applied)
-      if (outcome.kind === "done") return onClose()
-      if (outcome.kind === "unconfirmed") onSaved()
-      setDone(outcome)
-      setReview(undefined)
-    },
-    onError: (error) => {
-      if (isUnreachable(error)) setDone({ kind: "unknown", issue: "unknown", undone: [] })
-      setReview(undefined)
-    },
+    mutationFn: async ({ plan: { writes } }: Reviewed) => await zeabur.applyAiBuilder({ writes }),
+    onSuccess: onClose,
+    onError: () => setReview(undefined),
+    onSettled: refreshAiBuilder,
     gcTime: 0,
   })
   return {
     review,
-    done,
-    error: plan.error ?? (done ? null : apply.error),
+    error: plan.error ?? apply.error,
     planning: plan.isPending,
     saving: apply.isPending,
     back: () => setReview(undefined),
     save: apply.mutate,
     plan: (request: AiRequest) => {
-      setDone(undefined)
       apply.reset()
       plan.mutate(request)
     },
@@ -115,17 +98,12 @@ export function AiBuilderForm({
   const t = useT()
   const [form, setForm] = useState(() => aiForm(settings, project))
   const set = (patch: Partial<AiForm>) => setForm((f) => ({ ...f, ...patch }))
-  // The key is saved then; what is left needs it only for a project that still has none.
-  const change = useAiChange(() => set({ key: "", useKey: false }), onClose)
-  const { review, done, error, saving } = change
+  const change = useAiChange(onClose)
+  const { review, error, saving } = change
   const request = aiRequest(settings, form)
   const send = () => {
     if (request && !change.planning) change.plan(request)
   }
-  const again =
-    done?.kind === "unknown"
-      ? { label: t("aiBuilder.checkAgain"), run: () => void refreshAiBuilder().then(onClose) }
-      : undefined
   const title = t(formTitle(settings))
 
   return (
@@ -138,16 +116,10 @@ export function AiBuilderForm({
           : undefined
       }
       footer={
-        <ReviewFooter
-          onCancel={onClose}
-          onReview={again?.run ?? send}
-          disabled={!again && (!request || change.planning)}
-          label={again?.label ?? (done ? t("common.retry") : undefined)}
-        />
+        <ReviewFooter onCancel={onClose} onReview={send} disabled={!request || change.planning} />
       }
     >
-      <ReviewForm onReview={again?.run ?? send}>
-        {done ? <Outcome done={done} before={!!settings.agent} /> : null}
+      <ReviewForm onReview={send}>
         {error ? <Problem error={error} what={title} /> : null}
         <Fields settings={settings} form={form} set={set} />
         {/* The footer's button is outside the form, so Enter needs one in it. */}
@@ -181,7 +153,7 @@ function reviewStep({
         <Button
           size="sm"
           loading={saving}
-          disabled={!planReady(plan)}
+          disabled={plan.writes.length === 0}
           onClick={() => onSave(review)}
         >
           {t("projectSettings.save")}
