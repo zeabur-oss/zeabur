@@ -39,7 +39,6 @@ use crate::json::{add, meta_of, replace, test};
 use crate::objects::MiddlewareSpec;
 use crate::owned::{Owned, made_for};
 use crate::plan::{ErrorKind, PlanError, Planner, error, ingress_target, to_json};
-use crate::route_backend::{Feature, backend, unsupported};
 
 const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
 
@@ -247,14 +246,10 @@ impl Planner<'_> {
         enabled: bool,
         cidrs: &[String],
     ) -> Result<(), PlanError> {
-        let writer = backend(route.kind);
-        if !writer.supports(Feature::IpAllow) {
-            return Err(unsupported(
-                Feature::IpAllow,
-                writer,
-                "Gateway API has no filter for client addresses. Limit a domain on an Ingress.",
-            ));
-        }
+        route.kind.needs_ingress(
+            "an address limit",
+            "Gateway API has no filter for client addresses. Limit a domain on an Ingress.",
+        )?;
         let ranges = if enabled {
             checked(cidrs, false)?
         } else {

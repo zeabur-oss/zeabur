@@ -45,7 +45,6 @@ use crate::json::{ReadError, add, meta_of, pointer, remove, replace, test};
 use crate::owned::{Stay, made_for};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
-use crate::route_backend::{Feature, backend, unsupported};
 use crate::rules::{LABEL_SERVICE, free_name, route_name};
 
 pub(crate) const CLUSTER_ISSUER: &str = "cert-manager.io/cluster-issuer";
@@ -377,18 +376,14 @@ impl Planner<'_> {
         source: &CertificateSource,
     ) -> Result<(), PlanError> {
         let hostname = hostname.to_ascii_lowercase();
-        let writer = backend(route.kind);
-        if !writer.supports(Feature::ChosenCertificate) {
-            return Err(unsupported(
-                Feature::ChosenCertificate,
-                writer,
-                &format!(
-                    "the certificate of {} comes from its Gateway's listener, which belongs to \
-                     the cluster. Change it on the Gateway.",
-                    route.name
-                ),
-            ));
-        }
+        route.kind.needs_ingress(
+            "a chosen certificate",
+            &format!(
+                "the certificate of {} comes from its Gateway's listener, which belongs to the \
+                 cluster. Change it on the Gateway.",
+                route.name
+            ),
+        )?;
         let (object, meta, services) = self.route(route)?;
         Self::refuse_managed(&meta, "Ingress", &route.name)?;
         if !rule_hosts(&object)?.contains(&hostname) {
