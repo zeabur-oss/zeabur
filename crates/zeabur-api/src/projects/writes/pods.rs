@@ -14,19 +14,22 @@
 //! resource the Pod asks for (`CheckRequest`, [k8s-quota-admission]), so the refusal is at a
 //! workload that grows, whatever the order of the changes.
 //!
-//! The dry run of one Pod does not know what the plan removes. When the plan removes pods, the sum
-//! decides in place of a quota's refusal, but only when it can answer for every quota of the
-//! project ([`covered`]). Otherwise the refusal of a workload that gets more replicas stands.
+//! The dry run of one Pod does not know what the plan removes. When the plan removes pods and
+//! each amount of the refused Pod is known ([`known`]), the sum decides in place of a quota's
+//! refusal. Otherwise the refusal stands, except for a workload that takes no more than before.
 //!
-//! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node) and quotas
-//! with scopes. When the person may not create Pods, or the quotas cannot be read, nothing is
-//! known and the plan goes on: the rollout shows the reason after apply.
+//! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node), quotas with
+//! scopes and what a webhook adds to a refused Pod. When the person may not create Pods, or the
+//! quotas cannot be read, nothing is known and the plan goes on: the rollout shows the reason after
+//! apply.
 //!
 //! [k8s-pod-defaults]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/v1/defaults.go
 //! [k8s-quota]: https://kubernetes.io/docs/concepts/policy/resource-quotas/
 //! [k8s-limitrange]: https://kubernetes.io/docs/concepts/policy/limit-range/
 //! [k8s-store]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go
 //! [k8s-quota-admission]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/resourcequota/controller.go
+
+use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
 #[expect(
@@ -41,7 +44,7 @@ use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     PersistentVolumeClaim, PersistentVolumeClaimVolumeSource, Pod, PodTemplateSpec, ResourceQuota,
-    ResourceRequirements, Volume,
+    Volume,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ContainerResources, WriteRequest};
@@ -60,18 +63,14 @@ struct Resized<'p> {
     before: u64,
     /// The replicas after it.
     after: u64,
+    /// Pods that run now go.
+    removes: bool,
+    /// It gets more replicas, or each can take more than before.
+    grows: bool,
     /// What starts its new pods; `None` when the plan only removes pods.
     starts: Option<Starts>,
     /// The index of the change that does it, in the request.
     change: Option<usize>,
-}
-
-impl Resized<'_> {
-    /// Whether pods that run now go.
-    fn removes(&self) -> bool {
-        self.after < self.before
-            || (self.before > 0 && self.starts.as_ref().is_some_and(|s| !s.same_resources))
-    }
 }
 
 /// What a workload makes its new pods from.
@@ -79,8 +78,6 @@ struct Starts {
     template: PodTemplateSpec,
     /// A StatefulSet's `volumeClaimTemplates`.
     claims: Vec<PersistentVolumeClaim>,
-    /// Its containers ask for what they asked for before.
-    same_resources: bool,
 }
 
 /// What pods take of a quota together.
@@ -235,22 +232,24 @@ fn resized<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Resized<'p>>
         };
         let had = before.as_ref().map_or(0, |w| w.replicas);
         let has = after.as_ref().map_or(0, |w| w.replicas);
-        let same_resources = resources(before.as_ref()) == resources(after.as_ref());
-        let starts = after
-            .filter(|_| has > had || (has > 0 && !same_resources))
-            .and_then(|w| {
-                Some(Starts {
-                    template: w.template?,
-                    claims: w.claims,
-                    same_resources,
-                })
-            });
+        let (old, new) = (asks(before.as_ref()), asks(after.as_ref()));
+        let other_size = has > 0 && old != new;
+        let larger = |(what, amount)| old.get(what).is_none_or(|old| amount > old);
+        let grows = has > had || new.len() != old.len() || new.iter().any(larger);
+        let starts = after.filter(|_| has > had || other_size).and_then(|w| {
+            Some(Starts {
+                template: w.template?,
+                claims: w.claims,
+            })
+        });
         if starts.is_some() || has < had {
             resized.push(Resized {
                 object,
                 index,
                 before: had,
                 after: has,
+                removes: has < had || (had > 0 && other_size),
+                grows,
                 starts,
                 change: object.change.or_else(|| resized_by(request, object)),
             });
@@ -259,19 +258,31 @@ fn resized<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Resized<'p>>
     Ok(resized)
 }
 
-/// What each container of `workload` asks for, and its pods as a whole.
-fn resources(workload: Option<&Workload>) -> Vec<Option<&ResourceRequirements>> {
-    workload
-        .and_then(|w| w.template.as_ref()?.spec.as_ref())
-        .into_iter()
-        .flat_map(|spec| {
-            spec.containers
-                .iter()
-                .chain(spec.init_containers.iter().flatten())
-                .map(|c| c.resources.as_ref())
-                .chain([spec.resources.as_ref()])
-        })
-        .collect()
+/// Each amount that a pod of `workload` states, by its container. A container and the
+/// `RuntimeClass` have an entry of their own, because a `LimitRange` and the class can add to them.
+fn asks(workload: Option<&Workload>) -> BTreeMap<String, Option<u64>> {
+    let mut asks = BTreeMap::new();
+    let Some(spec) = workload.and_then(|w| w.template.as_ref()?.spec.as_ref()) else {
+        return asks;
+    };
+    let regular = spec.containers.iter().map(|c| (c, "container"));
+    let init = spec.init_containers.iter().flatten();
+    let init = init.map(|c| (c, c.restart_policy.as_deref().unwrap_or("init")));
+    let containers = regular
+        .chain(init)
+        .map(|(c, kind)| (format!("{kind} {}", c.name), c.resources.as_ref()));
+    let class = format!("class {:?}", spec.runtime_class_name);
+    for (of, stated) in containers.chain([(class, spec.resources.as_ref())]) {
+        let requests = stated.and_then(|r| r.requests.as_ref());
+        let limits = stated.and_then(|r| r.limits.as_ref());
+        for (list, amounts) in [("requests", requests), ("limits", limits)] {
+            for (name, amount) in amounts.into_iter().flatten() {
+                asks.insert(format!("{of} {list} {name}"), quantity(name, &amount.0));
+            }
+        }
+        asks.insert(of, None);
+    }
+    asks
 }
 
 /// The change of `request` that scales `object` or changes its requests or limits.
@@ -306,8 +317,7 @@ pub(super) async fn dry_run(
     } else {
         running(cluster, project).await
     };
-    let mut judged = resized.iter().any(Resized::removes);
-    let mut refusal = None;
+    let removes = resized.iter().any(|w| w.removes);
     let mut steps = Vec::new();
     for workload in &resized {
         let pods: Option<Vec<Need>> = running.as_ref().map(|pods| {
@@ -333,14 +343,12 @@ pub(super) async fn dry_run(
                 need
             }
             Tried::NoRoom { problem, sent } => {
-                if workload.after > workload.before {
-                    refusal = refusal.or(Some(problem));
+                match known(starts, *sent, &quotas).filter(|_| removes) {
+                    Some(need) => need,
+                    None if workload.grows => return Err(ApiError::from(*problem)),
+                    // It takes no more than before. What it gives back is not known.
+                    None => continue,
                 }
-                let Some(need) = covered(*sent, &quotas) else {
-                    judged = false;
-                    continue;
-                };
-                need
             }
         };
         steps.push(Step {
@@ -348,9 +356,6 @@ pub(super) async fn dry_run(
             now: pods.map_or_else(|| one.times(workload.before), |pods| pods.into_iter().sum()),
             after: one.times(workload.after),
         });
-    }
-    if let Some(problem) = refusal.filter(|_| !judged) {
-        return Err(ApiError::from(*problem));
     }
     (0..steps.len())
         .find_map(|at| {
@@ -567,20 +572,25 @@ fn over(
     Some(problem)
 }
 
-/// What `sent`, a Pod that a quota refused, takes. `None` when the sum cannot answer for each of
-/// `quotas`: one counts only some pods, or [`answers_for`] is false for a resource.
-fn covered(mut sent: ClusterPod, quotas: &[ResourceQuota]) -> Option<Need> {
+/// What `sent`, a Pod that a quota refused, takes. `None` when an amount is not known: its
+/// `RuntimeClass` can add an overhead, one of `quotas` counts only some pods, or [`answers_for`] is
+/// false for a resource.
+fn known(starts: &Starts, mut sent: ClusterPod, quotas: &[ResourceQuota]) -> Option<Need> {
+    let spec = starts.template.spec.as_ref();
+    if spec.is_some_and(|s| s.runtime_class_name.is_some()) {
+        return None;
+    }
     // As `SetDefaults_Pod` does [k8s-pod-defaults].
     for container in sent.containers.iter_mut().chain(&mut sent.init_containers) {
         let stated = std::mem::replace(&mut container.requests, container.limits.clone());
         container.requests.extend(stated);
     }
-    let known = |quota: &ResourceQuota| {
+    let answers = |quota: &ResourceQuota| {
         let hard = quota.status.as_ref().and_then(|s| s.hard.as_ref());
         !is_scoped(quota) && hard.is_some_and(|hard| hard.keys().all(|r| answers_for(&sent, r)))
     };
     // A quota refused the Pod, so without one they were not read.
-    (!quotas.is_empty() && quotas.iter().all(known)).then(|| Need::of(&sent))
+    (!quotas.is_empty() && quotas.iter().all(answers)).then(|| Need::of(&sent))
 }
 
 /// What a quota counts by a name of its own, without CPU and memory.
@@ -680,7 +690,6 @@ mod tests {
                 }),
             },
             claims: Vec::new(),
-            same_resources: true,
         };
         pod("web", &starts, "web-dry-run-", plan)
             .spec?
@@ -732,7 +741,6 @@ mod tests {
                 },
                 ..PersistentVolumeClaim::default()
             }],
-            same_resources: true,
         };
         let pod = pod("db", &starts, "db-dry-run-", &plan);
         assert_eq!(pod.metadata.generate_name.as_deref(), Some("db-dry-run-"));

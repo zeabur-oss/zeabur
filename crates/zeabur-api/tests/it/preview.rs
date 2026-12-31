@@ -313,13 +313,57 @@ mod tests {
 
     /// The replicas stay, so the full quota does not stop a smaller reservation.
     #[tokio::test]
-    async fn a_smaller_request_is_allowed_beside_an_amount_that_is_left_out() {
+    async fn a_smaller_request_is_allowed_beside_an_amount_that_is_not_known() {
         let cluster = defaulted(&json!({"requests": {"memory": "128Mi"}}), 1);
-        preview(
-            &cluster,
-            json!([requests("web", &json!({"memory": "64Mi"}))]),
-        )
-        .await;
+        let smaller = json!([requests("web", &json!({"memory": "64Mi"}))]);
+        preview(&cluster, smaller).await;
+
+        let cluster = defaulted(&json!({"requests": {"cpu": "200m"}}), 1);
+        with_runtime_class(&cluster);
+        preview(&cluster, json!([asks("web", "100m")])).await;
+    }
+
+    /// The memory of the new pod comes from the `LimitRange`, and its CPU is more than before or
+    /// was not stated.
+    #[tokio::test]
+    async fn a_refusal_stands_for_a_larger_request_beside_an_amount_that_is_left_out() {
+        for (before, cpu) in [
+            (json!({"requests": {"cpu": "200m"}}), "300m"),
+            (json!({}), "300m"),
+        ] {
+            let cluster = defaulted(&before, 1);
+            cluster.update(|s| {
+                let mut memory = read_quota(&json!([]), "requests.memory", "1Gi");
+                memory.metadata.name = Some("memory".to_owned());
+                s.resource_quotas.get_mut("shop").unwrap().push(memory);
+            });
+            let problem = refused(&cluster, json!([asks("web", cpu)])).await;
+            assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
+            assert_eq!(problem["at"]["change"], 0, "{problem}");
+        }
+    }
+
+    fn with_runtime_class(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            for workload in &mut s.objects.get_mut("shop").unwrap().deployments {
+                let template = &mut workload.spec.as_mut().unwrap().template;
+                template.spec.as_mut().unwrap().runtime_class_name = Some("gvisor".to_owned());
+            }
+        });
+    }
+
+    /// The four pods of 200m fill the quota of 800m, and the `RuntimeClass` can add an overhead to
+    /// each.
+    #[tokio::test]
+    async fn a_refusal_stands_for_a_pod_with_a_runtime_class() {
+        let changes = json!([scaled("web", 0), scaled("api", 4)]);
+        let cluster = full();
+        refuses_pod(&cluster, "api", 403, "Forbidden", NO_ROOM);
+        preview(&cluster, changes.clone()).await;
+        with_runtime_class(&cluster);
+        let problem = refused(&cluster, changes).await;
+        assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
+        assert_eq!(problem["at"]["change"], 1, "{problem}");
     }
 
     /// kube-apiserver names one full quota. The plan makes room in that one, but nothing tells
