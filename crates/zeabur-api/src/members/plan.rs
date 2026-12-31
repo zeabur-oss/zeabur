@@ -22,7 +22,7 @@ use zeabur_identity_api::user::User;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
+use zeabur_kube::{Cluster, DynamicObject, ResourceRef, WriteBody, WriteRequest};
 use zeabur_plan::json::test;
 use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, RoleBinding};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
@@ -986,19 +986,15 @@ fn tests_only(write: &ClusterWrite) -> bool {
         if operations.iter().all(is_test))
 }
 
-/// `writes` without the deletions of objects already gone. A deletion of an invitation or
-/// role binding is refused when the object, read now as the person, belongs to another than
-/// `holder`.
-///
-/// A change of role replaces a project binding by one of another name. Where one is gone, the
-/// holder's bindings there now go instead, except the one `change` wants [`replacements`].
+/// `writes` without the deletions of objects already gone. A deletion of an invitation or project
+/// binding is refused when the object, read now as the person, belongs to someone else than
+/// `change` is about.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 async fn present(
-    state: &AppState,
     cluster: &dyn Cluster,
     change: &MemberChange,
     writes: Vec<ClusterWrite>,
@@ -1006,8 +1002,6 @@ async fn present(
     let username = username_of(change);
     let holder = holder_of(change);
     let mut kept = Vec::new();
-    let mut gone = BTreeSet::new();
-    let mut gone_at = 0;
     for (index, write) in writes.into_iter().enumerate() {
         if !matches!(write.write, Write::Delete { .. }) {
             kept.push(write);
@@ -1020,35 +1014,11 @@ async fn present(
             .unwrap_or(("", target.api_version.as_str()));
         let resource = ResourceRef::new(target.group(), version, &target.plural, &target.kind);
         let namespace = (!target.namespace.is_empty()).then_some(target.namespace.as_str());
-        let found = match cluster.get_object(&resource, namespace, &target.name).await {
-            Ok(found) => found,
-            Err(error) if error.code() == Some(404) => None,
-            Err(error) => {
-                return Err(read_problem(
-                    error,
-                    &format!("{} {}", target.kind, target.name),
-                    Denied::new(
-                        "get",
-                        target.group(),
-                        &target.plural,
-                        namespace,
-                        Some(&target.name),
-                    ),
-                ));
-            }
-        };
+        let found = get::<DynamicObject>(cluster, &resource, namespace, &target.name).await?;
+        let Some(found) = found else { continue };
         let project_binding = holder.as_ref().is_some_and(|holder| {
             target.is(RBAC_GROUP, "rolebindings") && target.name != holder.registry_binding_name()
         });
-        let Some(found) = found else {
-            if project_binding {
-                if gone.is_empty() {
-                    gone_at = kept.len();
-                }
-                gone.insert(target.namespace.clone());
-            }
-            continue;
-        };
         let another = (target.is(super::GROUP, "invitations")
             && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username))
             || (project_binding && Holder::of(&found.metadata) != holder);
@@ -1064,69 +1034,67 @@ async fn present(
         }
         kept.push(write);
     }
-    if !gone.is_empty() {
-        let mut more = replacements(state, cluster, change, &gone).await?;
-        more.retain(|write| !kept.iter().any(|planned| planned.target == write.target));
-        kept.splice(gone_at..gone_at, more);
-    }
     Ok(kept)
 }
 
-/// The deletions that leave the holder of `change` only the role it wants in `projects`, and in the
-/// build registry's namespace no binding that no role needs.
-async fn replacements(
-    state: &AppState,
+/// Sends `writes`. The account that `change` removes goes last, and only once it has no role in a
+/// project: a role that someone gave since the review stays, and so does the account, so that
+/// Members still shows both.
+async fn carry_out(
     cluster: &dyn Cluster,
     change: &MemberChange,
-    projects: &BTreeSet<String>,
-) -> Result<Vec<ClusterWrite>, ApiError> {
-    let wanted = wanted_by(change);
-    let Some(holder) = holder_of(change) else {
-        return Ok(Vec::new());
-    };
-    let registry = registry_namespace(cluster, state.settings.builds.registry.as_deref()).await?;
-    let registry = registry_of(cluster, &holder, registry.as_deref()).await?;
-    let (here, elsewhere): (Vec<Binding>, Vec<Binding>) = access::bindings_for(cluster, &holder)
-        .await?
-        .into_iter()
-        .partition(|binding| projects.contains(&binding.project));
-    let reaches = access::reaches_registry(&wanted)
-        || access::reaches_registry(&access::grants_of(&elsewhere, &holder));
-    let mut computed = Computed::default();
-    computed.steps(
-        &holder,
-        access::steps(&holder, &here, &wanted),
-        reaches,
-        registry.as_ref(),
+    writes: &[ClusterWrite],
+) -> Result<Vec<AppliedObject>, ApiError> {
+    let removed = matches!(
+        change,
+        MemberChange::Remove { .. } | MemberChange::DeleteToken { .. }
     );
-    computed
-        .writes
-        .retain(|write| matches!(write.write, Write::Delete { .. }));
-    Ok(computed.writes)
+    let Some(holder) = holder_of(change).filter(|_| removed) else {
+        return Ok(zeabur_apply::run(cluster, &zeabur_apply::steps(writes)).await?);
+    };
+    let bindings = writes
+        .iter()
+        .take_while(|w| w.target.group() == RBAC_GROUP)
+        .count();
+    let (bindings, account) = writes.split_at(bindings);
+    let mut applied = zeabur_apply::run(cluster, &zeabur_apply::steps(bindings)).await?;
+    if let Err(error) = holds_no_role(cluster, &holder).await {
+        return Err(crate::writes::after(error, applied));
+    }
+    match zeabur_apply::run(cluster, &zeabur_apply::steps(account)).await {
+        Ok(made) => applied.extend(made),
+        Err(mut problem) => {
+            if let Some(failed) = &mut problem.failed {
+                failed.step += applied.len();
+            }
+            applied.append(&mut problem.applied);
+            return Err(crate::writes::after(problem.into(), applied));
+        }
+    }
+    Ok(applied)
 }
 
-/// The project roles `change` asks for.
-fn wanted_by(change: &MemberChange) -> Vec<ProjectGrant> {
-    match change {
-        MemberChange::Invite { projects, .. }
-        | MemberChange::Access { projects, .. }
-        | MemberChange::CreateToken { projects, .. }
-        | MemberChange::TokenAccess { projects, .. } => projects.clone(),
-        MemberChange::Project { project, role, .. } => role
-            .map(|role| ProjectGrant {
-                project: project.clone(),
-                role,
-            })
-            .into_iter()
-            .collect(),
-        MemberChange::Remove { .. }
-        | MemberChange::RenewToken { .. }
-        | MemberChange::DeleteToken { .. }
-        | MemberChange::ConnectApp { .. }
-        | MemberChange::EditApp { .. }
-        | MemberChange::ReplaceAppSecret { .. }
-        | MemberChange::DisconnectApp { .. } => Vec::new(),
+/// Refuses while `holder` has a role in a project.
+async fn holds_no_role(cluster: &dyn Cluster, holder: &Holder) -> Result<(), ApiError> {
+    let left = access::bindings_for(cluster, holder).await?;
+    if left.is_empty() {
+        return Ok(());
     }
+    let projects: BTreeSet<_> = left.iter().map(|b| b.project.as_str()).collect();
+    let projects = projects.into_iter().collect::<Vec<_>>().join(", ");
+    let (Holder::Member(name) | Holder::Token(name)) = holder;
+    let mut problem = Problem::new(
+        Kind::Conflict,
+        format!("{name} got a role in {projects} after the review, so the account is not removed."),
+    );
+    problem.summary = Message::new("members.newRole")
+        .with("name", name)
+        .with("projects", projects);
+    problem.fix_for_occasion(
+        "Review the change again, then apply it.",
+        Message::new("members.newRole.fix"),
+    );
+    Err(ApiError::from(problem))
 }
 
 /// Carries out a member plan: checks each write is one this change makes, sends them, then issues
@@ -1177,11 +1145,11 @@ pub(crate) async fn apply(
         | MemberChange::DisconnectApp { .. } => {}
     }
     let app = apps::fill(&change, &mut writes)?;
-    let writes = present(&state, cluster, &change, writes).await?;
+    let writes = present(cluster, &change, writes).await?;
     zeabur_apply::to_end(async move {
         let cluster = shared.as_ref();
         let namespace = state.settings.identity.namespace.as_str();
-        let applied = zeabur_apply::run(cluster, &zeabur_apply::steps(&writes)).await?;
+        let applied = carry_out(cluster, &change, &writes).await?;
         let invitation = writes.iter().rfind(|w| {
             w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
         });

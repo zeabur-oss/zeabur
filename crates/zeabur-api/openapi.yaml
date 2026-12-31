@@ -461,7 +461,9 @@ paths:
     post:
       tags:
       - cluster
-      summary: Create only the reviewed bindings that still match the cluster.
+      summary: >-
+        Create the reviewed bindings, each the grant of a project to the Builder
+        installed now.
       operationId: applyBuildPermissions
       requestBody:
         content:

@@ -6173,6 +6173,9 @@ export const en = {
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
   "sentence.members.notAllRead": (p: P) =>
     `Couldn't read everything ${p.name} can sign in with, so nothing was removed`,
+  "sentence.members.newRole": (p: P) =>
+    `${p.name} isn't removed yet: someone gave them access to ${p.projects} after your review`,
+  "sentence.members.newRole.fix": () => "Confirm again to remove that access too.",
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",

@@ -205,7 +205,7 @@ fn row(
     }
 }
 
-fn is_project(namespace: &Namespace) -> bool {
+pub(super) fn is_project(namespace: &Namespace) -> bool {
     let labels = namespace.metadata.labels.as_ref();
     labels.is_some_and(|l| l.contains_key(LABEL_PROJECT))
 }
