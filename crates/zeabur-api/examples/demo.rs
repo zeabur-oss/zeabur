@@ -958,7 +958,7 @@ fn outside_keys() -> Vec<DynamicObject> {
 
 use zeabur_api::cluster::ai_builder::LABEL as AI_LABEL;
 
-const AI_SECRET: &str = "zeabur-ai-builder-0123456789abcdef0123456789abcdef";
+const AI_SECRET: &str = "zeabur-ai-builder-7e20c18a8d41e6126ef324d9315f3754";
 
 fn has_ai() -> bool {
     std::env::var("ZEABUR_DEMO_AI").as_deref() != Ok("none")
@@ -5696,7 +5696,7 @@ async fn main() -> std::io::Result<()> {
         s3_destinations(s);
         if let Some(blog) = s.objects.get_mut("blog").filter(|_blog| has_ai()) {
             blog.secrets.push(SecretSummary {
-                secret: from(json!({"metadata":{"name":AI_SECRET,"namespace":"blog","resourceVersion":"1","labels":{AI_LABEL:"true"}},"immutable":true,"type":"Opaque"})),
+                secret: from(json!({"metadata":{"name":AI_SECRET,"namespace":"blog","resourceVersion":"1","labels":{AI_LABEL:"true"}},"type":"Opaque"})),
                 key_count: 1,
             });
         }

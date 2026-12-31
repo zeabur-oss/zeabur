@@ -491,7 +491,7 @@ fn builder_too_old(BuilderUpdate { needed }: &BuilderUpdate) -> ApiError {
     ApiError::from(refused)
 }
 
-fn project_gone(project: &str) -> ApiError {
+pub(super) fn project_gone(project: &str) -> ApiError {
     let mut refused = Problem::new(
         Kind::Invalid,
         format!("There is no project {project}, or it is being deleted."),

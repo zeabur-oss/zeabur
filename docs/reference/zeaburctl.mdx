@@ -244,11 +244,10 @@ You need permission to change AI builder settings for every project.
 
 `set` and `remove` only show the changes. To save them, run the same command with `--apply`. It checks the cluster again, prints the changes and applies them right away.
 
-- The AI builder uses the new key only after every listed project has it. If saving stops before that, the previous settings stay in use. Run `get`, fix the problem or leave that project out, then try again.
+- If saving stops partway, the command says what it had already saved. Fix the problem, or leave that project out, then run the command again to finish. When you replace only the key, the projects saved before the stop already use the new one.
 - An AI build that starts while you replace the key may fail. If it does, build again.
-- If a key can't be deleted, the command lists the project and key name and exits with code `2`.
-- If the settings were saved but the result names a project with an unused key, or one that is still on, run `set --apply` again without `--key-file`. You need the key again when you add a project, change the provider or address, or a project has no key.
-- `remove` lists the services that can't build afterward and the projects it couldn't fully check. Zeabur OSS deletes the projects' keys only after the AI builder is gone. If keys remain, run `remove --apply` again.
+- You need the key again when you add a project, change the provider or address, or a project has no key. Otherwise, run `set` without `--key-file`.
+- `remove` lists the services that can't build afterward and the projects it couldn't fully check. It removes the AI builder first, then the projects' keys. If keys remain, run `remove --apply` again.
 
 ### Take over settings kept by Helm
 

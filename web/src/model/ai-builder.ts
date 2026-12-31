@@ -1,5 +1,4 @@
-// The form of the cluster's AI builder: which changes need the key again, the request it sends,
-// and what an apply left undone.
+// The form of the cluster's AI builder: which changes need the key again, the request it sends.
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 
@@ -150,43 +149,4 @@ export function refusedKeys({ projects }: AiSettings) {
   return refused.length > 0
     ? { projects: refused.map((p) => p.project), at: at[at.length - 1] }
     : undefined
-}
-
-export interface Undone {
-  project: string
-  issue?: Schemas.AiIssue
-  leftoverKeys: string[]
-  unusedKey: boolean
-  /** It can or cannot use AI, against what was asked. */
-  still?: "on" | "off"
-}
-
-/** What an apply did: everything, everything with something left to clean up or check, nothing, or
- * nobody can tell. */
-export interface Outcome {
-  kind: "done" | "unconfirmed" | "failed" | "unknown"
-  issue?: Schemas.AiIssue
-  undone: Undone[]
-}
-
-export function aiOutcome(
-  request: Schemas.AiBuilderRequest,
-  { builderProblem, projects }: Schemas.AiBuilderApplied,
-): Outcome {
-  const issue = builderProblem ?? undefined
-  const wanted = (project: string) => request.op === "set" && request.projects.includes(project)
-  const undone = projects
-    .map((p): Undone => {
-      const on = p.state === "on"
-      return {
-        project: p.project,
-        issue: p.problem ?? undefined,
-        leftoverKeys: p.leftoverKeys,
-        unusedKey: p.unusedKey && p.leftoverKeys.length === 0,
-        still: !issue && !p.problem && on !== wanted(p.project) ? (on ? "on" : "off") : undefined,
-      }
-    })
-    .filter((p) => p.issue || p.unusedKey || p.still || p.leftoverKeys.length > 0)
-  if (issue) return { kind: issue === "unknown" ? "unknown" : "failed", issue, undone }
-  return { kind: undone.length > 0 ? "unconfirmed" : "done", undone }
 }

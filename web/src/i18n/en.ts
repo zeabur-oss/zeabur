@@ -5821,27 +5821,6 @@ export const en = {
   "aiBuilder.plan.disable": (projects: string) =>
     `${projects} can no longer use AI, and the key there is deleted. Dockerfiles already written stay in use.`,
   "aiBuilder.plan.cleanUp": (projects: string) => `Unused keys in ${projects} are deleted.`,
-  "aiBuilder.staging": "Couldn't save the key in every checked project.",
-  "aiBuilder.before": "The settings from before stay in use.",
-  "aiBuilder.keysKept": "The keys in the projects were kept.",
-  "aiBuilder.inProject": (project: string, what: string) => `${project}: ${what}`,
-  "aiBuilder.unconfirmed": "Couldn't confirm all the changes. Check the projects below.",
-  "aiBuilder.leftover": (secret: string) => `Couldn't delete ${secret}.`,
-  "aiBuilder.unusedKey": "Still has an unused key.",
-  "aiBuilder.stillOff": "Can't use AI yet.",
-  "aiBuilder.stillOn": "Can still use AI.",
-  "aiBuilder.checkAgain": "Check again",
-  "aiBuilder.issue.cantRead":
-    "Can't check whether this project has the key or service account the builder needs.",
-  "aiBuilder.issue.forbidden": "You don't have permission to make this change.",
-  "aiBuilder.issue.changed": "The settings changed. Review them again.",
-  "aiBuilder.issue.invalidSettings":
-    "Zeabur Builder refused these settings. Check them, and update Zeabur Builder if it's older than 0.4.",
-  "aiBuilder.issue.removing": "The AI settings are being removed. Try again later.",
-  "aiBuilder.issue.removalPending":
-    "The AI settings are still there. Try removing them again later.",
-  "aiBuilder.issue.writeFailed": "Couldn't save this change. Try again.",
-  "aiBuilder.issue.unknown": "Can't tell whether the change was saved. Check again.",
   "aiBuilder.remove.services": (n: number) =>
     `${plural(n, "service built", "services built")} with AI can't be updated until you choose another build method or set up AI again.`,
   "aiBuilder.remove.noServices": "No service is built with AI.",
