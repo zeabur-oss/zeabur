@@ -35,6 +35,9 @@ mod creations;
 #[path = "kubernetes/databases.rs"]
 mod databases;
 #[cfg(test)]
+#[path = "kubernetes/deletions.rs"]
+mod deletions;
+#[cfg(test)]
 #[path = "kubernetes/files.rs"]
 mod files;
 #[cfg(test)]
@@ -1191,9 +1194,10 @@ mod tests {
     }
 
     /// Deletions as the person: a ready-made NetworkPolicy created and then undone at the
-    /// `resourceVersion` its creation returned is gone; a deletion planned before someone else
-    /// changed the object is refused with `409` by its precondition; a deletion the person's role
-    /// does not allow is refused by the plan's dry run, naming the `delete`, and deletes nothing.
+    /// `resourceVersion` its creation returned is gone; such an undo planned before someone
+    /// else changed the object is refused with `409` by its precondition; a deletion the person's
+    /// role does not allow is refused by the plan's dry run, naming the `delete`, and deletes
+    /// nothing.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     async fn deletions_keep_to_their_preconditions_and_the_persons_rights() {
@@ -1236,11 +1240,12 @@ mod tests {
                 .is_none()
         );
 
-        // A deletion planned, then the object changed by someone else: refused, kept.
+        // An undo planned, then the object changed by someone else: refused, kept.
         let (status, applied) =
             plan_and_apply(&app, &ns, json!([{"op": "create", "object": preset}])).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        let undo = json!([{"op": "delete", "resource": resource, "name": "zeabur-isolate-web"}]);
+        let undo = json!([{"op": "delete", "resource": resource, "name": "zeabur-isolate-web",
+            "resourceVersion": applied["applied"][0]["resourceVersion"]}]);
         let plan_uri = format!("/api/v1/projects/{ns}/plan");
         let apply_uri = format!("/api/v1/projects/{ns}/apply");
         let (status, plan) = post(&app, &plan_uri, &json!({"changes": undo})).await;

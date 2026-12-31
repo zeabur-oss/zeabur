@@ -7648,8 +7648,8 @@ paths:
       tags:
       - pods
       summary: |-
-        Deletes a tools pod of the person's, as long as it is the one they read (`uid` and
-        `resourceVersion` preconditions); its terminals end with it.
+        Deletes a tools pod of the person's, as long as it is the one they read (`uid`
+        precondition); its terminals end with it.
       operationId: deleteToolsPod
       parameters:
       - name: project
@@ -12400,7 +12400,7 @@ components:
             - "null"
             description: |-
               The `resourceVersion` the object must still have, such as the one an apply returned
-              for an object it just created; when left out, the version the plan reads.
+              for an object it just created; when left out, any version of the object is deleted.
           uid:
             type:
             - string
@@ -13222,62 +13222,40 @@ components:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
     ClusterDisk:
-      type: object
-      description: One disk.
-      required:
-      - namespace
-      - project
-      - usedBy
-      - claims
-      - storage
-      - usage
-      properties:
-        claims:
-          type: array
-          items:
+      allOf:
+      - $ref: "#/components/schemas/Disk"
+        description: The disk and what uses it.
+      - type: object
+        required:
+        - namespace
+        - project
+        - storage
+        - usage
+        properties:
+          namespace:
             type: string
-          description: "The names of its claims: one, or one for each replica of a StatefulSet."
-        namespace:
-          type: string
-          description: Its namespace.
-        node:
-          type:
-          - string
-          - "null"
-          description: A node one of the replicas that share it runs on.
-        project:
-          type: boolean
-          description: Its namespace is a project. Without `list` on namespaces, each one may be.
-        size:
-          type:
-          - string
-          - "null"
-          description: Its size, a Kubernetes quantity.
-        storage:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClaimStorage"
-          description: Where the data of each claim that exists is.
-        storageClass:
-          type:
-          - string
-          - "null"
-          description: The class it asks for; absent for the default.
-        title:
-          type:
-          - string
-          - "null"
-          description: |-
-            The project or namespace as people know it; absent for one that holds cluster components:
-            Kubernetes' own and the ones Zeabur's catalogue installs into.
-        usage:
-          type: array
-          items:
-            $ref: "#/components/schemas/VolumeUsage"
-          description: How full each claim is that the metrics store has values for.
-        usedBy:
-          $ref: "#/components/schemas/DiskUse"
-          description: What uses it.
+            description: Its namespace.
+          project:
+            type: boolean
+            description: Its namespace is a project. Without `list` on namespaces, each one may be.
+          storage:
+            type: array
+            items:
+              $ref: "#/components/schemas/ClaimStorage"
+            description: Where the data of each claim that exists is.
+          title:
+            type:
+            - string
+            - "null"
+            description: |-
+              The project or namespace as people know it; absent for one that holds cluster components:
+              Kubernetes' own and the ones Zeabur's catalogue installs into.
+          usage:
+            type: array
+            items:
+              $ref: "#/components/schemas/VolumeUsage"
+            description: How full each claim is that the metrics store has values for.
+      description: One disk.
     ClusterDisks:
       type: object
       description: The disks of the cluster.
@@ -16752,6 +16730,42 @@ components:
       enum:
       - fail
       - warn
+    Disk:
+      type: object
+      description: A disk, and what uses it.
+      required:
+      - key
+      - usedBy
+      - claims
+      properties:
+        claims:
+          type: array
+          items:
+            type: string
+          description: |-
+            The names of its claims: one, or one for each replica that a StatefulSet has had. A claim
+            that a service names is among them before it exists.
+        key:
+          type: string
+          description: Names it among the disks of its namespace.
+        node:
+          type:
+          - string
+          - "null"
+          description: A node one of the replicas that share it runs on.
+        size:
+          type:
+          - string
+          - "null"
+          description: Its size, a Kubernetes quantity.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: The class it asks for; absent for the default.
+        usedBy:
+          $ref: "#/components/schemas/DiskUse"
+          description: What uses it.
     DiskUsage:
       type: object
       description: A filesystem's size and use.
@@ -16783,12 +16797,16 @@ components:
         description: Services of a project.
         required:
         - users
+        - container
         - mountPath
         - type
         properties:
+          container:
+            type: string
+            description: The container of the first of them that mounts it.
           mountPath:
             type: string
-            description: The folder the first of them keeps on it.
+            description: The folder that container keeps on it.
           type:
             type: string
             enum:
@@ -16828,6 +16846,11 @@ components:
         required:
         - type
         properties:
+          removable:
+            type: boolean
+            description: |-
+              No Pod mounts it and no object owns or names it, so it can be deleted. Said only in a
+              project's document, and only when everything that could use it was read.
           type:
             type: string
             enum:
@@ -25578,8 +25601,8 @@ components:
             - string
             - "null"
             description: |-
-              The object's `metadata.resourceVersion`; absent for an object whose status changes
-              all the time, such as a Node.
+              The object's `metadata.resourceVersion`, for an object that goes because of what it
+              holds. Each status update makes a new one.
           type:
             type: string
             enum:
@@ -27506,11 +27529,19 @@ components:
       - type: object
         required:
         - databases
+        - disks
         - objectStorage
         properties:
           databases:
             $ref: "#/components/schemas/DatabaseList"
             description: The databases that operators run.
+          disks:
+            type: array
+            items:
+              $ref: "#/components/schemas/Disk"
+            description: |-
+              Each disk and what uses it. `errors` names the claims when they could not be listed: only
+              the ones that services name are here then.
           objectStorage:
             $ref: "#/components/schemas/ProjectObjectStorage"
             description: The object stores that an operator runs.

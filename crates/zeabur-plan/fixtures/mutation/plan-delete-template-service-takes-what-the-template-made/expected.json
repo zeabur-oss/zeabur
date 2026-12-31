@@ -13,8 +13,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "d-webui",
-        "resourceVersion": "7"
+        "uid": "d-webui"
       }
     },
     {
@@ -24,8 +23,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "i-webui",
-        "resourceVersion": "10"
+        "uid": "i-webui"
       }
     },
     {
@@ -35,8 +33,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "s-webui",
-        "resourceVersion": "9"
+        "uid": "s-webui"
       }
     }
   ],

@@ -13,8 +13,7 @@
       },
       "write": {
         "type": "delete",
-        "uid": "d-web",
-        "resourceVersion": "20"
+        "uid": "d-web"
       }
     }
   ],

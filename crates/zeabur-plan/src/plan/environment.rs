@@ -23,6 +23,10 @@ impl Planner<'_> {
         let target = self.container(found, reference, container)?;
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let name = target.name;
+        self.patch(
+            index,
+            vec![test(&format!("{container_pointer}/name"), json!(name))],
+        )?;
         for edit in edits {
             let current_env = match self.objects.get(index) {
                 Some(w) => read_at::<Vec<EnvVar>>(&w.current, &format!("{container_pointer}/env"))?,

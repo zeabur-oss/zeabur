@@ -11,6 +11,11 @@
           },
           {
             "op": "test",
+            "path": "/spec/template/spec/containers/0/name",
+            "value": "app"
+          },
+          {
+            "op": "test",
             "path": "/spec/template/spec/containers/0/env/0/name",
             "value": "LOG_LEVEL"
           },

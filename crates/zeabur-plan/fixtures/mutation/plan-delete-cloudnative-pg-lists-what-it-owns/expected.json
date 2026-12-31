@@ -1,6 +1,6 @@
 {
   "objects": [
-    {"target": {"kind": "Cluster", "name": "pg"}, "write": {"type": "delete", "uid": "c-pg", "resourceVersion": "10"}}
+    {"target": {"kind": "Cluster", "name": "pg"}, "write": {"type": "delete", "uid": "c-pg"}}
   ],
   "warnings": [
     {

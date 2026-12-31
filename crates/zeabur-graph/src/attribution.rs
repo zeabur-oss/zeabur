@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::api::apps::v1::StatefulSet;
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PodSpec, PodTemplateSpec, Secret, Service as KubeService,
@@ -86,9 +85,7 @@ pub(crate) fn relations_of(
         if let Some(template) = workload.pod_template() {
             pod_template_relations(workload, template, &mut out);
         }
-        if let Workload::StatefulSet(set) = workload {
-            claim_template_relations(&claims, workload, set, &mut out);
-        }
+        claim_template_relations(&claims, workload, &mut out);
     }
     let selected_from = out.len();
     let labels = LabelIndex::new(all);
@@ -350,19 +347,10 @@ fn volume_references(
 
 /// The PVCs a StatefulSet's claim templates created, matched by their name
 /// `<template>-<set>-<ordinal>`.
-fn claim_template_relations(
-    claims: &[&str],
-    workload: Workload<'_>,
-    set: &StatefulSet,
-    out: &mut Vec<Relation>,
-) {
+fn claim_template_relations(claims: &[&str], workload: Workload<'_>, out: &mut Vec<Relation>) {
     let owner = workload.reference();
     let set_name = workload.name();
-    let templates = set
-        .spec
-        .iter()
-        .flat_map(|spec| spec.volume_claim_templates.iter().flatten());
-    for template in templates {
+    for template in workload.claim_templates() {
         let template_name = name_of(&template.metadata);
         let prefix = format!("{template_name}-{set_name}-");
         let first = claims.partition_point(|claim| *claim < prefix.as_str());

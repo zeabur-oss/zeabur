@@ -1,10 +1,9 @@
 //! The planner for deleting a project: its Namespace and everything in it, as
 //! `kubectl delete namespace <name>` does.
 //!
-//! - **The write.** One `DELETE` of the Namespace, with preconditions on its `uid` and
-//!   `resourceVersion` (the `delete` module). The namespace controller then deletes every object in
-//!   the namespace, also one added after the plan, and removes the Namespace last [k8s-ns-delete].
-//!   One write cannot stop halfway.
+//! - **The write.** One `DELETE` of the Namespace, with a precondition on its `uid` (the `delete`
+//!   module). The namespace controller then deletes every object in the namespace, also one added
+//!   after the plan, and removes the Namespace last [k8s-ns-delete]. One write cannot stop halfway.
 //! - **Why databases do not go first.** An operator removes the finalizers of its database objects
 //!   while the Namespace is `Terminating`. An operator that does not run leaves them, whatever goes
 //!   first; the interface then lists the objects that hold the Namespace [k8s-finalizers].

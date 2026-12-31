@@ -534,7 +534,7 @@ pub enum Change {
         /// Its name.
         name: String,
         /// The `resourceVersion` the object must still have, such as the one an apply returned
-        /// for an object it just created; when left out, the version the plan reads.
+        /// for an object it just created; when left out, any version of the object is deleted.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
         /// The `metadata.uid` of the object the person saw, so that one that has its name by now
@@ -1822,8 +1822,8 @@ pub enum Write {
         /// The object's `metadata.uid`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uid: Option<String>,
-        /// The object's `metadata.resourceVersion`; absent for an object whose status changes
-        /// all the time, such as a Node.
+        /// The object's `metadata.resourceVersion`, for an object that goes because of what it
+        /// holds. Each status update makes a new one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
     },

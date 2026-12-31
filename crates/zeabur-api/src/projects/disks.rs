@@ -1,5 +1,5 @@
-//! Whose disk each claim is, by the rules a project's page has in `web/src/model/project-disks.ts`,
-//! for the disks of the whole cluster (`crate::cluster::disk_list`).
+//! Whose disk each claim is, for a project's document (`crate::projects::get`) and for the list of
+//! the whole cluster (`crate::cluster::disk_list`).
 //!
 //! | Kind | The claims of |
 //! | --- | --- |
@@ -11,20 +11,43 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_graph::{ObjectKey, OwnerGraph, created_by_claim_template};
-use zeabur_kube::k8s_openapi::api::core::v1::{
-    PersistentVolumeClaim, PersistentVolumeClaimVolumeSource, VolumeMount,
-};
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
+use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, created_by_claim_template};
+use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, PodSpec};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::images::{DataStore, data_store_image};
 use zeabur_model::adapters::operators::database_engine;
-use zeabur_model::{WorkloadKind, display_name};
+use zeabur_model::{Ownership, ResourceKind, WorkloadKind, display_name};
 use zeabur_modules::databases::{Database, Engine};
 
-use crate::projects::storage::ClaimStorage;
+use crate::projects::databases::Found;
+use crate::projects::storage::{self, ClaimStorage};
+use crate::projects::{members, workloads_unread};
+use crate::views::ProjectDocument;
+
+/// A disk, and what uses it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Disk {
+    /// Names it among the disks of its namespace.
+    pub key: String,
+    /// What uses it.
+    pub used_by: DiskUse,
+    /// The names of its claims: one, or one for each replica that a StatefulSet has had. A claim
+    /// that a service names is among them before it exists.
+    pub claims: Vec<String>,
+    /// The class it asks for; absent for the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_class: Option<String>,
+    /// Its size, a Kubernetes quantity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    /// A node one of the replicas that share it runs on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+}
 
 /// What uses a disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -35,7 +58,9 @@ pub enum DiskUse {
     Service {
         /// The services, by kind and name.
         users: Vec<DiskUser>,
-        /// The folder the first of them keeps on it.
+        /// The container of the first of them that mounts it.
+        container: String,
+        /// The folder that container keeps on it.
         mount_path: String,
     },
     /// A database.
@@ -50,7 +75,12 @@ pub enum DiskUse {
         unmanaged: bool,
     },
     /// No service or database that is known.
-    Other,
+    Other {
+        /// No Pod mounts it and no object owns or names it, so it can be deleted. Said only in a
+        /// project's document, and only when everything that could use it was read.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        removable: bool,
+    },
 }
 
 /// A service that uses a disk, with the fields of `Service`.
@@ -72,161 +102,94 @@ pub struct DiskUser {
     pub data_store: Option<DataStore>,
 }
 
-/// A disk before its place and room are known.
-pub(crate) struct Disk<'a> {
-    pub used_by: DiskUse,
-    /// The names of its claims, sorted; one that does not exist yet is among them.
-    pub names: Vec<String>,
-    /// The claims of those that exist.
-    pub claims: Vec<&'a Claim>,
-    pub storage_class: Option<String>,
-    pub size: Option<String>,
-    /// A node a replica that uses it runs on, for a disk that all replicas share.
-    pub node: Option<String>,
-}
-
-/// The parts of a workload's metadata that the rules read.
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-struct Meta {
-    name: String,
-    namespace: String,
-    uid: String,
-    labels: BTreeMap<String, String>,
-    annotations: BTreeMap<String, String>,
-    owner_references: Vec<OwnerReference>,
-}
-
-/// A workload, as far as it says which claims its pods use.
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub(crate) struct WorkloadObject {
-    metadata: Meta,
-    spec: WorkloadSpec,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-struct WorkloadSpec {
-    template: Spec<PodSpec>,
-    /// A CronJob's.
-    job_template: Spec<JobSpec>,
-    volume_claim_templates: Vec<PersistentVolumeClaim>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct Spec<T> {
-    spec: T,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct JobSpec {
-    template: Spec<PodSpec>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-struct PodSpec {
-    containers: Vec<Container>,
-    init_containers: Vec<Container>,
-    volumes: Vec<Volume>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-struct Container {
-    image: String,
-    volume_mounts: Vec<VolumeMount>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-struct Volume {
-    name: String,
-    persistent_volume_claim: Option<PersistentVolumeClaimVolumeSource>,
-}
-
 /// A workload, reduced to what the rules read.
 pub(crate) struct Workload {
     pub key: ObjectKey,
     pub user: DiskUser,
     pub owner: Option<ObjectKey>,
-    /// The claims its volumes name, by volume.
-    pub volumes: BTreeMap<String, String>,
     /// The size and class of its claim templates, by name.
     pub templates: BTreeMap<String, (Option<String>, Option<String>)>,
-    /// The name of the volume and the path of each mount outside its init containers.
-    pub mounts: Vec<(String, String)>,
+    /// The first mount of each claim and claim template outside its init containers.
+    pub mounts: Vec<Mount>,
+}
+
+pub(crate) struct Mount {
+    /// The claim, or the claim template.
+    pub claim: String,
+    pub template: bool,
+    pub container: String,
+    pub path: String,
 }
 
 impl Workload {
-    pub(crate) fn of(kind: WorkloadKind, group: &str, object: WorkloadObject) -> Self {
-        let WorkloadObject { metadata, spec } = object;
-        let Meta {
-            name,
-            namespace,
-            uid,
-            labels,
-            annotations,
-            owner_references,
-        } = metadata;
-        let pod = if kind == WorkloadKind::CronJob {
-            spec.job_template.spec.template.spec
-        } else {
-            spec.template.spec
-        };
-        let image = pod
-            .containers
+    /// `claim_templates` are those of a StatefulSet.
+    pub(crate) fn of(
+        kind: WorkloadKind,
+        key: ObjectKey,
+        meta: &ObjectMeta,
+        pod: Option<&PodSpec>,
+        claim_templates: &[PersistentVolumeClaim],
+    ) -> Self {
+        let containers = pod.map_or(&[][..], |pod| &pod.containers);
+        let init_containers = pod.and_then(|pod| pod.init_containers.as_ref());
+        let image = containers
             .iter()
-            .chain(&pod.init_containers)
-            .find_map(|container| data_store_image(&container.image));
+            .chain(init_containers.into_iter().flatten())
+            .find_map(|container| data_store_image(container.image.as_deref()?));
         // A StatefulSet has a row here only for a disk, which makes it a data store.
         let by_storage = (kind == WorkloadKind::StatefulSet).then_some(DataStore::Other);
+        let app = (meta.labels.as_ref()).and_then(|labels| labels.get("app.kubernetes.io/name"));
+        let templates: BTreeMap<_, _> = (claim_templates.iter())
+            .map(|template| {
+                let spec = template.spec.as_ref();
+                let requests = spec.and_then(|s| s.resources.as_ref()?.requests.as_ref());
+                let size = requests.and_then(|r| r.get("storage")).map(|q| q.0.clone());
+                let name = template.metadata.name.clone().unwrap_or_default();
+                let class = spec.and_then(|s| s.storage_class_name.clone());
+                (name, (size, class))
+            })
+            .collect();
+        let claim_of = |volume: &str| {
+            // A claim template takes precedence over a volume with the same name.
+            if templates.contains_key(volume) {
+                return Some((volume.to_owned(), true));
+            }
+            let mut volumes = pod?.volumes.iter().flatten();
+            let source = volumes.find(|v| v.name == volume)?;
+            let claim = source.persistent_volume_claim.as_ref()?;
+            Some((claim.claim_name.clone(), false))
+        };
+        let mut mounts: Vec<Mount> = Vec::new();
+        for container in containers {
+            for mount in container.volume_mounts.iter().flatten() {
+                if let Some((claim, template)) = claim_of(&mount.name)
+                    && !mounts
+                        .iter()
+                        .any(|m| (&m.claim, m.template) == (&claim, template))
+                {
+                    mounts.push(Mount {
+                        claim,
+                        template,
+                        container: container.name.clone(),
+                        path: mount.mount_path.clone(),
+                    });
+                }
+            }
+        }
         Self {
-            owner: ObjectKey::controller(&namespace, &owner_references),
-            key: ObjectKey {
-                namespace,
-                group: group.to_owned(),
-                kind: kind.as_str().to_owned(),
-                name: name.clone(),
-                uid,
-            },
+            owner: ObjectKey::controller(&key.namespace, OwnerGraph::references(meta)),
             user: DiskUser {
                 kind,
-                display_name: display_name(Some(&annotations), &Conventions::ZEABUR),
-                app_name: labels
-                    .get("app.kubernetes.io/name")
-                    .filter(|app| !app.is_empty() && **app != name)
+                name: key.name.clone(),
+                display_name: display_name(meta.annotations.as_ref(), &Conventions::ZEABUR),
+                app_name: app
+                    .filter(|app| !app.is_empty() && **app != key.name)
                     .cloned(),
                 data_store: image.or(by_storage),
-                name,
             },
-            volumes: pod
-                .volumes
-                .into_iter()
-                .filter_map(|v| Some((v.name, v.persistent_volume_claim?.claim_name)))
-                .collect(),
-            templates: spec
-                .volume_claim_templates
-                .into_iter()
-                .map(|template| {
-                    let spec = template.spec.unwrap_or_default();
-                    let size = spec
-                        .resources
-                        .and_then(|r| r.requests?.remove("storage"))
-                        .map(|quantity| quantity.0);
-                    let name = template.metadata.name.unwrap_or_default();
-                    (name, (size, spec.storage_class_name))
-                })
-                .collect(),
-            mounts: pod
-                .containers
-                .into_iter()
-                .flat_map(|container| container.volume_mounts)
-                .map(|mount| (mount.name, mount.mount_path))
-                .collect(),
+            key,
+            templates,
+            mounts,
         }
     }
 
@@ -243,6 +206,8 @@ pub(crate) struct Claim {
     pub namespace: String,
     pub storage: ClaimStorage,
     pub owner: Option<ObjectKey>,
+    /// Whether it can be deleted when no service or database has it.
+    pub removable: bool,
 }
 
 impl Claim {
@@ -252,6 +217,7 @@ impl Claim {
             owner: ObjectKey::controller(&namespace, OwnerGraph::references(&claim.metadata)),
             namespace,
             storage,
+            removable: false,
         }
     }
 
@@ -296,13 +262,64 @@ pub(crate) struct Namespace<'a> {
     pub nodes: BTreeMap<(&'a str, &'a str), &'a str>,
 }
 
-/// The disks of a project's namespace: its services', its databases', then the claims left.
-pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
-    let mut found = service_disks(namespace);
-    let mut covered: BTreeSet<&str> = found
-        .iter()
-        .flat_map(|disk| disk.claims.iter().map(|claim| claim.name()))
+/// The disks of the project that `snapshot` and `document` were read for, with its `databases`.
+pub(crate) fn of_project(
+    snapshot: &Snapshot,
+    document: &ProjectDocument,
+    databases: &Found,
+) -> Vec<Disk> {
+    let project = &document.project;
+    let read = !workloads_unread(&document.errors) && databases.errors.is_empty();
+    let mounted = storage::mounted(&snapshot.pods);
+    let orphans: BTreeSet<&str> = (project.resources.iter())
+        .filter(|r| r.kind == ResourceKind::PersistentVolumeClaim)
+        .filter(|r| r.attribution.ownership == Ownership::Orphan)
+        .map(|r| r.name.as_str())
         .collect();
+    let mut claims: Vec<Claim> = (snapshot.persistent_volume_claims.iter())
+        .map(|claim| {
+            let storage = storage::claim(&project.namespace, claim, &[], &BTreeSet::new());
+            let name = storage.claim.as_str();
+            let unused = orphans.contains(name) && !mounted.contains(name);
+            let removable = read && unused && !storage.owned;
+            Claim {
+                removable,
+                ..Claim::of(storage, claim)
+            }
+        })
+        .collect();
+    claims.sort_by(|a, b| a.name().cmp(b.name()));
+    let workloads: Vec<Workload> = (zeabur_graph::workloads(snapshot).into_iter())
+        .map(|w| {
+            Workload::of(
+                w.kind(),
+                w.key(),
+                w.meta(),
+                w.pod_spec(),
+                w.claim_templates(),
+            )
+        })
+        .collect();
+    let known: Vec<DatabaseDisk> = (databases.items.iter())
+        .filter_map(|d| Some(DatabaseDisk::of(members::key_of(&d.object)?, d.clone())))
+        .collect();
+    let nodes = project.services.iter().filter_map(|service| {
+        let node = service.pods.iter().find_map(|pod| pod.node.as_deref())?;
+        let workload = &service.workload;
+        Some(((workload.kind.as_str(), workload.name.as_str()), node))
+    });
+    disks(&Namespace {
+        claims: &claims,
+        workloads: workloads.iter().collect(),
+        databases: known.iter().collect(),
+        nodes: nodes.collect(),
+    })
+}
+
+/// The disks of a project's namespace: its services', its databases', then the claims left.
+pub(crate) fn disks(namespace: &Namespace<'_>) -> Vec<Disk> {
+    let mut found = service_disks(namespace);
+    let mut covered: BTreeSet<String> = found.iter().flat_map(|d| d.claims.clone()).collect();
     let mut under: BTreeMap<&ObjectKey, Vec<&Claim>> = BTreeMap::new();
     for claim in namespace.claims {
         let owner = claim.owner.as_ref().or_else(|| namespace.maker(claim));
@@ -317,15 +334,16 @@ pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
         let Some(first) = claims.first() else {
             continue;
         };
-        covered.extend(claims.iter().map(|claim| claim.name()));
+        let names: Vec<String> = claims.iter().map(|c| c.name().to_owned()).collect();
+        covered.extend(names.iter().cloned());
         found.push(Disk {
+            key: format!("{}/{}", database.key.kind, database.key.name),
             used_by: database.used_by.clone(),
-            names: claims.iter().map(|claim| claim.name().to_owned()).collect(),
             storage_class: (database.storage_class.clone())
                 .or_else(|| first.storage.storage_class.clone()),
-            size: database.size.clone(),
+            size: (database.size.clone()).or_else(|| first.storage.requested.clone()),
             node: None,
-            claims,
+            claims: names,
         });
     }
     let left = (namespace.claims.iter())
@@ -336,24 +354,27 @@ pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
 }
 
 /// The disk of one claim that no service or database has.
-pub(crate) fn loose(claim: &Claim) -> Disk<'_> {
+pub(crate) fn loose(claim: &Claim) -> Disk {
     let storage = &claim.storage;
     Disk {
-        used_by: DiskUse::Other,
-        names: vec![storage.claim.clone()],
-        claims: vec![claim],
+        key: storage.claim.clone(),
+        used_by: DiskUse::Other {
+            removable: claim.removable,
+        },
+        claims: vec![storage.claim.clone()],
         storage_class: storage.storage_class.clone(),
         size: (storage.capacity.clone()).or_else(|| storage.requested.clone()),
         node: None,
     }
 }
 
-/// One disk for each set of claims a service mounts; services that share one are its users.
-fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
-    let mut found: Vec<Disk<'a>> = Vec::new();
-    // A StatefulSet's claims are its own, though another's templates have the same names.
-    let mut at: BTreeMap<(&str, Vec<String>), usize> = BTreeMap::new();
+/// One disk for each claim or claim template a service mounts; services that share one are its
+/// users.
+fn service_disks(namespace: &Namespace<'_>) -> Vec<Disk> {
+    let mut found: Vec<Disk> = Vec::new();
+    let mut at: BTreeMap<String, usize> = BTreeMap::new();
     for workload in &namespace.workloads {
+        let (kind, name) = (workload.key.kind.as_str(), workload.key.name.as_str());
         // The CronJob of a run is the user, also of the disk that a finished run mounted.
         if workload.user.kind == WorkloadKind::Job && workload.owner.is_some() {
             continue;
@@ -362,56 +383,50 @@ fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
         if top.is_some_and(|top| database_engine(&top.group, &top.kind).is_some()) {
             continue;
         }
-        let set =
-            (workload.user.kind == WorkloadKind::StatefulSet).then_some(workload.key.name.as_str());
-        let mut seen = BTreeSet::new();
-        for (volume, mount_path) in &workload.mounts {
-            // A claim template takes precedence over a volume with the same name.
-            let template = workload.templates.get(volume);
-            let mounted = match (template, workload.volumes.get(volume)) {
-                (Some(_), _) => volume,
-                (None, Some(claim)) => claim,
-                (None, None) => continue,
-            };
-            if !seen.insert(mounted) {
-                continue;
-            }
-            let claims: Vec<&Claim> = (namespace.claims.iter())
-                .filter(|claim| match (template, set) {
-                    (Some(_), Some(set)) => created_by_claim_template(claim.name(), mounted, set),
-                    _ => claim.name() == mounted,
-                })
-                .collect();
-            let names: Vec<String> = if claims.is_empty() {
-                vec![mounted.clone()]
+        let is_set = workload.user.kind == WorkloadKind::StatefulSet;
+        for mount in &workload.mounts {
+            // A template's claims are its StatefulSet's own, though another's has the same name.
+            let key = if mount.template {
+                format!("{kind}/{name}/{}", mount.claim)
             } else {
-                claims.iter().map(|claim| claim.name().to_owned()).collect()
+                mount.claim.clone()
             };
-            let key = (set.unwrap_or_default(), names.clone());
             if let Some(shared) = at.get(&key).and_then(|at| found.get_mut(*at)) {
                 if let DiskUse::Service { users, .. } = &mut shared.used_by {
                     users.push(workload.user.clone());
                 }
                 continue;
             }
-            at.insert(key, found.len());
-            let first = claims.first().map(|claim| &claim.storage);
-            let (size, storage_class) = first.map_or_else(
-                || template.cloned().unwrap_or_default(),
-                |first| (first.requested.clone(), first.storage_class.clone()),
-            );
+            at.insert(key.clone(), found.len());
+            let made = |c: &&Claim| created_by_claim_template(c.name(), &mount.claim, name);
+            let (claims, first): (Vec<String>, _) = if mount.template {
+                let made: Vec<&Claim> = namespace.claims.iter().filter(made).collect();
+                let names = made.iter().map(|c| c.name().to_owned()).collect();
+                (names, made.first().copied())
+            } else {
+                (
+                    vec![mount.claim.clone()],
+                    find(namespace.claims, &mount.claim),
+                )
+            };
+            // Before a claim exists, its template says what it asks for.
+            let asked = || workload.templates.get(&mount.claim).cloned();
+            let (size, storage_class) = first
+                .map(|Claim { storage: s, .. }| (s.requested.clone(), s.storage_class.clone()))
+                .or_else(|| mount.template.then(asked)?)
+                .unwrap_or_default();
             found.push(Disk {
+                key,
                 used_by: DiskUse::Service {
                     users: vec![workload.user.clone()],
-                    mount_path: mount_path.clone(),
+                    container: mount.container.clone(),
+                    mount_path: mount.path.clone(),
                 },
-                names,
                 claims,
                 storage_class,
                 size,
-                node: (namespace.nodes)
-                    .get(&(workload.key.kind.as_str(), workload.key.name.as_str()))
-                    .filter(|_| set.is_none())
+                node: (namespace.nodes.get(&(kind, name)))
+                    .filter(|_| !is_set)
                     .map(|node| (*node).to_owned()),
             });
         }
@@ -446,4 +461,10 @@ impl<'a> Namespace<'a> {
         }
         Some(top)
     }
+}
+
+/// The claim called `name` among `claims`, which are by name.
+pub(crate) fn find<'a>(claims: &'a [Claim], name: &str) -> Option<&'a Claim> {
+    let at = claims.binary_search_by(|claim| claim.name().cmp(name));
+    claims.get(at.ok()?)
 }

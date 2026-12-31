@@ -10,7 +10,7 @@ import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
 import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
-import { diskName, sharedServer, type ListedDisk, type ProjectDisk } from "@/model/project-disks"
+import { diskName, sharedServer, type ListedDisk } from "@/model/project-disks"
 import { serviceTitle, type Project } from "@/model/service"
 import { DiskList } from "@/components/disks/list"
 import { OpenedDisk } from "@/components/disks/opened"
@@ -76,6 +76,7 @@ export function Disks({
           key={opened.key}
           shown={opened}
           project={project}
+          services={data.services}
           storage={read.storage}
           missing={read.missing}
           mayChange={gate.open}
@@ -88,7 +89,7 @@ export function Disks({
 }
 
 /** The disks that match what is typed. The field stays while it holds text. */
-function useFilter(disks: readonly ProjectDisk[], nameOf: (shown: ProjectDisk) => string) {
+function useFilter(disks: readonly ListedDisk[], nameOf: (shown: ListedDisk) => string) {
   const t = useT()
   const [query, setQuery] = useState("")
   const needle = query.trim().toLowerCase()
@@ -103,7 +104,7 @@ function useFilter(disks: readonly ProjectDisk[], nameOf: (shown: ProjectDisk) =
   }
 }
 
-const searched = (shown: ProjectDisk, nameOf: (shown: ProjectDisk) => string) =>
+const searched = (shown: ListedDisk, nameOf: (shown: ListedDisk) => string) =>
   [
     nameOf(shown),
     ...shown.disk.claims,

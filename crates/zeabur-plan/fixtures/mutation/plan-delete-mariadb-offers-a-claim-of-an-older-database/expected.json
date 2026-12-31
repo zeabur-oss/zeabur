@@ -6,8 +6,7 @@
         "name": "shop"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "2"
+        "type": "delete"
       }
     },
     {
@@ -16,8 +15,7 @@
         "name": "storage-shop-0"
       },
       "write": {
-        "type": "delete",
-        "resourceVersion": "4"
+        "type": "delete"
       }
     }
   ],

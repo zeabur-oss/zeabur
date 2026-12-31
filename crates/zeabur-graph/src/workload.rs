@@ -3,8 +3,8 @@
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::batch::v1::{CronJob, CronJobSpec, Job};
 use k8s_openapi::api::core::v1::{
-    Container, ContainerPort, EnvFromSource, EnvVar, PodSpec, PodTemplateSpec, Probe,
-    ResourceRequirements, VolumeMount,
+    Container, ContainerPort, EnvFromSource, EnvVar, PersistentVolumeClaim, PodSpec,
+    PodTemplateSpec, Probe, ResourceRequirements, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use serde::Serialize;
@@ -119,6 +119,16 @@ impl<'a> Workload<'a> {
     pub fn pod_spec(self) -> Option<&'a PodSpec> {
         self.pod_template()
             .and_then(|template| template.spec.as_ref())
+    }
+
+    /// The claim templates of a StatefulSet; none for the other kinds.
+    #[must_use]
+    pub fn claim_templates(self) -> &'a [PersistentVolumeClaim] {
+        let Self::StatefulSet(StatefulSet { spec, .. }) = self else {
+            return &[];
+        };
+        let templates = (spec.as_ref()).and_then(|spec| spec.volume_claim_templates.as_deref());
+        templates.unwrap_or_default()
     }
 
     /// The field path of the pod spec inside the workload (`spec.template.spec`).

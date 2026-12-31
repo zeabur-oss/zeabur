@@ -9,8 +9,8 @@
 //!   template annotation, as `kubectl rollout restart` does.
 //! - **A new object** is created whole with `POST`.
 //! - Both are sent with `fieldManager=zeabur` after a dry run with `fieldValidation=Strict`.
-//! - **A deletion** is a `DELETE` with background propagation and preconditions on `uid` and
-//!   `resourceVersion` (the `delete` module).
+//! - **A deletion** is a `DELETE` with background propagation and a precondition on `uid` (the
+//!   `delete` module).
 //! - **Objects Helm, Argo CD or Flux manage** may be restarted but not edited or deleted. A write
 //!   that takes a field one of them owns is refused by its dry run ([`PlannedObject::answered`]).
 
@@ -407,6 +407,8 @@ pub(crate) struct Planner<'a> {
     pub(crate) warnings: Vec<Warning>,
     /// The objects `create` changes make and `edit` changes write, with the index of their change.
     pub(crate) made_by: Vec<(Target, usize)>,
+    /// The deleted objects that go only at the version read, because of what they hold.
+    pub(crate) at_version: Vec<Target>,
     /// The objects the request's `create` changes give, read before any change is planned.
     pub(crate) requested: Vec<Value>,
     /// The merge patch of a Secret a copy writes, by object index: the `stringData` keys the apply
@@ -684,6 +686,7 @@ impl<'a> Planner<'a> {
             impact: BTreeSet::new(),
             warnings: Vec::new(),
             made_by: Vec::new(),
+            at_version: Vec::new(),
             requested: Vec::new(),
             merges: BTreeMap::new(),
             keys: BTreeMap::new(),
@@ -1146,7 +1149,7 @@ impl<'a> Planner<'a> {
                 ..
             } = read.unwrap_or_default();
             if working.deleted {
-                objects.push(crate::delete::deletion(working)?);
+                objects.push(crate::delete::deletion(working, &self.at_version)?);
                 continue;
             }
             let after_from_dry_run = keys.is_some();

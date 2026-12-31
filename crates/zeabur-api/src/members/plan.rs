@@ -123,7 +123,7 @@ impl Computed {
 
     /// A deletion that holds only while the object has `uid`.
     fn delete(&mut self, target: WriteTarget, uid: Option<String>) {
-        self.writes.push(ClusterWrite::delete(target, uid, None));
+        self.writes.push(ClusterWrite::delete(target, uid));
     }
 
     /// A patch that only tests that the object still has `uid`, so what follows is refused once it
@@ -1553,7 +1553,6 @@ mod tests {
         assert!(out_of_scope("ns", &invite, &filled).is_some());
         let secret = ClusterWrite::delete(
             WriteTarget::of(&ResourceRef::new("", "v1", "secrets", "Secret"), "ns", "cy"),
-            None,
             None,
         );
         assert!(out_of_scope("ns", &remove, &secret).is_some());

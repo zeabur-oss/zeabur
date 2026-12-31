@@ -2,11 +2,12 @@
 // their claims, Percona's `<name>-rs0` StatefulSet and `mongod-data-…` claims. A workload whose
 // controller chain ends at an owner the server names a database (its `engine`) belongs to that
 // database; the project's pages show those as the database, not as services.
+import type { Schemas } from "@/api/client"
 import type { Edge } from "@/model/connections"
 import { connected } from "@/model/connect"
 import { engineName, type DatabaseSummary } from "@/model/databases"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
-import { serviceId, type Claim, type Health, type Project, type Service } from "@/model/service"
+import { serviceId, type Health, type Project, type Service } from "@/model/service"
 import { databaseKind } from "@/lib/place"
 
 /** The database owner at the top of the service's controller chain. */
@@ -59,15 +60,18 @@ const databaseNodeId = (
   database: Pick<DatabaseSummary, "engine" | "name" | "provider" | "unmanaged">,
 ) => `database:${databaseKind(database)}/${database.name}`
 
-/** `claims` from the whole project give a volume its size when the database has none. */
-export function databaseNodes(databases: DatabaseSummary[], claims: Claim[] = []): DatabaseNode[] {
+/** A database that names no size has that of its disk. */
+export function databaseNodes(
+  databases: DatabaseSummary[],
+  disks: readonly Schemas.Disk[] = [],
+): DatabaseNode[] {
   return databases.map((database) => ({
     id: databaseNodeId(database),
     database,
     health: database.status.health,
     volumes: database.claims.map((name) => ({
       name,
-      size: database.storage ?? claims.find((c) => c.name === name)?.size,
+      size: database.storage ?? disks.find(({ claims }) => claims.includes(name))?.size,
     })),
   }))
 }

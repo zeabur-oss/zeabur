@@ -1603,32 +1603,46 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
     }
 
-    /// Given a deletion planned against a Deployment, when the Deployment changes before the
-    /// apply, then the apply is refused with `409` and nothing is deleted; a deletion that names
-    /// a version the object has moved past is refused when planned.
+    /// Given a planned deletion of a Deployment, when a controller writes its status, then the
+    /// apply deletes it. One made again under its name stays, and so does one that has moved past
+    /// the version the request names.
     #[tokio::test]
-    async fn a_deletion_of_an_object_changed_after_the_plan_is_a_conflict() {
-        let cluster = cluster();
-        let app = app(&cluster);
-        let planned = plan(&app, &delete(&deployments(), "web", None)).await;
-        assert_eq!(planned["objects"][0]["write"]["resourceVersion"], "41");
-        set_meta(&cluster, "web", 1, "50");
-        let (status, problem) = post(
-            app.clone(),
-            "/api/v1/projects/shop/apply",
-            &apply_body(&delete(&deployments(), "web", None)["changes"], &planned),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
-
-        let (status, problem) = post(
-            app,
-            "/api/v1/projects/shop/plan",
-            &delete(&deployments(), "web", Some(&json!("41"))),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    async fn a_deletion_is_for_the_object_and_for_the_version_the_request_names() {
+        let again: fn(&MemoryCluster) = |cluster| {
+            cluster.update(|s| {
+                let deployments = &mut s.objects.get_mut("shop").unwrap().deployments;
+                let web = deployments
+                    .iter_mut()
+                    .find(|d| d.metadata.name.as_deref() == Some("web"));
+                web.unwrap().metadata.uid = Some("u-web-again".to_owned());
+            });
+        };
+        let status_written: fn(&MemoryCluster) = |cluster| set_meta(cluster, "web", 1, "50");
+        let version = json!("41");
+        for (named, meanwhile, expected) in [
+            (None, status_written, StatusCode::OK),
+            (None, again, StatusCode::CONFLICT),
+            (Some(&version), status_written, StatusCode::CONFLICT),
+        ] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            let request = delete(&deployments(), "web", named);
+            let planned = plan(&app, &request).await;
+            meanwhile(&cluster);
+            let (status, answer) = post(
+                app.clone(),
+                "/api/v1/projects/shop/apply",
+                &apply_body(&request["changes"], &planned),
+            )
+            .await;
+            assert_eq!(status, expected, "{answer}");
+            let sent = usize::from(expected == StatusCode::OK);
+            assert_eq!(cluster.inspect(|s| s.writes.len()), Some(sent));
+            if named.is_some() {
+                let (status, problem) = post(app, "/api/v1/projects/shop/plan", &request).await;
+                assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+            }
+        }
     }
 
     #[tokio::test]

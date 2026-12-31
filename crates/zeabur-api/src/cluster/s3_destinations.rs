@@ -556,7 +556,6 @@ fn delete(resource: &ResourceRef, before: &DynamicObject) -> ClusterWrite {
     ClusterWrite::delete(
         own(resource, metadata.name.as_deref().unwrap_or_default()),
         metadata.uid.clone(),
-        metadata.resource_version.clone(),
     )
 }
 

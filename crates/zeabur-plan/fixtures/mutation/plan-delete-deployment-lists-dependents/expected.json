@@ -7,7 +7,7 @@
       "owners": [],
       "resourceVersion": "41",
       "target": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "plural": "deployments"},
-      "write": {"type": "delete", "uid": "d-web", "resourceVersion": "41"}
+      "write": {"type": "delete", "uid": "d-web"}
     }
   ],
   "warnings": [

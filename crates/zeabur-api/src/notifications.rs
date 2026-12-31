@@ -605,7 +605,6 @@ fn delete(resource: &ResourceRef, namespace: &str, meta: &ObjectMeta) -> Cluster
             meta.name.as_deref().unwrap_or_default(),
         ),
         meta.uid.clone(),
-        meta.resource_version.clone(),
     )
 }
 

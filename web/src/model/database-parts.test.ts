@@ -9,7 +9,7 @@ import {
 } from "@/model/database-parts"
 import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
-import type { Claim, Service } from "@/model/service"
+import type { Service } from "@/model/service"
 import * as fx from "@/test/fixtures"
 
 const mongo = {
@@ -98,13 +98,6 @@ const project = fx.project({
   ],
 })
 
-const claim = (name: string, services: Service[], fields: Partial<Claim> = {}): Claim => ({
-  name,
-  services,
-  orphan: false,
-  ...fields,
-})
-
 describe("a database's own workloads", () => {
   test("are not services of the project, nor ends of its connections", () => {
     const rest = withoutDatabases(project)
@@ -180,7 +173,20 @@ describe("the map's databases", () => {
   test("show each member's volume with the claim's size when the database names none", () => {
     const [node] = databaseNodes(
       [mongo],
-      [claim("mongod-data-mongo-rs0-0", [rs0], { size: "10Gi" })],
+      [
+        {
+          key: "PerconaServerMongoDB/mongo",
+          usedBy: {
+            type: "database",
+            name: "mongo",
+            engine: "mongodb",
+            provider: "percona-server-mongodb",
+            unmanaged: false,
+          },
+          claims: ["mongod-data-mongo-rs0-0"],
+          size: "10Gi",
+        },
+      ],
     )
     expect(node?.volumes).toStrictEqual([{ name: "mongod-data-mongo-rs0-0", size: "10Gi" }])
     expect(node?.health).toBe("ok")

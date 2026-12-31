@@ -110,7 +110,7 @@ For registered storage locations, Zeabur OSS stores connection details in config
 
 Values a review carries encrypted use AES-256-GCM for encryption and authentication. They're bound to the object, the username and groups, and are valid for 10 minutes. Replacing the plan key invalidates all such values that haven't been applied. `zeaburctl ui` generates a new key each time it starts.
 
-Before you review changes, Zeabur OSS dry-runs each write with your current permissions, except for a write that needs an object from an earlier write. When you apply them, it sends the same writes with your permissions at that time. They include `resourceVersion` or deletion preconditions, so a write won't proceed if someone has changed the object in the meantime.
+Before you review changes, Zeabur OSS dry-runs each write with your current permissions, except for a write that needs an object from an earlier write. When you apply them, it sends the same writes with your permissions at that time. A write won't proceed if someone has changed what it would overwrite in the meantime, and a deletion won't proceed if the object was replaced by another one with the same name.
 
 Zeabur OSS writes multiple objects in sequence. If a later write fails, earlier successful writes remain in the cluster. Check the current state against the applied items listed in the error message, then **Review changes** again.
 
