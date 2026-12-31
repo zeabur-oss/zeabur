@@ -30,7 +30,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject, LogOptions, unavailable_log};
 use zeabur_model::kernel::names::REPLICAS;
-use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
+use zeabur_model::{LocalObjectRef, WorkloadRef};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::changes::created;
 use zeabur_modules::k8up::crd::Restore;
@@ -783,10 +783,7 @@ pub(super) async fn check_restores(
 fn may_write(snapshot: &zeabur_graph::Snapshot, workload: Workload<'_>) -> bool {
     let stage = zeabur_graph::stage(snapshot, workload);
     match workload {
-        Workload::Job(_) => {
-            !matches!(stage, Stage::Completed | Stage::Suspended)
-                && zeabur_graph::readiness(workload).status != readiness::Status::Failed
-        }
+        Workload::Job(_) => !matches!(stage, Stage::Completed | Stage::Failed | Stage::Suspended),
         Workload::CronJob(cron_job) => {
             let runs = cron_job
                 .status
