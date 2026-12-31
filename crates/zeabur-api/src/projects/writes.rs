@@ -79,7 +79,7 @@ use zeabur_model::http_route::HttpRoute;
 use zeabur_plan::{
     Change, ChangeReads, ClusterInputs, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
     PlanError, PlanRequest, PlanSettings, PlannedObject, Random, RandomEncoding, Reads,
-    ResumedObject, SECRETS_UNREAD, Target, Write, class_of,
+    ResumedObject, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -419,12 +419,7 @@ async fn compute_changes(
         request,
         resume,
     )
-    .map_err(|error| {
-        let refused = (error.code == SECRETS_UNREAD)
-            .then(|| secrets::refused_list(project, unreadable))
-            .flatten();
-        refused.unwrap_or_else(|| plan_problem(error))
-    })?;
+    .map_err(|error| secrets::refused_plan(error, project, unreadable))?;
     made::refuse_taken_secret(&plan, snapshot, project)?;
     plan.warnings.extend(expanded.warnings);
     let policies: Vec<&str> = deleted(request)

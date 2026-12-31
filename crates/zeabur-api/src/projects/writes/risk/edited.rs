@@ -39,19 +39,19 @@ pub(super) fn build_values<'a>(
     changes: &'a [Change],
     objects: &'a [PlannedObject],
 ) -> impl Iterator<Item = Weight> + 'a {
-    changes
+    let of_build = |change: &Change, secret: &PlannedObject| {
+        matches!(change, Change::BuildOptions(options)
+            if variables_name(&options.build) == secret.target.name)
+    };
+    objects
         .iter()
-        .filter_map(|change| match change {
-            Change::BuildOptions(options) => Some(variables_name(&options.build)),
-            _ => None,
-        })
-        .flat_map(move |name| {
-            let secrets = objects.iter().filter(|o| o.target.kind == "Secret");
-            secrets.filter(move |o| o.target.name == name)
-        })
-        .filter_map(|secret| match secret.write {
-            Write::Delete { .. } => Some(high(RiskReason::Deletes)),
-            _ => removes_keys(secret).then(|| high(RiskReason::DeletesKeys)),
+        .filter(|o| o.target.kind == "Secret")
+        .filter(move |o| changes.iter().any(|c| of_build(c, o)))
+        .filter_map(|secret| {
+            if matches!(secret.write, Write::Delete { .. }) {
+                return Some(high(RiskReason::Deletes));
+            }
+            removes_keys(secret).then(|| high(RiskReason::DeletesKeys))
         })
 }
 

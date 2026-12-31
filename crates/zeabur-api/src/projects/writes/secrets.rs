@@ -5,9 +5,11 @@ use std::collections::BTreeMap;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::{Cluster, ClusterError};
 use zeabur_plan::{
-    Change, DataEdit, DataKind, FILLED_AT_APPLY, Fill, Plan, PlanRequest, SecretValues, Target,
+    Change, DataEdit, DataKind, FILLED_AT_APPLY, Fill, Plan, PlanError, PlanRequest,
+    SECRETS_UNREAD, SecretValues, Target,
 };
 
+use super::plan_problem;
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
 /// The dry run needs the actual bytes for Secrets with a specific format.
@@ -90,8 +92,16 @@ pub(super) fn edited_key(
         .ok_or_else(missing_edit)
 }
 
+/// Why a plan was refused: the refusal to list the Secrets, when the plan needs them.
+pub(super) fn refused_plan(error: PlanError, project: &str, unreadable: &[Status]) -> ApiError {
+    (error.code == SECRETS_UNREAD)
+        .then(|| refused_list(project, unreadable))
+        .flatten()
+        .unwrap_or_else(|| plan_problem(error))
+}
+
 /// The refusal to list the Secrets of `project`, when it is in `unreadable`.
-pub(super) fn refused_list(project: &str, unreadable: &[Status]) -> Option<ApiError> {
+fn refused_list(project: &str, unreadable: &[Status]) -> Option<ApiError> {
     let refused = unreadable.iter().find(|u| u.resource() == "secrets")?;
     Some(read_problem(
         ClusterError::Status(refused.clone()),
