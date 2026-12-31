@@ -204,6 +204,16 @@ metadata:
   namespace: demo
   uid: sec-shop-tls
   resourceVersion: "49"
+  labels: {controller.cert-manager.io/fao: "true"}
+  annotations:
+    cert-manager.io/alt-names: shop.example.test
+    cert-manager.io/certificate-name: web-shop-example-test-tls
+    cert-manager.io/common-name: shop.example.test
+    cert-manager.io/ip-sans: ""
+    cert-manager.io/issuer-group: cert-manager.io
+    cert-manager.io/issuer-kind: ClusterIssuer
+    cert-manager.io/issuer-name: letsencrypt
+    cert-manager.io/uri-sans: ""
 type: kubernetes.io/tls
 ---
 apiVersion: v1

@@ -161,6 +161,7 @@ impl Kind {
             NetworkPolicy => format!("{app}-egress-limit"),
             MaintenanceIngress => format!("{app}-maintenance"),
             ScheduledBackup | BackupPolicy | PhysicalBackup => format!("{app}-backups"),
+            Secret if ordinal == 1 => format!("{app}-tls"),
             _ => app.to_owned(),
         }
     }
@@ -197,7 +198,8 @@ impl fmt::Debug for Id {
 
 pub(crate) type Name = (Kind, String);
 
-/// The label Zeabur writes on what it makes, with the name of what it is for.
+/// The label Zeabur writes on what it makes, with the name of what it is for, or the annotation of
+/// cert-manager.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Label {
     Service(String),
@@ -205,6 +207,8 @@ pub(crate) enum Label {
     ObjectStorage(String),
     /// Made by Zeabur, for nothing it names.
     Zeabur,
+    /// Filled by cert-manager for the Certificate of this name.
+    CertManager(String),
 }
 
 impl Label {
@@ -214,6 +218,7 @@ impl Label {
             Self::Database(name) => ("zeabur.com/database", name),
             Self::ObjectStorage(name) => ("zeabur.com/object-storage", name),
             Self::Zeabur => ("app.kubernetes.io/managed-by", "zeabur"),
+            Self::CertManager(name) => ("cert-manager.io/certificate-name", name),
         }
     }
 }
@@ -248,7 +253,11 @@ impl Object {
     fn json(&self) -> Value {
         let (api_version, _) = self.id.kind.resource();
         let owners = self.owners.iter().enumerate();
-        let mut labels: BTreeMap<&str, &str> = self.label.iter().map(Label::pair).collect();
+        let (annotations, mut labels): (BTreeMap<_, _>, BTreeMap<_, _>) = self
+            .label
+            .iter()
+            .map(Label::pair)
+            .partition(|(key, _)| key.starts_with("cert-manager.io/"));
         if self.id.kind == Pod {
             labels.insert("app", &self.app);
         }
@@ -257,7 +266,7 @@ impl Object {
             "kind": self.id.kind.wire(),
             "metadata": {
                 "name": self.id.name, "namespace": "demo", "uid": self.id.uid(),
-                "resourceVersion": "1", "labels": labels,
+                "resourceVersion": "1", "labels": labels, "annotations": annotations,
                 "ownerReferences": owners.map(|(i, o)| o.reference(i == 0)).collect::<Vec<_>>(),
             },
             "spec": self.spec(),
@@ -521,7 +530,8 @@ fn label(kind: Kind) -> BoxedStrategy<Option<Label>> {
         Secret => prop_oneof![
             names(Label::Service),
             names(Label::Database),
-            names(Label::ObjectStorage)
+            names(Label::ObjectStorage),
+            names(|app| Label::CertManager(Secret.name(&app, 1)))
         ]
         .boxed(),
         Service | ConfigMap | Ingress | HTTPRoute | PersistentVolumeClaim => {
@@ -612,6 +622,46 @@ fn around(deleted: &'static [Kind], kinds: &'static [Kind]) -> impl Strategy<Val
         })
 }
 
+/// `project`, at times with a domain as Zeabur adds one to its first service. Who made the
+/// certificate that the route names is open.
+fn with_domain(project: impl Strategy<Value = Project>) -> impl Strategy<Value = Project> {
+    let app = NAMES[0];
+    let made = move |kind: Kind, n: u8, label: Option<Label>, names: Vec<Name>| Object {
+        id: Id {
+            kind,
+            name: kind.name(app, n),
+            made: PRESENT,
+        },
+        app: app.to_owned(),
+        owners: Vec::new(),
+        label,
+        names,
+    };
+    let certificate = prop::option::of(label(Secret));
+    (project, certificate).prop_map(move |(mut project, certificate)| {
+        let service = Some(Label::Service(app.to_owned()));
+        let domain = certificate.into_iter().flat_map(|label| {
+            let backend = (Service, app.to_owned());
+            [
+                made(Service, 0, service.clone(), vec![(Pod, app.to_owned())]),
+                made(
+                    Ingress,
+                    0,
+                    service.clone(),
+                    vec![backend, (Secret, Secret.name(app, 1))],
+                ),
+                made(Secret, 1, label, Vec::new()),
+            ]
+        });
+        for object in domain {
+            if project.get(&object.id).is_none() {
+                project.objects.push(object);
+            }
+        }
+        project
+    })
+}
+
 pub(crate) fn project() -> impl Strategy<Value = Project> {
     let service = around(
         &[Deployment, StatefulSet, DaemonSet, CronJob, Job],
@@ -670,5 +720,5 @@ pub(crate) fn project() -> impl Strategy<Value = Project> {
             Deployment,
         ],
     );
-    prop_oneof![service, routed, database]
+    prop_oneof![service, with_domain(routed), database]
 }

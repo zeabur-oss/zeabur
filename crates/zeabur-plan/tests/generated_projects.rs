@@ -140,9 +140,19 @@ mod tests {
         fn is_made_for_deleted(&self, object: &Object) -> bool {
             object.id.kind != PersistentVolumeClaim
                 && (object.label == made_for(&self.project.deleted)
+                    || self.is_filled_for_route(object)
                     || object.id.kind == NetworkPolicy
                         && object.label == Some(Label::Zeabur)
                         && self.project.deleted.kind.is_workload())
+        }
+
+        /// By the annotation of cert-manager: it filled the Secret for a route that goes.
+        fn is_filled_for_route(&self, object: &Object) -> bool {
+            let name = &object.id.name;
+            object.label == Some(Label::CertManager(name.clone()))
+                && self.taken.iter().any(|route| {
+                    route.id.kind == Ingress && route.names.contains(&(Secret, name.clone()))
+                })
         }
 
         fn is_chosen(&self, object: &Object) -> bool {
@@ -438,6 +448,20 @@ mod tests {
             (
                 "two objects name one Secret, ConfigMap or claim",
                 objects.iter().filter(is_read).any(|o| users(o) > 1),
+            ),
+            (
+                "a certificate has the name cert-manager would give it",
+                objects
+                    .iter()
+                    .filter(|o| o.id.kind == Ingress)
+                    .any(|route| {
+                        objects.iter().any(|o| {
+                            o.id.kind == Secret
+                                && o.id.name == format!("{}-tls", route.id.name)
+                                && o.owners.is_empty()
+                                && o.label.is_none()
+                        })
+                    }),
             ),
             (
                 "a route leads to two services",
