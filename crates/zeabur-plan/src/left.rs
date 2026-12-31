@@ -32,22 +32,24 @@ pub fn used_since(
 ) -> Result<Option<usize>, PlanError> {
     let mut planner = Planner::new(input, &crate::Conventions::ZEABUR);
     let mut deleting = Vec::new();
-    let mut done = done.to_vec();
+    let mut gone = done.to_vec();
     for (index, (target, write)) in left.iter().enumerate() {
         let Write::Delete { uid, .. } = write else {
             continue;
         };
         let resource = target.resource();
         if planner.uid_now(&resource, &target.name)? == *uid {
-            planner.delete(&resource, &target.name, None)?;
+            // The deletion of a database or a store has its disks with it.
+            if !planner.deletes(&target.kind, &target.name) {
+                planner.delete(&resource, &target.name, None)?;
+            }
             deleting.push((index, *target));
-        } else {
-            done.push((target, write));
         }
+        gone.push((target, write));
     }
     Ok(deleting
         .into_iter()
-        .find(|(_, target)| planner.stays_in_use(target, &done))
+        .find(|(_, target)| planner.stays_in_use(target, &gone))
         .map(|(index, _)| index))
 }
 

@@ -265,6 +265,21 @@ mod tests {
                     {"op": "rebuild", "build": "nightly"}]),
             ),
             case("deletion of a service", with_flags, delete_web()),
+            // The database and its disk are both among the writes that are left.
+            case(
+                "deletion of a service and a database",
+                || {
+                    let cluster = writes::tests::cluster();
+                    writes::tests::with_mongodb(&cluster, &json!([]));
+                    cluster
+                },
+                json!([
+                    {"op": "delete", "name": "web",
+                        "resource": {"group": "apps", "version": "v1", "resource": "deployments"}},
+                    {"op": "delete", "name": "mongo", "owned": true,
+                        "resource": {"group": "psmdb.percona.com", "version": "v1",
+                            "resource": "perconaservermongodbs"}}]),
+            ),
         ];
         for case in cases {
             stop_after_every_write(&case, async || (case.cluster)()).await;
