@@ -1076,6 +1076,9 @@ impl<'a> Planner<'a> {
         edits: &[EnvEdit<SecretValueFrom>],
         index: usize,
     ) -> Result<bool, PlanError> {
+        if edits.is_empty() {
+            return Ok(false);
+        }
         let secret = variables_name(name);
         let before = build_read(self.current(at))?;
         let mut values = Vec::new();
