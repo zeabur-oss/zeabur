@@ -45,7 +45,6 @@ fn input<'a>(
     snapshot: &'a Snapshot,
     routes: &'a [HttpRoute],
     certificates: Certificates<'a>,
-    resolved: &'a BTreeMap<String, Resolved>,
 ) -> TraceInput<'a> {
     TraceInput {
         snapshot,
@@ -54,7 +53,6 @@ fn input<'a>(
         components: Some(&[]),
         certificates,
         challenges: &[],
-        resolved,
         public_records: &[],
         services_readable: true,
         secrets_readable: true,
@@ -76,17 +74,12 @@ fn a_certificate_that_is_not_ready_and_a_port_the_service_lacks_fail_their_hops(
             "message": "challenge failed"}]}
     }))];
     let resolved = BTreeMap::new();
-    let input = input(
-        &snapshot,
-        &[],
-        Certificates::Listed(&certificates),
-        &resolved,
-    );
+    let input = input(&snapshot, &[], Certificates::Listed(&certificates));
     assert_eq!(
         names_to_resolve(&input, &project.services[0]),
         ["shop.example.test"]
     );
-    let traces = trace(&input, &project.services[0]);
+    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
     assert_eq!(traces.len(), 2);
     assert_eq!(
         statuses(&traces[0]),
@@ -155,8 +148,8 @@ fn a_private_address_finds_its_target_port_by_name_and_protocol() {
         ])));
         let service = &zeabur_graph::project(&snapshot).services[0];
         let resolved = BTreeMap::new();
-        let input = input(&snapshot, &[], Certificates::Listed(&[]), &resolved);
-        let routes = trace(&input, service);
+        let input = input(&snapshot, &[], Certificates::Listed(&[]));
+        let routes = trace(&input, service).conclude(service, &resolved);
         let hop = routes[0]
             .hops
             .iter()
@@ -218,8 +211,8 @@ fn a_route_to_a_service_that_selects_no_pod_is_told_once() {
         let mut project = zeabur_graph::project(snapshot);
         let service = &mut project.services[0];
         service.diagnoses = crate::diagnose(service, snapshot, &[], &[]);
-        let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
-        let traces = trace(&input, service);
+        let input = input(snapshot, &[], Certificates::NotInstalled);
+        let traces = trace(&input, service).conclude(service, &resolved);
         let hop = traces[0]
             .hops
             .iter()
@@ -274,9 +267,9 @@ fn a_domain_that_one_gateway_serves_has_not_failed_because_another_refuses_it() 
             "status": {"parents": [status("public", "False", "True"), second]}
         }))
         .unwrap()];
-        let input = input(&snapshot, &routes, Certificates::NotInstalled, &resolved);
+        let input = input(&snapshot, &routes, Certificates::NotInstalled);
         let service = &project.services[0];
-        let traces = trace(&input, service);
+        let traces = trace(&input, service).conclude(service, &resolved);
         let route = traces
             .iter()
             .filter(|t| t.address == "api.example.test")
@@ -325,10 +318,10 @@ fn a_refused_route_and_a_wrong_target_port_are_told_by_their_service_alone() {
     let resolved = BTreeMap::new();
     for refused in [true, false] {
         let routes = [route(refused)];
-        let input = input(&snapshot, &routes, Certificates::NotInstalled, &resolved);
+        let input = input(&snapshot, &routes, Certificates::NotInstalled);
         for mut service in zeabur_graph::project(&snapshot).services {
             service.diagnoses = crate::diagnose(&service, &snapshot, &[], &routes);
-            let traces = trace(&input, &service);
+            let traces = trace(&input, &service).conclude(&service, &resolved);
             assert!(traces.iter().all(|t| t.problem.is_some()));
             assert_eq!(diagnoses(&traces, &service), []);
             let refusals = service.diagnoses.iter();
@@ -356,8 +349,8 @@ fn an_http_route_a_gateway_refused_fails_its_route_hop() {
         "api.example.test".to_owned(),
         Resolved::Addresses(vec!["192.0.2.1".to_owned()]),
     )]);
-    let input = input(&snapshot, &routes, Certificates::NotInstalled, &resolved);
-    let traces = trace(&input, &project.services[0]);
+    let input = input(&snapshot, &routes, Certificates::NotInstalled);
+    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
     let route = traces
         .iter()
         .find(|t| t.address == "api.example.test")
@@ -391,8 +384,8 @@ fn a_domain_that_does_not_resolve_here_and_a_missing_certificate_secret_are_unkn
         "shop.example.test".to_owned(),
         Resolved::NotFound("no such host".to_owned()),
     )]);
-    let input = input(&snapshot, &[], Certificates::Listed(&[]), &resolved);
-    let traces = trace(&input, &project.services[0]);
+    let input = input(&snapshot, &[], Certificates::Listed(&[]));
+    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
     let domain = &traces[0];
     assert_eq!(domain.hops[0].step, HopStep::Dns);
     assert_eq!(domain.hops[0].status, HopStatus::Unknown);
@@ -456,8 +449,8 @@ fn a_domain_says_where_its_dns_should_point_and_whether_it_does() {
             .into_iter()
             .map(|a| ("shop.example.test".to_owned(), a))
             .collect();
-        let input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
-        domain_of(&trace(&input, service)).clone()
+        let input = input(&snapshot, &[], Certificates::NotInstalled);
+        domain_of(&trace(&input, service).conclude(service, &resolved)).clone()
     };
     let here = check(Some(Resolved::Addresses(vec!["203.0.113.10".to_owned()])));
     assert_eq!(here.records, [DnsRecord::new("A", "203.0.113.10")]);
@@ -497,8 +490,8 @@ fn a_domain_without_a_record_fails_and_one_that_points_elsewhere_warns() {
     let said = |snapshot: &Snapshot, answer: Resolved| {
         let project = zeabur_graph::project(snapshot);
         let resolved = BTreeMap::from([("shop.example.test".to_owned(), answer)]);
-        let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
-        let traces = trace(&input, &project.services[0]);
+        let input = input(snapshot, &[], Certificates::NotInstalled);
+        let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
         (traces[0].state, diagnoses(&traces, &project.services[0]))
     };
     let missing = || Resolved::NotFound("no such host".to_owned());
@@ -540,8 +533,8 @@ fn an_address_waits_for_its_service_unless_a_hop_before_it_fails() {
     let mut service = zeabur_graph::project(&snapshot).services.remove(0);
     let resolved = BTreeMap::new();
     let state = |snapshot: &Snapshot, service: &Service| {
-        let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
-        let traces = trace(&input, service);
+        let input = input(snapshot, &[], Certificates::NotInstalled);
+        let traces = trace(&input, service).conclude(service, &resolved);
         traces.last().map(|t| (t.state, t.problem.is_some()))
     };
     service.status.health = Health::Fail;
@@ -589,8 +582,8 @@ fn each_domain_without_a_record_is_a_problem_of_its_own() {
         ("shop.example.test".to_owned(), missing()),
         ("www.example.test".to_owned(), missing()),
     ]);
-    let input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
-    let traces = trace(&input, &project.services[0]);
+    let input = input(&snapshot, &[], Certificates::NotInstalled);
+    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
     let found = diagnoses(&traces, &project.services[0]);
     assert!(
         traces
@@ -628,12 +621,12 @@ fn a_new_ingress_without_status_borrows_the_address_of_one_of_its_class() {
             Resolved::Addresses(vec!["192.0.2.5".to_owned()]),
         ),
     ]);
-    let input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
+    let input = input(&snapshot, &[], Certificates::NotInstalled);
     assert_eq!(
         names_to_resolve(&input, service),
         ["lb.example.net", "shop.example.test"]
     );
-    let domain = domain_of(&trace(&input, service)).clone();
+    let domain = domain_of(&trace(&input, service).conclude(service, &resolved)).clone();
     assert_eq!(domain.records, [DnsRecord::new("CNAME", "lb.example.net")]);
     assert_eq!(domain.dns, DnsState::PointsHere);
     assert_eq!(
@@ -662,10 +655,10 @@ fn records_the_admin_set_replace_the_ingress_status_and_their_host_names_are_loo
                 Resolved::Addresses(vec!["198.51.100.7".to_owned()]),
             ),
         ]);
-        let mut input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
+        let mut input = input(&snapshot, &[], Certificates::NotInstalled);
         input.public_records = &public;
         assert!(names_to_resolve(&input, service).contains(&"edge.example.net".to_owned()));
-        domain_of(&trace(&input, service)).clone()
+        domain_of(&trace(&input, service).conclude(service, &resolved)).clone()
     };
     let by_value = check("203.0.113.10");
     assert_eq!(by_value.records, public);
@@ -693,14 +686,9 @@ fn a_certificate_being_issued_is_not_a_failure_and_says_what_its_challenge_waits
             "reason": "Waiting for HTTP-01 challenge propagation: wrong status code '404'"}
     }))];
     let resolved = BTreeMap::new();
-    let mut input = input(
-        &snapshot,
-        &[],
-        Certificates::Listed(&certificates),
-        &resolved,
-    );
+    let mut input = input(&snapshot, &[], Certificates::Listed(&certificates));
     input.challenges = &challenges;
-    let traces = trace(&input, &project.services[0]);
+    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
     let hop = traces[0]
         .hops
         .iter()
@@ -737,13 +725,8 @@ fn a_failed_issuance_reports_cert_managers_reason_and_words() {
                 "message": "The certificate request has failed to complete and will be retried"}]}
     }))];
     let resolved = BTreeMap::new();
-    let input = input(
-        &snapshot,
-        &[],
-        Certificates::Listed(&certificates),
-        &resolved,
-    );
-    let traces = trace(&input, &project.services[0]);
+    let input = input(&snapshot, &[], Certificates::Listed(&certificates));
+    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
     let certificate = domain_of(&traces).certificate.clone().unwrap();
     assert_eq!(certificate.health, Health::Fail);
     assert_eq!(certificate.reason.as_deref(), Some("Failed"));
@@ -778,13 +761,8 @@ fn a_certificates_readiness_follows_its_ready_condition_and_its_conditions_are_s
             "spec": {"secretName": "web-tls"},
             "status": if conditions.is_null() { json!({}) } else { json!({"conditions": conditions}) }
         }))];
-        let input = input(
-            &snapshot,
-            &[],
-            Certificates::Listed(&certificates),
-            &resolved,
-        );
-        let traces = trace(&input, &project.services[0]);
+        let input = input(&snapshot, &[], Certificates::Listed(&certificates));
+        let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
         let certificate = domain_of(&traces).certificate.clone().unwrap();
         assert_eq!(
             certificate.readiness.map(|r| (r.status, r.reason)),
@@ -837,9 +815,9 @@ fn a_matching_cname_survives_rotating_addresses_in_both_checks() {
                 Resolved::Addresses(vec!["192.0.2.20".to_owned()]),
             ),
         ]);
-        let mut input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
+        let mut input = input(&snapshot, &[], Certificates::NotInstalled);
         input.public_records = &records;
-        let routes = trace(&input, &project.services[0]);
+        let routes = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
         assert_eq!(domain_of(&routes).dns, dns);
         assert_eq!(domain_of(&routes).resolved, [ip]);
         assert!(
@@ -858,9 +836,9 @@ fn certificate_of(
 ) -> Option<CertificateCheck> {
     let project = zeabur_graph::project(snapshot);
     let resolved = BTreeMap::new();
-    let mut input = input(snapshot, &[], Certificates::Listed(certificates), &resolved);
+    let mut input = input(snapshot, &[], Certificates::Listed(certificates));
     input.challenges = challenges;
-    let traces = trace(&input, &project.services[0]);
+    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
     domain_of(&traces).certificate.clone()
 }
 
@@ -994,8 +972,9 @@ fn each_port_a_domain_sends_to_is_checked_and_no_other() {
                 "rules": [{"backendRefs": backends}]}
         }))];
         let resolved = BTreeMap::new();
-        let input = input(&snapshot, &routes, Certificates::NotInstalled, &resolved);
-        let traces = trace(&input, &zeabur_graph::project(&snapshot).services[0]);
+        let input = input(&snapshot, &routes, Certificates::NotInstalled);
+        let traces = trace(&input, &zeabur_graph::project(&snapshot).services[0])
+            .conclude(&zeabur_graph::project(&snapshot).services[0], &resolved);
         for host in ["shop.example.test", "api.example.test"] {
             let found: Vec<_> = traces
                 .iter()

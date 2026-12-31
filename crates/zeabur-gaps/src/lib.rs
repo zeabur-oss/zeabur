@@ -24,8 +24,8 @@ pub use diagnose::{
 pub use durability::{EphemeralData, data_in_container};
 pub use event::Event;
 pub use problem::{
-    Component, ComponentKind, NodeState, Reach, has_problems, node_problem, node_states, problems,
-    rank,
+    Causes, Component, ComponentKind, Explained, NodeState, has_problems, node_problem,
+    node_states, rank, service_problems,
 };
 pub use rules::{
     BUILTIN, ClusterTraits, DanglingRoute, IngressClassFact, Input, NamespaceFact, OpenStore,
@@ -33,7 +33,7 @@ pub use rules::{
     builds_permission, cluster_gaps, evaluate, pod_security_warn, policies_not_enforced,
 };
 pub use trace::{
-    Certificate, Certificates, Challenge, Resolved, TraceInput, diagnoses as trace_diagnoses,
-    ingress_records, names_to_resolve, public_addresses, trace,
+    Certificate, Certificates, Challenge, Resolved, TraceInput, Unresolved,
+    diagnoses as trace_diagnoses, ingress_records, names_to_resolve, public_addresses, trace,
 };
 pub use zeabur_model::kernel::names::GatewayRef;

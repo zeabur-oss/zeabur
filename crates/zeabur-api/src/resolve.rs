@@ -10,6 +10,7 @@ use futures_util::StreamExt as _;
 use simple_dns::rdata::RData;
 use simple_dns::{CLASS, Name, Packet, PacketFlag, Question, RCODE, ResourceRecord, TYPE};
 use tokio::net::UdpSocket;
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 pub use zeabur_gaps::Resolved;
 use zeabur_model::DnsRecord;
@@ -17,8 +18,13 @@ use zeabur_model::DnsRecord;
 /// How long one lookup may take.
 const TIMEOUT: Duration = Duration::from_secs(3);
 
-/// How many names are looked up at the same time.
+/// How many names one request looks up at the same time.
 const LOOKUPS: usize = 32;
+
+/// The turns of one request, for each [`in_turn`] it makes.
+pub(crate) fn turns() -> Semaphore {
+    Semaphore::new(LOOKUPS)
+}
 
 /// Looks names up.
 pub trait Resolve: Send + Sync {
@@ -260,6 +266,16 @@ pub(crate) async fn all(
     names: Vec<String>,
     records: &[DnsRecord],
 ) -> BTreeMap<String, Resolved> {
+    in_turn(resolver, names, records, &turns()).await
+}
+
+/// [`all`], with `turns` shared by several of them.
+pub(crate) async fn in_turn(
+    resolver: &dyn Resolve,
+    names: Vec<String>,
+    records: &[DnsRecord],
+    turns: &Semaphore,
+) -> BTreeMap<String, Resolved> {
     let server =
         if resolver.system_dns() && records.iter().any(|r| r.kind.eq_ignore_ascii_case("CNAME")) {
             nameserver().await
@@ -276,7 +292,10 @@ pub(crate) async fn all(
     let deadline = Instant::now() + 2 * TIMEOUT;
     futures_util::stream::iter(names)
         .map(|name| async move {
-            let answer = look_up(resolver, &name, records, server, hosts);
+            let answer = async {
+                let _turn = turns.acquire().await;
+                look_up(resolver, &name, records, server, hosts).await
+            };
             let answer = tokio::time::timeout_at(deadline, answer).await;
             (name, answer.unwrap_or(Resolved::Unknown))
         })

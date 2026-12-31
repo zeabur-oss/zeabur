@@ -179,6 +179,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_cluster_adds_up_what_a_cause_reaches_in_each_project() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let of_blog = |value: Value| -> Value {
+                let text = value.to_string().replace("shop", "blog");
+                serde_json::from_str(&text).unwrap()
+            };
+            let shop = &s.objects["shop"];
+            let blog = NamespaceObjects {
+                namespace: "blog".to_owned(),
+                deployments: from(of_blog(json!(shop.deployments))),
+                pods: from(of_blog(json!(shop.pods))),
+                services: from(of_blog(json!(shop.services))),
+                ingresses: from(of_blog(json!(shop.ingresses))),
+                ..NamespaceObjects::default()
+            };
+            s.objects.insert("blog".to_owned(), blog);
+            let sets = s.replica_sets["shop"].clone();
+            s.replica_sets.insert("blog".to_owned(), sets);
+            s.namespaces.push(from(json!({"metadata": {"name": "blog",
+                "labels": {"zeabur.com/project": "true"}}})));
+        });
+        let whole = list(&cluster, "cluster").await;
+        assert_eq!(
+            ids(&whole)[..2],
+            ["problems/component/ingress", "problems/nodeSilent"]
+        );
+        let controller = &whole["items"][0];
+        assert_eq!(
+            controller["domains"],
+            json!(["blog.example.test", "shop.example.test"])
+        );
+        assert_eq!(controller["diagnosis"]["why"]["params"]["services"], "2");
+        for cause in 0..2 {
+            let services = whole["items"][cause]["services"].as_array().unwrap();
+            let projects: Vec<_> = services.iter().map(|s| &s["project"]).collect();
+            assert_eq!(projects, ["blog", "shop"]);
+        }
+    }
+
+    #[tokio::test]
     async fn a_failing_service_is_told_by_its_project_and_by_the_cluster() {
         let cluster = healthy();
         cluster.update(|s| {

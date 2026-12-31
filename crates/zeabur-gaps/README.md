@@ -19,7 +19,7 @@ registry) and who can remove it (you, a cluster administrator, the component's o
 
 ## Problems
 
-`problems` turns those diagnoses, the cluster's components (an ingress controller, cert-manager,
+`Causes` and `service_problems` turn those diagnoses, the cluster's components (an ingress controller, cert-manager,
 cluster DNS, metrics-server, recognised by their labels) and its nodes into one list of what is
 wrong: each cause once, with the services and domains it reaches. A diagnosis that a cause in the
 cluster explains is not listed again, and services of a project that fail the same way are one
@@ -28,7 +28,7 @@ line. `rank` puts what stops a service first. See the `problem` module for what 
 ## Route traces
 
 `trace` follows every way to a service, hop by hop: for each domain, DNS (answers the caller looked
-up), the ingress controller's address and readiness, the certificate, the route's status; for
+up, which `Unresolved::conclude` adds last), the ingress controller's address and readiness, the certificate, the route's status; for
 every address, the Service, its target port and the pods' readiness. Each hop is `ok`, `failed`
 or `unknown` with what was expected and what was seen; `diagnoses` turns the first failed hop of
 each address into a diagnosis. See the `trace` module for each hop's rule.
