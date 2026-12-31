@@ -53,7 +53,7 @@ use zeabur_model::tolerations::tolerated;
 use zeabur_model::{Gap, GapGroup, GapRule, SkippedSuggestions};
 
 use crate::cluster::build_permissions;
-use crate::error::{ApiError, Problems, get_read, list_of, project_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -154,6 +154,9 @@ fn class_facts(objects: &[DynamicObject], unreadable: &mut Vec<Status>) -> Vec<I
     out
 }
 
+/// What a project's read may be refused that no rule needs. The policies are read again for theirs.
+const NOT_FOR_GAPS: [&str; 5] = ["events", "nodes", "builds", "buildruns", "networkpolicies"];
+
 /// What a project is missing, by the built-in rules, each with its citations and fix.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/gaps", tag = "projects",
     operation_id = "listProjectGaps",
@@ -164,23 +167,26 @@ pub(crate) async fn project(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<GapList>, ApiError> {
+    let read = state.project_reads.get(&cluster, &project, state.clock);
     let cluster = cluster.as_ref();
     let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
-    let (objects, gateways, namespace, distribution_ignores) = futures_util::join!(
-        cluster.namespace_objects(&project),
+    let (read, gateways, namespace, distribution_ignores) = futures_util::join!(
+        read,
         gateways(cluster),
         cluster.get_object(&namespace, None, &project),
         distribution_ignores_policies(cluster),
     );
-    let objects = objects
-        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
+    let read = read?;
     let gateways = gateways?;
-    let http_routes = objects.http_routes.clone();
     let now = (state.clock)();
-    let (snapshot, mut unreadable) = crate::projects::snapshot(objects, now);
+    let (projection, snapshot) = (&read.document.project, &read.snapshot);
+    let errors = read.document.errors.iter();
+    let mut unreadable: Vec<Status> = errors
+        .filter(|e| !NOT_FOR_GAPS.contains(&e.resource().split('.').next().unwrap_or_default()))
+        .cloned()
+        .collect();
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
-    let projection = zeabur_graph::project(&snapshot);
     let namespace = match namespace {
         Ok(found) => found.map_or_default(|n| n.metadata),
         Err(error) => {
@@ -197,8 +203,8 @@ pub(crate) async fn project(
         cluster,
         &crate::cluster::catalog::current(&state).await.components,
         &project,
-        &snapshot,
-        &projection,
+        snapshot,
+        projection,
         &mut unreadable,
     )
     .await?;
@@ -234,9 +240,9 @@ pub(crate) async fn project(
     let gaps = evaluate(
         &BUILTIN,
         &Input {
-            project: &projection,
-            snapshot: &snapshot,
-            http_routes: &http_routes,
+            project: projection,
+            snapshot,
+            http_routes: &read.http_routes,
             services_readable,
             cluster: &traits,
         },

@@ -17,12 +17,12 @@ use zeabur_model::{
     PodSecurityLevel, Project, Severity, accepted,
 };
 
-use crate::{Namespace, has_problems};
+use crate::has_problems;
 
 /// What a rule may look at.
 #[derive(Debug, Clone, Copy)]
 pub struct Input<'a> {
-    /// The project, as projected.
+    /// The project, as projected, each service with its diagnoses.
     pub project: &'a Project,
     /// The namespace's objects as read: what a route names may belong to no service, so it is
     /// not in the projection.
@@ -180,7 +180,7 @@ impl Rule for DanglingRoute {
                     .or_else(|| self.no_port(ingress, &input.snapshot.services))
             })
             .collect();
-        let told = refused_routes_of_services(input);
+        let told = refused_routes_of_services(input.project);
         for route in input.http_routes {
             let name = route.route_name();
             gaps.extend(self.no_service("HTTPRoute", name, route.local_service_refs(), services));
@@ -199,18 +199,14 @@ impl Rule for DanglingRoute {
 }
 
 /// The names of the refused `HTTPRoutes` that a service has as a problem.
-fn refused_routes_of_services(input: &Input<'_>) -> BTreeSet<String> {
-    if input.http_routes.iter().all(|r| r.refusal().is_none()) {
-        return BTreeSet::new();
-    }
-    let namespace = Namespace::new(input.snapshot, &[], input.http_routes);
-    let services = input.project.services.iter();
+fn refused_routes_of_services(project: &Project) -> BTreeSet<&str> {
+    let services = project.services.iter();
     services
         .filter(|service| has_problems(service))
-        .flat_map(|service| namespace.diagnose(service))
+        .flat_map(|service| &service.diagnoses)
         .filter(|diagnosis| diagnosis.kind == DiagnosisKind::RouteNotAccepted)
-        .flat_map(|diagnosis| diagnosis.evidence)
-        .map(|evidence| evidence.object.name)
+        .flat_map(|diagnosis| &diagnosis.evidence)
+        .map(|evidence| evidence.object.name.as_str())
         .collect()
 }
 
@@ -385,7 +381,7 @@ impl DanglingRoute {
 
     /// The finding when the route names no parent at all, or names a Gateway parent and none
     /// lists it, or every one that does refused it. A refusal that a service is `told` is not one.
-    fn not_accepted(self, route: &HttpRoute, told: &BTreeSet<String>) -> Option<Gap> {
+    fn not_accepted(self, route: &HttpRoute, told: &BTreeSet<&str>) -> Option<Gap> {
         let parents: Vec<_> = if route
             .spec
             .parent_refs
