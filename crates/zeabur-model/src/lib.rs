@@ -52,8 +52,8 @@ pub use container::{
 };
 pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon, display_name};
 pub use diagnosis::{
-    AffectedNode, AffectedService, Diagnosis, DiagnosisKind, DiagnosisSeverity, Fault, FaultLayer,
-    Fixer, ListedProblem, Message, PortFix, Remedy,
+    AffectedNode, AffectedService, Diagnosis, DiagnosisKind, DiagnosisReason, DiagnosisSeverity,
+    Fault, FaultLayer, Fixer, ListedProblem, Message, PortFix, Remedy,
 };
 pub use gap::{Citation, Fix, Gap, GapGroup, GapRule, Severity, SkippedSuggestions};
 pub use health::{Health, PodCause, ProjectHealth, ServiceStatus, StatusWord};

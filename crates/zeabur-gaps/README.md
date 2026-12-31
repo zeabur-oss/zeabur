@@ -47,7 +47,7 @@ fix names where the gap is closed and holds no value.
 | Rule | Finds |
 |---|---|
 | `ephemeral-data` | an official database image whose data directory is on no persistent volume |
-| `dangling-route` | an Ingress or HTTPRoute without its Service, port, Gateway or parent, or that its Gateway refuses |
+| `dangling-route` | an Ingress or HTTPRoute without its Service, port, Gateway or parent, or that its Gateway refuses while no service has that as a problem |
 | `service-selector` | a Service whose selector matches no workload of the project, when no workload has its name |
 | `hpa-metric` | an autoscaler that cannot read what it scales by |
 | `paused-rollout` | a paused Deployment with a change that is not rolled out |

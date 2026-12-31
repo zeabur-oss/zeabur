@@ -1,6 +1,7 @@
 [
   {
     "kind": "unexplained",
+    "reason": "nothingSeen",
     "remedy": "readEvents",
     "pods": [],
     "cause": {

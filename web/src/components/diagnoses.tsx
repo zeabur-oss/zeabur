@@ -108,10 +108,9 @@ const firstPod = (d: Diagnosis) => ({ pod: d.pods[0] })
 const opens: Partial<Record<DiagnosisAction["tab"], (d: Diagnosis) => Partial<DiagnosisAction>>> = {
   logs: firstPod,
   events: firstPod,
-  networking: ({ cause }) => {
+  networking: ({ reason, cause }) => {
     // The Kubernetes Service to create has no domain and no YAML yet.
-    if (cause.key === "diagnosis.unreachable.cause.noGoverning")
-      return { label: "diagnosis.action.networkingTab" }
+    if (reason === "noGoverning") return { label: "diagnosis.action.networkingTab" }
     const address = cause.params?.address
     return typeof address === "string" ? { domain: address } : {}
   },
