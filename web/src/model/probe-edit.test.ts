@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { numbered, probeEdit, probeProblems, templateProbe } from "@/model/probe-edit"
+import { numbered, probeEdit, probeProblems, probeValues, templateProbe } from "@/model/probe-edit"
 
 const release = {
   spec: {
@@ -57,6 +57,16 @@ test("another kind of check is sent whole, without the timings that stay", () =>
   expect(probeEdit(off, { ...off, handler: "httpGet", port: "80" })).toEqual({
     set: { httpGet: { path: "/", port: 80 } },
   })
+})
+
+test("a check reads the same from the project document and from a planned object", () => {
+  expect(
+    probeValues({ handler: "httpGet", path: "/healthz", port: "http", periodSeconds: 5 }),
+  ).toEqual(read("readiness"))
+  expect(probeValues({ handler: "exec", command: ["sh", "-c", "a && b"] })).toEqual(
+    read("liveness"),
+  )
+  expect(probeValues(undefined)).toEqual(read("startup"))
 })
 
 test("a check that is not set is off, and a release that does not read is not", () => {

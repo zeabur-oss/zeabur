@@ -2,16 +2,14 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { imageCommandQuery, objectQuery, type ObjectAddress } from "@/api/queries"
+import { imageCommandQuery } from "@/api/queries"
 import { saidEdit, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { StartFields } from "@/components/start-fields"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
-import { addressOf } from "@/lib/objects"
 import { joinContainerWords } from "@/lib/shell-words"
 import { cn } from "@/lib/utils"
-import { imageSettings } from "@/model/image-settings"
 import type { Service } from "@/model/service"
 import {
   briefStart,
@@ -29,14 +27,12 @@ type Props = { project: string; service: Service }
 
 /** What the service's first container runs. */
 export function StartCommandRow({ project, service }: Props) {
-  const address = addressOf(service.kind, service.name)
   const containers = service.containers.filter((c) => !c.init)
   const [container] = containers
-  return address && container ? (
+  return container ? (
     <StartCommandSetting
       project={project}
       service={service}
-      address={address}
       container={container}
       named={containers.length > 1}
     />
@@ -52,15 +48,14 @@ export const startSaid = (t: Translate, text: StartText) => {
 function StartCommandSetting({
   project,
   service,
-  address,
   container,
   named,
-}: Props & { address: ObjectAddress; container: Schemas.Container; named: boolean }) {
+}: Props & { container: Schemas.Container; named: boolean }) {
   const t = useT()
   const readOnly = useReadOnly()
   const [open, setOpen] = useState(false)
   const { before, value, set, applied } = useEdit(startText(container.startCommand))
-  const own = useOwnCommand(project, service.kind, address, container.image, open)
+  const own = useOwnCommand(project, service, container.image, open)
   const workload = { kind: service.kind, name: service.name }
   useHold(
     "start-command",
@@ -116,16 +111,13 @@ type Own = Pick<Schemas.ImageInspection, "entrypoint" | "cmd">
 /** The image's own command, once `enabled` asks its registry; nothing when Zeabur can't read it. */
 function useOwnCommand(
   project: string,
-  kind: string,
-  address: ObjectAddress,
+  service: Service,
   image: string | null | undefined,
   enabled: boolean,
 ): Own | undefined {
-  const object = useQuery({ ...objectQuery(project, address), enabled })
-  const secrets = object.data ? imageSettings(object.data.yaml, kind)?.secrets : undefined
   const read = useQuery({
-    ...imageCommandQuery(project, image ?? "", secrets ?? []),
-    enabled: enabled && !!image && !object.isPending,
+    ...imageCommandQuery(project, image ?? "", service.imagePullSecrets ?? []),
+    enabled: enabled && !!image,
   }).data
   return read && read.entrypoint.length + read.cmd.length > 0 ? read : undefined
 }

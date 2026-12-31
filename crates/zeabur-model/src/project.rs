@@ -246,6 +246,9 @@ pub struct Service {
     pub pods: Vec<crate::PodSummary>,
     /// Its regular containers, then its init containers.
     pub containers: Vec<Container>,
+    /// The names of the Secrets its pods pull images with (`imagePullSecrets`), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub image_pull_secrets: Vec<String>,
     /// Builds by container name. A container without a match is absent.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub build_sources: BTreeMap<String, BuildSourceMatch>,
@@ -522,6 +525,7 @@ mod tests {
             },
             pods: Vec::new(),
             containers: Vec::new(),
+            image_pull_secrets: Vec::new(),
             endpoint_names: Vec::new(),
             route_names: Vec::new(),
             data_store: None,

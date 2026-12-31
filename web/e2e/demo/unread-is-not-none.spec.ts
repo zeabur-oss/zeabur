@@ -116,15 +116,6 @@ test("the replicas can't be changed while it is unknown whether a rule sets them
   await expect(page.getByRole("textbox", { name: "Replicas" })).toBeDisabled()
 })
 
-test("the health checks are not shown as unset while the deployments are unread", async ({
-  page,
-}) => {
-  await fail(page, "projects/shop/services/deployment/web/releases")
-  await open(page, "/projects/shop/services/Deployment/web?tab=settings", (main) =>
-    expect(main.getByText("Couldn't read the health checks.")).toBeVisible(),
-  )
-})
-
 test("a database can be connected only once the databases are read", async ({ page }) => {
   await unreadDatabases(page, "shop", noAnswer)
   await open(page, "/projects/shop/services/Deployment/web?tab=variables", (main) =>

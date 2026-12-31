@@ -5,20 +5,18 @@ import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 
 import { inspectImage } from "@/api/zeabur"
-import { isUnread, type Schemas } from "@/api/client"
+import type { Schemas } from "@/api/client"
 import { creatableQuery, objectQuery, type ObjectAddress } from "@/api/queries"
 import { useSettled } from "@/components/add/image-port"
 import { TrimmedInput } from "@/components/form-field"
 import { saidEdit, useHold, type SaidEdit } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
-import { Problem } from "@/components/problem"
 import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
 import { useT, type Translate } from "@/i18n"
 import { addressOf } from "@/lib/objects"
 import { imageOptions, imageProblem, rightsOf } from "@/model/image-service"
 import {
   imageChanges,
-  imageSettings,
   joinImage,
   loginComplete,
   newLogin,
@@ -46,24 +44,18 @@ export function ImageRows({ project, service }: Props) {
   return address ? <ImageObject project={project} service={service} address={address} /> : null
 }
 
+/** Closed when the person's right to change this one object is refused. */
 function ImageObject({ project, service, address }: Props & { address: ObjectAddress }) {
-  const t = useT()
-  const object = useQuery(objectQuery(project, address))
   const readOnly = useReadOnly()
-  if (object.isPending)
-    return <SettingRow label={t("add.field.image")} hint={t("common.loading")} />
-  if (isUnread(object))
-    return (
-      <div className="px-5 py-4">
-        <Problem error={object.error} />
-      </div>
-    )
-  const initial = imageSettings(object.data.yaml, service.kind)
-  if (!initial) return <SettingRow label={t("add.field.image")} hint={t("images.unreadable")} />
-  // Another tool may own the workload's own object, or the person's right to change it be refused.
-  const closed = object.data.canEdit?.denied === true || !!object.data.provenance.tool
+  const refused = useQuery(objectQuery(project, address)).data?.canEdit.denied === true
+  const initial = {
+    containers: service.containers
+      .filter((c) => !c.init)
+      .map(({ name, image }) => ({ name, image: image ?? "" })),
+    secrets: service.imagePullSecrets ?? [],
+  }
   return (
-    <ReadOnlySettings value={readOnly || closed}>
+    <ReadOnlySettings value={readOnly || refused}>
       <ImageForm project={project} service={service} address={address} initial={initial} />
     </ReadOnlySettings>
   )

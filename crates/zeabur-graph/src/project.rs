@@ -686,6 +686,13 @@ fn service<'a>(
         workload: summary,
         pods,
         containers: projected,
+        image_pull_secrets: workload
+            .pod_spec()
+            .and_then(|spec| spec.image_pull_secrets.as_ref())
+            .into_iter()
+            .flatten()
+            .map(|secret| secret.name.clone())
+            .collect(),
         build_sources: BTreeMap::new(),
         endpoint_names: Index::names(&index.endpoints, &me),
         route_names: Index::names(&index.routes, &me),
@@ -793,35 +800,27 @@ fn probes([liveness, readiness, startup]: [Option<&Probe>; 3]) -> Option<Probes>
 
 /// What a probe checks; `None` for a probe with no handler, which Kubernetes rejects.
 fn probe(probe: &Probe) -> Option<ProbeSummary> {
-    let port = |port: &IntOrString| match port {
+    let written = |port: &IntOrString| match port {
         IntOrString::Int(number) => number.to_string(),
         IntOrString::String(name) => name.clone(),
     };
-    if let Some(http) = &probe.http_get {
-        return Some(ProbeSummary {
-            handler: ProbeHandler::Http,
-            port: Some(port(&http.port)),
-            path: http.path.clone(),
-        });
-    }
-    if let Some(tcp) = &probe.tcp_socket {
-        return Some(ProbeSummary {
-            handler: ProbeHandler::Tcp,
-            port: Some(port(&tcp.port)),
-            path: None,
-        });
-    }
-    if let Some(grpc) = &probe.grpc {
-        return Some(ProbeSummary {
-            handler: ProbeHandler::Grpc,
-            port: Some(grpc.port.to_string()),
-            path: None,
-        });
-    }
-    probe.exec.as_ref().map(|_| ProbeSummary {
-        handler: ProbeHandler::Exec,
-        port: None,
-        path: None,
+    let (handler, port) = if let Some(http) = &probe.http_get {
+        (ProbeHandler::HttpGet, Some(written(&http.port)))
+    } else if let Some(tcp) = &probe.tcp_socket {
+        (ProbeHandler::TcpSocket, Some(written(&tcp.port)))
+    } else if let Some(grpc) = &probe.grpc {
+        (ProbeHandler::Grpc, Some(grpc.port.to_string()))
+    } else {
+        probe.exec.as_ref()?;
+        (ProbeHandler::Exec, None)
+    };
+    Some(ProbeSummary {
+        handler,
+        port,
+        path: probe.http_get.as_ref().and_then(|http| http.path.clone()),
+        command: probe.exec.as_ref().and_then(|exec| exec.command.clone()),
+        period_seconds: probe.period_seconds,
+        failure_threshold: probe.failure_threshold,
     })
 }
 

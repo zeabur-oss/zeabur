@@ -37,7 +37,7 @@ describe("the port it suggests", () => {
       workload("Deployment", {
         containers: [
           container({
-            probes: { readiness: { handler: "HTTP", port } },
+            probes: { readiness: { handler: "httpGet", port } },
             ports: [{ port: 9090 }, { name: "http", port: 8080 }],
           }),
         ],
