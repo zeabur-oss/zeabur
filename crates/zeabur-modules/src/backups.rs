@@ -969,7 +969,7 @@ mod tests {
                 (BackupState::Ok, Vec::new()),
             ]
         );
-        assert!(unscheduled(&rows).is_empty());
+        assert_eq!(unscheduled(&rows).len(), 0);
     }
 
     #[test]

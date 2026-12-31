@@ -4718,7 +4718,8 @@ export const zhCN: Messages = {
   "dbBackups.records": "备份记录",
   "dbBackups.showAll": (n) => `显示全部 ${n} 条`,
   "dbBackups.restoreFrom": (at) => `还原${latinStart(at)}${at} 的备份`,
-  "dbBackups.logFailedSince": (at) => `从 ${at} 起，数据库的变更没有送到存放位置`,
+  "dbBackups.logFailedSince": (at) =>
+    `从${latinStart(at)}${at}${latinEnd(at)}起，数据库的变更没有送到存放位置`,
   "dbBackups.logFailed": "数据库的变更没有送到存放位置",
   "dbBackups.runUnread": "读取这条备份记录失败。刷新页面重试。",
   "dbBackups.earlier": "这份备份在之前的存放位置。",

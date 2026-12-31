@@ -285,7 +285,7 @@ async fn gather(
                 module: operator.module,
                 error: operator
                     .error
-                    .or(operator.backups_error.filter(Status::is_refusal)),
+                    .or_else(|| operator.backups_error.filter(Status::is_refusal)),
                 component: operator.component,
             });
         }
