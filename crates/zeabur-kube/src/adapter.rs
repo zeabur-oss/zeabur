@@ -826,6 +826,7 @@ impl Cluster for UserClient {
             let (pods, _) = wide::paged(
                 self.kube(),
                 "/api/v1/pods",
+                kube::core::Request::list,
                 Some(&fields),
                 usize::MAX,
                 self.deadline,
@@ -908,9 +909,9 @@ impl Cluster for UserClient {
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        bounded(self.deadline, async move {
+        Box::pin(async move {
             names::optional_namespace(namespace)?;
-            objects::list_metadata(self.kube(), resource, namespace).await
+            wide::list_metadata(self.kube(), resource, namespace, self.deadline).await
         })
     }
 

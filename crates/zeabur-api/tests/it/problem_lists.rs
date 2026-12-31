@@ -13,6 +13,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node, Pod, Service};
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
+    use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
@@ -347,6 +348,29 @@ mod tests {
             assert_eq!(service["routes"][0]["problem"], problem["diagnosis"]);
             assert_eq!(list_of(&app, "cluster").await["items"], project["items"]);
         }
+    }
+
+    #[tokio::test]
+    async fn a_port_no_container_has_is_told_by_the_cluster_as_by_its_project() {
+        let cluster = healthy();
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            let spec = shop.services[0].spec.as_mut().unwrap();
+            spec.ports.as_mut().unwrap()[0].target_port =
+                Some(IntOrString::String("http".to_owned()));
+        });
+        // The port is told, not the domain that also points elsewhere.
+        let dns = [(
+            "shop.example.test".to_owned(),
+            vec!["198.51.100.7".to_owned()],
+        )];
+        let app = TestApi::new(&cluster).with_dns(dns.into()).router();
+        let project = list_of(&app, "projects/shop").await;
+        let reasons: Vec<&Value> = (project["items"].as_array().unwrap().iter())
+            .map(|item| &item["diagnosis"]["reason"])
+            .collect();
+        assert_eq!(reasons, ["targetPort"], "{project}");
+        assert_eq!(list_of(&app, "cluster").await["items"], project["items"]);
     }
 
     #[tokio::test]

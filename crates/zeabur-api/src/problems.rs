@@ -22,9 +22,11 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Denied, Kind, Status, StatusDetails};
-use zeabur_gaps::{Reach, Resolved};
+use zeabur_gaps::{Component, Reach, Resolved};
+use zeabur_kube::k8s_openapi::Metadata;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::{
     AffectedNode, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord, ListedProblem, Service,
@@ -36,6 +38,7 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::ProjectRead;
 use crate::services::trace::{self, Entrances, Issued};
+use crate::views::ProjectExtensions;
 
 /// What is wrong, and what could not be checked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -90,18 +93,16 @@ where
 pub(crate) async fn components(
     cluster: &dyn Cluster,
     unreadable: &mut Vec<Status>,
-) -> Result<(Vec<zeabur_gaps::Component>, bool), ApiError> {
+) -> Result<(Vec<Component>, bool), ApiError> {
     let (deployments, daemon_sets) = futures_util::join!(
-        cluster.list::<Deployment>(None),
-        cluster.list::<DaemonSet>(None),
+        cluster.list_all_reduced(|d: Deployment| Component::of_deployment(&d)),
+        cluster.list_all_reduced(|d: DaemonSet| Component::of_daemon_set(&d)),
     );
     let refused = deployments.is_err();
     let deployments = allowed(deployments, list_of::<Deployment>(None), unreadable)?;
     let daemon_sets = allowed(daemon_sets, list_of::<DaemonSet>(None), unreadable)?;
-    Ok((
-        zeabur_gaps::components(&deployments, &daemon_sets),
-        !refused,
-    ))
+    let found = deployments.into_iter().chain(daemon_sets);
+    Ok((found.flatten().collect(), !refused))
 }
 
 /// What keeps the addresses of one project's services from working.
@@ -339,6 +340,39 @@ pub(crate) struct Reads {
     pub(crate) errors: Vec<Status>,
 }
 
+fn without_managers<K: Metadata<Ty = ObjectMeta>>(objects: &mut [K]) {
+    for object in objects {
+        object.metadata_mut().managed_fields = None;
+    }
+}
+
+/// `read` without what nobody reads of many projects at once. A read that another request also
+/// waits for stays whole.
+fn reduced(read: Arc<ProjectRead>) -> Arc<ProjectRead> {
+    let mut read = match Arc::try_unwrap(read) {
+        Ok(read) => read,
+        Err(shared) => return shared,
+    };
+    let snapshot = &mut read.snapshot;
+    snapshot.replica_sets = Vec::new();
+    snapshot.config_maps = Vec::new();
+    snapshot.persistent_volume_claims = Vec::new();
+    snapshot.others = Vec::new();
+    snapshot.declared = Vec::new();
+    snapshot.owners = Vec::new();
+    without_managers(&mut snapshot.deployments);
+    without_managers(&mut snapshot.stateful_sets);
+    without_managers(&mut snapshot.daemon_sets);
+    without_managers(&mut snapshot.jobs);
+    without_managers(&mut snapshot.cron_jobs);
+    without_managers(&mut snapshot.services);
+    without_managers(&mut snapshot.ingresses);
+    without_managers(&mut snapshot.secrets);
+    read.events = Vec::new();
+    read.document.extensions = ProjectExtensions::default();
+    Arc::new(read)
+}
+
 /// Reads every project among `namespaces`. One the person has no right to is left out.
 pub(crate) async fn read_projects(
     state: &AppState,
@@ -358,7 +392,7 @@ pub(crate) async fn read_projects(
         futures_util::stream::iter(names)
             .map(|name| async move {
                 let read = state.project_reads.get(cluster, &name, state.clock).await;
-                (name, read)
+                (name, read.map(reduced))
             })
             .buffered(CONCURRENCY)
             .collect()

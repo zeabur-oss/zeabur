@@ -479,6 +479,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn without_the_component_no_replica_set_is_read() {
+        let cluster = shop();
+        cluster.update(|s| s.served.retain(|r| r.group == "apps"));
+        let recorded = zeabur_kube::recording::Recording::new(cluster);
+        let app = TestApi::new(&recorded).router();
+        let (status, body) = send(&app, "GET", CLUSTER, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["scans"]["error"]["code"], 404);
+        let tally = recorded.tally();
+        assert!(
+            !tally.contains_key("list_metadata replicasets.apps *"),
+            "{tally:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn without_the_component_or_the_right_the_answer_says_why() {
         let cluster = shop();
         cluster.update(|s| s.served.retain(|r| r.group == "apps"));

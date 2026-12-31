@@ -218,7 +218,9 @@ pub(crate) async fn list(
         .map(|(i, name)| {
             let cluster = Arc::clone(&cluster);
             let created = created.remove(&name);
-            async move { (i, workloads_of(cluster, name, created, now).await) }
+            let read = workloads_of(cluster, name, created, now);
+            let reads = &state.project_reads;
+            async move { (i, reads.in_turn(read).await) }
         })
         .buffered(HEALTH_CONCURRENCY)
         .collect()

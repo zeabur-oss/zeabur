@@ -11,13 +11,14 @@ use std::collections::BTreeSet;
 
 use axum::extract::{Path, State};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use utoipa::ToSchema;
-use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::CronJob;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::{Metadata, Resource};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_modules::databases::{Engine, PROVIDERS};
 use zeabur_modules::{Read, longhorn, seaweedfs};
@@ -248,36 +249,39 @@ async fn workloads(
     cluster: &dyn Cluster,
     domain: &str,
 ) -> Result<Vec<ComponentUser>, ClusterError> {
-    let (deployments, stateful_sets, daemon_sets, cron_jobs) = futures_util::try_join!(
-        cluster.list::<Deployment>(None),
-        cluster.list::<StatefulSet>(None),
-        cluster.list::<DaemonSet>(None),
-        cluster.list::<CronJob>(None),
+    let found = futures_util::try_join!(
+        naming(cluster, domain, |d: &Deployment| {
+            d.spec.as_ref()?.template.metadata.as_ref()
+        }),
+        naming(cluster, domain, |s: &StatefulSet| {
+            s.spec.as_ref()?.template.metadata.as_ref()
+        }),
+        naming(cluster, domain, |d: &DaemonSet| {
+            d.spec.as_ref()?.template.metadata.as_ref()
+        }),
+        naming(cluster, domain, |c: &CronJob| {
+            let job = c.spec.as_ref()?.job_template.spec.as_ref()?;
+            job.template.metadata.as_ref()
+        }),
     )?;
-    let deployments = deployments.into_iter().map(|d| {
-        let pods = d.spec.and_then(|s| s.template.metadata);
-        (Deployment::KIND, d.metadata, pods)
-    });
-    let stateful_sets = stateful_sets.into_iter().map(|s| {
-        let pods = s.spec.and_then(|s| s.template.metadata);
-        (StatefulSet::KIND, s.metadata, pods)
-    });
-    let daemon_sets = daemon_sets.into_iter().map(|d| {
-        let pods = d.spec.and_then(|s| s.template.metadata);
-        (DaemonSet::KIND, d.metadata, pods)
-    });
-    let cron_jobs = cron_jobs.into_iter().map(|c| {
-        let job = c.spec.and_then(|s| s.job_template.spec);
-        let pods = job.and_then(|s| s.template.metadata);
-        (CronJob::KIND, c.metadata, pods)
-    });
-    Ok(deployments
-        .chain(stateful_sets)
-        .chain(daemon_sets)
-        .chain(cron_jobs)
-        .filter(|(_, meta, pods)| {
-            names(meta, domain) || pods.as_ref().is_some_and(|pods| names(pods, domain))
-        })
-        .filter_map(|(kind, meta, _)| user(kind, meta, None))
-        .collect())
+    Ok(<[_; 4]>::from(found).concat())
+}
+
+/// The workloads of kind `K` that name `domain`, `pods` being the metadata of the pod template.
+async fn naming<K>(
+    cluster: &dyn Cluster,
+    domain: &str,
+    pods: fn(&K) -> Option<&ObjectMeta>,
+) -> Result<Vec<ComponentUser>, ClusterError>
+where
+    K: Resource + Metadata<Ty = ObjectMeta> + DeserializeOwned,
+{
+    let keep = |mut workload: K| {
+        let named = names(workload.metadata(), domain)
+            || pods(&workload).is_some_and(|pods| names(pods, domain));
+        let meta = named.then(|| std::mem::take(workload.metadata_mut()))?;
+        user(K::KIND, meta, None)
+    };
+    let found = cluster.list_all_reduced(keep).await?;
+    Ok(found.into_iter().flatten().collect())
 }
