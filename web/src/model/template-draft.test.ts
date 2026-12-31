@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test"
 import { parseDocument } from "yaml"
+
+import { readYaml } from "@/lib/yaml"
 import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { renderDraft, yamlProblem } from "./template-draft"
@@ -113,10 +115,10 @@ test("an unrelated input changing a container does not erase its CPU edits", () 
   expect(replaced.conflicts).toEqual([app])
 })
 
-test("non-string keys cannot silently turn into string paths during re-render", () => {
+test("an edit below a key that looks like a number survives a re-render", () => {
   const base = "config: {8080: old, host: first}"
   const overrides = { [app]: { base, text: base.replace("old", "custom") } }
-  expect(renderDraft({ [app]: base.replace("first", "second") }, overrides, t).conflicts).toEqual([
-    app,
-  ])
+  const next = renderDraft({ [app]: base.replace("first", "second") }, overrides, t)
+  expect(next.conflicts).toEqual([])
+  expect(readYaml(next.edits[app] ?? "")).toEqual({ config: { "8080": "custom", host: "second" } })
 })

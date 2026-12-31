@@ -1,4 +1,4 @@
-/** The update check: whether the server found a newer release on GitHub. */
+// The update check: whether the server found a newer release on GitHub.
 
 import type { Schemas } from "@/api/client"
 

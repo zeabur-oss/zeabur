@@ -24,9 +24,9 @@ Open **Create service** → **Upload a folder**, then drag a folder into the das
 
 When packaging the folder:
 
-- Files excluded by `.gitignore` aren't uploaded. A `.gitignore` in a subfolder applies only within that folder. Only the top-level `.dockerignore` is read, and its patterns are relative to the top level, just as in Docker.
+- Files excluded by `.gitignore` aren't uploaded. A `.gitignore` in a subfolder applies only within that folder. Only the top-level `.dockerignore` is read, and its patterns are relative to the top level, just as in Docker. `.dockerignore` and files with `Dockerfile` in the name are uploaded even if it lists them, because the build needs them. An exception such as `!docs/README.md` also works inside an excluded folder.
 - If a `.gitignore`, the `.dockerignore` or a file to upload can't be read, packaging stops and names it. `.gitignore` and `.dockerignore` must be UTF-8 text files.
-- `.git` folders are never uploaded.
+- `.git` and empty folders are never uploaded. If the app needs an empty folder, put a file such as `.gitkeep` in it.
 - The browser can't read file permissions, so files that start with `#!` are marked as executable.
 - A `.zip` made on Linux or macOS keeps its permissions and symbolic links. A link that points outside the folder is refused.
 

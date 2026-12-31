@@ -16,6 +16,7 @@
 //! [k8s-create]: https://kubernetes.io/docs/reference/using-api/api-concepts/#api-verbs
 
 use serde_json::{Map, Value, json};
+use zeabur_graph::manifest::read_options;
 use zeabur_model::kernel::dns::is_rfc1035_label;
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_DATABASE};
 use zeabur_model::status::group_of;
@@ -62,15 +63,16 @@ pub fn created_object(change: &Change) -> Option<Result<Value, PlanError>> {
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 fn read_yaml(yaml: &str) -> Result<Value, PlanError> {
-    let objects: Vec<Value> = serde_saphyr::from_multiple(yaml).map_err(|e| {
-        let mut refused = error(
-            ErrorKind::BadRequest,
-            "invalid_yaml",
-            "The YAML does not read: check the indentation and the quotes on this line.",
-        );
-        refused.line = e.location().map(|l| l.line());
-        refused
-    })?;
+    let objects: Vec<Value> = serde_saphyr::from_multiple_with_options(yaml, read_options())
+        .map_err(|e| {
+            let mut refused = error(
+                ErrorKind::BadRequest,
+                "invalid_yaml",
+                "The YAML does not read: check the indentation and the quotes on this line.",
+            );
+            refused.line = e.location().map(|l| l.line());
+            refused
+        })?;
     let mut objects = objects.into_iter().filter(|o| !o.is_null());
     match (objects.next(), objects.next()) {
         (Some(object), None) => Ok(object),
@@ -461,5 +463,55 @@ mod tests {
         );
         assert_eq!(read_yaml("---\n").unwrap_err().code, "no_object");
         assert_eq!(read_yaml("a: 1\n---\n").unwrap(), json!({"a": 1}));
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Read {
+        yaml: String,
+        value: Value,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Written {
+        object: Value,
+        panel: String,
+        api: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Shared {
+        read: Vec<Read>,
+        unreadable: Vec<String>,
+        written: Written,
+    }
+
+    fn read_as_created(yaml: &str) -> Result<Value, PlanError> {
+        created_object(&Change::Create {
+            object: Value::Null,
+            yaml: Some(yaml.to_owned()),
+            generate: BTreeMap::new(),
+            copy_from: None,
+        })
+        .unwrap()
+    }
+
+    /// The web interface's `yaml.test.ts` reads and writes the same cases.
+    #[test]
+    fn yaml_means_the_same_as_in_the_web_interface() {
+        let Shared {
+            read,
+            unreadable,
+            written,
+        } = serde_json::from_str(include_str!("../../../fixtures/yaml.json")).unwrap();
+        for Read { yaml, value } in read {
+            assert_eq!(read_as_created(&yaml).unwrap(), value, "{yaml:?}");
+        }
+        for yaml in unreadable {
+            assert!(read_as_created(&yaml).is_err(), "{yaml:?}");
+        }
+        assert_eq!(read_as_created(&written.panel).unwrap(), written.object);
+        assert_eq!(read_as_created(&written.api).unwrap(), written.object);
+        let api = zeabur_graph::manifest::to_yaml(&written.object).unwrap();
+        assert_eq!(api, written.api);
     }
 }

@@ -1,21 +1,15 @@
-// JSON values written as YAML block style, for objects a form made: strings that YAML would read
-// as something else, in YAML 1.1 as Helm reads it, are quoted. The `yaml` package does this too,
+// JSON values written as YAML block style: strings that YAML would read as something else, in
+// YAML 1.1 as the API and Helm read it, are quoted. The `yaml` package does this too,
 // but only the lazy map editor loads it; the component review would load it for this alone.
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined }
 
-const plain = /^[A-Za-z0-9/._-][A-Za-z0-9/._ :-]*$/
-const ambiguous = /^(true|false|yes|no|on|off|y|n|null|~|[-+]?[0-9.][0-9._eE+-]*|0x[0-9a-fA-F]+)$/i
+// Words with one space or colon between them: no number, sign or dot in front, no `: ` or ` #`.
+const plain = /^[A-Za-z/][\w./-]*(?:[ :][\w./-]+)*$/
+const reserved = /^(?:true|false|yes|no|on|off|y|n|null)$/i
 
 function scalar(value: string | number | boolean | null): string {
   if (typeof value !== "string") return String(value)
-  if (
-    value === "" ||
-    !plain.test(value) ||
-    ambiguous.test(value) ||
-    /^[-?:](\s|$)|:(\s|$)|\s$/.test(value)
-  )
-    return JSON.stringify(value)
-  return value
+  return plain.test(value) && !reserved.test(value) ? value : JSON.stringify(value)
 }
 
 const isBlock = (value: Json | undefined): value is Json[] | { [key: string]: Json | undefined } =>

@@ -30,6 +30,34 @@ export class TooLarge extends Error {
   }
 }
 
+/** A link points out of the folder, or a file is below a link. */
+class LinkError extends Error {
+  readonly reason = "link"
+}
+
+/** Whether a link at `entry` with `target` stays inside the folder, as Zeabur Builder checks. */
+export function linkStaysInside(entry: string, target: string): boolean {
+  let depth = entry.split("/").length - 1
+  let named = false
+  if (target === "" || target.startsWith("/")) return false
+  for (const part of target.split("/")) {
+    if (part === "" || part === ".") continue
+    if (part !== "..") named = true
+    else if (named || depth-- <= 0) return false
+  }
+  return true
+}
+
+function checkLinks(files: readonly SourceFile[]) {
+  const links = new Set(files.filter((f) => f.link !== undefined).map((f) => f.path))
+  if (links.size === 0) return
+  for (const { path, link } of files) {
+    if (link !== undefined && !linkStaysInside(path, link)) throw new LinkError(path)
+    for (let folder = dirname(path); folder !== ""; folder = dirname(folder))
+      if (links.has(folder)) throw new LinkError(path)
+  }
+}
+
 async function startsWithShebang(file: Blob): Promise<boolean> {
   return file.size >= 2 && (await file.slice(0, 2).text()) === "#!"
 }
@@ -63,8 +91,9 @@ async function ignoreText(file: SourceFile): Promise<string | undefined> {
   }
 }
 
-/** What the ignore files leave out. One that can't be read stops it, unless its folder is out. */
-async function readIgnoreFiles(files: readonly SourceFile[]) {
+/** The files that the ignore files leave in. An ignore file that can't be read stops it when a file
+ * in its folder, or below, would stay. */
+async function keptFiles(files: readonly SourceFile[]) {
   const read: IgnoreFile[] = []
   const unread: string[] = []
   for (const file of files) {
@@ -74,15 +103,19 @@ async function readIgnoreFiles(files: readonly SourceFile[]) {
     if (text === undefined) unread.push(file.path)
     else read.push({ folder: dirname(file.path), kind, text })
   }
-  const leaves = excluder(read)
-  const missing = unread.find((path) => !leaves.folder(dirname(path)))
+  const leavesOut = excluder(read)
+  const kept = files.filter((file) => !leavesOut(file.path))
+  const missing = unread.find((path) => {
+    const folder = path.slice(0, path.lastIndexOf("/") + 1)
+    return kept.some((file) => file.path.startsWith(folder))
+  })
   if (missing !== undefined) throw new UnreadableError(missing, "ignoreFile")
-  return leaves
+  return kept
 }
 
 export async function pack(files: readonly SourceFile[]): Promise<Packed> {
-  const leaves = await readIgnoreFiles(files)
-  const kept = files.filter((file) => !leaves.file(file.path))
+  const kept = await keptFiles(files)
+  checkLinks(kept)
   const bytes = kept.reduce((total, file) => total + file.data.size, 0)
   if (bytes > MAX_UNPACKED) throw new TooLarge("unpacked", largestEntries(kept))
   const tarFiles = []

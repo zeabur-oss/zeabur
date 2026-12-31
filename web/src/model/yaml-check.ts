@@ -7,14 +7,13 @@ import {
   isScalar,
   isSeq,
   LineCounter,
-  parseDocument,
   type Node,
   type Pair,
-  type Scalar,
   type YAMLMap,
   type YAMLSeq,
 } from "yaml"
 
+import { readDocument } from "@/lib/yaml"
 import {
   isOpen,
   namingField,
@@ -37,7 +36,7 @@ export type YamlProblem = {
   | { type: "syntax" }
   | { type: "unknown"; field: string; nearest?: string }
   | { type: "required"; field: string }
-  | { type: "wrongType"; field: string; expected: ValueType; quoted?: string }
+  | { type: "wrongType"; field: string; expected: ValueType; unquoted: boolean }
   | { type: "notAllowed"; field: string; value: string; allowed: string[]; nearest?: string }
   | { type: "missingObject"; kind: NamedKind; name: string; nearest?: string }
 )
@@ -69,7 +68,7 @@ export function checkYaml(
   names: ObjectNames = {},
 ): YamlProblem[] {
   const lines = new LineCounter()
-  const document = parseDocument(text, { lineCounter: lines, keepSourceTokens: false })
+  const document = readDocument(text, { lineCounter: lines, keepSourceTokens: false })
   const problems: YamlProblem[] = []
   const report = ([from, to]: Range, problem: Found) =>
     problems.push({ ...problem, line: lines.linePos(from).line, from, to } as YamlProblem)
@@ -97,11 +96,9 @@ function checkNode(node: Node, field: Field, name: string, checking: Checking) {
 }
 
 function checkType(node: Node, expected: ValueType, field: string, { report }: Checking) {
-  const quoted = expected === "string" && isScalar(node) ? sourceOf(node) : undefined
-  report(rangeOf(node), { type: "wrongType", field, expected, quoted })
+  const unquoted = expected === "string" && isScalar(node)
+  report(rangeOf(node), { type: "wrongType", field, expected, unquoted })
 }
-
-const sourceOf = ({ source, value }: Scalar) => String(source ?? value)
 
 function checkList(list: YAMLSeq, { schema: { items } }: Field, name: string, checking: Checking) {
   if (!items) return

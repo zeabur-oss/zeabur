@@ -46,6 +46,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Map, Value, json};
+use zeabur_graph::manifest::read_options;
 use zeabur_graph::{ObjectKey, OwnerGraph, Workload};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
@@ -1208,7 +1209,7 @@ fn edited_spec(object: &Value, edited: &Value) -> Result<Value, PlanError> {
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 fn object_of(yaml: &str) -> Result<Value, PlanError> {
-    serde_saphyr::from_str(yaml).map_err(|e| {
+    serde_saphyr::from_str_with_options(yaml, read_options()).map_err(|e| {
         error(
             ErrorKind::BadRequest,
             "invalid_yaml",

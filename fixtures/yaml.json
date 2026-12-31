@@ -1,0 +1,395 @@
+{
+  "read": [
+    {
+      "yaml": "k: no\n",
+      "value": {
+        "k": false
+      }
+    },
+    {
+      "yaml": "k: NO\n",
+      "value": {
+        "k": false
+      }
+    },
+    {
+      "yaml": "k: off\n",
+      "value": {
+        "k": false
+      }
+    },
+    {
+      "yaml": "k: n\n",
+      "value": {
+        "k": false
+      }
+    },
+    {
+      "yaml": "k: yes\n",
+      "value": {
+        "k": true
+      }
+    },
+    {
+      "yaml": "k: On\n",
+      "value": {
+        "k": true
+      }
+    },
+    {
+      "yaml": "k: y\n",
+      "value": {
+        "k": true
+      }
+    },
+    {
+      "yaml": "k: TRUE\n",
+      "value": {
+        "k": true
+      }
+    },
+    {
+      "yaml": "k: ~\n",
+      "value": {
+        "k": null
+      }
+    },
+    {
+      "yaml": "k: \n",
+      "value": {
+        "k": null
+      }
+    },
+    {
+      "yaml": "k: Null\n",
+      "value": {
+        "k": null
+      }
+    },
+    {
+      "yaml": "k: 007\n",
+      "value": {
+        "k": 7
+      }
+    },
+    {
+      "yaml": "k: 0755\n",
+      "value": {
+        "k": 493
+      }
+    },
+    {
+      "yaml": "k: -0644\n",
+      "value": {
+        "k": -420
+      }
+    },
+    {
+      "yaml": "k: 0o17\n",
+      "value": {
+        "k": 15
+      }
+    },
+    {
+      "yaml": "k: 0b11\n",
+      "value": {
+        "k": 3
+      }
+    },
+    {
+      "yaml": "k: 0x1F\n",
+      "value": {
+        "k": 31
+      }
+    },
+    {
+      "yaml": "k: 1_000\n",
+      "value": {
+        "k": 1000
+      }
+    },
+    {
+      "yaml": "k: +1\n",
+      "value": {
+        "k": 1
+      }
+    },
+    {
+      "yaml": "k: 0777m\n",
+      "value": {
+        "k": "0777m"
+      }
+    },
+    {
+      "yaml": "k: 1e3\n",
+      "value": {
+        "k": 1000.0
+      }
+    },
+    {
+      "yaml": "k: 1.\n",
+      "value": {
+        "k": 1.0
+      }
+    },
+    {
+      "yaml": "k: .5\n",
+      "value": {
+        "k": 0.5
+      }
+    },
+    {
+      "yaml": "k: 12:30\n",
+      "value": {
+        "k": "12:30"
+      }
+    },
+    {
+      "yaml": "k: 1:20:30\n",
+      "value": {
+        "k": "1:20:30"
+      }
+    },
+    {
+      "yaml": "k: 2024-01-01\n",
+      "value": {
+        "k": "2024-01-01"
+      }
+    },
+    {
+      "yaml": "k: 2024-01-01T00:00:00Z\n",
+      "value": {
+        "k": "2024-01-01T00:00:00Z"
+      }
+    },
+    {
+      "yaml": "k: !!str 5\n",
+      "value": {
+        "k": "5"
+      }
+    },
+    {
+      "yaml": "k: 'no'\n",
+      "value": {
+        "k": "no"
+      }
+    },
+    {
+      "yaml": "k: \"0755\"\n",
+      "value": {
+        "k": "0755"
+      }
+    },
+    {
+      "yaml": "k: x # c\n",
+      "value": {
+        "k": "x"
+      }
+    },
+    {
+      "yaml": "k: x#c\n",
+      "value": {
+        "k": "x#c"
+      }
+    },
+    {
+      "yaml": "k: {a: 1, b}\n",
+      "value": {
+        "k": {
+          "a": 1,
+          "b": null
+        }
+      }
+    },
+    {
+      "yaml": "k: [a, no]\n",
+      "value": {
+        "k": [
+          "a",
+          false
+        ]
+      }
+    },
+    {
+      "yaml": "k: |\n  a\n  b\n\n",
+      "value": {
+        "k": "a\nb\n"
+      }
+    },
+    {
+      "yaml": "k: |-\n  a\n\n",
+      "value": {
+        "k": "a"
+      }
+    },
+    {
+      "yaml": "k: |+\n  a\n\n\n",
+      "value": {
+        "k": "a\n\n\n"
+      }
+    },
+    {
+      "yaml": "k: >\n  a\n  b\n\n  c\n\n",
+      "value": {
+        "k": "a b\nc\n"
+      }
+    },
+    {
+      "yaml": "k: a\n  b\n",
+      "value": {
+        "k": "a b"
+      }
+    },
+    {
+      "yaml": "on: 1\n0755: 2\n",
+      "value": {
+        "on": 1,
+        "0755": 2
+      }
+    },
+    {
+      "yaml": "on: 1\nyes: 2\ntrue: 3\n1: 4\n",
+      "value": {
+        "on": 1,
+        "yes": 2,
+        "true": 3,
+        "1": 4
+      }
+    },
+    {
+      "yaml": "a: &x {b: 1}\nc:\n  <<: *x\n  d: 2\n",
+      "value": {
+        "a": {
+          "b": 1
+        },
+        "c": {
+          "b": 1,
+          "d": 2
+        }
+      }
+    },
+    {
+      "yaml": "a: b\r\nc: no\r\n",
+      "value": {
+        "a": "b",
+        "c": false
+      }
+    },
+    {
+      "yaml": "\ufeffa: 1\n",
+      "value": {
+        "a": 1
+      }
+    }
+  ],
+  "unreadable": [
+    "a: 1\na: 2\n",
+    "on: 1\n\"on\": 2\n",
+    "a: b: c\n",
+    "a: 'x\n",
+    "a:\n\t- b\n",
+    "a: *b\n",
+    "a: @x\n"
+  ],
+  "written": {
+    "object": {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "name": "scalars",
+        "labels": {
+          "no": "on",
+          "0755": "1"
+        }
+      },
+      "data": {
+        "k00": "",
+        "k01": "no",
+        "k02": "Yes",
+        "k03": "ON",
+        "k04": "y",
+        "k05": "true",
+        "k06": "null",
+        "k07": "~",
+        "k08": "0755",
+        "k09": "0o7",
+        "k10": "0b11",
+        "k11": "0x1F",
+        "k12": "1e3",
+        "k13": "1_000",
+        "k14": "1.0",
+        "k15": ".inf",
+        "k16": "-.NaN",
+        "k17": "12:30",
+        "k18": "2024-01-01",
+        "k19": "2024-01-01T00:00:00Z",
+        "k20": "10.0.0.1",
+        "k21": "nginx:1.27",
+        "k22": "https://example.com/a",
+        "k23": "/data",
+        "k24": "--port=80",
+        "k25": "- item",
+        "k26": "? x",
+        "k27": "-",
+        "k28": "a: b",
+        "k29": "ends:",
+        "k30": "a #b",
+        "k31": "#tag",
+        "k32": " leading",
+        "k33": "trailing ",
+        "k34": "*x",
+        "k35": "&x",
+        "k36": "!x",
+        "k37": "|",
+        "k38": "> x",
+        "k39": "%x",
+        "k40": "@x",
+        "k41": "`x",
+        "k42": "{a}",
+        "k43": "[a]",
+        "k44": "'q'",
+        "k45": "\"q\"",
+        "k46": "back\\slash",
+        "k47": "a\tb",
+        "k48": "two\nlines\n",
+        "k49": "last\n\n",
+        "k50": "你好 🚀",
+        "k51": "ok value",
+        "k52": "=",
+        "k53": "<<",
+        "k54": "08"
+      },
+      "spec": {
+        "nested": [
+          {
+            "list": [
+              1,
+              -2.5,
+              true,
+              null,
+              [],
+              {}
+            ]
+          },
+          [
+            [
+              "a"
+            ],
+            {
+              "b": "c"
+            }
+          ]
+        ],
+        "empty": {},
+        "none": []
+      }
+    },
+    "panel": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: scalars\n  labels:\n    \"no\": \"on\"\n    \"0755\": \"1\"\ndata:\n  k00: \"\"\n  k01: \"no\"\n  k02: \"Yes\"\n  k03: \"ON\"\n  k04: \"y\"\n  k05: \"true\"\n  k06: \"null\"\n  k07: \"~\"\n  k08: \"0755\"\n  k09: \"0o7\"\n  k10: \"0b11\"\n  k11: \"0x1F\"\n  k12: \"1e3\"\n  k13: \"1_000\"\n  k14: \"1.0\"\n  k15: \".inf\"\n  k16: \"-.NaN\"\n  k17: \"12:30\"\n  k18: \"2024-01-01\"\n  k19: \"2024-01-01T00:00:00Z\"\n  k20: \"10.0.0.1\"\n  k21: nginx:1.27\n  k22: https://example.com/a\n  k23: /data\n  k24: \"--port=80\"\n  k25: \"- item\"\n  k26: \"? x\"\n  k27: \"-\"\n  k28: \"a: b\"\n  k29: \"ends:\"\n  k30: \"a #b\"\n  k31: \"#tag\"\n  k32: \" leading\"\n  k33: \"trailing \"\n  k34: \"*x\"\n  k35: \"&x\"\n  k36: \"!x\"\n  k37: \"|\"\n  k38: \"> x\"\n  k39: \"%x\"\n  k40: \"@x\"\n  k41: \"`x\"\n  k42: \"{a}\"\n  k43: \"[a]\"\n  k44: \"'q'\"\n  k45: \"\\\"q\\\"\"\n  k46: \"back\\\\slash\"\n  k47: \"a\\tb\"\n  k48: \"two\\nlines\\n\"\n  k49: \"last\\n\\n\"\n  k50: \"你好 🚀\"\n  k51: ok value\n  k52: \"=\"\n  k53: \"<<\"\n  k54: \"08\"\nspec:\n  nested:\n  - list:\n    - 1\n    - -2.5\n    - true\n    - null\n    - []\n    - {}\n  - - - a\n    - b: c\n  empty: {}\n  none: []\n",
+    "api": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: scalars\n  labels:\n    \"0755\": \"1\"\n    \"no\": \"on\"\ndata:\n  k00: \"\"\n  k01: \"no\"\n  k02: \"Yes\"\n  k03: \"ON\"\n  k04: \"y\"\n  k05: \"true\"\n  k06: \"null\"\n  k07: \"~\"\n  k08: \"0755\"\n  k09: \"0o7\"\n  k10: \"0b11\"\n  k11: \"0x1F\"\n  k12: \"1e3\"\n  k13: \"1_000\"\n  k14: \"1.0\"\n  k15: \".inf\"\n  k16: \"-.NaN\"\n  k17: \"12:30\"\n  k18: \"2024-01-01\"\n  k19: \"2024-01-01T00:00:00Z\"\n  k20: \"10.0.0.1\"\n  k21: nginx:1.27\n  k22: https://example.com/a\n  k23: /data\n  k24: --port=80\n  k25: \"- item\"\n  k26: \"? x\"\n  k27: '-'\n  k28: \"a: b\"\n  k29: \"ends:\"\n  k30: \"a #b\"\n  k31: \"#tag\"\n  k32: \" leading\"\n  k33: \"trailing \"\n  k34: \"*x\"\n  k35: \"&x\"\n  k36: \"!x\"\n  k37: \"|\"\n  k38: \"> x\"\n  k39: \"%x\"\n  k40: \"@x\"\n  k41: \"`x\"\n  k42: \"{a}\"\n  k43: \"[a]\"\n  k44: \"'q'\"\n  k45: \"\\\"q\\\"\"\n  k46: back\\slash\n  k47: \"a\\tb\"\n  k48: |\n    two\n    lines\n  k49: |+\n    last\n\n  k50: 你好 🚀\n  k51: ok value\n  k52: \"=\"\n  k53: \"<<\"\n  k54: \"08\"\nspec:\n  empty: {}\n  nested:\n  - list:\n    - 1\n    - -2.5\n    - true\n    - null\n    - []\n    - {}\n  - - - a\n    - b: c\n  none: []\n"
+  },
+  "unknownKey": {
+    "yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: gallery\nspec:\n  selector:\n    matchLabels: {app: gallery}\n  template:\n    metadata:\n      labels: {app: gallery}\n    spec:\n      containers:\n        - name: gallery\n          image: nginx:1.27\n          imagePullPolcy: Always\n",
+    "path": "spec.template.spec.containers[0].imagePullPolcy",
+    "line": 15
+  }
+}

@@ -1,11 +1,13 @@
-import { isMap, isSeq, isScalar, parseDocument } from "yaml"
+import { isMap, isSeq, isScalar } from "yaml"
+
+import { readDocument } from "@/lib/yaml"
 import type { Translate } from "@/i18n"
 import { operations, applyOperations } from "./template-patch"
 import { podTemplatePath } from "./pod-templates"
 import { editableFields } from "./template-objects"
 
 type Objects = Record<string, string>
-type Doc = ReturnType<typeof parseDocument>
+type Doc = ReturnType<typeof readDocument>
 export type Target = { label?: string; title: string; keys: string[]; yaml?: boolean }
 export type Overrides = Record<string, { base: string; text: string; pins?: string[] }>
 export type Rendered = {
@@ -36,7 +38,7 @@ const workloads = new Set([
 
 /** Only an explicit claim reference establishes ownership. Shared claims stay independent. */
 function claimsOf(text: string) {
-  const doc = parseDocument(text)
+  const doc = readDocument(text)
   const template = podTemplatePath(doc.get("apiVersion"), doc.get("kind"))
   const volumes = template && doc.getIn([...template, "spec", "volumes"], true)
   if (!isSeq(volumes)) return []
@@ -82,9 +84,9 @@ const protectedPaths = [
 ]
 
 export function yamlProblem(base: string, text: string, t: Translate) {
-  const doc = parseDocument(text)
+  const doc = readDocument(text)
   if (doc.errors.length) return doc.errors[0].message
-  const original = parseDocument(base)
+  const original = readDocument(base)
   if (protectedPaths.some((path) => original.getIn(path) !== doc.getIn(path)))
     return t("add.identityError")
   try {
@@ -139,10 +141,10 @@ function reapply(before: Doc, edited: Doc, next: Doc, path: (string | number)[])
 function rebaseObject(base: string, text: string, original: string | undefined) {
   if (original === undefined) return undefined
   if (original === base) return text
-  const next = parseDocument(original)
-  const edited = parseDocument(text)
+  const next = readDocument(original)
+  const edited = readDocument(text)
   if (edited.errors.length) return undefined
-  return reapply(parseDocument(base), edited, next, []) ? String(next) : undefined
+  return reapply(readDocument(base), edited, next, []) ? String(next) : undefined
 }
 
 export function fieldLabel(t: Translate, field: ReturnType<typeof editableFields>[number]) {
@@ -154,8 +156,8 @@ export function fieldLabel(t: Translate, field: ReturnType<typeof editableFields
 }
 
 function summary(t: Translate, key: string, base: string, text: string) {
-  const old = parseDocument(base),
-    doc = parseDocument(text)
+  const old = readDocument(base),
+    doc = readDocument(text)
   const title =
     kindOf(key)?.toLowerCase() === nameOf(key) ? (kindOf(key) ?? nameOf(key)) : nameOf(key)
   const notes = editableFields(doc).flatMap((field) => {

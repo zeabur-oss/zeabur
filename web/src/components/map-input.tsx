@@ -1,9 +1,9 @@
 // A map of values as YAML. It goes to the API as JSON when the text reads as a YAML map, else as
 // the text, for the server to refuse.
 import { useEffect, useRef, useState } from "react"
-import { parse, stringify } from "yaml"
 
 import { YamlEditor, type YamlEditorHandle } from "@/components/yaml-editor"
+import { readYaml, writeYaml } from "@/lib/yaml"
 
 export function MapInput({
   label,
@@ -56,13 +56,13 @@ export const textAfter = (value: unknown, fromEditor: unknown) =>
 
 const textOf = (value: unknown) => {
   if (typeof value !== "object" || value === null) return String(value ?? "")
-  return Object.keys(value).length > 0 ? stringify(value) : ""
+  return Object.keys(value).length > 0 ? writeYaml(value) : ""
 }
 
 export function mapOf(text: string): unknown {
   if (text.trim() === "") return {}
   try {
-    const value: unknown = parse(text)
+    const value: unknown = readYaml(text)
     return typeof value === "object" && value !== null && !Array.isArray(value) ? value : text
   } catch {
     return text

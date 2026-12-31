@@ -14,13 +14,8 @@ const types: Record<string, [string, boolean]> = {
   html: ["text/html; charset=utf-8", true],
   js: ["text/javascript; charset=utf-8", true],
   css: ["text/css; charset=utf-8", true],
-  json: ["application/json", true],
-  webmanifest: ["application/manifest+json", true],
   svg: ["image/svg+xml", true],
-  txt: ["text/plain; charset=utf-8", true],
   woff2: ["font/woff2", false],
-  png: ["image/png", false],
-  ico: ["image/x-icon", false],
 }
 
 function files(dir: string): string[] {

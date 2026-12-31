@@ -20,11 +20,11 @@ import {
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { serviceLink } from "@/lib/place"
+import { toYaml } from "@/lib/yaml-out"
 import { statusOf, type Service } from "@/model/service"
 import {
   conditionHealth,
   statusParts,
-  toYaml,
   type Condition,
   type StatusParts,
 } from "@/model/object-status"
@@ -103,7 +103,7 @@ function StatusSection({ parts, name }: { parts: StatusParts; name: string }) {
             </CollapsibleTrigger>
             <CollapsibleContent>
               <YamlBlock
-                yaml={toYaml(parts.nested)}
+                yaml={toYaml([parts.nested])}
                 label={t("object.statusLabel", name)}
                 className="mt-2"
               />

@@ -4,11 +4,11 @@ import { strFromU8, unzipSync } from "fflate"
 import { MAX_UNPACKED } from "@/lib/pack/limits"
 import { withoutRoot, type SourceFile } from "@/lib/pack/source"
 
-/** The zip would unpack to more than the limit, is not a zip, or holds a link out of the folder. */
+/** The zip would unpack to more than the limit, or is not a zip. */
 class ZipError extends Error {
-  readonly reason: "bomb" | "invalid" | "link"
+  readonly reason: "bomb" | "invalid"
 
-  constructor(reason: "bomb" | "invalid" | "link") {
+  constructor(reason: "bomb" | "invalid") {
     super(reason)
     this.reason = reason
   }
@@ -54,19 +54,6 @@ function attributesOf(zip: Uint8Array): Map<string, Attributes> {
   return out
 }
 
-/** Whether a link at `entry` with `target` stays inside the folder, as Zeabur Builder checks. */
-export function linkStaysInside(entry: string, target: string): boolean {
-  let depth = entry.split("/").length - 1
-  let named = false
-  if (target === "" || target.startsWith("/")) return false
-  for (const part of target.split("/")) {
-    if (part === "" || part === ".") continue
-    if (part !== "..") named = true
-    else if (named || depth-- <= 0) return false
-  }
-  return true
-}
-
 /** The files of a zip, without the one folder most zips wrap them in. */
 export async function filesOfZip(zip: Blob): Promise<SourceFile[]> {
   let total = 0
@@ -86,7 +73,7 @@ export async function filesOfZip(zip: Blob): Promise<SourceFile[]> {
   }
   if (bomb) throw new ZipError("bomb")
   const attributes = attributesOf(bytes)
-  const files = withoutRoot(
+  return withoutRoot(
     Object.entries(found)
       .filter(([name]) => !name.startsWith("/") && !name.split("/").includes(".."))
       .map(([name, data]): SourceFile => {
@@ -104,13 +91,4 @@ export async function filesOfZip(zip: Blob): Promise<SourceFile[]> {
         }
       }),
   )
-  const links = new Set(files.filter((f) => f.link !== undefined).map((f) => f.path))
-  for (const file of files) {
-    if (file.link !== undefined && !linkStaysInside(file.path, file.link))
-      throw new ZipError("link")
-    const parts = file.path.split("/")
-    for (let i = 1; i < parts.length; i++)
-      if (links.has(parts.slice(0, i).join("/"))) throw new ZipError("link")
-  }
-  return files
 }

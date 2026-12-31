@@ -36,13 +36,13 @@ const verbEn: Record<string, string> = {
 const thingEn = (p: P) =>
   p.name ?? (p.resource ? `${p.resource}${p.namespace ? ` in ${p.namespace}` : ""}` : "this")
 
-/** A wait in its largest unit, rounded up: 90 s is 2 minutes. */
 /** A container by its service, or the service alone when the container has its name. */
 const containerEn = (p: P) =>
   !p.service || p.container === p.service
     ? (p.service ?? p.container)
     : `${p.container} in ${p.service}`
 
+/** A wait in its largest unit, rounded up: 90 s is 2 minutes. */
 const waitEn = (s: number) =>
   s < 60
     ? plural(s, "second", "seconds")
@@ -80,7 +80,6 @@ export const en = {
   /** Between a sentence and what follows it, such as a link. */
   "common.dot": ", ",
   "common.gap": " ",
-  /** Whole sentences, one after another. */
   /** What changed, each a phrase that can stand alone. */
   "common.changes": (changes: string[]) =>
     changes
@@ -89,6 +88,7 @@ export const en = {
       )
       .join(", "),
   "common.clauses": (clauses: string[]) => clauses.join(", "),
+  /** Whole sentences, one after another. */
   "common.sentences": (sentences: (string | undefined)[]) => sentences.filter(Boolean).join(" "),
   "common.list": (items: string[]) => new Intl.ListFormat("en").format(items),
   "common.more": (n: number) => `${n} more`,
@@ -248,26 +248,15 @@ export const en = {
   "reason.gaveUp": "Stopped retrying",
   "reason.security": "Blocked by security settings",
   "phase.Running": "Running",
-  "phase.Progressing": "Progressing",
-  "phase.Degraded": "Degraded",
-  "phase.Paused": "Paused",
-  "phase.Suspended": "Suspended",
-  "phase.Completed": "Completed",
-  "phase.Failed": "Failed",
-  "phase.Unknown": "Unknown",
 
   // Roles
 
   // Metrics
   "metric.restarts": "Restarts",
-  "metric.warnings": "Warnings",
-  "metric.services": "Services",
 
   "home.title": "Home",
   "home.status": "Status",
   "home.allProjects": (n: number) => `All ${plural(n, "project", "projects")}`,
-  "home.warningsHour": "Warnings, 1 h",
-  "home.noEventsPermission": "You don't have permission to list the cluster's events.",
   "home.noServices": "No services yet",
 
   // Zeabur's own updates
@@ -281,8 +270,6 @@ export const en = {
   "update.guide": "How to upgrade",
   "update.guideFull": "Full upgrade guide",
   "update.current": (version: string) => `You have v${version}.`,
-  "update.upToDate": "Up to date",
-  "update.download": "Download",
   "update.how.helm": "Run helm upgrade with the new chart version.",
   "update.how.argoCd": "Change the chart version in your Argo CD Application.",
   "update.how.flux": "Change the chart version in your Flux HelmRelease.",
@@ -973,8 +960,6 @@ export const en = {
 
   // Overview
   "attention.title": "Needs attention",
-  "attention.ready": (ready: number, desired: number) => `${ready}/${desired} ready`,
-  "attention.logsOf": (pod: string) => `Logs of ${pod}`,
   "overview.healthy": "Healthy",
   "overview.failingCount": (n: number) => `${n} failing`,
   "overview.degradedCount": (n: number) => `${n} not ready`,
@@ -1020,18 +1005,13 @@ export const en = {
   "services.showAll": (n: number) => `Show all ${n}`,
   "services.showFewer": "Show less",
   "names.show": "Show names",
-  "attention.services": (n: number) => plural(n, "service", "services"),
   "attention.eachOne": "Each one",
   "attention.more": (n: number) => `+${n}`,
   "attention.moreOf": (n: number) => `Show ${plural(n, "more service", "more services")}`,
-  "events.warningsCount": (n: number) => plural(n, "warning", "warnings"),
   "domains.filter": "Filter domains",
   "domains.unreadable": (route: string) =>
     `The domains for ${route} didn't load. Open Kubernetes objects and correct the route using the error below.`,
   "domains.noMatch": "No domains match.",
-  "storage.other": "Other disks",
-  "storage.size": "Size",
-  "storage.usedBy": "Used by",
 
   // Schedules
   "cron.minute": "Every minute",
@@ -1098,7 +1078,6 @@ export const en = {
   "tab.connection": "Connection",
   "tab.files": "Files",
   "ops.restart": "Restart",
-  "ops.later": "Arrives in a later version.",
   "overview.started": (ago: string) => `Started ${ago}`,
   "builds.word.pending": "Waiting to build",
   "builds.word.planning": "Planning",
@@ -1385,7 +1364,6 @@ export const en = {
   "overview.lastLines": "Latest logs",
   "overview.lastLinesFailed": "Couldn't read the logs.",
   "overview.lastLinesNone": "No output.",
-  "usage.see": "See usage",
   "recent.title": "Recent history",
   "recent.deployed": "Deployed",
   "recent.current": "Current version",
@@ -1454,12 +1432,6 @@ export const en = {
   "details.variablesRemoved": "Removed variables",
   "details.otherChanges": "Other changes",
   "overview.image": "Image",
-  "explain.replicas":
-    "How many copies of the program run at the same time. With two or more, the others keep serving when one fails.",
-  "explain.cpu":
-    "How much processor time the program uses. 1 core means one processor core that is always busy.",
-  "explain.memory":
-    "How much memory the program uses. When it needs more than its maximum, it is stopped and started again.",
   "overview.createdBy": "Created by",
   "overview.documentation": "Documentation",
   "overview.replicaSettings": "Replica settings",
@@ -1751,7 +1723,6 @@ export const en = {
   "tools.ready": "Ready",
   "tools.stopping": "Stopping",
   "tools.stopsAt": (when: string) => `Stops ${when}`,
-  "tools.open": "Open",
   "tools.stop": "Stop",
   "tools.reopen": "Reopen",
   "clusterTools.about":
@@ -2415,7 +2386,6 @@ export const en = {
   "reach.allHint": "Any service in the cluster can connect to the services here.",
   "reach.some": "Only allowed projects",
   "reach.someHint": "Domains and connections inside this project keep working.",
-  "title.pauseAll": (ns: string) => `Pause every service in ${ns}`,
   "confirm.createProject":
     "Creates the project's namespace. Services in it may run as root but can't reach the host.",
   "confirm.adopt": "Adds the project label to the namespace. Nothing in it changes.",
@@ -2454,7 +2424,6 @@ export const en = {
   "confirm.buildLimits":
     "Saves the build memory and CPU limits on the namespace. Builds that start after this use the new limits.",
   "access.title": (ns: string) => `You don't have permission to change ${ns}`,
-  "access.you": "<your user name>",
   "access.ask": (ns: string) =>
     `Ask a cluster administrator for permission to patch the namespace ${ns}.`,
   "access.askManage": (ns: string) =>
@@ -2891,7 +2860,7 @@ export const en = {
   "yaml.unknown": (field: string) => `${field} isn't a field here`,
   "yaml.required": (field: string) => `${field} is required`,
   "yaml.wrongType": (field: string, type: string) => `${field} must be ${type}`,
-  "yaml.quoted": "Remove the quotation marks",
+  "yaml.quote": "Put the value in quotation marks",
   "yaml.notAllowed": (field: string, value: string) => `${field} can't be ${value}`,
   "yaml.allowed": (values: string) => `Choose from ${values}`,
   "yaml.missingObject": (what: string) => `This project has no ${what}`,
@@ -3441,10 +3410,8 @@ export const en = {
   "action.grow": (size: string) => `Grow to ${size}`,
   "action.addVolume": "Add disk",
   "action.saveMount": "Save mount",
-  "action.removeVariable": "Remove variable",
   "action.removeVolume": "Remove disk",
   "action.swapClaim": "Switch disk",
-  "action.deleteVolume": "Delete disk",
   "action.saveVolumes": "Save disks",
   "action.saveStartCommand": "Save start command",
   "action.saveHealthChecks": "Save health checks",
@@ -3488,7 +3455,6 @@ export const en = {
   "toast.managed": (tool: string) => `Managed by ${tool}`,
   "toast.managedHelm": "Change it in the chart's values and upgrade the release.",
   "toast.managedGit": (tool: string) => `Change it in the Git repository ${tool} syncs from.`,
-  "title.env": (service: string) => `Variables for ${service}`,
   "title.data": (kind: string, name: string) => `${kind} ${name}`,
   "title.restartReplica": (replica: string) => `Restart replica ${replica}`,
   "title.rename": (name: string) => `Rename ${name}`,
@@ -3596,7 +3562,6 @@ export const en = {
   "ops.managedEdit": (tool: string) => `Managed by ${tool}: change it at its source`,
 
   // Editing
-  "edit.add": "Add",
   "edit.review": "Review changes",
   "edit.remove": (name: string) => `Remove ${name}`,
   "edit.cancel": "Cancel",
@@ -4984,7 +4949,6 @@ export const en = {
     `${name} takes the new setting (GLIBC_TUNABLES=glibc.pthread.rseq=1) and restarts one replica at a time.`,
   "db.onOneNode": "This cluster has one server, so the default is one replica.",
   "db.planCreate": (name: string) => `Create database ${name}`,
-  "db.notInstalled": (engine: string) => `${engine} isn't installed in this cluster.`,
   "db.notFound": "This database isn't in the project",
   "db.state.ready": "Running",
   "db.state.degraded": "Degraded",
@@ -5004,8 +4968,6 @@ export const en = {
   "db.storage.operatorFixed": (engine: string) =>
     `The ${engine} operator doesn't expand the snapshot disk. Set its size when you create the database.`,
   "db.tabs": "Database sections",
-  "db.fact.engine": "Engine",
-  "db.fact.created": "Created",
   "db.fact.operator": "Operator says",
   "db.outside.username": "Read the username",
   "db.outside.password": "Read the password",
@@ -5364,7 +5326,6 @@ export const en = {
     "MongoDB Controllers for Kubernetes doesn't back up MongoDBCommunity databases. Use mongodump to save a copy.",
   "db.backup.unmanagedTitle": "This database can't be backed up here",
   "db.backup.none": "Not backed up",
-  "db.backup.unknown": "Fix the unreadable fields above before editing backup settings.",
   "db.backup.ended.succeeded": "Backup finished",
   "db.backup.ended.partiallyFailed": "Backup finished with errors",
   "db.backup.ended.failed": "Backup failed",
@@ -5553,7 +5514,6 @@ export const en = {
 
   // Usage and history
   "usage.history": "History",
-  "usage.live": "Live",
   "usage.liveHint":
     "Approximate values from metrics-server, measured about every 15 seconds. Memory is the working set, the figure the kubelet acts on. The tick marks what each replica reserves (its request); the bar ends at its maximum (its limit) and is hatched when there is none.",
   "usage.cores": (n: string) => (n === "1" ? "1 core" : `${n} cores`),
@@ -5562,8 +5522,6 @@ export const en = {
   "usage.maxWord": (v: string) => `max ${v}`,
   "usage.noMax": "no maximum",
   "usage.noReserved": "nothing reserved",
-  "usage.acrossPods": (n: number) => `of ${n} replicas`,
-  "usage.ofMax": (pct: string) => `${pct} of max`,
   "usage.together": (n: number) => `${n} replicas combined`,
   "usage.shareOfMax": (pct: string, v: string) => `${pct} of max ${v}`,
   "usage.maxEach": (v: string) => `max ${v} per replica`,
@@ -5578,7 +5536,6 @@ export const en = {
   "usage.nearMax": (pod: string, pct: string) =>
     `${pod} uses ${pct} of its memory maximum. If it goes over, the replica is restarted.`,
   "usage.changeMax": "Change the maximum",
-  "usage.label": "Usage",
   "usage.why.not-installed": "Metrics Server isn't installed",
   "usage.why.failed": "Couldn't read usage",
   "usage.why.refused": "You don't have permission to view usage",

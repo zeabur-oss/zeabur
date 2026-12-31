@@ -548,7 +548,6 @@ export const componentUsersQuery = (id: string) =>
     retryOnMount: false,
   })
 
-/** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
 /** The project's Secrets by name and the names of their keys. */
 export const secretKeysQuery = (project: string) =>
   queryOptions({
@@ -556,6 +555,7 @@ export const secretKeysQuery = (project: string) =>
     queryFn: async ({ signal }) => await zeabur.listSecretKeys(project, { signal }),
   })
 
+/** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({
     queryKey: ["git-repository", url],
@@ -644,7 +644,6 @@ export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
     ...reviewOnce,
   })
 
-/** The projects a backup holds that no longer exist; reading them downloads the backup's lists. */
 /** The projects only the backups still hold; reading them downloads from the location. */
 export const deletedBackupProjectsQuery = queryOptions({
   queryKey: ["cluster", "backups", "deleted-projects"],
@@ -1269,8 +1268,8 @@ export const metricsStoreQuery = queryOptions({
 })
 
 /** What an image declares (its ports, its user), read from its registry; `unreadable` says why
- * not. A `POST`, since it may carry registry credentials. */
-/** `turn` tells requests apart in the key, which the cache keeps, so the login stays out of it. */
+ * not. A `POST`, since it may carry registry credentials.
+ * `turn` tells requests apart in the key, which the cache keeps, so the login stays out of it. */
 export const imageInspectionQuery = (project: string, body: Schemas.InspectRequest, turn: number) =>
   queryOptions({
     queryKey: ["project", project, "image", body.image, turn],

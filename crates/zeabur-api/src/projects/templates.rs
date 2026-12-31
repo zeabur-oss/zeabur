@@ -28,6 +28,7 @@ use zeabur_catalog::templates::{
 use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Rendered, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_graph::fields::{Fields, FieldsError, Step};
+use zeabur_graph::manifest::read_options;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
 use zeabur_model::kernel::names::ANNOTATION_DISPLAY_NAME;
@@ -568,7 +569,8 @@ fn edit(
                     Problem::new(Kind::Invalid, format!("{key}: {message}")),
                 )
             };
-            let input: Value = serde_saphyr::from_str(&yaml).map_err(|e| invalid(e.to_string()))?;
+            let input: Value = serde_saphyr::from_str_with_options(&yaml, read_options())
+                .map_err(|e| invalid(e.to_string()))?;
             let (comparison, mut edited) = compose(object, input).map_err(invalid)?;
             if !same_identity(object, &edited) {
                 return Err(invalid(

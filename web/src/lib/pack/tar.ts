@@ -1,6 +1,9 @@
 // A tar writer for Zeabur Builder's archive source: regular files, symbolic links and folders, with a PAX
 // record for a path or link target that does not fit the 100 bytes of a header (POSIX.1-2001, "pax Interchange Format").
 const BLOCK = 512
+// 2006-07-24, as `zeaburctl up` writes it: some tools refuse a file from 1970, such as Python's
+// `zipfile`.
+const MODIFIED = 1153704088
 const encoder = new TextEncoder()
 
 export interface TarFile {
@@ -27,7 +30,7 @@ function header(name: string, size: number, mode: number, type: Type, link = "")
   put(octal(0, 8), 108)
   put(octal(0, 8), 116)
   put(octal(size, 12), 124)
-  put(octal(0, 12), 136)
+  put(octal(MODIFIED, 12), 136)
   put("        ", 148)
   put(type, 156)
   put(link, 157)

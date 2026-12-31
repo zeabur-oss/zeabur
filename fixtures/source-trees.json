@@ -1,0 +1,505 @@
+{
+  "modified": 1153704088,
+  "cases": [
+    {
+      "about": "Files, an empty file, Unicode names and a path longer than a tar header holds",
+      "files": {
+        "Dockerfile": "FROM scratch\n",
+        "empty.txt": "",
+        "src/main.go": "package main\n",
+        "文件/說明 書.md": "你好\n",
+        "emoji/🚀.txt": "go",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/file-with-a-long-name.txt": "far",
+        "長長長長長長長長長長長長長長長長長長長長/長長長長長長長長長長長長長長長長長長長長/名.txt": "wide"
+      },
+      "archive": [
+        "Dockerfile",
+        "deep/",
+        "deep/deep/",
+        "deep/deep/deep/",
+        "deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/",
+        "deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/file-with-a-long-name.txt",
+        "emoji/",
+        "emoji/🚀.txt",
+        "empty.txt",
+        "src/",
+        "src/main.go",
+        "文件/",
+        "文件/說明 書.md",
+        "長長長長長長長長長長長長長長長長長長長長/",
+        "長長長長長長長長長長長長長長長長長長長長/長長長長長長長長長長長長長長長長長長長長/",
+        "長長長長長長長長長長長長長長長長長長長長/長長長長長長長長長長長長長長長長長長長長/名.txt"
+      ]
+    },
+    {
+      "about": "Execute bits",
+      "files": {
+        "run.sh": "#!/bin/sh\n",
+        "tool": "binary",
+        "setup.py": "#!/usr/bin/env python3\n"
+      },
+      "executable": [
+        "run.sh",
+        "tool"
+      ],
+      "archive": [
+        "run.sh*",
+        "setup.py",
+        "tool*"
+      ],
+      "archiveOfPickedFolder": [
+        "run.sh*",
+        "setup.py*",
+        "tool"
+      ]
+    },
+    {
+      "about": "Symbolic links that stay inside the folder",
+      "files": {
+        "a/real.txt": "x"
+      },
+      "links": {
+        "a/same": "real.txt",
+        "a/up": "../a/real.txt",
+        "current": "a"
+      },
+      "archive": [
+        "a/",
+        "a/real.txt",
+        "a/same -> real.txt",
+        "a/up -> ../a/real.txt",
+        "current -> a"
+      ],
+      "archiveOfPickedFolder": [
+        "a/",
+        "a/real.txt"
+      ]
+    },
+    {
+      "about": "`.git` is a folder, or a file in a submodule",
+      "files": {
+        ".git/config": "",
+        "lib/.git": "",
+        "lib/a.c": "",
+        ".github/ci.yml": ""
+      },
+      "archive": [
+        ".github/",
+        ".github/ci.yml",
+        "lib/",
+        "lib/a.c"
+      ]
+    },
+    {
+      "about": "gitignore: a name matches at any depth, a slash anchors it, a slash at the end means a folder",
+      "files": {
+        ".gitignore": "node_modules/\n/dist\nsrc/gen\n*.tmp\n",
+        "node_modules/a/index.js": "",
+        "dist": "",
+        "lib/dist": "",
+        "src/gen/a.go": "",
+        "lib/src/gen/b.go": "",
+        "a.tmp": "",
+        "lib/b.tmp": "",
+        "tool/node_modules": ""
+      },
+      "archive": [
+        ".gitignore",
+        "lib/",
+        "lib/dist",
+        "lib/src/",
+        "lib/src/gen/",
+        "lib/src/gen/b.go",
+        "tool/",
+        "tool/node_modules"
+      ]
+    },
+    {
+      "about": "gitignore: upper and lower case differ",
+      "files": {
+        ".gitignore": "build\n*.LOG\n",
+        "app/Build/a.txt": "",
+        "build/b.txt": "",
+        "debug.log": ""
+      },
+      "archive": [
+        ".gitignore",
+        "app/",
+        "app/Build/",
+        "app/Build/a.txt",
+        "debug.log"
+      ]
+    },
+    {
+      "about": "gitignore: a later pattern brings a file back, but not out of a folder that is left out",
+      "files": {
+        ".gitignore": "*.log\n!keep.log\nout/\n!out/keep.log\n",
+        "a.log": "",
+        "keep.log": "",
+        "out/keep.log": ""
+      },
+      "archive": [
+        ".gitignore",
+        "keep.log"
+      ]
+    },
+    {
+      "about": "gitignore: a nested file applies below its folder and wins over the ones above",
+      "files": {
+        ".gitignore": "*.log\nbuild/\n",
+        "a/.gitignore": "!keep.log\n/top.txt\n",
+        "a/keep.log": "",
+        "a/drop.log": "",
+        "keep.log": "",
+        "a/top.txt": "",
+        "a/b/top.txt": "",
+        "build/.gitignore": ""
+      },
+      "archive": [
+        ".gitignore",
+        "a/",
+        "a/.gitignore",
+        "a/b/",
+        "a/b/top.txt",
+        "a/keep.log"
+      ]
+    },
+    {
+      "about": "gitignore: `**` crosses folders only as a whole name",
+      "files": {
+        ".gitignore": "**/cache\nlogs/**\na/**/z\nx**y\n",
+        "cache/1": "",
+        "p/q/cache/2": "",
+        "logs/a/b": "",
+        "a/z": "",
+        "a/b/c/z": "",
+        "xy": "",
+        "x1y": "",
+        "x/y": "",
+        "b/z": ""
+      },
+      "archive": [
+        ".gitignore",
+        "b/",
+        "b/z",
+        "x/",
+        "x/y"
+      ]
+    },
+    {
+      "about": "gitignore: `?`, `*` and brackets stay inside a name",
+      "files": {
+        ".gitignore": "/a?c\n/b*c\n/d[!x]e\n[0-9].md\nv[\\]]\n[[:upper:]].h\n",
+        "abc": "",
+        "a/c": "",
+        "bXc": "",
+        "b/c": "",
+        "d-e": "",
+        "dxe": "",
+        "d/e": "",
+        "1.md": "",
+        "n.md": "",
+        "v]": "",
+        "A.h": "",
+        "b.h": ""
+      },
+      "archive": [
+        ".gitignore",
+        "a/",
+        "a/c",
+        "b.h",
+        "b/",
+        "b/c",
+        "d/",
+        "d/e",
+        "dxe",
+        "n.md"
+      ]
+    },
+    {
+      "about": "gitignore: a backslash keeps a special character; braces are not special",
+      "files": {
+        ".gitignore": "\\#notes\n\\!now\nstar\\*\n*.{js,ts}\n#kept\n",
+        "#notes": "",
+        "!now": "",
+        "star*": "",
+        "starfish": "",
+        "a.js": "",
+        "b.{js,ts}": "",
+        "#kept": ""
+      },
+      "archive": [
+        "#kept",
+        ".gitignore",
+        "a.js",
+        "starfish"
+      ]
+    },
+    {
+      "about": "gitignore: spaces at the end do not count unless a backslash keeps them",
+      "files": {
+        ".gitignore": "plain   \nkept\\ \n in front\n",
+        "plain": "",
+        "kept ": "",
+        "kept": "",
+        " in front": ""
+      },
+      "archive": [
+        ".gitignore",
+        "kept"
+      ]
+    },
+    {
+      "about": "gitignore: Windows line ends, a byte order mark and no last line end",
+      "files": {
+        ".gitignore": "\ufeffsecret.txt\r\n*.key",
+        "secret.txt": "",
+        "a.key": "",
+        "b.txt": ""
+      },
+      "archive": [
+        ".gitignore",
+        "b.txt"
+      ]
+    },
+    {
+      "about": "gitignore: a pattern that is not complete matches nothing",
+      "files": {
+        ".gitignore": "[ab\nb\\\n/\n!\n",
+        "[ab": "",
+        "a": "",
+        "b": ""
+      },
+      "archive": [
+        ".gitignore",
+        "[ab",
+        "a",
+        "b"
+      ]
+    },
+    {
+      "about": "dockerignore: every pattern starts at the top and covers what is below",
+      "files": {
+        ".dockerignore": "secret.txt\n/docs\nlib/\n",
+        "secret.txt": "",
+        "a/secret.txt": "",
+        "docs/a.md": "",
+        "a/docs/b.md": "",
+        "lib/c.c": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "a/",
+        "a/docs/",
+        "a/docs/b.md",
+        "a/secret.txt"
+      ]
+    },
+    {
+      "about": "dockerignore: an exception brings back a file of a folder that is left out",
+      "files": {
+        ".dockerignore": "docs\n!docs/README.md\n",
+        "docs/README.md": "",
+        "docs/guide.md": "",
+        "a.txt": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "a.txt",
+        "docs/",
+        "docs/README.md"
+      ]
+    },
+    {
+      "about": "dockerignore: leaving all out but some folders",
+      "files": {
+        ".dockerignore": "**\n!util/docker/web\n!package.json\nutil/docker/web/tmp\n",
+        "util/docker/web/foo": "",
+        "util/docker/web/tmp/x": "",
+        "util/docker/api/foo": "",
+        "package.json": "",
+        "README.md": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "package.json",
+        "util/",
+        "util/docker/",
+        "util/docker/web/",
+        "util/docker/web/foo"
+      ]
+    },
+    {
+      "about": "dockerignore: `*` stays inside a name and `**` crosses folders",
+      "files": {
+        ".dockerignore": "*/temp*\n*/*/temp*\ntemp?\n**/*.log\na**/*.txt\n",
+        "a/temporary.md": "",
+        "a/b/temp.md": "",
+        "a/b/c/temp.md": "",
+        "tempa": "",
+        "tempab": "",
+        "x/y/z.log": "",
+        "a/b/c/d.txt": "",
+        "b/d.txt": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "a/",
+        "a/b/",
+        "a/b/c/",
+        "a/b/c/temp.md",
+        "b/",
+        "b/d.txt",
+        "tempab"
+      ]
+    },
+    {
+      "about": "dockerignore: `**` before a name compares the end of the path",
+      "files": {
+        ".dockerignore": "**.env\n",
+        ".env": "",
+        "a/b/prod.env": "",
+        "a/.envrc": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "a/",
+        "a/.envrc"
+      ]
+    },
+    {
+      "about": "dockerignore: spaces around a pattern, `.` and `..` do not count, comments start the line",
+      "files": {
+        ".dockerignore": "  a.txt  \n! \n./b//c.txt\nd/../e.txt\n#f.txt\n",
+        "a.txt": "",
+        "b/c.txt": "",
+        "e.txt": "",
+        "f.txt": "",
+        "#f.txt": ""
+      },
+      "archive": [
+        "#f.txt",
+        ".dockerignore",
+        "f.txt"
+      ]
+    },
+    {
+      "about": "dockerignore: only the one at the top counts",
+      "files": {
+        ".dockerignore": "",
+        "a/.dockerignore": "b.txt\n",
+        "a/b.txt": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "a/",
+        "a/.dockerignore",
+        "a/b.txt"
+      ]
+    },
+    {
+      "about": "Both ignore files: a path is left out when either says so",
+      "files": {
+        ".gitignore": "*.log\n",
+        ".dockerignore": "tmp\n!tmp/keep.log\n!tmp/keep.txt\n",
+        "tmp/keep.log": "",
+        "tmp/keep.txt": "",
+        "tmp/drop.txt": "",
+        "a.txt": ""
+      },
+      "archive": [
+        ".dockerignore",
+        ".gitignore",
+        "a.txt",
+        "tmp/",
+        "tmp/keep.txt"
+      ]
+    },
+    {
+      "about": "dockerignore: a pattern that is not complete, or starts above the folder, matches nothing",
+      "files": {
+        ".dockerignore": "[ab\nb\\\n../c\n/d /\n",
+        "[ab": "",
+        "b": "",
+        "c": "",
+        "d": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "[ab",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "about": "dockerignore: the build still gets its Dockerfile and `.dockerignore`",
+      "files": {
+        ".dockerignore": "Dockerfile\n.dockerignore\n*.md\n",
+        "Dockerfile": "FROM scratch\n",
+        "a.md": "",
+        "app.js": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "Dockerfile",
+        "app.js"
+      ]
+    },
+    {
+      "about": "dockerignore: a Dockerfile of another name or in a folder that is left out goes up, with its own ignore file",
+      "files": {
+        ".dockerignore": "**/Dockerfile*\n**/.dockerignore\ndocker\n*.Dockerfile\n",
+        "api.Dockerfile": "",
+        "apps/web/.dockerignore": "",
+        "apps/web/Dockerfile": "",
+        "docker/Dockerfile.prod": "",
+        "docker/Dockerfile.prod.dockerignore": "",
+        "docker/run.sh": ""
+      },
+      "archive": [
+        ".dockerignore",
+        "api.Dockerfile",
+        "apps/",
+        "apps/web/",
+        "apps/web/.dockerignore",
+        "apps/web/Dockerfile",
+        "docker/",
+        "docker/Dockerfile.prod",
+        "docker/Dockerfile.prod.dockerignore"
+      ]
+    },
+    {
+      "about": "gitignore: leaves out a Dockerfile as any other file",
+      "files": {
+        ".gitignore": "Dockerfile.local\ntmp/\n",
+        "Dockerfile": "",
+        "Dockerfile.local": "",
+        "tmp/Dockerfile": ""
+      },
+      "archive": [
+        ".gitignore",
+        "Dockerfile"
+      ]
+    }
+  ]
+}

@@ -79,6 +79,7 @@ mod tests {
         );
 
         let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("index.html"), "").unwrap();
         let folder = folder.path().to_str().unwrap();
         let output = run(&["up", folder, "--service", "site", "--output", "json"]);
         assert_eq!(output.status.code(), Some(3));

@@ -1093,6 +1093,32 @@ pub(crate) mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Shared {
+        unknown_key: UnknownKey,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct UnknownKey {
+        yaml: String,
+        path: String,
+    }
+
+    /// The web interface's `yaml-check.test.ts` finds the same key on the same line.
+    #[tokio::test]
+    async fn an_unknown_key_of_a_new_object_is_named_by_its_path() {
+        let Shared { unknown_key } =
+            serde_json::from_str(include_str!("../../../../fixtures/yaml.json")).unwrap();
+        let request = json!({"changes": [{"op": "create", "yaml": unknown_key.yaml}]});
+        let cluster = cluster();
+        let (status, problem) = post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["at"]["field"], unknown_key.path, "{problem}");
+        assert_eq!(problem["fields"][0]["field"], unknown_key.path, "{problem}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
     /// Two people edit one ConfigMap. The second one's review keeps the first one's change, or is
     /// refused at the field that both changed.
     #[tokio::test]
