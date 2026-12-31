@@ -632,8 +632,8 @@ pub(crate) async fn selected_metadata(
         .collect())
 }
 
-/// [`list_metadata`](crate::Cluster::list_metadata) for a resource discovery has just named: no discovery check, and served
-/// from the watch cache when it can be (see the module documentation).
+/// [`crate::Cluster::list_metadata`] for a resource discovery has just named: no discovery check,
+/// and served from the watch cache when it can be (see the module documentation).
 pub(crate) async fn list_served_metadata(
     client: &kube::Client,
     resource: &ResourceRef,
