@@ -1746,6 +1746,7 @@ impl Cluster for MemoryCluster {
                     .into_iter()
                     .map(|o| {
                         let mut metadata = o.metadata;
+                        metadata.managed_fields = None;
                         hide_metadata(resource, &mut metadata);
                         metadata
                     })

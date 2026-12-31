@@ -24,8 +24,8 @@ pub use diagnose::{
 pub use durability::{EphemeralData, data_in_container};
 pub use event::Event;
 pub use problem::{
-    Component, ComponentKind, NodeState, Reach, components, has_problems, node_problem,
-    node_states, problems, rank,
+    Component, ComponentKind, NodeState, Reach, has_problems, node_problem, node_states, problems,
+    rank,
 };
 pub use rules::{
     BUILTIN, ClusterTraits, DanglingRoute, IngressClassFact, Input, NamespaceFact, OpenStore,

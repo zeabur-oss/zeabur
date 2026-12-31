@@ -552,31 +552,8 @@ pub(crate) async fn selected_metadata(
         .collect())
 }
 
-pub(crate) async fn list_metadata(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-) -> Result<Option<Vec<ObjectMeta>>, ClusterError> {
-    match api(client, resource, namespace)
-        .list_metadata(&ListParams::default())
-        .await
-    {
-        Ok(list) => Ok(Some(
-            list.items
-                .into_iter()
-                .map(|item| {
-                    let mut metadata = item.metadata;
-                    hide_metadata(resource, &mut metadata);
-                    metadata
-                })
-                .collect(),
-        )),
-        Err(error) => absent_or_not_installed(client, resource, error).await,
-    }
-}
-
-/// [`list_metadata`] for a resource discovery has just named: no discovery check, and served
-/// from the watch cache when it can be (see the module documentation).
+/// [`crate::Cluster::list_metadata`] for a resource discovery has just named: no discovery check,
+/// and served from the watch cache when it can be (see the module documentation).
 pub(crate) async fn list_served_metadata(
     client: &kube::Client,
     resource: &ResourceRef,

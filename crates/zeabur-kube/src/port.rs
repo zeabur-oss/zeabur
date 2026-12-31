@@ -344,14 +344,15 @@ pub trait Cluster: Send + Sync {
     ) -> Answer<'a, Option<Table>>;
 
     /// Only the metadata of the objects of `resource` in `namespace` (every namespace when
-    /// `None`), as `kubectl get` reads it for a table; `None` when its API is not installed.
+    /// `None`), read in pages and without `managedFields`; `None` when its API is not installed.
     fn list_metadata<'a>(
         &'a self,
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<ObjectMeta>>>;
 
-    /// Only metadata of objects named `name`, across namespaces when none is given.
+    /// Only metadata of objects named `name`, `managedFields` included, across namespaces when none
+    /// is given.
     fn named_metadata<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -360,11 +361,12 @@ pub trait Cluster: Send + Sync {
     ) -> Answer<'a, Vec<ObjectMeta>> {
         Box::pin(async move {
             let items = self
-                .list_metadata(resource, namespace)
+                .list_objects(resource, namespace)
                 .await?
                 .ok_or_else(|| ClusterError::Decode("Resource list missing".to_owned()))?;
             Ok(items
                 .into_iter()
+                .map(|object| object.metadata)
                 .filter(|m| m.name.as_deref() == Some(name))
                 .collect())
         })
@@ -512,6 +514,21 @@ pub trait ClusterExt: Cluster {
             // The last page can hold more than the limit.
             items.truncate(limit);
             Ok(read.map(|truncated| Reduced { items, truncated }))
+        }
+    }
+
+    /// [`ClusterExt::list_reduced`] for every object of the built-in kind `T`, of every namespace.
+    fn list_all_reduced<T, K: Send>(
+        &self,
+        keep: impl FnMut(T) -> K + Send,
+    ) -> impl Future<Output = Result<Vec<K>, ClusterError>> + Send
+    where
+        T: k8s_openapi::Resource + DeserializeOwned,
+    {
+        async move {
+            let resource = ResourceRef::of::<T>();
+            let read = self.list_reduced(&resource, None, usize::MAX, keep).await?;
+            Ok(read.map_or_default(|read| read.items))
         }
     }
 
