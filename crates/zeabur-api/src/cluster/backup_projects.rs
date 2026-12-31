@@ -34,7 +34,7 @@ use crate::cluster::object_store::made_with_another_key;
 use crate::error::{ApiError, Problems, list_read, read_problem, unread};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::backups::{ProjectBackups, read_velero, read_with_velero};
+use crate::projects::backups::{ProjectBackups, read, read_velero};
 
 /// How many projects are read at the same time.
 const CONCURRENCY: usize = 8;
@@ -273,10 +273,7 @@ pub(crate) async fn get(
             let lists = &lists;
             async move {
                 let read = match lists {
-                    Ok(lists) => {
-                        read_with_velero(cluster.as_ref(), &components, &name, now, Some(lists))
-                            .await
-                    }
+                    Ok(lists) => read(cluster.as_ref(), &components, &name, now, Some(lists)).await,
                     Err(error) => Err(error.clone()),
                 };
                 (name, created, read)

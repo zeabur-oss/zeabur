@@ -1823,9 +1823,9 @@ pub enum Write {
         /// The operations.
         operations: Vec<PatchOperation>,
     },
-    /// An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading its values.
-    /// The body of one for an object that was read names its `metadata.resourceVersion`, so an
-    /// object changed since the plan is refused with `409 Conflict`.
+    /// An RFC 7386 JSON Merge Patch: it copies keys into a Secret without reading its values, or
+    /// changes labels of a node. One whose body names the `metadata.resourceVersion` of the object
+    /// as read is refused with `409 Conflict` when the object changed since the plan.
     #[serde(rename_all = "camelCase")]
     MergePatch {
         /// The `metadata.uid` of the object as read; absent when an earlier write of the plan

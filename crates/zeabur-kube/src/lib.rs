@@ -59,7 +59,6 @@ pub mod recording;
 mod request;
 mod secrets;
 pub mod timing;
-mod watch;
 mod wide;
 mod write;
 
@@ -81,8 +80,8 @@ pub use port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterExt, ClusterPod, ClusterPods,
     ClusterWorkload, ClusterWorkloads, ContainerResources, EachObject, ExecRequest, ExecSession,
     ExecStream, ExitStatus, FIELD_MANAGER, GatewayRef, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, ObjectTarget, PodWorkload, Preconditions, RawList, Reduced,
-    Resize, SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    NamespaceObjects, ObjectTarget, PodWorkload, Preconditions, RawList, Reduced, Resize,
+    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
     read_error,
 };
 use secrecy::{ExposeSecret as _, SecretString};
@@ -421,16 +420,15 @@ impl Pool {
     }
 }
 
-/// Whether `request` stays open for as long as a person looks at its answer: a watch, a followed
-/// log, or a session in a container. If these took turns, a few open terminals would stop every
+/// Whether `request` stays open for as long as a person looks at its answer: a followed log,
+/// or a session in a container. If these took turns, a few open terminals would stop every
 /// page.
 fn stays_open<B>(request: &http::Request<B>) -> bool {
     request.headers().contains_key(http::header::UPGRADE)
-        || request.uri().query().is_some_and(|query| {
-            query
-                .split('&')
-                .any(|pair| matches!(pair, "watch=true" | "follow=true"))
-        })
+        || request
+            .uri()
+            .query()
+            .is_some_and(|query| query.split('&').any(|pair| pair == "follow=true"))
 }
 
 fn refused(error: &kube::Error) -> ConnectError {
@@ -919,8 +917,8 @@ users:
         }
     }
 
-    /// Answers every request except a watch, whose answer never ends, and tells the most requests
-    /// that were open at once.
+    /// Answers every request except a followed log, whose answer never ends, and tells the most
+    /// requests that were open at once.
     async fn crowd(listener: tokio::net::TcpListener, most: Arc<std::sync::atomic::AtomicUsize>) {
         use std::sync::atomic::Ordering::SeqCst;
 
@@ -930,7 +928,7 @@ users:
             let (open, most) = (Arc::clone(&open), Arc::clone(&most));
             tokio::spawn(async move {
                 while let Some(request) = request(&mut socket).await {
-                    if request.contains("watch=true") {
+                    if request.contains("follow=true") {
                         socket
                             .write_all(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
                             .await
@@ -968,22 +966,22 @@ users:
     }
 
     #[tokio::test]
-    async fn open_watches_leave_the_other_requests_their_turn() {
+    async fn followed_logs_leave_the_other_requests_their_turn() {
         let (listener, url) = listen().await;
         let server = tokio::spawn(crowd(listener, Arc::default()));
         let client = own_pool(kube::Config::new(url), POOL_IDLE);
-        let mut watches = Vec::new();
+        let mut logs = Vec::new();
         for _ in 0..OPEN_REQUESTS {
-            let watch = http::Request::get("/api/v1/pods?watch=true")
+            let log = http::Request::get("/api/v1/namespaces/a/pods/b/log?follow=true")
                 .body(kube::client::Body::empty())
                 .unwrap();
-            watches.push(client.kube().send(watch).await.unwrap());
+            logs.push(client.kube().send(log).await.unwrap());
         }
         let answered = tokio::time::timeout(PATIENCE, version(&client))
             .await
-            .expect("the watches took every turn");
+            .expect("the logs took every turn");
         assert_eq!(answered.unwrap(), "{}");
-        drop(watches);
+        drop(logs);
         server.abort();
     }
 
@@ -1021,7 +1019,6 @@ users:
         assert!(stays(
             "/api/v1/namespaces/a/pods/b/log?&follow=true&tailLines=10"
         ));
-        assert!(stays("/api/v1/pods?&watch=true&timeoutSeconds=60"));
         assert!(!stays("/api/v1/pods?limit=500"));
         assert!(!stays("/api/v1/namespaces/a/pods/b/log?tailLines=10"));
         let exec = http::Request::get("/api/v1/namespaces/a/pods/b/exec?command=sh")

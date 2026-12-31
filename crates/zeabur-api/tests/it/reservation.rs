@@ -959,4 +959,108 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
+
+    async fn planned(app: &axum::Router, request: &Value) -> Value {
+        let path = format!("{NODE}/labels/plan");
+        let (status, plan) = send(app, "POST", &path, Some(request)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        json!({"writes": plan["writes"]})
+    }
+
+    async fn applied(app: &axum::Router, writes: &Value) -> (StatusCode, Value) {
+        send(app, "POST", &format!("{NODE}/labels/apply"), Some(writes)).await
+    }
+
+    #[tokio::test]
+    async fn two_people_change_different_labels_of_a_node_at_the_same_time() {
+        for without_labels in [false, true] {
+            let cluster = cluster();
+            if without_labels {
+                cluster.update(|s| s.nodes[1].metadata.labels = None);
+            }
+            let app = app(&cluster);
+            let one = planned(&app, &json!({"set": {"disk": "ssd"}})).await;
+            let other = planned(
+                &app,
+                &json!({"set": {"example.com/rack": "7"}, "remove": ["gone"]}),
+            )
+            .await;
+            for writes in [&one, &other] {
+                let (status, body) = applied(&app, writes).await;
+                assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+            }
+            let labels = cluster.inspect(|s| s.nodes[1].metadata.labels.clone());
+            let labels = labels.unwrap().unwrap();
+            assert_eq!(labels["disk"], "ssd");
+            assert_eq!(labels["example.com/rack"], "7");
+        }
+    }
+
+    #[tokio::test]
+    async fn labels_are_not_set_on_a_node_that_replaced_the_one_in_the_plan() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let writes = planned(&app, &json!({"set": {"disk": "ssd"}})).await;
+        cluster.update(|s| s.nodes[1].metadata.uid = Some("another".to_owned()));
+        let (status, problem) = applied(&app, &writes).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["summary"]["key"], "problem.summary.replaced",
+            "{problem}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_apply_of_labels_takes_only_labels_of_people_on_that_node() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let writes = planned(&app, &json!({"set": {"disk": "ssd"}})).await;
+        for (path, value) in [
+            ("/target/name", json!("vps-1")),
+            ("/write/uid", Value::Null),
+            (
+                "/write/body",
+                json!({"metadata": {"labels": {"kubernetes.io/hostname": "vps-1"}}}),
+            ),
+            (
+                "/write/body",
+                json!({"metadata": {"labels": {"disk": "ssd"}, "annotations": {"a": "b"}}}),
+            ),
+            (
+                "/write/body",
+                json!({"metadata": {"labels": {"disk": "ssd"}}, "spec": {"unschedulable": true}}),
+            ),
+            ("/write/body", json!({"metadata": {"labels": null}})),
+            ("/write/body", json!({"metadata": {"labels": {"disk": 1}}})),
+        ] {
+            let mut changed = writes.clone();
+            *changed["writes"][0].pointer_mut(path).unwrap() = value.clone();
+            let (status, problem) = applied(&app, &changed).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{value}: {problem}");
+        }
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
+    /// The form of the panel finds most of these first.
+    #[tokio::test]
+    async fn a_label_kubernetes_does_not_accept_is_refused_in_its_words() {
+        let words = "Node \"vps-3\" is invalid: metadata.labels: Invalid value: \"a b\": a valid \
+                     label must be an empty string";
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.admission_refusals.insert(
+                "Node/vps-3".to_owned(),
+                zeabur_core::problem::Status::new(422, "Invalid", words),
+            );
+        });
+        let (status, problem) = send(
+            &app(&cluster),
+            "POST",
+            &format!("{NODE}/labels/plan"),
+            Some(&json!({"set": {"disk": "a b"}})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["kubernetes"]["message"], words, "{problem}");
+    }
 }

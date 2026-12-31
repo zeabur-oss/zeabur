@@ -30,7 +30,7 @@ use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
     ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, RawList, ServicePort, WriteRequest, Written,
+    NamespaceObjects, RawList, ServicePort, WriteRequest, Written,
 };
 
 /// Wraps a [`Cluster`] and logs each call made through it; a clone shares the log.
@@ -401,20 +401,6 @@ impl<C: Cluster> Cluster for Recording<C> {
             scoped("get_object", resource, namespace)
         ));
         self.inner.get_object(resource, namespace, name)
-    }
-
-    fn watch_object<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        name: &'a str,
-        timeout: std::time::Duration,
-    ) -> ObjectStates<'a> {
-        self.note(format!(
-            "{} {name}",
-            scoped("watch_object", resource, namespace)
-        ));
-        self.inner.watch_object(resource, namespace, name, timeout)
     }
 
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
