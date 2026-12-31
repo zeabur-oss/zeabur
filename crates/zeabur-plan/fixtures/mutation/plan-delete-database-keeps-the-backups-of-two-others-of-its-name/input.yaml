@@ -1,0 +1,27 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: pg, namespace: demo, uid: c-pg, resourceVersion: "10"}
+spec: {instances: 1}
+---
+apiVersion: moco.cybozu.com/v1beta2
+kind: MySQLCluster
+metadata: {name: pg, namespace: demo, uid: my-pg, resourceVersion: "11"}
+spec: {replicas: 1, backupPolicyName: pg}
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata: {name: pg, namespace: demo, uid: ma-pg, resourceVersion: "12"}
+spec: {rootPasswordSecretKeyRef: {name: pg-root, key: password}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: pg-root, namespace: demo, uid: x-pg-root, resourceVersion: "13", labels: {zeabur.com/database: pg}}
+---
+apiVersion: moco.cybozu.com/v1beta2
+kind: BackupPolicy
+metadata: {name: pg, namespace: demo, uid: p-pg, resourceVersion: "14", labels: {zeabur.com/database: pg}}
+spec: {schedule: "0 3 * * *", jobConfig: {envFrom: [{secretRef: {name: pg-s3}}]}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: pg-s3, namespace: demo, uid: x-pg-s3, resourceVersion: "15", labels: {zeabur.com/database: pg}}

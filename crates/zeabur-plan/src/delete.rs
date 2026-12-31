@@ -809,7 +809,7 @@ impl Planner<'_> {
             self.input.http_routes,
             workload,
         );
-        crate::ip_limits::offer_policy(self, name, &mut owned)?;
+        crate::ip_limits::offer_policy(self, workload, &mut owned)?;
         if self.input.reads.builds_refused && !self.warnings.contains(&Warning::BuildsUnknown) {
             self.warnings.push(Warning::BuildsUnknown);
         }
@@ -898,7 +898,7 @@ impl Planner<'_> {
 
     /// Whether the plan deletes an object that owns `workload`, so the garbage collector deletes
     /// the workload.
-    fn goes_with_its_owner(&self, workload: &WorkloadRef) -> Result<bool, PlanError> {
+    pub(crate) fn goes_with_its_owner(&self, workload: &WorkloadRef) -> Result<bool, PlanError> {
         let workload = self.workload(workload)?;
         for deleted in self.objects.iter().filter(|w| w.deleted) {
             let owner = meta_of(&deleted.current)?;

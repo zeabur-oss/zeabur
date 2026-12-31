@@ -30,12 +30,12 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde_json::json;
 use zeabur_model::WorkloadRef;
-use zeabur_model::adapters::traefik;
+use zeabur_model::adapters::{selector, traefik};
 
 use crate::access::{middleware_resource, owner_of};
-use crate::change::{Change, EgressLimitChange, ObjectName, RouteKind, RouteRef, Target};
+use crate::change::{Change, EgressLimitChange, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
-use crate::json::{add, meta_of, replace, test};
+use crate::json::{add, meta_of, read_at, replace, test};
 use crate::objects::MiddlewareSpec;
 use crate::owned::{Owned, made_for};
 use crate::plan::{ErrorKind, PlanError, Planner, error, ingress_target, to_json};
@@ -71,13 +71,14 @@ fn is_limit(meta: &ObjectMeta) -> bool {
 }
 
 /// Adds to `owned` the policy named like the egress limit of workload `workload`, which is
-/// deleted.
+/// deleted. One that also selects the pods of another workload, such as a StatefulSet with the
+/// name of the Deployment, stays.
 pub(crate) fn offer_policy(
     planner: &Planner<'_>,
-    workload: &str,
+    workload: &WorkloadRef,
     owned: &mut Owned,
 ) -> Result<(), PlanError> {
-    let name = egress_limit_name(workload);
+    let name = egress_limit_name(&workload.name);
     let objects = &planner.input.reads.objects;
     let Some(policy) = objects
         .iter()
@@ -85,10 +86,23 @@ pub(crate) fn offer_policy(
     else {
         return Ok(());
     };
-    if is_limit(&meta_of(&policy.object)?) {
-        owned.made.insert(ObjectName::of("NetworkPolicy", &name));
+    let meta = meta_of(&policy.object)?;
+    let limited =
+        read_at::<LabelSelector>(&policy.object, "/spec/podSelector")?.unwrap_or_default();
+    let none = BTreeMap::new();
+    let mut users = Vec::new();
+    for other in planner.workloads() {
+        let template = other.pod_template().and_then(|t| t.metadata.as_ref());
+        let labels = template.and_then(|m| m.labels.as_ref());
+        let other = other.reference();
+        if selector::matches(&limited, labels.unwrap_or(&none))
+            && !planner.deletes(other.kind.as_str(), &other.name)
+            && !planner.goes_with_its_owner(&other)?
+        {
+            users.push(other);
+        }
     }
-    owned.offered.push((policy_resource(), name));
+    owned.offer(policy_resource(), &meta, &name, is_limit(&meta), users);
     Ok(())
 }
 

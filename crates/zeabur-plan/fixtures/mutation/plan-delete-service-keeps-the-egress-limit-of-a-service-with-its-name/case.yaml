@@ -1,0 +1,9 @@
+description: "A Deployment and a StatefulSet can have one name and one label. The NetworkPolicy limits the pods of both, so it stays while one of them does."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true
