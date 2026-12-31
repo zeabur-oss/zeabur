@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 
 import {
   imageChanges,
-  imageSettings,
   joinImage,
   loginComplete,
   registryOf,
@@ -27,16 +26,6 @@ const kept = [{ secret: "team" }]
 const typed = { server: " ghcr.io ", username: "né", password: "tökén" }
 
 const specOf = (change: unknown) => JSON.parse((change as { yaml: string }).yaml).spec
-
-test("reads the containers and pull Secrets of a Deployment and a CronJob", () => {
-  const pod = `spec: {containers: [{name: web, image: "nginx:1"}], imagePullSecrets: [{name: team}]}`
-  const read = { containers: [{ name: "web", image: "nginx:1" }], secrets: ["team"] }
-  expect(imageSettings(`spec: {template: {${pod}}}`, "Deployment")).toEqual(read)
-  expect(imageSettings(`spec: {jobTemplate: {spec: {template: {${pod}}}}}`, "CronJob")).toEqual(
-    read,
-  )
-  expect(imageSettings("spec: {}", "Deployment")).toBeUndefined()
-})
 
 test.each([
   ["nginx:1.29", "1.29"],

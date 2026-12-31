@@ -63,6 +63,53 @@ mod tests {
     }
 
     #[test]
+    fn a_pod_template_shows_its_checks_and_pull_secrets_as_written() {
+        let mut web = deployment(&json!([]));
+        web["spec"]["template"]["spec"] = json!({
+            "imagePullSecrets": [{"name": "team"}, {"name": "mirror"}],
+            "containers": [{
+                "name": "app",
+                "readinessProbe": {"httpGet": {"path": "/ready", "port": "http"}},
+                "livenessProbe": {
+                    "exec": {"command": ["sh", "-c", "pg_isready -q"]},
+                    "periodSeconds": 30, "failureThreshold": 5
+                },
+                "startupProbe": {"grpc": {"port": 9090}, "periodSeconds": 2}
+            }]
+        });
+        let nightly = from_value(json!({
+            "apiVersion": "batch/v1", "kind": "CronJob",
+            "metadata": {"name": "nightly", "namespace": "demo"},
+            "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template": {"spec": {
+                "imagePullSecrets": [{"name": "team"}],
+                "containers": [{"name": "report", "image": "ghcr.io/acme/report:1"}]
+            }}}}}
+        }))
+        .unwrap();
+        let mut snapshot = snapshot(web, &json!({}));
+        snapshot.cron_jobs = vec![nightly];
+        let project = project(&snapshot);
+        let service = |name: &str| {
+            let found = project.services.iter().find(|s| s.workload.name == name);
+            found.unwrap()
+        };
+        assert_eq!(service("web").image_pull_secrets, ["team", "mirror"]);
+        assert_eq!(service("nightly").image_pull_secrets, ["team"]);
+        let probes = service("web").containers[0].probes.as_ref();
+        assert_eq!(
+            serde_json::to_value(probes).unwrap(),
+            json!({
+                "readiness": {"handler": "httpGet", "port": "http", "path": "/ready"},
+                "liveness": {
+                    "handler": "exec", "command": ["sh", "-c", "pg_isready -q"],
+                    "periodSeconds": 30, "failureThreshold": 5
+                },
+                "startup": {"handler": "grpc", "port": "9090", "periodSeconds": 2}
+            })
+        );
+    }
+
+    #[test]
     fn explicitly_local_route_backends_reach_their_service() {
         let route = from_value(json!({
             "apiVersion":"gateway.networking.k8s.io/v1","kind":"HTTPRoute",

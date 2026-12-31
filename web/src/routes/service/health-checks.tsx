@@ -1,8 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { reading, type Schemas } from "@/api/client"
-import { releasesQuery } from "@/api/queries"
+import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { saidEdit, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
@@ -13,8 +11,7 @@ import {
   probeEdit,
   probeKinds,
   probeProblems,
-  summaryProbe,
-  templateProbe,
+  probeValues,
   type ProbeKind,
   type ProbeValues,
 } from "@/model/probe-edit"
@@ -26,24 +23,9 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
 /** The traffic, restart and startup checks of the service's first container. */
-export function HealthCheckRows({
-  project,
-  service,
-  network,
-}: {
-  project: string
-  service: Service
-  network: Network
-}) {
-  const t = useT()
-  const releases = reading(useQuery(releasesQuery(project, service.kind, service.name)))
+export function HealthCheckRows({ service, network }: { service: Service; network: Network }) {
   const container = service.containers.find((c) => !c.init)
   if (!container) return null
-  if (releases.state === "loading")
-    return <SettingRow label={t("form.health")} hint={t("common.loading")} />
-  if (releases.state === "failed")
-    return <SettingRow label={t("form.health")} hint={t("form.healthUnread")} />
-  const template = releases.data.items.find((r) => r.current)?.template
   // The first port the Services reach this workload on, for the HTTP and TCP presets.
   const port = endpointsOf(network, service)[0]?.ports[0]
   const preset = port?.targetPort ?? port?.port
@@ -51,10 +33,7 @@ export function HealthCheckRows({
     <ProbeRow
       key={kind}
       kind={kind}
-      current={numbered(
-        templateProbe(template, container.name, kind) ?? summaryProbe(container.probes?.[kind]),
-        container.ports ?? [],
-      )}
+      current={numbered(probeValues(container.probes?.[kind]), container.ports ?? [])}
       preset={preset === undefined ? undefined : String(preset)}
       workload={{ kind: service.kind, name: service.name }}
       container={container.name}

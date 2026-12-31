@@ -15039,11 +15039,11 @@ components:
           description: "`TCP`, `UDP` or `SCTP`; absent for the default, `TCP`."
     ContainerProbeHandler:
       type: string
-      description: A probe's handler.
+      description: A probe's handler, by its field in a Kubernetes `Probe`.
       enum:
-      - HTTP
-      - TCP
-      - gRPC
+      - httpGet
+      - tcpSocket
+      - grpc
       - exec
     ContainerResources:
       type: object
@@ -26211,6 +26211,19 @@ components:
       required:
       - handler
       properties:
+        command:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          description: The command and its arguments (exec). No shell reads them.
+        failureThreshold:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Failures in a row before the probe has failed.
         handler:
           $ref: "#/components/schemas/ContainerProbeHandler"
           description: How it checks.
@@ -26219,6 +26232,12 @@ components:
           - string
           - "null"
           description: The path (HTTP).
+        periodSeconds:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Seconds between checks.
         port:
           type:
           - string
@@ -30594,6 +30613,13 @@ components:
             description: >-
               Its resource name, `projects/<project>/services/<kind>/<name>`; see
               [`crate::id`].
+          imagePullSecrets:
+            type: array
+            items:
+              type: string
+            description: >-
+              The names of the Secrets its pods pull images with (`imagePullSecrets`), in
+              order.
           imageUpdates:
             oneOf:
             - $ref: "#/components/schemas/ImageUpdates"

@@ -80,7 +80,7 @@ function Settings({ project, service, network, unreadable, onDelete }: Props) {
       {task ? null : (
         <SettingsGroup title={t("form.health")}>
           <SettingRows id="health-checks">
-            <HealthCheckRows project={project} service={service} network={network} />
+            <HealthCheckRows service={service} network={network} />
           </SettingRows>
         </SettingsGroup>
       )}

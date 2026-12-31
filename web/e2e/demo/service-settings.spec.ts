@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
-import { change, claims } from "../api"
+import { change, claims, refuse } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
@@ -91,6 +91,84 @@ test("a health check is set in a drawer and dropped with Discard", async ({ page
   await page.getByRole("button", { name: "Discard", exact: true }).click()
   await expect(settings.locator("#health-checks")).not.toContainText("pg_isready")
   await expect(review(page)).toBeHidden()
+})
+
+const forbidden: Schemas.Problem = {
+  type: "/problems/forbidden",
+  status: 403,
+  title: "Forbidden",
+  kind: "forbidden",
+  detail: "Read denied",
+  fix: "Ask a cluster administrator.",
+  summary: { key: "problem.summary.forbidden" },
+}
+
+test("the settings show without the deployments and the YAML", async ({ page }) => {
+  await refuse(page, "listServiceReleases", ["shop", "deployment", "web"], forbidden)
+  const yaml = await refuse(
+    page,
+    "getObject",
+    ["shop", "apps", "v1", "deployments", "web"],
+    forbidden,
+  )
+  await change(page, "getProject", ["shop"], (project) => ({
+    ...project,
+    services: project.services.map((service) =>
+      service.name === "web"
+        ? {
+            ...service,
+            imagePullSecrets: ["team-registry"],
+            containers: service.containers.map((container) => ({
+              ...container,
+              startCommand: { type: "program" as const, args: ["--listen", "0.0.0.0"] },
+              ports: [{ name: "http", port: 8000 }],
+              probes: {
+                readiness: { handler: "httpGet" as const, path: "/ready", port: "http" },
+                liveness: {
+                  handler: "exec" as const,
+                  command: ["pg_isready", "-d", "my shop"],
+                  periodSeconds: 30,
+                  failureThreshold: 5,
+                },
+              },
+            })),
+          }
+        : service,
+    ),
+  }))
+  const settings = await open(page)
+  const checks = settings.locator("#health-checks")
+  await expect(checks).toContainText("HTTP /ready on port 8000")
+  await expect(checks).toContainText("pg_isready -d 'my shop', every 30 s, fails after 5 in a row")
+  await expect(settings.locator("#security")).toContainText("--listen 0.0.0.0")
+  await expect.poll(yaml).toBeGreaterThan(0)
+  await expect(settings.locator("#images")).toContainText("team-registry")
+  await expect(settings.getByRole("textbox", { name: "Image", exact: true })).toBeVisible()
+})
+
+test("a scheduled task shows its image and registry login", async ({ page }) => {
+  await change(page, "getProject", ["shop"], (project) => ({
+    ...project,
+    services: project.services.map((service) =>
+      service.name === "nightly-report"
+        ? { ...service, imagePullSecrets: ["team-registry"] }
+        : service,
+    ),
+  }))
+  await page.goto("/projects/shop/services/CronJob/nightly-report?tab=settings")
+  const images = page.locator("#images")
+  await expect(images.getByRole("textbox", { name: "Image", exact: true })).not.toHaveValue("")
+  await expect(images).toContainText("team-registry")
+})
+
+test("the image is text for a person who can't change this one service", async ({ page }) => {
+  await change(page, "getObject", ["shop", "apps", "v1", "deployments", "web"], (object) => ({
+    ...object,
+    canEdit: { allowed: false, denied: true },
+  }))
+  const settings = await open(page)
+  await expect(settings.getByRole("button", { name: "Edit Restart check" })).toBeVisible()
+  await expect(settings.locator("#images").getByRole("textbox")).toHaveCount(0)
 })
 
 test("a disk turns read-only or is unmounted, and Undo brings it back", async ({ page }) => {
