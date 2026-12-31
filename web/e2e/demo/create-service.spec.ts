@@ -251,7 +251,9 @@ test("a click on Deploy waits for the image to be read, and an edit drops it", a
 
 test("a plan with something to decide is confirmed once, in its review", async ({ page }) => {
   const sent: ApplyRequest[] = []
+  let plans = 0
   page.on("request", (request) => {
+    if (request.url().endsWith("/projects/shop/plan")) plans += 1
     if (request.url().endsWith("/projects/shop/apply"))
       sent.push(request.postDataJSON() as ApplyRequest)
   })
@@ -269,6 +271,9 @@ test("a plan with something to decide is confirmed once, in its review", async (
   await deploy(page)
   const review = page.getByRole("dialog", { name: "Deploy careful" })
   await expect(review).toBeVisible()
+  await expect(review.getByRole("button", { name: "Create", exact: true })).toBeEnabled()
+  // The review shows the plan that raised the question.
+  expect(plans).toBe(1)
   expect(sent).toEqual([])
   expect(await deployment(page, "careful")).toBeUndefined()
   await review.getByRole("button", { name: "Create", exact: true }).click()
