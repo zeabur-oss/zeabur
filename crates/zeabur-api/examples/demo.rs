@@ -5696,7 +5696,7 @@ async fn main() -> std::io::Result<()> {
         s3_destinations(s);
         if let Some(blog) = s.objects.get_mut("blog").filter(|_blog| has_ai()) {
             blog.secrets.push(SecretSummary {
-                secret: from(json!({"metadata":{"name":AI_SECRET,"namespace":"blog","resourceVersion":"1","labels":{AI_LABEL:"true"}},"immutable":true,"type":"Opaque"})),
+                secret: from(json!({"metadata":{"name":AI_SECRET,"namespace":"blog","resourceVersion":"1","labels":{AI_LABEL:"true"}},"type":"Opaque"})),
                 key_count: 1,
             });
         }
