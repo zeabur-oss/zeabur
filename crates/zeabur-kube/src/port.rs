@@ -13,6 +13,7 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 use futures_util::future::BoxFuture;
+use json_patch::PatchOperation;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
@@ -946,11 +947,11 @@ pub enum WriteBody {
         /// The object, `apiVersion`, `kind` and `metadata` included.
         object: WireJson,
     },
-    /// An RFC 6902 JSON Patch, an array of operations [rfc6902]; its `test` operations make it
+    /// An RFC 6902 JSON Patch [rfc6902]; its `test` operations make it
     /// all-or-nothing against what was read.
     ///
     /// [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
-    JsonPatch(WireJson),
+    JsonPatch(Vec<PatchOperation>),
     /// An RFC 7386 JSON Merge Patch [rfc7386]: the fields it names are set, a `null` removes one,
     /// and nothing is tested against what was read.
     ///
@@ -985,7 +986,7 @@ pub enum WriteBody {
     /// `pods/ephemeralcontainers`.
     ///
     /// [k8s-ephemeral]: https://kubernetes.io/docs/concepts/workloads/pods/ephemeral-containers/
-    EphemeralContainers(WireJson),
+    EphemeralContainers(Vec<PatchOperation>),
     /// A deletion, `DELETE` of the object with background propagation and these
     /// [`Preconditions`]; refused (`409 Conflict`) when the object no longer meets them.
     Delete(Preconditions),

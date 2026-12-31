@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::adapters::images;
+
 /// The workload annotation that has Keel update it, and to which tags.
 pub const KEEL_POLICY: &str = "keel.sh/policy";
 /// The annotation that has Keel look for new tags itself instead of being told of them.
@@ -63,18 +65,15 @@ impl ImagePolicy {
         if images.is_empty() || images.iter().any(|i| i.contains('@')) {
             return Vec::new();
         }
-        if images.iter().all(|i| image_tag(i).is_some_and(is_version)) {
+        if images
+            .iter()
+            .all(|i| images::tag(i).is_some_and(is_version))
+        {
             vec![Self::Patch, Self::Minor, Self::Major, Self::SameTag]
         } else {
             vec![Self::SameTag]
         }
     }
-}
-
-/// The tag of an image reference; `None` when it names none (Docker reads that as `latest`).
-fn image_tag(image: &str) -> Option<&str> {
-    let last = image.rsplit('/').next().unwrap_or(image);
-    last.split_once(':').map(|(_, tag)| tag)
 }
 
 /// Whether Keel's semver policies read `tag` as a version: `latest`, which moves to the newest

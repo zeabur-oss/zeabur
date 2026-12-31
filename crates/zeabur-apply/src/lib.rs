@@ -11,14 +11,17 @@
 pub mod admission;
 pub mod redact;
 pub mod refusals;
+mod review;
 mod run;
 pub mod sealing;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use json_patch::{PatchOperation, TestOperation};
 use kube::api::TypeMeta;
-pub use run::{Step, Stopped, effect, problem, run, run_to_end, to_end};
+pub use review::review;
+pub use run::{Step, Stopped, effect, problem, run, run_to_end, to_end, waits};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,
@@ -32,6 +35,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
 };
+use zeabur_plan::json::test;
 use zeabur_plan::{FieldManager, Fill, Write};
 
 use crate::sealing::{self as token, PlanKey, TokenError};
@@ -117,47 +121,38 @@ pub struct ClusterWrite {
     /// The object as it is, YAML; absent for a creation and for a Secret. The apply ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_yaml: Option<String>,
-    /// The object as it will be, YAML, a Secret's values hidden; absent for a deletion. The
-    /// apply ignores it.
+    /// The object as kube-apiserver answers the dry run, YAML, a Secret's values hidden; absent
+    /// for a deletion. The apply ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_yaml: Option<String>,
 }
 
 impl ClusterWrite {
-    /// `write` of `target`, shown as `before` and `after`.
+    /// `write` of `target`, which [`review()`] tries and shows.
     #[must_use]
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan write carries the raw object of any kind"
-    )]
-    pub fn new(
-        target: WriteTarget,
-        write: Write,
-        before: Option<&Value>,
-        after: Option<&Value>,
-    ) -> Self {
+    pub const fn new(target: WriteTarget, write: Write) -> Self {
         Self {
             target,
             write,
             fill: None,
-            before_yaml: before.and_then(yaml),
-            after_yaml: after.and_then(yaml),
+            before_yaml: None,
+            after_yaml: None,
         }
     }
 
-    /// A creation of `target` from `body`, shown as `shown`.
+    /// A creation of `target` from `body`.
     #[must_use]
     #[expect(
         clippy::disallowed_types,
         reason = "a plan write carries the raw object of any kind"
     )]
-    pub fn create(target: WriteTarget, body: Value, shown: &Value) -> Self {
-        Self::new(target, Write::Create { body }, None, Some(shown))
+    pub fn create(target: WriteTarget, body: Value) -> Self {
+        Self::new(target, Write::create(body))
     }
 
     /// A deletion of `target`, made only if it still has `meta`'s uid and resourceVersion.
     #[must_use]
-    pub fn delete(
+    pub const fn delete(
         target: WriteTarget,
         uid: Option<String>,
         resource_version: Option<String>,
@@ -168,8 +163,6 @@ impl ClusterWrite {
                 uid,
                 resource_version,
             },
-            None,
-            None,
         )
     }
 }
@@ -182,20 +175,6 @@ impl ClusterWrite {
 )]
 pub fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
-}
-
-/// Whether `object` carries a Zeabur Catalog template's label.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-#[must_use]
-pub fn of_template(object: &Value) -> bool {
-    object
-        .pointer("/metadata/labels")
-        .and_then(|labels| labels.get(zeabur_catalog::templates::TEMPLATE_LABEL))
-        .is_some()
 }
 
 /// Where an object has its uid.
@@ -221,20 +200,16 @@ fn with_uid(body: &Value, uid: Option<&str>) -> Value {
 /// The uid of the object that `body` is sent to, when it names one.
 #[expect(
     clippy::disallowed_methods,
-    clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 pub(crate) fn uid_in(body: &WriteBody) -> Option<&str> {
     match body {
-        WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations) => operations
-            .as_array()?
-            .iter()
-            .find(|op| {
-                ["op", "path"].map(|key| op.get(key).and_then(Value::as_str))
-                    == [Some("test"), Some(UID)]
-            })?
-            .get("value")?
-            .as_str(),
+        WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations) => {
+            tests(operations)
+                .find(|test| test.path == *UID)?
+                .value
+                .as_str()
+        }
         WriteBody::MergePatch(body)
         | WriteBody::Apply(body)
         | WriteBody::ApplyAs { object: body, .. } => body.pointer(UID)?.as_str(),
@@ -243,38 +218,23 @@ pub(crate) fn uid_in(body: &WriteBody) -> Option<&str> {
     }
 }
 
-/// Whether a later Zeabur version applies `object` again: it carries the digest of its file.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-fn of_zeabur_version(object: &Value) -> bool {
-    object
-        .pointer("/metadata/annotations")
-        .and_then(|annotations| annotations.get(zeabur_catalog::zeabur::SOURCE_DIGEST))
-        .is_some()
-}
-
-/// What `write` sends.
-///
-/// A new object that a later version applies again is created with an apply, so that the manager
-/// that applies it later owns its fields: `zeabur-catalog` for an object of a Zeabur Catalog
-/// template, `zeabur` for one that Zeabur brings itself.
+/// What `write` sends, in the dry run and in the apply. Every write of a plan maps to one request.
 #[must_use]
 pub fn body(write: &Write) -> WriteBody {
     match write {
-        Write::Create { body } if of_template(body) => WriteBody::CreateAs {
-            field_manager: FieldManager::Catalog.name(),
+        Write::Create {
+            body,
+            field_manager: None,
+        } => WriteBody::Create(body.clone()),
+        Write::Create {
+            body,
+            field_manager: Some(manager),
+        } => WriteBody::CreateAs {
+            field_manager: manager.name(),
             object: body.clone(),
         },
-        Write::Create { body } if of_zeabur_version(body) => WriteBody::CreateAs {
-            field_manager: FieldManager::Zeabur.name(),
-            object: body.clone(),
-        },
-        Write::Create { body } => WriteBody::Create(body.clone()),
         Write::Patch { uid, operations } => {
-            let read = serde_json::json!({"op": "test", "path": UID, "value": uid});
+            let read = test(UID, serde_json::json!(uid));
             let operations = std::iter::once(read).chain(operations.iter().cloned());
             WriteBody::JsonPatch(operations.collect())
         }
@@ -285,16 +245,6 @@ pub fn body(write: &Write) -> WriteBody {
             field_manager: FieldManager::Zeabur,
             take,
         } if take.is_empty() => WriteBody::Apply(with_uid(body, uid.as_deref())),
-        // Settings someone made since the plan are not overwritten.
-        Write::Apply {
-            uid: None,
-            body,
-            field_manager: FieldManager::Settings,
-            ..
-        } => WriteBody::CreateAs {
-            field_manager: FieldManager::Settings.name(),
-            object: body.clone(),
-        },
         Write::Apply {
             uid,
             body,
@@ -306,7 +256,7 @@ pub fn body(write: &Write) -> WriteBody {
             force: *field_manager == FieldManager::Settings || !take.is_empty(),
         },
         Write::EphemeralContainers { operations } => {
-            WriteBody::EphemeralContainers(Value::Array(operations.clone()))
+            WriteBody::EphemeralContainers(operations.clone())
         }
         Write::Delete {
             uid,
@@ -329,26 +279,27 @@ pub fn request(target: &ObjectTarget, write: &Write) -> WriteRequest {
     }
 }
 
+/// The `test` operations of a JSON Patch.
+fn tests(operations: &[PatchOperation]) -> impl Iterator<Item = &TestOperation> {
+    operations.iter().filter_map(|op| {
+        let PatchOperation::Test(test) = op else {
+            return None;
+        };
+        Some(test)
+    })
+}
+
 /// Whether every `test` operation of a JSON Patch holds on `object`: the value at its path equals
 /// the one it names [rfc6902-test].
 ///
 /// [rfc6902-test]: https://www.rfc-editor.org/rfc/rfc6902#section-4.6
 #[expect(
-    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 #[must_use]
-pub fn tests_hold(operations: &Value, object: &Value) -> bool {
-    operations.as_array().is_none_or(|operations| {
-        operations
-            .iter()
-            .filter(|op| op.get("op").and_then(Value::as_str) == Some("test"))
-            .all(|op| {
-                let path = op.get("path").and_then(Value::as_str).unwrap_or("");
-                object.pointer(path) == op.get("value")
-            })
-    })
+pub fn tests_hold(operations: &[PatchOperation], object: &Value) -> bool {
+    tests(operations).all(|test| test.path.resolve(object) == Ok(&test.value))
 }
 
 /// Refuses the first of `writes` that this apply does not make: `reason` says why a write is
@@ -415,7 +366,7 @@ pub fn body_meta(
     kind: &str,
     name: &str,
 ) -> Option<Result<ObjectMeta, &'static str>> {
-    let (Write::Create { body } | Write::Apply { body, .. }) = write else {
+    let (Write::Create { body, .. } | Write::Apply { body, .. }) = write else {
         return None;
     };
     let Ok(head) = Head::deserialize(body) else {
@@ -644,7 +595,7 @@ mod tests {
         let target = WriteTarget::of(&ResourceRef::of::<Secret>(), "builder-system", name);
         let body = json!({"apiVersion": "v1", "kind": "Secret",
             "metadata": {"name": name, "namespace": "builder-system"}, "stringData": {}});
-        ClusterWrite::create(target, body.clone(), &body)
+        ClusterWrite::create(target, body)
     }
 
     /// A key, and a write of `github-app` with two values sealed for `ada` until an hour on.
@@ -669,7 +620,7 @@ mod tests {
         let now = Timestamp::from_second(at).map_err(|e| e.to_string())?;
         open_sealed(key, &person(who), now, &mut writes).map_err(|e| e.detail.clone())?;
         let [write] = writes;
-        let Write::Create { body } = write.write else {
+        let Write::Create { body, .. } = write.write else {
             unreachable!()
         };
         Ok(body["stringData"].clone())
@@ -678,10 +629,6 @@ mod tests {
     #[test]
     fn a_sealed_value_opens_for_its_secret_key_and_person_in_time() {
         let (key, write) = sealed();
-        assert_eq!(
-            write.after_yaml.as_deref().map(|y| y.contains("PEM")),
-            Some(false)
-        );
         assert_eq!(
             opened(&key, "ada", 0, write),
             Ok(json!({"private-key": "PEM", "webhook-secret": "hook"}))

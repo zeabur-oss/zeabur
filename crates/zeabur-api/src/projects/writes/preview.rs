@@ -54,6 +54,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan reads the objects of the project of any kind"
+)]
+use zeabur_kube::DynamicObject;
 use zeabur_kube::k8s_openapi::api::apps::v1::{
     DaemonSetUpdateStrategy, DeploymentStrategy, StatefulSetPersistentVolumeClaimRetentionPolicy,
     StatefulSetUpdateStrategy,
@@ -62,7 +67,6 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Container, PersistentVolumeClaim, 
 use zeabur_kube::k8s_openapi::api::networking::v1::IngressRule;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use zeabur_kube::{Cluster, DynamicObject, NamespaceObjects};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::{DatabaseProvider, Engine, Objects};
 use zeabur_plan::json::{ReadError, list_at, read_at};
@@ -70,6 +74,7 @@ use zeabur_plan::{
     Change, CommandUnprovenReason, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write,
 };
 
+use super::{ProjectObjects, ReadObjects};
 use crate::error::ApiError;
 
 /// What happens to a workload's pods.
@@ -498,8 +503,9 @@ fn databases(
 }
 
 /// The hosts the Ingresses and `HTTPRoutes` of the namespace serve now.
-fn serving(objects: &NamespaceObjects) -> BTreeSet<String> {
+fn serving(objects: &ReadObjects) -> BTreeSet<String> {
     let ingresses = objects
+        .snapshot
         .ingresses
         .iter()
         .filter_map(|i| i.spec.as_ref()?.rules.as_ref())
@@ -710,9 +716,8 @@ pub(crate) fn preview(
 }
 
 /// Reads the routes the namespace serves now, when `plan` creates one, and previews it.
-pub(crate) async fn read(
-    cluster: &dyn Cluster,
-    project: &str,
+pub(super) async fn read(
+    objects: &ProjectObjects<'_>,
     plan: &Plan,
     request: &PlanRequest,
 ) -> Result<Preview, ApiError> {
@@ -721,10 +726,7 @@ pub(crate) async fn read(
         .iter()
         .any(|o| o.before.is_none() && matches!(o.target.kind.as_str(), "Ingress" | "HTTPRoute"));
     let serving = if creates_route {
-        cluster
-            .namespace_objects(project)
-            .await
-            .map_or_default(|objects| serving(&objects))
+        objects.get().await.map_or_default(serving)
     } else {
         BTreeSet::new()
     };
@@ -764,6 +766,7 @@ mod tests {
             write,
             change: None,
             warnings: Vec::new(),
+            waits: false,
             raw_before: None,
             fills: Vec::new(),
             after_from_dry_run: false,
@@ -772,7 +775,7 @@ mod tests {
     }
 
     fn create() -> Write {
-        Write::Create { body: json!({}) }
+        Write::create(json!({}))
     }
 
     fn plan_of(objects: Vec<PlannedObject>) -> Plan {

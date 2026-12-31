@@ -428,7 +428,7 @@ async fn admitted(
         .map_err(unreadable)?;
     let write = WriteRequest {
         dry_run: true,
-        ..super::write_request(project, &target, &Write::Create { body: body.clone() })
+        ..super::write_request(project, &target, &Write::create(body.clone()))
     };
     let error = match cluster.write(&write).await {
         Ok(written) => {

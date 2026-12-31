@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use futures_util::StreamExt as _;
-use serde_json::{Value, json};
+use serde_json::{Value, from_value, json};
 use zeabur_core::problem::Status;
 use zeabur_kube::kind_schema::{Additional, GroupVersionKind, KindSchema, Schema};
 use zeabur_kube::{
@@ -23,7 +23,7 @@ use zeabur_kube::{
 
 /// `document` with the JSON Patch `operations` applied.
 fn applied(document: &Value, operations: &Value) -> Value {
-    let patch: json_patch::Patch = serde_json::from_value(operations.clone()).unwrap();
+    let patch: json_patch::Patch = from_value(operations.clone()).unwrap();
     let mut out = document.clone();
     json_patch::patch(&mut out, &patch).unwrap();
     out
@@ -62,7 +62,11 @@ fn write(target: &ObjectTarget, body: WriteBody, dry_run: bool) -> WriteRequest 
 }
 
 fn patch(target: &ObjectTarget, operations: Value) -> WriteRequest {
-    write(target, WriteBody::JsonPatch(operations), false)
+    write(
+        target,
+        WriteBody::JsonPatch(from_value(operations).unwrap()),
+        false,
+    )
 }
 
 /// Creates a ConfigMap holding `data`, and returns it as stored.
@@ -370,7 +374,11 @@ pub(crate) async fn a_dry_run_validates_strictly_and_stores_nothing(
     let before = new_config_map(cluster, &settings, json!({"a": "1"})).await;
     let change = json!([{"op": "replace", "path": "/data/a", "value": "2"}]);
     cluster
-        .write(&write(&settings, WriteBody::JsonPatch(change), true))
+        .write(&write(
+            &settings,
+            WriteBody::JsonPatch(from_value(change).unwrap()),
+            true,
+        ))
         .await
         .expect("dry-run patch");
     assert_eq!(stored(cluster, &settings).await, before);
@@ -379,7 +387,7 @@ pub(crate) async fn a_dry_run_validates_strictly_and_stores_nothing(
         let patched = cluster
             .write(&write(
                 &settings,
-                WriteBody::JsonPatch(bogus.clone()),
+                WriteBody::JsonPatch(from_value(bogus.clone()).unwrap()),
                 dry_run,
             ))
             .await;
@@ -395,7 +403,11 @@ pub(crate) async fn a_dry_run_validates_strictly_and_stores_nothing(
     let nested =
         json!([{"op": "add", "path": "/spec/template/spec/containers/0/bogus", "value": 1}]);
     let patched = cluster
-        .write(&write(&web, WriteBody::JsonPatch(nested), false))
+        .write(&write(
+            &web,
+            WriteBody::JsonPatch(from_value(nested).unwrap()),
+            false,
+        ))
         .await;
     assert_eq!(status(patched), (422, "Invalid".to_owned()));
     let after = stored(cluster, &web).await;

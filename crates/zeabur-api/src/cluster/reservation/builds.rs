@@ -202,7 +202,10 @@ pub(super) fn is_settings(write: &ClusterWrite) -> bool {
         && target.name == RELEASE
         && matches!(
             write.write,
-            Write::Apply {
+            Write::Create {
+                field_manager: Some(FieldManager::Settings),
+                ..
+            } | Write::Apply {
                 field_manager: FieldManager::Settings,
                 ..
             }

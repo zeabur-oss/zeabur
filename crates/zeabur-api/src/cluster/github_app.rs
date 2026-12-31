@@ -52,6 +52,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::AccessReview;
 use zeabur_plan::Write;
+use zeabur_plan::json::{add, test};
 
 use crate::error::{ApiError, Problems, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
@@ -81,7 +82,6 @@ pub const CONTINUE_PATH: &str = "/cluster/github-app/continue";
 const STATE_PREFIX: &str = "ghs1.";
 /// How long the manifest flow may take, as long as GitHub keeps the code.
 const STATE_SECONDS: i64 = 60 * 60;
-const HIDDEN: &str = "(hidden)";
 
 /// The cluster's GitHub App.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -957,7 +957,8 @@ pub(crate) async fn conversion(
     .convert(&request.code)
     .await
     .map_err(|e| github_problem(&e))?;
-    let (writes, warnings) = save(cluster.as_ref(), &sealer, &app, &api).await?;
+    let (mut writes, warnings) = save(cluster.as_ref(), &sealer, &app, &api).await?;
+    writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(GitHubAppPlan {
         writes,
         expires_at: Some(sealer.expires_at()),
@@ -993,13 +994,14 @@ pub(crate) async fn plan(
         ));
     }
     let namespaces: Vec<String> = namespaces.into_iter().collect();
-    let (writes, warnings) = grant(
+    let (mut writes, warnings) = grant(
         &state,
         cluster.as_ref(),
         request.installation_id,
         &namespaces,
     )
     .await?;
+    writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(GitHubAppPlan {
         writes,
         expires_at: None,
@@ -1053,7 +1055,7 @@ fn version(object: Option<&DynamicObject>) -> String {
 }
 
 /// The write that makes `after` exist at `target`: its creation, or a patch of `before` that
-/// replaces `/data` with `data`. `shown` is what the plan shows.
+/// replaces `/data` with `data`.
 #[expect(
     clippy::disallowed_types,
     reason = "the object as the cluster port answers it, for its `data` and version"
@@ -1063,20 +1065,18 @@ fn put(
     before: Option<&DynamicObject>,
     after: Value,
     data: &impl Serialize,
-    shown: &Value,
 ) -> Result<ClusterWrite, ApiError> {
     Ok(match before {
-        None => ClusterWrite::create(target, after, shown),
+        None => ClusterWrite::create(target, after),
         Some(before) => {
             let operations = vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-                json!({"op": "add", "path": "/data", "value": to_json(data)?}),
+                test("/metadata/resourceVersion", json!(version(Some(before)))),
+                add("/data", json!(to_json(data)?)),
             ];
-            let write = Write::patch(before.metadata.uid.as_deref(), operations);
-            let before = (target.kind != "Secret")
-                .then(|| to_json(before))
-                .transpose()?;
-            ClusterWrite::new(target, write, before.as_ref(), Some(shown))
+            ClusterWrite::new(
+                target,
+                Write::patch(before.metadata.uid.as_deref(), operations),
+            )
         }
     })
 }
@@ -1112,17 +1112,10 @@ async fn save(
     if api_url.trim_end_matches('/') != crate::settings::GITHUB_API {
         values.insert("api-url", api_url.to_owned());
     }
-    let string_data = |value: &dyn Fn(&str) -> String| -> BTreeMap<String, String> {
-        values
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), value(v)))
-            .chain(
-                unseen
-                    .keys()
-                    .map(|k| ((*k).to_owned(), value(zeabur_plan::FILLED_AT_APPLY))),
-            )
-            .collect()
-    };
+    let written: BTreeMap<String, String> = (values.into_iter())
+        .chain((unseen.keys()).map(|k| (*k, zeabur_plan::FILLED_AT_APPLY.to_owned())))
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
     let secret = |string_data: BTreeMap<String, String>| Secret {
         metadata: ObjectMeta {
             name: Some(SECRET.to_owned()),
@@ -1137,23 +1130,23 @@ async fn save(
         string_data: Some(string_data),
         ..Secret::default()
     };
-    let shown = to_json(&secret(string_data(&|_| HIDDEN.to_owned())))?;
-    let written = string_data(&str::to_owned);
     let target = WriteTarget::of(&secrets(), NAMESPACE, SECRET);
     let mut write = match before.as_ref() {
-        None => ClusterWrite::create(target, to_json(&secret(written))?, &shown),
+        None => ClusterWrite::create(target, to_json(&secret(written))?),
         Some(before) => {
             let mut kept = before.metadata.annotations.clone().unwrap_or_default();
             kept.insert(PAGE_ANNOTATION.to_owned(), app.html_url.clone());
             // `data` empties first, so keys this App does not have go.
             let operations = vec![
-                json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
-                json!({"op": "add", "path": "/data", "value": {}}),
-                json!({"op": "add", "path": "/stringData", "value": written}),
-                json!({"op": "add", "path": "/metadata/annotations", "value": kept}),
+                test("/metadata/resourceVersion", json!(version(Some(before)))),
+                add("/data", json!({})),
+                add("/stringData", json!(written)),
+                add("/metadata/annotations", json!(kept)),
             ];
-            let write = Write::patch(before.metadata.uid.as_deref(), operations);
-            ClusterWrite::new(target, write, None, Some(&shown))
+            ClusterWrite::new(
+                target,
+                Write::patch(before.metadata.uid.as_deref(), operations),
+            )
         }
     };
     let mut warnings = Vec::new();
@@ -1220,9 +1213,8 @@ async fn grant(
         writes.push(put(
             WriteTarget::of(&config_maps(), NAMESPACE, GRANTS),
             grants.as_ref(),
-            after.clone(),
+            after,
             &data,
-            &after,
         )?);
     }
     // Revoking a grant must still work after uninstall. Leave retained snapshots alone.
@@ -1251,9 +1243,8 @@ async fn grant(
         writes.push(put(
             WriteTarget::of(&config_maps(), namespace, PROJECT_CONFIG_MAP),
             before.as_ref(),
-            after.clone(),
+            after,
             &data,
-            &after,
         )?);
     }
     Ok((writes, warnings))
@@ -1291,7 +1282,7 @@ fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
         .then_some("the GitHub App does not make that write")
 }
 
-/// Sends the writes of a GitHub App plan as the person: dry-runs every write, then writes.
+/// Sends the writes of a GitHub App plan as the person.
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/apply", tag = "cluster",
     operation_id = "applyGitHubApp", request_body = GitHubAppApply,
     responses((status = 200, body = GitHubAppApplied),

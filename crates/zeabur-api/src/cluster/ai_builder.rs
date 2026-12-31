@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::extract::State;
 use axum::http::HeaderMap;
 use futures_util::future::join_all;
+use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -31,6 +32,7 @@ use zeabur_modules::zeabur_builder::{
     self, AGENT, AgentBuilder, AgentCredential, BUILD_RUNS, BUILDS, Build, CLUSTER_BUILDERS,
     ClusterBuilder, ModelAuth, ModelSpec, PlanReport, SecretKeyRef,
 };
+use zeabur_plan::json::{add, remove, test};
 use zeabur_plan::{FILLED_AT_APPLY, Write};
 
 use super::{backup_projects, modules};
@@ -38,7 +40,7 @@ use crate::error::{ApiError, Problems, list_read, read_problem, review_refusal};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::page::Lang;
-use crate::writes::{ClusterWrite, WriteTarget};
+use crate::writes::{ClusterWrite, WriteTarget, yaml};
 
 const PREFIX: &str = "zeabur-ai-builder-";
 const REVISION: &str = "zeabur.com/ai-builder-revision";
@@ -815,10 +817,10 @@ fn checked_model(
     Ok(())
 }
 
-fn patch(meta: &ObjectMeta, mut operations: Vec<Value>) -> Write {
+fn patch(meta: &ObjectMeta, mut operations: Vec<PatchOperation>) -> Write {
     operations.insert(
         0,
-        json!({"op":"test","path":"/metadata/resourceVersion","value":meta.resource_version}),
+        test("/metadata/resourceVersion", json!(meta.resource_version)),
     );
     Write::patch(meta.uid.as_deref(), operations)
 }
@@ -963,30 +965,39 @@ fn builder_write(
                 continue;
             }
             let path = format!("/spec/agent/model/{field}");
-            ops.push(value.map_or_else(
-                || json!({"op":"remove","path":path}),
-                |value| json!({"op":"add","path":path,"value":value}),
-            ));
+            ops.push(value.map_or_else(|| remove(&path), |value| add(&path, json!(value))));
         }
         if ops.is_empty() && !cleanup {
             return None;
         }
         // Advance the version even when only the project selection changes.
-        ops.push(if builder.metadata.annotations.as_ref().is_none_or(BTreeMap::is_empty) {
-            json!({"op":"add","path":"/metadata/annotations","value":{REVISION:revision}})
-        } else {
-            json!({"op":"add","path":zeabur_plan::json::pointer(&["metadata","annotations",REVISION]),"value":revision})
-        });
-        Some(ClusterWrite::new(
-            target,
-            patch(&builder.metadata, ops),
-            Some(&shown(before)),
-            Some(&shown(desired)),
-        ))
+        ops.push(
+            if builder
+                .metadata
+                .annotations
+                .as_ref()
+                .is_none_or(BTreeMap::is_empty)
+            {
+                add("/metadata/annotations", json!({REVISION:revision}))
+            } else {
+                add(
+                    &zeabur_plan::json::pointer(&["metadata", "annotations", REVISION]),
+                    json!(revision),
+                )
+            },
+        );
+        Some(ClusterWrite {
+            before_yaml: yaml(&shown(before)),
+            after_yaml: yaml(&shown(desired)),
+            ..ClusterWrite::new(target, patch(&builder.metadata, ops))
+        })
     } else {
         let body = json!({"apiVersion":target.api_version,"kind":target.kind,"metadata":{"name":AGENT,"annotations":{REVISION:revision}},
             "spec":{"type":AGENT,"frontend":{"type":"dockerfile.v0"},"agent":{"model":desired}}});
-        Some(ClusterWrite::create(target, body.clone(), &body))
+        Some(ClusterWrite {
+            after_yaml: yaml(&body),
+            ..ClusterWrite::create(target, body)
+        })
     }
 }
 
@@ -1010,7 +1021,10 @@ fn stage(project: &str, name: &str) -> ClusterWrite {
     let target = WriteTarget::of(&ResourceRef::of::<Secret>(), project, name);
     let body = json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":name,"namespace":project,
         "labels":{LABEL:"true"}},"immutable":true,"stringData":{"api-key":FILLED_AT_APPLY}});
-    ClusterWrite::create(target, body.clone(), &body)
+    ClusterWrite {
+        after_yaml: yaml(&body),
+        ..ClusterWrite::create(target, body)
+    }
 }
 
 async fn affected(

@@ -208,8 +208,8 @@ async fn plan_object(
     let (resource_version, uid) = found
         .as_ref()
         .map_or_default(|f| (f.metadata.resource_version.clone(), f.metadata.uid.clone()));
-    // A conflict does not show a Secret's value, so the version tells whether it changed.
-    if !take.is_empty() && target.kind == Secret::KIND {
+    // A forced apply takes every field that conflicts, so it holds only for the object as read.
+    if !take.is_empty() {
         pin(&mut body, resource_version.as_deref());
     }
     Ok(PlannedObject {
@@ -235,10 +235,11 @@ async fn plan_object(
                 take,
             }
         } else {
-            Write::Create { body }
+            Write::create(body)
         },
         change: None,
         warnings: Vec::new(),
+        waits: false,
         raw_before: None,
         fills,
         after_from_dry_run: found.is_some(),
@@ -280,10 +281,11 @@ fn generated_write(
         write: if exists {
             Write::MergePatch { uid, body }
         } else {
-            Write::Create { body }
+            Write::create(body)
         },
         change: None,
         warnings: Vec::new(),
+        waits: false,
         raw_before: None,
         fills,
         after_from_dry_run: exists,

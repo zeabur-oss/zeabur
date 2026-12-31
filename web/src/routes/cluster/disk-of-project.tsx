@@ -13,8 +13,8 @@ import { useT } from "@/i18n"
 import { sameDisk, type ClusterDisk } from "@/model/cluster-disks"
 import { withoutDatabases } from "@/model/database-parts"
 import type { Project } from "@/model/service"
-import { OpenedDisk } from "@/routes/project/disk-opened"
-import { useProjectDisks } from "@/routes/project/use-project-disks"
+import { OpenedDisk } from "@/components/disks/opened"
+import { useProjectDisks } from "@/components/disks/use-project-disks"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 interface Props {

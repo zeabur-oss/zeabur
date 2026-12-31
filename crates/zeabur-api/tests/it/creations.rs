@@ -148,14 +148,14 @@ stringData:
     }
 
     #[tokio::test]
-    async fn apply_preflights_same_named_widgets_in_both_api_groups() {
+    async fn an_apply_writes_same_named_widgets_in_both_api_groups() {
         for (first, second) in [("a.example", "b.example"), ("b.example", "a.example")] {
             let (cluster, app, request, planned) = widgets(first, second).await;
             let (status, answer) = apply(&app, &request, &planned).await;
             assert_eq!(status, StatusCode::OK, "{answer}");
             assert_eq!(
                 cluster.inspect(|s| (s.dry_runs, s.writes.len())),
-                Some((4, 2))
+                Some((2, 2))
             );
             assert_eq!(
                 answer["applied"][0]["target"]["apiVersion"],
@@ -169,7 +169,7 @@ stringData:
     }
 
     #[tokio::test]
-    async fn refusing_the_second_widget_after_preview_prevents_both_writes() {
+    async fn a_widget_refused_since_the_review_stops_the_apply_after_the_first() {
         let (cluster, app, request, planned) = widgets("a.example", "b.example").await;
         let target = zeabur_kube::ResourceRef::new("b.example", "v1", "widgets", "Widget")
             .target("shop", "demo");
@@ -180,7 +180,9 @@ stringData:
         let (status, problem) = apply(&app, &request, &planned).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["at"]["change"], 1);
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+        assert_eq!(problem["applied"][0]["name"], "demo", "{problem}");
+        assert_eq!(problem["failed"]["step"], 1);
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(1));
     }
 
     fn refuse(code: u16, reason: &str, message: &str) -> Status {

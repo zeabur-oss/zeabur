@@ -139,14 +139,6 @@ metadata:
   labels: {app.kubernetes.io/managed-by: zeabur, zeabur.com/api-token: $token_name}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zeabur-project-developer}
 subjects: [{kind: ServiceAccount, name: $token_name, namespace: zeabur-api-tokens}]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: zeabur-api-token-$token_name
-  labels: {app.kubernetes.io/managed-by: zeabur, zeabur.com/api-token: $token_name}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zeabur-member}
-subjects: [{kind: ServiceAccount, name: $token_name, namespace: zeabur-api-tokens}]
 YAML
 token=$(kubectl -n zeabur-api-tokens create token "$token_name" --duration=1h)
 # Its own kubeconfig: kube-apiserver's address and CA, and the token, without the admin's certificate.
@@ -159,6 +151,8 @@ kubectl config view --raw --minify -o json | jq --arg token "$token" --arg ns "$
 kt() { KUBECONFIG="$token_config" kubectl "$@"; }
 [[ "$(kt auth whoami -o jsonpath='{.status.userInfo.username}')" == "system:serviceaccount:zeabur-api-tokens:$token_name" ]] ||
   { echo "error: the API token is not its ServiceAccount" >&2; exit 1; }
+# What every member has, from the chart's binding (templates/api-tokens.yaml).
+kt get nodes >/dev/null
 kt create deployment token-probe --image=busybox:1.37 --replicas=0 >/dev/null
 kt set image deployment/token-probe busybox=busybox:1.36 >/dev/null
 kt create secret generic token-probe --from-literal=LOG_LEVEL=info >/dev/null

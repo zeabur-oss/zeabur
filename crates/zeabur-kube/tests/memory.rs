@@ -228,9 +228,12 @@ mod tests {
                 namespace: NAMESPACE.to_owned(),
                 name: "app".to_owned(),
             },
-            body: WriteBody::JsonPatch(json!([
-                {"op": "replace", "path": "/data/a", "value": "2"}
-            ])),
+            body: WriteBody::JsonPatch(
+                serde_json::from_value(json!([
+                    {"op": "replace", "path": "/data/a", "value": "2"}
+                ]))
+                .unwrap(),
+            ),
             dry_run: false,
         };
 

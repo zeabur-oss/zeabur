@@ -16,13 +16,11 @@
 
 use std::collections::BTreeSet;
 
+use json_patch::PatchOperation;
 use serde_json::{Map, Value};
 pub use zeabur_graph::manifest::LAST_APPLIED;
 
 use crate::json::test;
-
-#[expect(clippy::disallowed_types, reason = "a JSON Patch operation is JSON")]
-type PatchOperation = Value;
 
 /// Annotations an edit never changes.
 ///
@@ -199,23 +197,17 @@ fn merged(
 )]
 pub fn edit_operations(current: &Value, edited: &Value) -> Vec<Vec<PatchOperation>> {
     let wanted = kept(current, edited);
-    let Ok(Value::Array(diff)) = serde_json::to_value(json_patch::diff(current, &wanted)) else {
-        return Vec::new();
-    };
+    let json_patch::Patch(diff) = json_patch::diff(current, &wanted);
     let generation = current
         .pointer("/metadata/generation")
         .is_some_and(Value::is_number);
     let mut tested = BTreeSet::new();
     let mut out = Vec::new();
     for operation in diff {
-        let path = operation
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let path = operation.path();
         let mut operations = Vec::new();
         if generation
-            && let Some(field) = metadata_field(&path)
+            && let Some(field) = metadata_field(path.as_str())
             && tested.insert(field.clone())
             && let Some(value) = current.pointer(&field)
         {
@@ -260,10 +252,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::json::apply_patch;
+    use crate::json::{apply_patch, replace};
 
     fn patched(current: &Value, edited: &Value) -> Value {
-        let operations: Vec<Value> = edit_operations(current, edited)
+        let operations: Vec<PatchOperation> = edit_operations(current, edited)
             .into_iter()
             .flatten()
             .collect();
@@ -344,7 +336,7 @@ mod tests {
             let paths: Vec<String> = edit_operations(&current, &edited)
                 .into_iter()
                 .flatten()
-                .filter_map(|o| o["path"].as_str().map(str::to_owned))
+                .map(|o| o.path().to_string())
                 .collect();
             let containers = "/spec/template/spec/containers";
             prop_assert!(!paths.iter().any(|p| p == containers), "replaced whole: {:?}", paths);
@@ -413,7 +405,7 @@ mod tests {
     #[test]
     fn a_label_change_tests_the_labels_as_read_when_the_generation_pins_the_object() {
         let edited = json!({"metadata": {"name": "x", "labels": {"tier": "web", "team": "b"}}});
-        let operations = |current: &Value| -> Vec<Value> {
+        let operations = |current: &Value| -> Vec<PatchOperation> {
             edit_operations(current, &edited)
                 .into_iter()
                 .flatten()
@@ -425,14 +417,14 @@ mod tests {
             operations(&versioned),
             [
                 test("/metadata/labels", labels.clone()),
-                json!({"op": "replace", "path": "/metadata/labels/team", "value": "b"}),
+                replace("/metadata/labels/team", json!("b")),
             ]
         );
         let unversioned =
             json!({"metadata": {"name": "x", "resourceVersion": "4", "labels": labels}});
         assert_eq!(
             operations(&unversioned),
-            [json!({"op": "replace", "path": "/metadata/labels/team", "value": "b"})]
+            [replace("/metadata/labels/team", json!("b"))]
         );
     }
 }

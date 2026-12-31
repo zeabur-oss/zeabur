@@ -650,13 +650,21 @@ pub(crate) async fn plan(
     Path(name): Path<String>,
     Json(request): Json<ReservationRequest>,
 ) -> Result<Json<ReservationPlan>, ApiError> {
-    let cluster = cluster.as_ref();
-    let tainted = Tainted::read(cluster, &name).await?;
+    let mut plan = planned(&state, cluster.as_ref(), &name, request).await?;
+    writes::review(cluster.as_ref(), &mut plan.writes).await?;
+    Ok(Json(plan))
+}
+
+async fn planned(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    name: &str,
+    request: ReservationRequest,
+) -> Result<ReservationPlan, ApiError> {
+    let tainted = Tainted::read(cluster, name).await?;
     let services = match request {
         ReservationRequest::Builds => {
-            return plan_builds(&state, cluster, &name, &tainted)
-                .await
-                .map(Json);
+            return plan_builds(state, cluster, name, &tainted).await;
         }
         ReservationRequest::All => None,
         ReservationRequest::Chosen { services } => Some(services),
@@ -664,8 +672,8 @@ pub(crate) async fn plan(
     let builder = Builder::read(cluster).await?;
     let kept = builder.installed == Installed::Elsewhere;
     let for_builds = kept && has_builds_label(tainted.node.metadata.labels.as_ref());
-    let builds_anywhere = if builder.waits_without(&name) {
-        builds::settings_write(&state, cluster, None).await?
+    let builds_anywhere = if builder.waits_without(name) {
+        builds::settings_write(state, cluster, None).await?
     } else {
         None
     };
@@ -673,18 +681,18 @@ pub(crate) async fn plan(
     let mut writes: Vec<ClusterWrite> = builds_anywhere.into_iter().collect();
     let Some(services) = services else {
         let taints = taints_for(&tainted.taints, &tainted.own, Use::All, kept);
-        writes.extend(node_write(&name, &tainted.node, &taints, for_builds));
-        return Ok(Json(ReservationPlan {
+        writes.extend(node_write(name, &tainted.node, &taints, for_builds));
+        return Ok(ReservationPlan {
             writes,
             replaced: Vec::new(),
             stranded: Some(Vec::new()),
             still_allowed: Vec::new(),
             system: Vec::new(),
             builds_move,
-        }));
+        });
     };
     check_free(&tainted.taints, &tainted.own)?;
-    let now = Now::read(cluster, &name).await?;
+    let now = Now::read(cluster, name).await?;
     let chosen: BTreeSet<NodeWorkload> = services.into_iter().collect();
     let taints = taints_for(&tainted.taints, &tainted.own, Use::Chosen, kept);
     let changes = changes(&now.services, &chosen, &tainted.own, &taints)?;
@@ -695,7 +703,7 @@ pub(crate) async fn plan(
         writes.extend(write);
         replaced.extend(stops.map(|stops| ReplacedService { workload, stops }));
     }
-    writes.extend(node_write(&name, &tainted.node, &taints, for_builds));
+    writes.extend(node_write(name, &tainted.node, &taints, for_builds));
     let was_reserved = tainted.taints.iter().any(|t| reserves(t, &tainted.own));
     let left_out: BTreeSet<&NodeWorkload> = if was_reserved {
         edited.iter().collect()
@@ -706,9 +714,9 @@ pub(crate) async fn plan(
         .into_iter()
         .filter(|service| !chosen.contains(service) && !changes.still_allowed.contains(service))
         .collect();
-    Ok(Json(ReservationPlan {
+    Ok(ReservationPlan {
         writes,
-        stranded: now.stranded(cluster, &left_out, &name).await?,
+        stranded: now.stranded(cluster, &left_out, name).await?,
         replaced,
         still_allowed: changes.still_allowed,
         system: if was_reserved {
@@ -717,7 +725,7 @@ pub(crate) async fn plan(
             now.system(&tainted.own)?
         },
         builds_move,
-    }))
+    })
 }
 
 /// The plan that keeps the node for builds and sends every build to such nodes. The tolerations of
@@ -877,8 +885,6 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
                 ClusterWrite::new(
                     WriteTarget::of(&edit.resource, namespace, name),
                     Write::patch(read.metadata.uid.as_deref(), operations),
-                    Some(&object),
-                    Some(&after),
                 )
             });
             let stops = if write.is_some() {
@@ -924,14 +930,10 @@ fn node_write(
     taints: &[NodeTaint],
     for_builds: bool,
 ) -> Option<ClusterWrite> {
-    let before: Value = json!(node);
-    let operations = change_node(&before, taints, for_builds)?;
-    let after = zeabur_plan::json::apply_patch(&before, &operations).ok();
+    let operations = change_node(&json!(node), taints, for_builds)?;
     Some(ClusterWrite::new(
         super::maintenance::node_target(name),
         Write::patch(node.metadata.uid.as_deref(), operations),
-        Some(&before),
-        after.as_ref(),
     ))
 }
 

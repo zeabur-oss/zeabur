@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { unknownUsers } from "@/components/component-users"
 import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
-import { runReadHint } from "@/routes/service/task-runs"
 import type { Problem as ProblemBody, Schemas } from "@/api/client"
 import { Problem } from "@/components/problem"
 import {
@@ -19,7 +18,7 @@ import {
   missingRights,
   UnreadList,
 } from "@/components/refused"
-import { inServiceTabs, pauseKinds, refusedPlaces, restartKinds } from "@/routes/project/data"
+import { inServiceTabs, pauseKinds, refusedPlaces, restartKinds } from "@/model/refused-places"
 import { resourceOf } from "@/lib/status"
 
 const kubernetes = { code: 403, reason: "Forbidden", message: "nodes is forbidden" }
@@ -197,12 +196,6 @@ test("a refused node read is not a refused Service read", () => {
   expect(refusedAmong([nodes], refusedPlaces.endpoints)).toEqual([])
   expect(refusedAmong([nodes], refusedPlaces.nodes)).toEqual([nodes])
   expect(inServiceTabs).toContain("nodes")
-})
-
-test("a missing run list explains whether starting now would replace the active run", () => {
-  const t = translator(en)
-  expect(runReadHint(t, "replace", false)).toContain("stops")
-  expect(runReadHint(t, "forbid", true)).toContain("list jobs.batch")
 })
 
 test("an incomplete disk lookup says what removing the component may cost", () => {

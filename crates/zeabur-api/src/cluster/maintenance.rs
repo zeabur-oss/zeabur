@@ -16,8 +16,9 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
+use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod};
@@ -25,6 +26,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
 use zeabur_model::node_match::{HOSTNAME, only_host};
 use zeabur_plan::Write;
+use zeabur_plan::json::{add, remove, test};
 
 use crate::error::{ApiError, Problems, get_read, list_of, read_problem};
 use crate::extract::{Json, Path};
@@ -416,7 +418,7 @@ pub(crate) async fn plan(
         NodeAction::Uncordon => (Vec::new(), Vec::new()),
     };
     let target = node_target(&name);
-    let writes = match request.action {
+    let mut writes = match request.action {
         NodeAction::Remove => vec![ClusterWrite::delete(
             target,
             node.metadata.uid.clone(),
@@ -426,12 +428,13 @@ pub(crate) async fn plan(
             unschedulable_patch(&node, request.action == NodeAction::Cordon)
                 .map(|operations| {
                     let write = Write::patch(node.metadata.uid.as_deref(), operations);
-                    ClusterWrite::new(target, write, None, None)
+                    ClusterWrite::new(target, write)
                 })
                 .into_iter()
                 .collect()
         }
     };
+    writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(MaintenancePlan {
         writes,
         cordoned: is_cordoned(&node),
@@ -449,24 +452,17 @@ pub(super) fn node_target(name: &str) -> WriteTarget {
 
 /// The JSON Patch that sets the node's `spec.unschedulable` to `cordon`, refused when the node
 /// was replaced; `None` when it already is.
-#[expect(
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
-fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Vec<Value>> {
+fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Vec<PatchOperation>> {
     if is_cordoned(node) == cordon {
         return None;
     }
     let uid = node.metadata.uid.clone().unwrap_or_default();
     let change = if cordon {
-        json!({"op": "add", "path": "/spec/unschedulable", "value": true})
+        add("/spec/unschedulable", json!(true))
     } else {
-        json!({"op": "remove", "path": "/spec/unschedulable"})
+        remove("/spec/unschedulable")
     };
-    Some(vec![
-        json!({"op": "test", "path": "/metadata/uid", "value": uid}),
-        change,
-    ])
+    Some(vec![test("/metadata/uid", json!(uid)), change])
 }
 
 /// Whether a plan for `action` on the node `name` makes `write`.
@@ -753,8 +749,8 @@ mod tests {
         assert_eq!(
             patch,
             [
-                json!({"op": "test", "path": "/metadata/uid", "value": "uid-vps-3"}),
-                json!({"op": "add", "path": "/spec/unschedulable", "value": true}),
+                test("/metadata/uid", json!("uid-vps-3")),
+                add("/spec/unschedulable", json!(true)),
             ]
         );
         assert_eq!(unschedulable_patch(&n, false), None);
@@ -762,7 +758,7 @@ mod tests {
         assert_eq!(unschedulable_patch(&n, true), None);
         assert_eq!(
             unschedulable_patch(&n, false).unwrap()[1],
-            json!({"op": "remove", "path": "/spec/unschedulable"})
+            remove("/spec/unschedulable")
         );
     }
 }

@@ -23,6 +23,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
+use zeabur_plan::json::test;
 use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, RoleBinding};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
 
@@ -32,7 +33,7 @@ use super::directory::{IdentityKind, Named, Read, read, read_error, setup_links}
 use super::handlers::{directory, issuer_of};
 use super::tokens::{self, IssuedTokenView};
 use super::writes::{
-    INVITE_SECONDS, SetupLinkView, admin_patch, bad, end_others, is_username, link,
+    INVITE_SECONDS, SetupLinkView, admin_patch, bad, end_others, is_test, is_username, link,
     made_invitation, new_user, refuse, user_object,
 };
 use crate::error::{ApiError, Problems, read_problem, to_json};
@@ -117,45 +118,24 @@ impl Computed {
         reason = "a plan write carries the raw object of any kind"
     )]
     fn create(&mut self, target: WriteTarget, body: Value) {
-        let after_yaml = yaml(&body);
-        self.writes.push(ClusterWrite {
-            after_yaml,
-            ..ClusterWrite::new(target, Write::Create { body }, None, None)
-        });
+        self.writes.push(ClusterWrite::create(target, body));
     }
 
-    /// A deletion that holds only while the object has `uid`; `before` is shown, `None` for
-    /// objects whose contents are not shown (credentials).
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan write carries the raw object of any kind"
-    )]
-    fn delete(&mut self, target: WriteTarget, uid: Option<String>, before: Option<Value>) {
-        self.writes.push(ClusterWrite {
-            before_yaml: before.and_then(|before| yaml(&before)),
-            ..ClusterWrite::delete(target, uid, None)
-        });
+    /// A deletion that holds only while the object has `uid`.
+    fn delete(&mut self, target: WriteTarget, uid: Option<String>) {
+        self.writes.push(ClusterWrite::delete(target, uid, None));
     }
 
-    /// A patch that only tests that `object` is the one read, so what follows is refused once it is
-    /// gone; with `version`, also once it changed.
-    fn still<T: Serialize>(
-        &mut self,
-        target: WriteTarget,
-        object: &T,
-        uid: Option<&String>,
-        version: Option<&String>,
-    ) {
-        let shown = plain(object);
+    /// A patch that only tests that the object still has `uid`, so what follows is refused once it
+    /// is gone; with `version`, also once it changed.
+    fn still(&mut self, target: WriteTarget, uid: Option<&String>, version: Option<&String>) {
         let operations = version
-            .map(|v| json!({"op": "test", "path": "/metadata/resourceVersion", "value": v}))
+            .map(|v| test("/metadata/resourceVersion", json!(v)))
             .into_iter()
             .collect();
         self.writes.push(ClusterWrite::new(
             target,
             Write::patch(uid.map(String::as_str), operations),
-            Some(&shown),
-            Some(&shown),
         ));
     }
 
@@ -174,7 +154,7 @@ impl Computed {
             &holder.binding_name(),
         );
         if let Some(held) = held {
-            self.delete(target.clone(), held.metadata.uid.clone(), Some(plain(held)));
+            self.delete(target.clone(), held.metadata.uid.clone());
         }
         self.create(target, plain(wanted));
     }
@@ -227,7 +207,7 @@ impl Computed {
             if !gives {
                 if let Some(held) = held {
                     let uid = held.metadata.uid.clone();
-                    self.delete(target.clone(), uid, Some(plain(held)));
+                    self.delete(target.clone(), uid);
                 }
                 self.create(target.clone(), plain(wanted));
             }
@@ -239,7 +219,7 @@ impl Computed {
             && let Some(held) = &registry.held
             && !reaches
         {
-            self.delete(target, held.metadata.uid.clone(), Some(plain(held)));
+            self.delete(target, held.metadata.uid.clone());
         }
     }
 
@@ -254,18 +234,10 @@ impl Computed {
                 ),
                 plain(access::role_binding(&grant.project, holder, grant.role)),
             ),
-            Step::Delete(binding) => {
-                let before = binding.role.map(|role| {
-                    let mut before = access::role_binding(&binding.project, holder, role);
-                    before.metadata.name = Some(binding.name.clone());
-                    plain(before)
-                });
-                self.delete(
-                    WriteTarget::of(&bindings, &binding.project, &binding.name),
-                    binding.uid,
-                    before,
-                );
-            }
+            Step::Delete(binding) => self.delete(
+                WriteTarget::of(&bindings, &binding.project, &binding.name),
+                binding.uid,
+            ),
         }
     }
 
@@ -275,20 +247,9 @@ impl Computed {
             return;
         };
         let target = identity_target(IdentityKind::User, namespace, user.name());
-        let before = plain(user);
-        let mut after = before.clone();
-        if let Ok(patch) = json_patch::Patch::deserialize(&operations) {
-            // A failed patch leaves `after` as it was.
-            json_patch::patch(&mut after, &patch).unwrap_or_default();
-        }
-        let Value::Array(operations) = operations else {
-            return;
-        };
         self.writes.push(ClusterWrite::new(
             target,
             Write::patch(user.metadata.uid.as_deref(), operations),
-            Some(&before),
-            Some(&after),
         ));
     }
 }
@@ -508,7 +469,6 @@ async fn renew_token(
     let meta = &account.metadata;
     computed.still(
         account_target(name),
-        &account,
         meta.uid.as_ref(),
         meta.resource_version.as_ref(),
     );
@@ -529,7 +489,10 @@ fn token_request(name: &str, seconds: i64) -> ClusterWrite {
     request.metadata.name = Some(name.to_owned());
     request.metadata.namespace = Some(api_token::NAMESPACE.to_owned());
     let body = plain(request);
-    ClusterWrite::create(target, body.clone(), &body)
+    ClusterWrite {
+        after_yaml: yaml(&body),
+        ..ClusterWrite::create(target, body)
+    }
 }
 
 async fn delete_token(
@@ -543,22 +506,7 @@ async fn delete_token(
     let current = access::bindings_for(cluster, &holder).await?;
     let registry = registry_of(cluster, &holder, registry).await?;
     computed.bindings(&holder, &current, &[], registry.as_ref());
-    if let Some(held) = baseline_of(cluster, &holder).await? {
-        computed.delete(
-            WriteTarget::of(
-                &ResourceRef::of::<ClusterRoleBinding>(),
-                "",
-                &holder.binding_name(),
-            ),
-            held.metadata.uid.clone(),
-            Some(plain(held)),
-        );
-    }
-    computed.delete(
-        account_target(name),
-        account.metadata.uid.clone(),
-        Some(plain(account)),
-    );
+    computed.delete(account_target(name), account.metadata.uid);
     Ok(computed)
 }
 
@@ -585,7 +533,7 @@ fn token_projects(
     wanted_projects(false, projects, true)
 }
 
-/// The token's bindings as wanted: the baseline and a role in each of `projects`.
+/// The token's bindings as wanted: a role in each of `projects`.
 async fn token_access(
     cluster: &dyn Cluster,
     registry: Option<&str>,
@@ -595,10 +543,8 @@ async fn token_access(
 ) -> Result<(), ApiError> {
     let holder = Holder::token(name);
     let current = access::bindings_for(cluster, &holder).await?;
-    let held = baseline_of(cluster, &holder).await?;
     let registry = registry_of(cluster, &holder, registry).await?;
     computed.bindings(&holder, &current, projects, registry.as_ref());
-    computed.baseline(&holder, held.as_ref());
     Ok(())
 }
 
@@ -668,7 +614,6 @@ async fn invite(
         // Refused when the member is removed meanwhile: the invitation would belong to nobody.
         computed.still(
             identity_target(IdentityKind::User, namespace, username),
-            &user,
             user.metadata.uid.as_ref(),
             None,
         );
@@ -708,7 +653,6 @@ async fn invite(
         computed.delete(
             identity_target(IdentityKind::Invitation, namespace, &name),
             uid,
-            None,
         );
     }
     computed.link = Some(SetupLinkView::new(
@@ -735,10 +679,8 @@ async fn access_change(
         return Err(no_member(username));
     };
     let mut computed = Computed::default();
-    // What is taken away goes first, so a failure half-way never leaves more than was asked.
-    if !admin {
-        computed.patch_admin(namespace, &user, false);
-    }
+    // Refused when the `User` changed since the review, so it goes first: nothing is written then.
+    computed.patch_admin(namespace, &user, admin);
     if identity.project_roles {
         let holder = Holder::member(username);
         let current = access::bindings_for(cluster, &holder).await?;
@@ -746,9 +688,6 @@ async fn access_change(
         let registry = registry_of(cluster, &holder, registry).await?;
         computed.baseline(&holder, held.as_ref());
         computed.bindings(&holder, &current, projects, registry.as_ref());
-    }
-    if admin {
-        computed.patch_admin(namespace, &user, true);
     }
     Ok(computed)
 }
@@ -794,6 +733,11 @@ async fn project_change(
     Ok(computed)
 }
 
+/// The role bindings go first, since they give access until they are gone. Then the `User`: Zeabur
+/// Identity refuses the sessions, passkeys and links of a `User` that is gone, and the garbage
+/// collector deletes them by their owner reference [k8s-gc].
+///
+/// [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#owners-dependents
 async fn remove(
     identity: &IdentitySettings,
     cluster: &dyn Cluster,
@@ -801,11 +745,9 @@ async fn remove(
     username: &str,
 ) -> Result<Computed, ApiError> {
     let namespace = identity.namespace.as_str();
-    let directory = directory(cluster, namespace).await?;
-    let Some(user) = directory.user(username) else {
+    let Some(user) = user_object(cluster, namespace, username).await? else {
         return Err(no_member(username));
     };
-    directory.all_read(namespace, username)?;
     let mut computed = Computed::default();
     let holder = Holder::member(username);
     let current = access::bindings_for(cluster, &holder).await?;
@@ -818,38 +760,12 @@ async fn remove(
                 "",
                 &holder.binding_name(),
             ),
-            held.metadata.uid.clone(),
-            Some(plain(held)),
+            held.metadata.uid,
         );
     }
-    let invitations = directory
-        .invitations
-        .iter()
-        .filter(|i| i.spec.user == username)
-        .map(|i| (IdentityKind::Invitation, &i.metadata));
-    let credentials = directory
-        .credentials
-        .iter()
-        .filter(|c| c.spec.user == username)
-        .map(|c| (IdentityKind::Credential, &c.metadata));
-    let grants = directory
-        .grants
-        .iter()
-        .filter(|g| g.spec.user == username)
-        .map(|g| (IdentityKind::Grant, &g.metadata));
-    for (kind, metadata) in invitations.chain(credentials).chain(grants) {
-        let name = metadata.name.as_deref().unwrap_or_default();
-        computed.delete(
-            identity_target(kind, namespace, name),
-            metadata.uid.clone(),
-            None,
-        );
-    }
-    let before = user_object(cluster, namespace, username).await?.map(plain);
     computed.delete(
         identity_target(IdentityKind::User, namespace, user.name()),
         user.metadata.uid.clone(),
-        before,
     );
     Ok(computed)
 }
@@ -907,7 +823,19 @@ pub(crate) async fn plan(
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     apps::check(cluster.as_ref(), &state.settings.identity, &change).await?;
-    let computed = compute(&state, cluster.as_ref(), &identity.username, &change).await?;
+    let mut computed = compute(&state, cluster.as_ref(), &identity.username, &change).await?;
+    // A token exists only in the answer that issues it, so nothing tries its request.
+    let writes = &mut computed.writes;
+    let tried = writes.iter().take_while(|w| !is_token_request(w)).count();
+    crate::writes::review(cluster.as_ref(), writes.split_at_mut(tried).0).await?;
+    // An invitation holds the hash of a one-time link, so its content is not shown.
+    for write in writes
+        .iter_mut()
+        .filter(|w| w.target.is(super::GROUP, "invitations"))
+    {
+        write.before_yaml = None;
+    }
+    apps::name_new_secret(&change, writes);
     Ok(Json(MemberPlan {
         writes: computed.writes,
         link: computed.link,
@@ -958,17 +886,12 @@ fn out_of_scope(
                             | MemberChange::DisconnectApp { .. } => false,
                         }
                 }
-                "invitations" => {
-                    (deletes && (inviting || matches!(change, MemberChange::Remove { .. })))
-                        || (creates && inviting && invites(write, name))
-                }
-                "credentials" | "grants" => {
-                    deletes && matches!(change, MemberChange::Remove { .. })
-                }
+                "invitations" => inviting && (deletes || (creates && invites(write, name))),
                 _ => false,
             }
     } else if target.is(RBAC_GROUP, "clusterrolebindings") {
-        target.name == holder.binding_name()
+        matches!(holder, Holder::Member(_))
+            && target.name == holder.binding_name()
             && (deletes || binds_alone(write, &holder, &[access::BASELINE_ROLE]))
     } else if target.is(RBAC_GROUP, "rolebindings") {
         // A deletion may name a binding of any name: `present` reads whose it is.
@@ -1021,7 +944,7 @@ fn in_project(change: &MemberChange, namespace: &str) -> bool {
     reason = "a plan write carries the raw object of any kind"
 )]
 fn binds_alone(write: &ClusterWrite, holder: &Holder, roles: &[&str]) -> bool {
-    let Write::Create { body } = &write.write else {
+    let Write::Create { body, .. } = &write.write else {
         return false;
     };
     let subjects = body
@@ -1046,7 +969,7 @@ fn is_token_request(write: &ClusterWrite) -> bool {
 
 /// Whether `write` makes an invitation for `username`, owned by their `User`.
 fn invites(write: &ClusterWrite, username: &str) -> bool {
-    let Write::Create { body } = &write.write else {
+    let Write::Create { body, .. } = &write.write else {
         return false;
     };
     let Ok(invitation) = Invitation::deserialize(body) else {
@@ -1060,12 +983,12 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
 /// Whether `write` changes nothing: a patch that only tests the object as read.
 fn tests_only(write: &ClusterWrite) -> bool {
     matches!(&write.write, Write::Patch { operations, .. }
-        if operations.iter().all(|op| op["op"] == "test"))
+        if operations.iter().all(is_test))
 }
 
-/// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey,
-/// grant or role binding is refused when the object, read now as the person, belongs to another
-/// than `holder`.
+/// `writes` without the deletions of objects already gone. A deletion of an invitation or
+/// role binding is refused when the object, read now as the person, belongs to another than
+/// `holder`.
 ///
 /// A change of role replaces a project binding by one of another name. Where one is gone, the
 /// holder's bindings there now go instead, except the one `change` wants [`replacements`].
@@ -1126,12 +1049,7 @@ async fn present(
             }
             continue;
         };
-        let member_owned = target.group() == super::GROUP
-            && matches!(
-                target.plural.as_str(),
-                "invitations" | "credentials" | "grants"
-            );
-        let another = (member_owned
+        let another = (target.is(super::GROUP, "invitations")
             && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username))
             || (project_binding && Holder::of(&found.metadata) != holder);
         if another {
@@ -1321,7 +1239,7 @@ async fn api_token_account(
     reason = "a plan write carries the raw object of any kind"
 )]
 fn requested_token(request: &ClusterWrite) -> Result<(String, i64), ApiError> {
-    let Write::Create { body } = &request.write else {
+    let Write::Create { body, .. } = &request.write else {
         return Err(bad("A token request must be a create."));
     };
     let seconds = body
@@ -1381,10 +1299,10 @@ async fn issue_token(
         })?;
     let record = WriteRequest {
         target: account_target(name).object(),
-        body: WriteBody::JsonPatch(json!(api_token::expiry_patch(
+        body: WriteBody::JsonPatch(api_token::expiry_patch(
             name,
             earlier.map_or(token.expires_at, |earlier| earlier.max(token.expires_at)),
-        ))),
+        )),
         dry_run: false,
     };
     let recorded = cluster.write(&record).await.is_ok();
@@ -1482,20 +1400,10 @@ mod tests {
             matches!(&writes[2].write, Write::Delete { uid, .. } if uid.as_deref() == Some("uid-shop")),
             "a binding replaced is deleted only while it is the one read"
         );
-        assert!(
-            writes[2]
-                .before_yaml
-                .as_deref()
-                .unwrap()
-                .contains("zeabur-project-viewer")
-        );
-        assert!(
-            writes[1]
-                .after_yaml
-                .as_deref()
-                .unwrap()
-                .contains("zeabur-project-developer")
-        );
+        let Write::Create { body, .. } = &writes[1].write else {
+            panic!("the new binding is created");
+        };
+        assert_eq!(body["roleRef"]["name"], "zeabur-project-developer");
         assert_eq!(writes[0].target.namespace, "");
     }
 
@@ -1526,9 +1434,12 @@ mod tests {
             .writes
             .iter()
             .find(|w| w.target.namespace == "zot")
-            .and_then(|w| w.after_yaml.as_deref())
-            .unwrap();
-        assert!(made.contains(access::REGISTRY_ROLE) && made.contains("zeabur:bob"));
+            .map(|w| &w.write);
+        let Some(Write::Create { body, .. }) = made else {
+            panic!("the binding is created: {made:?}");
+        };
+        assert_eq!(body["roleRef"]["name"], access::REGISTRY_ROLE);
+        assert_eq!(body["subjects"][0]["name"], "zeabur:bob");
 
         let mut computed = Computed::default();
         computed.bindings(
@@ -1602,7 +1513,7 @@ mod tests {
     }
 
     #[test]
-    fn making_an_admin_patches_the_account_type_and_shows_both_sides() {
+    fn making_an_admin_patches_the_user_as_read() {
         let user = json!({
             "apiVersion": "identity.zeabur.com/v1alpha1", "kind": "User",
             "metadata": {"name": "bob", "namespace": "ns", "uid": "u", "resourceVersion": "7"},
@@ -1616,13 +1527,10 @@ mod tests {
         let writes = &computed.writes;
         assert!(
             matches!(&writes[0].write, Write::Patch { operations, .. } if operations.contains(
-                &json!({"op": "test", "path": "/metadata/resourceVersion", "value": "7"})
+                &test("/metadata/resourceVersion", json!("7"))
             )),
             "the patch holds only while the User is the one read"
         );
-        let after = writes[0].after_yaml.as_deref().unwrap();
-        assert!(after.contains("accountType: Admin"), "{after}");
-        assert!(!writes[0].before_yaml.as_deref().unwrap().contains("Admin"));
     }
 
     fn invitation_write(owner_uid: &str) -> ClusterWrite {
@@ -1640,8 +1548,7 @@ mod tests {
         );
         ClusterWrite::create(
             identity_target(IdentityKind::Invitation, "ns", made.invitation.name()),
-            body.clone(),
-            &body,
+            body,
         )
     }
 
@@ -1669,7 +1576,7 @@ mod tests {
         moved.target.namespace = "other".to_owned();
         assert!(out_of_scope("ns", &invite, &moved).is_some());
         let mut for_another = invitation.clone();
-        if let Write::Create { body } = &mut for_another.write {
+        if let Write::Create { body, .. } = &mut for_another.write {
             body["spec"]["user"] = json!("bob");
         }
         assert!(out_of_scope("ns", &invite, &for_another).is_some());

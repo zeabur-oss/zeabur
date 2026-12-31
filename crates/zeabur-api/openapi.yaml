@@ -250,8 +250,8 @@ paths:
       tags:
       - cluster
       summary: |-
-        Carries out a backups plan: checks each write is one this module makes, dry-runs every
-        write, then writes.
+        Carries out a backups plan: checks each write is one this module makes, then
+        writes.
       operationId: applyClusterBackups
       requestBody:
         content:
@@ -954,7 +954,7 @@ paths:
     post:
       tags:
       - cluster
-      summary: "Sends the writes of a GitHub App plan as the person: dry-runs every write, then writes."
+      summary: Sends the writes of a GitHub App plan as the person.
       operationId: applyGitHubApp
       requestBody:
         content:
@@ -1750,9 +1750,7 @@ paths:
     post:
       tags:
       - cluster
-      summary: |-
-        Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
-        every write, then writes.
+      summary: "Carries out a destinations plan: checks each write is one a destination is made of, then writes."
       operationId: applyS3Destinations
       requestBody:
         content:
@@ -2026,8 +2024,8 @@ paths:
       - cluster
       summary: |-
         Starts the person's cluster tools pod, or uses the one that still runs: the plan is worked
-        out again from the request, after the same check, and Zeabur's own service account dry-runs
-        the pod, then creates it.
+        out again from the request, after the same check, and Zeabur's own service account creates the
+        pod.
       operationId: applyClusterTools
       responses:
         "200":
@@ -2671,7 +2669,7 @@ paths:
     post:
       tags:
       - projects
-      summary: "Carries out the writes of a plan: checks their scope, dry-runs every write, then writes."
+      summary: "Carries out the writes of a plan: checks their scope, then writes."
       operationId: applyProject
       parameters:
       - name: project
@@ -4328,7 +4326,7 @@ paths:
       - projects
       summary: |-
         Carries out a project's notifications plan: checks each write is one a channel is made of,
-        dry-runs every write, then writes.
+        then writes.
       operationId: applyProjectNotifications
       parameters:
       - name: project
@@ -8777,6 +8775,20 @@ components:
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
+    AddOperation:
+      type: object
+      description: JSON Patch 'add' operation representation
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+        value:
+          description: Value to add to the target location.
     AddressKind:
       type: string
       description: What kind of address a trace follows.
@@ -13872,8 +13884,8 @@ components:
           - string
           - "null"
           description: |-
-            The object as it will be, YAML, a Secret's values hidden; absent for a deletion. The
-            apply ignores it.
+            The object as kube-apiserver answers the dry run, YAML, a Secret's values hidden; absent
+            for a deletion. The apply ignores it.
         beforeYaml:
           type:
           - string
@@ -15319,6 +15331,23 @@ components:
       enum:
       - denied
       - unknownKeys
+    CopyOperation:
+      type: object
+      description: JSON Patch 'copy' operation representation
+      required:
+      - from
+      - path
+      properties:
+        from:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            to copy value from.
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
     CopyS3KeysChange:
       type: object
       description: The Secret of a [`Change::CopyS3Keys`].
@@ -21443,8 +21472,8 @@ components:
             description: The member, not an admin.
       - type: object
         description: |-
-          Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
-          accounts and sessions, then the member. Nobody removes themselves.
+          Remove a member: the role bindings Zeabur made for them, then the member, whose links,
+          passkeys, linked accounts and sessions end with them. Nobody removes themselves.
         required:
         - username
         - op
@@ -21998,6 +22027,23 @@ components:
       - persistent
       - config
       - ephemeral
+    MoveOperation:
+      type: object
+      description: JSON Patch 'move' operation representation
+      required:
+      - from
+      - path
+      properties:
+        from:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            to move value from.
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
     NameSource:
       type: string
       description: Where the cluster's name comes from.
@@ -23948,6 +23994,81 @@ components:
         secondFactor:
           type: boolean
           description: Whether sign-in asks for an authenticator code after the password.
+    PatchOperation:
+      oneOf:
+      - allOf:
+        - $ref: "#/components/schemas/AddOperation"
+          description: "'add' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - add
+        description: "'add' operation"
+      - allOf:
+        - $ref: "#/components/schemas/RemoveOperation"
+          description: "'remove' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - remove
+        description: "'remove' operation"
+      - allOf:
+        - $ref: "#/components/schemas/ReplaceOperation"
+          description: "'replace' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - replace
+        description: "'replace' operation"
+      - allOf:
+        - $ref: "#/components/schemas/MoveOperation"
+          description: "'move' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - move
+        description: "'move' operation"
+      - allOf:
+        - $ref: "#/components/schemas/CopyOperation"
+          description: "'copy' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - copy
+        description: "'copy' operation"
+      - allOf:
+        - $ref: "#/components/schemas/TestOperation"
+          description: "'test' operation"
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - test
+        description: "'test' operation"
+      description: JSON Patch single patch operation
     PendingRestart:
       type: object
       description: |-
@@ -25284,7 +25405,7 @@ components:
     PlannedWrite:
       oneOf:
       - type: object
-        description: A new object, created with `POST`; it fails if one of that name exists by then.
+        description: A new object; it fails if one of that name exists by then.
         required:
         - body
         - type
@@ -25292,6 +25413,13 @@ components:
           body:
             $ref: "#/components/schemas/KubeObject"
             description: The object, `apiVersion`, `kind` and `metadata` included.
+          fieldManager:
+            oneOf:
+            - $ref: "#/components/schemas/FieldManager"
+              description: |-
+                The manager that applies the object again later, and so owns its fields from the
+                start; `zeabur` creates every other one with a `POST`.
+            - type: "null"
           type:
             type: string
             enum:
@@ -25310,7 +25438,7 @@ components:
           operations:
             type: array
             items:
-              type: object
+              $ref: "#/components/schemas/PatchOperation"
             description: The operations.
           type:
             type: string
@@ -25371,8 +25499,8 @@ components:
         description: |-
           A server-side apply of an object that exists, as `field_manager`. A field another manager
           owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
-          `take` lists it: then the apply is forced, and the apply checks first that every conflict is
-          listed with the value the plan showed.
+          `take` lists it: then the apply is forced, and its body names the `resourceVersion` of the
+          object as read, so it takes nothing the plan did not show.
 
           [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
         required:
@@ -25400,7 +25528,8 @@ components:
             - "null"
             description: |-
               The `metadata.uid` of the object as read; absent when an earlier write of the plan
-              makes the object.
+              makes the object, or for the ServiceAccount [`crate::DEFAULT_ACCOUNT`], which
+              Kubernetes makes in each new namespace.
       - type: object
         description: |-
           An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
@@ -25413,7 +25542,7 @@ components:
           operations:
             type: array
             items:
-              type: object
+              $ref: "#/components/schemas/PatchOperation"
             description: The operations.
           type:
             type: string
@@ -25423,8 +25552,8 @@ components:
         How a planned write changes its object: a new object is created whole, an existing one is
         patched or deleted.
 
-        Creations and patches go as the field manager `zeabur`, unless a create or
-        an apply names another.
+        Creations and patches go as the field manager `zeabur`, unless a create or an apply names
+        another. The review tries this write and the apply sends it, unchanged but for its [`Fill`]s.
     PodCause:
       type: string
       description: What a failing pod's reason means for a person. An open set.
@@ -28037,6 +28166,31 @@ components:
         target:
           $ref: "#/components/schemas/ObjectName"
           description: The object.
+    RemoveOperation:
+      type: object
+      description: JSON Patch 'remove' operation representation
+      required:
+      - path
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+    ReplaceOperation:
+      type: object
+      description: JSON Patch 'replace' operation representation
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+        value:
+          description: Value to replace with.
     ReplacedService:
       type: object
       description: A service whose replicas are replaced, because its settings change.
@@ -32148,6 +32302,20 @@ components:
             $ref: "#/components/schemas/WhyCommand"
             description: Why it was not opened.
       description: What became of it.
+    TestOperation:
+      type: object
+      description: JSON Patch 'test' operation representation
+      required:
+      - path
+      - value
+      properties:
+        path:
+          type: string
+          description: |-
+            JSON-Pointer value [RFC6901](https://tools.ietf.org/html/rfc6901) that references a location
+            within the target document where the operation is performed.
+        value:
+          description: Value to test against.
     Threshold:
       type: object
       description: The shares at which a fill turns amber and red.

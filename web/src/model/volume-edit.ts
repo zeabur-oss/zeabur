@@ -5,7 +5,7 @@ import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { parseQuantity } from "@/lib/amount"
 import { fits } from "@/model/rules"
-import { defaultClaimName, volumeRequest } from "@/routes/service/volume"
+import { defaultClaimName, volumeRequest } from "@/model/volume"
 
 type Change = Schemas.Change
 

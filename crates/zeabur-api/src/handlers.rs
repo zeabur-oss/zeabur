@@ -53,7 +53,7 @@ pub struct AppState {
     /// Zeabur's releases as GitHub listed them last (see [`crate::cluster::upgrade`]).
     pub releases: Arc<crate::cluster::upgrade::Releases>,
     /// Pushes uploaded folders to the registry (see [`crate::projects::source_upload`]).
-    pub pusher: Arc<crate::projects::oci_push::Pusher>,
+    pub pusher: Arc<zeabur_registry::push::Pusher>,
     /// Reads backups from their buckets (see [`crate::cluster::object_store`]).
     pub store: Arc<crate::cluster::object_store::Fetcher>,
     /// The server's ServiceAccount and its recent access reviews.

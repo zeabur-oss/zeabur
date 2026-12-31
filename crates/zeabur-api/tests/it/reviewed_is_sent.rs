@@ -16,7 +16,10 @@ mod tests {
 
     use crate::common::{apply_body, send};
     use crate::support::{TestApi, planned_and_applied, resume_of};
-    use crate::{database_restores, releases, s3_destinations, templates, volume_restores, writes};
+    use crate::{
+        backups, connected_apps, database_restores, maintenance, members, notifications, releases,
+        s3_destinations, templates, volume_restores, writes,
+    };
 
     fn app(cluster: &MemoryCluster) -> Router {
         TestApi::new(cluster)
@@ -60,7 +63,7 @@ mod tests {
                 field_manager,
                 object,
             } => ("createAs", *field_manager, false, object.clone()),
-            WriteBody::JsonPatch(operations) => ("patch", "zeabur", false, operations.clone()),
+            WriteBody::JsonPatch(operations) => ("patch", "zeabur", false, json!(operations)),
             WriteBody::MergePatch(object) => ("mergePatch", "zeabur", false, object.clone()),
             WriteBody::Apply(object) => ("apply", "zeabur", false, object.clone()),
             WriteBody::ApplyAs {
@@ -69,7 +72,7 @@ mod tests {
                 force,
             } => ("apply", *field_manager, *force, object.clone()),
             WriteBody::EphemeralContainers(operations) => {
-                ("ephemeralContainers", "zeabur", false, operations.clone())
+                ("ephemeralContainers", "zeabur", false, json!(operations))
             }
             WriteBody::Delete(preconditions) => (
                 "delete",
@@ -84,6 +87,14 @@ mod tests {
         };
         if let Some(values) = sent.get_mut("stringData").and_then(Value::as_object_mut) {
             values.values_mut().for_each(|value| *value = Value::Null);
+        }
+        if let Some(hash) = sent.pointer_mut("/spec/secretHash") {
+            *hash = Value::Null;
+        }
+        for operation in sent.as_array_mut().into_iter().flatten() {
+            if operation["path"] == "/spec/secretHash" {
+                operation["value"] = Value::Null;
+            }
         }
         json!({"verb": verb, "manager": manager, "force": force, "body": sent})
     }
@@ -106,6 +117,11 @@ mod tests {
             send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
         assert_eq!(status, StatusCode::OK, "{case}: {applied}");
 
+        // Only the deletion of a service is reviewed again, with what only it uses.
+        if case != "deletion of a service" {
+            let after = cluster.inspect(|s| s.tried.len());
+            assert_eq!(after, Some(tried.len()), "{case}: the apply tries nothing");
+        }
         let sent = cluster.inspect(|s| s.writes.clone()).unwrap();
         let objects = planned["objects"].as_array().unwrap();
         assert_eq!(sent.len(), objects.len(), "{case}");
@@ -140,6 +156,49 @@ mod tests {
                 object.get("after").cloned(),
                 "{what}"
             );
+        }
+    }
+
+    /// [`assert_reviewed_is_sent`] for a plan of the cluster: `request` is the field `named` of the
+    /// apply.
+    async fn assert_reviewed_writes_are_sent(
+        case: &str,
+        (cluster, app): (&MemoryCluster, &Router),
+        base: &str,
+        (named, request): (&str, Value),
+    ) {
+        cluster.update(|s| {
+            s.tried.clear();
+            s.writes.clear();
+        });
+        let (status, planned) = send(app, "POST", &format!("{base}/plan"), Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{case}: {planned}");
+        let tried = cluster.inspect(|s| s.tried.clone()).unwrap();
+        let body = json!({(named): request, "writes": planned["writes"]});
+        let (status, applied) = send(app, "POST", &format!("{base}/apply"), Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{case}: {applied}");
+        let after = cluster.inspect(|s| s.tried.len());
+        assert_eq!(after, Some(tried.len()), "{case}: the apply tries nothing");
+
+        let sent = cluster.inspect(|s| s.writes.clone()).unwrap();
+        let writes = planned["writes"].as_array().unwrap();
+        assert_eq!(sent.len(), writes.len(), "{case}");
+        assert!(!sent.is_empty(), "{case}");
+        for (index, (request, planned)) in sent.iter().zip(writes).enumerate() {
+            let what = format!("{case}: {} {}", request.target.kind, request.target.name);
+            assert_eq!(planned["target"]["name"], request.target.name, "{what}");
+            let write: Write = serde_json::from_value(planned["write"].clone()).unwrap();
+            let sends = comparable(&request.body);
+            assert_eq!(sends, comparable(&zeabur_apply::body(&write)), "{what}");
+            let was_tried = tried
+                .iter()
+                .any(|t| t.target == request.target && comparable(&t.body) == sends);
+            // kube-apiserver has no Namespace to try it in before an earlier write makes one.
+            let waits = sent.iter().take(index).any(|earlier| {
+                earlier.target.kind == "Namespace"
+                    && earlier.target.name == request.target.namespace
+            });
+            assert_eq!(was_tried, !waits, "{what}");
         }
     }
 
@@ -220,6 +279,74 @@ mod tests {
             ("restore of a release", restore),
         ] {
             assert_reviewed_is_sent(case, &cluster, request).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_plan_of_the_cluster_sends_what_the_review_showed() {
+        let cluster = maintenance::tests::cluster();
+        let on = (&cluster, &app(&cluster));
+        let base = "/api/v1/cluster/nodes/vps-3/maintenance";
+        for action in ["cordon", "uncordon", "remove"] {
+            let request = ("request", json!({"action": action}));
+            assert_reviewed_writes_are_sent(action, on, base, request).await;
+        }
+
+        let cluster = s3_destinations::tests::cluster();
+        let on = (&cluster, &app(&cluster));
+        let base = "/api/v1/cluster/s3-destinations";
+        for (case, request) in [
+            ("new destination", s3_destinations::tests::destination()),
+            ("destination again", s3_destinations::tests::destination()),
+            ("destination removed", json!({"op": "remove", "name": "r2"})),
+        ] {
+            assert_reviewed_writes_are_sent(case, on, base, ("request", request)).await;
+        }
+
+        let cluster = notifications::tests::alerting();
+        let on = (&cluster, &app(&cluster));
+        let base = "/api/v1/projects/shop/notifications";
+        for (case, request) in [
+            ("new channel", notifications::tests::add()),
+            ("channel removed", json!({"op": "remove", "name": "ops"})),
+        ] {
+            assert_reviewed_writes_are_sent(case, on, base, ("request", request)).await;
+        }
+
+        let schedule = backups::tests::schedule();
+        let cluster = backups::tests::velero(vec![backups::tests::location(), schedule]);
+        let on = (&cluster, &app(&cluster));
+        let pause = ("request", json!({"op": "pause", "paused": true}));
+        assert_reviewed_writes_are_sent("pause", on, "/api/v1/cluster/backups", pause).await;
+    }
+
+    #[tokio::test]
+    async fn a_change_of_a_member_or_an_app_sends_what_the_review_showed() {
+        let base = "/api/v1/members";
+        let cluster = members::tests::signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster)
+            .with_settings(members::tests::settings())
+            .router();
+        for (case, change) in [
+            (
+                "access",
+                json!({"op": "access", "username": "bob", "admin": true}),
+            ),
+            ("removal", json!({"op": "remove", "username": "bob"})),
+        ] {
+            assert_reviewed_writes_are_sent(case, (&cluster, &app), base, ("change", change)).await;
+        }
+
+        let cluster = connected_apps::tests::cluster_of(vec![connected_apps::tests::grafana()]);
+        let app = connected_apps::tests::app(&cluster);
+        for (case, change) in [
+            ("new app", connected_apps::tests::connect("Wiki")),
+            (
+                "new secret",
+                json!({"op": "replaceAppSecret", "clientId": "grafana-8f3a1c2b"}),
+            ),
+        ] {
+            assert_reviewed_writes_are_sent(case, (&cluster, &app), base, ("change", change)).await;
         }
     }
 
@@ -311,13 +438,16 @@ mod tests {
         .await;
         assert_eq!(status, apply, "{case}: {applied}");
         let written = cluster.inspect(|s| s.writes.len()).unwrap() - before;
-        assert_eq!(written > 0, apply == StatusCode::OK, "{case}");
+        let said = applied["applied"].as_array().map_or(0, Vec::len);
+        assert_eq!(written, said, "{case}: {applied}");
         let object = stored(cluster, &target).await.unwrap();
         assert_eq!(object.pointer(at), Some(&value), "{case}: {object}");
     }
 
     fn sets(path: &str, value: &Value) -> WriteBody {
-        WriteBody::JsonPatch(json!([{"op": "add", "path": path, "value": value}]))
+        WriteBody::JsonPatch(
+            serde_json::from_value(json!([{"op": "add", "path": path, "value": value}])).unwrap(),
+        )
     }
 
     /// kube-apiserver raises the `generation` only for a change of the spec. A label that changes
