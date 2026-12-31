@@ -52,8 +52,8 @@ const PAGE: u32 = 500;
 struct Page<T> {
     #[serde(default)]
     metadata: PageMeta,
-    #[serde(default = "Vec::new")]
-    items: Vec<T>,
+    /// `null` in an empty list of metadata.
+    items: Option<Vec<T>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -109,7 +109,7 @@ pub(crate) async fn paged<T: DeserializeOwned, K>(
             Err(error) => return Err(error.into()),
         };
         expired = false;
-        items.extend(page.items.into_iter().map(&mut keep));
+        items.extend(page.items.into_iter().flatten().map(&mut keep));
         next = page.metadata.next.filter(|t| !t.is_empty());
         // A page can hold more than the limit (pages are `PAGE` long), so cut it here too.
         if items.len() > limit {

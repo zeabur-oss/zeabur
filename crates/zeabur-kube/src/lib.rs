@@ -1294,6 +1294,27 @@ users:
         assert_eq!(names, ["a", "b"]);
     }
 
+    /// What kube-apiserver answers for the metadata of a kind that has no object.
+    #[tokio::test]
+    async fn a_list_whose_items_are_null_is_empty() {
+        use k8s_openapi::api::apps::v1::ReplicaSet;
+
+        use crate::port::Cluster as _;
+        let server = tower::service_fn(|_: http::Request<kube::client::Body>| async {
+            let body = br#"{"metadata":{"resourceVersion":"1"},"items":null}"#;
+            let body = kube::client::Body::from(body.to_vec());
+            Ok::<_, std::convert::Infallible>(http::Response::new(body))
+        });
+        let client = UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: DEADLINE,
+        };
+        let replica_sets = ResourceRef::of::<ReplicaSet>();
+        let read = client.list_metadata(&replica_sets, None);
+        assert_eq!(read.await.unwrap(), Some(Vec::new()));
+    }
+
     #[tokio::test]
     async fn a_list_that_expires_with_no_way_on_or_twice_is_an_error() {
         use k8s_openapi::api::apps::v1::ReplicaSet;
