@@ -119,17 +119,18 @@ mod tests {
     use zeabur_catalog::Catalog;
     use zeabur_plan::{Change, PlanRequest, TemplateChange};
 
-    use super::super::{INPUTS_ANNOTATION, Value, open};
+    use super::super::INPUTS_ANNOTATION;
+    use super::super::tests::opened;
     use super::*;
 
-    fn request(id: &str, class: &str) -> PlanRequest {
+    fn request(catalog: &Catalog, id: &str, class: &str) -> PlanRequest {
         PlanRequest {
             changes: vec![Change::Template(TemplateChange {
                 record_release: false,
                 display_name: None,
                 edits: BTreeMap::new(),
                 template: id.to_owned(),
-                revision: String::new(),
+                revision: catalog.template(id).unwrap().revision,
                 domain: None,
                 inputs: [
                     ("databaseName".to_owned(), "billing".to_owned()),
@@ -146,34 +147,27 @@ mod tests {
     fn named_databases_keep_storage_members_and_generated_passwords() {
         let catalog = Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0;
         for id in ["mysql", "mariadb", "dragonfly", "mongodb"] {
-            let opened = open(&catalog, "shop", None, request(id, "ssd.fast")).unwrap();
+            let opened = opened(&catalog, request(&catalog, id, "ssd.fast")).unwrap();
             let mut secrets = Vec::new();
             let mut found = false;
             for change in opened.request.changes {
                 let Change::Create {
-                    object,
-                    yaml,
-                    generate,
-                    ..
+                    object, generate, ..
                 } = change
                 else {
                     panic!()
                 };
-                let object: Value = yaml.map_or_else(
-                    || {
-                        assert_eq!(
-                            generate["password"].bytes,
-                            match id {
-                                "mysql" => 32,
-                                "dragonfly" => 24,
-                                _ => 18,
-                            }
-                        );
-                        secrets.push(object["metadata"]["name"].as_str().unwrap().to_owned());
-                        object
-                    },
-                    |yaml| serde_saphyr::from_str(&yaml).unwrap(),
-                );
+                if let Some(password) = generate.get("password") {
+                    assert_eq!(
+                        password.bytes,
+                        match id {
+                            "mysql" => 32,
+                            "dragonfly" => 24,
+                            _ => 18,
+                        }
+                    );
+                    secrets.push(object["metadata"]["name"].as_str().unwrap().to_owned());
+                }
                 let meta = &object["metadata"];
                 assert_eq!(meta["labels"][LABEL_DATABASE], "billing");
                 assert_eq!(meta["labels"][INSTANCE_LABEL], "billing");
@@ -252,7 +246,7 @@ mod tests {
     #[test]
     fn invalid_storage_class_is_refused_before_apply() {
         let catalog = Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0;
-        let error = open(&catalog, "shop", None, request("mysql", "wrong/class")).unwrap_err();
+        let error = opened(&catalog, request(&catalog, "mysql", "wrong/class")).unwrap_err();
         assert_eq!(error.0.kind, zeabur_core::problem::Kind::Invalid);
     }
 }

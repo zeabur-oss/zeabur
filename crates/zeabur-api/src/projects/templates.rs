@@ -2,8 +2,8 @@
 //! ([`zeabur_catalog::Catalog`]) and opened into the `create` of each object.
 //!
 //! A `pageServer` change is the `error-pages` template with the project's HTML in its ConfigMap of
-//! pages. Each object goes as one YAML document, as a person's own YAML does, so the plan checks
-//! its kind with discovery and sends every write as a dry run first.
+//! pages. A review renders each template once ([`render_all`]) and its objects stay objects; the
+//! plan checks their kinds with discovery and sends every write as a dry run first.
 
 mod database;
 mod mariadb;
@@ -54,7 +54,24 @@ pub(crate) struct Opened {
     pub(crate) ownership: BTreeMap<String, Value>,
     /// Each template that runs on some architectures only.
     pub(crate) placements: Vec<Placement>,
+    /// What an `upgradeTemplate` change applies.
+    pub(crate) upgrade: Option<Render>,
 }
+
+/// What the template of one change renders.
+#[derive(Debug)]
+pub(crate) struct Render {
+    pub(crate) rendered: Rendered,
+    /// The annotations of the install, on each object and each generated Secret.
+    pub(crate) annotations: BTreeMap<String, String>,
+    /// The template's id.
+    template: String,
+    /// The architectures it lists.
+    architectures: Vec<String>,
+}
+
+/// The renders of a request, by the index of the change.
+pub(crate) type Renders = BTreeMap<usize, Render>;
 
 /// The architectures a template runs on, and whether its pods select them.
 #[derive(Debug)]
@@ -105,128 +122,144 @@ pub(crate) fn place(
     Ok(warnings)
 }
 
-/// `request` with each `template` and `pageServer` change opened into the `create` of each object
-/// of its template; the request as it is when it has none.
+/// `renders` with the template of each other change of `request` that has one.
 ///
 /// # Errors
 ///
-/// `422` when a template's domain or inputs fail the catalogue's checks, or the template needs a
-/// `ClusterIssuer` and Zeabur has none; `404` for a template Zeabur does not offer; `500` when a
-/// template it offers does not render.
-#[cfg(test)]
-fn open(
+/// `409` when a form was built from another revision of its template; `422` when a template's
+/// domain or inputs fail the catalogue's checks, or the template needs a `ClusterIssuer` and
+/// Zeabur has none; `404` for a template Zeabur does not offer; `500` when a template it offers
+/// does not render.
+pub(crate) fn render_all(
     catalog: &Catalog,
     namespace: &str,
     cluster_issuer: Option<&str>,
-    request: PlanRequest,
-) -> Result<Opened, ApiError> {
-    open_release(catalog, namespace, cluster_issuer, request, None)
+    request: &PlanRequest,
+    mut renders: Renders,
+) -> Result<Renders, ApiError> {
+    for (index, change) in request.changes.iter().enumerate() {
+        if renders.contains_key(&index) {
+            continue;
+        }
+        let (id, revision, domain, inputs) = if let Change::Template(form) = change {
+            (&form.template, &form.revision, &form.domain, &form.inputs)
+        } else if let Change::UpgradeTemplate(form) = change {
+            (&form.template, &form.revision, &form.domain, &form.inputs)
+        } else if let Change::PageServer(pages) = change {
+            let render = page_server(catalog, namespace, cluster_issuer, pages)
+                .map_err(|e| problem(&e, index, PAGE_SERVER_TEMPLATE))?;
+            renders.insert(index, render);
+            continue;
+        } else {
+            continue;
+        };
+        let template = catalog.template(id).map_err(|e| problem(&e, index, id))?;
+        if &template.revision != revision {
+            return Err(at(
+                index,
+                Problem::new(
+                    Kind::Conflict,
+                    "A template changed after the form was loaded. Reload and deploy it again.",
+                ),
+            ));
+        }
+        let domain = domain.as_deref();
+        let render = render(
+            catalog,
+            &template,
+            namespace,
+            cluster_issuer,
+            domain,
+            inputs,
+            index,
+        )?;
+        renders.insert(index, render);
+    }
+    Ok(renders)
 }
 
-/// Expand template changes into their rendered objects before planning.
-pub(super) fn open_release(
+/// The page server with the project's `pages`.
+fn page_server(
     catalog: &Catalog,
     namespace: &str,
     cluster_issuer: Option<&str>,
-    request: PlanRequest,
-    candidate: Option<&super::writes::release_store::Candidate>,
-) -> Result<Opened, ApiError> {
-    if !request
-        .changes
-        .iter()
-        .any(|c| matches!(c, Change::PageServer(_) | Change::Template(_)))
-    {
-        return Ok(Opened {
-            request,
-            placements: Vec::new(),
-            ownership: BTreeMap::new(),
-        });
+    pages: &ErrorPageHtml,
+) -> Result<Render, RenderError> {
+    let template = catalog.template(PAGE_SERVER_TEMPLATE)?;
+    let inputs = given(&template, cluster_issuer, None, &BTreeMap::new());
+    let options = RenderOptions {
+        namespace,
+        inputs: &inputs,
+    };
+    let mut rendered = catalog.render(&template, &options)?;
+    for object in &mut rendered.objects {
+        write_pages(object, pages);
     }
+    Ok(Render {
+        rendered,
+        annotations: BTreeMap::new(),
+        template: template.id,
+        architectures: template.architectures,
+    })
+}
+
+/// `request` with each `template` and `pageServer` change opened into the `create` of each object
+/// of its render.
+///
+/// # Errors
+///
+/// `422` when a person's edit does not fit the render, or names no service.
+pub(crate) fn open(
+    namespace: &str,
+    request: PlanRequest,
+    mut renders: Renders,
+) -> Result<Opened, ApiError> {
     let mut changes = Vec::with_capacity(request.changes.len());
     let mut placements = Vec::new();
     let mut ownership = BTreeMap::new();
+    let mut upgrade = None;
     for (index, change) in request.changes.into_iter().enumerate() {
-        let objects = if let Change::Template(template) = &change {
-            let offered = catalog
-                .template(&template.template)
-                .map_err(|e| problem(&e, index, &template.template))?;
-            let (mut rendered, annotations) = render(
-                catalog,
-                &offered,
-                namespace,
-                cluster_issuer,
-                template.domain.as_deref(),
-                &template.inputs,
-                index,
-            )?;
-            changes.extend(generated_secrets(&rendered, &annotations)?);
-            if let Some(candidate) = candidate {
-                candidate.apply_to(&mut rendered)?;
-            }
-            let mut objects = rendered.objects;
-            if candidate.is_none() && !template.edits.is_empty() {
+        let Some(mut render) = renders.remove(&index) else {
+            changes.push(change);
+            continue;
+        };
+        if let Change::Template(template) = &change {
+            changes.extend(generated_secrets(&render)?);
+            let objects = &mut render.rendered.objects;
+            // A recorded release has the edits in its objects already.
+            if !template.record_release {
                 edit(
-                    &mut objects,
+                    objects,
                     template.edits.clone(),
                     index,
                     namespace,
                     &mut ownership,
                 )?;
             }
-            claim_name(&objects, template, namespace, &mut ownership)
+            claim_name(objects, template, namespace, &mut ownership)
                 .map_err(|problem| at(index, *problem))?;
-            if !offered.architectures.is_empty() {
-                placements.push(Placement {
-                    template: template.template.clone(),
-                    architectures: offered.architectures,
-                    selected: zeabur_catalog_engine::install::selects_architecture(&Value::Array(
-                        objects.clone(),
-                    )),
-                });
-            }
-            objects
-        } else if let Change::PageServer(pages) = &change {
-            let failed = |e: RenderError| problem(&e, index, PAGE_SERVER_TEMPLATE);
-            let template = catalog.template(PAGE_SERVER_TEMPLATE).map_err(failed)?;
-            let inputs = given(&template, cluster_issuer, None, &BTreeMap::new());
-            let mut objects = catalog
-                .render(
-                    PAGE_SERVER_TEMPLATE,
-                    &RenderOptions {
-                        namespace,
-                        inputs: &inputs,
-                    },
-                )
-                .map_err(failed)?
-                .objects;
-            for object in &mut objects {
-                write_pages(object, pages);
-            }
-            objects
-        } else {
-            changes.push(change);
-            continue;
-        };
-        for object in objects {
-            let yaml = serde_saphyr::to_string(&object).map_err(|e| {
-                ApiError::from(Problem::new(
-                    Kind::Internal,
-                    format!("Zeabur could not write a template's object as YAML: {e}"),
-                ))
-            })?;
-            changes.push(Change::Create {
-                // Opened from `yaml`, so the raw `object` stays empty.
-                object: Value::Null,
-                yaml: Some(yaml),
-                generate: BTreeMap::new(),
-                copy_from: None,
+        }
+        if !render.architectures.is_empty() {
+            placements.push(Placement {
+                template: std::mem::take(&mut render.template),
+                architectures: std::mem::take(&mut render.architectures),
+                selected: zeabur_catalog_engine::install::selects_architecture(&Value::Array(
+                    render.rendered.objects.clone(),
+                )),
             });
+        }
+        if matches!(change, Change::UpgradeTemplate(_)) {
+            changes.push(change);
+            upgrade = Some(render);
+        } else {
+            changes.extend(render.rendered.objects.into_iter().map(Change::create));
         }
     }
     Ok(Opened {
         request: PlanRequest { changes },
         ownership,
         placements,
+        upgrade,
     })
 }
 
@@ -262,37 +295,14 @@ fn claim_name(
     Ok(())
 }
 
-/// Checks each `template` and `upgradeTemplate` change against the form it came from: `409` when
-/// the template's revision is not the one the form was built from.
-pub(crate) fn check_forms(catalog: &Catalog, request: &PlanRequest) -> Result<(), ApiError> {
-    for (index, change) in request.changes.iter().enumerate() {
-        let (id, revision) = if let Change::Template(change) = change {
-            (&change.template, &change.revision)
-        } else if let Change::UpgradeTemplate(change) = change {
-            (&change.template, &change.revision)
-        } else {
-            continue;
-        };
-        let template = catalog.template(id).map_err(|e| problem(&e, index, id))?;
-        if &template.revision != revision {
-            return Err(at(
-                index,
-                Problem::new(
-                    Kind::Conflict,
-                    "A template changed after the form was loaded. Reload and deploy it again.",
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// A create of a Secret for each name the generated inputs of `rendered` share, with the
-/// install's labels and `annotations`. The apply makes the values.
-fn generated_secrets(
-    rendered: &Rendered,
-    annotations: &BTreeMap<String, String>,
-) -> Result<Vec<Change>, ApiError> {
+/// A create of a Secret for each name the generated inputs of `render` share, with the install's
+/// labels and annotations. The apply makes the values.
+fn generated_secrets(render: &Render) -> Result<Vec<Change>, ApiError> {
+    let Render {
+        rendered,
+        annotations,
+        ..
+    } = render;
     rendered
         .secrets
         .iter()
@@ -361,8 +371,7 @@ pub(super) fn at(change: usize, problem: Problem) -> ApiError {
     })
 }
 
-/// What `template` renders for [`given`] inputs, each object with the install's annotations, and
-/// those annotations.
+/// What `template` renders for [`given`] inputs, each object with the install's annotations.
 pub(crate) fn render(
     catalog: &Catalog,
     template: &Template,
@@ -371,14 +380,14 @@ pub(crate) fn render(
     domain: Option<&str>,
     inputs: &BTreeMap<String, String>,
     index: usize,
-) -> Result<(Rendered, BTreeMap<String, String>), ApiError> {
+) -> Result<Render, ApiError> {
     let mut inputs = given(template, cluster_issuer, domain, inputs);
     let annotations = template.annotations(&inputs);
     let database = database::Options::take(&template.id, &mut inputs);
     let store = object_storage::Options::take(&template.id, &mut inputs);
     let mut rendered = catalog
         .render(
-            &template.id,
+            template,
             &RenderOptions {
                 namespace,
                 inputs: &inputs,
@@ -395,7 +404,12 @@ pub(crate) fn render(
     for object in &mut rendered.objects {
         annotate(object, &annotations);
     }
-    Ok((rendered, annotations))
+    Ok(Render {
+        rendered,
+        annotations,
+        template: template.id.clone(),
+        architectures: template.architectures.clone(),
+    })
 }
 
 /// `inputs` with `domain` and Zeabur's `cluster_issuer` as the inputs of those names, when
@@ -780,26 +794,18 @@ pub(crate) async fn preview(
 ) -> Result<Json<TemplatePreview>, ApiError> {
     let (_, current) = crate::cluster::catalog::read(&state).await?;
     let catalog = current.templates;
-    check_forms(
+    let renders = render_all(
         &catalog,
-        &PlanRequest {
-            changes: vec![Change::Template(change.clone())],
-        },
-    )?;
-    let failed = |e: RenderError| problem(&e, 0, &change.template);
-    let template = catalog.template(&change.template).map_err(failed)?;
-    let (rendered, _) = render(
-        &catalog,
-        &template,
         &project,
         state.settings.domains.cluster_issuer.as_deref(),
-        change.domain.as_deref(),
-        &change.inputs,
-        0,
+        &PlanRequest {
+            changes: vec![Change::Template(change)],
+        },
+        Renders::new(),
     )?;
-    let objects = rendered
-        .objects
-        .iter()
+    let objects = renders
+        .values()
+        .flat_map(|render| &render.rendered.objects)
         .map(|o| {
             serde_saphyr::to_string(o)
                 .map(|text| (object_key(o), text))
@@ -1047,6 +1053,13 @@ mod tests {
         assert!(compose(&renamed, patch).is_err());
     }
 
+    /// `request` opened as a plan in `shop` opens it.
+    pub(super) fn opened(catalog: &Catalog, request: PlanRequest) -> Result<Opened, ApiError> {
+        let issuer = Some("letsencrypt");
+        let renders = render_all(catalog, "shop", issuer, &request, Renders::new())?;
+        open("shop", request, renders)
+    }
+
     fn fixture() -> Catalog {
         Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
     }
@@ -1055,15 +1068,7 @@ mod tests {
         request
             .changes
             .iter()
-            .map(|c| {
-                let Change::Create {
-                    yaml: Some(yaml), ..
-                } = c
-                else {
-                    panic!("not a create from YAML: {c:?}");
-                };
-                serde_saphyr::from_str(yaml).unwrap()
-            })
+            .map(|c| zeabur_plan::created_object(c).unwrap().unwrap())
             .collect()
     }
 
@@ -1075,7 +1080,7 @@ mod tests {
                 ..ErrorPageHtml::default()
             })],
         };
-        let objects = created(&open(&fixture(), "shop", None, request).unwrap().request);
+        let objects = created(&opened(&fixture(), request).unwrap().request);
         let named = |kind: &str, name: &str| {
             objects.iter().find(|o| {
                 o["kind"] == kind
@@ -1102,20 +1107,19 @@ mod tests {
 
     #[test]
     fn a_wrong_input_points_at_its_field() {
+        let catalog = fixture();
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
                 record_release: false,
                 display_name: None,
                 edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
-                revision: String::new(),
+                revision: catalog.template("wordpress").unwrap().revision,
                 domain: Some("blog.example.com".to_owned()),
                 inputs: [("adminEmail".to_owned(), "nope".to_owned())].into(),
             })],
         };
-        let problem = open(&fixture(), "shop", Some("letsencrypt"), request)
-            .unwrap_err()
-            .0;
+        let problem = opened(&catalog, request).unwrap_err().0;
         assert_eq!(problem.kind, Kind::Invalid);
         assert_eq!(
             problem.at.and_then(|a| a.field).as_deref(),
@@ -1131,7 +1135,7 @@ mod tests {
              "domain": "rss.example.com"},
         ]}))
         .unwrap();
-        let problem = check_forms(&catalog, &stale).unwrap_err().0;
+        let problem = opened(&catalog, stale).unwrap_err().0;
         assert_eq!(problem.kind, Kind::Conflict, "{problem:?}");
         assert_eq!(problem.at.map(|a| a.change), Some(0));
     }
@@ -1145,7 +1149,7 @@ mod tests {
              "domain": "rss.example.com"},
         ]}))
         .unwrap();
-        let opened = open(&catalog, "shop", Some("letsencrypt"), request).unwrap();
+        let opened = opened(&catalog, request).unwrap();
         let Some(Change::Create {
             object, generate, ..
         }) = opened.request.changes.first()
@@ -1191,10 +1195,7 @@ mod tests {
                 inputs,
             })],
         };
-        check_forms(&catalog, &request).unwrap();
-        let opened = open(&catalog, "shop", Some("letsencrypt"), request)
-            .unwrap()
-            .request;
+        let opened = opened(&catalog, request).unwrap().request;
         let kinds: Vec<zeabur_plan::ServedKind> = exported
             .iter()
             .map(|o| {

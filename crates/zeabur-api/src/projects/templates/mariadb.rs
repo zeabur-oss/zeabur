@@ -68,7 +68,7 @@ mod tests {
         let catalog = Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0;
         catalog
             .render(
-                "mariadb",
+                &catalog.template("mariadb").unwrap(),
                 &RenderOptions {
                     namespace: "shop",
                     inputs: &[("storage".to_owned(), "30Gi".to_owned())].into(),

@@ -28,7 +28,6 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use zeabur_catalog::Catalog;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::Resource as _;
@@ -43,57 +42,33 @@ use zeabur_plan::{
 use super::creations::served_kind;
 use crate::conflicts::{conflicts, remove_field};
 use crate::error::ApiError;
-use crate::projects::templates;
+use crate::projects::templates::{self, Render};
 
-/// The plan of `request`'s one `upgradeTemplate` change in `project`.
+/// The plan of `request`'s one `upgradeTemplate` change in `project`, which renders `render`.
 ///
 /// # Errors
 ///
-/// What [`templates`] refuses for the template, its domain, its inputs and the nodes'
-/// architectures; `400` for a rendered kind
-/// the cluster does not serve or one outside the namespace; what kube-apiserver answers the reads
-/// and the dry runs.
+/// `400` for a rendered kind the cluster does not serve or one outside the namespace; what
+/// kube-apiserver answers the reads and the dry runs.
 pub(super) async fn compute(
     cluster: &dyn Cluster,
-    catalog: &Catalog,
-    cluster_issuer: Option<&str>,
     project: &str,
     request: &PlanRequest,
-    candidate: Option<&super::release_store::Candidate>,
+    render: Option<Render>,
 ) -> Result<Plan, ApiError> {
-    let Some(Change::UpgradeTemplate(upgrade)) = request.changes.first() else {
+    let (
+        Some(Change::UpgradeTemplate(upgrade)),
+        Some(Render {
+            rendered,
+            annotations,
+            ..
+        }),
+    ) = (request.changes.first(), render)
+    else {
         return Err(ApiError::from(Problem::new(
             Kind::BadRequest,
             "A template's upgrade is planned on its own.",
         )));
-    };
-    let template = catalog
-        .template(&upgrade.template)
-        .map_err(|e| templates::problem(&e, 0, &upgrade.template))?;
-    let (mut rendered, mut annotations) = templates::render(
-        catalog,
-        &template,
-        project,
-        cluster_issuer,
-        upgrade.domain.as_deref(),
-        &upgrade.inputs,
-        0,
-    )?;
-    if let Some(candidate) = candidate {
-        candidate.apply_to(&mut rendered)?;
-        candidate.restore_annotations(&mut annotations);
-    }
-    let placed = if template.architectures.is_empty() {
-        Vec::new()
-    } else {
-        let placement = templates::Placement {
-            template: upgrade.template.clone(),
-            architectures: template.architectures.clone(),
-            selected: zeabur_catalog_engine::install::selects_architecture(&Value::Array(
-                rendered.objects.clone(),
-            )),
-        };
-        templates::place(&[placement], &super::node_architectures(cluster).await)?
     };
     let served: Vec<ServedKind> = cluster
         .served_resources()
@@ -139,7 +114,7 @@ pub(super) async fn compute(
     Ok(Plan {
         objects: planned,
         impact: Vec::new(),
-        warnings: placed,
+        warnings: Vec::new(),
     })
 }
 

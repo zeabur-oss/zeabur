@@ -21,7 +21,7 @@ async fn opened(yaml: &str, managed: &[&str], published: &Value) -> Result<Vec<V
     ]}))
     .unwrap();
     let cluster = MemoryCluster::new(State::default());
-    let request = open(&cluster, &catalog(), "shop", "busybox:1", request).await?;
+    let (request, _) = open(&cluster, &catalog(), "shop", "busybox:1", request).await?;
     Ok(request
         .changes
         .iter()

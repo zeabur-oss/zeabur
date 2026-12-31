@@ -19,8 +19,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize as _;
 use serde_json::{Value, json};
+use zeabur_catalog::Rendered;
 use zeabur_catalog::templates::{INSTANCE_LABEL, annotate};
-use zeabur_catalog::{Catalog, Rendered};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget};
@@ -31,7 +31,7 @@ use zeabur_release::{
 };
 
 use crate::error::ApiError;
-use crate::projects::templates;
+use crate::projects::templates::{self, Render, Renders};
 
 pub(crate) const REV: &str = "templates.zeabur.com/release";
 const HASH: &str = "templates.zeabur.com/release-digest";
@@ -93,39 +93,6 @@ async fn load(
         .map_err(|e| ApiError::from(e.into_problem("the selected release Secret")))?;
     let bytes = values.get("release").ok_or_else(invalid)?;
     Revision::decode(bytes, id, n, digest).map_err(error)
-}
-
-pub(in crate::projects) struct Candidate {
-    objects: BTreeMap<String, Value>,
-    /// The writes that record the revision.
-    pub(super) record: Vec<PlannedObject>,
-}
-impl Candidate {
-    pub(in crate::projects) fn apply_to(&self, rendered: &mut Rendered) -> Result<(), ApiError> {
-        for object in &mut rendered.objects {
-            *object = self
-                .objects
-                .get(&templates::object_key(object))
-                .ok_or_else(invalid)?
-                .clone();
-        }
-        Ok(())
-    }
-
-    pub(super) fn restore_annotations(&self, annotations: &mut BTreeMap<String, String>) {
-        if let Some(object) = self.objects.values().next() {
-            for (key, value) in annotations {
-                if let Some(saved) = object
-                    .get("metadata")
-                    .and_then(|m| m.get("annotations"))
-                    .and_then(|a| a.get(key))
-                    .and_then(Value::as_str)
-                {
-                    saved.clone_into(value);
-                }
-            }
-        }
-    }
 }
 
 /// The Secret that holds revision `n`.
@@ -317,15 +284,16 @@ fn creates_secret(change: &Change) -> bool {
         if object.get("kind").and_then(Value::as_str) == Some("Secret"))
 }
 
+/// The writes that record the revision `request` makes, and in its render the objects of that
+/// revision; none for a request without a record.
 pub(super) async fn prepare(
     cluster: &dyn Cluster,
-    catalog: &Catalog,
     project: &str,
-    issuer: Option<&str>,
     request: &PlanRequest,
-) -> Result<Option<Candidate>, ApiError> {
+    renders: &mut Renders,
+) -> Result<Vec<PlannedObject>, ApiError> {
     if !requested(request) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let (template, revision, domain, inputs, expected, restore, edits) =
         match request.changes.as_slice() {
@@ -349,11 +317,12 @@ pub(super) async fn prepare(
             ),
             _ => return Err(invalid()),
         };
-    let offered = catalog
-        .template(template)
-        .map_err(|e| templates::problem(&e, 0, template))?;
-    let (rendered, _) = templates::render(catalog, &offered, project, issuer, domain, inputs, 0)?;
-    let instance = rendered.labels.get(INSTANCE_LABEL).ok_or_else(invalid)?;
+    let render = renders.values_mut().next().ok_or_else(invalid)?;
+    let instance = render
+        .rendered
+        .labels
+        .get(INSTANCE_LABEL)
+        .ok_or_else(invalid)?;
     let id = Identity {
         project: project.to_owned(),
         template: template.clone(),
@@ -366,7 +335,7 @@ pub(super) async fn prepare(
     if index.active != active {
         return Err(error(Error::Stale));
     }
-    let base = snapshot(&rendered, revision, domain, inputs)?;
+    let base = snapshot(&render.rendered, revision, domain, inputs)?;
     let previous = if edits.is_none() {
         Some(load(cluster, &id, restore.unwrap_or(active), &index).await?)
     } else {
@@ -404,36 +373,42 @@ pub(super) async fn prepare(
     let indexed = tried(cluster, t, write, held.as_ref())
         .await?
         .ok_or_else(|| error(Error::Stale))?;
-    Ok(Some(Candidate {
-        objects: marked(&record, &rendered, number, digest)?,
-        record: vec![saved, indexed],
-    }))
+    mark(render, &record, number, digest)?;
+    Ok(vec![saved, indexed])
 }
 
-/// The objects `record` asks for, each marked as revision `number` and still the object the
-/// template `rendered`.
-fn marked(
+/// Puts the objects `record` asks for in `render`, each marked as revision `number` and still the
+/// object the template rendered, and the annotations they have.
+fn mark(
+    render: &mut Render,
     record: &Revision,
-    rendered: &Rendered,
     number: u32,
     digest: String,
-) -> Result<BTreeMap<String, Value>, ApiError> {
+) -> Result<(), ApiError> {
     let mut objects = record.desired().map_err(error)?;
     let marks = BTreeMap::from([
         (REV.to_owned(), number.to_string()),
         (HASH.to_owned(), digest),
     ]);
-    for original in &rendered.objects {
+    for original in &mut render.rendered.objects {
         let key = templates::object_key(original);
-        let object = objects.get_mut(&key).ok_or_else(invalid)?;
+        let mut object = objects.remove(&key).ok_or_else(invalid)?;
         let source = record.base().objects.get(&key).ok_or_else(invalid)?;
-        if !templates::same_identity(source, object)
-            || templates::object_key(object) != key
-            || !templates::same_install(original, object)
+        if !templates::same_identity(source, &object)
+            || templates::object_key(&object) != key
+            || !templates::same_install(original, &object)
         {
             return Err(invalid());
         }
-        annotate(object, &marks);
+        annotate(&mut object, &marks);
+        *original = object;
     }
-    Ok(objects)
+    let saved = render.rendered.objects.first();
+    let saved = saved.and_then(|o| o.pointer("/metadata/annotations"));
+    for (key, value) in &mut render.annotations {
+        if let Some(saved) = saved.and_then(|a| a.get(key)?.as_str()) {
+            saved.clone_into(value);
+        }
+    }
+    Ok(())
 }

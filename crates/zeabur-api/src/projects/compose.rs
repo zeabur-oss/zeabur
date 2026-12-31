@@ -27,7 +27,7 @@ use zeabur_plan::{
 
 pub(crate) use self::managed::template_of;
 use self::managed::{Maker, Target};
-use super::templates::{at, object_storage};
+use super::templates::{Render, Renders, at, object_storage};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -94,7 +94,8 @@ async fn nodes(cluster: &dyn Cluster, conversion: &Conversion) -> usize {
 }
 
 /// `request` with each `compose` and `createObjectStorage` change opened into the changes it
-/// stands for; the request as it is when it has none.
+/// stands for, and the renders of the templates it had to read; the request as it is when it has
+/// none.
 ///
 /// # Errors
 ///
@@ -107,8 +108,9 @@ pub(super) async fn open(
     project: &str,
     wait_image: &str,
     request: PlanRequest,
-) -> Result<PlanRequest, ApiError> {
+) -> Result<(PlanRequest, Renders), ApiError> {
     let mut changes = Vec::new();
+    let mut renders = Renders::new();
     for (index, change) in request.changes.into_iter().enumerate() {
         if let Change::Compose(compose) = change {
             let conversion = read(&compose.file(), wait_image)?;
@@ -117,7 +119,9 @@ pub(super) async fn open(
                 project,
                 nodes: nodes(cluster, &conversion).await,
             };
-            for made in services(&maker, &conversion, &compose, index)? {
+            for (made, render) in services(&maker, &conversion, &compose, index)? {
+                // The template is the first change of what an operator makes.
+                renders.extend(render.map(|render| (changes.len(), render)));
                 if let Change::CreateObjectStorage(store) = made {
                     changes.extend(object_storage::open(catalog, &store, index)?);
                 } else {
@@ -130,16 +134,16 @@ pub(super) async fn open(
             changes.push(change);
         }
     }
-    Ok(PlanRequest { changes })
+    Ok((PlanRequest { changes }, renders))
 }
 
-/// The changes that make the services of `conversion`, what operators make first.
+/// The changes that make the services of `conversion`, what operators make first, with its render.
 fn services(
     maker: &Maker<'_>,
     conversion: &Conversion,
     choices: &ComposeChange,
     index: usize,
-) -> Result<Vec<Change>, ApiError> {
+) -> Result<Vec<(Change, Option<Render>)>, ApiError> {
     let refused = |detail: String| at(index, Problem::new(Kind::BadRequest, detail));
     if let Some(service) = conversion.services.iter().find(|s| s.replicas == 0) {
         return Err(refused(format!(
@@ -154,7 +158,7 @@ fn services(
         let made = find(name)
             .and_then(|service| maker.make(conversion, service))
             .ok_or_else(|| refused(format!("No operator makes the service {name:?}.")))??;
-        changes.push(made.change);
+        changes.push((made.change, Some(made.render)));
         targets.insert(name.as_str(), made.target);
     }
     let images: Vec<(&ComposeService, &str)> = conversion
@@ -188,11 +192,12 @@ fn services(
             hosts,
             image: conversion.wait_image.clone(),
         });
-        changes.push(Change::CreateImageService(ImageServiceChange {
+        let change = Change::CreateImageService(ImageServiceChange {
             host: choices.published.get(&service.name).cloned(),
             wait_for,
             ..image_service(service, image, &targets)
-        }));
+        });
+        changes.push((change, None));
     }
     Ok(changes)
 }
