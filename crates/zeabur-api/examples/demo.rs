@@ -2144,6 +2144,10 @@ fn state() -> State {
         )]),
         secret_values: BTreeMap::from([
             (
+                "blog/docs-build-env".to_owned(),
+                BTreeMap::from([("NPM_TOKEN".to_owned(), b"demo-token".to_vec())]),
+            ),
+            (
                 "shop/db-credentials".to_owned(),
                 BTreeMap::from([
                     ("username".to_owned(), b"shop".to_vec()),
