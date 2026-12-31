@@ -226,13 +226,15 @@ httpRoute:
   parentRefs: []
 
 # The budget is 30 MiB of anonymous memory when idle (scripts/e2e.sh checks it); it idles near 6Mi
-# with 35 pods in the cluster. The limit leaves room for open terminals and large projects.
+# with 35 pods in the cluster. The limit is not reserved. It leaves room for open terminals, large
+# projects and many people at once: 20 who open Home in the same instant need up to 144 MiB with 50
+# services.
 resources:
   requests:
     cpu: 10m
     memory: 24Mi
   limits:
-    memory: 128Mi
+    memory: 256Mi
 
 # The experience program (docs/reference/telemetry.mdx). On by default; false or DO_NOT_TRACK=1
 # turns it off. installationId: a random UUID. Empty: the chart makes one and keeps it in the
