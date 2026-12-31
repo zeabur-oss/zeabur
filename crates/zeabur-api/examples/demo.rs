@@ -958,7 +958,7 @@ fn outside_keys() -> Vec<DynamicObject> {
 
 use zeabur_api::cluster::ai_builder::LABEL as AI_LABEL;
 
-const AI_SECRET: &str = "zeabur-ai-builder-0123456789abcdef0123456789abcdef";
+const AI_SECRET: &str = "zeabur-ai-builder-7e20c18a8d41e6126ef324d9315f3754";
 
 fn has_ai() -> bool {
     std::env::var("ZEABUR_DEMO_AI").as_deref() != Ok("none")

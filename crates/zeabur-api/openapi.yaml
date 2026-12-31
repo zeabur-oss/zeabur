@@ -114,6 +114,7 @@ paths:
     post:
       tags:
       - cluster
+      summary: Sends the writes of a plan as the person.
       operationId: applyAiBuilder
       requestBody:
         content:
@@ -156,6 +157,7 @@ paths:
     post:
       tags:
       - cluster
+      summary: Works out what saving or removing the settings writes; writes nothing.
       operationId: planAiBuilder
       requestBody:
         content:
@@ -8818,52 +8820,46 @@ components:
       description: What a project needs for the `agent` builder's runs to sign in to the model.
     AiBuilderApplied:
       type: object
-      description: The builder result and any project keys left to clean up.
+      description: What an apply wrote.
       required:
-      - projects
+      - written
       properties:
-        builderProblem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Absent when the settings were saved, even if cleanup needs another try.
-          - type: "null"
-        projects:
+        written:
           type: array
           items:
-            $ref: "#/components/schemas/AiProjectResult"
-          description: The projects in this request.
+            type: string
+          description: The objects written, `Kind/name`.
     AiBuilderApply:
       type: object
-      description: The reviewed input and its plan ID.
+      description: The writes of a plan to send.
       required:
-      - request
-      - planId
+      - writes
       properties:
-        planId:
-          type: string
-          description: The reviewed plan ID.
-        request:
-          $ref: "#/components/schemas/AiBuilderRequest"
-          description: Send the original request again.
-      additionalProperties: false
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     AiBuilderPlan:
       type: object
       description: The changes for review, without credentials.
       required:
-      - id
       - writes
       - projects
       - services
       - unreadProjects
       properties:
-        id:
-          type: string
-          description: Digest of the review, project identities and object versions.
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the key in the writes stops opening; absent when there is none.
         projects:
           type: array
           items:
             $ref: "#/components/schemas/AiProjectChange"
-          description: The projects in this request.
+          description: The projects whose keys change.
         services:
           type: object
           description: Services affected by removal, by project.
@@ -8883,7 +8879,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ClusterWrite"
-          description: Writes in order.
+          description: >-
+            The writes, in order; empty when nothing changes. Send them to `apply`
+            unchanged.
     AiBuilderRequest:
       oneOf:
       - type: object
@@ -8904,7 +8902,7 @@ components:
             type:
             - string
             - "null"
-            description: Supplied again at apply. Never returned by the server.
+            description: Travels only sealed in the plan. Never returned by the server.
             writeOnly: true
           model:
             type: string
@@ -9011,22 +9009,6 @@ components:
       - replace
       - disable
       - cleanUp
-      - keepOn
-      - keepOff
-      - unknown
-    AiIssue:
-      type: string
-      description: Why one change could not be confirmed.
-      enum:
-      - cantRead
-      - forbidden
-      - changed
-      - invalidSettings
-      - stagingFailed
-      - removing
-      - removalPending
-      - writeFailed
-      - unknown
     AiProject:
       type: object
       description: One project.
@@ -9062,42 +9044,9 @@ components:
         change:
           $ref: "#/components/schemas/AiChange"
           description: The intended change.
-        problem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Why the change failed.
-          - type: "null"
         project:
           type: string
           description: The project name.
-    AiProjectResult:
-      type: object
-      description: What is known after the save.
-      required:
-      - project
-      - state
-      - unusedKey
-      - leftoverKeys
-      properties:
-        leftoverKeys:
-          type: array
-          items:
-            type: string
-          description: Names of Secrets that could not be deleted.
-        problem:
-          oneOf:
-          - $ref: "#/components/schemas/AiIssue"
-            description: Why the change failed.
-          - type: "null"
-        project:
-          type: string
-          description: The project name.
-        state:
-          $ref: "#/components/schemas/AiState"
-          description: Availability after the writes.
-        unusedKey:
-          type: boolean
-          description: A key the builder does not use remains.
     AiState:
       type: string
       description: Availability before a build.
