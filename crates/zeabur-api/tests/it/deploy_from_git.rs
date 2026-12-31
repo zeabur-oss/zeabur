@@ -769,6 +769,28 @@ mod tests {
         }
     }
 
+    /// A Build the plan creates reads the Secret too, before or after the change in the request.
+    #[tokio::test]
+    async fn a_value_a_new_build_reads_stays() {
+        let mut copy = build();
+        copy["metadata"] = json!({"name": "copy", "namespace": "shop"});
+        copy["spec"]["env"] = own(&["A"]);
+        let create = json!({"op": "create", "object": copy});
+        let options = json!({"op": "buildOptions", "build": "site", "env": [remove("A")]});
+        for changes in [
+            json!([create.clone(), options.clone()]),
+            json!([options, create]),
+        ] {
+            let cluster = with_variables(own(&["A"]), json!([]), "site");
+            let path = "/api/v1/projects/shop/plan";
+            let request = json!({"changes": changes});
+            let (status, planned) = send(&git_app(&cluster), "POST", path, Some(&request)).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+            let mut objects = planned["objects"].as_array().unwrap().iter();
+            assert!(objects.all(|o| o["target"]["kind"] == "Build"), "{planned}");
+        }
+    }
+
     /// A build that starts in the same plan finds its variables in the Secret.
     #[tokio::test]
     async fn the_secret_of_a_build_is_written_before_a_build_starts() {

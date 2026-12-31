@@ -1226,16 +1226,17 @@ impl<'a> Planner<'a> {
         self.create_object(&to_json(&object)?, index)
     }
 
-    /// The `Build`s the plan read, with edits so far.
+    /// The `Build`s the plan read and creates, with edits so far.
     fn builds_read(&self) -> Result<Vec<(String, BuildRead)>, PlanError> {
         let resource = builds();
         let version = resource.api_version();
-        let edited: BTreeMap<_, _> = self
-            .objects
-            .iter()
-            .filter(|w| w.target.api_version == version && w.target.plural == resource.resource)
-            .map(|w| (&w.target.name, &w.current))
-            .collect();
+        let working = || {
+            self.objects
+                .iter()
+                .filter(|w| w.target.api_version == version && w.target.plural == resource.resource)
+        };
+        let edited: BTreeMap<_, _> = working().map(|w| (&w.target.name, &w.current)).collect();
+        let created = working().filter(|w| w.original.is_none());
         self.input
             .reads
             .objects
@@ -1243,8 +1244,10 @@ impl<'a> Planner<'a> {
             .filter(|f| f.resource == resource)
             .map(|f| {
                 let object = edited.get(&f.name).copied().unwrap_or(&f.object);
-                Ok((f.name.clone(), build_read(object)?))
+                (&f.name, object)
             })
+            .chain(created.map(|w| (&w.target.name, &w.current)))
+            .map(|(name, object)| Ok((name.clone(), build_read(object)?)))
             .collect()
     }
 
