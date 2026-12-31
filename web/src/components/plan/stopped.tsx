@@ -9,7 +9,7 @@ import { fallback } from "@/components/plan/shell"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { nextOf, onlyCreates, type Unfinished } from "@/model/effects"
+import { changesLeft, nextOf, onlyCreates, type Unfinished } from "@/model/effects"
 import { cleanupOf, deletionsOf } from "@/model/undo"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -39,31 +39,30 @@ const skipping = ({ problem }: Unfinished): Unfinished => ({
   lost: false,
 })
 
-/** What to review again: the changes without the creations and restarts that are done, or only the deletions
- * that are left once what owned their objects is gone. One that something else uses now is left
- * out. */
+/** Plans what is left again: the changes that are not done, or only the deletions that are left once
+ * what owned their objects is gone. One that something else uses now is left out. */
 function reviewAgain({ project, ask, plan, onApplied, hooks }: Confirmed, { problem }: Unfinished) {
   const { applied = [], failed } = problem
-  const { changes } = ask
-  const left = plan.objects.slice(applied.length)
-  const deletions = applied.length > 0 && deletionsOf(left.slice(failed?.dryRun ? 1 : 0))
+  const { title, service, changes } = ask
+  const refused = failed?.dryRun ? failed.step : undefined
+  const deletions =
+    applied.length > 0 &&
+    deletionsOf(plan.objects.filter((_, at) => at >= applied.length && at !== refused))
   if (deletions && deletions.length > 0) {
-    const { title, service } = ask
     fallback.open(project, { title, service, changes: deletions }, undefined, { onApplied, hooks })
     return
   }
-  // Each of these is one object, in order.
-  const done = changes.every(({ op }) => op === "create" || op === "restart") ? applied.length : 0
+  const kept = changesLeft(changes, plan.objects, applied.length)
   const where = hooks?.where
   fallback.open(
     project,
-    { ...ask, changes: changes.slice(done) },
-    { ...plan, objects: left },
+    { ...ask, changes: kept.flatMap((at) => changes[at] ?? []) },
+    { ...plan, objects: plan.objects.slice(applied.length) },
     {
       onApplied,
       hooks: {
         ...hooks,
-        where: where && ((at) => where({ ...at, change: at.change + done })),
+        where: where && ((at) => where({ ...at, change: kept[at.change] ?? at.change })),
       },
     },
   )

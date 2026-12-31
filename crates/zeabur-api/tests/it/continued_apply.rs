@@ -385,13 +385,29 @@ mod tests {
             web.metadata.generation = Some(9);
             web.metadata.resource_version = Some("99".to_owned());
         };
+        let command = json!([
+            {"op": "startCommand", "workload": {"kind": "Deployment", "name": "web"},
+                "set": {"type": "shell", "line": "exec web"}},
+            config_maps(&["last"])[0]]);
+        let another_object: fn(&mut State) = |s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            web.metadata.uid = Some("u-web-again".to_owned());
+        };
+        let another_container: fn(&mut State) = |s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let template = &mut web.spec.as_mut().unwrap().template;
+            template.spec.as_mut().unwrap().containers[0].name = "sidecar".to_owned();
+        };
         for (name, changes, arrived, meanwhile, then) in [
+            ("web", &edit, true, another_object, Then::Asks),
+            ("web", &command, true, nothing, Then::GoesOn),
+            ("web", &command, true, another_container, Then::Asks),
             ("web", &edit, true, nothing, Then::GoesOn),
             ("web", &edit, false, nothing, Then::SendsAgain),
             ("web", &edit, true, changed, Then::Asks),
             ("web", &add, true, nothing, Then::GoesOn),
             ("web", &add, false, nothing, Then::SendsAgain),
-            ("web", &removal, true, nothing, Then::GoesOn),
+            ("web", &removal, true, nothing, Then::Asks),
             ("web", &removal, false, nothing, Then::SendsAgain),
             ("web", &removal, false, first_variable_gone, Then::Asks),
             ("flags", &delete_flags, true, nothing, Then::GoesOn),
@@ -708,6 +724,58 @@ mod tests {
             deleted.contains(&"ConfigMap/flags".to_owned()),
             "{deleted:?}"
         );
+    }
+
+    /// Given a merge patch for one version of its object, when its answer was lost, then it is sent
+    /// again only at that version. Made or not, another version is for the person to review: a new
+    /// plan goes on from there, unless the record of the upgrade is made, which refuses it.
+    #[tokio::test]
+    async fn a_write_for_one_version_is_not_sent_again_at_another() {
+        const SECRET: &str = "miniflux-secrets";
+        for (recorded, arrived) in [(false, true), (false, false), (true, true)] {
+            let what = format!("recorded: {recorded}, arrived: {arrived}");
+            let cluster = with_catalog();
+            let (mut install, mut upgrade) =
+                (templates::tests::miniflux(), templates::tests::upgrade(&[]));
+            if recorded {
+                install = templates::tests::recording();
+                upgrade = templates::tests::next_release(1);
+            }
+            planned_and_applied(&app(&cluster), "shop", install["changes"].take()).await;
+            let changes = upgrade["changes"].take();
+            let body = apply_body(&changes, &plan(&cluster, "shop", &changes).await);
+            let losing = Recording::new(cluster.clone()).losing_answers_to(SECRET);
+            let before = body["writes"].as_array().unwrap().iter();
+            let before = before.take_while(|w| w["target"]["name"] != SECRET).count();
+            let stopping = Recording::new(cluster.clone()).stopping_after(before);
+            let mut rest = if arrived {
+                let (_, problem) = apply(&losing, "shop", &body).await;
+                assert_eq!(problem["unknown"]["name"], SECRET, "{what}: {problem}");
+                rest(&body, &problem)
+            } else {
+                rest(&body, &apply(&stopping, "shop", &body).await.1)
+            };
+            rest["lost"] = json!(true);
+            cluster.update(|s| s.writes.clear());
+            let (status, answer) = apply(&cluster, "shop", &rest).await;
+            if !arrived {
+                assert_eq!(status, StatusCode::OK, "{what}: {answer}");
+                assert_eq!(written(&cluster)[0], format!("Secret/{SECRET}"), "{what}");
+                continue;
+            }
+            assert_eq!(status, StatusCode::CONFLICT, "{what}: {answer}");
+            assert!(answer["unknown"]["uid"].is_string(), "{what}: {answer}");
+            assert_eq!(written(&cluster), Vec::<String>::new(), "{what}");
+
+            let path = "/api/v1/projects/shop/plan";
+            let request = json!({"changes": changes});
+            let (again, problem) = send(&app(&cluster), "POST", path, Some(&request)).await;
+            if recorded {
+                assert_eq!(again, StatusCode::CONFLICT, "{what}: {problem}");
+            } else {
+                assert_eq!(again, StatusCode::OK, "{what}: {problem}");
+            }
+        }
     }
 
     /// Given an upgrade whose record is made, though its answer was lost, when the rest is sent,

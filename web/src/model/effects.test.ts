@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { applyPlan } from "@/model/apply"
 import { ApiError, type Problem, type Schemas } from "@/api/client"
-import { effectsOf, nextOf, unfinished, type Unfinished } from "@/model/effects"
+import { changesLeft, effectsOf, nextOf, unfinished, type Unfinished } from "@/model/effects"
 import { fetching, plannedObject } from "@/test/fixtures"
 
 const written = (name: string, verb = "patch"): Schemas.AppliedObject => ({
@@ -161,4 +161,12 @@ describe("what the person can do next", () => {
   ] as const)("%s: %s", (_, next, over) => {
     expect(nextOf(stoppedWith(over as Partial<Problem>))).toBe(next)
   })
+})
+
+test("a change is left while one of its objects is, whatever the order of the writes", () => {
+  const changes = ["web", "a", "b"].map((name) => ({ op: "delete", name }) as Schemas.Change)
+  const objects = [1, 2, 0, 2].map((change) => ({ change }))
+  expect(changesLeft(changes, objects, 1)).toEqual([0, 2])
+  expect(changesLeft(changes, objects, 3)).toEqual([2])
+  expect(changesLeft(changes, [{}, ...objects], 2)).toEqual([0, 2])
 })

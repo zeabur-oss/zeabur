@@ -10,7 +10,9 @@ use serde_json::Value;
 use zeabur_core::problem::{AppliedObject, FailedWrite, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest, Written};
 
-use crate::{Step, effect, tests, tests_hold};
+use crate::{Step, effect, tests, tests_hold, uid_in};
+
+const VERSION: &str = "/metadata/resourceVersion";
 
 /// What the object of a write says about it.
 enum Found {
@@ -71,11 +73,12 @@ pub async fn settle(
 async fn found(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Found, ClusterError> {
     let target = &request.target;
     // The same server-side apply again takes no more fields, and the same merge patch sets the same
-    // values. A `uid` or `resourceVersion` in it still holds.
-    if matches!(
-        request.body,
-        WriteBody::Apply(_) | WriteBody::ApplyAs { .. } | WriteBody::MergePatch(_)
-    ) {
+    // values. One for a version of the object is refused once it is made.
+    if let WriteBody::Apply(body)
+    | WriteBody::ApplyAs { object: body, .. }
+    | WriteBody::MergePatch(body) = &request.body
+        && body.pointer(VERSION).is_none()
+    {
         return Ok(Found::NotMade);
     }
     let object = cluster
@@ -107,7 +110,7 @@ async fn found(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Found, C
         WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations) => {
             let now = serde_json::to_value(&object)
                 .map_err(|error| ClusterError::Decode(error.to_string()))?;
-            if as_asked(operations, &now) {
+            if still_its_object(operations, &now) && as_asked(operations, &now) {
                 Found::Made(written)
             } else if tests_hold(operations, &now) {
                 Found::NotMade
@@ -115,53 +118,61 @@ async fn found(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Found, C
                 Found::Unclear(written.uid)
             }
         }
-        WriteBody::Create(_)
-        | WriteBody::CreateAs { .. }
-        | WriteBody::MergePatch(_)
-        | WriteBody::Apply(_)
-        | WriteBody::ApplyAs { .. } => Found::Unclear(written.uid),
+        WriteBody::MergePatch(body)
+        | WriteBody::Apply(body)
+        | WriteBody::ApplyAs { object: body, .. } => {
+            let version = body.pointer(VERSION).and_then(Value::as_str);
+            let uid = uid_in(&request.body);
+            if version == meta.resource_version.as_deref()
+                && (uid.is_none() || uid == meta.uid.as_deref())
+            {
+                Found::NotMade
+            } else {
+                Found::Unclear(written.uid)
+            }
+        }
+        WriteBody::Create(_) | WriteBody::CreateAs { .. } => Found::Unclear(written.uid),
     })
 }
 
-/// Whether `object` has what `operations` set and nothing of what they remove.
+/// Whether what `operations` test and leave as it is, such as the `uid` or the name of a container,
+/// still holds. The write itself changes the object's version.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn still_its_object(operations: &[PatchOperation], object: &Value) -> bool {
+    let changed = |test: &Pointer| {
+        [VERSION, "/metadata/generation"].contains(&test.as_str())
+            || operations.iter().any(|operation| {
+                !matches!(operation, PatchOperation::Test(_))
+                    && (operation.path().starts_with(test) || test.starts_with(operation.path()))
+            })
+    };
+    tests(operations)
+        .filter(|test| !changed(&test.path))
+        .all(|test| test.path.resolve(object) == Ok(&test.value))
+}
+
+/// Whether `object` has what `operations` set and nothing where they remove. The entries after a
+/// removed one move up, so a removal from a list can't be told.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 fn as_asked(operations: &[PatchOperation], object: &Value) -> bool {
+    let list_at = |path: &Pointer| path.parent()?.resolve(object).ok()?.as_array();
     operations.iter().all(|operation| match operation {
         PatchOperation::Test(_) => true,
         // `-` is the end of a list (RFC 6901, section 4).
-        PatchOperation::Add(add) => match add.path.split_back() {
-            Some((at, end)) if end.encoded() == "-" => at
-                .resolve(object)
-                .is_ok_and(|list| list.as_array().is_some_and(|all| all.contains(&add.value))),
-            _ => add.path.resolve(object) == Ok(&add.value),
-        },
+        PatchOperation::Add(add) if add.path.as_str().ends_with("/-") => {
+            list_at(&add.path).is_some_and(|list| list.contains(&add.value))
+        }
+        PatchOperation::Add(add) => add.path.resolve(object) == Ok(&add.value),
         PatchOperation::Replace(replace) => replace.path.resolve(object) == Ok(&replace.value),
-        PatchOperation::Remove(remove) => removed(&remove.path, operations, object),
+        PatchOperation::Remove(remove) => {
+            list_at(&remove.path).is_none() && remove.path.resolve(object).is_err()
+        }
         PatchOperation::Move(_) | PatchOperation::Copy(_) => false,
     })
-}
-
-/// Whether `object` no longer has what was at `path`. An entry of a list is known by the tests of
-/// its fields, since the entries after it move up.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-fn removed(path: &Pointer, operations: &[PatchOperation], object: &Value) -> bool {
-    let list = path.parent().and_then(|at| at.resolve(object).ok());
-    let Some(list) = list.and_then(Value::as_array) else {
-        return path.resolve(object).is_err();
-    };
-    let fields: Vec<_> = tests(operations)
-        .filter_map(|test| Some((test.path.strip_prefix(path)?, &test.value)))
-        .collect();
-    !fields.is_empty()
-        && !list.iter().any(|entry| {
-            fields
-                .iter()
-                .all(|(field, value)| field.resolve(entry) == Ok(*value))
-        })
 }

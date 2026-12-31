@@ -24,12 +24,12 @@ const written = (
   name: target.name,
 })
 
-/** Sends the first `sent` writes of the page's apply to the server. */
+/** Sends the first `sent` writes of the page's apply to the server. They can be of any change. */
 async function send(page: Page, route: Route, sent: number) {
   const body = route.request().postDataJSON() as Apply
   if (sent === 0) return { body, applied: [] }
   const answer = await page.request.post("/api/v1/projects/shop/apply", {
-    data: { changes: body.changes.slice(0, sent), writes: body.writes.slice(0, sent) },
+    data: { changes: body.changes, writes: body.writes.slice(0, sent) },
     headers: { origin: new URL(page.url()).origin },
   })
   expect(answer.ok(), await answer.text()).toBe(true)
@@ -39,7 +39,7 @@ async function send(page: Page, route: Route, sent: number) {
 const refuse = (
   route: Route,
   status: number,
-  kind: "already-exists" | "forbidden" | "unavailable",
+  kind: "already-exists" | "conflict" | "forbidden" | "unavailable",
   over: object,
 ) =>
   route.fulfill({
@@ -57,18 +57,32 @@ const refuse = (
     },
   })
 
-const configMaps = (names: string[]) =>
-  names
-    .map((name) => `apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ${name}\ndata: {a: b}\n`)
-    .join("---\n")
+const configMap = (name: string) =>
+  `apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ${name}\ndata: {a: b}\n`
 
-async function create(page: Page, names: string[], words: { review: string; apply: string }) {
+const deployment = (name: string) => `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${name}
+spec:
+  selector: {matchLabels: {app: ${name}}}
+  template:
+    metadata: {labels: {app: ${name}}}
+    spec: {containers: [{name: app, image: nginx}]}
+`
+
+async function create(
+  page: Page,
+  names: string[],
+  words: { review: string; apply: string },
+  documents = names.map(configMap),
+) {
   await page.goto("/projects/shop/create/yaml")
   const editor = page.locator(".cm-content")
   await expect(editor).toContainText("kind: Deployment")
   await editor.click()
   await page.keyboard.press("ControlOrMeta+a")
-  await page.keyboard.insertText(configMaps(names))
+  await page.keyboard.insertText(documents.join("---\n"))
   await page.getByRole("button", { name: words.review, exact: true }).click()
   await page.getByRole("dialog").getByRole("button", { name: words.apply, exact: true }).click()
 }
@@ -183,26 +197,76 @@ test("a creation refused part way offers to delete only what it created", async 
 })
 
 test("a name that is taken by now is reviewed again without what is created", async ({ page }) => {
-  const names = ["a", "b"].map((name) => `taken-${name}-${Date.now()}`)
+  const [web = "", first = "", taken = ""] = ["web", "a", "b"].map(
+    (n) => `taken-${n}-${Date.now()}`,
+  )
   await page.route(
     "**/api/v1/projects/shop/apply",
     async (route) => {
       const { body, applied } = await send(page, route, 1)
-      const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
+      const [done, failed] = body.writes.map((write, i) => written(write, "create", applied[i]))
+      expect([done?.name, failed?.name]).toEqual([first, taken])
       await refuse(route, 409, "already-exists", {
-        applied: [first],
-        failed: { step: 1, dryRun: false, object: second },
+        applied: [done],
+        failed: { step: 1, dryRun: false, object: failed },
       })
     },
     { times: 1 },
   )
-  await create(page, names, { review: "Review changes", apply: "Create 2 objects" })
+  // The Deployment is the first document, and it is created last.
+  const documents = [deployment(web), configMap(first), configMap(taken)]
+  const words = { review: "Review changes", apply: "Create 3 objects" }
+  await create(page, [], words, documents)
   const stopped = page.getByRole("dialog", { name: /^Not finished: / })
   const planned = page.waitForRequest("**/api/v1/projects/shop/plan")
   await stopped.getByRole("button", { name: "Review again" }).click()
   const { changes } = (await planned).postDataJSON() as Schemas.ProjectPlanRequest
-  expect(changes).toHaveLength(1)
-  expect(JSON.stringify(changes)).toContain(names[1])
+  const names = changes.map((c) => [web, first, taken].find((n) => JSON.stringify(c).includes(n)))
+  expect(names).toEqual([web, taken])
+})
+
+test("a deletion something else uses by now is left out of the next review", async ({ page }) => {
+  const names = ["web", "flags", "shared", "login"]
+  const target = (name: string) =>
+    name === "web"
+      ? { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name }
+      : { apiVersion: "v1", kind: "ConfigMap", plural: "configmaps", name }
+  const objects: Schemas.PlannedObject[] = names.map((name) => ({
+    target: target(name),
+    uid: `u-${name}`,
+    write: { type: "delete", uid: `u-${name}` },
+    change: 0,
+    changes: [],
+    owners: [],
+  }))
+  await page.route(
+    "**/api/v1/projects/shop/plan",
+    async (route) => {
+      const restart = { op: "restart", workload: { kind: "Deployment", name: "web" } }
+      const response = await route.fetch({ postData: { changes: [restart] } })
+      const plan = (await response.json()) as Schemas.PlanResponse
+      await route.fulfill({ response, json: { ...plan, objects } })
+    },
+    { times: 1 },
+  )
+  await page.route("**/api/v1/projects/shop/apply", (route) => {
+    const { writes } = route.request().postDataJSON() as Apply
+    const [web, , shared] = writes.map((write) => written(write, "delete"))
+    return refuse(route, 409, "conflict", {
+      applied: [web],
+      failed: { step: 2, dryRun: true, object: shared },
+    })
+  })
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings")
+  await page.getByRole("button", { name: "Delete service" }).click()
+  const review = page.getByRole("dialog")
+  await review.getByRole("textbox").fill("web")
+  await review.getByRole("button", { name: "Delete", exact: true }).click()
+  const stopped = page.getByRole("dialog", { name: /^Not finished: / })
+  const planned = page.waitForRequest("**/api/v1/projects/shop/plan")
+  await stopped.getByRole("button", { name: "Review again" }).click()
+  const { changes } = (await planned).postDataJSON() as Schemas.ProjectPlanRequest
+  expect(changes.map((c) => c.op === "delete" && c.name)).toEqual(["flags", "login"])
 })
 
 async function saveVariable(page: Page, reached: boolean) {

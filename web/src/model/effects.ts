@@ -74,6 +74,19 @@ export function nextOf({ problem }: Unfinished): "send" | "skip" | "review" {
   return failed?.dryRun || movedOn.has(kind) ? "review" : "send"
 }
 
+/** The places of the `changes` that are not done once the first `done` of the planned `objects` are.
+ * A change that names no object of its own stays. */
+export function changesLeft(
+  changes: readonly Schemas.Change[],
+  objects: readonly Pick<Schemas.PlannedObject, "change">[],
+  done: number,
+): number[] {
+  const of = (from: number, to?: number) => new Set(objects.slice(from, to).map((o) => o.change))
+  const made = of(0, done)
+  const left = of(done)
+  return changes.map((_, at) => at).filter((at) => !made.has(at) || left.has(at))
+}
+
 /** The verbs the page has words for; a server that sends none, or a new one, wrote it. */
 export type Verb = "create" | "patch" | "delete" | "write"
 
