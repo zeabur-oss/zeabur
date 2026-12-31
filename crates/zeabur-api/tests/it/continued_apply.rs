@@ -5,6 +5,8 @@ mod tests {
     use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
+    use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
+    use zeabur_kube::k8s_openapi::api::core::v1::EnvVar;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, ServedResource, WriteBody};
@@ -321,6 +323,12 @@ mod tests {
         json!({"op": "scale", "workload": {"kind": "Deployment", "name": name}, "replicas": 3})
     }
 
+    fn variables(service: &mut Deployment) -> &mut Vec<EnvVar> {
+        let template = &mut service.spec.as_mut().unwrap().template;
+        let container = &mut template.spec.as_mut().unwrap().containers[0];
+        container.env.get_or_insert_default()
+    }
+
     /// Given a write whose answer was lost, when the rest is sent, then one read of the object
     /// says whether the write is made. Someone who can't be told gets the question back.
     #[tokio::test]
@@ -340,6 +348,10 @@ mod tests {
             {"op": "env", "workload": {"kind": "Deployment", "name": "web"},
                 "changes": [{"op": "set", "name": "MODE", "value": "maintenance"}]},
             config_maps(&["last"])[0]]);
+        let removal = json!([
+            {"op": "env", "workload": {"kind": "Deployment", "name": "web"},
+                "changes": [{"op": "remove", "name": "OLD"}]},
+            config_maps(&["last"])[0]]);
         let create = config_maps(&["first", "last"]);
         let changed: fn(&mut State) = |s| {
             let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
@@ -348,12 +360,21 @@ mod tests {
             web.metadata.resource_version = Some("99".to_owned());
         };
         let nothing: fn(&mut State) = |_| {};
+        let first_variable_gone: fn(&mut State) = |s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            variables(web).remove(0);
+            web.metadata.generation = Some(9);
+            web.metadata.resource_version = Some("99".to_owned());
+        };
         for (name, changes, arrived, meanwhile, then) in [
             ("web", &edit, true, nothing, Then::GoesOn),
             ("web", &edit, false, nothing, Then::SendsAgain),
             ("web", &edit, true, changed, Then::Asks),
             ("web", &add, true, nothing, Then::GoesOn),
             ("web", &add, false, nothing, Then::SendsAgain),
+            ("web", &removal, true, nothing, Then::GoesOn),
+            ("web", &removal, false, nothing, Then::SendsAgain),
+            ("web", &removal, false, first_variable_gone, Then::Asks),
             ("flags", &delete_flags, true, nothing, Then::GoesOn),
             ("flags", &delete_flags, false, nothing, Then::SendsAgain),
             ("first", &create, true, nothing, Then::Asks),
@@ -361,6 +382,16 @@ mod tests {
         ] {
             let what = format!("{name}, arrived: {arrived}, {then:?}");
             let cluster = with_flags();
+            cluster.update(|s| {
+                let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+                *variables(web) = ["KEPT", "OLD"]
+                    .map(|name| EnvVar {
+                        name: name.to_owned(),
+                        value: Some("1".to_owned()),
+                        ..EnvVar::default()
+                    })
+                    .into();
+            });
             let body = apply_body(changes, &plan(&cluster, "shop", changes).await);
             let mut rest = if arrived {
                 let losing = Recording::new(cluster.clone()).losing_answers_to(name);

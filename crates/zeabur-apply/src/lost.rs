@@ -1,6 +1,7 @@
 //! Whether a write whose answer was lost is made, as one read of its object tells.
 
 use json_patch::PatchOperation;
+use json_patch::jsonptr::Pointer;
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -9,7 +10,7 @@ use serde_json::Value;
 use zeabur_core::problem::{AppliedObject, FailedWrite, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest, Written};
 
-use crate::{Step, effect, tests_hold};
+use crate::{Step, effect, tests, tests_hold};
 
 /// What the object of a write says about it.
 enum Found {
@@ -122,8 +123,7 @@ async fn found(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Found, C
     })
 }
 
-/// Whether `object` has what `operations` set and nothing where they remove. An operation on a list
-/// that moved reads as not made.
+/// Whether `object` has what `operations` set and nothing of what they remove.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -139,7 +139,29 @@ fn as_asked(operations: &[PatchOperation], object: &Value) -> bool {
             _ => add.path.resolve(object) == Ok(&add.value),
         },
         PatchOperation::Replace(replace) => replace.path.resolve(object) == Ok(&replace.value),
-        PatchOperation::Remove(remove) => remove.path.resolve(object).is_err(),
+        PatchOperation::Remove(remove) => removed(&remove.path, operations, object),
         PatchOperation::Move(_) | PatchOperation::Copy(_) => false,
     })
+}
+
+/// Whether `object` no longer has what was at `path`. An entry of a list is known by the tests of
+/// its fields, since the entries after it move up.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn removed(path: &Pointer, operations: &[PatchOperation], object: &Value) -> bool {
+    let list = path.parent().and_then(|at| at.resolve(object).ok());
+    let Some(list) = list.and_then(Value::as_array) else {
+        return path.resolve(object).is_err();
+    };
+    let fields: Vec<_> = tests(operations)
+        .filter_map(|test| Some((test.path.strip_prefix(path)?, &test.value)))
+        .collect();
+    !fields.is_empty()
+        && !list.iter().any(|entry| {
+            fields
+                .iter()
+                .all(|(field, value)| field.resolve(entry) == Ok(*value))
+        })
 }
