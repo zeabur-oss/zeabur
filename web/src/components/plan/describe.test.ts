@@ -999,6 +999,18 @@ test("a database removal identifies the resources and selector an administrator 
   expect(warning?.text).toContain("secrets,deployments.apps -l app=db")
 })
 
+test("the disks that stay are named when the person can't list disks", () => {
+  const [warning] = warningsSaid(english, [
+    {
+      type: "claimsUnlisted",
+      target: { kind: "MariaDB", name: "db" },
+      claims: ["storage-db-0", "storage-db-maxscale-0"],
+    },
+  ])
+  expect(warning?.text).toContain("disks of db stay")
+  expect(warning?.text).toContain("storage-db-0 and storage-db-maxscale-0")
+})
+
 test("a rolling deployment with no readiness probe can send traffic too soon", () => {
   const restart = (readinessProbe: boolean) =>
     describe(

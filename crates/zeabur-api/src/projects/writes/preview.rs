@@ -28,9 +28,9 @@
 //!
 //! A deleted claim's data may go with it (the plan's `claimDataMayBeLost` warning names the reclaim
 //! policy). A pod's `emptyDir` volumes live only as long as the pod [k8s-emptydir], so a workload
-//! that rolls or is deleted loses them. A StatefulSet whose `persistentVolumeClaimRetentionPolicy`
-//! says `Delete` takes its claims with it when it is deleted or scaled down
-//! [k8s-statefulset-pvc-retention].
+//! that rolls, is scaled down or is deleted loses them. A StatefulSet whose
+//! `persistentVolumeClaimRetentionPolicy` says `Delete` takes its claims with it when it is deleted
+//! or scaled down [k8s-statefulset-pvc-retention].
 //!
 //! # Removed fields
 //!
@@ -590,7 +590,10 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
                     .any(|a| matches!(a, RolloutAction::Roll | RolloutAction::Stop))
                 && r.strategy.as_deref() != Some("OnDelete")
         });
-        if replaced {
+        // Kubernetes runs one when `replicas` is left out.
+        let scaled_down = object.after.is_some()
+            && replicas(Some(before))?.unwrap_or(1) > replicas(object.after.as_ref())?.unwrap_or(1);
+        if replaced || scaled_down {
             for volume in list_at::<Volume>(before, "/spec/template/spec/volumes")?
                 .into_iter()
                 .filter(|v| v.empty_dir.is_some())
@@ -603,11 +606,6 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
                     volume: Some(volume.name),
                 });
             }
-        }
-        // Kubernetes runs one when `replicas` is left out.
-        let scaled_down = object.after.is_some()
-            && replicas(Some(before))?.unwrap_or(1) > replicas(object.after.as_ref())?.unwrap_or(1);
-        if replaced || scaled_down {
             for container in list_at::<Container>(before, "/spec/template/spec/containers")? {
                 let env = container.env.iter().flatten();
                 let mounts = container.volume_mounts.iter().flatten();

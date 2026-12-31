@@ -5,6 +5,7 @@ import { rolling } from "@/components/plan/ops/workload"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { engineName } from "@/model/databases"
+import { losesDisks } from "@/model/replace-effects"
 import type { Health } from "@/model/service"
 
 type Preview = Schemas.Preview
@@ -73,8 +74,7 @@ function Line({ health, children }: { health: Health; children: ReactNode }) {
 }
 
 /** Whether the plan loses data that is more than scratch space. */
-export const losesData = ({ preview }: Schemas.PlanResponse) =>
-  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
+export const losesData = ({ preview }: Schemas.PlanResponse) => losesDisks(preview?.dataLoss ?? [])
 
 /** The data the plan loses. */
 export function DataLosses({

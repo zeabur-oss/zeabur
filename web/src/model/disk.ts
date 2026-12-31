@@ -53,6 +53,8 @@ export type DiskPlace =
 export interface Disk {
   /** The claims behind it: one, or one for each replica of a StatefulSet. */
   claims: string[]
+  /** The uid of its one claim: a claim made again under the name is another disk. */
+  uid?: string
   storageClass?: StorageClass
   /** The size it asks for is no limit: it shares the room of its server. */
   unlimited: boolean
@@ -60,6 +62,10 @@ export interface Disk {
   fill?: VolumeFill
   place?: DiskPlace
 }
+
+/** The uid of the disk that `claims` are, when it is one claim. */
+export const uidOf = (claims: readonly ClaimStorage[]): string | undefined =>
+  claims.length === 1 ? (claims[0]?.origin.uid ?? undefined) : undefined
 
 /** Whether the size `claims` ask for is no limit; their class says so while they are not read. */
 export const sharesServer = (
@@ -86,6 +92,7 @@ export function diskOf(
   const storageClass = classNamed(storage, mount.storageClass)
   return {
     claims,
+    uid: uidOf(known),
     storageClass,
     unlimited: sharesServer(known, storageClass),
     size: mount.size ?? undefined,

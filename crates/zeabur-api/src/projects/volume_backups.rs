@@ -581,6 +581,7 @@ pub(crate) async fn now(
         name: claim.clone(),
         labels: source.metadata.labels.unwrap_or_default(),
         annotations: source.metadata.annotations.unwrap_or_default(),
+        created_at: source.metadata.creation_timestamp.map(|t| t.0),
     };
     let schedule = k8up::covering_schedule(schedules, &volume)
         .ok_or_else(|| missing(&project, &format!("backup schedule of claim {claim}")))?;

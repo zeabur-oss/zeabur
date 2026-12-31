@@ -3187,6 +3187,8 @@ export const en = {
     `${object} stays: ${database} uses it.`,
   "warn.madeUnlisted": (resources: string, label: string) =>
     `No permission to list ${resources}. After deletion, ask a cluster administrator to run kubectl get ${resources} -l ${label} in the project's namespace to find remaining objects.`,
+  "warn.claimsUnlisted": (name: string, claims: string) =>
+    `No permission to list disks, so these disks of ${name} stay with their data: ${claims}.`,
   "warn.podReplaced": (pod: string, owner: string) =>
     `${owner} starts a new replica in place of ${pod}.`,
   "warn.claimDataDeleted": (claim: string, _volume: string) =>
@@ -5348,6 +5350,8 @@ export const en = {
   "restore.volume.currentRunning": (services: string) =>
     `Clears the files there now. This can't be undone. Stop ${services} first.`,
   "restore.volume.over": "Restore to the current disk",
+  "restore.volume.beforeClaim": (claim: string) =>
+    `This backup is of an earlier disk with the same name, ${claim}.`,
   "restore.volume.stoppedKeys":
     "Automatic backups are stopped. The restore uses the keys they had.",
   "restore.volume.sourceKept": (claim: string) => `The files on ${claim} don't change`,
@@ -7440,7 +7444,7 @@ export const en = {
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
-    `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
+    `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas stop.`,
   "preview.loss.container": (name: string, paths: string) =>
     `Data in ${paths} of ${name} isn't on a disk. Export it first.`,
   "preview.loss.statefulSet": (name: string) =>

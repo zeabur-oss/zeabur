@@ -24878,6 +24878,27 @@ components:
             enum:
             - madeUnlisted
       - type: object
+        description: >-
+          The person may not list claims, so what is deleted leaves these, which its pods
+          mount.
+        required:
+        - target
+        - claims
+        - type
+        properties:
+          claims:
+            type: array
+            items:
+              type: string
+            description: The claims that stay, by the names its pod templates give them.
+          target:
+            $ref: "#/components/schemas/ObjectName"
+            description: The deleted object.
+          type:
+            type: string
+            enum:
+            - claimsUnlisted
+      - type: object
         description: |-
           These workloads still use the deleted ConfigMap, Secret or claim: their pods that start
           after it is gone fail to start, and a claim in use stays until no pod uses it
@@ -34135,6 +34156,11 @@ components:
       - takenAt
       - repository
       properties:
+        beforeClaim:
+          type: boolean
+          description: |-
+            It was taken before the claim was made, so its files are those of an earlier claim with
+            the same name.
         elsewhere:
           type: boolean
           description: |-

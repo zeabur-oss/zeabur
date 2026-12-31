@@ -42,7 +42,11 @@ export function OpenedDisk({ shown, ...props }: OpenedProps & { shown: ProjectDi
 
 function RemovableDisk(props: FactsProps) {
   const t = useT()
-  const deletion = useDiskDeletion(props.project, props.shown.key, { type: "root" })
+  const deletion = useDiskDeletion(
+    props.project,
+    { name: props.shown.key, uid: props.shown.disk.uid },
+    { type: "root" },
+  )
   const remove = () => {
     props.onClose()
     deletion.start()

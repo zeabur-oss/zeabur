@@ -66,13 +66,13 @@ const remove = (kind: string, name: string): Extract<Change, { op: "delete" }> =
  * and the administrator key Zeabur made for it. The plan also deletes the volumes the operator
  * keeps. */
 export const deleteObjectStorage = (
-  store: Pick<ObjectStorage, "name" | "iam"> & {
+  store: Pick<ObjectStorage, "name" | "iam" | "origin"> & {
     buckets: Pick<Bucket, "name">[]
   },
 ): Change[] => [
   ...store.buckets.map((b) => remove("Bucket", b.name)),
   ...store.iam.filter((o) => PLURAL[o.kind]).map((o) => remove(o.kind, o.name)),
-  { ...remove("Seaweed", store.name), owned: true },
+  { ...remove("Seaweed", store.name), uid: store.origin.uid, owned: true },
 ]
 
 export type BucketProblem = "empty" | "invalid" | "taken"

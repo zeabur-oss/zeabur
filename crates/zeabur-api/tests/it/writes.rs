@@ -1624,7 +1624,7 @@ pub(crate) mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
-    fn with_mongodb(cluster: &MemoryCluster, finalizers: &Value) {
+    pub(crate) fn with_mongodb(cluster: &MemoryCluster, finalizers: &Value) {
         cluster.update(|s| {
             s.served.push(ServedResource::readable(
                 "psmdb.percona.com",
@@ -1671,10 +1671,17 @@ pub(crate) mod tests {
             .into_iter()
             .enumerate()
             {
+                // As the StatefulSet controller labels the claims it makes.
+                let labels = matches!(i, 0 | 1).then(|| {
+                    json!({"app.kubernetes.io/name": "percona-server-mongodb",
+                        "app.kubernetes.io/part-of": "percona-server-mongodb",
+                        "app.kubernetes.io/managed-by": "percona-server-mongodb-operator",
+                        "app.kubernetes.io/instance": "mongo"})
+                });
                 objects.persistent_volume_claims.push(
                     serde_json::from_value(json!({
                         "apiVersion": "v1", "kind": "PersistentVolumeClaim",
-                        "metadata": {"name": name, "namespace": "shop",
+                        "metadata": {"name": name, "namespace": "shop", "labels": labels,
                             "uid": format!("u-{name}"), "resourceVersion": format!("{}", 20 + i)},
                         "spec": {"accessModes": ["ReadWriteOnce"],
                             "resources": {"requests": {"storage": "1Gi"}}}
@@ -2123,7 +2130,7 @@ pub(crate) mod tests {
     }
 
     /// web and worker, each with a uid; web alone reads the ConfigMap flags.
-    fn with_flags(cluster: &MemoryCluster) {
+    pub(crate) fn with_flags(cluster: &MemoryCluster) {
         cluster.update(|s| {
             let objects = s.objects.get_mut("shop").unwrap();
             let mut worker = deployment("worker", &json!({"app": "worker"}));
@@ -2174,7 +2181,7 @@ pub(crate) mod tests {
     }
 
     /// The deletion of web with flags, the only ConfigMap it reads.
-    fn delete_web_with_flags() -> Value {
+    pub(crate) fn delete_web_with_flags() -> Value {
         json!({"changes": [{"op": "delete", "resource": deployments(), "name": "web",
             "owned": true, "with": [{"kind": "ConfigMap", "name": "flags"}]}]})
     }

@@ -11,7 +11,7 @@ import {
   type Service,
 } from "@/model/service"
 import { claimMounts, claimBehind, databaseFill, volumeFill } from "@/model/volume-use"
-import { diskOf, onlyServer, placeOf, sharesServer, type Disk } from "@/model/disk"
+import { diskOf, onlyServer, placeOf, sharesServer, uidOf, type Disk } from "@/model/disk"
 import { classNamed, type ProjectStorage } from "@/model/storage"
 import type { DatabaseSummary } from "@/model/databases"
 
@@ -152,6 +152,7 @@ function looseDisk(
     removable: complete && nobodyHolds(stored[0], claim),
     disk: {
       claims: [name],
+      uid: uidOf(stored),
       storageClass,
       unlimited: sharesServer(stored, storageClass),
       size: sizeOf(stored[0], claim),
