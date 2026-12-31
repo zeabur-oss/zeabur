@@ -968,13 +968,14 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   const diagnosis = page.getByRole("dialog", { name: "Diagnosis" })
   await expect(diagnosis).toContainText(/The container has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
+  // The lower one first: Evidence moves it while it opens.
+  await diagnosis.getByRole("button", { name: "Raw error" }).first().click()
+  await expect(diagnosis).toContainText("Exit code")
   await diagnosis
     .getByRole("button", { name: /Evidence/ })
     .first()
     .click()
   await expect(diagnosis).toContainText(/Pod\//)
-  await diagnosis.getByRole("button", { name: "Raw error" }).first().click()
-  await expect(diagnosis).toContainText("Exit code")
   await expect(diagnosis).toContainText("What to do")
   await diagnosis.getByRole("link", { name: "View logs" }).first().click()
   await expect(page).toHaveURL(tabUrl("logs"))

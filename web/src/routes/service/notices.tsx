@@ -5,16 +5,17 @@ import { useState, type ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { More } from "@/components/bits"
 import { DiagnosisDrawer, diagnosisKey } from "@/components/diagnoses"
-import { useAddressWords } from "@/components/route-trace"
+import { addressWords } from "@/components/route-trace"
 import { StatusDot } from "@/components/status"
 import { useSentence, useT } from "@/i18n"
 import { routeOf } from "@/model/address-reach"
 import { changeBefore, saidNothing } from "@/model/failure"
 import { lastStops } from "@/model/recent"
-import { restartsOf, statusOf, type Health, type Service } from "@/model/service"
+import { restartsOf, statusOf, type Service } from "@/model/service"
 import type { ServicePlace } from "@/lib/page-places"
 import { FailureFacts, useChangeWords } from "@/routes/service/failure"
 import { NoticeRow } from "@/components/numbers/numbers"
+import { ProblemNotice } from "@/components/problem-notice"
 import { useCause, useGoBack, type useStanding } from "@/routes/service/standing"
 import {
   BuildActions,
@@ -53,9 +54,9 @@ export function useNotices(shown: Shown): ReactNode {
   const under = useUnderWay(shown)
   const domains = useDomainRows(shown)
   const lead = cause ? (
-    <ProblemRow key="cause" d={cause} onOpen={setOpened}>
+    <ProblemNotice key="cause" d={cause} onOpen={setOpened}>
       <What {...shown} cause={cause} failure={failure} />
-    </ProblemRow>
+    </ProblemNotice>
   ) : (
     under
   )
@@ -65,7 +66,7 @@ export function useNotices(shown: Shown): ReactNode {
     <>
       {lead}
       {list.map((d) => (
-        <ProblemRow key={diagnosisKey(d)} d={d} onOpen={setOpened} />
+        <ProblemNotice key={diagnosisKey(d)} d={d} onOpen={setOpened} />
       ))}
       {domains}
       {more > 0 ? (
@@ -91,7 +92,7 @@ export function useNotices(shown: Shown): ReactNode {
 function Opened({
   project,
   service,
-  standing: { trace, said, rollout },
+  standing: { trace, rollout },
   opened,
   cause,
   failure,
@@ -121,34 +122,11 @@ function Opened({
       fix={known && saidNothing(known) ? t("failure.fixNoLogs") : undefined}
       also={
         d === first ? (
-          <HeldRelease project={project} service={service} said={said} rollout={rollout} />
+          <HeldRelease project={project} service={service} rollout={rollout} />
         ) : undefined
       }
       onClose={onClose}
     />
-  )
-}
-
-/** One problem in a line, with the way to its diagnosis. */
-export function ProblemRow({
-  d,
-  onOpen,
-  children,
-}: {
-  d: Schemas.Diagnosis
-  onOpen: (d: Schemas.Diagnosis) => void
-  /** What it says in place of the cause. */
-  children?: ReactNode
-}) {
-  const t = useT()
-  const write = useSentence()
-  return (
-    <NoticeRow
-      dot={<StatusDot health={d.severity} />}
-      action={<More onClick={() => onOpen(d)}>{t("overview.seeDiagnosis")}</More>}
-    >
-      {children ?? write(d.cause)}
-    </NoticeRow>
   )
 }
 
@@ -183,7 +161,7 @@ function What({
 function useUnderWay({ project, service, standing, onTab }: Shown): ReactNode {
   const t = useT()
   const back = useGoBack(project, service)
-  const { said, rollout } = standing
+  const { rollout } = standing
   if (isBuilding(service))
     return (
       <NoticeRow
@@ -197,7 +175,7 @@ function useUnderWay({ project, service, standing, onTab }: Shown): ReactNode {
         <Uploading project={project} service={service} />
       </NoticeRow>
     )
-  if (said.rollout.as !== "card" || !rollout) return undefined
+  if (rollout?.news !== "underWay") return undefined
   return (
     <NoticeRow
       key="release"
@@ -213,55 +191,23 @@ function useUnderWay({ project, service, standing, onTab }: Shown): ReactNode {
   )
 }
 
-/** The domains with something wrong; one that only waits for the service is not. */
-function useDomainRows({ standing: { trace, said, ofDomains }, onDomain }: Shown): ReactNode[] {
-  const words = useAddressWords()
-  return (trace.data?.routes ?? []).flatMap((route) => {
-    const { address, kind } = route
-    if (kind !== "domain" || said.waiting.has(address)) return []
-    const state = words(route, undefined)
-    const wrong = state?.health === "fail" || state?.health === "warn" ? state : undefined
-    const problem = ofDomains.get(address)
-    if (!wrong && !problem) return []
-    return [
-      <DomainRow
-        key={address}
-        route={route}
-        wrong={wrong}
-        problem={problem}
-        onOpen={() => onDomain(address)}
-      />,
-    ]
-  })
-}
-
-const hasNoRecord = (domain: Schemas.RouteTraceView["domain"]) =>
-  domain?.setup === "invalid" && domain.dns === "missing"
-
-function DomainRow({
-  route: { address, domain },
-  wrong,
-  problem,
-  onOpen,
-}: {
-  route: Schemas.RouteTraceView
-  wrong?: { health: Health; text: string }
-  problem?: Schemas.Diagnosis
-  onOpen: () => void
-}) {
+/** The domains with something wrong, each once; one that only waits for the service is not. */
+function useDomainRows({ service, standing: { domains }, onDomain }: Shown): ReactNode[] {
   const t = useT()
-  const write = useSentence()
-  return (
-    <NoticeRow
-      dot={<StatusDot health={wrong?.health ?? problem?.severity ?? "warn"} />}
-      action={
-        <More onClick={onOpen}>
-          {t(hasNoRecord(domain) ? "domain.setUp" : "common.view")}
-          <span className="sr-only"> {address}</span>
-        </More>
-      }
-    >
-      {wrong ? t("overview.domainSays", address, wrong.text) : problem && write(problem.cause)}
-    </NoticeRow>
-  )
+  return domains
+    .filter(({ address }, i) => domains.findIndex((d) => d.address === address) === i)
+    .map(({ address, state, health }) => (
+      <NoticeRow
+        key={address}
+        dot={<StatusDot health={health} />}
+        action={
+          <More onClick={() => onDomain(address)}>
+            {t(state === "noRecord" ? "domain.setUp" : "common.view")}
+            <span className="sr-only"> {address}</span>
+          </More>
+        }
+      >
+        {t("overview.domainSays", address, addressWords(t, state, service.name))}
+      </NoticeRow>
+    ))
 }

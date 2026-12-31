@@ -405,6 +405,7 @@ mod tests {
             terminated: None,
             last_termination: Some(ContainerTermination {
                 reason: Some("Error".to_owned()),
+                out_of_memory: false,
                 exit_code: 1,
                 started_at: Some(finished.checked_sub(previous).unwrap()),
                 finished_at: Some(finished),
@@ -484,6 +485,7 @@ mod tests {
         status.started_at = None;
         status.terminated = Some(ContainerTermination {
             reason: Some("Completed".to_owned()),
+            out_of_memory: false,
             exit_code: 0,
             started_at: Some(now),
             finished_at: Some(now),

@@ -141,6 +141,10 @@ pub struct Diagnosis {
     /// For [`DiagnosisKind::WrongPort`], the port to use instead, when the image declares one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port_fix: Option<PortFix>,
+    /// The domain it is about, when people may reach that domain all the same: a CDN or a proxy is
+    /// in front, or only their own network knows the name. Their browser can tell, over HTTPS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_check: Option<String>,
 }
 
 /// What to change, or read, to remove a diagnosis's cause. A client shows each where the person

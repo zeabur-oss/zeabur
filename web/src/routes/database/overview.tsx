@@ -29,7 +29,7 @@ import { useI18n, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
 import { formatAgo, formatDayTime } from "@/lib/format"
 import { backupStanding, backupTrouble } from "@/model/backup-standing"
-import { outcomeHealth } from "@/model/cluster-backups"
+import { outcomeHealth } from "@/model/backup-state"
 import { workloadsOf } from "@/model/database-parts"
 import {
   amountsOf,
@@ -45,9 +45,7 @@ import type { Event, Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
 import type { DatabaseTab } from "@/lib/page-places"
 import { Restored } from "@/components/database-backup/restore"
-// Moves with the server's verdicts (#566).
-// fallow-ignore-next-line boundary-violation
-import { ProblemRow } from "@/routes/service/notices"
+import { ProblemNotice } from "@/components/problem-notice"
 import { NoticeRow } from "@/components/numbers/numbers"
 import { DiskNotice, StoreNumbers } from "@/components/store/numbers"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -122,12 +120,12 @@ function Notices({
   return (
     <>
       {cause ? (
-        <ProblemRow d={cause} onOpen={setOpened} />
+        <ProblemNotice d={cause} onOpen={setOpened} />
       ) : said ? (
         <NoticeRow dot={<StatusDot health={database.status.health} />}>{said}</NoticeRow>
       ) : null}
       {beside.map((d) => (
-        <ProblemRow key={diagnosisKey(d)} d={d} onOpen={setOpened} />
+        <ProblemNotice key={diagnosisKey(d)} d={d} onOpen={setOpened} />
       ))}
       <DiskNotice
         project={project}
@@ -232,7 +230,7 @@ function LastBackup({ database, onTab }: Shown) {
           </>
         ) : (
           <>
-            <StatusDot health="warn" />
+            <StatusDot health={database.backups.standing.health} />
             {none}
           </>
         )}

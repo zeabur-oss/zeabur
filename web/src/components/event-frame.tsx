@@ -17,7 +17,6 @@ import { FoldedRows } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { serviceEventRows, eventWord, type EventRow } from "@/model/events"
-import { severity } from "@/model/severity"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Term } from "@zeabur-oss/design-system/components/term"
 
@@ -90,7 +89,7 @@ export function EventFacts({
   return (
     <>
       <span className="flex h-5 items-center">
-        <StatusDot health={warning ? severity.warningEvent : "idle"} />
+        <StatusDot health={warning ? "warn" : "idle"} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex flex-wrap items-baseline gap-x-2">

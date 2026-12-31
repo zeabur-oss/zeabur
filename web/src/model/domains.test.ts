@@ -13,7 +13,6 @@ import {
   plainFirst,
   recordsFor,
   recordType,
-  traceOf,
   wildcardFor,
   domainPlace,
   entryAt,
@@ -179,27 +178,6 @@ describe("needsDns", () => {
     expect(needsDns(check({ dns: "pointsHere" }))).toBe(false)
     expect(needsDns(check({ dns: "elsewhere", readAsAddress: true }))).toBe(false)
   })
-})
-
-test("a domain with a broken path shows that path, whichever Service is checked first", () => {
-  const checked = (
-    backend: string,
-    status: Schemas.HopStatus,
-    { ingress = "web", step = "targetPort" as Schemas.HopStep } = {},
-  ) => ({
-    address: "a.example.com",
-    via: { kind: "Ingress", name: ingress },
-    status,
-    hops: [{ step, status, message: { key: "trace.step.ready" as const } }],
-    backend,
-  })
-  const of = (...routes: ReturnType<typeof checked>[]) =>
-    traceOf(routes, { host: "a.example.com", ingress: "web" })?.backend
-  expect(of(checked("web", "ok"), checked("api", "failed"))).toBe("api")
-  expect(of(checked("web", "ok"), checked("api", "unknown"))).toBe("api")
-  expect(of(checked("web", "ok"), checked("docs", "failed", { ingress: "docs" }))).toBe("web")
-  expect(of(checked("web", "failed", { step: "ready" }), checked("api", "failed"))).toBe("api")
-  expect(of()).toBeUndefined()
 })
 
 describe("the domain of new services", () => {

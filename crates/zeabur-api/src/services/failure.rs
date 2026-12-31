@@ -377,7 +377,7 @@ async fn logs(
 /// Whether memory stopped the container.
 fn memory(service: &Service, status: &ContainerStatusSummary) -> Option<Check> {
     let end = stopped(status)?;
-    if end.reason.as_deref() == Some("OOMKilled") {
+    if end.out_of_memory {
         return None;
     }
     let limit = service

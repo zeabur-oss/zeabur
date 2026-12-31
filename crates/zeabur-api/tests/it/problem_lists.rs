@@ -344,7 +344,7 @@ mod tests {
 
             let service = "/api/v1/projects/shop/services/deployment/web/trace";
             let service = get(&app, service).await;
-            assert_eq!(service["diagnoses"], json!([problem["diagnosis"]]));
+            assert_eq!(service["routes"][0]["problem"], problem["diagnosis"]);
             assert_eq!(list_of(&app, "cluster").await["items"], project["items"]);
         }
     }

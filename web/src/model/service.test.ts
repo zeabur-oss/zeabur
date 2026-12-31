@@ -164,25 +164,25 @@ describe("the service of a pod", () => {
 })
 
 describe("a replica's last restart", () => {
-  const stopped = (name: string, exitCode: number, finishedAt: string, reason = "Error") => ({
+  const stopped = (name: string, exitCode: number, finishedAt: string, outOfMemory = false) => ({
     name,
     ready: true,
     restarts: 1,
-    lastTermination: { exitCode, reason, finishedAt },
+    lastTermination: { exitCode, outOfMemory, finishedAt },
   })
 
   test("is the latest stop of its containers, a clean one too", () => {
     const replica = pod({
       name: "web-0",
       containerStatuses: [
-        stopped("app", 137, "2026-11-29T08:00:00Z", "OOMKilled"),
-        stopped("sidecar", 0, "2026-11-29T09:00:00Z", "Completed"),
+        stopped("app", 137, "2026-11-29T08:00:00Z", true),
+        stopped("sidecar", 0, "2026-11-29T09:00:00Z"),
       ],
     })
     expect(lastStop(replica)).toEqual({
       container: "sidecar",
       code: 0,
-      reason: "Completed",
+      outOfMemory: false,
       finished: "2026-11-29T09:00:00Z",
     })
     expect(lastStop(pod({ name: "web-1" }))).toBeUndefined()

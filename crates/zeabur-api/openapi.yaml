@@ -4175,91 +4175,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NamespaceAccessRequest"
-  "/api/v1/projects/{project}/network-policy/allow":
-    get:
-      tags:
-      - projects
-      summary: |-
-        The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
-        as a new object (`create`). Nothing is written.
-      operationId: getAllowChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: from
-        in: query
-        description: The namespace to let in.
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/network-policy/disallow":
-    get:
-      tags:
-      - projects
-      summary: >-
-        Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is
-        written.
-      operationId: getDisallowChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: policy
-        in: query
-        description: The policy that lets a namespace in.
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/network-policy/isolate":
-    get:
-      tags:
-      - projects
-      summary: |-
-        The policy that stops other projects from reaching the project's pods, to plan as a new object
-        (`create`). Nothing is written.
-      operationId: getIsolationChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
   "/api/v1/projects/{project}/network-policy/presets":
     get:
       tags:
@@ -4289,6 +4204,51 @@ paths:
               schema:
                 $ref: "#/components/schemas/PresetList"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/network-policy/reach":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The changes that make the project's policies say who can connect: `closed` with the namespaces
+        of `from`, or every project. Empty when they say so already. Nothing is written.
+      operationId: getReachChanges
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: closed
+        in: query
+        description: "`true`: only the projects of `from` can connect."
+        required: false
+        schema:
+          type: boolean
+      - name: from
+        in: query
+        description: A namespace that can connect. Repeat it for several.
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -8795,6 +8755,20 @@ components:
       enum:
       - domain
       - private
+    AddressState:
+      type: string
+      description: "How an address stands, said once: the first of these that holds."
+      enum:
+      - waitsForService
+      - stopped
+      - noReplica
+      - noRecord
+      - certificateFailed
+      - elsewhere
+      - issuing
+      - reachable
+      - unreachable
+      - unknown
     AdminSignIn:
       type: string
       description: The ways an admin account may sign in, from the weakest to the strictest.
@@ -10225,7 +10199,7 @@ components:
       description: "Who K8up's backup and prune pods run as: the service's own user."
     BackupVerdict:
       type: object
-      description: "What the Backups tab says first: the state, how it shows, and the backup it is about."
+      description: "What the Backups tab and Home say first: the state, how it shows, and the backup it is about."
       required:
       - state
       - health
@@ -10235,8 +10209,8 @@ components:
           - string
           - "null"
           description: |-
-            The backup it is about: the newest one with a known outcome, for `failed`, `running`
-            and `ok`.
+            The backup it is about: the newest one with a known outcome, for `failed`, `partial`,
+            `running` and `ok`.
         error:
           oneOf:
           - $ref: "#/components/schemas/Status"
@@ -10245,6 +10219,11 @@ components:
         health:
           $ref: "#/components/schemas/Health"
           description: How it shows.
+        location:
+          oneOf:
+          - $ref: "#/components/schemas/BackupVerdictLocation"
+            description: The location it is about, for `locationUnavailable`.
+          - type: "null"
         reason:
           type:
           - string
@@ -10254,19 +10233,33 @@ components:
           type:
           - string
           - "null"
-          description: The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+          description: The schedule it is about, for `scheduleRefused`, `missed` and `timesUnknown`.
         since:
           type:
           - string
           - "null"
           format: date-time
           description: |-
-            For `failed` and `locationUnavailable`: when the first backup of the current run of
-            failures started. Absent when none has failed yet. For `missed`: the first time without a
-            backup.
+            For `failed`, `partial` and `locationUnavailable`: when the first backup of the current run
+            of failures started. Absent when none has failed yet. For `missed`: the first time without
+            a backup.
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
+    BackupVerdictLocation:
+      type: object
+      description: A location Velero cannot use.
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: The S3 destination its keys came from, else its own name.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/VeleroLocationProblem"
+            description: What Velero's last check of it met.
+          - type: "null"
     BackupsApplied:
       type: object
       description: What an apply wrote.
@@ -13314,7 +13307,6 @@ components:
       description: The cluster's backups as Velero keeps them.
       required:
       - namespace
-      - serverAvailable
       - locations
       - schedules
       - backups
@@ -13385,9 +13377,6 @@ components:
         schedules:
           $ref: "#/components/schemas/Listed_VeleroSchedule"
           description: When they run.
-        serverAvailable:
-          type: boolean
-          description: A Deployment of Velero's server is `Available`. Without one, no schedule runs.
         totalBackups:
           type:
           - integer
@@ -15252,6 +15241,9 @@ components:
           - string
           - "null"
           description: The container's termination message, or the runtime's.
+        outOfMemory:
+          type: boolean
+          description: The kernel stopped it for its memory (`OOMKilled`).
         reason:
           type:
           - string
@@ -15877,6 +15869,7 @@ components:
       description: How a database's backups stand.
       required:
       - state
+      - health
       properties:
         anyTime:
           type: boolean
@@ -15911,6 +15904,9 @@ components:
           - "null"
           format: date-time
           description: Since when it is not backed up, while `state` is `failing`.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: How it shows.
         message:
           type:
           - string
@@ -16849,6 +16845,13 @@ components:
       - fault
       - remedy
       properties:
+        browserCheck:
+          type:
+          - string
+          - "null"
+          description: |-
+            The domain it is about, when people may reach that domain all the same: a CDN or a proxy is
+            in front, or only their own network knows the name. Their browser can tell, over HTTPS.
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
@@ -22149,19 +22152,6 @@ components:
       - allowed
       - limited
       - blocked
-    NetworkPolicyAllowedNamespace:
-      type: object
-      description: A namespace that a policy lets reach every pod of the project.
-      required:
-      - namespace
-      - policy
-      properties:
-        namespace:
-          type: string
-          description: The namespace.
-        policy:
-          type: string
-          description: The policy that lets it in.
     NetworkPolicyConnection:
       type: object
       description: |-
@@ -22233,21 +22223,41 @@ components:
         object:
           $ref: "#/components/schemas/KubeObject"
           description: The NetworkPolicy to create.
+    NetworkPolicyProjectReach:
+      type: object
+      description: Which other projects may connect to a project.
+      required:
+      - closed
+      - from
+      - others
+      properties:
+        closed:
+          type: boolean
+          description: |-
+            Only the namespaces of `from` can connect. A policy that lets one namespace in keeps the
+            others out, with or without the project's own policy.
+        from:
+          type: array
+          items:
+            type: string
+          description: The other namespaces a policy lets in whole, by `kubernetes.io/metadata.name`.
+          uniqueItems: true
+        others:
+          type: array
+          items:
+            type: string
+          description: |-
+            The project's other policies, by name. They stay whatever is chosen, and can limit a
+            service further or let more in.
     NetworkPolicyReachability:
       type: object
       description: The project's reachability.
       required:
       - policies
-      - projectPolicy
-      - allowedNamespaces
+      - project
       - services
       - connections
       properties:
-        allowedNamespaces:
-          type: array
-          items:
-            $ref: "#/components/schemas/NetworkPolicyAllowedNamespace"
-          description: The other namespaces a policy lets in whole, by `kubernetes.io/metadata.name`.
         connections:
           type: array
           items:
@@ -22258,9 +22268,9 @@ components:
           items:
             type: string
           description: The project's policies, by name.
-        projectPolicy:
-          type: boolean
-          description: The project has its own policy, [`PROJECT_POLICY`].
+        project:
+          $ref: "#/components/schemas/NetworkPolicyProjectReach"
+          description: Which other projects may connect.
         services:
           type: array
           items:
@@ -22770,10 +22780,14 @@ components:
       type: object
       description: The thresholds a node is judged by.
       required:
+      - cpu
       - tight
       - memory
       - disk
       properties:
+        cpu:
+          $ref: "#/components/schemas/Threshold"
+          description: CPU in use.
         disk:
           $ref: "#/components/schemas/Threshold"
           description: |-
@@ -22785,7 +22799,7 @@ components:
         tight:
           type: number
           format: double
-          description: The share of allocatable reserved above which new pods may not fit.
+          description: "The share of allocatable reserved above which new pods may not fit: amber at most."
     NodeTotals:
       type: object
       description: The cluster's totals over every node.
@@ -28966,6 +28980,14 @@ components:
       - start
       - stop
       - pendingRestart
+    RolloutNews:
+      type: string
+      description: What a page says of a release, beside what is wrong with the service.
+      enum:
+      - underWay
+      - waits
+      - stuck
+      - notReady
     RolloutProgress:
       type: object
       description: How far a service's rollout has come.
@@ -29006,6 +29028,13 @@ components:
         message:
           $ref: "#/components/schemas/Message"
           description: "`rollout.<progressing|done|paused|waitsForDeletion>` or `rollout.stuck.<reason>`."
+        news:
+          oneOf:
+          - $ref: "#/components/schemas/RolloutNews"
+            description: |-
+              What to say of it; absent when it is done, no replica is wanted, or a problem of the
+              service is not about a release under way.
+          - type: "null"
         old:
           type: integer
           format: int32
@@ -29269,6 +29298,8 @@ components:
       - via
       - hops
       - status
+      - state
+      - health
       properties:
         address:
           type: string
@@ -29282,6 +29313,9 @@ components:
               For a domain with a host: where its DNS should point, where it points, and its
               certificate.
           - type: "null"
+        health:
+          $ref: "#/components/schemas/Health"
+          description: How `state` shows.
         hops:
           type: array
           items:
@@ -29290,6 +29324,14 @@ components:
         kind:
           $ref: "#/components/schemas/AddressKind"
           description: A domain or the private address.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/Diagnosis"
+            description: What keeps it from working. Absent while it waits for the service.
+          - type: "null"
+        state:
+          $ref: "#/components/schemas/AddressState"
+          description: How it stands.
         status:
           $ref: "#/components/schemas/HopStatus"
           description: "`failed` when a hop failed, `unknown` when none failed and one is unknown, else `ok`."
@@ -30904,7 +30946,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Diagnosis"
-          description: The first failed hop of each address, as a diagnosis, once per cause.
+          description: |-
+            What keeps its private addresses from working, once per cause. A domain has its own in
+            `routes`, and what the service's diagnoses tell is left out.
         errors:
           type: array
           items:
@@ -33911,6 +33955,8 @@ components:
       enum:
       - notInstalled
       - unknown
+      - timesUnknown
+      - serverDown
       - noLocation
       - locationUnavailable
       - noSchedule
@@ -33919,8 +33965,10 @@ components:
       - missed
       - waiting
       - failed
+      - partial
       - running
       - unread
+      - otherKey
       - ok
     Via:
       type: string

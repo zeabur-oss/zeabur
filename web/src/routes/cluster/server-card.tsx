@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils"
 import { nodeFill, systemName } from "@/model/node-health"
 import {
   CopyAddress,
-  fullTone,
   managesCluster,
   ServerActions,
   ServerMeters,
@@ -189,7 +188,7 @@ function Figure({ node, room }: { node: NodeView; room: (typeof ROOMS)[number] }
       <span className="text-secondary @3xl:sr-only">{t(`cluster.${room}`)}</span>
       {fill ? (
         <>
-          <span className={cn("text-sm", fullTone(room, fill) ?? "text-main")}>
+          <span className={cn("text-sm", text.tone(room, fill) ?? "text-main")}>
             {text.share(fill)}
           </span>
           <span className="text-secondary">{text.amounts(room, fill)}</span>

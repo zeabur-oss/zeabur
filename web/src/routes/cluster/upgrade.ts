@@ -1,16 +1,8 @@
 // The cluster's upgrade state in one pill, shared by the cluster page and the home page.
 import type { Schemas } from "@/api/client"
-import { useI18n, useT } from "@/i18n"
+import { useT } from "@/i18n"
+import { useDate } from "@/lib/date"
 import type { Health } from "@/model/service"
-
-/** A `YYYY-MM-DD` date in the person's locale. */
-export function useDate() {
-  const { locale } = useI18n()
-  return (date: string) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
-      new Date(`${date}T00:00:00Z`),
-    )
-}
 
 /** The one upgrade fact the cluster's header and the home page show: the server's badge,
  * worded. */

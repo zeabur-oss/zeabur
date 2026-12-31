@@ -41,7 +41,7 @@ const base = (patch: Partial<Database>): Database =>
       passwordKey: "password",
     },
     app: { username: "app", database: "app", secretName: "shop-app", passwordKey: "password" },
-    backups: { schedules: [], runs: [], ready: true, standing: { state: "ok" } },
+    backups: { schedules: [], runs: [], ready: true, standing: { state: "ok", health: "ok" } },
     ...patch,
   }) as Database
 
@@ -53,7 +53,7 @@ describe("restore points", () => {
         schedules: [],
         ready: true,
         runs: [run("a", "id-a"), run("b", undefined), run("c", "id-c", "failed")],
-        standing: { state: "ok", restorableTo: "2026-10-22T03:01:00Z" },
+        standing: { state: "ok", health: "ok", restorableTo: "2026-10-22T03:01:00Z" },
       } as Database["backups"],
     })
     expect(restorePoints(pg).map((p) => p.backup)).toEqual(["a"])
@@ -65,7 +65,7 @@ describe("restore points", () => {
         schedules: [],
         ready: false,
         runs: [run("a", "id-a")],
-        standing: { state: "off" },
+        standing: { state: "off", health: "warn" },
       } as Database["backups"],
     })
     expect(restorePoints(gone)).toEqual([])
@@ -77,6 +77,7 @@ describe("restore points", () => {
         ...base({}).backups,
         standing: {
           state: "ok",
+          health: "ok",
           anyTime: true,
           anyTimeFrom: "2026-10-20T03:00:00Z",
           restorableTo: "2026-10-25T11:55:00Z",
@@ -97,7 +98,12 @@ describe("restore points", () => {
   })
 
   test("a restore goes back as far as the person asks when nothing says where the backups begin", () => {
-    const standing = { state: "ok", anyTime: true, restorableTo: "2026-10-26T03:00:02Z" } as const
+    const standing = {
+      state: "ok",
+      health: "ok",
+      anyTime: true,
+      restorableTo: "2026-10-26T03:00:02Z",
+    } as const
     const accepts = (at: string, patch: Partial<Database["backups"]["standing"]> = {}) => {
       const backups = { ...base({}).backups, standing: { ...standing, ...patch } }
       return insideRange(new Date(at), recoveryRange(base({ backups })))
@@ -125,6 +131,7 @@ describe("restore points", () => {
         ...base({}).backups,
         standing: {
           state: "ok",
+          health: "ok",
           anyTime: true,
           anyTimeFrom: "2026-10-20T03:00:00Z",
           restorableTo: "2026-10-25T11:55:00Z",

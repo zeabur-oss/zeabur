@@ -1481,7 +1481,6 @@ export const en = {
   "uptime.on": "Uptime checked",
   "uptime.failing": "Uptime check failing",
   "uptime.turnOff": "Stop checking",
-  "domain.valid": "Valid configuration",
   "domain.pending": "Issuing certificate",
   "domain.elsewhere": "Points elsewhere",
   "domain.unknown": "Not confirmed",
@@ -4094,20 +4093,6 @@ export const en = {
   // Cluster → Backups (Velero)
   "cluster.backups": "Backups",
   "clusterBackups.what": "the cluster's backups",
-  "clusterBackups.verdict.noLocation": "Backups aren't set up. Choose where they go first.",
-  "clusterBackups.verdict.locationUnavailable":
-    "Velero can't reach the backup location, so backups fail.",
-  "clusterBackups.verdict.noSchedule":
-    "A backup location is set, but no schedule runs backups yet.",
-  "clusterBackups.verdict.paused": "Backups are paused.",
-  "clusterBackups.verdict.scheduleRefused": "The backup schedule isn't valid, so no backups run.",
-  "clusterBackups.verdict.missed": "Scheduled backups have stopped.",
-  "clusterBackups.verdict.waiting": "Backups are set up. None has run yet.",
-  "clusterBackups.verdict.failed": "The last backup didn't finish.",
-  "clusterBackups.verdict.running": "A backup is running.",
-  "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unknown":
-    "Backup status unavailable. Open cluster backups to see the run history.",
   "clusterBackups.sizeUnknown": "Some disk backup sizes are missing, so there's no total.",
   "clusterBackups.unreadable": (names: string) =>
     `Couldn't read ${names}. Open the records below for details.`,
@@ -6475,6 +6460,7 @@ export const en = {
   "trace.unverified": "Couldn't confirm that it can be reached",
   "browserCheck.checking": "Checking from your browser…",
   "browserCheck.reachable": "Reachable from your browser",
+  "browserCheck.stillReachable": (state: string) => `${state}, but reachable from your browser`,
   "browserCheck.unreachable": "Not reachable from your browser",
   "browserCheck.unreachableHint":
     "The browser doesn't say why. Check the domain's DNS record and its certificate, and whether the service answers.",

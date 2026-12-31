@@ -1355,7 +1355,6 @@ export const zhCN: Messages = {
   "uptime.on": "定时检查中",
   "uptime.failing": "定时检查失败",
   "uptime.turnOff": "停止检查",
-  "domain.valid": "配置正确",
   "domain.pending": "正在签发证书",
   "domain.elsewhere": "指向别处",
   "domain.unknown": "尚未确认",
@@ -3694,17 +3693,6 @@ export const zhCN: Messages = {
   // 集群 → 备份（Velero）
   "cluster.backups": "备份",
   "clusterBackups.what": "集群的备份",
-  "clusterBackups.verdict.noLocation": "尚未设置备份。请先选择备份的存放位置。",
-  "clusterBackups.verdict.locationUnavailable": "Velero 无法连接备份位置，备份都会失败。",
-  "clusterBackups.verdict.noSchedule": "备份位置已设置，但尚未设置定时备份。",
-  "clusterBackups.verdict.paused": "备份已暂停。",
-  "clusterBackups.verdict.scheduleRefused": "备份的定时设置有误，备份不会执行。",
-  "clusterBackups.verdict.missed": "定时备份停了。",
-  "clusterBackups.verdict.waiting": "备份已设置，尚未执行过。",
-  "clusterBackups.verdict.failed": "上一次备份没有完成。",
-  "clusterBackups.verdict.running": "正在备份。",
-  "clusterBackups.verdict.ok": "备份按设置的时间运行。",
-  "clusterBackups.verdict.unknown": "无法获取备份状态。打开集群的“备份”查看记录。",
   "clusterBackups.sizeUnknown": "部分磁盘备份缺少大小信息，无法计算总量。",
   "clusterBackups.unreadable": (names) =>
     `读取${latinStart(names)}${names}${latinEnd(names)}失败。打开下方记录查看原因。`,
@@ -5836,6 +5824,7 @@ export const zhCN: Messages = {
   "trace.unverified": "无法确认是否可连接",
   "browserCheck.checking": "正在从你的浏览器检查…",
   "browserCheck.reachable": "可从你的浏览器访问",
+  "browserCheck.stillReachable": (state: string) => `${state}，但可从你的浏览器访问`,
   "browserCheck.unreachable": "无法从你的浏览器访问",
   "browserCheck.unreachableHint":
     "浏览器不会说明原因。检查域名的 DNS 记录和证书，以及服务有没有响应。",

@@ -25,7 +25,6 @@ import {
   type PublicRoute,
   type Service,
 } from "@/model/service"
-import { waitingWords } from "@/routes/service/addresses"
 import type { DomainState } from "@/routes/service/domain-states"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -49,11 +48,11 @@ export function DomainRow(props: RowProps) {
 }
 
 function SettledRow(props: RowProps) {
-  const { service, route, waiting, loading, dnsOpen, onDns } = props
+  const { service, route, works, loading, dnsOpen, onDns } = props
   const { host } = props.entry
   const t = useT()
   const id = useId()
-  const { ref, said } = useAddressState(route, waitingWords(t, waiting, service.name))
+  const { ref, said } = useAddressState(route, service.name, works)
   const state = said ?? { health: "idle" as const, text: loading ? t("domain.checking") : null }
   const dns = dnsToShow(props)
   return (

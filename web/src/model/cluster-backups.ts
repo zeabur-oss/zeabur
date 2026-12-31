@@ -93,14 +93,6 @@ export function locationBadge(t: Translate, location: Location): { health: Healt
   }
 }
 
-export const outcomeHealth: Record<Schemas.BackupOutcome, Health> = {
-  succeeded: "ok",
-  partiallyFailed: "warn",
-  failed: "fail",
-  running: "progress",
-  unknown: "idle",
-}
-
 export interface LocationForm {
   bucket: string
   prefix: string

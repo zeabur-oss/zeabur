@@ -57,7 +57,7 @@
 //! [k3s-netpol]: https://docs.k3s.io/networking/basic-network-options#embedded-network-policy-controller
 //! [k8s-dns]: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::api::networking::v1::{
@@ -234,25 +234,53 @@ pub struct Connection {
 pub struct Reachability {
     /// The project's policies, by name.
     pub policies: Vec<String>,
-    /// The project has its own policy, [`PROJECT_POLICY`].
-    pub project_policy: bool,
-    /// The other namespaces a policy lets in whole, by `kubernetes.io/metadata.name`.
-    pub allowed_namespaces: Vec<AllowedNamespace>,
+    /// Which other projects may connect.
+    pub project: ProjectReach,
     /// Every service, in the order given.
     pub services: Vec<ServiceReachability>,
     /// The connections given, in that order.
     pub connections: Vec<Connection>,
 }
 
-/// A namespace that a policy lets reach every pod of the project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// Which other projects may connect to a project.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[schema(as = NetworkPolicyAllowedNamespace)]
-pub struct AllowedNamespace {
-    /// The namespace.
-    pub namespace: String,
-    /// The policy that lets it in.
-    pub policy: String,
+#[schema(as = NetworkPolicyProjectReach)]
+pub struct ProjectReach {
+    /// Only the namespaces of `from` can connect. A policy that lets one namespace in keeps the
+    /// others out, with or without the project's own policy.
+    pub closed: bool,
+    /// The other namespaces a policy lets in whole, by `kubernetes.io/metadata.name`.
+    pub from: BTreeSet<String>,
+    /// The project's other policies, by name. They stay whatever is chosen, and can limit a
+    /// service further or let more in.
+    pub others: Vec<String>,
+}
+
+impl ProjectReach {
+    fn of(policies: &[NetworkPolicy], namespace: &str) -> Self {
+        let mut reach = Self::default();
+        for policy in policies {
+            if let Some(from) = lets_in(policy, namespace) {
+                reach.closed = true;
+                reach.from.extend(from);
+            } else {
+                reach.others.extend(policy.metadata.name.clone());
+            }
+        }
+        reach
+    }
+}
+
+/// The namespaces that `policy` lets reach every pod of `namespace`, when it decides which projects
+/// connect: none for the project's own, [`PROJECT_POLICY`]. `None` for any other policy.
+#[must_use]
+pub fn lets_in(policy: &NetworkPolicy, namespace: &str) -> Option<BTreeSet<String>> {
+    if policy.metadata.name.as_deref() == Some(PROJECT_POLICY) {
+        return Some(BTreeSet::new());
+    }
+    let from = allowed_namespaces(policy, namespace);
+    (!from.is_empty()).then(|| from.into_iter().collect())
 }
 
 /// The namespaces `policy` lets reach every pod of `namespace`, on every port. Only a policy of
@@ -952,28 +980,13 @@ pub fn reachability(input: Input<'_>) -> Reachability {
             })
         })
         .collect();
-    let mut allowed: Vec<AllowedNamespace> = policies
-        .iter()
-        .flat_map(|p| {
-            let name = p.metadata.name.clone().unwrap_or_default();
-            allowed_namespaces(p, input.namespace)
-                .into_iter()
-                .map(move |namespace| AllowedNamespace {
-                    namespace,
-                    policy: name.clone(),
-                })
-        })
-        .collect();
-    allowed.sort_by(|a, b| (&a.namespace, &a.policy).cmp(&(&b.namespace, &b.policy)));
+    let project = ProjectReach::of(input.policies, input.namespace);
     Reachability {
         policies: policies
             .iter()
             .filter_map(|p| p.metadata.name.clone())
             .collect(),
-        project_policy: policies
-            .iter()
-            .any(|p| p.metadata.name.as_deref() == Some(PROJECT_POLICY)),
-        allowed_namespaces: allowed,
+        project,
         services,
         connections,
     }
@@ -1626,7 +1639,7 @@ mod tests {
         let workloads = [workload("web", "web"), workload("api", "api")];
         let connections = [(workloads[0].id.clone(), workloads[1].id.clone())];
         let r = reachability(input(&workloads, &[project_policy("shop")], &connections));
-        assert!(r.project_policy);
+        assert!(r.project.closed);
         assert_eq!(r.connections[0].access, Access::Allowed);
         assert!(r.services.iter().all(|s| s.ingress_isolated
             && s.from_ingress_controller == Access::Allowed
@@ -1678,13 +1691,20 @@ mod tests {
             ),
         ];
         let r = reachability(input(&workloads, &policies, &[]));
-        assert!(r.project_policy);
         assert_eq!(
-            r.allowed_namespaces,
-            [AllowedNamespace {
-                namespace: "blog".to_owned(),
-                policy: "zeabur-allow-from-blog".to_owned(),
-            }]
+            r.project,
+            ProjectReach {
+                closed: true,
+                from: ["blog".to_owned()].into(),
+                others: vec!["some-pods".to_owned(), "by-team".to_owned()],
+            }
+        );
+        let alone = reachability(input(&workloads, &policies[1..2], &[]));
+        assert!(alone.project.closed);
+        assert!(
+            !reachability(input(&workloads, &policies[2..], &[]))
+                .project
+                .closed
         );
     }
 

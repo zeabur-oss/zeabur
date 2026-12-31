@@ -7,6 +7,7 @@ import { capabilitiesQuery } from "@/api/queries"
 import { OpenComponentButton } from "@/components/component-installs"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
+import { verdictWords } from "@/model/backup-verdict"
 import { providerOf } from "@/model/cluster-backups"
 import type { Health } from "@/model/service"
 import { Section } from "@/routes/cluster/section"
@@ -51,9 +52,7 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
               method={t("clusterBackups.coverage.projectMethod")}
               status={
                 velero ? (
-                  <Dot health={velero.health}>
-                    {t(`clusterBackups.verdict.${velero.state as "ok"}`)}
-                  </Dot>
+                  <Dot health={velero.health}>{verdictWords(t, velero)}</Dot>
                 ) : (
                   <Tool provider={veleroProvider} />
                 )
