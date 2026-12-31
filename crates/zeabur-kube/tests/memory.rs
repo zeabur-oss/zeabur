@@ -138,46 +138,6 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_watch_requires_list_then_watch() {
-        let cluster = cluster();
-        let resource = zeabur_kube::ResourceRef::new("", "v1", "configmaps", "ConfigMap");
-        let watch =
-            || cluster.watch_object(&resource, Some(NAMESPACE), "web", Duration::from_secs(30));
-        cluster.update(|s| s.granted_reads = Some(["get configmaps".to_owned()].into()));
-        assert!(watch().next().await.unwrap().unwrap_err().is_refused());
-        cluster.update(|s| s.granted_reads = Some(["list configmaps".to_owned()].into()));
-        let mut states = watch();
-        assert!(states.next().await.unwrap().unwrap().is_none());
-        assert!(states.next().await.unwrap().unwrap_err().is_refused());
-        assert!(states.next().await.is_none());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn list_and_watch_show_secret_keys_without_get() {
-        let cluster = cluster();
-        let resource = zeabur_kube::ResourceRef::new("", "v1", "secrets", "Secret");
-        cluster.update(|s| {
-            s.granted_reads = Some(["list secrets".to_owned(), "watch secrets".to_owned()].into());
-        });
-        let mut states =
-            cluster.watch_object(&resource, Some(NAMESPACE), "db", Duration::from_secs(30));
-        assert!(states.next().await.unwrap().unwrap().is_none());
-        cluster.update(|s| {
-            s.dynamic.push(serde_json::from_value(json!({
-                "apiVersion": "v1", "kind": "Secret", "metadata": {"name": "db", "namespace": NAMESPACE},
-                "data": {"password": "dGVzdA=="}
-            })).unwrap());
-        });
-        let secret = states.next().await.unwrap().unwrap().unwrap();
-        assert_eq!(secret.data.get("data"), Some(&json!({"password": ""})));
-    }
-
-    #[tokio::test]
-    async fn a_watch_follows_an_object_until_it_is_deleted() {
-        contract::a_watch_follows_an_object_until_it_is_deleted(&cluster(), NAMESPACE).await;
-    }
-
     #[tokio::test]
     async fn a_deletion_keeps_to_its_preconditions() {
         contract::a_deletion_keeps_to_its_preconditions(&cluster(), NAMESPACE).await;

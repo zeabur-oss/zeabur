@@ -6,14 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
-use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
-use zeabur_model::kernel::dns::is_dns_subdomain;
 use zeabur_plan::Write;
-use zeabur_plan::json::{add, pointer, remove, test};
 
 use super::maintenance::{find_node, node_target};
 use crate::error::{ApiError, Problems};
@@ -53,46 +50,6 @@ pub(super) fn of_people(labels: Option<&BTreeMap<String, String>>) -> BTreeMap<S
         .collect()
 }
 
-/// Whether `text` is the name part of a key, or a value that is not empty: at most 63 letters,
-/// digits, `-`, `_` and `.`, with a letter or digit at each end [labels].
-///
-/// [labels]: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#syntax-and-character-set
-fn is_word(text: &str) -> bool {
-    let plain = |c: char| c.is_ascii_alphanumeric();
-    text.len() <= 63
-        && text.starts_with(plain)
-        && text.ends_with(plain)
-        && text
-            .chars()
-            .all(|c| plain(c) || matches!(c, '-' | '_' | '.'))
-}
-
-/// Refuses a key or value that Kubernetes does not accept for a label or a taint.
-///
-/// # Errors
-///
-/// `400` naming the key or the value.
-fn checked(key: &str, value: &str) -> Result<(), ApiError> {
-    let is_key = key.split_once('/').map_or_else(
-        || is_word(key),
-        |(domain, name)| is_dns_subdomain(domain) && is_word(name),
-    );
-    let wrong = if !is_key {
-        format!("{key:?} is not a name")
-    } else if value.is_empty() || is_word(value) {
-        return Ok(());
-    } else {
-        format!("{value:?} is not a value")
-    };
-    Err(ApiError::from(Problem::new(
-        Kind::BadRequest,
-        format!(
-            "{wrong}: use at most 63 letters, digits, -, _ and ., and begin and end with a \
-             letter or digit."
-        ),
-    )))
-}
-
 /// A change of the labels people gave a node. It keeps every label it does not name.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct NodeLabelsRequest {
@@ -118,32 +75,54 @@ pub struct NodeLabelsApply {
     pub writes: Vec<ClusterWrite>,
 }
 
-/// The patch that makes `change` to `current`, every label of the node.
-fn patch(
-    current: Option<&BTreeMap<String, String>>,
-    change: &NodeLabelsRequest,
-) -> Vec<PatchOperation> {
-    let now = |key: &str| current.and_then(|labels| labels.get(key));
-    let at = |key: &str| pointer(&["metadata", "labels", key]);
-    let removed = change
-        .remove
-        .iter()
-        .filter(|key| now(key).is_some() && !change.set.contains_key(*key))
-        .map(|key| remove(&at(key)));
-    let set = change
-        .set
-        .iter()
-        .filter(|(key, value)| now(key) != Some(*value))
-        .map(|(key, value)| add(&at(key), json!(value)));
-    let changes: Vec<PatchOperation> = removed.chain(set).collect();
-    if changes.is_empty() {
-        return changes;
+/// The merge patch of a node's labels: `null` removes one. Kubernetes keeps every label it does not
+/// name [k8s-merge-patch], so people who change different labels do not stop each other.
+///
+/// [k8s-merge-patch]: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/#use-a-json-merge-patch-to-update-a-deployment
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LabelsPatch {
+    metadata: PatchedMeta,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PatchedMeta {
+    labels: BTreeMap<String, Option<String>>,
+}
+
+impl LabelsPatch {
+    /// What `change` makes of `current`, every label of the node; none when it has them as asked.
+    fn new(current: Option<&BTreeMap<String, String>>, change: NodeLabelsRequest) -> Option<Self> {
+        let now = |key: &str| current.and_then(|labels| labels.get(key));
+        let mut labels: BTreeMap<_, _> = change.remove.into_iter().map(|key| (key, None)).collect();
+        labels.extend(
+            change
+                .set
+                .into_iter()
+                .map(|(key, value)| (key, Some(value))),
+        );
+        labels.retain(|key, value| now(key) != value.as_ref());
+        (!labels.is_empty()).then_some(Self {
+            metadata: PatchedMeta { labels },
+        })
     }
-    let first = current.map_or_else(
-        || add("/metadata/labels", json!({})),
-        |labels| test("/metadata/labels", json!(labels)),
-    );
-    std::iter::once(first).chain(changes).collect()
+}
+
+/// Why `write` is not one that [`plan`] makes for the node `name`.
+fn out_of_scope(name: &str, write: &ClusterWrite) -> Option<&'static str> {
+    let target = &write.target;
+    if let Write::MergePatch { uid: Some(_), body } = &write.write
+        && target.is("", "nodes")
+        && target.name == name
+        && let Ok(patch) = LabelsPatch::deserialize(body)
+    {
+        let mut keys = patch.metadata.labels.keys();
+        return keys
+            .any(|key| is_system(key))
+            .then_some("Kubernetes and its tools use one of the labels");
+    }
+    Some("a change of labels only patches the labels of the node")
 }
 
 /// Works out the write that changes the labels of the node; writes nothing.
@@ -153,15 +132,13 @@ fn patch(
     responses((status = 200, body = NodeLabelsPlan),
               Problems<400>,
               Problems<403>,
-              Problems<404>))]
+              Problems<404>,
+              Problems<422>))]
 pub(crate) async fn plan(
     Person(cluster): Person,
     Path(name): Path<String>,
     Json(request): Json<NodeLabelsRequest>,
 ) -> Result<Json<NodeLabelsPlan>, ApiError> {
-    for (key, value) in &request.set {
-        checked(key, value)?;
-    }
     if let Some(key) = request
         .set
         .keys()
@@ -174,13 +151,15 @@ pub(crate) async fn plan(
         )));
     }
     let node = find_node(cluster.as_ref(), &name).await?;
-    let operations = patch(node.metadata.labels.as_ref(), &request);
-    if operations.is_empty() {
+    let Some(patch) = LabelsPatch::new(node.metadata.labels.as_ref(), request) else {
         return Ok(Json(NodeLabelsPlan { writes: Vec::new() }));
-    }
+    };
     let mut writes = vec![ClusterWrite::new(
         node_target(&name),
-        Write::patch(node.metadata.uid.as_deref(), operations),
+        Write::MergePatch {
+            uid: node.metadata.uid,
+            body: json!(patch),
+        },
     )];
     writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(NodeLabelsPlan { writes }))
@@ -200,13 +179,7 @@ pub(crate) async fn apply(
     Path(name): Path<String>,
     Json(apply): Json<NodeLabelsApply>,
 ) -> Result<axum::http::StatusCode, ApiError> {
-    writes::in_scope(&apply.writes, |write| {
-        let target = &write.target;
-        let made = target.is("", "nodes")
-            && target.name == name
-            && matches!(write.write, Write::Patch { .. });
-        (!made).then_some("a change of labels only patches the node")
-    })?;
+    writes::in_scope(&apply.writes, |write| out_of_scope(&name, write))?;
     writes::apply(&state, &cluster, apply.writes).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
@@ -243,47 +216,31 @@ mod tests {
     }
 
     #[test]
-    fn a_change_keeps_the_labels_it_does_not_name() {
+    fn a_patch_names_only_the_labels_that_change() {
         let node = labels(&[
             ("kubernetes.io/hostname", "vps-1"),
             ("disk", "hdd"),
             ("old", ""),
-            ("rack", "7"),
         ]);
-        let change = |set: &[(&str, &str)], remove: &[&str]| NodeLabelsRequest {
-            set: labels(set),
-            remove: remove.iter().map(|key| (*key).to_owned()).collect(),
+        let patch = |current, set: &[(&str, &str)], remove: &[&str]| {
+            let change = NodeLabelsRequest {
+                set: labels(set),
+                remove: remove.iter().map(|key| (*key).to_owned()).collect(),
+            };
+            LabelsPatch::new(current, change).map(|patch| json!(patch))
         };
-        let operations = patch(
-            Some(&node),
-            &change(&[("disk", "ssd"), ("a.io/b", "")], &["old", "gone"]),
-        );
-        let after =
-            zeabur_plan::json::apply_patch(&json!({"metadata": {"labels": node}}), &operations)
-                .unwrap();
         assert_eq!(
-            after["metadata"]["labels"],
-            json!({"kubernetes.io/hostname": "vps-1", "disk": "ssd", "a.io/b": "", "rack": "7"})
+            patch(
+                Some(&node),
+                &[("disk", "ssd"), ("a.io/b", "")],
+                &["old", "gone", "disk"]
+            ),
+            Some(json!({"metadata": {"labels": {"a.io/b": "", "disk": "ssd", "old": null}}}))
         );
-        let same = patch(Some(&node), &change(&[("disk", "hdd")], &["gone"]));
-        assert_eq!(same, []);
-    }
-
-    #[test]
-    fn a_name_or_value_kubernetes_refuses_is_refused() {
-        for (key, value) in [("disk", "ssd"), ("nvidia.com/gpu", ""), ("a_b.c-d", "1.0")] {
-            assert!(checked(key, value).is_ok(), "{key}={value}");
-        }
-        for (key, value) in [
-            ("", ""),
-            ("-disk", ""),
-            ("a/b/c", ""),
-            ("Example.com/a", ""),
-            ("disk", "a b"),
-            ("disk", "."),
-        ] {
-            assert!(checked(key, value).is_err(), "{key}={value}");
-        }
-        assert!(checked(&"a".repeat(64), "").is_err());
+        assert_eq!(patch(Some(&node), &[("disk", "hdd")], &["gone"]), None);
+        assert_eq!(
+            patch(None, &[("disk", "ssd")], &[]),
+            Some(json!({"metadata": {"labels": {"disk": "ssd"}}}))
+        );
     }
 }

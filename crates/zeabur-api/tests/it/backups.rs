@@ -1683,32 +1683,109 @@ pub(crate) mod tests {
         }
     }
 
-    /// A person who may create a `DownloadRequest` but not read it back is told the `list` they
-    /// miss, the request the watch starts with.
-    #[tokio::test]
-    async fn a_download_request_that_cannot_be_read_names_the_list_it_needs() {
-        let cluster = velero(vec![
-            location(),
-            schedule(),
-            backup("zeabur-1", "Completed"),
-        ]);
-        cluster.update(|s| {
-            s.forbidden_in_namespaces
-                .insert("downloadrequests.velero.io".to_owned());
-        });
-        let (status, problem) = send(
-            &app(&cluster),
+    /// The answer to a download of `zeabur-1`, and how long it took.
+    async fn downloaded(cluster: &MemoryCluster) -> (StatusCode, Value, std::time::Duration) {
+        let asked = tokio::time::Instant::now();
+        let (status, answer) = send(
+            &app(cluster),
             "GET",
             "/api/v1/cluster/backups/zeabur-1/download",
             None,
         )
         .await;
+        (status, answer, asked.elapsed())
+    }
+
+    fn finished() -> MemoryCluster {
+        velero(vec![
+            location(),
+            schedule(),
+            backup("zeabur-1", "Completed"),
+        ])
+    }
+
+    /// A person who may create a `DownloadRequest` but not read it back is told the right they
+    /// miss, at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_download_request_that_cannot_be_read_names_the_right_it_needs() {
+        let cluster = finished();
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("downloadrequests.velero.io".to_owned());
+        });
+        let (status, problem, took) = downloaded(&cluster).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
-        assert_eq!(problem["denied"]["verb"], "list", "{problem}");
+        assert_eq!(problem["denied"]["verb"], "get", "{problem}");
         assert_eq!(
             problem["denied"]["resource"], "downloadrequests",
             "{problem}"
         );
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_read_of_a_download_request_ends_the_download_at_once() {
+        let broken = finished();
+        broken.update(|s| {
+            s.broken.insert("get downloadrequests.velero.io".to_owned());
+        });
+        let malformed = finished();
+        let velero = malformed.clone();
+        let writer = tokio::spawn(async move {
+            loop {
+                velero.update(|s| {
+                    let requests = s.dynamic.iter_mut().filter(|o| {
+                        o.types
+                            .as_ref()
+                            .is_some_and(|t| t.kind == "DownloadRequest")
+                    });
+                    for request in requests {
+                        request.data["status"] = json!({"phase": 1});
+                    }
+                });
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        });
+        for cluster in [&broken, &malformed] {
+            let (status, problem, took) = downloaded(cluster).await;
+            assert!(status.is_server_error(), "{status}: {problem}");
+            assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        }
+        writer.abort();
+    }
+
+    /// Velero that never signs, and a read that never answers, both end at the time limit. Few
+    /// reads are made until then: a search of deleted projects waits for several requests at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_download_that_velero_does_not_prepare_ends_in_time_after_few_reads() {
+        for hangs in [false, true] {
+            let cluster = finished();
+            if hangs {
+                cluster.update(|s| {
+                    s.hanging.insert("downloadrequests.velero.io".to_owned());
+                });
+            }
+            let (status, problem, took) = downloaded(&cluster).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
+            assert!(
+                problem["detail"].as_str().unwrap().contains("in time"),
+                "{problem}"
+            );
+            assert!(took < std::time::Duration::from_secs(31), "{took:?}");
+            let reads = cluster.inspect(|s| s.object_reads).unwrap();
+            assert!(reads < 30, "{reads} reads");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_download_the_person_leaves_reads_no_more() {
+        let cluster = finished();
+        let left = tokio::time::timeout(std::time::Duration::from_secs(5), downloaded(&cluster));
+        assert!(left.await.is_err());
+        let reads = || cluster.inspect(|s| s.object_reads).unwrap();
+        let before = reads();
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        assert_eq!(reads(), before);
     }
 
     #[tokio::test]
@@ -2102,6 +2179,65 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK, "{live}");
         assert_eq!(live["items"][0]["scheduled"], true, "{live}");
         assert_eq!(live["items"][0]["errors"][0]["code"], 409, "{live}");
+    }
+
+    /// A project's suggestions use the claims and StatefulSets they already read: a database's
+    /// claim has none of its own, and a refused list is named once.
+    #[tokio::test]
+    async fn the_suggestions_to_back_up_use_the_claims_they_read() {
+        let cluster = velero(vec![location()]);
+        let claim = |name: &str| {
+            serde_json::from_value(json!({"metadata": {"name": name, "namespace": "shop"},
+                "spec": {"accessModes": ["ReadWriteOnce"]}}))
+            .unwrap()
+        };
+        let members = serde_json::from_value(json!({
+            "metadata": {"name": "pg", "namespace": "shop", "uid": "s-pg",
+                "ownerReferences": [{"apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                    "name": "pg", "uid": "u-pg", "controller": true}]},
+            "spec": {"serviceName": "pg", "selector": {}, "template": {},
+                "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}
+        }))
+        .unwrap();
+        cluster.update(|s| {
+            s.namespaces.push(namespace("shop", &json!({})));
+            s.objects.insert(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    namespace: "shop".to_owned(),
+                    persistent_volume_claims: vec![claim("data-pg-0"), claim("files")],
+                    stateful_sets: vec![members],
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
+        let app = TestApi::new(&recorded).router();
+        let gaps = async || {
+            let (status, gaps) = send(&app, "GET", "/api/v1/projects/shop/gaps", None).await;
+            assert_eq!(status, StatusCode::OK, "{gaps}");
+            let items = gaps["items"].as_array().unwrap().iter();
+            let claims: Vec<Value> = items
+                .filter(|g| g["rule"] == "volume-without-backup")
+                .map(|g| g["subject"]["name"].clone())
+                .collect();
+            let errors = gaps["errors"].as_array().unwrap().iter();
+            let refused = errors.filter(|e| e["details"]["kind"] == "statefulsets");
+            (claims, refused.count())
+        };
+        assert_eq!(gaps().await, (vec![json!("files")], 0));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("statefulsets.apps".to_owned());
+        });
+        assert_eq!(gaps().await, (vec![json!("data-pg-0"), json!("files")], 1));
+        let calls = recorded.calls();
+        let again = |call: &&String| {
+            ["persistentvolumeclaims", "statefulsets", "secrets"]
+                .iter()
+                .any(|resource| call.starts_with("list") && call.contains(resource))
+        };
+        assert_eq!(calls.iter().find(again), None, "{calls:?}");
     }
 
     /// Velero's resources without its server: Velero is not installed.

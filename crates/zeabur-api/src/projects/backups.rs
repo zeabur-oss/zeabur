@@ -18,8 +18,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
-use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Unread};
@@ -28,7 +27,7 @@ use zeabur_modules::{Module, Reading};
 
 use crate::cluster::backups::Velero;
 use crate::cluster::s3_destinations;
-use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
+use crate::error::{ApiError, Problems, list_of, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::databases;
@@ -221,16 +220,20 @@ fn add_velero(
     ));
 }
 
-/// Reads every provider this build has, as the person.
+/// Reads every provider this build has, as the person, for the claims of `snapshot`.
 async fn gather(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
-    project: &str,
-    claims: &[ObjectMeta],
-    names: &[String],
+    snapshot: &Snapshot,
     velero: &VeleroLists,
     now: Timestamp,
 ) -> Result<Gathered, ClusterError> {
+    let project = snapshot.namespace.as_str();
+    let claims = snapshot
+        .persistent_volume_claims
+        .iter()
+        .map(|c| &c.metadata);
+    let names: Vec<String> = claims.clone().filter_map(|c| c.name.clone()).collect();
     let mut g = Gathered::default();
     let unreadable = &mut g.unreadable;
     {
@@ -245,7 +248,6 @@ async fn gather(
         {
             Ok([schedules, runs]) => {
                 let volumes: Vec<k8up::Volume> = claims
-                    .iter()
                     .map(|c| k8up::Volume {
                         name: c.name.clone().unwrap_or_default(),
                         labels: c.labels.clone().unwrap_or_default(),
@@ -266,7 +268,7 @@ async fn gather(
         };
         g.providers.push(provider(catalogue, &k8up::MODULE, state));
     }
-    add_velero(&mut g, catalogue, project, names, velero);
+    add_velero(&mut g, catalogue, project, &names, velero);
     let refused = g.providers.iter().filter_map(|p| {
         let error = p.error.as_ref().filter(|e| e.is_refusal())?;
         Some(Findings {
@@ -295,45 +297,16 @@ async fn gather(
 }
 
 /// The names of the claims that are volumes and not a database's: a claim whose owners lead to a
-/// database operator's object ([`OwnerGraph::database`]) is backed up with that database. When
-/// the StatefulSets cannot be read (named in `unreadable`), a claim from a claim template counts
-/// as a volume.
-async fn volumes(
-    cluster: &dyn Cluster,
-    project: &str,
-    claims: &[ObjectMeta],
-    unreadable: &mut Vec<Status>,
-) -> Result<Vec<String>, ClusterError> {
-    let stateful_sets = match cluster.list::<StatefulSet>(Some(project)).await {
-        Ok(sets) => sets,
-        Err(error) => {
-            unreadable.push(
-                error
-                    .into_unreadable(list_of::<StatefulSet>(Some(project)))?
-                    .into(),
-            );
-            Vec::new()
-        }
-    };
-    let snapshot = Snapshot {
-        namespace: project.to_owned(),
-        stateful_sets,
-        persistent_volume_claims: claims
-            .iter()
-            .map(|metadata| PersistentVolumeClaim {
-                metadata: metadata.clone(),
-                ..PersistentVolumeClaim::default()
-            })
-            .collect(),
-        ..Snapshot::default()
-    };
-    let graph = OwnerGraph::new(&snapshot);
-    Ok(snapshot
+/// database operator's object ([`OwnerGraph::database`]) is backed up with that database. A claim
+/// from the claim template of a StatefulSet that `snapshot` does not hold counts as a volume.
+fn volumes(snapshot: &Snapshot) -> Vec<String> {
+    let graph = OwnerGraph::new(snapshot);
+    snapshot
         .persistent_volume_claims
         .iter()
         .filter(|claim| graph.database(&ObjectKey::of(*claim)).is_none())
         .filter_map(|claim| claim.metadata.name.clone())
-        .collect())
+        .collect()
 }
 
 /// Backups of a project: which claims, databases and the namespace a schedule covers, and how
@@ -348,53 +321,92 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectBackups>, ApiError> {
-    read(
-        cluster.as_ref(),
-        &crate::cluster::catalog::current(&state).await.components,
+    let cluster = cluster.as_ref();
+    let catalog = crate::cluster::catalog::current(&state).await;
+    let mut backups = read(
+        cluster,
+        &catalog.components,
         &project,
         (state.clock)(),
+        None,
     )
-    .await
-    .map(Json)
+    .await?;
+    backups.keys_from = keys_from(cluster, &project).await;
+    Ok(Json(backups))
 }
 
-/// The backups of `project`, read as the person (the answer of [`get`]; also what the backup
-/// gap rules look at).
+/// The backups of `project`, read as the person, without [`ProjectBackups::keys_from`]. `velero`
+/// holds what Velero's namespaces have when the caller read it for several projects.
 pub(crate) async fn read(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
     project: &str,
     now: Timestamp,
+    velero: Option<&VeleroLists>,
 ) -> Result<ProjectBackups, ApiError> {
-    read_with_velero(cluster, catalogue, project, now, None).await
-}
-
-pub(crate) async fn read_with_velero(
-    cluster: &dyn Cluster,
-    catalogue: &[zeabur_catalog::Component],
-    project: &str,
-    now: Timestamp,
-    shared: Option<&VeleroLists>,
-) -> Result<ProjectBackups, ApiError> {
-    let project = project.to_owned();
-    let failed = |e: ClusterError| ApiError::from(e.into_problem(&format!("backups of {project}")));
     let claims = cluster
-        .list_metadata(
-            &ResourceRef::new("", "v1", "persistentvolumeclaims", "PersistentVolumeClaim"),
-            Some(&project),
-        )
+        .list_metadata(&ResourceRef::of::<PersistentVolumeClaim>(), Some(project))
         .await
         .map_err(|e| {
             read_problem(
                 e,
                 &format!("backups of {project}"),
-                list_read("", "persistentvolumeclaims", Some(&project)),
+                list_of::<PersistentVolumeClaim>(Some(project)),
             )
         })?
         .unwrap_or_default();
-    let names: Vec<String> = claims.iter().filter_map(|c| c.name.clone()).collect();
+    let (stateful_sets, unread) = match cluster.list::<StatefulSet>(Some(project)).await {
+        Ok(sets) => (sets, None),
+        Err(error) => {
+            let refusal = error
+                .into_unreadable(list_of::<StatefulSet>(Some(project)))
+                .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?;
+            (Vec::new(), Some(refusal.into()))
+        }
+    };
+    let snapshot = Snapshot {
+        namespace: project.to_owned(),
+        stateful_sets,
+        persistent_volume_claims: claims
+            .into_iter()
+            .map(|metadata| PersistentVolumeClaim {
+                metadata,
+                ..PersistentVolumeClaim::default()
+            })
+            .collect(),
+        ..Snapshot::default()
+    };
+    let mut backups = of_snapshot(cluster, catalogue, &snapshot, now, velero).await?;
+    backups.errors.extend(unread);
+    Ok(backups)
+}
+
+/// The S3 destination each Secret's keys were copied from, by the Secret's name.
+async fn keys_from(cluster: &dyn Cluster, project: &str) -> BTreeMap<String, String> {
+    cluster
+        .list_metadata(&ResourceRef::of::<Secret>(), Some(project))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|meta| Some((meta.name.clone()?, s3_destinations::copied_from(meta)?)))
+        .collect()
+}
+
+/// The backups of the claims of `snapshot` and of its project's databases, as [`read`] gives them.
+/// The caller names the claims and StatefulSets that did not read.
+pub(crate) async fn of_snapshot(
+    cluster: &dyn Cluster,
+    catalogue: &[zeabur_catalog::Component],
+    snapshot: &Snapshot,
+    now: Timestamp,
+    velero: Option<&VeleroLists>,
+) -> Result<ProjectBackups, ApiError> {
+    let project = snapshot.namespace.as_str();
+    let failed = |e: ClusterError| ApiError::from(e.into_problem(&format!("backups of {project}")));
     let own;
-    let velero = if let Some(lists) = shared {
+    let velero = if let Some(lists) = velero {
         lists
     } else {
         let at = crate::cluster::backups::velero_namespace(cluster).await?;
@@ -405,11 +417,8 @@ pub(crate) async fn read_with_velero(
         findings,
         providers,
         databases,
-        mut unreadable,
-    } = gather(cluster, catalogue, &project, &claims, &names, velero, now)
-        .await
-        .map_err(failed)?;
-    let volumes = volumes(cluster, &project, &claims, &mut unreadable)
+        unreadable,
+    } = gather(cluster, catalogue, snapshot, velero, now)
         .await
         .map_err(failed)?;
 
@@ -420,29 +429,17 @@ pub(crate) async fn read_with_velero(
         .flatten()
         .cloned()
         .collect();
-    let mut coverage = backups::coverage(&backups::targets(&project, &volumes), &findings);
+    let mut coverage = backups::coverage(&backups::targets(project, &volumes(snapshot)), &findings);
     coverage.extend(databases.into_iter().map(Coverage::from));
     coverage.sort_by(|a, b| a.target.cmp(&b.target));
     schedules.sort_by(|a, b| (&a.provider, &a.name).cmp(&(&b.provider, &b.name)));
     // A schedule that names no database is read once for each.
     schedules.dedup();
-    let keys_from = cluster
-        .list_metadata(
-            &ResourceRef::new("", "v1", "secrets", "Secret"),
-            Some(&project),
-        )
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|meta| Some((meta.name.clone()?, s3_destinations::copied_from(meta)?)))
-        .collect();
     Ok(ProjectBackups {
         coverage,
         schedules,
         providers,
-        keys_from,
+        keys_from: BTreeMap::new(),
         errors: unreadable,
     })
 }
