@@ -1,5 +1,5 @@
 //! What a plan reads of a route, by kind: its hostnames and the Services it sends to. The writes
-//! are in [`crate::route_backend`].
+//! are in [`crate::route_writes`].
 
 use std::collections::BTreeSet;
 
@@ -82,6 +82,26 @@ impl RouteKind {
                 .filter_map(|b| b.name)
                 .filter(|name| !name.is_empty())
                 .collect()),
+        }
+    }
+
+    /// Whether `hostname` is all that `object` routes, so removing it deletes the route. Without
+    /// its last rule, an Ingress with no default backend is invalid; without hostnames, an
+    /// `HTTPRoute` answers every host.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    pub(crate) fn is_last_host(self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
+        match self {
+            Self::Ingress => {
+                let spec = read_ingress(object)?.spec.unwrap_or_default();
+                let rules = spec.rules.unwrap_or_default();
+                Ok(!rules.is_empty()
+                    && rules.iter().all(|r| r.host.as_deref() == Some(hostname))
+                    && spec.default_backend.is_none())
+            }
+            Self::HttpRoute => Ok(self.hosts(object)? == [hostname]),
         }
     }
 }

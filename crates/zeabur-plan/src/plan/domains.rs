@@ -17,7 +17,7 @@ use crate::change::{
 use crate::checks::ResourceRef;
 use crate::error_pages::shows_maintenance;
 use crate::json::{add, meta_of, pointer};
-use crate::route_backend::{NewHost, NewRoute, backend};
+use crate::route_writes::NewRoute;
 use crate::rules::{free_name, route_name, validate_hostname};
 
 fn listener_mismatch(gateways: &str, hostname: &str) -> PlanError {
@@ -151,7 +151,6 @@ impl<'a> Planner<'a> {
                 format!("{hostname:?} is not a hostname."),
             )
         })?;
-        let gateway = backend(RouteKind::HttpRoute);
         self.workload(reference)?;
         let endpoints: Vec<(String, Option<i32>)> = self
             .project
@@ -200,23 +199,18 @@ impl<'a> Planner<'a> {
         }
         self.impact.insert(reference.clone());
         let names: BTreeSet<String> = endpoints.iter().map(|(n, _)| n.clone()).collect();
-        let host = NewHost {
-            hostname: &hostname,
-            services: &names,
-            certificate,
-        };
         let new = NewRoute {
             name: &self.free_route_name(&route_name(&reference.name, &hostname), ""),
+            hostname: &hostname,
             workload: &reference.name,
             service: &service,
             port: port.unwrap_or(80),
-            parent,
         };
         if let Some(parent) = parent {
             if let Some(route) = self.joinable_http_route(&names, &hostname, Some(parent)) {
-                return gateway.join(self, route.route_name(), route_json(route), &host);
+                return self.join_http_route(route, &hostname);
             }
-            return gateway.create(self, &new, &host);
+            return self.create_http_route(&new, parent);
         }
         let joins = |i: &Ingress| match certificate {
             None => true,
@@ -248,19 +242,17 @@ impl<'a> Planner<'a> {
                             .as_ref()
                             .is_some_and(|s| names.contains(&s.name))
                     })
-            })
-            .cloned();
+            });
         if let Some(object) = ingress {
-            let name = object.metadata.name.clone().unwrap_or_default();
-            return backend(RouteKind::Ingress).join(self, &name, to_json(&object)?, &host);
+            return self.join_ingress(object, &hostname, &names, certificate);
         }
         // An HTTPRoute that already routes to the workload.
         if change.route.is_none()
             && let Some(route) = self.joinable_http_route(&names, &hostname, None)
         {
-            return gateway.join(self, route.route_name(), route_json(route), &host);
+            return self.join_http_route(route, &hostname);
         }
-        backend(RouteKind::Ingress).create(self, &new, &host)
+        self.create_ingress(&new, certificate)
     }
 
     /// Refuses `parent` when the Gateways could be read and none of its listeners accepts a
@@ -571,8 +563,7 @@ impl<'a> Planner<'a> {
             ));
         }
         let index = self.route_index(route)?;
-        let (operations, tls_changed) =
-            backend(route.kind).rename_host(self.current(index), from, &to)?;
+        let (operations, tls_changed) = route.kind.rename_host(self.current(index), from, &to)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -602,7 +593,7 @@ impl<'a> Planner<'a> {
             return self.delete_route(route, hostname);
         }
         let index = self.route_index(route)?;
-        let operations = backend(route.kind).remove_host(self.current(index), hostname)?;
+        let operations = route.kind.remove_host(self.current(index), hostname)?;
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::NotFound,
@@ -629,7 +620,7 @@ impl<'a> Planner<'a> {
             Some(working) => working.current.clone(),
             None => self.route(route)?.0,
         };
-        backend(route.kind).is_last_host(&current, hostname)
+        route.kind.is_last_host(&current, hostname)
     }
 
     /// Deletes `route`, whose last hostname is `hostname`. The garbage collector deletes the
