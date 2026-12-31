@@ -1,5 +1,5 @@
-//! The disks of the whole cluster against an in-memory cluster: whose each one is, whether a Pod
-//! mounts it, where it is, and what is said when a list cannot be read.
+//! The disks of the whole cluster and of each project against an in-memory cluster: whose each one
+//! is, whether a Pod mounts it, where it is, and what is said when a list cannot be read.
 
 #[cfg(test)]
 mod tests {
@@ -164,10 +164,62 @@ mod tests {
                         "resources": {"requests": {"storage": "8Gi"}}}}]}})
     }
 
-    async fn answer(cluster: &MemoryCluster) -> Value {
-        let (status, body) = send(&app(cluster), "GET", "/api/v1/cluster/disks", None).await;
+    async fn get(cluster: &MemoryCluster, path: &str) -> Value {
+        let (status, body) = send(&app(cluster), "GET", path, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body
+    }
+
+    /// The disks of the cluster, once each project has given the same ones for itself.
+    async fn answer(cluster: &MemoryCluster) -> Value {
+        let answer = get(cluster, "/api/v1/cluster/disks").await;
+        for rows in rows(&answer).chunk_by(|a, b| a["namespace"] == b["namespace"]) {
+            if rows[0]["project"] == false {
+                continue;
+            }
+            let name = rows[0]["namespace"].as_str().unwrap();
+            let of_cluster: Vec<Value> = rows.iter().map(disk).collect();
+            let of_project = project_disks(cluster, name).await;
+            let of_project: Vec<Value> = of_project.iter().map(disk).collect();
+            assert_eq!(of_project, of_cluster, "{name}");
+        }
+        answer
+    }
+
+    async fn project_disks(cluster: &MemoryCluster, name: &str) -> Vec<Value> {
+        let project = get(cluster, &format!("/api/v1/projects/{name}")).await;
+        project["disks"].as_array().unwrap().clone()
+    }
+
+    /// What both lists say of a disk. Only a project's says which ones can be deleted.
+    fn disk(row: &Value) -> Value {
+        let mut used_by = row["usedBy"].clone();
+        used_by.as_object_mut().unwrap().remove("removable");
+        json!([
+            row["key"],
+            used_by,
+            row["claims"],
+            row["storageClass"],
+            row["size"],
+            row["node"]
+        ])
+    }
+
+    /// The claims of the disks of `shop` that can be deleted.
+    async fn removable(cluster: &MemoryCluster) -> Vec<String> {
+        let disks = project_disks(cluster, "shop").await;
+        (disks.iter())
+            .filter(|disk| disk["usedBy"]["removable"] == true)
+            .map(|disk| disk["claims"][0].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// Refuses the lists of `resource`, of the cluster and of one namespace.
+    fn refuse(cluster: &MemoryCluster, resource: &str) {
+        cluster.update(|s| {
+            s.forbidden_resources.insert(resource.to_owned());
+            s.forbidden_in_namespaces.insert(resource.to_owned());
+        });
     }
 
     fn rows(answer: &Value) -> &Vec<Value> {
@@ -315,6 +367,30 @@ mod tests {
         );
     }
 
+    /// The StatefulSet mounts the claim `data` and makes claims from its template `data`.
+    #[tokio::test]
+    async fn a_claim_with_the_name_of_a_claim_template_is_a_disk_of_its_own() {
+        let cluster = shop(&["data", "data-db-0"]);
+        let mut db = stateful_set("db", "postgres:18", None);
+        let pod = &mut db["spec"]["template"]["spec"];
+        pod["volumes"] = json!([{"name": "seed", "persistentVolumeClaim": {"claimName": "data"}}]);
+        pod["containers"][0]["volumeMounts"] = json!([{"name": "seed", "mountPath": "/seed"},
+            {"name": "data", "mountPath": "/data"}]);
+        add(&cluster, db);
+        add(&cluster, deployment("web", "data", 1));
+        let answer = answer(&cluster).await;
+        assert_eq!(
+            uses(&answer),
+            found(&[
+                ("shop", "data", "service"),
+                ("shop", "data-db-0", "service")
+            ])
+        );
+        let users = rows(&answer)[0]["usedBy"]["users"].as_array().unwrap();
+        let names: Vec<_> = users.iter().map(|u| u["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["web", "db"]);
+    }
+
     #[tokio::test]
     async fn a_disk_without_a_service_says_whether_an_unfinished_pod_mounts_it() {
         let cluster = shop(&["data"]);
@@ -333,6 +409,43 @@ mod tests {
 
         cluster.update(|s| s.objects.get_mut("shop").unwrap().pods = vec![pod("Succeeded")]);
         assert_eq!(mounted(&answer(&cluster).await, 0), false);
+    }
+
+    /// At zero replicas no Pod mounts it, and a claim an operator made is that operator's.
+    #[tokio::test]
+    async fn only_a_disk_that_nothing_uses_names_or_owns_can_be_deleted() {
+        let cluster = shop(&["files", "imported", "old", "shell"]);
+        add(&cluster, deployment("web", "files", 0));
+        let mut init = deployment("seed", "none", 0);
+        init["spec"]["template"]["spec"] = json!({"containers": [{"name": "c", "image": "nginx"}],
+            "initContainers": [{"name": "i", "image": "nginx",
+                "volumeMounts": [{"name": "d", "mountPath": "/data"}]}],
+            "volumes": [{"name": "d", "persistentVolumeClaim": {"claimName": "imported"}}]});
+        add(&cluster, init);
+        let mut owned = claim_of("shop", "operator");
+        owned["metadata"]["ownerReferences"] = json!([{"apiVersion": "example.com/v1",
+            "kind": "Store", "name": "files", "uid": "1"}]);
+        add(&cluster, owned);
+        let mut pod = template("shell");
+        pod["kind"] = json!("Pod");
+        pod["metadata"] = json!({"name": "shell", "namespace": "shop"});
+        add(&cluster, pod);
+        assert_eq!(removable(&cluster).await, ["old"]);
+    }
+
+    #[tokio::test]
+    async fn each_claim_template_without_a_claim_is_a_disk_of_the_size_it_asks_for() {
+        let cluster = shop(&["old"]);
+        add(&cluster, stateful_set("db", "postgres:18", None));
+        add(&cluster, stateful_set("cache", "redis:8", None));
+        let read = answer(&cluster).await;
+        let keys: Vec<_> = rows(&read).iter().map(|row| row["key"].clone()).collect();
+        assert_eq!(
+            keys,
+            ["StatefulSet/cache/data", "StatefulSet/db/data", "old"]
+        );
+        assert_eq!(rows(&read)[0]["size"], "8Gi");
+        assert_eq!(rows(&read)[0]["claims"], json!([]));
     }
 
     #[tokio::test]
@@ -460,11 +573,9 @@ mod tests {
     #[tokio::test]
     async fn without_the_right_to_list_claims_there_are_no_rows() {
         let cluster = shop(&["data"]);
-        cluster.update(|s| {
-            s.forbidden_resources
-                .insert("persistentvolumeclaims".to_owned());
-        });
-        let answer = answer(&cluster).await;
+        refuse(&cluster, "persistentvolumeclaims");
+        let answer = get(&cluster, "/api/v1/cluster/disks").await;
+        assert_eq!(project_disks(&cluster, "shop").await, [Value::Null; 0]);
         assert_eq!(answer["disks"]["error"]["code"], 403);
         assert_eq!(
             answer["disks"]["error"]["denied"]["resource"],
@@ -473,21 +584,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_list_of_users_is_named_and_without_the_pods_no_disk_is_said_to_have_none() {
+    async fn a_refused_list_of_users_is_named_and_no_disk_is_offered_for_deletion() {
         for (group, _, plural, _) in USERS {
             let cluster = shop(&["data"]);
             serve_all(&cluster);
-            let key = if group.is_empty() {
-                plural.to_owned()
-            } else {
-                format!("{plural}.{group}")
-            };
-            cluster.update(|s| {
-                s.forbidden_resources.insert(key);
-            });
+            assert_eq!(removable(&cluster).await, ["data"]);
+            let resource = format!("{plural}.{group}");
+            refuse(&cluster, resource.trim_end_matches('.'));
             let answer = answer(&cluster).await;
             assert_eq!(uses(&answer), found(&[("shop", "data", "other")]));
             assert_eq!(unread(&answer), [plural]);
+            assert_eq!(removable(&cluster).await, [""; 0], "{plural}");
             let known = if plural == "pods" {
                 Value::Null
             } else {
@@ -520,7 +627,8 @@ mod tests {
         for n in 0..=5_000 {
             add(&cluster, claim_of("shop", &format!("data-{n}")));
         }
-        assert_eq!(answer(&cluster).await["partial"], true);
+        let answer = get(&cluster, "/api/v1/cluster/disks").await;
+        assert_eq!(answer["partial"], true);
     }
 
     /// These say where a disk is and what it is called, not who uses it.
@@ -533,12 +641,11 @@ mod tests {
         ] {
             let cluster = shop(&["data"]);
             volume(&cluster, "data");
-            cluster.update(|s| {
-                s.forbidden_resources.insert(refused.to_owned());
-            });
+            refuse(&cluster, refused);
             let answer = answer(&cluster).await;
             assert_eq!(uses(&answer), found(&[("shop", "data", "other")]));
             assert_eq!(unread(&answer), [kind]);
+            assert_eq!(removable(&cluster).await, ["data"], "{kind}");
         }
     }
 

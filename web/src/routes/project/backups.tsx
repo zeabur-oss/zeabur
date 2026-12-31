@@ -21,7 +21,8 @@ import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { serviceLink } from "@/lib/place"
 import { outages, type DatabaseRow, type DiskRow, type Outage } from "@/model/project-backups"
-import type { Project } from "@/model/service"
+import { mountOf } from "@/model/project-disks"
+import type { Project, Service } from "@/model/service"
 import { backupUser, k8upOf } from "@/model/volume-backups"
 import { BackupSettings } from "@/components/database-backup/settings"
 import { DatabaseRestore, DatabaseRestores } from "@/components/database-backup/restore"
@@ -72,7 +73,13 @@ export function Backups({
       ) : null}
       <UnreadKinds errors={read.errors} />
       <Causes project={project} outages={stopped} rows={rows} data={read.data} onOpen={open} />
-      <Restores project={project} rows={rows} databases={read.databases} restores={read.restores} />
+      <Restores
+        project={project}
+        services={data.services}
+        rows={rows}
+        databases={read.databases}
+        restores={read.restores}
+      />
       <section className="flex flex-col gap-3">
         <SectionHeader title={t("dataBackups.list")} />
         {rows.length >= FILTERED ? (
@@ -119,11 +126,13 @@ export function Backups({
 /** What a restore started elsewhere or here left to do. */
 function Restores({
   project,
+  services,
   rows,
   databases,
   restores,
 }: {
   project: string
+  services: readonly Service[]
   rows: Row[]
   databases: DatabaseRow["database"][]
   restores?: Map<string, Schemas.VolumeRestores>
@@ -144,7 +153,7 @@ function Restores({
             key={row.key}
             project={project}
             claim={row.claim}
-            service={row.disk.kind === "service" ? row.disk.users[0] : undefined}
+            service={mountOf(row.disk, services)?.service}
           />
         ),
       )}
@@ -294,7 +303,7 @@ function DiskDrawer({
   const navigate = useNavigate()
   const gate = useGate(project, "restoreVolumes")
   const { disk, claim } = row
-  const service = disk.kind === "service" ? disk.users[0] : undefined
+  const { service, mount } = mountOf(disk, data.services) ?? {}
   if (drawer === "restore")
     return gate.open ? (
       <RestoreVolumeDrawer
@@ -303,15 +312,14 @@ function DiskDrawer({
         project={project}
         service={service}
         claim={claim}
-        mount={disk.kind === "service" ? disk.mount : undefined}
+        mount={mount}
         onClose={onClose}
       />
     ) : null
-  const security =
-    service && data.services.includes(service)
-      ? () =>
-          void navigate({ ...serviceLink(project, service, { tab: "settings" }), hash: "security" })
-      : undefined
+  const security = service
+    ? () =>
+        void navigate({ ...serviceLink(project, service, { tab: "settings" }), hash: "security" })
+    : undefined
   return (
     <ScheduleDrawer
       project={project}

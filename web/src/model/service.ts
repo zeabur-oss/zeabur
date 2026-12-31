@@ -371,43 +371,6 @@ export const variableSourcesOf = (resources: Schemas.Resource[]): Schemas.Resour
 export const projectDomains = (project: Project): Domain[] =>
   project.services.flatMap((service) => domainsOf(project, service))
 
-export interface Claim {
-  name: string
-  size?: string | null
-  sizeBytes?: number | null
-  status?: string | null
-  storageClass?: string | null
-  services: Service[]
-  orphan: boolean
-}
-
-export function claimsOf(project: Pick<Project, "services" | "resources">): Claim[] {
-  const claims = new Map<string, Claim>()
-  for (const service of project.services)
-    for (const mount of volumesOf(service)) {
-      const name = claimOf(mount)
-      const claim = claims.get(name) ?? {
-        name,
-        size: mount.size,
-        sizeBytes: mount.sizeBytes,
-        status: mount.status,
-        storageClass: mount.storageClass,
-        services: [],
-        orphan: false,
-      }
-      claim.services.push(service)
-      claims.set(name, claim)
-    }
-  for (const resource of project.resources)
-    if (resource.kind === "PersistentVolumeClaim" && !claims.has(resource.name))
-      claims.set(resource.name, {
-        name: resource.name,
-        services: [],
-        orphan: resource.attribution.ownership === "orphan",
-      })
-  return [...claims.values()].toSorted((a, b) => a.name.localeCompare(b.name))
-}
-
 export const newestFirst = (a: Event, b: Event) =>
   (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? "")
 

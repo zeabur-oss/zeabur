@@ -284,15 +284,19 @@ async fn mounts(
         Ok(pods) => pods,
         Err(error) => return refused(error, list_of::<Pod>(Some(project))).map(Some),
     };
-    let mounted: BTreeSet<&str> = pods
-        .iter()
-        .filter(|pod| !finished(pod))
-        .flat_map(claims_of)
-        .collect();
+    let mounted = mounted(&pods);
     for claim in claims {
         claim.set_mounted(Some(mounted.contains(claim.claim.as_str())));
     }
     Ok(None)
+}
+
+/// The names of the claims that a Pod among `pods` that has not finished mounts.
+pub(crate) fn mounted(pods: &[Pod]) -> BTreeSet<&str> {
+    (pods.iter())
+        .filter(|pod| !finished(pod))
+        .flat_map(claims_of)
+        .collect()
 }
 
 /// Whether every container of `pod` has ended for good, which releases its volumes.

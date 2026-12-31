@@ -110,15 +110,7 @@ pub(crate) fn claim_template<'a>(
     workload: Workload<'a>,
     name: &str,
 ) -> Option<&'a PersistentVolumeClaim> {
-    let Workload::StatefulSet(set) = workload else {
-        return None;
-    };
-    set.spec
-        .as_ref()?
-        .volume_claim_templates
-        .as_ref()?
-        .iter()
-        .find(|template| name_of(&template.metadata) == name)
+    (workload.claim_templates().iter()).find(|template| name_of(&template.metadata) == name)
 }
 
 fn describe_volume(

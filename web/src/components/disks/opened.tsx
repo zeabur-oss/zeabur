@@ -3,6 +3,7 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
+import type { Schemas } from "@/api/client"
 import { useDiskDeletion } from "@/components/disks/deletion"
 import { DiskFacts } from "@/components/disks/facts"
 import { usePlanner } from "@/components/plan/planner"
@@ -10,7 +11,7 @@ import { FormDrawer } from "@/components/plan/plan-drawer"
 import { useT } from "@/i18n"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { smallerClaims } from "@/model/disk"
-import { withoutPod, type ProjectDisk } from "@/model/project-disks"
+import { mountOf, withoutPod, type ListedDisk } from "@/model/project-disks"
 import type { Service } from "@/model/service"
 import type { ProjectStorage } from "@/model/storage"
 import { changesOf, rowOf, rowState, type VolumeRow } from "@/model/volume-edit"
@@ -22,6 +23,7 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 
 interface OpenedProps {
   project: string
+  services: readonly Service[]
   storage: ProjectStorage | undefined
   missing?: MissingReason
   mayChange: boolean
@@ -30,10 +32,10 @@ interface OpenedProps {
   onClose: () => void
 }
 
-export function OpenedDisk({ shown, ...props }: OpenedProps & { shown: ProjectDisk }) {
+export function OpenedDisk({ shown, ...props }: OpenedProps & { shown: ListedDisk }) {
   if (shown.kind === "service") {
-    const [service] = shown.users
-    return service ? <ServiceDisk {...props} shown={shown} service={service} /> : null
+    const mounted = mountOf(shown, props.services)
+    return mounted ? <ServiceDisk {...props} {...mounted} shown={shown} /> : null
   }
   if (shown.kind === "other" && shown.removable && props.mayChange)
     return <RemovableDisk {...props} shown={shown} />
@@ -74,15 +76,20 @@ function ServiceDisk({
   onClose,
   shown,
   service,
-}: OpenedProps & { shown: ProjectDisk & { kind: "service" }; service: Service }) {
+  container,
+  mount,
+}: OpenedProps & {
+  shown: ListedDisk & { kind: "service" }
+  service: Service
+  container: string
+  mount: Schemas.Mount
+}) {
   const t = useT()
   const navigate = useNavigate()
   const planner = usePlanner(project, undefined, true)
   const multi = service.containers.filter((c) => !c.init).length > 1
-  const row = rowOf(shown.container, shown.mount, multi)
-  const siblings = claimMounts(service).map(({ container, mount }) =>
-    rowOf(container, mount, multi),
-  )
+  const row = rowOf(container, mount, multi)
+  const siblings = claimMounts(service).map((at) => rowOf(at.container, at.mount, multi))
   const { editable, addable } = rightsOver(service)
   const facts = {
     project,
@@ -112,7 +119,7 @@ function ServiceDisk({
       {mayChange && editable ? (
         <ChangeDisk
           {...facts}
-          mount={shown.mount}
+          mount={mount}
           storage={storage}
           problemOf={(typed) => diskProblem(service, siblings, typed)}
           editable
@@ -131,7 +138,7 @@ function ServiceDisk({
   )
 }
 
-type FactsProps = OpenedProps & { shown: Exclude<ProjectDisk, { kind: "service" }> }
+type FactsProps = OpenedProps & { shown: Exclude<ListedDisk, { kind: "service" }> }
 
 /** `children` are the actions besides closing it. */
 function FactsDrawer({
