@@ -125,6 +125,7 @@ use zeabur_model::PodSecurityLevel;
 use zeabur_model::adapters::provenance::{
     HELM_RELEASE_NAME_ANNOTATION, HELM_RELEASE_NAMESPACE_ANNOTATION,
 };
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::readiness::{self, Status as ReadyStatus};
 use zeabur_modules::cloudnative_pg::crd::{self as cnpg, ClusterImageCatalog};
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
@@ -1855,7 +1856,7 @@ async fn installer_cause(
         return Cause::Unreadable;
     };
     pods.retain(|p| {
-        zeabur_graph::controller_of(&p.metadata).is_some_and(|r| r.kind == "Job" && r.uid == uid)
+        zeabur_graph::controller_of(&p.metadata).is_some_and(|r| owned_by::<Job>(r) && r.uid == uid)
     });
     let pod = job_failure::newest(&pods);
     let log = match pod

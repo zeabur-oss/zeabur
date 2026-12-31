@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use k8s_openapi::api::batch::v1::CronJob;
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PodSpec, Probe, ResourceRequirements, Secret,
     SecurityContext, Service as KubeService,
@@ -16,6 +17,7 @@ use zeabur_model::http_route::{
     HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType, maintenance_backend,
 };
 use zeabur_model::kernel::names::{LABEL_SERVICE, public_port_of};
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
     OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
@@ -29,6 +31,7 @@ use crate::connections::{connections, data_store};
 use crate::env::{env, env_from_in, key_count};
 use crate::mounts::mounts_in;
 use crate::network::{ports, route_rules};
+use crate::ownership::controller_of;
 use crate::pod_security::{self, Violation};
 use crate::pods::{WorkloadPods, summaries};
 use crate::restart::Writes;
@@ -164,8 +167,7 @@ fn newest_runs(snapshot: &Snapshot) -> BTreeMap<&str, Workload<'_>> {
     use crate::owners::{created, run_order};
     let mut runs = BTreeMap::new();
     for job in &snapshot.jobs {
-        let Some(owner) = crate::pods::controller(&job.metadata).filter(|o| o.kind == "CronJob")
-        else {
+        let Some(owner) = controller_of(&job.metadata).filter(|o| owned_by::<CronJob>(o)) else {
             continue;
         };
         let run = Workload::Job(job);

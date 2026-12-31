@@ -38,7 +38,7 @@ impl<'a> ObjectKey<'a> {
     #[must_use]
     pub fn new(api_version: &'a str, resource: &'a str, namespace: &'a str, name: &'a str) -> Self {
         Self {
-            group: crate::status::group_of(api_version),
+            group: crate::kernel::object::api_group(api_version),
             resource,
             namespace,
             name,

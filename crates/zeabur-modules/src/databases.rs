@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::batch::v1::{Job, JobCondition};
+use k8s_openapi::api::batch::v1::{CronJob, Job, JobCondition};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
@@ -34,6 +34,7 @@ use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::Conventions;
 pub(crate) use zeabur_model::adapters::images::tag;
 use zeabur_model::kernel::names::LABEL_DATABASE;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{self, Condition, Readiness, Reason};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
@@ -1185,7 +1186,7 @@ pub(crate) fn job_runs(
                 finished_at: finished,
                 object: None,
             };
-            if owner.kind == "CronJob" {
+            if owned_by::<CronJob>(owner) {
                 if target.engine == Some(Engine::Mysql) {
                     // MOCO has one policy. Its CronJob is named after the cluster.
                     if let [policy] = schedules {

@@ -49,6 +49,7 @@ use kube::core::discovery::v2::APIGroupDiscovery;
 use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _, Version};
 use kube::discovery::{Discovery, Scope};
 use zeabur_model::kernel::denied::Denied;
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::table::{RowController, Table, TableColumnDefinition, TableRow};
 
 use crate::port::{ClusterError, ObjectTarget, RawList};
@@ -538,6 +539,7 @@ pub(crate) fn table_row(metadata: ObjectMeta, cells: Vec<Option<String>>) -> Tab
             .flatten()
             .find(|owner| owner.controller == Some(true))
             .map(|owner| RowController {
+                group: api_group(&owner.api_version).to_owned(),
                 kind: owner.kind,
                 name: owner.name,
             }),
@@ -966,6 +968,7 @@ mod tests {
                     namespace: Some("shop".to_owned()),
                     uid: "u-db".to_owned(),
                     controller: Some(RowController {
+                        group: "apps".to_owned(),
                         kind: "StatefulSet".to_owned(),
                         name: "store".to_owned(),
                     }),

@@ -855,4 +855,24 @@ pub(crate) mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn a_workload_of_another_group_is_not_the_service_with_its_name() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let mut other = pod("other", Some("StatefulSet"));
+            other.metadata.owner_references.as_mut().unwrap()[0].api_version =
+                "apps.kruise.io/v1beta1".to_owned();
+            let pods = &mut s.objects.get_mut("shop").unwrap().pods;
+            pods.extend([pod("db", Some("StatefulSet")), other]);
+        });
+        let body = services(&app(&cluster), "vps-3").await;
+        let items = body["items"].as_array().unwrap();
+        let sets = items
+            .iter()
+            .filter(|i| i["workload"]["kind"] == "StatefulSet");
+        let mut linked: Vec<bool> = sets.map(|i| i.get("service").is_some()).collect();
+        linked.sort_unstable();
+        assert_eq!(linked, [false, true], "{body}");
+    }
 }

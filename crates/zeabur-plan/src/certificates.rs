@@ -120,6 +120,8 @@ pub(crate) fn issued_secret_name(ingress: &str, hostname: &str, tls: &[IngressTL
     }
 }
 
+pub(crate) const CERT_MANAGER: &str = "cert-manager.io";
+
 fn secrets() -> ResourceRef {
     ResourceRef {
         group: String::new(),
@@ -130,7 +132,7 @@ fn secrets() -> ResourceRef {
 
 fn certificates() -> ResourceRef {
     ResourceRef {
-        group: "cert-manager.io".to_owned(),
+        group: CERT_MANAGER.to_owned(),
         version: "v1".to_owned(),
         resource: "certificates".to_owned(),
     }

@@ -23,6 +23,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, DynamicObject, ResourceRef, WriteBody, WriteRequest};
+use zeabur_model::kernel::object::owned_by_kind;
 use zeabur_plan::json::test;
 use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, RoleBinding};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
@@ -977,7 +978,7 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
     };
     invitation.spec.user == username
         && matches!(zeabur_graph::OwnerGraph::references(&invitation.metadata), [owner]
-            if owner.kind == "User" && owner.name == username)
+            if owned_by_kind(owner, super::GROUP, IdentityKind::User.kind()) && owner.name == username)
 }
 
 /// Whether `write` changes nothing: a patch that only tests the object as read.

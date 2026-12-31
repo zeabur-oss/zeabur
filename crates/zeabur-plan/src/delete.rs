@@ -76,6 +76,7 @@
 use std::collections::BTreeSet;
 
 use k8s_openapi::api::apps::v1::{StatefulSet, StatefulSetSpec};
+use k8s_openapi::api::batch::v1::CronJob;
 use k8s_openapi::api::core::v1::{Pod, Volume};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Deserialize;
@@ -89,6 +90,7 @@ use zeabur_graph::{
 };
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::LABEL_DATABASE;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::{
     GATEWAY_GROUP, LocalObjectRef, Message, RelationKind, WorkloadKind, WorkloadRef,
 };
@@ -591,7 +593,7 @@ impl Planner<'_> {
                 },
             }),
             // A CronJob does not make a deleted Job again.
-            Some(owner) if kind == "Job" && owner.kind == "CronJob" => {}
+            Some(owner) if kind == "Job" && owned_by::<CronJob>(owner) => {}
             Some(owner) => {
                 return Err(error(
                     ErrorKind::Conflict,

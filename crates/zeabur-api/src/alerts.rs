@@ -20,7 +20,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ResourceRef};
+use zeabur_kube::{Cluster, PodWorkload, ResourceRef};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;
 use zeabur_modules::falco::{self, Alert, Maker, MakerKind};
@@ -113,22 +113,11 @@ impl Services {
     }
 }
 
-/// The workload that controls the object of `meta`. A `ReplicaSet` stands for its Deployment, whose
-/// name it has before the hash of the pod template [deployment].
-///
-/// [deployment]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pod-template-hash-label
+/// The workload that controls the object of `meta`; `None` for one of any other kind.
 fn controller(meta: &ObjectMeta) -> Option<WorkloadRef> {
-    let owner = zeabur_graph::controller_of(meta)?;
-    if owner.kind == "ReplicaSet" {
-        let hash = meta.labels.as_ref()?.get("pod-template-hash")?;
-        let name = owner.name.strip_suffix(hash)?.strip_suffix('-')?.to_owned();
-        let kind = WorkloadKind::Deployment;
-        return Some(WorkloadRef { kind, name });
-    }
-    Some(WorkloadRef {
-        kind: WorkloadKind::parse(&owner.kind)?,
-        name: owner.name.clone(),
-    })
+    PodWorkload::of(zeabur_graph::controller_of(meta)?, meta.labels.as_ref())
+        .object
+        .workload()
 }
 
 /// The metadata of the objects of each of `resources`, in `namespace` or in every one. One that

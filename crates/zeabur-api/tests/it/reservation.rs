@@ -37,11 +37,12 @@ mod tests {
     /// A pod of `kind` `owner` on `node`, ready.
     fn pod(namespace: &str, owner: (&str, &str), node: &str) -> Value {
         let (kind, name) = owner;
+        let api_version = if kind == "Job" { "batch/v1" } else { "apps/v1" };
         json!({
             "metadata": {"name": format!("{name}-{node}"), "namespace": namespace,
                          "uid": format!("p-{name}-{node}"),
                          "labels": {"pod-template-hash": "abc"},
-                         "ownerReferences": [{"apiVersion": "apps/v1", "kind": kind,
+                         "ownerReferences": [{"apiVersion": api_version, "kind": kind,
                              "name": if kind == "ReplicaSet" { format!("{name}-abc") }
                                      else { name.to_owned() },
                              "uid": "o", "controller": true}]},
@@ -1062,5 +1063,20 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["kubernetes"]["message"], words, "{problem}");
+    }
+
+    #[tokio::test]
+    async fn a_pod_of_another_group_does_not_put_a_service_on_the_node() {
+        let cluster = cluster_with(|shop| {
+            for pod in &mut shop.pods {
+                for owner in pod.metadata.owner_references.iter_mut().flatten() {
+                    if owner.kind == "StatefulSet" {
+                        owner.api_version = "apps.kruise.io/v1beta1".to_owned();
+                    }
+                }
+            }
+        });
+        let body = get(&app(&cluster)).await;
+        assert_eq!(with(&body, "here"), ["api", "chart", "web"]);
     }
 }
