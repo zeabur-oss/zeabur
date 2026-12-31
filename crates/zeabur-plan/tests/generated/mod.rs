@@ -114,7 +114,7 @@ impl Kind {
     }
 
     /// The kinds whose controllers own an object of this kind.
-    fn owners(self) -> &'static [Kind] {
+    fn owners(self) -> &'static [Self] {
         match self {
             StatefulSet => &[MariaDB, MaxScale, Seaweed],
             Job => &[CronJob],
@@ -122,8 +122,7 @@ impl Kind {
             ReplicaSet => &[Deployment],
             Pod => &[StatefulSet, ReplicaSet, DaemonSet, Job],
             Service => &[MySQLCluster, Cluster],
-            MaintenanceIngress => &[Ingress],
-            Certificate => &[Ingress],
+            MaintenanceIngress | Certificate => &[Ingress],
             ConfigMap => &[Deployment, MySQLCluster, CronJob],
             Secret => &[Cluster, Certificate, Deployment, MariaDB],
             PersistentVolumeClaim => &[StatefulSet, Cluster, MySQLCluster],
@@ -134,7 +133,7 @@ impl Kind {
     }
 
     /// The kinds an object of this kind names in its spec. A [`Pod`] is the pods with a label.
-    fn names(self) -> &'static [Kind] {
+    fn names(self) -> &'static [Self] {
         match self {
             Deployment | StatefulSet | DaemonSet | CronJob | Job | Pod => {
                 &[Secret, ConfigMap, PersistentVolumeClaim]
@@ -650,7 +649,10 @@ pub(crate) fn project() -> impl Strategy<Value = Project> {
         &DATABASES,
         &[
             Cluster,
+            Cluster,
             MySQLCluster,
+            MySQLCluster,
+            MariaDB,
             MariaDB,
             Seaweed,
             MaxScale,

@@ -14,6 +14,7 @@
     clippy::disallowed_types,
     clippy::disallowed_methods,
     clippy::enum_glob_use,
+    clippy::wildcard_enum_match_arm,
     reason = "tests build JSON fixtures; the kinds read better without their type"
 )]
 
@@ -363,6 +364,10 @@ mod tests {
             let named = objects.iter().filter(is_root).filter(|o| o.id.name == name);
             named.count()
         };
+        let databases = |name: &&str| {
+            let named = objects.iter().filter(|o| o.id.name == **name);
+            named.filter(|o| o.id.kind.is_database()).count()
+        };
         let owners = || objects.iter().flat_map(|o| &o.owners);
         let has_name = |id: &Id| {
             objects
@@ -396,6 +401,10 @@ mod tests {
             (
                 "two kinds have one name",
                 NAMES.iter().any(|n| of_name(n) > 1),
+            ),
+            (
+                "three databases have one name",
+                NAMES.iter().any(|n| databases(n) > 2),
             ),
             (
                 "an owner was made again under its name",

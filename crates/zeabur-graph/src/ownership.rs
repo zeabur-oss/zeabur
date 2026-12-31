@@ -26,11 +26,11 @@ use zeabur_model::adapters::error_pages::MAINTENANCE_PORT;
 use zeabur_model::adapters::operators::{Engine, database_engine};
 use zeabur_model::{WorkloadKind, WorkloadSummary};
 /// The Ingress that shows the maintenance page for some hostnames of another Ingress: the reference
-/// to that Ingress and the hostnames. `None` for any other Ingress. The `uid` says which Ingress it
-/// is, because a new one can have the name.
+/// to that Ingress and the hostnames. `None` for any other Ingress.
 ///
-/// Such an Ingress has an owner reference to the other Ingress, and every path sends to the Service
-/// port named [`MAINTENANCE_PORT`].
+/// Compare the `uid` of the reference, because a new Ingress can have the name. Such an Ingress has
+/// an owner reference to the other Ingress, and every path sends to the Service port named
+/// [`MAINTENANCE_PORT`].
 #[must_use]
 pub fn maintenance_of(ingress: &Ingress) -> Option<(&OwnerReference, Vec<String>)> {
     let owner = ingress
